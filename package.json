@@ -11,7 +11,8 @@
     "dev:backend": "bun run --cwd packages/backend dev",
     "dev:console": "bun run --cwd apps/console dev",
     "build": "bun run --cwd apps/v2 build",
-    "build:console": "bun run --cwd apps/console build"
+    "build:console": "bun run --cwd apps/console build",
+    "secrets:scan": "if [ -x /opt/homebrew/bin/gitleaks ]; then /opt/homebrew/bin/gitleaks detect --no-banner --redact; else gitleaks detect --no-banner --redact; fi"
   },
   "devDependencies": {
     "concurrently": "^10.0.3"
