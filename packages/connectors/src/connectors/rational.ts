@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Connector, ConnectorContext } from "../connector";
 import { looseNumber, looseString, parseWith } from "../core/parse";
-import { clean, joinAddress, toCoordinate, toWebsite } from "../core/text";
+import { clean, joinAddress, toCoordinate, toPhone, toWebsite } from "../core/text";
 import type { Listing } from "../types";
 
 const SOURCE = "rational";
@@ -28,9 +28,9 @@ export function parseRational(data: unknown): RationalRow[] {
   return parseWith(SOURCE, z.object({ partner: z.array(RationalRow) }), data).partner;
 }
 
-/** Some partners have an email in a phone field; skip anything that is not a phone number. */
+/** Some partners have an email in a phone field; toPhone skips those. */
 function firstPhone(values: Array<string | null | undefined>): string | null {
-  return values.map(clean).find((v): v is string => v !== null && !v.includes("@")) ?? null;
+  return values.map(toPhone).find((v): v is string => v !== null) ?? null;
 }
 
 export function normalizeRational(rows: RationalRow[], seenAt: string): Listing[] {

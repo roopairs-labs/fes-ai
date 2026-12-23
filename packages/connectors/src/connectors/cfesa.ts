@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Connector, ConnectorContext } from "../connector";
 import { looseNumber, looseString, parseWith } from "../core/parse";
-import { clean, toCoordinate, toWebsite } from "../core/text";
+import { clean, toCoordinate, toPhone, toWebsite } from "../core/text";
 import type { Listing } from "../types";
 
 const SOURCE = "cfesa";
@@ -42,7 +42,7 @@ export function normalizeCfesa(rows: CfesaRow[], seenAt: string): Listing[] {
       address: clean(row.address),
       lat: toCoordinate(row.latitude, 90),
       lng: toCoordinate(row.longitude, 180),
-      phone: clean(row.phone) ?? clean(row.phone_2),
+      phone: toPhone(row.phone) ?? toPhone(row.phone_2),
       website: toWebsite(row.website),
       brands: [],
       evidenceLabel: "CFESA member",

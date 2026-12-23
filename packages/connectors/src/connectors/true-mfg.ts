@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Connector, Where } from "../connector";
 import { looseNumber, looseString, parseWith } from "../core/parse";
-import { clean, decodeEntities, joinAddress, toCoordinate, toWebsite } from "../core/text";
+import { clean, decodeEntities, joinAddress, toCoordinate, toPhone, toWebsite } from "../core/text";
 import type { Listing } from "../types";
 
 const SOURCE = "true-mfg";
@@ -53,7 +53,7 @@ export function normalizeTrue(rows: TrueRow[], seenAt: string, sourceUrl: string
       address: joinAddress([row.address, row.address2, row.city, stateZip]),
       lat: toCoordinate(row.lat, 90),
       lng: toCoordinate(row.lng, 180),
-      phone: clean(row.phone),
+      phone: toPhone(row.phone),
       website: toWebsite(row.url),
       brands: ["True"],
       evidenceLabel: terms ? `Listed by True (${terms})` : "Listed by True",

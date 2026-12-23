@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Connector, ConnectorContext, RunnableTerms, Where } from "../connector";
 import { looseNumber, looseString, parseWith } from "../core/parse";
-import { clean, joinAddress, toCoordinate, toWebsite } from "../core/text";
+import { clean, joinAddress, toCoordinate, toPhone, toWebsite } from "../core/text";
 import type { Listing, ListingKind } from "../types";
 
 /**
@@ -116,7 +116,7 @@ export function normalizeBullseye(
       address: joinAddress([row.Address1, row.Address2, row.City, stateZip]),
       lat: toCoordinate(row.Latitude, 90),
       lng: toCoordinate(row.Longitude, 180),
-      phone: clean(row.PhoneNumber),
+      phone: toPhone(row.PhoneNumber),
       website: toWebsite(row.URL),
       brands: [spec.brand],
       evidenceLabel: category ? `Listed by ${spec.brand} (${category})` : `Listed by ${spec.brand}`,

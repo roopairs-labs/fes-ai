@@ -28,6 +28,7 @@ import {
   FIXTURE_ZIP,
   REDACTED_KEY,
 } from "../test/fixture-constants";
+import { stripEmails, trimJacksonMarkers } from "./fixture-scrub";
 
 const FIXTURES = new URL("../fixtures/", import.meta.url).pathname;
 const RAW_DIR = process.env.RAW_DIR;
@@ -37,24 +38,6 @@ async function raw(name: string, url: string, request: PoliteRequest = {}): Prom
   if (RAW_DIR) return Bun.file(`${RAW_DIR}/${name}`).text();
   const text = await http.text(url, request);
   return text;
-}
-
-const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
-
-/** Contact emails are not needed by any parser and should not be republished in a public repo.
- *  Some sources put an email in a phone or website field, so any email-like value is blanked. */
-function stripEmails(value: unknown): unknown {
-  if (typeof value === "string") return EMAIL.test(value) ? "" : value;
-  if (Array.isArray(value)) return value.map(stripEmails);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [
-        k,
-        /e-?mail/i.test(k) && typeof v === "string" ? "" : stripEmails(v),
-      ]),
-    );
-  }
-  return value;
 }
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -127,30 +110,7 @@ async function iceOMatic() {
 /** Keep only the markers[] entries and the fields the parser reads (no contact names or emails). */
 async function jackson() {
   const html = await raw("jackson.html", JACKSON_AGENTS_URL);
-  const keep = [
-    "title",
-    "lat",
-    "lng",
-    "contact_category",
-    "contact_company_name",
-    "contact_company_street_address",
-    "contact_company_city_state_zip",
-    "contact_company_phone",
-    "company_toll_free_phone",
-    "contact_company_website_url",
-  ];
-  const blocks = [...html.matchAll(/markers\[(\d+)\]\s*=\s*\{([\s\S]*?)\};/g)].map(([, i, body]) => {
-    const lines = (body ?? "")
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => keep.some((k) => l.startsWith(`${k}:`)));
-    return `\t\t\tmarkers[${i}] = {\n\t\t\t\t${lines.join("\n\t\t\t\t")}\n\t\t\t};`;
-  });
-  if (blocks.length === 0) throw new Error("jackson: markers not found");
-  await write(
-    "jackson-find-an-agent.html",
-    `<!doctype html>\n<!-- Trimmed capture of ${JACKSON_AGENTS_URL}: only the markers[] script, parser fields only. -->\n<html><body>\n<script>\n\t\tvar markers = [];\n${blocks.join("\n")}\n</script>\n</body></html>\n`,
-  );
+  await write("jackson-find-an-agent.html", trimJacksonMarkers(html, JACKSON_AGENTS_URL));
 }
 
 async function zip() {

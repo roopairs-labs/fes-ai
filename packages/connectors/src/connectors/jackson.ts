@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Connector, ConnectorContext } from "../connector";
 import { SourceFormatError } from "../core/errors";
 import { looseString, parseWith } from "../core/parse";
-import { clean, decodeEntities, joinAddress, toCoordinate, toWebsite } from "../core/text";
+import { clean, decodeEntities, joinAddress, toCoordinate, toPhone, toWebsite } from "../core/text";
 import type { Listing } from "../types";
 
 const SOURCE = "jackson";
@@ -63,7 +63,7 @@ export function normalizeJackson(rows: JacksonRow[], seenAt: string): Listing[] 
         address: joinAddress([row.contact_company_street_address, row.contact_company_city_state_zip]),
         lat: toCoordinate(row.lat, 90),
         lng: toCoordinate(row.lng, 180),
-        phone: clean(row.contact_company_phone) ?? clean(row.company_toll_free_phone),
+        phone: toPhone(row.contact_company_phone) ?? toPhone(row.company_toll_free_phone),
         website: toWebsite(row.contact_company_website_url),
         brands: ["Jackson"],
         evidenceLabel: "Listed by Jackson",

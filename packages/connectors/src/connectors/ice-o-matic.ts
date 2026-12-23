@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Connector, ConnectorContext } from "../connector";
 import { SourceFormatError } from "../core/errors";
 import { looseNumber, looseString, parseJsonText, parseWith } from "../core/parse";
-import { clean, toCoordinate, toWebsite } from "../core/text";
+import { clean, toCoordinate, toPhone, toWebsite } from "../core/text";
 import type { Listing } from "../types";
 
 const SOURCE = "ice-o-matic";
@@ -47,7 +47,7 @@ export function normalizeIceOMatic(rows: IceOMaticRow[], seenAt: string): Listin
     address: clean(row.data.address),
     lat: toCoordinate(row.data.map_lat, 90),
     lng: toCoordinate(row.data.map_lng, 180),
-    phone: clean(row.data.phone),
+    phone: toPhone(row.data.phone),
     website: toWebsite(row.data.website),
     brands: ["Ice-O-Matic"],
     evidenceLabel: "Listed by Ice-O-Matic",

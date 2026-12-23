@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Connector, ConnectorContext } from "../connector";
 import { looseNumber, looseString, parseWith } from "../core/parse";
-import { clean, joinAddress, toCoordinate, toWebsite } from "../core/text";
+import { clean, joinAddress, toCoordinate, toPhone, toWebsite } from "../core/text";
 import type { Listing, ListingKind } from "../types";
 
 const SOURCE = "alto-shaam";
@@ -50,7 +50,7 @@ export function normalizeAltoShaam(rows: AltoShaamRow[], seenAt: string): Listin
         address: joinAddress([row.street, row.city]),
         lat: toCoordinate(row.lat, 90),
         lng: toCoordinate(row.long, 180),
-        phone: clean(row.phone) ?? clean(row.phone2),
+        phone: toPhone(row.phone) ?? toPhone(row.phone2),
         website: toWebsite(row.website),
         brands: ["Alto-Shaam"],
         evidenceLabel: `Listed by Alto-Shaam (${type.label})`,

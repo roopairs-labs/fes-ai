@@ -47,10 +47,23 @@ export function toCoordinate(value: unknown, limit: 90 | 180): number | null {
   return n;
 }
 
+/** An email address anywhere in the value, or a mailto: link. Contact emails are never republished. */
+const EMAIL_LIKE = /^mailto:|[^\s@<>"'(),;:]+@[^\s@<>"'(),;:]+\.[a-z]{2,}/i;
+
+export function isEmailLike(value: string): boolean {
+  return EMAIL_LIKE.test(value);
+}
+
+/** Some sources put a contact email in a phone field; that is never a phone. */
+export function toPhone(value: string | null | undefined): string | null {
+  const text = clean(value);
+  return text && !isEmailLike(text) ? text : null;
+}
+
 export function toWebsite(value: string | null | undefined): string | null {
   const text = clean(value);
   // An email typed into a website field would otherwise become https://user@host/.
-  if (!text || text.includes("@")) return null;
+  if (!text || text.includes("@") || isEmailLike(text)) return null;
   const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text}`;
   try {
     return new URL(withScheme).toString();
