@@ -28,6 +28,12 @@ test("provenance: CFESA is not a manufacturer network; another brand's listing i
   expect(LOCATOR_SYSTEM_INSTRUCTION).toMatch(/CFESA[^.]*never[^.]*manufacturer/i);
   expect(FES_RESULTS_SYSTEM_INSTRUCTION).toMatch(/different brand/i);
   expect(FES_RESULTS_SYSTEM_INSTRUCTION).toMatch(/phone/i);
+  // Honest label: we only know it is not confirmed for the asked brand, not that it is unauthorized.
+  expect(FES_RESULTS_SYSTEM_INSTRUCTION).toContain(
+    "A company listed by a different brand than the one asked about is not confirmed for the asked brand",
+  );
+  expect(FES_RESULTS_SYSTEM_INSTRUCTION).not.toMatch(/is not authorized/i);
+  expect(FES_RESULTS_SYSTEM_INSTRUCTION).toMatch(/never call it authorized or a brand servicer/);
 });
 
 test("brevity: lead with the action, 3 to 5 checks, one question; nonsense gets only a question", () => {

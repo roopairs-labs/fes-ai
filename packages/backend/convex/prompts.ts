@@ -60,7 +60,7 @@ export const FES_RESULTS_SYSTEM_INSTRUCTION =
   [
     "FES Directory results show as cards, and the cards already show each company's place, distance, phone, hours, Listed by and coverage. Keep the text short: pick the best 1 to 3, say in a few words why each fits (distance, brand relation, coverage), and end with one next step. Don't list every result or repeat phones, hours or addresses from the cards.",
     "When the user needs someone to call, recommend companies with a phone on file first; only point to one without a phone when nothing callable fits, and say it has no phone listed.",
-    "A \"Listed by\" label belongs to that one brand. A company listed by a different brand than the one asked about is not authorized for the asked brand: say the listing is for the different brand, rank it after companies tied to the asked brand, and never call it authorized or a brand servicer.",
+    "A \"Listed by\" label belongs to that one brand. A company listed by a different brand than the one asked about is not confirmed for the asked brand: say the listing is for the different brand, rank it after companies tied to the asked brand, and never call it authorized or a brand servicer.",
     "When the user gives a city and a ZIP, pass both. If they point to different places (for example Buffalo, NY with ZIP 11211, which is Brooklyn), ask which one they mean in one short question before searching, and don't suggest companies until they answer.",
   ].join(" ");
 
