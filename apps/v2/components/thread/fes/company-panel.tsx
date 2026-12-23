@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAction } from "convex/react";
-import { IconBuildingStore, IconLoader2 } from "@tabler/icons-react";
+import { IconArrowLeft, IconBuildingStore, IconLoader2 } from "@tabler/icons-react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { FesToolOutput } from "@whirl/backend/convex/fes/schemas";
 
@@ -27,10 +27,13 @@ export function CompanyPanelBody({
   slug,
   profile,
   fullscreen,
+  onBack,
 }: {
   slug: string;
   profile?: Profile;
   fullscreen: boolean;
+  /** Set when the profile was opened from the results map. */
+  onBack?: () => void;
 }) {
   const state = useCompanyProfile(slug, profile);
   const name = state.status === "ready" ? state.profile.company.name : titleFromSlug(slug);
@@ -39,9 +42,21 @@ export function CompanyPanelBody({
   return (
     <>
       <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border px-4">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-black/[0.04] text-muted-foreground dark:bg-white/[0.06]">
-          <IconBuildingStore size={16} />
-        </span>
+        {onBack ? (
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back to map"
+            title="Back to map"
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-black/[0.04] text-muted-foreground transition-colors duration-150 hover:bg-black/[0.07] hover:text-foreground dark:bg-white/[0.06] dark:hover:bg-white/[0.1]"
+          >
+            <IconArrowLeft size={16} />
+          </button>
+        ) : (
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-black/[0.04] text-muted-foreground dark:bg-white/[0.06]">
+            <IconBuildingStore size={16} />
+          </span>
+        )}
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[13.5px]/4 font-medium" title={name}>
             {name}

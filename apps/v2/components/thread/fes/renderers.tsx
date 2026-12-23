@@ -13,6 +13,10 @@ import { ListingResults } from "./listing-results";
 type FesCard<K extends FesPhaseKind> = ComponentType<{
   result: FesResultFor<K>;
   animate: boolean;
+  /** Stable per saved phase: names this result's map in the side panel. */
+  mapId: string;
+  /** The reply is still streaming, so the result just arrived. */
+  live: boolean;
 }>;
 
 /* One renderer per FES phase kind. Streaming shows a skeleton, a failed call
@@ -24,11 +28,19 @@ function fesRenderer<K extends FesPhaseKind>(
   Card: FesCard<NoInfer<K>>,
   skeleton: { rows: number; label: string },
 ): PhaseRenderer {
-  return function renderFesPhase({ phase, key, animate }) {
+  return function renderFesPhase({ phase, key, animate, order, messageId, phaseIndex, messageTerminal }) {
     if (phase.pending) return <FesSkeleton key={key} rows={skeleton.rows} label={skeleton.label} />;
     if (phase.error) return <FesErrorNotice key={key} message={phase.error} />;
     if (!phase.fes) return null;
-    return <Card key={key} result={phase.fes as FesResultFor<K>} animate={animate} />;
+    return (
+      <Card
+        key={key}
+        result={phase.fes as FesResultFor<K>}
+        animate={animate}
+        mapId={`fes:${messageId ?? "thread"}:${phaseIndex ?? order}`}
+        live={!messageTerminal}
+      />
+    );
   };
 }
 

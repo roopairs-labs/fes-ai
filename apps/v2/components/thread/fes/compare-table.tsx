@@ -1,13 +1,16 @@
 "use client";
 
+import { useMemo } from "react";
 import { motion } from "motion/react";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
 import { openCompanyPanel } from "@/lib/artifact-panel";
 import { rise } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { NOT_ON_FILE, sentenceCase, titleFromSlug } from "./fes-format";
+import { NOT_ON_FILE, plural, sentenceCase, titleFromSlug } from "./fes-format";
 import { WELL } from "./fes-ui";
+import { MapToggle, useMapOpen } from "./map/map-toggle";
+import { mapViewFromCompare } from "./map/map-view";
 
 /* compare_companies as a table: one row per field, one column per company.
    "Not on file" stays muted so real differences stand out. Scrolls sideways
@@ -15,10 +18,14 @@ import { WELL } from "./fes-ui";
 export function CompareTable({
   result,
   animate,
+  mapId = "fes-map",
 }: {
   result: FesResultFor<"fes_compare">;
   animate: boolean;
+  mapId?: string;
 }) {
+  const view = useMemo(() => mapViewFromCompare(result, mapId), [result, mapId]);
+  const mapOpen = useMapOpen(view?.id);
   const slugs = Array.isArray(result.input.slugs)
     ? result.input.slugs.filter((slug): slug is string => typeof slug === "string")
     : [];
@@ -29,58 +36,68 @@ export function CompareTable({
   return (
     <motion.section
       {...(animate ? rise(0) : { initial: false })}
-      className={cn(WELL, "mb-2 w-full max-w-2xl overflow-x-auto px-1 py-1")}
+      className="mb-2 flex w-full max-w-2xl flex-col gap-2"
     >
-      <table className="w-full min-w-[32rem] border-collapse text-left text-[13px]/5">
-        <thead>
-          <tr>
-            <th className="w-32 px-3 py-2.5 font-normal text-muted-foreground" scope="col">
-              Compared
-            </th>
-            {Array.from({ length: width }, (_, i) => {
-              const column = columns[i];
-              return (
-                <th key={column?.slug ?? i} scope="col" className="px-3 py-2.5 align-bottom font-medium">
-                  {column ? (
-                    <button
-                      type="button"
-                      className="line-clamp-2 text-left underline-offset-2 hover:underline"
-                      onClick={() => openCompanyPanel(column.slug)}
-                    >
-                      {column.name}
-                    </button>
-                  ) : (
-                    `Company ${i + 1}`
-                  )}
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {result.output.rows.map((row) => (
-            <tr key={row.field} className="border-t border-black/[0.06] dark:border-white/[0.06]">
-              <th scope="row" className="px-3 py-2.5 align-top font-normal text-muted-foreground">
-                {sentenceCase(row.field)}
+      {view && (
+        <div className="flex items-center gap-2">
+          <p className="min-w-0 flex-1 truncate text-[12.5px]/4 text-muted-foreground">
+            Side by side · {plural(view.companies.length, "company", "companies")}
+          </p>
+          <MapToggle view={view} open={mapOpen} label="Show on map" />
+        </div>
+      )}
+      <div className={cn(WELL, "w-full overflow-x-auto px-1 py-1")}>
+        <table className="w-full min-w-[32rem] border-collapse text-left text-[13px]/5">
+          <thead>
+            <tr>
+              <th className="w-32 px-3 py-2.5 font-normal text-muted-foreground" scope="col">
+                Compared
               </th>
               {Array.from({ length: width }, (_, i) => {
-                const value = row.values[i] ?? NOT_ON_FILE;
+                const column = columns[i];
                 return (
-                  <td
-                    key={i}
-                    className={cn(
-                      "px-3 py-2.5 align-top",
-                      value === NOT_ON_FILE && "text-muted-foreground",
+                  <th key={column?.slug ?? i} scope="col" className="px-3 py-2.5 align-bottom font-medium">
+                    {column ? (
+                      <button
+                        type="button"
+                        className="line-clamp-2 text-left underline-offset-2 hover:underline"
+                        onClick={() => openCompanyPanel(column.slug)}
+                      >
+                        {column.name}
+                      </button>
+                    ) : (
+                      `Company ${i + 1}`
                     )}
-                  >
-                    {value}
-                  </td>
+                  </th>
                 );
               })}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {result.output.rows.map((row) => (
+              <tr key={row.field} className="border-t border-black/[0.06] dark:border-white/[0.06]">
+                <th scope="row" className="px-3 py-2.5 align-top font-normal text-muted-foreground">
+                  {sentenceCase(row.field)}
+                </th>
+                {Array.from({ length: width }, (_, i) => {
+                  const value = row.values[i] ?? NOT_ON_FILE;
+                  return (
+                    <td
+                      key={i}
+                      className={cn(
+                        "px-3 py-2.5 align-top",
+                        value === NOT_ON_FILE && "text-muted-foreground",
+                      )}
+                    >
+                      {value}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </motion.section>
   );
 }

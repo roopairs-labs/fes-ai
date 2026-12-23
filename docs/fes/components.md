@@ -8,11 +8,11 @@ Code lives in `apps/v2/components/thread/fes/`. Fixtures are in `apps/v2/test/fi
 
 | Phase kind | Tools | Card | Side panel |
 |---|---|---|---|
-| `fes_listings` | `search_companies`, `nearby`, `find_by_brand` | `ListingResults` of `ListingCard` | `company` (open profile) |
+| `fes_listings` | `search_companies`, `nearby`, `find_by_brand` | `ListingResults` of `ListingRow` | `map` (opens itself on wide screens), `company` |
 | `fes_company` | `get_company` | `CompanyCard` (summary row) | `company`, with the loaded profile |
-| `fes_coverage` | `check_coverage` | `CoverageCheck` | `company` |
+| `fes_coverage` | `check_coverage` | `CoverageCheck` | `company`, `map` (Show on map) |
 | `fes_brands` | `list_brands`, `get_brand` | `BrandResults` | none |
-| `fes_compare` | `compare_companies` | `CompareTable` | none |
+| `fes_compare` | `compare_companies` | `CompareTable` | `map` (Show on map) |
 
 FES renderers register in `components/thread/fes/renderers.tsx`, keyed by phase kind (`satisfies Record<FesPhaseKind, PhaseRenderer>`, so a missing kind fails typecheck). `phase-cards.tsx` looks every kind up in one registry map instead of a switch.
 
@@ -21,7 +21,7 @@ FES renderers register in `components/thread/fes/renderers.tsx`, keyed by phase 
 | Component | Props | Notes |
 |---|---|---|
 | `ListingResults` | `result: FesResultFor<"fes_listings">`, `animate: boolean` | Header line from the tool: "Near {origin}", "{brand}", or the query. Notes from the server show under the list. More than 6 results collapse behind "Show all N". |
-| `ListingCard` | `card: CompanyCard` | Name, types, place and miles, Listed-by evidence, coverage pill (only when `coverage` exists), hours line, Call (`tel:`), Open profile. |
+| `ListingRow` | `card`, `index`, `selected`, `unmapped`, `onSelect`, `onOpenProfile` | Compact row: number matching its map pin, name, place, miles and hours on one line, Listed-by evidence and coverage pill, icon actions Call (`tel:`) and Open profile. Clicking the row highlights the company on the map. "Location not mapped" once the lookup finds nothing to pin. |
 | `CompanyCard` | `result: FesResultFor<"fes_company">` | Name, types, place, location count, Open profile. Opens the panel with data already loaded. |
 | `CompanyPanel` | `slug: string`, `profile?: GetCompanyOutput` | Loads `api.fes.actions.getCompany` when `profile` is missing. Tabs: Overview, Brands and services, Coverage and locations, Credentials, Company. |
 | `CoverageCheck` | `result: FesResultFor<"fes_coverage">` | Big state line, reason, nearest branch, evidence. Company name falls back to the slug. |
@@ -55,3 +55,12 @@ Each component handles these. "n/a" means the state can't happen for that tool.
 ## Tokens
 
 Cards use Whirl's existing classes (`bg-card`, `border-border`, `text-muted-foreground`, `rounded-lg`) and the `--fes-*` variables from the token contract with literal fallbacks, for example `text-[var(--fes-green-text,#177A4F)]`. W1 maps the variables in `globals.css`, light and dark. One dark button per card at most (Call).
+
+## Results map
+
+`components/thread/fes/map/`. A fresh listings result opens the `map` side panel on screens 768px and wider; on a phone the list's Map button opens it as the full-screen sheet. Coverage and compare cards have "Show on map".
+
+- Tiles and styles: OpenFreeMap (`positron` light, `dark` dark). Free, no key. MapLibre GL loads only when a map opens (`next/dynamic`), and its worker ships as an asset via `setWorkerUrl`.
+- Coordinates: FES listing cards carry none today. `companyCardSchema` accepts optional `lat`/`lng` so they pass through once the directory sends them. Until then `lib/fes-locations.ts` looks each company up with the existing `api.fes.actions.getCompany` action (4 at a time, cached, max 200 entries) and `pickLocation` pins the location nearest the searched place, else the one in the card's city, else the headquarters.
+- Selection is shared by the list and map (`lib/fes-map-selection.ts`): a row click moves the map to its pin, a pin click highlights and scrolls to its row. The floating card offers Call and Open profile; the profile panel then shows "Back to map".
+- Companies with nothing to pin are listed in the panel footer and on their rows as "Location not mapped".
