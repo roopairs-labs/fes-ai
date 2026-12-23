@@ -515,3 +515,58 @@ describe("branching and rollback (item 6)", () => {
     await expect(decide(approvalId)).rejects.toThrow(/doesn't exist/);
   });
 });
+
+describe("approve while generating, and the run's outcome (item 7)", () => {
+  test("approving mid-reply queues one continuation that starts when the reply settles", async () => {
+    const { t, request, decide, threadId } = await setup();
+    const approvalId = await request();
+    const live = await t.run((ctx) =>
+      ctx.db.insert("messages", {
+        threadId,
+        userId: "alice",
+        role: "assistant",
+        content: "",
+        createdAt: Date.now() + 10,
+        updatedAt: Date.now() + 10,
+        status: "streaming",
+      }),
+    );
+    await decide(approvalId);
+    const usersBefore = await t.run((ctx) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_role", (q) => q.eq("threadId", threadId).eq("role", "user"))
+        .collect(),
+    );
+    expect(usersBefore).toEqual([]);
+    expect((await t.run((ctx) => ctx.db.get(approvalId)))?.continuation).toBe("queued");
+
+    await t.mutation(internal.inference.setAssistantStatus, {
+      assistantId: live,
+      status: "complete",
+    });
+    // A second settle must not start a second continuation.
+    await t.mutation(internal.messageQueue.drain, { threadId });
+    const users = await t.run((ctx) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_role", (q) => q.eq("threadId", threadId).eq("role", "user"))
+        .collect(),
+    );
+    expect(users).toHaveLength(1);
+    expect(users[0].approvalContinuation).toBe(approvalId);
+  });
+
+  test("the card records that the approved call ran", async () => {
+    const { t, request, decide, consume, assistantId } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    expect(await consume()).toBe(approvalId);
+    await t.mutation(internal.agentApprovals.recordApprovalOutcome, {
+      approvalId,
+      ok: true,
+    });
+    const card = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases?.[0];
+    expect(card).toMatchObject({ decision: "approved", outcome: "executed" });
+  });
+});
