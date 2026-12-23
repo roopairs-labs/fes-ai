@@ -1,0 +1,13 @@
+{
+  "clientId": 7654,
+  "apiKey": "REDACTED-RUNTIME-KEY",
+  "currentInterfaceConfigurationID": 25984,
+  "interfaceConfigCategories": [
+    {
+      "categoryId": 109648
+    },
+    {
+      "categoryId": 109666
+    }
+  ]
+}

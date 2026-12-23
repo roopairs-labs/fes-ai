@@ -9,14 +9,30 @@ describe("registry", () => {
     expect(BLOCKED_SOURCES.map((s) => s.id).sort()).toEqual(
       [
         "allpoints",
+        "beverage-air",
+        "cleveland",
+        "delfield",
+        "frymaster",
+        "garland",
         "henny-penny",
+        "hobart",
+        "hoshizaki",
         "middleby-advantage",
         "parts-town",
+        "scotsman",
+        "traulsen",
+        "vulcan",
         "webstaurantstore",
         "welbilt-kitchencare",
       ].sort(),
     );
     for (const source of BLOCKED_SOURCES) expect(source.terms.reason.length).toBeGreaterThan(10);
+  });
+
+  test("no parts retailer is ever a runnable source", () => {
+    const retailers = ["parts-town", "partstown", "allpoints", "webstaurantstore"];
+    for (const c of CONNECTORS) expect(retailers).not.toContain(c.id);
+    expect(CONNECTORS.some((c) => /parts\s*town/i.test(`${c.name} ${c.homepage}`))).toBe(false);
   });
 
   test("every runnable connector records allowed or unclear terms", () => {

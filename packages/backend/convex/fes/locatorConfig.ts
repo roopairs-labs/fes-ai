@@ -2,15 +2,18 @@
 
    The terms stance for each source is recorded in packages/connectors/README.md
    ("Connectors and terms") and in each connector's `terms` field. A source is
-   ON only when its terms were judged "allowed" there. Every "unclear" source
-   stays OFF until someone reads its terms again and flips it here on purpose.
-   Blocked sources have no fetch code at all and are not listed. */
+   ON only when its terms were judged "allowed" there. An "unclear" source
+   stays OFF ("Off pending a terms check.") until someone reads its terms again
+   and flips it here on purpose. Blocked sources (terms or robots.txt forbid
+   automation or reuse, e.g. Hobart, Hoshizaki) have no fetch code and are not listed. */
 
 export type SourceSwitch = {
   enabled: boolean;
   /** Why it is on or off, in plain words. Shown to the model when it is off. */
   reason: string;
 };
+
+const ALLOWED = "Terms judged allowed: robots.txt allows the locator call and no website terms ban automation or reuse.";
 
 export const LOCATOR_SOURCES: Readonly<Record<string, SourceSwitch>> = {
   cfesa: {
@@ -21,22 +24,12 @@ export const LOCATOR_SOURCES: Readonly<Record<string, SourceSwitch>> = {
     enabled: true,
     reason: "Terms judged allowed: robots.txt allows the locator call and the terms have no anti-automation clause.",
   },
-  hobart: {
-    enabled: false,
-    reason: "Off pending a terms check (terms unclear).",
-  },
-  "alto-shaam": {
-    enabled: false,
-    reason: "Off pending a terms check (terms unclear).",
-  },
-  hoshizaki: {
-    enabled: false,
-    reason: "Off pending a terms check (terms unclear).",
-  },
-  pitco: {
-    enabled: false,
-    reason: "Off pending a terms check (terms unclear).",
-  },
+  "alto-shaam": { enabled: true, reason: ALLOWED },
+  pitco: { enabled: true, reason: ALLOWED },
+  southbend: { enabled: true, reason: ALLOWED },
+  rational: { enabled: true, reason: ALLOWED },
+  "ice-o-matic": { enabled: true, reason: ALLOWED },
+  jackson: { enabled: true, reason: ALLOWED },
 };
 
 /** Spacing between requests to one host, across every action. */
@@ -63,6 +56,13 @@ export const BRAND_ALIASES: Readonly<Record<string, string>> = {
   hobartservice: "Hobart",
   hoshizakiamerica: "Hoshizaki",
   pitcofrialator: "Pitco",
+  rationalag: "Rational",
+  rationalusa: "Rational",
+  icematic: "Ice-O-Matic",
+  jacksonwws: "Jackson",
+  jacksonwarewashing: "Jackson",
+  jacksonwarewashingsystems: "Jackson",
+  southbendnc: "Southbend",
 };
 
 export function isSourceEnabled(id: string): boolean {

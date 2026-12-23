@@ -13,22 +13,26 @@ describe("search", () => {
     expect(result.location).toEqual({ lat: 37.7593, lng: -122.4836, zip: "94122" });
     expect(result.sources.map((s) => [s.source, s.status])).toEqual([
       ["cfesa", "ok"],
-      ["hobart", "ok"],
       ["alto-shaam", "ok"],
-      ["hoshizaki", "ok"],
       ["true-mfg", "ok"],
       ["pitco", "ok"],
+      ["southbend", "ok"],
+      ["rational", "ok"],
+      ["ice-o-matic", "ok"],
+      ["jackson", "ok"],
     ]);
     const counts = Object.fromEntries(
       result.sources.map((s) => [s.source, s.status === "ok" ? s.count : -1]),
     );
     expect(counts).toEqual({
       cfesa: 0,
-      hobart: 13,
       "alto-shaam": 7,
-      hoshizaki: 7,
       "true-mfg": 3,
       pitco: 2,
+      southbend: 3,
+      rational: 10,
+      "ice-o-matic": 7,
+      jackson: 1,
     });
     const distances = result.results.map((r) => r.distanceMiles);
     expect(distances).toEqual([...distances].sort((a, b) => a - b));
@@ -39,16 +43,16 @@ describe("search", () => {
   });
 
   test("a brand narrows to sources that vouch for that brand", async () => {
-    const result = await client().client.search({ zip: "94122", brand: "hobart" });
+    const result = await client().client.search({ zip: "94122", brand: "rational" });
     expect(result.sources.filter((s) => s.status === "ok").map((s) => s.source)).toEqual([
-      "hobart",
+      "rational",
     ]);
     expect(result.sources.find((s) => s.source === "cfesa")).toEqual({
       source: "cfesa",
       status: "skipped",
       reason: "does not list brands",
     });
-    expect(result.results.every((r) => r.brands.includes("Hobart"))).toBe(true);
+    expect(result.results.every((r) => r.brands.includes("Rational"))).toBe(true);
   });
 
   test("a kind keeps only that kind", async () => {
@@ -83,8 +87,8 @@ describe("search", () => {
     const { client: c, seen } = client();
     await c.search({ zip: "94122" });
     await c.search({ lat: 40.71, lng: -74.0 });
-    expect(seen.filter((r) => r.url.pathname === "/locations")).toHaveLength(1);
-    expect(seen.filter((r) => r.url.pathname === "/ServiceRepLocator/")).toHaveLength(1);
+    expect(seen.filter((r) => r.url.pathname.endsWith("/servicepartnerjson.json"))).toHaveLength(1);
+    expect(seen.filter((r) => r.url.pathname === "/find-an-agent/")).toHaveLength(1);
   });
 
   test("rejects a malformed ZIP before any request", async () => {

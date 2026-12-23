@@ -1,6 +1,6 @@
 # @fes/connectors
 
-Typed connectors for public commercial food equipment locators: OEM service networks, dealer and rep lists, and trade directories. Every connector returns the same `Listing` shape with an honest evidence label such as "Listed by Hobart".
+Typed connectors for public commercial food equipment locators: OEM service networks, dealer and rep lists, and trade directories. Every connector returns the same `Listing` shape with an honest evidence label such as "Listed by Rational".
 
 This package only exports an API. The native chat tools and the MCP server call it. It holds no Dirstarter code and no secrets.
 
@@ -9,7 +9,7 @@ This package only exports an API. The native chat tools and the MCP server call 
 ```ts
 import { createConnectorClient, search } from "@fes/connectors";
 
-const result = await search({ zip: "94122", brand: "Hobart", radiusMiles: 50 });
+const result = await search({ zip: "94122", brand: "Rational", radiusMiles: 50 });
 result.results; // Listing & { distanceMiles }, nearest first
 result.sources; // per connector: ok (count), skipped (reason) or error (message)
 
@@ -24,7 +24,7 @@ await client.run("alto-shaam", { lat: 37.76, lng: -122.48 });
 
 The chat calls this package through one native Convex tool, `manufacturer_locator` (`packages/backend/convex/fes/locator.ts`), for when FES Directory has nothing for a brand and place. It takes a brand and a ZIP (or "City, ST", resolved to a ZIP with Zippopotam) and returns service agents only.
 
-- **Sources on or off**: `packages/backend/convex/fes/locatorConfig.ts`. Only sources marked `allowed` below are on (CFESA, True). Every `unclear` source is off pending a terms check. A test fails if an unclear source is switched on without changing its terms entry here.
+- **Sources on or off**: `packages/backend/convex/fes/locatorConfig.ts`. Only sources marked `allowed` below are on (CFESA, True, Alto-Shaam, Pitco, Southbend, Rational, Ice-O-Matic, Jackson). An `unclear` source stays off pending a terms check. A test fails if an unclear source is switched on without changing its terms entry here, or if the set of sources that are on changes without the test changing too.
 - **Labels**: a row from a manufacturer's own locator reads exactly "Listed by <manufacturer>". A CFESA row reads "Per CFESA" and is shown whatever brand was asked, since CFESA does not say which brands a member covers. Coverage and hours always read "Coverage not confirmed" and "Hours not confirmed", because no source publishes them.
 - **Cache**: answers, full lists and geocodes live 24 h in the Convex `connectorCache` table (`ConnectorClientOptions.store`). A partial answer (a source failed) is not cached.
 - **Rate limit**: every request first claims a slot in the Convex `connectorHostSlots` table, so all actions together send at most one request per 2 s to any host, on top of robots.txt Crawl-delay. The User-Agent is `USER_AGENT` above.
@@ -35,18 +35,25 @@ The chat calls this package through one native Convex tool, `manufacturer_locato
 | id | Source | Mode | Kinds | Terms |
 |---|---|---|---|---|
 | `cfesa` | CFESA member directory (Directorist REST) | full list | service_agent | allowed |
-| `hobart` | Hobart Find Service (embedded settings + ZIP search) | full list | service_agent, parts, dealer, corporate | unclear |
-| `alto-shaam` | Alto-Shaam How to Buy (`RsdListing/GetData`) | full list | service_agent, dealer, rep | unclear |
-| `hoshizaki` | Hoshizaki service rep locator (embedded `accountData`) | full list | service_agent | unclear |
+| `alto-shaam` | Alto-Shaam How to Buy (`RsdListing/GetData`) | full list | service_agent, dealer, rep | allowed |
 | `true-mfg` | True service locator (WP Store Locator) | near point | service_agent | allowed |
-| `pitco` | Pitco ASAP locator (generic Bullseye client) | near ZIP | service_agent | unclear |
+| `pitco` | Pitco ASAP locator (generic Bullseye client) | near ZIP | service_agent | allowed |
+| `southbend` | Southbend service agents (Bullseye, shared with Crown; Southbend category only) | near ZIP | service_agent | allowed |
+| `rational` | Rational Service Partner (`servicepartnerjson.json`) | full list | service_agent | allowed |
+| `ice-o-matic` | Ice-O-Matic Find a Service Technician (Store Locator Widgets JSON) | full list | service_agent | allowed |
+| `jackson` | Jackson Find a Service Agent (embedded `markers[]`) | full list | service_agent | allowed |
+| `hobart`, `vulcan`, `traulsen` | ITW Food Equipment Group Terms of Use ban republishing or storing site material without consent | | | blocked |
+| `hoshizaki` | Hoshizaki Website Terms of Use ban reproducing or republishing content, including data compilations | | | blocked |
+| `frymaster`, `garland`, `cleveland`, `delfield`, `scotsman`, `beverage-air` | Welbilt Terms of Use ban "any robot, spider or other automatic device" | | | blocked |
 | `welbilt-kitchencare`, `parts-town`, `allpoints`, `webstaurantstore`, `henny-penny`, `middleby-advantage` | | | | blocked |
+
+Not built, and why: Manitowoc Ice (unclear: the site's "Terms of use" link is app terms and its legal link goes to Pentair, whose website terms ban robots; the locator is an ASP.NET postback, not a data endpoint) and Continental (terms allow it, but the locator is one PDF per state with no coordinates). Every verdict, with the clause quoted and its URL, is in [`docs/fes/research/locator-terms-2026-12-23.md`](../../docs/fes/research/locator-terms-2026-12-23.md). Parts retailers are never a source.
 
 The stance, recorded per connector in code:
 
 - **allowed**: robots.txt allows the path and the terms have no anti-automation clause.
-- **unclear**: robots.txt allows the path, but no readable terms were found. Unclear is not permission. Re-check before launch.
-- **blocked**: the terms ban automated access or robots.txt disallows the path. A blocked source has no fetch code, and `getConnector` / `client.run` throw `ConnectorBlockedError` for it. The reason is in `src/registry.ts`.
+- **unclear**: robots.txt allows the path, but the terms that apply could not be pinned down. Unclear is not permission. Re-check before switching on.
+- **blocked**: the terms ban automated access or reuse of the data, or robots.txt disallows the path. A blocked source has no fetch code, and `getConnector` / `client.run` throw `ConnectorBlockedError` for it. The reason is in `src/registry.ts`.
 
 Every request goes through `PoliteHttp`: a User-Agent that names FES AI and links here, a 15 s timeout, robots.txt read before the first request to each host (cached for 24 h), and requests to one host spaced by max(1 s, Crawl-delay). Hosts with Crawl-delay 10 (True) therefore take about 10 s on a cold client. Errors never echo a key from a URL. Full lists and the Bullseye page config are cached per client (6 h by default).
 

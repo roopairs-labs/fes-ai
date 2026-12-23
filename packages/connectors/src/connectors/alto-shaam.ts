@@ -71,9 +71,9 @@ export const altoShaam: Connector = {
   name: "Alto-Shaam How to Buy",
   homepage: "https://www.alto-shaam.com/",
   terms: {
-    status: "unclear",
-    checkedOn: "2026-12-22",
-    note: "robots.txt blocks only /admin, /my-account and /search. The terms page has no anti-automation text.",
+    status: "allowed",
+    checkedOn: "2026-12-23",
+    note: "robots.txt blocks only /admin, /my-account and /search. The site's Terms & Conditions page holds sales and purchase terms only; no website terms restrict automated access or reuse.",
   },
   brands: ["Alto-Shaam"],
   kinds: ["service_agent", "dealer", "rep"],

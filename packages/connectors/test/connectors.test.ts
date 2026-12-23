@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { normalizeAltoShaam, parseAltoShaam } from "../src/connectors/alto-shaam";
 import { normalizeCfesa, parseCfesaPage } from "../src/connectors/cfesa";
-import { normalizeHobart, parseHobartPage, parseHobartZipSearch } from "../src/connectors/hobart";
-import { normalizeHoshizaki, parseHoshizakiPage } from "../src/connectors/hoshizaki";
+import { normalizeIceOMatic, parseIceOMatic } from "../src/connectors/ice-o-matic";
+import { normalizeJackson, parseJacksonPage } from "../src/connectors/jackson";
+import { normalizeRational, parseRational } from "../src/connectors/rational";
 import { normalizeTrue, parseTrueStoreSearch } from "../src/connectors/true-mfg";
 import { SourceFormatError } from "../src/core/errors";
+import { normalizeBullseye } from "../src/connectors/bullseye";
+import { getConnector } from "../src/registry";
 import { createConnectorClient } from "../src/search";
 import type { Listing } from "../src/types";
 import { FIXTURE_ZIP, REDACTED_KEY } from "./fixture-constants";
@@ -50,38 +53,6 @@ describe("CFESA", () => {
   });
 });
 
-describe("Hobart", () => {
-  test("splits the embedded list by Hobart's own location types", async () => {
-    const rows = normalizeHobart(
-      parseHobartPage(await fixture("hobart-locations.html")),
-      SEEN_AT,
-      null,
-    );
-    expect(rows).toHaveLength(856);
-    expect(countBy(rows)).toEqual({ corporate: 35, dealer: 680, parts: 89, service_agent: 52 });
-    expect(rows.every((r) => r.brands.join() === "Hobart")).toBe(true);
-  });
-
-  test("labels the location Hobart's ZIP search names as nearest", async () => {
-    const nearest = parseHobartZipSearch(await json("hobart-zipsearch.json"));
-    expect(nearest.nearestIds).toEqual(["1815"]);
-    const rows = normalizeHobart(parseHobartPage(await fixture("hobart-locations.html")), SEEN_AT, {
-      zip: FIXTURE_ZIP,
-      ids: nearest.nearestIds,
-    });
-    const bayArea = rows.find((r) => r.name === "Hobart Service Bay Area");
-    expect(bayArea?.evidenceLabel).toBe(
-      "Listed by Hobart (Parts Locations, Hobart's nearest location for 94122)",
-    );
-    expect(bayArea?.address).not.toContain("<br");
-    expect(rows.filter((r) => r.evidenceLabel.includes("nearest"))).toHaveLength(1);
-  });
-
-  test("a page without the settings script is a format error", () => {
-    expect(() => parseHobartPage("<html></html>")).toThrow(SourceFormatError);
-  });
-});
-
 describe("Alto-Shaam", () => {
   test("one call yields service agents, dealers and reps", async () => {
     const rows = normalizeAltoShaam(parseAltoShaam(await json("alto-shaam-getdata.json")), SEEN_AT);
@@ -103,25 +74,6 @@ describe("Alto-Shaam", () => {
     const call = seen.find((r) => r.url.pathname === "/en-US/RsdListing/GetData");
     expect(call?.method).toBe("POST");
     expect(call?.headers.get("x-requested-with")).toBe("XMLHttpRequest");
-  });
-});
-
-describe("Hoshizaki", () => {
-  test("keeps commercial reps, drops residential-only ones, and keeps the preferred flag", async () => {
-    const rows = normalizeHoshizaki(
-      parseHoshizakiPage(await fixture("hoshizaki-locator.html")),
-      SEEN_AT,
-    );
-    expect(rows).toHaveLength(1241 - 15);
-    expect(rows.some((r) => r.evidenceLabel.includes("Residential Only"))).toBe(false);
-    expect(rows.filter((r) => r.evidenceLabel.includes("preferred rep")).length).toBeGreaterThan(0);
-    const dm = rows.find((r) => r.name === "DM Air Conditioning & Refrigeration");
-    expect(dm).toMatchObject({
-      address: "74-4903 Mamalahoa Hwy, Holualoa, HI 96725, USA",
-      evidenceLabel: "Listed by Hoshizaki (Commercial & Residential)",
-      lat: 19.79929,
-      lng: -155.90363,
-    });
   });
 });
 
@@ -190,5 +142,133 @@ describe("Bullseye (Pitco)", () => {
       1,
     );
     expect(seen.filter((r) => r.url.pathname.endsWith("DoSearch2"))).toHaveLength(2);
+  });
+});
+
+describe("Bullseye (Southbend)", () => {
+  test("keeps only rows in the Southbend category of the shared Southbend and Crown interface", async () => {
+    const { transport, seen } = fixtureTransport();
+    const result = await createConnectorClient({ transport, sleep: noSleep }).run("southbend", {
+      zip: FIXTURE_ZIP,
+      radiusMiles: 50,
+    });
+    const search = seen.find((r) => r.url.pathname === "/RestSearch.svc/DoSearch2")?.url
+      .searchParams;
+    expect(search?.get("ClientId")).toBe("7654");
+    expect(search?.get("CategoryLimiterIDs")).toBe("109648,109666");
+    expect(search?.get("ApiKey")).toBe(REDACTED_KEY);
+    expect(result.results.map((r) => r.name).sort()).toEqual(
+      ["C & S Food Equipment", "P & D - Nacps", "Pacific Standard Service"].sort(),
+    );
+    expect(result.results[0]).toMatchObject({
+      source: "southbend",
+      brands: ["Southbend"],
+      evidenceLabel: "Listed by Southbend (Southbend Service Agents)",
+      sourceUrl: "https://carter-hoffmann.bullseyelocations.com/pages/SouthbendCrownServiceAgents",
+    });
+  });
+
+  test("a row only in another brand's category is dropped", () => {
+    const southbend = getConnector("southbend");
+    expect(southbend.brands).toEqual(["Southbend"]);
+    const rows = normalizeBullseye(
+      {
+        id: "southbend",
+        name: "x",
+        brand: "Southbend",
+        subdomain: "carter-hoffmann",
+        interfaceName: "SouthbendCrownServiceAgents",
+        pagePath: "pages",
+        category: "Southbend Service Agents",
+        kind: "service_agent",
+        terms: { status: "allowed", checkedOn: "2026-12-23", note: "test" },
+      },
+      [
+        { Id: 1, Name: "Crown Only", CategoryNames: "Crown Service Agents" },
+        { Id: 2, Name: "Both", CategoryNames: "Crown Service Agents,Southbend Service Agents" },
+      ],
+      SEEN_AT,
+    );
+    expect(rows.map((r) => r.name)).toEqual(["Both"]);
+  });
+});
+
+describe("Rational", () => {
+  test("normalizes the Service Partner file with coordinates and a plain Listed by Rational label", async () => {
+    const rows = normalizeRational(
+      parseRational(await json("rational-servicepartners-us.json")),
+      SEEN_AT,
+    );
+    expect(rows).toHaveLength(242);
+    expect(rows.every((r) => r.lat !== null && r.lng !== null)).toBe(true);
+    expect(rows.find((r) => r.name === "Superior Service, Corp.")).toMatchObject({
+      kind: "service_agent",
+      address: "2460 Toste Rd, Tracy, CA 95377-9484, US",
+      lat: 37.7521862,
+      phone: "888-888-4121",
+      brands: ["Rational"],
+      evidenceLabel: "Listed by Rational",
+    });
+  });
+
+  test("an email in a phone or website field never becomes a phone or a link", () => {
+    const [row] = normalizeRational(
+      parseRational({
+        partner: [
+          {
+            name: "Mixed Up Fields",
+            location: { lat: "37.7", lng: "-122.4" },
+            phone: ["(415) 555-0100"],
+            servicePhone: "dispatch@example.com",
+            url: "office@example.com",
+          },
+        ],
+      }),
+      SEEN_AT,
+    );
+    expect(row).toMatchObject({ phone: "(415) 555-0100", website: null });
+  });
+});
+
+describe("Ice-O-Matic", () => {
+  test("unwraps the widget's JSONP and lists every store as an Ice-O-Matic service agent", async () => {
+    const rows = normalizeIceOMatic(parseIceOMatic(await fixture("ice-o-matic-stores.js")), SEEN_AT);
+    expect(rows).toHaveLength(663);
+    expect(rows[0]).toMatchObject({
+      name: "2-H Refrigeration",
+      address: "901 N Broadway Street, Cleveland, OK, 74020",
+      lat: 36.3172646,
+      lng: -96.4638547,
+      phone: "918-358-5731",
+      evidenceLabel: "Listed by Ice-O-Matic",
+      sourceUrl: "https://iceomatic.com/find-a-service-technician/",
+    });
+  });
+
+  test("a response without a store list fails loudly", () => {
+    expect(() => parseIceOMatic('slw({"settings":{}})')).toThrow(SourceFormatError);
+  });
+});
+
+describe("Jackson", () => {
+  test("reads the markers[] literals and keeps named service agents only", async () => {
+    const html = await fixture("jackson-find-an-agent.html");
+    expect(parseJacksonPage(html)).toHaveLength(227);
+    const rows = normalizeJackson(parseJacksonPage(html), SEEN_AT);
+    // 67 markers publish no company name or title; a name is never made up for them.
+    expect(rows).toHaveLength(160);
+    expect(rows[0]).toMatchObject({
+      name: "Montana Food Equipment",
+      address: "2209 Airport Rd., Helena, MT 59601",
+      lat: 46.60149095708472,
+      phone: "406.227.5917",
+      website: "https://montanafoodequipment.com/",
+      brands: ["Jackson"],
+      evidenceLabel: "Listed by Jackson",
+    });
+  });
+
+  test("a page without markers is a format error", () => {
+    expect(() => parseJacksonPage("<html></html>")).toThrow(SourceFormatError);
   });
 });
