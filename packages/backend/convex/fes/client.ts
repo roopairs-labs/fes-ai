@@ -4,7 +4,9 @@ import { FES_TOOLS, type FesToolName, type FesToolOutput } from "./schemas";
    (fes.directory/mcp/fes). Streamable HTTP is JSON-RPC over POST, so this is
    `initialize` + `tools/call` with fetch. The answer is parsed with the tool's
    zod schema here, at the boundary; everything past this file trusts the type.
-   Every failure becomes a FesDirectoryError whose message a person can read. */
+   Every failure becomes a FesDirectoryError with a fixed message a person can
+   read. Upstream wording never reaches that message: it goes to the model and
+   into the saved phase, so raw diagnostics stay in the server log instead. */
 
 const PROTOCOL_VERSION = "2025-06-18";
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -90,9 +92,10 @@ export function createFesClient(config: FesClientConfig): FesClient {
           "FES Directory took too long to answer. Try again in a moment.",
         );
       }
+      logDetail("fetch failed", errorText(error));
       throw new FesDirectoryError(
         "unreachable",
-        `Couldn't reach FES Directory (${errorText(error)}).`,
+        "Couldn't reach FES Directory. Try again in a moment.",
       );
     }
     if (!response.ok) throw httpError(response.status);
@@ -171,9 +174,10 @@ export function parseToolResult<T extends FesToolName>(
     .trim();
 
   if (record.isError) {
+    if (text) logDetail(`${tool} tool error`, text);
     throw new FesDirectoryError(
       "tool",
-      text ? clip(text, 200) : `FES Directory couldn't run ${tool}.`,
+      `FES Directory couldn't run ${tool} with those details.`,
     );
   }
 
@@ -195,10 +199,13 @@ export function parseToolResult<T extends FesToolName>(
   const parsed = FES_TOOLS[tool].output.safeParse(payload);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    const where = issue?.path.join(".") || "the result";
+    logDetail(
+      `${tool} answer off contract`,
+      `${issue?.path.join(".") || "result"}: ${issue?.message ?? "invalid"}`,
+    );
     throw new FesDirectoryError(
       "bad_response",
-      `FES Directory's ${tool} answer didn't match the expected shape (${where}: ${issue?.message ?? "invalid"}).`,
+      `FES Directory's ${tool} answer didn't match the expected shape.`,
     );
   }
   return parsed.data as FesToolOutput<T>;
@@ -265,11 +272,28 @@ function httpError(status: number): FesDirectoryError {
 }
 
 function rpcError(error: { code?: number; message?: string }) {
-  const detail = error.message ? clip(error.message, 200) : "unknown error";
-  return new FesDirectoryError(
-    error.code === -32602 ? "tool" : "server",
-    `FES Directory rejected the request: ${detail}`,
-  );
+  logDetail(`rpc error ${error.code ?? "?"}`, error.message ?? "");
+  return error.code === -32602
+    ? new FesDirectoryError(
+        "tool",
+        "FES Directory didn't accept those search details.",
+      )
+    : new FesDirectoryError(
+        "server",
+        "FES Directory had a problem answering. Try again shortly.",
+      );
+}
+
+/** Upstream detail for the server log only, with URLs and tokens masked. */
+function logDetail(what: string, detail: string) {
+  console.warn(`[fes] ${what}: ${clip(redact(detail), 300)}`);
+}
+
+function redact(text: string): string {
+  return text
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "[url]")
+    .replace(/\b(bearer|basic)\s+\S+/gi, "$1 [redacted]")
+    .replace(/\b(token|key|secret|password|auth)(\s*[=:]\s*)\S+/gi, "$1$2[redacted]");
 }
 
 function errorText(error: unknown): string {

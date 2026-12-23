@@ -121,7 +121,7 @@ describe("FES client", () => {
         isError: true,
         content: [{ type: "text", text: "No company with slug acme" }],
       }),
-    ).toThrow("No company with slug acme");
+    ).toThrow(expect.objectContaining({ code: "tool" }));
 
     try {
       parseToolResult("nearby", { structuredContent: { results: "nope" } });
@@ -129,7 +129,6 @@ describe("FES client", () => {
     } catch (error) {
       expect(error).toBeInstanceOf(FesDirectoryError);
       expect((error as FesDirectoryError).code).toBe("bad_response");
-      expect((error as Error).message).toContain("origin");
     }
   });
 });
@@ -185,6 +184,65 @@ describe("FES tools", () => {
       { kind: "fes_coverage", error: expect.stringContaining("lot of questions") },
     ]);
     expect(text).toContain("don't invent results");
+  });
+});
+
+describe("FES upstream diagnostics", () => {
+  const MARKER = "upstream-diagnostic https://internal.fes.example/db?token=s3cret";
+  const logs: string[] = [];
+  // Details still reach the server log, with the URL and token masked.
+  const quiet = () => {
+    const original = console.warn;
+    logs.length = 0;
+    console.warn = (...args: unknown[]) => {
+      logs.push(args.join(" "));
+    };
+    return () => {
+      console.warn = original;
+      expect(logs.join("\n")).not.toMatch(/s3cret|internal\.fes\.example/);
+    };
+  };
+
+  test.each([
+    ["a JSON-RPC error", () => Response.json({ jsonrpc: "2.0", id: 2, error: { code: -32603, message: MARKER } })],
+    ["a tool error", toolReply({ isError: true, content: [{ type: "text", text: MARKER }] })],
+    ["an off-contract answer", toolReply({ structuredContent: { results: MARKER } })],
+  ])("%s stays out of the model text and the saved phase", async (_label, reply) => {
+    const restore = quiet();
+    try {
+      const writes: FesPhaseWrite[] = [];
+      const { fakeFetch } = fakeServer(reply);
+      const tools = createFesTools({
+        client: createFesClient({ url: "https://x", fetch: fakeFetch }),
+        onPhase: async (write) => {
+          writes.push(write);
+        },
+      });
+      const text = (await tools.list_brands.execute!({}, {
+        toolCallId: "t",
+        messages: [],
+      } as never)) as string;
+      expect(text).not.toContain("upstream-diagnostic");
+      expect(JSON.stringify(writes)).not.toContain("upstream-diagnostic");
+      expect(writes).toEqual([{ kind: "fes_brands", error: expect.stringContaining("FES Directory") }]);
+      expect(logs).toHaveLength(1);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a network failure keeps its URL and token out of the message", async () => {
+    const restore = quiet();
+    try {
+      const broken = (async () => {
+        throw new TypeError(`fetch failed: ${MARKER}`);
+      }) as unknown as typeof fetch;
+      const call = createFesClient({ url: "https://x", fetch: broken }).call("nearby", { zip: "1" });
+      await expect(call).rejects.toMatchObject({ code: "unreachable" });
+      await expect(call).rejects.not.toThrow("upstream-diagnostic");
+    } finally {
+      restore();
+    }
   });
 });
 
