@@ -18,6 +18,7 @@ import {
   snapshotPlanState,
   UNBILLED_PLAN_STATE,
 } from "./inference/billing";
+import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { createTurnUsageMeter } from "./inference/turnUsage";
 import {
@@ -256,6 +257,21 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   if (!isPaid) {
     return fail(
       "A locked chat needs a paid plan. Upgrade to use it.",
+      402,
+    );
+  }
+  // The free tier (freeTier/policy.ts) runs one forced model under a daily
+  // cap, and a locked chat runs the model the user picked. So the shared key
+  // doesn't serve locked chats at all; their own key does.
+  if (
+    isFreeTierTurn({
+      keySource: openRouterKey.source,
+      billingOn: autumn !== null,
+      isPaid,
+    })
+  ) {
+    return fail(
+      "Locked chats run on your own OpenRouter key. Add one in Settings > Models to use them.",
       402,
     );
   }

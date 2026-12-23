@@ -32,6 +32,7 @@ import {
   parseMessageError,
   type ChatMessage,
   type MessageError,
+  type FreeCapReason,
   type ModelKeyProblem,
 } from "@/lib/messages";
 import { buildMessageRenderPlan } from "@/lib/message-render-plan";
@@ -93,6 +94,22 @@ const MODEL_KEY_COPY: Record<
   },
 };
 
+const FREE_CAP_COPY: Record<
+  FreeCapReason,
+  { headline: string; subline: string }
+> = {
+  user: {
+    headline: "That's all your free messages for today.",
+    subline:
+      "Come back tomorrow for a fresh batch, or add your own OpenRouter key in Settings > Models to keep going now.",
+  },
+  global: {
+    headline: "The free tier is all tapped out for today.",
+    subline:
+      "Come back tomorrow, or add your own OpenRouter key in Settings > Models to keep going now.",
+  },
+};
+
 function errorCopy(error: MessageError): {
   headline: string;
   subline: string;
@@ -105,6 +122,8 @@ function errorCopy(error: MessageError): {
       };
     case "model_key":
       return MODEL_KEY_COPY[error.problem];
+    case "free_cap":
+      return FREE_CAP_COPY[error.reason];
     case "overload":
       return {
         headline: "FES AI is a little overloaded right now.",
@@ -418,6 +437,9 @@ function ErrorBanner({
   const { openPricing, openSettings } = useView();
   const gate = error.kind === "gate";
   const modelKey = error.kind === "model_key";
+  /* Same way out as a missing key: Settings > Models. Retrying a cap only
+     hits the cap again, so no retry button. */
+  const freeCap = error.kind === "free_cap";
   const { headline, subline } = errorCopy(error);
 
   return (
@@ -438,13 +460,13 @@ function ErrorBanner({
         </div>
       </div>
       <div className="flex items-center gap-2 pl-[27.5px]">
-        {modelKey && (
+        {(modelKey || freeCap) && (
           <button
             type="button"
             onClick={() => openSettings("models")}
             className={PRIMARY_PILL}
           >
-            Open Settings
+            {freeCap ? "Add my key" : "Open Settings"}
           </button>
         )}
         {modelKey && onRetry && (
@@ -452,7 +474,7 @@ function ErrorBanner({
             Try again
           </button>
         )}
-        {modelKey ? null : gate ? (
+        {modelKey || freeCap ? null : gate ? (
           <button
             type="button"
             onClick={openPricing}

@@ -75,6 +75,25 @@ key. Chat, locked chats, voice input, image painting, titles, compaction and
 home suggestions follow that rule. Store categorization (a global sweep) only
 ever uses `OPENROUTER_API_KEY`.
 
+### Free tier
+
+A user on `OPENROUTER_API_KEY` (no key of their own) is on the free tier.
+Every chat turn runs on one fast model whatever the picker says, thinking
+and image painting stay off, locked chats ask for their own key, and each
+user gets a fixed number of messages per UTC day. A global daily ceiling
+across all free users sits under the OpenRouter key's own budget. Users with
+their own key skip all of this. On a billed deployment, paid plans skip it
+too. The picker shows the free model and what's left today; past the cap
+the reply says to come back tomorrow or add a key in Settings > Models.
+
+| Variable                      | Default | Meaning                                                    |
+| ----------------------------- | ------- | ---------------------------------------------------------- |
+| `FES_FREE_MODEL`              | `Fast`  | Chat tier for free turns: `Fast`, `Basic` or `Max`, or that tier's slug. `Fast` is `openai/gpt-5.4-nano`. Anything else falls back to `Fast` |
+| `FES_FREE_DAILY_LIMIT`        | `30`    | Messages per user per UTC day. `0` closes the free tier    |
+| `FES_FREE_GLOBAL_DAILY_LIMIT` | `2000`  | Messages per UTC day across all free users                 |
+
+Counts live in the `freeUsageDaily` table and older days are pruned daily.
+
 ### Billing
 
 Billing runs on [Autumn](https://useautumn.com), with Stripe behind it. If

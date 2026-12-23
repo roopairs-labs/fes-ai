@@ -33,6 +33,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { clampThinking } from "@/lib/composer-gates";
 import { useModelAccess } from "@/lib/model-access";
+import { useFreeTier } from "@/lib/use-free-tier";
 import type { LockedModelPolicy } from "@whirl/backend/convex/lockedPolicy";
 import { filterLockedModels } from "@/lib/locked/locked-models";
 import { useComposerModels } from "@/lib/model-catalog";
@@ -55,6 +56,7 @@ import { ScrollFade, useScrollFades } from "./scroll-fade";
 import { SteppedSlider } from "./stepped-slider";
 import { ToggleSwitch } from "./toggle-switch";
 import { FesLogo } from "./fes-logo";
+import { FreeTierNote } from "./free-tier-note";
 
 const SMALL_WIDTH = 232;
 const BIG_WIDTH = 320;
@@ -229,7 +231,11 @@ export function ModelSelect({
   /* Plan + admin restriction list: which models this user may actually
      pick. Free users get locks and upgrade prompts everywhere else. */
   const { isPaid, locked } = useModelAccess();
-  const { openPricing } = useView();
+  const { openPricing, openSettings } = useView();
+  /* On the shared key every reply runs on one fast model (convex/freeTier),
+     whatever is picked, so the picker shows that model and nothing else.
+     The pick itself stays put for when the user adds their own key. */
+  const freeTier = useFreeTier(isPaid);
 
   /* Static tiers + admin overrides + admin catalog models, cached for
      instant paint (lib/model-catalog.ts). models[0] is Auto — the fallback
@@ -244,8 +250,14 @@ export function ModelSelect({
      one pick across every chat, and walking into a locked one shouldn't
      silently rewrite it. The picker shows the model that will actually
      serve the turn (see effectiveLockedModel), which is models[0] here. */
+  const freeModel = freeTier
+    ? allModels.find((model) => model.key === freeTier.modelKey)
+    : undefined;
   const current =
-    models.find((model) => model.key === value) ?? models[0] ?? allModels[0];
+    freeModel ??
+    models.find((model) => model.key === value) ??
+    models[0] ??
+    allModels[0];
 
   /* Keep the selection legal as the plan resolves: a free user parked on a
      locked tier (the paid default, or one the admin just restricted) drops
@@ -270,6 +282,11 @@ export function ModelSelect({
     openPricing();
   };
 
+  const goAddKey = () => {
+    setOpen(false);
+    openSettings("models");
+  };
+
   /* Keep the thinking level on the current model's wheel — Heavy has no
      "none", Image has nothing else. Shared with the send path
      (lib/composer-gates.ts), so the chip never shows a state the request
@@ -283,9 +300,11 @@ export function ModelSelect({
      stay open; the attach button lives outside this picker). */
   const planLocksGates = isPaid === false;
   const gatesLocked = current.autoGates;
+  /* The free tier never thinks (the server forces it off too). */
+  const thinkingLocked = planLocksGates || freeModel !== undefined;
   const searchShown = searchOn && !gatesLocked && !planLocksGates;
-  const thinkingOn = level !== "none" && !gatesLocked && !planLocksGates;
-  const thinkingLabel = planLocksGates
+  const thinkingOn = level !== "none" && !gatesLocked && !thinkingLocked;
+  const thinkingLabel = thinkingLocked
     ? "None"
     : gatesLocked
       ? current.key === "Auto"
@@ -329,8 +348,9 @@ export function ModelSelect({
   );
   /* An empty favorites list would leave a pointless picker — fall back to
      the preset lineup (catalog models stay search-only until starred). */
-  const compactModels =
-    favoriteModels.length > 0
+  const compactModels = freeModel
+    ? [freeModel]
+    : favoriteModels.length > 0
       ? favoriteModels
       : visibleModels.filter(
           (model) => !isCustomModelKey(model.key) && !locked(model.key),
@@ -451,19 +471,24 @@ export function ModelSelect({
               >
                 {view === "small" ? (
                   <div className="p-1">
-                    <button
-                      type="button"
-                      className={ROW}
-                      onClick={() => setView("big")}
-                    >
-                      <IconSearch size={15} className="shrink-0 text-muted-foreground" />
-                      Search models
-                      <IconChevronRight
-                        size={13}
-                        className="ml-auto shrink-0 text-muted-foreground"
-                      />
-                    </button>
-                    <div className="my-1 h-px bg-border" />
+                    {/* Nothing to search on the free tier: one model serves it. */}
+                    {!freeModel && (
+                      <>
+                        <button
+                          type="button"
+                          className={ROW}
+                          onClick={() => setView("big")}
+                        >
+                          <IconSearch size={15} className="shrink-0 text-muted-foreground" />
+                          Search models
+                          <IconChevronRight
+                            size={13}
+                            className="ml-auto shrink-0 text-muted-foreground"
+                          />
+                        </button>
+                        <div className="my-1 h-px bg-border" />
+                      </>
+                    )}
                     {compactModels.map((model) => (
                       <button
                         key={model.key}
@@ -477,7 +502,7 @@ export function ModelSelect({
                           className="shrink-0 text-muted-foreground"
                         />
                         {model.name}
-                        {value === model.key && (
+                        {current.key === model.key && (
                           <IconCheck
                             size={14}
                             className="ml-auto shrink-0 text-muted-foreground"
@@ -487,6 +512,14 @@ export function ModelSelect({
                     ))}
                     {/* Free plans get their model and a way up — the rest
                         of the lineup waits behind this row. */}
+                    {freeTier && (
+                      <FreeTierNote
+                        freeTier={freeTier}
+                        modelName={freeModel?.fullName}
+                        rowClassName={ROW}
+                        onAddKey={goAddKey}
+                      />
+                    )}
                     {isPaid === false && (
                       <button
                         type="button"
@@ -528,14 +561,14 @@ export function ModelSelect({
                         keep the plain label instead of a dead track. */}
                     <div
                       className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[13.5px]/5 ${
-                        gatesLocked || planLocksGates || levels.length < 2
+                        gatesLocked || thinkingLocked || levels.length < 2
                           ? "opacity-50"
                           : ""
                       }`}
                     >
                       Thinking
                       <span className="flex items-center gap-1.5">
-                        {planLocksGates && (
+                        {thinkingLocked && (
                           <IconLockFilled
                             size={13}
                             className="shrink-0 text-muted-foreground"
@@ -549,7 +582,7 @@ export function ModelSelect({
                             </motion.span>
                           </AnimatePresence>
                         </span>
-                        {!gatesLocked && !planLocksGates && levels.length > 1 && (
+                        {!gatesLocked && !thinkingLocked && levels.length > 1 && (
                           <SteppedSlider
                             index={levels.indexOf(level)}
                             count={levels.length}

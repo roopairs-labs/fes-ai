@@ -6,6 +6,7 @@ export default defineConfig({
     include: [
       "convex/slots/**/*.test.ts",
       "convex/modelKeys.test.ts",
+      "convex/freeTier.test.ts",
       "convex/connectors/**/*.test.ts",
       "convex/fes/**/*.test.ts",
     ],

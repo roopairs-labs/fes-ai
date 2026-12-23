@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { freeTierTables } from "./freeTier/tables";
 import { modelKeyTables } from "./modelKeys/tables";
 import { slotTables } from "./slots/tables";
 import { connectorTables } from "./connectors/tables";
@@ -29,6 +30,7 @@ import {
 export default defineSchema({
   ...slotTables,
   ...modelKeyTables,
+  ...freeTierTables,
   ...connectorTables,
   threads: defineTable({
     userId: v.string(),

@@ -1,0 +1,179 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "./_generated/api";
+import schema from "./schema";
+
+const modules = import.meta.glob("./**/*.ts");
+const alice = {
+  subject: "alice",
+  issuer: "https://test.fes.ai",
+  tokenIdentifier: "https://test.fes.ai|alice",
+};
+// Fake, split so the secret scan doesn't read it as a real key.
+const DEPLOYMENT_KEY = "sk-or-" + "test-deployment";
+
+const DAY_1 = Date.UTC(2026, 11, 23, 12, 0, 0);
+const DAY_1_LAST_MS = Date.UTC(2026, 11, 23, 23, 59, 59, 999);
+const DAY_2 = Date.UTC(2026, 11, 24, 0, 0, 0);
+
+function claim(
+  t: ReturnType<typeof convexTest>,
+  userId: string,
+  now: number,
+  limits = { dailyLimit: 3, globalDailyLimit: 100 },
+) {
+  return t.mutation(internal.freeTier.usage.claimFreeMessage, {
+    userId,
+    now,
+    ...limits,
+  });
+}
+
+beforeEach(() => {
+  vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT_KEY);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("claimFreeMessage", () => {
+  test("counts per user up to the daily cap, then refuses", async () => {
+    const t = convexTest(schema, modules);
+    expect(await claim(t, "alice", DAY_1)).toEqual({ ok: true, used: 1 });
+    expect(await claim(t, "alice", DAY_1)).toEqual({ ok: true, used: 2 });
+    expect(await claim(t, "alice", DAY_1)).toEqual({ ok: true, used: 3 });
+    expect(await claim(t, "alice", DAY_1)).toEqual({
+      ok: false,
+      reason: "user",
+    });
+    // A refused claim never counts.
+    expect(await claim(t, "alice", DAY_1)).toEqual({
+      ok: false,
+      reason: "user",
+    });
+  });
+
+  test("each user has their own count", async () => {
+    const t = convexTest(schema, modules);
+    for (let i = 0; i < 3; i++) await claim(t, "alice", DAY_1);
+    expect(await claim(t, "alice", DAY_1)).toMatchObject({ ok: false });
+    expect(await claim(t, "bob", DAY_1)).toEqual({ ok: true, used: 1 });
+  });
+
+  test("the count rolls over at 00:00 UTC", async () => {
+    const t = convexTest(schema, modules);
+    for (let i = 0; i < 3; i++) await claim(t, "alice", DAY_1);
+    expect(await claim(t, "alice", DAY_1_LAST_MS)).toMatchObject({
+      ok: false,
+      reason: "user",
+    });
+    expect(await claim(t, "alice", DAY_2)).toEqual({ ok: true, used: 1 });
+  });
+
+  test("the global cap stops everyone once the day's pool is spent", async () => {
+    const t = convexTest(schema, modules);
+    const limits = { dailyLimit: 30, globalDailyLimit: 2 };
+    expect(await claim(t, "alice", DAY_1, limits)).toMatchObject({ ok: true });
+    expect(await claim(t, "bob", DAY_1, limits)).toMatchObject({ ok: true });
+    expect(await claim(t, "carol", DAY_1, limits)).toEqual({
+      ok: false,
+      reason: "global",
+    });
+    // A refused global claim doesn't eat into carol's own count either.
+    expect(await claim(t, "carol", DAY_2, limits)).toEqual({
+      ok: true,
+      used: 1,
+    });
+  });
+
+  test("a zero limit closes the free tier outright", async () => {
+    const t = convexTest(schema, modules);
+    expect(
+      await claim(t, "alice", DAY_1, { dailyLimit: 0, globalDailyLimit: 100 }),
+    ).toEqual({ ok: false, reason: "user" });
+  });
+});
+
+describe("pruneFreeUsage", () => {
+  test("drops counters older than a week and keeps recent ones", async () => {
+    const t = convexTest(schema, modules);
+    const longAgo = DAY_1 - 10 * 24 * 60 * 60 * 1000;
+    await claim(t, "alice", longAgo);
+    await claim(t, "alice", DAY_1);
+    await t.mutation(internal.freeTier.usage.pruneFreeUsage, { now: DAY_1 });
+    const rows = await t.run((ctx) => ctx.db.query("freeUsageDaily").collect());
+    expect(rows.map((row) => row.day).sort()).toEqual([
+      "2026-12-23",
+      "2026-12-23",
+    ]);
+  });
+});
+
+describe("status", () => {
+  test("signed out sees nothing", async () => {
+    const t = convexTest(schema, modules);
+    expect(await t.query(api.freeTier.usage.status, { day: "2026-12-23" }))
+      .toBeNull();
+  });
+
+  test("a user on the shared key sees the free model and what's left", async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv("FES_FREE_DAILY_LIMIT", "3");
+    await claim(t, "alice", DAY_1);
+    const status = await t
+      .withIdentity(alice)
+      .query(api.freeTier.usage.status, { day: "2026-12-23" });
+    expect(status).toEqual({
+      active: true,
+      modelKey: "Fast",
+      slug: "openai/gpt-5.4-nano",
+      dailyLimit: 3,
+      used: 1,
+      remaining: 2,
+    });
+  });
+
+  test("a valid own key turns the free tier off", async () => {
+    const t = convexTest(schema, modules);
+    await t.run((ctx) =>
+      ctx.db.insert("userModelKeys", {
+        userId: "alice",
+        provider: "openrouter",
+        keyCipher: "cipher",
+        last4: "0001",
+        status: "valid",
+        createdAt: DAY_1,
+      }),
+    );
+    expect(
+      await t
+        .withIdentity(alice)
+        .query(api.freeTier.usage.status, { day: "2026-12-23" }),
+    ).toEqual({ active: false });
+  });
+
+  test("no deployment key means no free tier to show", async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    expect(
+      await t
+        .withIdentity(alice)
+        .query(api.freeTier.usage.status, { day: "2026-12-23" }),
+    ).toEqual({ active: false });
+  });
+
+  test("FES_FREE_MODEL picks another chat tier", async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv("FES_FREE_MODEL", "Basic");
+    const status = await t
+      .withIdentity(alice)
+      .query(api.freeTier.usage.status, { day: "2026-12-23" });
+    expect(status).toMatchObject({
+      active: true,
+      modelKey: "Basic",
+      slug: "moonshotai/kimi-k2.6",
+    });
+  });
+});

@@ -220,13 +220,18 @@ const GATE_SENTINEL_PREFIX = "__AUTUMN_GATE__:";
 const OVERLOAD_SENTINEL = "__SERVER_OVERLOAD__";
 /* No usable OpenRouter key for this user (convex/modelKeys/resolve.ts). */
 const MODEL_KEY_SENTINEL_PREFIX = "__MODEL_KEY__:";
+/* The free tier's daily cap was hit (convex/freeTier/policy.ts): "user" for
+   this person's own count, "global" for the whole deployment's. */
+const FREE_CAP_SENTINEL_PREFIX = "__FREE_CAP__:";
 
 export type ModelKeyProblem = "no_key" | "key_invalid" | "key_unverified";
+export type FreeCapReason = "user" | "global";
 
 export type MessageError =
   | { kind: "gate"; feature: string }
   | { kind: "overload" }
   | { kind: "model_key"; problem: ModelKeyProblem }
+  | { kind: "free_cap"; reason: FreeCapReason }
   | { kind: "generic"; detail?: string };
 
 /* Isolate/system errors read like stack traces to a person. Map the known
@@ -259,6 +264,10 @@ export function parseMessageError(content: string): MessageError {
           ? problem
           : "no_key",
     };
+  }
+  if (content.startsWith(FREE_CAP_SENTINEL_PREFIX)) {
+    const reason = content.slice(FREE_CAP_SENTINEL_PREFIX.length);
+    return { kind: "free_cap", reason: reason === "global" ? "global" : "user" };
   }
   return {
     kind: "generic",

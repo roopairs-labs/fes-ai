@@ -83,4 +83,13 @@ crons.interval(
   {},
 );
 
+// Drop free-tier message counters older than a week (freeTier/usage.ts).
+// Only today's rows are ever read; the rest is history nobody needs.
+crons.daily(
+  "prune free-tier counters",
+  { hourUTC: 1, minuteUTC: 15 },
+  internal.freeTier.usage.pruneFreeUsage,
+  {},
+);
+
 export default crons;

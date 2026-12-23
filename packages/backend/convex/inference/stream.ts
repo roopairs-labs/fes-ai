@@ -15,7 +15,6 @@ import {
   createBillingClient,
   createOpenRouterChatModel,
   customModelMarkupFor,
-  effectiveModelKeyFor,
   fetchBillingCustomer,
   FREE_LOCKED_GATE,
   GATE_SENTINEL_PREFIX,
@@ -58,6 +57,12 @@ import {
 } from "../braintrust";
 import { captureBackendPerformance } from "../performance";
 import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
+import {
+  chatTurnModel,
+  freeCapSentinel,
+  isFreeTierTurn,
+  readFreeTierConfig,
+} from "../freeTier/policy";
 import { APP_NAME } from "../site";
 import { streamFlushIntervalMs } from "../streamFlush";
 import {
@@ -400,10 +405,26 @@ export async function runAssistantTurn(
     : customer
       ? snapshotPlanState(customer)
       : await readPlanState({ autumn, customerId });
-  // The Free model is free-only: a paid customer who still has it selected is quietly
-  // routed to their Fast tier. Everything downstream (gates, billing, the
-  // actual OpenRouter call) uses the effective key.
-  const modelKey = effectiveModelKeyFor(requestedModelKey, isPaid);
+  // The free tier (freeTier/policy.ts): a turn on the shared OpenRouter key
+  // from someone who isn't paying runs on the free model whatever the picker
+  // says, never thinks, and counts against a daily cap claimed below.
+  const freeTurn = isFreeTierTurn({
+    keySource: openRouterKey.source,
+    billingOn: autumn !== null,
+    isPaid,
+  });
+  const freeTier = freeTurn ? readFreeTierConfig() : null;
+  if (freeTurn) requestInfo.thinking = false;
+  // Otherwise the Free model is free-only: a paid customer who still has it
+  // selected is quietly routed to their Fast tier. Everything downstream
+  // (gates, billing, the actual OpenRouter call) uses the effective key.
+  const { modelKey, wireModel } = chatTurnModel({
+    freeTurn,
+    freeModelKey: freeTier?.modelKey ?? "Fast",
+    requestedModelKey,
+    wireModel: requestInfo.model,
+    isPaid,
+  });
   // One read answers the console's Models-tab knobs: the catalog model a
   // wire slug names (custom models ride the wire as their OpenRouter slug
   // and book under the Auto key — always paid-only), the tier override
@@ -415,7 +436,7 @@ export async function runAssistantTurn(
   // books never lie about which model ran.
   const modelConfig = await ctx.runQuery(
     internal.models.streamModelConfigInternal,
-    { modelKey, wireModel: requestInfo.model },
+    { modelKey, wireModel },
   );
   const modelOverride = modelConfig.custom ?? modelConfig.override;
   const modelSlug = modelOverride?.slug ?? MODEL_IDS[modelKey];
@@ -498,6 +519,7 @@ export async function runAssistantTurn(
   // falls back to plain isPaid rather than another Autumn round trip, erring
   // on the side of not withholding a paid perk over a transient blip.
   const imageToolAllowed =
+    !freeTurn &&
     !isImageTurn &&
     (customer ? snapshotGateAllowed(customer, IMAGE_GATE) : isPaid);
   // The model's own gates: paid users keep the per-tier Autumn
@@ -596,6 +618,34 @@ export async function runAssistantTurn(
     }
   }
   timings.mark("freeThrottle");
+
+  // Last gate before tokens: take one of today's free messages, or tell the
+  // user to come back tomorrow (or bring their own key).
+  if (freeTier) {
+    const claim = await ctx.runMutation(
+      internal.freeTier.usage.claimFreeMessage,
+      {
+        userId: customerId,
+        now: Date.now(),
+        dailyLimit: freeTier.dailyLimit,
+        globalDailyLimit: freeTier.globalDailyLimit,
+      },
+    );
+    if (!claim.ok) {
+      console.warn("free_tier_cap_reached", { streamId, reason: claim.reason });
+      await captureServerEvent({
+        event: "free_tier_cap_reached",
+        distinctId: customerId,
+        properties: { reason: claim.reason, thread_id: requestInfo.threadId },
+      });
+      await ctx.runMutation(internal.inference.setAssistantStatus, {
+        assistantId: requestInfo.assistantId,
+        status: "error",
+        content: freeCapSentinel(claim.reason),
+      });
+      return;
+    }
+  }
 
   const model = createOpenRouterChatModel({
     apiKey: openRouterApiKey,
