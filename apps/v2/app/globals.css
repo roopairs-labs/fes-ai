@@ -34,87 +34,100 @@
   transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Strict monochrome, but with real tonal structure. Both modes run the same
-   ladder, measured off the reference build: the content surface is the
-   plane everything else is placed against, chrome (the sidebar rail) steps
-   away from it, and every hover/press is a lightness move — never a hue.
-   Light descends from white; dark climbs from near-black. */
+/* FES AI tokens: the Cursor x Roopairs contract (docs/fes/ARCHITECTURE.md,
+   "Token contract") mapped onto Whirl's variable names, so every existing
+   screen picks the brand up without touching components. Structure comes
+   from fill steps, not borders: page #F7F7F4 is the content surface, card
+   #F2F1ED is the chrome (sidebar) and the wells, #EBEAE5 is every hover.
+   Green is rare: the accent (primary), links, open now, coverage. Dark
+   mode is the same ladder re-stepped warm, climbing from a near-black
+   that keeps the ink's yellow-brown cast. */
 :root {
-  --surface: #ffffff;
+  /* The FES extras. Components that need a contract color by name (open
+     now, coverage, notices) use these through the fes-* Tailwind colors
+     below instead of borrowing a shadcn role that happens to match. */
+  --fes-page: #f7f7f4;
+  --fes-card: #f2f1ed;
+  --fes-card-hover: #ebeae5;
+  --fes-card-03: #e6e5e0;
+  --fes-border: #e2e2df;
+  --fes-border-strong: #cdcdc9;
+  --fes-ink: #26251e;
+  --fes-ink-hover: #3b3a33;
+  --fes-text-sec: #6e6d68;
+  --fes-text-mid: #686862;
+  --fes-text-ter: #a3a39e;
+  --fes-green: #1a8656;
+  --fes-green-text: #177a4f;
+  --fes-green-tint: #e5eee7;
+  --fes-red: #cf2d56;
+  --fes-warm: #f3ede6;
+  --fes-warm-ink: #5c4326;
+  /* Cards aren't truly borderless: a 1px inside edge at 2.5% ink. */
+  --fes-edge: inset 0 0 0 1px rgb(38 37 30 / 0.025);
+  --fes-radius-card: 4px;
+  --fes-radius-frame: 10px;
+  --fes-radius-pill: 999px;
+
+  --surface: #f7f7f4;
   /* Hand-mixed translucent popover (frosted menus): bg-popover/70 dies in
      the build — the /alpha color-mix over an @theme-inline var() gets
-     stripped by the compiler's browser-target downgrade, leaving solid.
-     Mostly opaque — just enough see-through for the frost to read without
-     the content behind muddying the menu. */
-  --popover-translucent: rgb(255 255 255 / 0.88);
-  /* A hairline, not a rule: #ededed where it lands on the white surface. */
-  --border: rgb(0 0 0 / 0.07);
-  /* Chrome (sidebar backdrop): a quiet neutral grey the white surface
-     panel sits proud of. Rows on it tint DOWN to --accent on hover. */
-  --background: #f3f3f3;
-  /* The recess for components sunk INTO the surface (composer, prompt
-     bubbles, starter capsules, in-menu search fields) — the rail's tone
-     borrowed onto white, with the edge treatment below carrying
-     definition. */
-  --well: #f3f3f3;
-  /* The wells' edge: a very thin uniform outline whose top edge catches
-     light. Painted via an inset shadow utility (see composer/capsules) so
-     it composes with Tailwind's ring shadows. */
-  --well-outline: rgb(0 0 0 / 0.05);
-  --well-highlight: rgb(255 255 255 / 0.9);
-  /* The floating thread composer: the same well tone, but see-through so
-     messages sliding beneath it read through the frost. Hand-mixed for the
-     same reason as --popover-translucent. */
-  --well-translucent: rgb(243 243 243 / 0.72);
-  --foreground: #141414;
-  /* Softened ink for chrome text and marks (sidebar labels, the logo):
-     full --foreground reads as pure black on the grey rail. Its own token —
-     text-foreground/80 would compile solid (see the translucent-popover
-     note above). */
-  --foreground-soft: oklch(0.45 0 0);
-  --card: #ffffff;
-  --card-foreground: #141414;
-  --popover: #ffffff;
-  --popover-foreground: #141414;
-  --primary: oklch(0.17 0 0);
-  /* Solid hover tone — bg-primary/90 would compile to solid (see the
-     translucent-popover note), so the hover shade is its own token. */
-  --primary-hover: oklch(0.28 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.96 0 0);
-  --secondary-foreground: oklch(0.2 0 0);
+     stripped by the compiler's browser-target downgrade, leaving solid. */
+  --popover-translucent: rgb(251 251 249 / 0.9);
+  /* Ink at 10%: #e2e2df where it lands on the page. */
+  --border: rgb(38 37 30 / 0.1);
+  /* Chrome (sidebar backdrop): the card tone the page sits proud of. Rows
+     on it tint DOWN to --accent on hover. */
+  --background: #f2f1ed;
+  /* The recess for components sunk into the page (composer, prompt
+     bubbles, starter capsules, in-menu search fields). */
+  --well: #f2f1ed;
+  --well-outline: rgb(38 37 30 / 0.06);
+  --well-highlight: rgb(255 255 255 / 0.8);
+  /* The floating thread composer: the well tone, see-through so messages
+     sliding beneath it read through the frost. */
+  --well-translucent: rgb(242 241 237 / 0.78);
+  --foreground: #26251e;
+  /* Softened ink for chrome text and marks (sidebar labels, the logo). */
+  --foreground-soft: #4a4943;
+  --card: #f2f1ed;
+  --card-foreground: #26251e;
+  --popover: #fbfbf9;
+  --popover-foreground: #26251e;
+  /* FES green by default (lib/accent.ts); the picker can still swap it. */
+  --primary: #1a8656;
+  /* Solid hover tone — bg-primary/90 would compile to solid. */
+  --primary-hover: #1f9461;
+  --primary-foreground: #f7f7f4;
+  /* Light pills and secondary buttons. */
+  --secondary: #e6e5e0;
+  --secondary-foreground: #26251e;
   /* A step below the chrome so skeleton bones stay visible on the rail. */
-  --muted: oklch(0.91 0 0);
-  --muted-foreground: oklch(0.52 0 0);
-  /* One hover tone for the whole app: sidebar rows (hovered and selected),
-     menu items, anything on the chrome. Pressing releases it back toward
+  --muted: #e6e5e0;
+  /* The second tone of headlines and supporting text (4.6:1 on card). */
+  --muted-foreground: #6e6d68;
+  /* One hover tone for the whole app. Pressing releases it back toward
      whatever it sits on rather than digging further in. */
-  --accent: #e7e8e8;
-  --accent-pressed: #eeeeee;
-  --accent-foreground: oklch(0.2 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  /* A wash of the destructive hue for notice panels, and its edge. Hand-mixed
-     for the same reason as --well-translucent: bg-destructive/8 compiles
-     solid, which is a red box instead of a red hint. */
-  --destructive-soft: rgb(220 38 38 / 0.07);
-  --destructive-outline: rgb(220 38 38 / 0.16);
-  --input: oklch(0.9 0 0);
-  --ring: oklch(0.6 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --accent: #ebeae5;
+  --accent-pressed: #efeeea;
+  --accent-foreground: #26251e;
+  --destructive: #cf2d56;
+  /* A wash of the destructive hue for notice panels, and its edge.
+     Hand-mixed: bg-destructive/8 compiles solid. */
+  --destructive-soft: rgb(207 45 86 / 0.07);
+  --destructive-outline: rgb(207 45 86 / 0.16);
+  --input: #cdcdc9;
+  --ring: #1a8656;
+  --chart-1: #cdcdc9;
+  --chart-2: #8f8e89;
+  --chart-3: #6e6d68;
+  --chart-4: #4a4943;
+  --chart-5: #26251e;
   /* Chart series colors. The one sanctioned break from the monochrome rule:
-     a chart that encodes identity has to use hue, and greys can't carry more
-     than two series. This is the validated categorical palette, kept in its
-     adjacent-pair order — the ordering IS the colorblind-safety mechanism,
-     so slots are assigned in sequence and never re-shuffled or cycled. The
-     dark column is the same eight hues re-stepped for #181818, not a second
-     palette. Validated against both of whirl's surfaces: worst adjacent CVD
-     ΔE 9.1 light / 8.4 dark, normal-vision 19.6 / 19.3. Aqua, yellow, and
-     magenta sit under 3:1 on white, so a chart always ships a legend and
-     hover values (the relief rule) — see lib/chart-palette.ts. */
+     a chart that encodes identity has to use hue. This is the validated
+     categorical palette, kept in its adjacent-pair order — the ordering IS
+     the colorblind-safety mechanism, so slots are assigned in sequence and
+     never re-shuffled or cycled. See lib/chart-palette.ts. */
   --series-1: #2a78d6;
   --series-2: #eb6834;
   --series-3: #1baf7a;
@@ -123,23 +136,18 @@
   --series-6: #008300;
   --series-7: #4a3aa7;
   --series-8: #e34948;
-  /* The Platinum wordmark's metal, painted through a mask of the badge art
-     (see components/platinum/platinum-wordmark.tsx). The one place a hint of
-     chroma is allowed outside the chart series: "platinum" has to look like
-     metal, and metal isn't grey — it's cool grey with a highlight. Light mode
-     runs dark→mid so the mark reads on white; dark mode is the badge's own
-     gradient, which was drawn for a dark ground. */
+  /* The Platinum wordmark's metal (components/platinum/platinum-wordmark.tsx). */
   --platinum-metal-from: #5a6169;
   --platinum-metal-to: #9ba2aa;
-  --radius: 0.75rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --radius: 4px;
+  --sidebar: #f2f1ed;
+  --sidebar-foreground: #26251e;
+  --sidebar-primary: #26251e;
+  --sidebar-primary-foreground: #f7f7f4;
+  --sidebar-accent: #ebeae5;
+  --sidebar-accent-foreground: #26251e;
+  --sidebar-border: #e2e2df;
+  --sidebar-ring: #1a8656;
 }
 
 @theme inline {
@@ -159,18 +167,46 @@
     InterVariable, system-ui, -apple-system, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji",
     "Segoe UI Emoji";
+  /* Geist Mono, self-hosted beside Inter (app/fonts.css): small labels,
+     code, numbers that line up. */
   --font-mono:
-    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
-    "Liberation Mono", "Courier New", monospace;
+    GeistMonoVariable, ui-monospace, SFMono-Regular, "SF Mono", Menlo,
+    Consolas, "Liberation Mono", "Courier New", monospace;
 
-  --radius-xs: 0.75rem;
-  --radius-sm: 0.75rem;
-  --radius-md: 0.75rem;
-  --radius-lg: 0.75rem;
-  --radius-xl: 0.75rem;
-  --radius-2xl: 0.75rem;
-  --radius-3xl: 0.75rem;
-  --radius-4xl: 0.75rem;
+  /* Two shapes, per the FES contract: 4px for cards, rows and controls,
+     10px for frames (the composer, dialogs, panels). Buttons are pills via
+     rounded-full in components/ui/button.tsx. */
+  --radius-xs: 4px;
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 10px;
+  --radius-2xl: 10px;
+  --radius-3xl: 10px;
+  --radius-4xl: 10px;
+
+  /* One weight for type (400) and 500 for buttons and small UI labels:
+     every semibold and bold in the app lands on 500. */
+  --font-weight-semibold: 500;
+  --font-weight-bold: 500;
+
+  --color-fes-page: var(--fes-page);
+  --color-fes-card: var(--fes-card);
+  --color-fes-card-hover: var(--fes-card-hover);
+  --color-fes-card-03: var(--fes-card-03);
+  --color-fes-border: var(--fes-border);
+  --color-fes-border-strong: var(--fes-border-strong);
+  --color-fes-ink: var(--fes-ink);
+  --color-fes-ink-hover: var(--fes-ink-hover);
+  --color-fes-text-sec: var(--fes-text-sec);
+  --color-fes-text-mid: var(--fes-text-mid);
+  --color-fes-text-ter: var(--fes-text-ter);
+  --color-fes-green: var(--fes-green);
+  --color-fes-green-text: var(--fes-green-text);
+  --color-fes-green-tint: var(--fes-green-tint);
+  --color-fes-red: var(--fes-red);
+  --color-fes-warm: var(--fes-warm);
+  --color-fes-warm-ink: var(--fes-warm-ink);
 
   --font-heading: var(--font-sans);
 
@@ -234,56 +270,68 @@
 }
 
 .dark {
-  /* Dark climbs: the content surface is the floor and everything else
-     steps up off it — surface → chrome → well → popover → accent. The rail
-     reads as the frame around a recessed page, which is why it lands
-     lighter than the panel it borders. */
-  --surface: #181818;
-  --background: #202020;
-  /* Wells go LIGHTER than the panel, not darker — same tonal elevation the
-     popovers use; a darker pit read muddy. */
-  --well: #242424;
-  --well-outline: rgb(255 255 255 / 0.05);
-  --well-highlight: rgb(255 255 255 / 0.12);
-  --well-translucent: rgb(36 36 36 / 0.72);
-  --popover-translucent: rgb(38 38 38 / 0.88);
-  --foreground: #f0f0f0;
-  --foreground-soft: oklch(0.78 0 0);
-  --border: rgb(255 255 255 / 0.06);
-  --card: #181818;
-  --card-foreground: #f0f0f0;
-  /* Floating surfaces clear both grounds they can open over, the panel and
-     the rail — dark-mode elevation is tonal, an outline alone can't
-     separate #181818 from #181818. */
-  --popover: #262626;
-  --popover-foreground: #f0f0f0;
-  --primary: oklch(0.9 0 0);
-  --primary-hover: oklch(0.95 0 0);
-  --primary-foreground: oklch(0.17 0 0);
-  --secondary: #292929;
-  --secondary-foreground: oklch(0.985 0 0);
-  /* Clears the rail as well as the panel, or skeleton bones vanish into
-     the sidebar they load in. */
-  --muted: #303030;
-  --muted-foreground: oklch(0.72 0 0);
-  /* A step above the lifted popover (#262626), or menu-row hovers drown. */
-  --accent: #313131;
-  --accent-pressed: #2a2a2a;
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  /* Lighter mix on dark: the same 7% over #181818 would barely register. */
-  --destructive-soft: rgb(248 113 113 / 0.1);
-  --destructive-outline: rgb(248 113 113 / 0.2);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.56 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  /* Same eight hues, stepped for the dark surface (all clear 3:1 on
-     #181818). Green is mode-invariant — its light step already sits in the
-     dark band. */
+  /* Dark climbs: the page is the floor and everything else steps up off
+     it — surface → chrome → well → popover → accent. Every grey keeps the
+     ink's warm cast, so dark reads as the same brand at night rather than
+     a neutral theme with a green button. */
+  --fes-page: #1a1915;
+  --fes-card: #22211c;
+  --fes-card-hover: #2b2a24;
+  --fes-card-03: #313029;
+  --fes-border: #34332d;
+  --fes-border-strong: #45443d;
+  --fes-ink: #edece6;
+  --fes-ink-hover: #ffffff;
+  --fes-text-sec: #a8a7a0;
+  --fes-text-mid: #9c9b94;
+  --fes-text-ter: #6e6d67;
+  --fes-green: #3fb27f;
+  --fes-green-text: #4cbf8a;
+  --fes-green-tint: #1d2c24;
+  --fes-red: #e8698a;
+  --fes-warm: #2b2620;
+  --fes-warm-ink: #e3cfb4;
+  --fes-edge: inset 0 0 0 1px rgb(247 247 244 / 0.04);
+
+  --surface: #1a1915;
+  --background: #22211c;
+  /* Wells go LIGHTER than the panel, not darker — a darker pit read muddy. */
+  --well: #26251f;
+  --well-outline: rgb(247 247 244 / 0.05);
+  --well-highlight: rgb(247 247 244 / 0.1);
+  --well-translucent: rgb(38 37 31 / 0.78);
+  --popover-translucent: rgb(42 41 35 / 0.9);
+  --foreground: #edece6;
+  --foreground-soft: #c4c3bc;
+  --border: rgb(247 247 244 / 0.07);
+  --card: #22211c;
+  --card-foreground: #edece6;
+  /* Floating surfaces clear both grounds they can open over. */
+  --popover: #2a2923;
+  --popover-foreground: #edece6;
+  --primary: #3fb27f;
+  --primary-hover: #55c08f;
+  --primary-foreground: #10170f;
+  --secondary: #2d2c26;
+  --secondary-foreground: #edece6;
+  /* Clears the rail as well as the panel, or skeleton bones vanish. */
+  --muted: #34332c;
+  --muted-foreground: #a8a7a0;
+  /* A step above the lifted popover, or menu-row hovers drown. */
+  --accent: #35342d;
+  --accent-pressed: #2e2d27;
+  --accent-foreground: #edece6;
+  --destructive: #e8698a;
+  --destructive-soft: rgb(232 105 138 / 0.1);
+  --destructive-outline: rgb(232 105 138 / 0.2);
+  --input: rgb(247 247 244 / 0.15);
+  --ring: #3fb27f;
+  --chart-1: #d8d7d0;
+  --chart-2: #8f8e89;
+  --chart-3: #6e6d67;
+  --chart-4: #55544d;
+  --chart-5: #3b3a33;
+  /* Same eight hues, stepped for the dark surface (all clear 3:1). */
   --series-1: #3987e5;
   --series-2: #d95926;
   --series-3: #199e70;
@@ -292,17 +340,16 @@
   --series-6: #008300;
   --series-7: #9085e9;
   --series-8: #e66767;
-  /* The badge art's own gradient, drawn for a dark ground. */
   --platinum-metal-from: #939ea9;
   --platinum-metal-to: #fcfbfc;
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar: #22211c;
+  --sidebar-foreground: #edece6;
+  --sidebar-primary: #3fb27f;
+  --sidebar-primary-foreground: #10170f;
+  --sidebar-accent: #35342d;
+  --sidebar-accent-foreground: #edece6;
+  --sidebar-border: rgb(247 247 244 / 0.08);
+  --sidebar-ring: #3fb27f;
 }
 
 /* Spelled out rather than pulled through var(--font-sans). A custom property
@@ -314,7 +361,8 @@
 
    The feature settings are rsms.me/inter's own advice: Chrome has shipped
    builds that leave ligatures and contextual alternates off unless they're
-   asked for by name. */
+   asked for by name. cv11 (single-storey a) and ss01 (open digits) are the
+   FES prototype's Inter cut. */
 html,
 body {
   font-family:
@@ -323,7 +371,9 @@ body {
     "Segoe UI Emoji";
   font-feature-settings:
     "liga" 1,
-    "calt" 1;
+    "calt" 1,
+    "cv11" 1,
+    "ss01" 1;
 }
 
 /* /platinum is its own room. It stays dark whatever the app theme is doing,
@@ -630,12 +680,9 @@ body {
   color: var(--muted-foreground);
 }
 .tiptap-prose a {
-  color: #2563eb;
+  color: var(--fes-green-text);
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-.dark .tiptap-prose a {
-  color: #7aa2ff;
 }
 .tiptap-prose blockquote {
   border-left: 3px solid var(--border);

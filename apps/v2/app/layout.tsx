@@ -101,8 +101,8 @@ export const viewport: Viewport = {
      attempts to take it away, and nothing about pinching a conversation is
      un-app-like. */
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#181818" },
+    { media: "(prefers-color-scheme: light)", color: "#f7f7f4" },
+    { media: "(prefers-color-scheme: dark)", color: "#1a1915" },
   ],
 };
 

@@ -6,9 +6,12 @@ import { useEffect, useState } from "react";
    data-accent attribute on <html> — app/accents.css maps each name onto
    the --primary family. A blocking inline script in the root layout
    applies it before first paint; this hook is for switching afterwards.
-   Graphite is the stock monochrome ink and simply clears the attribute. */
+   FES green is the stock accent (the :root --primary in globals.css) and
+   simply clears the attribute. Graphite, the old Whirl default, is now an
+   explicit pick that inks the brand back to the FES ink. */
 
 export type Accent =
+  | "fes"
   | "graphite"
   | "cherry"
   | "tangerine"
@@ -19,7 +22,7 @@ export type Accent =
   | "grape"
   | "flamingo";
 
-export const DEFAULT_ACCENT: Accent = "graphite";
+export const DEFAULT_ACCENT: Accent = "fes";
 
 /* Swatches mirror each accent's light/dark --primary in app/accents.css —
    keep the two files in step. */
@@ -29,9 +32,14 @@ export const ACCENT_OPTIONS: {
   swatch: { light: string; dark: string };
 }[] = [
   {
+    value: "fes",
+    label: "FES green",
+    swatch: { light: "#1a8656", dark: "#3fb27f" },
+  },
+  {
     value: "graphite",
-    label: "Graphite",
-    swatch: { light: "oklch(0.17 0 0)", dark: "oklch(0.9 0 0)" },
+    label: "Ink",
+    swatch: { light: "#26251e", dark: "#edece6" },
   },
   {
     value: "cherry",

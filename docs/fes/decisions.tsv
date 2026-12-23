@@ -3,3 +3,8 @@ date	decision	picked	beat	why
 2026-12-22	chat to FES data	native Convex tools	MCP integration	no paid gate, typed phases for cards
 2026-12-22	connectors	Composio v3.1 sessions on existing Whirl integration	own OAuth	already built, v3 frozen
 2026-12-22	models	per-user OpenRouter key	direct provider keys first	one code path
+2026-12-22	accent picker	keep the picker, FES green is the default (no attribute), old graphite relabeled Ink	reduce to FES green only	zero changes to settings files other workstreams edit; Ink gives the one-dark-button look on demand
+2026-12-22	radius	4px for xs-lg (cards, rows, controls), 10px for xl+ (composer, dialogs, frames), buttons rounded-full	one 4px value everywhere	contract says 4px cards and pill buttons; the prototype frames use 10px, and a 4px composer reads boxy
+2026-12-22	font weight	--font-weight-semibold and -bold set to 500 in @theme	editing every font-semibold class	one lever enforces the 400/500 rule app-wide; markdown strong keeps the browser weight
+2026-12-22	Geist Mono source	self-hosted woff2 from the geist npm package (OFL) next to Inter	next/font or a CDN link	matches the existing fonts.css setup and its no-custom-property rule
+2026-12-22	dark theme	warm ladder #1A1915 page, #22211C chrome, #26251F well, green #3FB27F	neutral greys from Whirl	keeps the ink brown cast so dark reads as the same brand
