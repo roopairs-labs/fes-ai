@@ -4,7 +4,7 @@ import { ClerkProvider, useAuth } from "@clerk/nextjs";
 import { dark } from "@clerk/themes";
 import { api } from "@whirl/backend/convex/_generated/api";
 import { AutumnProvider } from "autumn-js/react";
-import { ConvexReactClient, useConvex, useConvexAuth } from "convex/react";
+import { ConvexReactClient, useConvex, useConvexAuth, useQueries } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { mutate } from "swr";
@@ -13,10 +13,23 @@ import { FunnelTracker } from "@/components/analytics/funnel-tracker";
 import { PostHogIdentity } from "@/components/posthog-identity";
 import { useIsDark } from "@/lib/theme";
 
+/* Hoisted: useQueries needs a stable object or it re-subscribes every render. */
+const BILLING_FEATURE_QUERY = {
+  features: { query: api.features.get, args: {} },
+};
+
 function AutumnBridge({ children }: { children: React.ReactNode }) {
   const convex = useConvex();
   const { isAuthenticated } = useConvexAuth();
   const authRef = useRef(isAuthenticated);
+  /* Billing off (no AUTUMN_SECRET_KEY on Convex): never call Autumn at all.
+     Unlike useDeploymentFeatures, this waits for the live answer instead of
+     assuming "on", so a self-hosted deployment never fires a doomed call. */
+  const featureResults = useQueries(BILLING_FEATURE_QUERY);
+  const features = featureResults.features;
+  const billingOn =
+    !!features && !(features instanceof Error) && features.billing === true;
+  const billingRef = useRef(billingOn);
 
   /* Autumn's SWR fetches fire the moment the provider mounts — before the
      Convex↔Clerk handshake finishes — so every reload used to hit the
@@ -28,6 +41,9 @@ function AutumnBridge({ children }: { children: React.ReactNode }) {
   const gatedConvex = useMemo(
     () => ({
       action: (ref: unknown, args: unknown) => {
+        if (!billingRef.current) {
+          return Promise.reject(new Error("Billing is off — skipping Autumn call"));
+        }
         if (!authRef.current) {
           return Promise.reject(new Error("Signed-out — skipping Autumn call"));
         }
@@ -47,12 +63,13 @@ function AutumnBridge({ children }: { children: React.ReactNode }) {
      already relies on. */
   useEffect(() => {
     authRef.current = isAuthenticated;
-    if (!isAuthenticated) return;
+    billingRef.current = billingOn;
+    if (!isAuthenticated || !billingOn) return;
     /* Auth just landed — refetch Autumn's data now instead of waiting out
        SWR's error-retry backoff. (Autumn is the only SWR user in this app,
        so revalidating every key is revalidating its keys.) */
     void mutate(() => true);
-  }, [isAuthenticated]);
+  }, [isAuthenticated, billingOn]);
 
   return (
     <AutumnProvider convex={gatedConvex} convexApi={api.autumn}>
