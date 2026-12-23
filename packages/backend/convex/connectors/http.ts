@@ -94,7 +94,8 @@ export const composioCallback = httpAction(async (ctx, request) => {
 /**
  * Composio's project webhook. Verifies the signature (COMPOSIO_WEBHOOK_SECRET)
  * and turns `composio.connected_account.expired` into "Needs reconnect".
- * Other event types are acknowledged and ignored.
+ * Other event types are acknowledged and ignored, and so is a redelivered
+ * webhook id.
  */
 export const composioWebhook = httpAction(async (ctx, request) => {
   const secret = process.env.COMPOSIO_WEBHOOK_SECRET?.trim();
@@ -116,13 +117,11 @@ export const composioWebhook = httpAction(async (ctx, request) => {
 
   const event = parseConnectorEvent(rawBody);
   if (!event) return new Response("Unreadable event.", { status: 400 });
-  if (
-    event.type === "composio.connected_account.expired" &&
-    event.connectedAccountId
-  ) {
-    await ctx.runMutation(internal.connectors.rows.markNeedsReconnect, {
-      connectedAccountId: event.connectedAccountId,
-    });
-  }
+  // The signature check guarantees the id header is present.
+  await ctx.runMutation(internal.connectors.webhooks.applyEvent, {
+    webhookId: request.headers.get("webhook-id")!,
+    type: event.type,
+    connectedAccountId: event.connectedAccountId,
+  });
   return new Response(null, { status: 204 });
 });

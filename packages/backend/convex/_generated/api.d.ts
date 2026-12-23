@@ -31,6 +31,7 @@ import type * as connectors_rows from "../connectors/rows.js";
 import type * as connectors_state from "../connectors/state.js";
 import type * as connectors_sync from "../connectors/sync.js";
 import type * as connectors_tables from "../connectors/tables.js";
+import type * as connectors_webhooks from "../connectors/webhooks.js";
 import type * as connectors_validators from "../connectors/validators.js";
 import type * as crons from "../crons.js";
 import type * as customSkills from "../customSkills.js";
@@ -186,6 +187,7 @@ declare const fullApi: ApiFromModules<{
   "connectors/state": typeof connectors_state;
   "connectors/sync": typeof connectors_sync;
   "connectors/tables": typeof connectors_tables;
+  "connectors/webhooks": typeof connectors_webhooks;
   "connectors/validators": typeof connectors_validators;
   crons: typeof crons;
   customSkills: typeof customSkills;

@@ -372,6 +372,47 @@ describe("expiry webhook", () => {
     expect(view.connections[0].status).toBe("needs_reconnect");
   });
 
+  test("a redelivered webhook id is acknowledged and applied only once", async () => {
+    vi.stubEnv("COMPOSIO_WEBHOOK_SECRET", "whsec_test");
+    const t = convexTest(schema, modules);
+    const serverId = await connectedGmail(t);
+    const ts = String(Math.floor(Date.now() / 1000));
+    const deliver = async () =>
+      t.fetch("/composio/webhook", {
+        method: "POST",
+        body,
+        headers: {
+          "webhook-id": "msg_1",
+          "webhook-timestamp": ts,
+          "webhook-signature": await sign("whsec_test", "msg_1", ts, body),
+        },
+      });
+    expect((await deliver()).status).toBe(204);
+    // The user reconnects the same account before the redelivery lands.
+    await t.run(async (ctx) => {
+      const row = await ctx.db.get(serverId);
+      if (row?.composio && "status" in row.composio) {
+        await ctx.db.patch(serverId, { composio: { ...row.composio, status: "connected" } });
+      }
+    });
+
+    expect((await deliver()).status).toBe(204);
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "connected" });
+  });
+
+  test("processed webhook ids are swept after a day", async () => {
+    const t = convexTest(schema, modules);
+    const day = 24 * 60 * 60 * 1000;
+    await t.run(async (ctx) => {
+      await ctx.db.insert("composioWebhookEvents", { webhookId: "old", receivedAt: Date.now() - day - 1 });
+      await ctx.db.insert("composioWebhookEvents", { webhookId: "fresh", receivedAt: Date.now() });
+    });
+    await t.mutation(internal.connectors.webhooks.sweepProcessed, {});
+    const left = await t.run((ctx) => ctx.db.query("composioWebhookEvents").collect());
+    expect(left.map((e) => e.webhookId)).toEqual(["fresh"]);
+  });
+
   test("a bad signature is rejected and changes nothing", async () => {
     vi.stubEnv("COMPOSIO_WEBHOOK_SECRET", "whsec_test");
     const t = convexTest(schema, modules);

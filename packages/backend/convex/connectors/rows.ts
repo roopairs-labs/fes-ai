@@ -220,36 +220,6 @@ export const markError = internalMutation({
   },
 });
 
-/** Expiry webhook: every row on that account needs a reconnect. */
-export const markNeedsReconnect = internalMutation({
-  args: { connectedAccountId: v.string() },
-  handler: async (ctx, { connectedAccountId }): Promise<number> => {
-    const rows = await ctx.db
-      .query("mcpServers")
-      .withIndex("by_composio_connectedAccountId", (q) =>
-        q.eq("composio.connectedAccountId", connectedAccountId),
-      )
-      .take(20);
-    const now = Date.now();
-    let marked = 0;
-    for (const row of rows) {
-      const install = currentInstall(row);
-      if (!install) continue;
-      await patchInstall(
-        ctx,
-        row,
-        { ...install, status: "needs_reconnect", lastCheckedAt: now },
-        {
-          authExpiredAt: row.authExpiredAt ?? now,
-          lastError: "The sign-in expired. Reconnect to keep using this.",
-        },
-      );
-      marked += 1;
-    }
-    return marked;
-  },
-});
-
 export const deleteRow = internalMutation({
   args: { serverId: v.id("mcpServers") },
   handler: async (ctx, { serverId }) => {

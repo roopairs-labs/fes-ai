@@ -67,4 +67,12 @@ crons.interval(
   {},
 );
 
+// Forget applied Composio webhook ids after a day (see connectors/webhooks.ts).
+crons.interval(
+  "sweep composio webhook ids",
+  { hours: 1 },
+  internal.connectors.webhooks.sweepProcessed,
+  {},
+);
+
 export default crons;
