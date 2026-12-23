@@ -6,10 +6,34 @@ import { logger } from "@/lib/axiom/server";
 
 // Next 16 renamed the middleware convention to proxy. Clerk still owns the
 // auth handshake; Axiom observes the same request without changing it.
-export default clerkMiddleware((_auth, request, event) => {
+/* Test mode (FES_DEMO_USER_ID set, never in production): anyone who lands on
+   a page signed out is sent through /try, which signs them in as the shared
+   test user. No login screen for testers. */
+const DEMO_MODE = !!process.env.FES_DEMO_USER_ID;
+const DEMO_SKIP = /^\/(try|sso-callback|api|_next|share|doc|visual|artifact-frame)(\/|$)/;
+
+export default clerkMiddleware(async (auth, request, event) => {
   if (request.nextUrl.pathname !== "/api/axiom") {
     logger.info(...transformMiddlewareRequest(request));
     event.waitUntil(logger.flush());
+  }
+
+  if (
+    DEMO_MODE &&
+    request.method === "GET" &&
+    !DEMO_SKIP.test(request.nextUrl.pathname) &&
+    request.headers.get("accept")?.includes("text/html")
+  ) {
+    const { userId } = await auth();
+    if (!userId) {
+      const host =
+        request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+      const proto = host?.startsWith("localhost")
+        ? "http"
+        : (request.headers.get("x-forwarded-proto") ?? "https");
+      const base = host ? `${proto}://${host}` : request.nextUrl.origin;
+      return NextResponse.redirect(new URL("/try", base));
+    }
   }
 
   return NextResponse.next();
