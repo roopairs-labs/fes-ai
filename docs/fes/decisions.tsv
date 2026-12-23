@@ -33,3 +33,5 @@ date	decision	picked	beat	why
 2026-12-22	CFESA rows on a brand search	shown as "Per CFESA" with a note that CFESA does not tie members to brands	hiding CFESA when a brand is given	when a brand's own locator is off or missing, CFESA members are the only live fallback
 2026-12-22	locator kinds	service_agent only	every kind a locator lists	the tool answers who can fix it; Hobart dealer and parts rows are not service agents
 2026-12-23	free-use cap (LAUNCH option A)	shared-key turns forced to FES_FREE_MODEL (Fast) with a per-user daily cap (30) and a global daily cap (2000) in Convex	allowlist only (B); Autumn billing (C)	no-key users get a reply instead of an allowlist error, and spend per user is bounded in code with the key budget as backstop
+2026-12-22	billing code	keep Whirl billing (off) as future FES credits	delete in later pass	usage pool + top-ups is the credits fallback machinery
+2026-12-22	model access order	own connection > company > FES credits > free tier; no plan pooling	pool team subscriptions (Weave style)	OpenAI terms ban pooling; Anthropic bans third-party plan routing
