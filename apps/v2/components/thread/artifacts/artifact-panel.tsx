@@ -37,7 +37,11 @@ const CodeDocumentEditor = dynamic(
     ),
   { loading: () => <PanelLoading /> },
 );
-import { closeArtifactPanel, useArtifactPanel } from "@/lib/artifact-panel";
+import {
+  closeArtifactPanel,
+  openMapPanel,
+  useArtifactPanel,
+} from "@/lib/artifact-panel";
 import { formatSize } from "@/lib/attachments";
 import { addDocumentSelection } from "@/lib/composer-ingest";
 import {
@@ -60,6 +64,7 @@ import { ArtifactDataSources } from "./artifact-data-sources";
 import { ArtifactFrameView } from "./artifact-frame-view";
 import { HtmlExportButtons } from "./html-export-buttons";
 import { CompanyPanelBody } from "../fes/company-panel";
+import { MapPanelBody } from "../fes/map/map-panel";
 
 /* The artifact side panel: whirl-authored documents in a full TipTap
    markdown editor (mirroring the body live while it streams, editable with
@@ -106,7 +111,22 @@ export function ArtifactPanel() {
             slug={target.slug}
             profile={target.profile}
             fullscreen={isFullscreen}
+            onBack={
+              target.back
+                ? () => target.back && openMapPanel(target.back)
+                : undefined
+            }
           />
+        </Shell>
+      ) : target?.kind === "map" ? (
+        /* Keyed per search, not per selection: picking a pin must not
+           remount the map. */
+        <Shell
+          key={`map:${target.view.id}`}
+          onClose={closeArtifactPanel}
+          fullscreen={isFullscreen}
+        >
+          <MapPanelBody view={target.view} fullscreen={isFullscreen} />
         </Shell>
       ) : null}
     </AnimatePresence>

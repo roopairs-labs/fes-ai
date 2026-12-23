@@ -447,6 +447,20 @@ describe("FES contract", () => {
     }
   });
 
+  test("card coordinates pass through when the directory sends them", () => {
+    const card = NEARBY.results[0];
+    const parsed = FES_TOOLS.nearby.output.parse({
+      ...NEARBY,
+      results: [{ ...card, lat: 37.55, lng: -121.98 }, { ...card, slug: "no-pin", lat: null, lng: null }, card],
+    });
+    expect(parsed.results.map(({ lat, lng }) => [lat, lng])).toEqual([
+      [37.55, -121.98],
+      [null, null],
+      [undefined, undefined],
+    ]);
+    expect("lat" in parsed.results[2]).toBe(false);
+  });
+
   test("summaries replace directory em dashes", () => {
     const text = summarizeForModel({
       tool: "nearby",

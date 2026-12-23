@@ -91,6 +91,11 @@ export const companyCardSchema = z.object({
   /** Not in the contract yet: the server sends no hours on cards today, so
    *  cards read "Hours not confirmed" until it does. */
   hours: hoursSchema.optional(),
+  /** Not in the contract yet: where the matched location sits, so the
+   *  results map can pin it without a profile lookup. Kept when the server
+   *  sends it; until then the map reads coordinates from get_company. */
+  lat: z.number().nullable().optional(),
+  lng: z.number().nullable().optional(),
 });
 
 /* ---- Tool outputs ---------------------------------------------------- */

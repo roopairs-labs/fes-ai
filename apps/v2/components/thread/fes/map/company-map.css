@@ -1,0 +1,106 @@
+/* The FES results map: numbered pins that match the chat list, and MapLibre's
+   controls dressed in the app's own surface colors for light and dark. */
+
+.fes-map .maplibregl-canvas:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* No `all: unset` here: MapLibre's own marker class must keep its
+   position: absolute, or the pins stack in the corner instead. */
+.fes-map-pin {
+  display: block;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fes-map-pin:focus {
+  outline: none;
+}
+
+.fes-map-pin-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--foreground);
+  font: 600 12px/1 var(--font-sans, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  box-shadow:
+    0 0 0 1.5px color-mix(in oklab, var(--foreground) 40%, transparent),
+    0 2px 8px rgb(0 0 0 / 0.2);
+  transition:
+    transform 180ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.fes-map-pin:hover .fes-map-pin-dot {
+  transform: scale(1.08);
+}
+
+.fes-map-pin[data-selected="true"] .fes-map-pin-dot {
+  background: var(--foreground);
+  color: var(--surface);
+  transform: scale(1.2);
+}
+
+.fes-map-pin:focus-visible .fes-map-pin-dot {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.fes-map-origin {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #2f7de1;
+  box-shadow:
+    0 0 0 3px var(--surface),
+    0 0 0 9px rgb(47 125 225 / 0.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fes-map-pin-dot {
+    transition: none;
+  }
+}
+
+.fes-map .maplibregl-ctrl-group {
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border), 0 2px 6px rgb(0 0 0 / 0.08);
+}
+
+.fes-map .maplibregl-ctrl-group button + button {
+  border-top-color: var(--border);
+}
+
+.dark .fes-map .maplibregl-ctrl-icon,
+.dark .fes-map .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+
+.fes-map .maplibregl-ctrl-attrib {
+  background: color-mix(in oklab, var(--surface) 85%, transparent);
+  color: var(--muted-foreground);
+}
+
+.fes-map .maplibregl-ctrl-attrib.maplibregl-compact {
+  background: var(--surface);
+}
+
+.fes-map .maplibregl-ctrl-attrib a {
+  color: inherit;
+}

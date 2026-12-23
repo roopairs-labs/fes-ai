@@ -3,8 +3,10 @@
 import { useSyncExternalStore } from "react";
 import type { FesToolOutput } from "@whirl/backend/convex/fes/schemas";
 
-/* Which artifact (document, full HTML page, or FES company profile) the side
-   panel is showing,
+import type { FesMapView } from "@/components/thread/fes/map/map-view";
+
+/* Which artifact (document, full HTML page, FES company profile, or the FES
+   results map) the side panel is showing,
    plus its desktop fullscreen state, as a tiny module-level store (mirrors
    lib/toasts.ts) — the cards that open it and the panel that renders it
    live in different corners of the thread face. */
@@ -18,7 +20,11 @@ export type ArtifactPanelTarget =
       kind: "company";
       slug: string;
       profile?: FesToolOutput<"get_company">;
-    };
+      /** The results map it was opened from, for the back button. */
+      back?: FesMapView;
+    }
+  /* A pin for every Service Company in one FES search. */
+  | { kind: "map"; view: FesMapView };
 
 type PanelState = {
   target: ArtifactPanelTarget | null;
@@ -53,8 +59,25 @@ export function openHtmlPanel(htmlId: string) {
 export function openCompanyPanel(
   slug: string,
   profile?: FesToolOutput<"get_company">,
+  back?: FesMapView,
 ) {
-  set({ ...state, target: { kind: "company", slug, profile } });
+  set({ ...state, target: { kind: "company", slug, profile, back } });
+}
+
+export function openMapPanel(view: FesMapView) {
+  autoOpened.add(view.id);
+  set({ ...state, target: { kind: "map", view } });
+}
+
+/* A fresh search pops the map open once, on wide screens only (on a phone
+   the panel covers the chat, so the list's Map button opens it instead).
+   It never replaces a document or page someone is reading. */
+export function autoOpenMapPanel(view: FesMapView) {
+  if (autoOpened.has(view.id)) return;
+  autoOpened.add(view.id);
+  const current = state.target?.kind;
+  if (current === "document" || current === "html") return;
+  set({ ...state, target: { kind: "map", view } });
 }
 
 export function closeArtifactPanel() {

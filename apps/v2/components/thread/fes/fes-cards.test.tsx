@@ -76,7 +76,7 @@ describe("listing cards", () => {
     expect(out).toContain("No Parts Suppliers within 50 mi of 94539.");
   });
 
-  test("one card: name, place, Listed by, coverage, hours, call and profile", () => {
+  test("one row: number, name, place, Listed by, coverage, hours, call and profile", () => {
     const html = render("listings-one");
     const out = text(html);
     expect(out).toContain("United Service Technologies");
@@ -86,7 +86,9 @@ describe("listing cards", () => {
     expect(out).toContain("Coverage not confirmed");
     expect(out).toContain("M - F 8:00a - 5:00p");
     expect(html).toContain('href="tel:5105550142"');
-    expect(out).toContain("Open profile");
+    expect(html).toContain('aria-label="Open profile"');
+    expect(html).toContain('aria-pressed="false"');
+    expect(out).toMatch(/^\s*Near 94539 \(Fremont, CA\) · 1 Service Company Map 1 United Service Technologies/);
     expect(out).not.toContain("Show all");
   });
 
@@ -107,7 +109,7 @@ describe("listing cards", () => {
 
   test("many collapses past six and states missing hours", () => {
     const out = text(render("listings-many"));
-    expect(out).toContain("8 companies");
+    expect(out).toContain("8 Service Companies");
     expect(out).toContain("Show all 8");
     expect(out).toContain("Hours not confirmed");
     expect(out).toContain("Serves Alameda County, CA");
