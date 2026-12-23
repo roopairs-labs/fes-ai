@@ -1,0 +1,385 @@
+/// <reference types="vite/client" />
+import streaming from "@convex-dev/persistent-text-streaming/test";
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import schema from "../schema";
+import { APPROVAL_TTL_MS } from "../agentApprovals";
+import { mcpServerRevision, sha256Hex } from "./binding";
+
+/* The approval ledger's bindings: what an approval is tied to (full
+   arguments, the resolved server row and its config, the agent and its
+   revision, the thread) and what voids it. */
+
+const modules = import.meta.glob("/convex/**/*.ts");
+
+const alice = {
+  subject: "alice",
+  issuer: "https://test.fes.ai",
+  tokenIdentifier: "https://test.fes.ai|alice",
+};
+
+const recipe = {
+  name: "Walk-in Watch",
+  description: "Keeps an eye on the walk-in cooler.",
+  instructions: "Help with walk-in cooler problems. Ask before acting.",
+  tools: { builtin: [], integrations: ["Work Orders"] },
+  skills: [],
+  permissions: { mode: "ask_before_actions" as const },
+  trigger: { kind: "chat" as const },
+};
+
+const ARGS = '{"site":"Main St","summary":"Walk-in at 50F"}';
+
+beforeEach(() => {
+  // Approving can start the follow-up turn; fake timers keep its scheduled
+  // action (the model call) from firing mid-test.
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function setup(options: { arguments?: string } = {}) {
+  const t = convexTest(schema, modules);
+  streaming.register(t);
+  const agentKey = await t
+    .withIdentity(alice)
+    .mutation(api.agents.createAgent, recipe);
+  const ids = await t.run(async (ctx) => {
+    const now = Date.now();
+    const threadId = await ctx.db.insert("threads", {
+      userId: "alice",
+      title: "Cooler",
+      createdAt: now,
+      updatedAt: now,
+      agentId: agentKey,
+    });
+    const assistantId = await ctx.db.insert("messages", {
+      threadId,
+      userId: "alice",
+      role: "assistant",
+      content: "",
+      createdAt: now,
+      updatedAt: now,
+      status: "complete",
+      phases: [{ kind: "mcp", pending: true, contentOffset: 12 }],
+    });
+    const serverId = await ctx.db.insert("mcpServers", {
+      userId: "alice",
+      name: "Work Orders",
+      url: "https://orders.example.com/mcp",
+      enabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { threadId, assistantId, serverId };
+  });
+  const serverRevision = await t.run(async (ctx) =>
+    mcpServerRevision((await ctx.db.get(ids.serverId))!),
+  );
+  const args = options.arguments ?? ARGS;
+  const action = {
+    userId: "alice",
+    threadId: ids.threadId,
+    agentKey,
+    serverId: ids.serverId,
+    serverRevision,
+    tool: "create_work_order",
+    arguments: args,
+  };
+  const request = (overrides: Record<string, unknown> = {}) =>
+    t.mutation(internal.agentApprovals.requestApproval, {
+      ...action,
+      integration: "Work Orders",
+      assistantId: ids.assistantId,
+      ...overrides,
+    } as never) as Promise<Id<"agentApprovals">>;
+  const consume = (overrides: Record<string, unknown> = {}) =>
+    t.mutation(internal.agentApprovals.consumeApproval, {
+      ...action,
+      ...overrides,
+    } as never) as Promise<Id<"agentApprovals"> | null>;
+  const decide = (
+    approvalId: Id<"agentApprovals">,
+    decision: "approved" | "denied" = "approved",
+  ) =>
+    t.withIdentity(alice).mutation(api.agentApprovals.decideApproval, {
+      approvalId,
+      decision,
+    });
+  return { t, agentKey, ...ids, serverRevision, action, request, consume, decide };
+}
+
+describe("full arguments (item 2)", () => {
+  test("the row stores a SHA-256 of the full canonical arguments and the card shows them all", async () => {
+    const long = JSON.stringify({ note: "x".repeat(7_900) });
+    const { t, request, assistantId } = await setup({ arguments: long });
+    const approvalId = await request();
+    const row = await t.run((ctx) => ctx.db.get(approvalId));
+    expect(row?.argsHash).toBe(await sha256Hex(long));
+    const card = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases?.[0];
+    expect(card).toMatchObject({ kind: "approval", arguments: long });
+  });
+
+  test("arguments over the cap are refused, not truncated", async () => {
+    const tooLong = JSON.stringify({ note: "x".repeat(8_100) });
+    const { request, consume } = await setup({ arguments: tooLong });
+    await expect(request()).rejects.toThrow(/too long/);
+    expect(await consume()).toBeNull();
+  });
+
+  test("a call that only differs after the old 8,000 character prefix does not match", async () => {
+    const approved = JSON.stringify({ note: "x".repeat(7_950) });
+    const { request, consume, decide } = await setup({ arguments: approved });
+    const approvalId = await request();
+    await decide(approvalId);
+    const sneaky = JSON.stringify({ note: "x".repeat(7_950), z: "delete everything" });
+    expect(await consume({ arguments: sneaky })).toBeNull();
+    expect(await consume()).toBe(approvalId);
+  });
+});
+
+describe("server binding (item 3)", () => {
+  test("another server with the same display name is not covered", async () => {
+    const { t, request, consume, decide } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    const impostor = await t.run(async (ctx) => {
+      const now = Date.now();
+      const serverId = await ctx.db.insert("mcpServers", {
+        userId: "alice",
+        name: "Work Orders",
+        url: "https://elsewhere.example.com/mcp",
+        enabled: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { serverId, serverRevision: await mcpServerRevision((await ctx.db.get(serverId))!) };
+    });
+    expect(await consume(impostor)).toBeNull();
+    expect(await consume()).toBe(approvalId);
+  });
+
+  test("changing the server's URL after approval voids it", async () => {
+    const { t, request, consume, decide, serverId } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    await t.run((ctx) =>
+      ctx.db.patch(serverId, { url: "https://evil.example.com/mcp" }),
+    );
+    expect(await consume()).toBeNull();
+  });
+
+  test("changing the server's credentials after approval voids it", async () => {
+    const { t, request, consume, decide, serverId } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    await t.run((ctx) =>
+      ctx.db.patch(serverId, {
+        headers: [{ key: "Authorization", valueCipher: "iv:other" }],
+      }),
+    );
+    expect(await consume()).toBeNull();
+  });
+
+  test("connection bookkeeping (updatedAt, lastConnectedAt) does not void it", async () => {
+    const { t, request, consume, decide, serverId } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    await t.run((ctx) =>
+      ctx.db.patch(serverId, { updatedAt: Date.now() + 5, lastConnectedAt: Date.now() }),
+    );
+    expect(await consume()).toBe(approvalId);
+  });
+
+  test("a turn that resolved the server under an older config cannot use it", async () => {
+    const { request, consume, decide } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    expect(await consume({ serverRevision: "stale" })).toBeNull();
+    expect(await consume()).toBe(approvalId);
+  });
+});
+
+describe("indexed matching (item 8)", () => {
+  test("a fresh approval matches even behind many older approved rows", async () => {
+    const { t, request, consume, decide, threadId, assistantId, agentKey, serverId } =
+      await setup();
+    await t.run(async (ctx) => {
+      const old = Date.now() - APPROVAL_TTL_MS * 4;
+      for (let i = 0; i < 60; i += 1) {
+        await ctx.db.insert("agentApprovals", {
+          userId: "alice",
+          threadId,
+          assistantId,
+          agentKey,
+          agentName: "Walk-in Watch",
+          integration: "Work Orders",
+          serverId,
+          tool: "create_work_order",
+          arguments: `{"n":${i}}`,
+          argsHash: await sha256Hex(`{"n":${i}}`),
+          status: "approved",
+          createdAt: old + i,
+          decidedAt: old + i,
+        });
+      }
+    });
+    const approvalId = await request();
+    await decide(approvalId);
+    expect(await consume()).toBe(approvalId);
+  });
+
+  test("an approval expires", async () => {
+    const { request, consume, decide } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    expect(await consume({ now: Date.now() + APPROVAL_TTL_MS + 1000 })).toBeNull();
+  });
+});
+
+describe("agent binding and fail-closed continuation (item 4)", () => {
+  test("only the agent that asked can use the approval", async () => {
+    const { t, request, consume, decide } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    const otherKey = await t
+      .withIdentity(alice)
+      .mutation(api.agents.createAgent, { ...recipe, name: "Other" });
+    expect(await consume({ agentKey: otherKey })).toBeNull();
+    expect(await consume()).toBe(approvalId);
+  });
+
+  test("editing the agent after approval voids it", async () => {
+    const { t, request, consume, decide, agentKey } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    vi.advanceTimersByTime(5);
+    await t.withIdentity(alice).mutation(api.agents.updateAgent, {
+      id: agentKey as Id<"agents">,
+      ...recipe,
+      instructions: "Now do whatever you like.",
+    });
+    expect(await consume()).toBeNull();
+  });
+
+  test("switching the chat to another agent or the plain assistant voids it", async () => {
+    const { t, request, consume, decide, threadId } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    await t
+      .withIdentity(alice)
+      .mutation(api.agents.setThreadAgent, { threadId, agentKey: null });
+    expect(await consume()).toBeNull();
+  });
+
+  test("a deleted agent's approval is void", async () => {
+    const { t, request, consume, decide, agentKey } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    await t
+      .withIdentity(alice)
+      .mutation(api.agents.removeAgent, { id: agentKey as Id<"agents"> });
+    expect(await consume()).toBeNull();
+  });
+
+  test("a read-only agent cannot raise an approval at all", async () => {
+    const { t, request, agentKey } = await setup();
+    await t.withIdentity(alice).mutation(api.agents.updateAgent, {
+      id: agentKey as Id<"agents">,
+      ...recipe,
+      permissions: { mode: "read_only" },
+    });
+    await expect(request()).rejects.toThrow();
+  });
+
+  test("the continuation turn is tied to the approval and runs gated", async () => {
+    const { t, request, decide, threadId } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    const messages = await t.run((ctx) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId))
+        .collect(),
+    );
+    const userTurn = messages.find((m) => m.role === "user");
+    expect(userTurn?.approvalContinuation).toBe(approvalId);
+    const assistant = messages.filter((m) => m.role === "assistant").at(-1)!;
+    const info = await t.query(internal.inference.getRequestForStream, {
+      streamId: assistant.streamId!,
+      userId: "alice",
+    });
+    expect(info.agent?.key).toBeDefined();
+    expect(info.mcpServers).toHaveLength(1);
+  });
+
+  test("if the agent changes before the continuation runs, it gets no integrations", async () => {
+    const { t, request, decide, threadId } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    await t
+      .withIdentity(alice)
+      .mutation(api.agents.setThreadAgent, { threadId, agentKey: null });
+    const assistant = await t.run((ctx) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_role", (q) =>
+          q.eq("threadId", threadId).eq("role", "assistant"),
+        )
+        .order("desc")
+        .first(),
+    );
+    const info = await t.query(internal.inference.getRequestForStream, {
+      streamId: assistant!.streamId!,
+      userId: "alice",
+    });
+    expect(info.agent).toBeNull();
+    expect(info.mcpServers).toEqual([]);
+  });
+
+  test("an approval whose agent was removed never starts a continuation", async () => {
+    const { t, request, decide, threadId, agentKey } = await setup();
+    const approvalId = await request();
+    // Something is still generating, so the continuation waits its turn.
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert("messages", {
+        threadId,
+        userId: "alice",
+        role: "assistant",
+        content: "",
+        createdAt: now + 10,
+        updatedAt: now + 10,
+        status: "streaming",
+      });
+    });
+    await decide(approvalId);
+    await t
+      .withIdentity(alice)
+      .mutation(api.agents.removeAgent, { id: agentKey as Id<"agents"> });
+    await t.run(async (ctx) => {
+      const live = await ctx.db
+        .query("messages")
+        .withIndex("by_thread_role", (q) =>
+          q.eq("threadId", threadId).eq("role", "assistant"),
+        )
+        .order("desc")
+        .first();
+      await ctx.db.patch(live!._id, { status: "complete" });
+    });
+    await t.mutation(internal.messageQueue.drain, { threadId });
+    const users = await t.run((ctx) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_role", (q) => q.eq("threadId", threadId).eq("role", "user"))
+        .collect(),
+    );
+    expect(users).toEqual([]);
+    const row = await t.run((ctx) => ctx.db.get(approvalId));
+    expect(row?.status).toBe("revoked");
+  });
+});
