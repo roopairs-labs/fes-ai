@@ -116,6 +116,9 @@ import { createLoadSkillTool, LOAD_SKILL_NAME } from "./skills";
 import { createWebFetchTool } from "./webFetch";
 import { createWeatherTool, type WeatherPhasePayload } from "./weather";
 import { resolveWeatherUnits } from "./openMeteo";
+import { createFesClient, fesConfigFromEnv } from "../fes/client";
+import { FES_TOOLS, isFesToolName } from "../fes/schemas";
+import { createFesTools } from "../fes/tools";
 import {
   ASK_QUESTION_WRAPUP_INSTRUCTION,
   buildRepeatedCallsInstruction,
@@ -803,6 +806,26 @@ export async function runAssistantTurn(
           },
         });
       };
+
+      // FES Directory tools (convex/fes). Always on when the deployment has
+      // FES_DIRECTORY_MCP_URL; each result fills its pending phase so the
+      // listing / company / coverage / brand / compare card renders.
+      const fesConfig = fesConfigFromEnv();
+      const fesTools = fesConfig
+        ? createFesTools({
+            client: createFesClient(fesConfig),
+            onPhase: async (write) => {
+              await runMutation(internal.fes.phases.finalize, {
+                assistantId: requestInfo.assistantId,
+                contentOffset: text.length,
+                kind: write.kind,
+                ...("result" in write
+                  ? { fes: write.result }
+                  : { error: write.error }),
+              });
+            },
+          })
+        : {};
 
       // Write a validated chart spec onto the message's chart phase, filling
       // the pending one opened on tool-input-start so the card draws. Specs
@@ -2242,6 +2265,7 @@ export async function runAssistantTurn(
               locale: ctxLocale,
               onResult: persistWeather,
             }),
+            ...fesTools,
             // Charts. Always on: the model writes a spec, the client draws
             // it, so a chart costs a few hundred tokens instead of a
             // hand-authored SVG — and comes out in the app's own palette,
@@ -2737,6 +2761,12 @@ export async function runAssistantTurn(
                             contentOffset: text.length,
                             pending: true,
                           })
+                        : isFesToolName(part.toolName)
+                          ? ({
+                              kind: FES_TOOLS[part.toolName].phase,
+                              contentOffset: text.length,
+                              pending: true,
+                            })
                         : part.toolName === "createChart"
                           ? ({
                               kind: "chart" as const,

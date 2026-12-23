@@ -249,6 +249,7 @@
         "braintrust": "^3.27.0",
         "convex": "^1.42.1",
         "mathjs": "^15.2.0",
+        "zod": "4.3.6",
       },
       "devDependencies": {
         "@edge-runtime/vm": "^5.0.0",

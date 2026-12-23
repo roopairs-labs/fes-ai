@@ -1,5 +1,7 @@
 import { type Infer, v } from "convex/values";
 
+import { type FesPhaseKind, isFesPhaseKind } from "./fes/kinds";
+
 export const attachmentValidator = v.object({
   id: v.string(),
   name: v.string(),
@@ -174,6 +176,22 @@ export const questionAnswerValidator = v.object({
   attachments: v.optional(v.array(v.string())),
   skipped: v.optional(v.boolean()),
 });
+
+/* A FES Directory result (convex/fes), rendered inline as listing cards, a
+   coverage check, brand results or a comparison. `fes` holds the parsed tool
+   result ({ tool, input, output }, typed by fes/schemas.ts); it was checked
+   with zod at the boundary, so it is stored as-is and old rows keep
+   validating when the contract grows. Opened pending on tool-input-start;
+   `error` carries a readable reason when the directory call failed. */
+function fesPhaseValidator<K extends FesPhaseKind>(kind: K) {
+  return v.object({
+    kind: v.literal(kind),
+    fes: v.optional(v.any()),
+    error: v.optional(v.string()),
+    contentOffset: v.optional(v.number()),
+    pending: v.optional(v.boolean()),
+  });
+}
 
 export const phaseValidator = v.union(
   v.object({
@@ -397,6 +415,11 @@ export const phaseValidator = v.union(
     contentOffset: v.optional(v.number()),
     pending: v.optional(v.boolean()),
   }),
+  fesPhaseValidator("fes_listings"),
+  fesPhaseValidator("fes_company"),
+  fesPhaseValidator("fes_coverage"),
+  fesPhaseValidator("fes_brands"),
+  fesPhaseValidator("fes_compare"),
 );
 
 export type MessagePhase = Infer<typeof phaseValidator>;
@@ -425,6 +448,7 @@ export function settledPhases(
           phase.kind === "chart" ||
           phase.kind === "document" ||
           phase.kind === "html" ||
+          isFesPhaseKind(phase.kind) ||
           (phase.kind === "image" && !phase.prompt)) &&
         phase.pending
       ),

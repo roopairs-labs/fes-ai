@@ -6,7 +6,7 @@ import type { MessagePhase } from "./messages";
 import { buildMessageRenderPlan } from "./message-render-plan";
 
 function phase(
-  kind: string,
+  kind: MessagePhase["kind"],
   contentOffset?: number,
 ): MessagePhase {
   return { kind, contentOffset };
