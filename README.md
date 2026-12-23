@@ -97,7 +97,6 @@ apps/
   mobile/     Native app (Expo)
   waitlist/   Standalone waitlist page
   remotion/   Promo video compositions
-  legacy/     The previous web app, kept for reference. Not maintained.
 packages/
   backend/    Convex backend: schema, functions, and the AI pipeline
 docs/         Guides for self-hosting, configuration, and architecture
