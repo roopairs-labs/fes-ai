@@ -37,3 +37,12 @@ test("after FES cards, the prompt asks for a short pick instead of a recap", () 
   expect(prompt).toMatch(/pick the best 1 to 3/i);
   expect(prompt).toMatch(/next step/i);
 });
+
+test("the persona is an AI FM for restaurant operators: short, safe, honest", () => {
+  const persona = PERSONALITY_SYSTEM_INSTRUCTION;
+  expect(persona).toMatch(/AI FM \(facility manager\) for restaurant equipment/);
+  expect(persona).toMatch(/one clarifying question at most/i);
+  expect(persona).toMatch(/gas[^.]*electrical[^.]*refrigerant[^.]*qualified technician/i);
+  expect(persona).toMatch(/never guess hours, coverage areas or prices/i);
+  expect(persona).toMatch(/data gaps/i);
+});

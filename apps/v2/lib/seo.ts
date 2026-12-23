@@ -3,9 +3,9 @@ import type { Metadata } from "next";
 import { SITE_NAME } from "@/lib/site";
 
 export { SITE_NAME, SITE_URL } from "@/lib/site";
-export const DEFAULT_TITLE = "FES AI · Find anything in food equipment";
+export const DEFAULT_TITLE = "FES AI · Your AI FM for restaurant equipment";
 export const DEFAULT_DESCRIPTION =
-  "A chat-first finder for the commercial food equipment industry. Find Service Companies, manufacturers, reps, dealers, parts and brands by ZIP, and compare them side by side.";
+  "Your free AI facility manager for restaurant equipment. Troubleshoot problems and find Service Companies, manufacturers, reps, dealers and parts near you.";
 export const OG_IMAGE_PATH = "/fes-ai-og.png";
 
 export type SocialImage = {

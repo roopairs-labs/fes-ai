@@ -26,9 +26,11 @@ export const metadata: Metadata = {
   title: DEFAULT_TITLE,
   description: DEFAULT_DESCRIPTION,
   keywords: [
+    "restaurant equipment assistant",
+    "restaurant equipment repair",
+    "restaurant equipment troubleshooting",
     "commercial food equipment",
     "food equipment service",
-    "restaurant equipment repair",
     "food equipment parts",
     "manufacturer reps",
     "equipment dealers",

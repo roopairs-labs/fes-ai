@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
-import { publicPageMetadata } from "@/lib/seo";
+import { DEFAULT_TITLE, publicPageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = publicPageMetadata({
-  title: "FES AI · Find anything in food equipment",
+  title: DEFAULT_TITLE,
   path: "/",
 });
 

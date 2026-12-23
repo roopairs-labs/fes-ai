@@ -414,7 +414,7 @@ export function SearchModal({
                   ? "Loading…"
                   : query
                     ? `No chats match "${value.trim()}"`
-                    : "No chats yet"}
+                    : "No chats yet. Ask about any equipment to start one."}
               </div>
             ) : (
               <>

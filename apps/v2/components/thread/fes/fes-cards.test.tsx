@@ -72,7 +72,7 @@ describe("listing cards", () => {
 
   test("empty says so and keeps the server's note", () => {
     const out = text(render("listings-empty"));
-    expect(out).toContain("No companies matched.");
+    expect(out).toContain("No matches in our directory yet.");
     expect(out).toContain("No Parts Suppliers within 50 mi of 94539.");
   });
 
@@ -169,7 +169,7 @@ describe("coverage check", () => {
 describe("brands and compare", () => {
   test("brand tiles, empty list and brand page", () => {
     expect(text(render("brands-list"))).toContain("ITW Food Equipment Group");
-    expect(text(render("brands-empty"))).toContain("No brands matched.");
+    expect(text(render("brands-empty"))).toContain("No brands matched. Try another spelling");
     const page = text(render("brand-page"));
     expect(page).toContain("Listed by Jackson");
     expect(page).toContain("Company says it services");

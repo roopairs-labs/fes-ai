@@ -6,6 +6,7 @@ import type { BrandCompany, FesResultFor } from "@whirl/backend/convex/fes/schem
 import { openCompanyPanel } from "@/lib/artifact-panel";
 import { rise } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { EMPTY_BRANDS } from "./empty-copy";
 import { plural } from "./fes-format";
 import { SectionHead, WELL } from "./fes-ui";
 
@@ -40,7 +41,7 @@ function BrandTiles({
   brands: Extract<BrandsResult, { tool: "list_brands" }>["output"]["brands"];
 }) {
   if (brands.length === 0) {
-    return <p className="text-[13.5px]/5">No brands matched.</p>;
+    return <p className="text-[13.5px]/5">{EMPTY_BRANDS}</p>;
   }
   return (
     <>

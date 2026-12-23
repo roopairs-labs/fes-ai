@@ -15,7 +15,7 @@ import { DEFAULT_DESCRIPTION, SITE_NAME } from "@/lib/seo";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: `${SITE_NAME} · Food equipment finder`,
+    name: `${SITE_NAME} · Restaurant equipment assistant`,
     short_name: SITE_NAME,
     description: DEFAULT_DESCRIPTION,
     start_url: "/",

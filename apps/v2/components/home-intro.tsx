@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { IconGhost2Filled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
-import { FES_STARTERS } from "@/lib/fes-starters";
+import { FES_STARTERS, HOME_HEADLINE, HOME_SUBLINE } from "@/lib/fes-starters";
 import { useShowSuggestionsPref } from "@/lib/home-prefs";
 import { pickIncognitoTagline, useIncognitoState } from "@/lib/incognito";
 import { EASE_OUT, pinRasterPath, rise, SHED_BLUR } from "@/lib/motion";
@@ -70,9 +70,9 @@ export function HomeGreeting() {
             transformTemplate={pinRasterPath}
             className={HEADLINE_CLASS}
           >
-            Find anything in food equipment.{" "}
+            {HOME_HEADLINE}{" "}
             <span className="text-muted-foreground md:block">
-              Service companies, parts, brands and reps, by ZIP.
+              {HOME_SUBLINE}
             </span>
           </motion.h1>
         )}

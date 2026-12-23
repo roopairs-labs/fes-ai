@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import type { CompanyCard, FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
 import { rise } from "@/lib/motion";
+import { EMPTY_LISTINGS } from "./empty-copy";
 import { plural } from "./fes-format";
 import { ListingCard } from "./listing-card";
 
@@ -37,7 +38,7 @@ export function ListingResults({
       </p>
 
       {cards.length === 0 ? (
-        <p className="text-[13.5px]/5">No companies matched.</p>
+        <p className="text-[13.5px]/5">{EMPTY_LISTINGS}</p>
       ) : (
         shown.map((card) => <ListingCard key={card.slug} card={card} />)
       )}

@@ -1,12 +1,18 @@
-/* The home screen's starters: the questions FES AI is built to answer,
-   one per kind of search (repair by ZIP, who services a brand, compare,
-   find an agent, parts, coverage). Static on purpose: they describe the
-   product, so they don't need a model to write them. */
+/* The home face's copy: FES AI as an AI FM (facility manager) for restaurant
+   equipment. The headline names the job, the subline lists what it does.
+   Static on purpose: it describes the product, so it doesn't need a model
+   to write it. */
+export const HOME_HEADLINE = "Your AI FM for restaurant equipment.";
+export const HOME_SUBLINE = "Troubleshooting, Service Companies and parts. Free.";
+
+/* The home screen's starters, one per job an operator brings: finding a
+   Service Company (by ZIP and by brand), troubleshooting, warranty and
+   parts. */
 export const FES_STARTERS = [
-  "Hobart slicer repair near 94538",
-  "Who services Rational ovens in Houston?",
-  "Compare service companies in San Diego",
-  "Find a Jackson dishwasher service agent",
+  "My walk-in cooler is warm, what should I check?",
+  "Who repairs Hobart dishwashers near 94538?",
+  "Ice machine stopped making ice, what now?",
+  "How do I file a warranty claim on a True cooler?",
   "Where can I get a Vulcan fryer thermostat?",
-  "Who covers ice machine repair in 30303?",
+  "Who services Rational ovens in Houston?",
 ] as const;
