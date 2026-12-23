@@ -58,6 +58,7 @@ import {
 } from "../braintrust";
 import { captureBackendPerformance } from "../performance";
 import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
+import { APP_NAME } from "../site";
 import { streamFlushIntervalMs } from "../streamFlush";
 import {
   createBatchCalculatorTool,
@@ -1519,7 +1520,7 @@ export async function runAssistantTurn(
         if (openStream.runtime === "react") {
           await runMutation(internal.html.failStreamingHtml, {
             htmlId: openStream.htmlId,
-            error: "Whirl stopped before this app was finished.",
+            error: `${APP_NAME} stopped before this app was finished.`,
           });
           await runMutation(internal.inference.dropPendingHtmlPhase, {
             assistantId: requestInfo.assistantId,

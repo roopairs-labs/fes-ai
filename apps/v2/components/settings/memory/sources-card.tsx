@@ -66,8 +66,8 @@ export function SourcesCard({
         title="Synced chats"
         description={
           totalItems > 0
-            ? `${totalItems} ${totalItems === 1 ? "conversation" : "conversations"} Whirl reads memories out of.`
-            : "The conversations Whirl reads memories out of."
+            ? `${totalItems} ${totalItems === 1 ? "conversation" : "conversations"} FES AI reads memories out of.`
+            : "The conversations FES AI reads memories out of."
         }
       />
       <SettingsCard>
@@ -84,7 +84,7 @@ export function SourcesCard({
           </div>
         ) : data.sources.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
-            Nothing synced yet. Chats land here once Whirl has stored them.
+            Nothing synced yet. Chats land here once FES AI has stored them.
           </p>
         ) : (
           <ul className="flex flex-col divide-y divide-border">

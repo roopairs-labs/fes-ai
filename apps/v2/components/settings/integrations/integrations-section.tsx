@@ -66,7 +66,7 @@ export function IntegrationsSection() {
             <SettingsRow
               icon={IconPuzzle}
               title="Integrations are a paid perk"
-              description="Plug in the tools you already use and Whirl can call them mid-chat: search your notes, file a ticket, hit your API."
+              description="Plug in the tools you already use and FES AI can call them mid-chat: search your notes, file a ticket, hit your API."
               control={
                 <Button onClick={openPricing}>
                   <IconSparkles size={15} stroke={2} />

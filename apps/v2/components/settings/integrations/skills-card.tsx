@@ -92,7 +92,7 @@ export function SkillsCard() {
       <section>
         <SettingsGroupHeader
           title="Skills"
-          description="Instruction packs Whirl pulls in mid-chat — installed from the store or written by you."
+          description="Instruction packs FES AI pulls in mid-chat — installed from the store or written by you."
           control={
             editing === "new" ? undefined : (
               <Button
@@ -219,8 +219,8 @@ export function SkillsCard() {
         title={`Remove ${confirming?.item.name ?? "this skill"}?`}
         message={
           confirming?.kind === "custom"
-            ? "Whirl forgets how to do this, and the instructions are gone for good."
-            : "Whirl forgets how to do this. You can always reinstall it from the store."
+            ? "FES AI forgets how to do this, and the instructions are gone for good."
+            : "FES AI forgets how to do this. You can always reinstall it from the store."
         }
         confirmLabel="Remove"
         destructive

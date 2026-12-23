@@ -40,7 +40,7 @@ export function MemorySection() {
     <>
       <SettingsHeader
         title="Memory"
-        description="What Whirl carries from one chat to the next."
+        description="What FES AI carries from one chat to the next."
       />
       {/* Roomy gaps: each group is heading + card, and the whitespace is
           what tells them apart — matching the Integrations tab. */}
@@ -50,7 +50,7 @@ export function MemorySection() {
             <SettingsRow
               icon={IconLogin2}
               title="You're signed out"
-              description="Sign in and Whirl can remember your preferences, projects, and context between chats."
+              description="Sign in and FES AI can remember your preferences, projects, and context between chats."
               control={
                 <Button variant="secondary" onClick={() => setAuthOpen(true)}>
                   Sign in
@@ -63,7 +63,7 @@ export function MemorySection() {
             <SettingsRow
               icon={IconBrain}
               title="Memory is a paid perk"
-              description="Whirl picks up your preferences, projects, and context as you chat, then brings them to every new one — and you get to edit every last bit of it here."
+              description="FES AI picks up your preferences, projects, and context as you chat, then brings them to every new one — and you get to edit every last bit of it here."
               control={
                 <Button onClick={openPricing}>
                   <IconSparkles size={15} stroke={2} />
@@ -83,7 +83,7 @@ export function MemorySection() {
             <SettingsCard>
               <SettingsRow
                 title="Use memory"
-                description="Let Whirl draw on what it knows about you and keep learning from new chats. Turning it off pauses both — nothing already saved is deleted."
+                description="Let FES AI draw on what it knows about you and keep learning from new chats. Turning it off pauses both — nothing already saved is deleted."
                 control={<SupermemoryToggle />}
               />
             </SettingsCard>

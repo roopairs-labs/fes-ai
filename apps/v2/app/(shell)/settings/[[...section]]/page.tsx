@@ -6,6 +6,7 @@ import {
   SECTION_TITLES,
   type SettingsSection,
 } from "@/lib/settings-sections";
+import { SITE_NAME } from "@/lib/site";
 
 /* The settings face is rendered by the shell layout (always mounted, so
    the page slide can animate); this route claims /settings and
@@ -26,7 +27,7 @@ export async function generateMetadata({
   params: Params;
 }): Promise<Metadata> {
   const section = sectionFrom((await params).section);
-  return { title: `${SECTION_TITLES[section ?? "general"]} · Whirl` };
+  return { title: `${SECTION_TITLES[section ?? "general"]} · ${SITE_NAME}` };
 }
 
 export default async function SettingsPage({ params }: { params: Params }) {

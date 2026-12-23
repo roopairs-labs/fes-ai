@@ -69,7 +69,7 @@ export function AddMemoryDialog({
         <DialogHeader>
           <DialogTitle>Add a memory</DialogTitle>
           <DialogDescription>
-            Whirl will carry this into every chat, same as anything it picks
+            FES AI will carry this into every chat, same as anything it picks
             up on its own.
           </DialogDescription>
         </DialogHeader>

@@ -102,8 +102,8 @@ export function MemoriesCard({
           capped
             ? `Showing the ${count} most recent of ${totalItems}.`
             : count > 0
-              ? `${count} ${count === 1 ? "memory" : "memories"} Whirl carries between chats.`
-              : "Facts Whirl carries between chats."
+              ? `${count} ${count === 1 ? "memory" : "memories"} FES AI carries between chats.`
+              : "Facts FES AI carries between chats."
         }
         control={
           <div className="flex items-center gap-1">
@@ -148,7 +148,7 @@ export function MemoriesCard({
           </div>
         ) : count === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
-            Nothing yet. Whirl picks memories up as you chat — or write the
+            Nothing yet. FES AI picks memories up as you chat — or write the
             first one yourself.
           </p>
         ) : visible?.length === 0 ? (
