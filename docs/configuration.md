@@ -39,7 +39,6 @@ controls it can't honor instead of letting them fail.
 | Long-term memory     | Convex | `SUPERMEMORY_API_KEY`                      | Memory stays off                                                    |
 | Billing              | Convex | `AUTUMN_SECRET_KEY`                        | Everyone gets every feature, nothing is metered, and plan UI hides |
 | Composio integrations| Convex | `COMPOSIO_API_KEY`                         | Composio listings can't be installed                                |
-| Support agent        | Both   | `MEDIAN_KEY`, `MEDIAN_SUPPORT_SECRET` (shared) | The Support menu item hides                                     |
 
 ### Integrations
 

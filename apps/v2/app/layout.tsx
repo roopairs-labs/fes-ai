@@ -3,7 +3,6 @@ import { ViewportInsets } from "@/components/mobile/viewport-insets";
 import { PerformanceInsights } from "@/components/performance-insights";
 import { ServiceWorker } from "@/components/pwa/service-worker";
 import { ThemeColor } from "@/components/pwa/theme-color";
-import { SupportMount } from "@/components/support/support-mount";
 import { WebVitals } from "@/lib/axiom/client";
 import {
   SIDEBAR_BOOT_SCRIPT,
@@ -150,12 +149,6 @@ export default function RootLayout({
         <ViewportInsets />
         <ServiceWorker />
         <Providers>{children}</Providers>
-        {/* Outside the shell on purpose. /pricing, /about and /platinum are
-            their own routes, so a panel mounted in AppShell was destroyed the
-            moment the agent's goToPage sent somebody to one. The support
-            agent is optional: only a boolean crosses to the client, never
-            the key. */}
-        <SupportMount enabled={Boolean(process.env.MEDIAN_KEY)} />
       </body>
     </html>
   );

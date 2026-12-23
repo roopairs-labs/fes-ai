@@ -988,7 +988,7 @@ export default defineSchema({
     source: v.string(),
     createdAt: v.number(),
     settledAt: v.optional(v.number()),
-    // Set when support credited this charge back (convex/support/refunds.ts).
+    // Set when this charge was credited back to the customer.
     // Present means the money went back to the customer, so a second refund
     // of the same reply finds it here and stops.
     refund: v.optional(

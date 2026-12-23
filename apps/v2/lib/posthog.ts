@@ -39,9 +39,6 @@ export const ANALYTICS_EVENTS = {
   integrationSuggestionShown: "integration_suggestion_shown",
   integrationSuggestionClicked: "integration_suggestion_clicked",
   frontendPerformance: "frontend_performance",
-  /* The Median support panel. What happens inside it (a conversation, a bug
-     report, a resolution) is Median's to count, so this is only the open. */
-  supportOpened: "support_opened",
   /* The acquisition funnel (W-155), in order:
        visitor_landed → signup_completed → first_chat_sent
          → free_limit_reached → paywall_viewed → plan_purchased

@@ -156,7 +156,6 @@ features it powers hide until then:
 | Long-term memory       | `SUPERMEMORY_API_KEY` on Convex         |
 | Plans and billing      | `AUTUMN_SECRET_KEY` on Convex           |
 | Product analytics      | PostHog keys on the web app and Convex  |
-| The support agent      | `MEDIAN_KEY` on the web app and Convex  |
 
 [Configuration](configuration.md) has the full list, including what billing
 expects to find in your Autumn account.

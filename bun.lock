@@ -45,8 +45,6 @@
         "@base-ui/react": "^1.6.0",
         "@clerk/nextjs": "^7.5.18",
         "@clerk/themes": "^2.4.57",
-        "@mediansh/agent-tools": "0.4.0",
-        "@mediansh/widget": "0.11.0",
         "@shadcn/react": "^0.2.1",
         "@streamdown/code": "^1.1.1",
         "@streamdown/math": "^1.0.2",
@@ -429,10 +427,6 @@
     "@kwsites/file-exists": ["@kwsites/file-exists@1.1.1", "", { "dependencies": { "debug": "^4.1.1" } }, "sha512-m9/5YGR18lIwxSFDwfE3oA7bWuq9kdau6ugN4H2rJeyhFQZcG9AgSHkQtSD15a8WvTgfz9aikZMrKPHvbpqFiw=="],
 
     "@kwsites/promise-deferred": ["@kwsites/promise-deferred@1.1.1", "", {}, "sha512-GaHYm+c0O9MjZRu0ongGBRbinu8gVAMd2UZjji6jVmqKtZluZnptXGWhz1E8j8D2HJ3f/yMxKAUC0b+57wncIw=="],
-
-    "@mediansh/agent-tools": ["@mediansh/agent-tools@0.4.0", "", {}, "sha512-iTc+6w3o4Z3IB6NLekGW3W8uRfRC5+TxgTWcQxjZcCa0FpDVGH50gLCnGhr6mAPs2pnwQN4L6R2TL3VH0Qj9Fg=="],
-
-    "@mediansh/widget": ["@mediansh/widget@0.11.0", "", { "peerDependencies": { "convex": ">=1.25.0 <2.0.0", "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" } }, "sha512-f2+mIpORhlrz745EzYuzcpjD9QPrxSglsDn6TcwxR5lpkxpKvAOYaWM+oePzvh/aBfsPRiUVtHoNBkLLMqqhKg=="],
 
     "@mermaid-js/parser": ["@mermaid-js/parser@1.2.0", "", { "dependencies": { "@chevrotain/types": "~11.1.2" } }, "sha512-oYPyv8A4As1yH5Bx+04iQEQxXuIQDe0GKCNSRgao6z8AM9jixXIfP0vsppRLvGf+nKIOb9/LdpWA4YuJiVvESA=="],
 

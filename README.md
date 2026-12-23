@@ -51,8 +51,8 @@ license. Read it, run your own, or help make it better.
 
 Everything beyond Convex, Clerk, and OpenRouter is **optional** and switches
 on with its own keys: billing (Autumn), web search (Exa), memory
-(Supermemory), analytics (PostHog, Axiom), tracing (Braintrust), email
-(Resend), and the support agent (Median). Leave them out and Whirl hides the
+(Supermemory), analytics (PostHog, Axiom), tracing (Braintrust), and email
+(Resend). Leave them out and Whirl hides the
 features they power. See [docs/configuration.md](docs/configuration.md).
 
 ## Quick start
