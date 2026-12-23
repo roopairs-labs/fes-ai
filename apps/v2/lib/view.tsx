@@ -43,6 +43,9 @@ export function useView() {
      and a desktop visit renders the same page beside the rail. */
   const historyOpen = pathname === "/history";
 
+  /* Saved agents and the starters: another face on the same page slide. */
+  const agentsOpen = pathname === "/agents";
+
   /* The chat face's current thread; null on home. Junk like
      /thread/a/b just reads as no thread — the route page canonicalizes. */
   const threadSegment = pathname.startsWith("/thread/")
@@ -61,6 +64,10 @@ export function useView() {
 
   const openIntegrations = useCallback(() => {
     window.history.pushState(null, "", "/integrations");
+  }, []);
+
+  const openAgents = useCallback(() => {
+    window.history.pushState(null, "", "/agents");
   }, []);
 
   const openHistory = useCallback(() => {
@@ -86,11 +93,13 @@ export function useView() {
     settingsOpen,
     integrationsOpen,
     historyOpen,
+    agentsOpen,
     section,
     threadId,
     openSettings,
     closeSettings,
     openIntegrations,
+    openAgents,
     openHistory,
     openThread,
     openHome,

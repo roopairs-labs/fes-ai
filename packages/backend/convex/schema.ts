@@ -4,6 +4,7 @@ import { freeTierTables } from "./freeTier/tables";
 import { modelKeyTables } from "./modelKeys/tables";
 import { slotTables } from "./slots/tables";
 import { connectorTables } from "./connectors/tables";
+import { agentTables } from "./agentKit/tables";
 import {
   composioInstallValidator,
   legacyComposioInstallValidator,
@@ -32,6 +33,7 @@ export default defineSchema({
   ...modelKeyTables,
   ...freeTierTables,
   ...connectorTables,
+  ...agentTables,
   threads: defineTable({
     userId: v.string(),
     title: v.string(),
@@ -89,6 +91,10 @@ export default defineSchema({
     // (threads:branchThread). Purely informational — the sidebar shows a little
     // branch glyph — so a deleted source leaves a harmless dangling id.
     branchedFromThreadId: v.optional(v.id("threads")),
+    // The agent this chat runs as (convex/agents.ts): a starter key
+    // ("starter:...") or the id of one of the user's agents. Absent means
+    // the plain assistant.
+    agentId: v.optional(v.string()),
   })
     .index("by_user_updated_at", ["userId", "updatedAt"])
     .index("by_share_id", ["shareId"])

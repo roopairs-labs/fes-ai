@@ -6,6 +6,7 @@ import {
   IconLayoutSidebarLeftExpandFilled,
   IconPlus,
   IconPuzzleFilled,
+  IconRobotFace,
   IconSearch,
 } from "@tabler/icons-react";
 
@@ -82,8 +83,14 @@ export function Sidebar() {
     onResizePointerDown,
     onResizeDoubleClick,
   } = useSidebar();
-  const { settingsOpen, integrationsOpen, openHome, openIntegrations } =
-    useView();
+  const {
+    settingsOpen,
+    integrationsOpen,
+    agentsOpen,
+    openHome,
+    openIntegrations,
+    openAgents,
+  } = useView();
   /* Incognito tucks the whole rail away: width glides to a slim gutter
      (so the main pane keeps its 8px inset) while the contents fade, and
      `invisible` lands at the curve's end to drop it from the tab order.
@@ -180,6 +187,13 @@ export function Sidebar() {
                    It costs the user working tools, so it earns the dot. */
                 alert={expiredIntegrations.length > 0}
                 onClick={openIntegrations}
+                className="before:-top-px before:-bottom-px"
+              />
+              <SidebarRow
+                icon={IconRobotFace}
+                label="Agents"
+                active={agentsOpen}
+                onClick={openAgents}
                 className="before:-top-px before:-bottom-1"
               />
             </nav>

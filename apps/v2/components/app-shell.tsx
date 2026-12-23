@@ -40,6 +40,7 @@ import {
    minus the cost to first paint. */
 const importSettings = () => import("./settings/settings-view");
 const importIntegrations = () => import("./integrations/integrations-view");
+const importAgents = () => import("./agents/agents-view");
 
 /* Only ever seen by someone who opened a settings URL cold, before the warm
    below has had a chance to run — every in-app trip finds the chunk already
@@ -60,6 +61,10 @@ const IntegrationsView = dynamic(
   () => importIntegrations().then((module) => module.IntegrationsView),
   { loading: AwayFaceLoading },
 );
+const AgentsView = dynamic(
+  () => importAgents().then((module) => module.AgentsView),
+  { loading: AwayFaceLoading },
+);
 
 function useWarmAwayFace() {
   useEffect(() => {
@@ -68,6 +73,7 @@ function useWarmAwayFace() {
     const warm = () => {
       void importSettings();
       void importIntegrations();
+      void importAgents();
     };
     if (typeof requestIdleCallback !== "function") {
       const id = setTimeout(warm, 2000);
@@ -79,7 +85,7 @@ function useWarmAwayFace() {
 }
 
 /** Everything that isn't the chat: they share the page slide's second face. */
-type AwayFaceName = "settings" | "integrations" | "history";
+type AwayFaceName = "settings" | "integrations" | "agents" | "history";
 
 /* Settings, the integrations store and the phone's chat list share the page
    slide's second face. Which one shows is latched: while none is open (the
@@ -133,6 +139,8 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
           <SettingsView />
         ) : face === "integrations" ? (
           <IntegrationsView />
+        ) : face === "agents" ? (
+          <AgentsView />
         ) : (
           <HistoryView />
         )}
@@ -147,17 +155,25 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
    null — they exist to claim the URLs and carry per-route metadata, and
    arrive here as empty `children`. */
 export function AppShell({ children }: { children?: React.ReactNode }) {
-  const { settingsOpen, integrationsOpen, historyOpen, section, threadId } =
-    useView();
+  const {
+    settingsOpen,
+    integrationsOpen,
+    historyOpen,
+    agentsOpen,
+    section,
+    threadId,
+  } = useView();
   /* One answer for both the slide and the face inside it, so page 2 can
      never be showing while claiming to be nothing. */
   const awayFace: AwayFaceName | null = settingsOpen
     ? "settings"
     : integrationsOpen
       ? "integrations"
-      : historyOpen
-        ? "history"
-        : null;
+      : agentsOpen
+        ? "agents"
+        : historyOpen
+          ? "history"
+          : null;
   useWarmAwayFace();
   const { isAuthenticated } = useConvexAuth();
   /* Shares the sidebar's subscription — no extra wire traffic. */
@@ -188,7 +204,9 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
       ? `${SECTION_TITLES[section]} · FES AI`
       : integrationsOpen
         ? "Integrations · FES AI"
-        : historyOpen
+        : agentsOpen
+          ? "Agents · FES AI"
+          : historyOpen
           ? "Chats · FES AI"
           : activeThread
             ? `${activeThread.title} · FES AI`
@@ -198,6 +216,7 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
   }, [
     settingsOpen,
     integrationsOpen,
+    agentsOpen,
     historyOpen,
     section,
     activeThread,

@@ -42,8 +42,13 @@ import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
 import { documentShareLink, visualShareLink } from "./shareLinks";
 import { isComposioReady } from "./connectors/state";
-import { listRuntimeCustomSkills } from "./customSkills";
+import {
+  findRuntimeCustomSkill,
+  listRuntimeCustomSkills,
+} from "./customSkills";
 import { listRuntimeSkills } from "./skillStore";
+import { resolveAgentForUser } from "./agents";
+import { filterServersForAgent, filterSkillsForAgent } from "./agentKit/policy";
 import {
   attachmentValidator,
   calcItemValidator,
@@ -177,6 +182,14 @@ export const getRequestForStream = internalQuery({
     // integration's toolset stays preloaded on every later turn instead of
     // waiting on lazy discovery. It's a suggestion, never a scope — untagged
     // integrations remain available through the gateway tools.
+    // The agent this chat runs as, if any (convex/agents.ts). Resolved per
+    // turn with the owner check, so a deleted agent simply stops applying.
+    // Its integration and skill grants narrow what the turn can reach.
+    const agent = await resolveAgentForUser(ctx, userId, thread.agentId);
+    const agentSkillNames = new Set(
+      (agent?.skills ?? []).map((name) => name.trim().toLowerCase()),
+    );
+
     const mentionedServerIds = new Set(
       messages
         .filter((message) => message.role === "user")
@@ -185,7 +198,7 @@ export const getRequestForStream = internalQuery({
         ),
     );
     const mcpServers = await Promise.all(
-      mcpServerRows
+      filterServersForAgent(mcpServerRows, agent)
         // Enabled only — and a Composio connector must also be connected
         // before the model may see it, mirroring how unconnected OAuth
         // servers drop out in the stream's config resolution.
@@ -240,8 +253,11 @@ export const getRequestForStream = internalQuery({
         ),
     );
     const installedSkills = await Promise.all(
-      runtimeSkills.map(async (skill) => {
-        const mentioned = mentionedSkillInstallIds.has(skill.installId);
+      filterSkillsForAgent(runtimeSkills, agent).map(async (skill) => {
+        // An agent's own skills load up front, like an @mention.
+        const mentioned =
+          mentionedSkillInstallIds.has(skill.installId) ||
+          agentSkillNames.has(skill.name.trim().toLowerCase());
         return {
           name: skill.name,
           description: skill.description,
@@ -257,11 +273,21 @@ export const getRequestForStream = internalQuery({
     // Custom skills (written by hand in settings) join the same list. They
     // aren't @mentionable, so they always stay lazy behind load_skill.
     installedSkills.push(
-      ...customSkills.map((skill) => ({
-        name: skill.name,
-        description: skill.description,
-        mentioned: false,
-      })),
+      ...(await Promise.all(
+        filterSkillsForAgent(customSkills, agent).map(async (skill) => {
+          // Except when an agent names one: then it loads up front too.
+          const instructions = agent
+            ? (await findRuntimeCustomSkill(ctx, userId, skill.name))
+                ?.instructions
+            : undefined;
+          return {
+            name: skill.name,
+            description: skill.description,
+            mentioned: instructions !== undefined,
+            ...(instructions !== undefined ? { instructions } : {}),
+          };
+        }),
+      )),
     );
 
     // Documents whirl has already authored in this thread, with their CURRENT
@@ -510,6 +536,7 @@ export const getRequestForStream = internalQuery({
         lastGeneratedImage,
       },
       memoryEnabled: memorySettings?.enabled ?? true,
+      agent,
       mcpServers,
       installedSkills,
       threadDocuments,

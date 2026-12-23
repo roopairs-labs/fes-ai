@@ -107,6 +107,8 @@ export function phaseAction(
       return "Browsing integrations";
     case "question":
       return "Putting a question together";
+    case "approval":
+      return "Asking for your approval";
     case "weather":
       return "Checking the weather";
     case "chart":
@@ -144,6 +146,11 @@ export function completedLabel(phase: MessagePhase): string {
           : "Calculated";
     case "mcp":
       if (phase.ok === false) {
+        /* A read-only agent held the call back (convex/agentKit/policy.ts):
+           nothing was sent, so "couldn't reach" would be the wrong story. */
+        if (phase.error?.startsWith("Blocked:")) {
+          return `Skipped ${phase.tool ?? "an action"}: this agent is read-only`;
+        }
         return `Couldn't reach ${phase.server ?? "that tool"}`;
       }
       if (phase.completed?.trim()) return phase.completed.trim();
@@ -174,6 +181,8 @@ export function completedLabel(phase: MessagePhase): string {
       return phase.ok === false ? "Couldn't paint that" : "Painted an image";
     case "question":
       return "Asked you a question";
+    case "approval":
+      return "Asked for your approval";
     default:
       return isFesPhaseKind(phase.kind)
         ? fesCompletedLabel(phase.kind, phase.error !== undefined)

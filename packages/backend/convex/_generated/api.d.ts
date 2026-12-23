@@ -9,6 +9,13 @@
  */
 
 import type * as admin from "../admin.js";
+import type * as agentApprovals from "../agentApprovals.js";
+import type * as agentKit_policy from "../agentKit/policy.js";
+import type * as agentKit_spec from "../agentKit/spec.js";
+import type * as agentKit_starters from "../agentKit/starters.js";
+import type * as agentKit_tables from "../agentKit/tables.js";
+import type * as agentKit_validators from "../agentKit/validators.js";
+import type * as agents from "../agents.js";
 import type * as artifactBackfill from "../artifactBackfill.js";
 import type * as artifactContent from "../artifactContent.js";
 import type * as artifactData from "../artifactData.js";
@@ -172,6 +179,13 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  agentApprovals: typeof agentApprovals;
+  "agentKit/policy": typeof agentKit_policy;
+  "agentKit/spec": typeof agentKit_spec;
+  "agentKit/starters": typeof agentKit_starters;
+  "agentKit/tables": typeof agentKit_tables;
+  "agentKit/validators": typeof agentKit_validators;
+  agents: typeof agents;
   artifactBackfill: typeof artifactBackfill;
   artifactContent: typeof artifactContent;
   artifactData: typeof artifactData;

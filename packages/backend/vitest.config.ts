@@ -9,6 +9,7 @@ export default defineConfig({
       "convex/freeTier.test.ts",
       "convex/connectors/**/*.test.ts",
       "convex/fes/**/*.test.ts",
+      "convex/agentKit/**/*.test.ts",
     ],
   },
 });

@@ -21,6 +21,7 @@ export const MESSAGE_PHASE_KINDS = [
   "image",
   "question",
   "ui",
+  "approval",
   ...FES_PHASE_KINDS,
 ] as const;
 

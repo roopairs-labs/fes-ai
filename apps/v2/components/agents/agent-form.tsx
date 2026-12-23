@@ -1,0 +1,303 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { IconEye, IconHandStop } from "@tabler/icons-react";
+
+import {
+  AGENT_LIMITS,
+  BUILTIN_TOOL_GRANTS,
+  BUILTIN_TOOL_LABELS,
+  PERMISSION_LABELS,
+  TRIGGER_LABELS,
+  type AgentPermissionMode,
+} from "@whirl/backend/convex/agentKit/spec";
+import { ChoiceCapsules } from "@/components/settings/choice-capsules";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import type { AgentInput } from "@/lib/agents";
+import { useCustomSkills } from "@/lib/custom-skills";
+import { errorText } from "@/lib/integrations-data";
+import { useMcpServers } from "@/lib/mcp-servers";
+import { useInstalledSkills } from "@/lib/skills-data";
+import { showToast } from "@/lib/toasts";
+import { ToggleChips, type ToggleChipOption } from "./toggle-chips";
+
+/* Create or edit one agent. Everything here is plain data (the recipe in
+   convex/agentKit/spec.ts): what it is for, how it behaves, what it may
+   reach, and whether it may act. The server checks it all again on save. */
+
+export const EMPTY_AGENT: AgentInput = {
+  name: "",
+  description: "",
+  instructions: "",
+  tools: { builtin: ["fes_directory", "manufacturer_locator"], integrations: [] },
+  skills: [],
+  permissions: { mode: "read_only" },
+  trigger: { kind: "chat" },
+};
+
+function FieldLabel({
+  children,
+  hint,
+}: {
+  children: React.ReactNode;
+  hint?: string;
+}) {
+  return (
+    <span className="flex flex-col gap-0.5">
+      <span className="text-xs font-medium text-muted-foreground">{children}</span>
+      {hint && (
+        <span className="text-[11.5px] text-muted-foreground/70">{hint}</span>
+      )}
+    </span>
+  );
+}
+
+function toggle(list: readonly string[], value: string): string[] {
+  return list.includes(value)
+    ? list.filter((item) => item !== value)
+    : [...list, value];
+}
+
+/** Names the form offers: what the user has now, plus anything the recipe
+ *  already names that is no longer installed, so editing never drops it
+ *  silently. */
+function withSaved(
+  available: string[],
+  saved: readonly string[],
+): ToggleChipOption[] {
+  const seen = new Set(available.map((name) => name.toLowerCase()));
+  return [
+    ...available.map((name) => ({ value: name, label: name })),
+    ...saved
+      .filter((name) => !seen.has(name.toLowerCase()))
+      .map((name) => ({
+        value: name,
+        label: `${name} (not connected)`,
+        hint: "Connect it again for this agent to use it.",
+      })),
+  ];
+}
+
+export function AgentForm({
+  initial,
+  submitLabel,
+  onSave,
+  onCancel,
+}: {
+  initial: AgentInput;
+  submitLabel: string;
+  onSave: (input: AgentInput) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState<AgentInput>(initial);
+  const [saving, setSaving] = useState(false);
+  const { servers } = useMcpServers();
+  const installedSkills = useInstalledSkills();
+  const { skills: customSkills } = useCustomSkills();
+
+  const integrationOptions = useMemo(
+    () =>
+      withSaved(
+        (servers ?? []).map((server) => server.name),
+        draft.tools.integrations,
+      ),
+    [servers, draft.tools.integrations],
+  );
+  const skillOptions = useMemo(
+    () =>
+      withSaved(
+        [
+          ...(installedSkills ?? []).map((skill) => skill.name),
+          ...(customSkills ?? []).map((skill) => skill.name),
+        ],
+        draft.skills,
+      ),
+    [installedSkills, customSkills, draft.skills],
+  );
+
+  const canSubmit =
+    draft.name.trim().length > 0 && draft.instructions.trim().length > 0;
+
+  const save = async () => {
+    if (!canSubmit || saving) return;
+    setSaving(true);
+    try {
+      await onSave({
+        ...draft,
+        name: draft.name.trim(),
+        description: draft.description?.trim() || undefined,
+        instructions: draft.instructions.trim(),
+      });
+      onCancel();
+    } catch (error) {
+      showToast(errorText(error, "Couldn't save that agent. Try again."));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <label className="flex flex-col gap-1.5">
+        <FieldLabel>Name</FieldLabel>
+        <Input
+          value={draft.name}
+          onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+          placeholder="Walk-in Cooler Helper"
+          maxLength={AGENT_LIMITS.name}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <FieldLabel>Description</FieldLabel>
+        <Input
+          value={draft.description ?? ""}
+          onChange={(event) =>
+            setDraft({ ...draft, description: event.target.value })
+          }
+          placeholder="Optional. What is this agent for?"
+          maxLength={AGENT_LIMITS.description}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <FieldLabel hint="The agent follows these in every chat it runs.">
+          Goal and instructions
+        </FieldLabel>
+        <textarea
+          value={draft.instructions}
+          onChange={(event) =>
+            setDraft({
+              ...draft,
+              instructions: event.target.value.slice(0, AGENT_LIMITS.instructions),
+            })
+          }
+          rows={6}
+          maxLength={AGENT_LIMITS.instructions}
+          placeholder="e.g. Help our kitchen managers with walk-in cooler problems. Start with safe checks, then find a Service Company near the store."
+          className="w-full resize-y rounded-lg bg-well px-3 py-2.5 text-[13px]/5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] outline-none transition-shadow placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      </label>
+
+      <div className="flex flex-col gap-1.5">
+        <FieldLabel hint="Calculators and clarifying questions are always on.">
+          What it can use
+        </FieldLabel>
+        <ToggleChips
+          aria-label="Built-in capabilities"
+          options={BUILTIN_TOOL_GRANTS.map((grant) => ({
+            value: grant,
+            label: BUILTIN_TOOL_LABELS[grant].label,
+            hint: BUILTIN_TOOL_LABELS[grant].description,
+          }))}
+          selected={draft.tools.builtin}
+          onToggle={(value) =>
+            setDraft({
+              ...draft,
+              tools: {
+                ...draft.tools,
+                builtin: toggle(
+                  draft.tools.builtin,
+                  value,
+                ) as AgentInput["tools"]["builtin"],
+              },
+            })
+          }
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <FieldLabel>Connected integrations</FieldLabel>
+        {integrationOptions.length > 0 ? (
+          <ToggleChips
+            aria-label="Integrations"
+            options={integrationOptions}
+            selected={draft.tools.integrations}
+            onToggle={(value) =>
+              setDraft({
+                ...draft,
+                tools: {
+                  ...draft.tools,
+                  integrations: toggle(draft.tools.integrations, value),
+                },
+              })
+            }
+          />
+        ) : (
+          <p className="text-[12.5px] text-muted-foreground">
+            No integrations connected yet. Add one from Integrations to let an
+            agent use it.
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <FieldLabel hint="Picked skills load at the start of every chat.">
+          Skills
+        </FieldLabel>
+        {skillOptions.length > 0 ? (
+          <ToggleChips
+            aria-label="Skills"
+            options={skillOptions}
+            selected={draft.skills}
+            onToggle={(value) =>
+              setDraft({ ...draft, skills: toggle(draft.skills, value) })
+            }
+          />
+        ) : (
+          <p className="text-[12.5px] text-muted-foreground">
+            No skills installed yet.
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <FieldLabel hint={PERMISSION_LABELS[draft.permissions.mode].description}>
+          Permissions
+        </FieldLabel>
+        <ChoiceCapsules<AgentPermissionMode>
+          aria-label="Permissions"
+          value={draft.permissions.mode}
+          onChange={(mode) => setDraft({ ...draft, permissions: { mode } })}
+          options={[
+            { value: "read_only", label: "Read-only", icon: IconEye },
+            {
+              value: "ask_before_actions",
+              label: "Asks before actions",
+              icon: IconHandStop,
+            },
+          ]}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <FieldLabel>Starts from</FieldLabel>
+        <ToggleChips
+          aria-label="Trigger"
+          options={(["chat", "text_message"] as const).map((kind) => ({
+            value: kind,
+            label: TRIGGER_LABELS[kind].label,
+            disabled: !TRIGGER_LABELS[kind].available,
+          }))}
+          selected={[draft.trigger.kind]}
+          onToggle={() => setDraft({ ...draft, trigger: { kind: "chat" } })}
+        />
+      </div>
+
+      <div className="mt-1 flex items-center justify-end gap-2">
+        <Button variant="ghost" size="sm" disabled={saving} onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button
+          size="sm"
+          disabled={!canSubmit || saving}
+          className="min-w-[96px]"
+          onClick={() => void save()}
+        >
+          {saving ? <Spinner /> : submitLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}

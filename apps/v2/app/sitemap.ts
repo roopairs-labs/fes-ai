@@ -12,6 +12,7 @@ const pages = [
   { path: "/about/pricing", changeFrequency: "monthly", priority: 0.7 },
   { path: "/about/about", changeFrequency: "yearly", priority: 0.6 },
   { path: "/integrations", changeFrequency: "weekly", priority: 0.7 },
+  { path: "/agents", changeFrequency: "weekly", priority: 0.6 },
 ] as const;
 
 export default function sitemap(): MetadataRoute.Sitemap {

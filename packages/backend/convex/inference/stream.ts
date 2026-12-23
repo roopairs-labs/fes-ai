@@ -11,6 +11,12 @@ import { createTurnUsageMeter } from "./turnUsage";
 import { chargeUsage } from "../usageLedger";
 import { buildSystemPrompt } from "../prompts";
 import {
+  APPROVAL_WRAPUP_INSTRUCTION,
+  applyAgentToolPolicy,
+  withAgentPrompt,
+  type ApprovalGateDeps,
+} from "../agentKit/policy";
+import {
   checkAutumnGate,
   createBillingClient,
   createOpenRouterChatModel,
@@ -2123,7 +2129,9 @@ export async function runAssistantTurn(
       const ctxPlace = anon ? undefined : requestInfo.place;
       const ctxUnitsSystem = anon ? undefined : requestInfo.unitsSystem;
 
-      const systemPrompt = buildSystemPrompt({
+      // A chat running as an agent appends the agent's instructions after
+      // the base prompt (agentKit/policy.ts), leaving prompts.ts alone.
+      const systemPrompt = withAgentPrompt(buildSystemPrompt({
         search: searchEnabled,
         compactionSummary: requestInfo.compactionSummary,
         userPreferences: ctxPreferences,
@@ -2147,7 +2155,7 @@ export async function runAssistantTurn(
         imageToolEnabled: imageToolAllowed,
         threadHtmlArtifacts: requestInfo.threadHtmlArtifacts,
         now: Date.now(),
-      });
+      }), requestInfo.agent);
       // Providers report the prompt side as one lump that also carries the
       // system prompt and tool schemas. Estimate the conversation content
       // actually sent so the usage tab can charge the user just for that.
@@ -2326,13 +2334,51 @@ export async function runAssistantTurn(
       // action rather than wrapped around a single call.
       turn.enter();
 
+      // The approval gate for a chat running as an agent (agentKit/policy.ts):
+      // integration writes either refuse (read-only agent) or wait for the
+      // user's approval card, enforced here rather than in the UI. Set once
+      // a card goes up so prepareStep can end the turn cleanly.
+      let approvalRequested = false;
+      const activeAgent = requestInfo.agent;
+      const approvalGate: ApprovalGateDeps | undefined = activeAgent
+        ? {
+            mode: activeAgent.permissions.mode,
+            consumeApproval: (action) =>
+              runMutation(internal.agentApprovals.consumeApproval, {
+                userId: customerId,
+                threadId: requestInfo.threadId,
+                ...action,
+              }),
+            requestApproval: async (action) => {
+              approvalRequested = true;
+              await runMutation(internal.agentApprovals.requestApproval, {
+                userId: customerId,
+                threadId: requestInfo.threadId,
+                assistantId: requestInfo.assistantId,
+                agentKey: activeAgent.key,
+                contentOffset: text.length,
+                ...action,
+              });
+            },
+            onBlocked: (action, reason) =>
+              persistMcp({
+                server: action.integration,
+                tool: action.tool,
+                ok: false,
+                error: reason,
+              }),
+          }
+        : undefined;
+
       try {
         const result = tracedStreamText({
           model,
           abortSignal: abortController.signal,
           system: systemPrompt,
           messages: requestInfo.messages as ModelMessage[],
-          tools: {
+          // Without an agent this is the full set; with one, only its
+          // grants survive and integration calls pass the approval gate.
+          tools: applyAgentToolPolicy(activeAgent, {
             // The calculators are always available: models are unreliable at
             // arithmetic, so they can offload any maths to a deterministic
             // tool — `calculate` for one expression, `calculateBatch` for many.
@@ -2652,7 +2698,7 @@ export async function runAssistantTurn(
             // skill's instruction text in on demand. Empty unless paid + the
             // user has enabled skill installs.
             ...skillTools,
-          },
+          }, approvalGate),
           prepareStep: ({ steps, messages }) => {
             // Auto picks a model per request, so the encrypted reasoning the
             // last step produced can't be replayed into this one — the
@@ -2679,6 +2725,15 @@ export async function runAssistantTurn(
                 (call) => call?.toolName === ASK_QUESTION_TOOL_NAME,
               ),
             );
+            // Same for an approval card: the user has to answer it first.
+            if (approvalRequested) {
+              return {
+                ...replay,
+                activeTools: [] as never[],
+                toolChoice: "none",
+                system: `${systemPrompt}\n\n${APPROVAL_WRAPUP_INSTRUCTION}`,
+              };
+            }
             if (askedThisTurn) {
               return {
                 ...replay,

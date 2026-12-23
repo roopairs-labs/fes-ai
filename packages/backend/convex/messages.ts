@@ -7,6 +7,7 @@ import {
 } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
+import { requireAgentForUser } from "./agents";
 import { drainQueuedMessages } from "./messageQueue";
 import { resolveSendModel } from "./models";
 import {
@@ -499,13 +500,29 @@ export const sendUserMessage = mutationGeneric({
     // title would just be wasted spend) and flag the thread so the inference
     // path skips memory + compaction and the listing query hides it.
     incognito: v.optional(v.boolean()),
+    // Run a NEW chat as this agent (convex/agents.ts). Existing chats switch
+    // agents through agents.setThreadAgent instead.
+    agentId: v.optional(v.string()),
   },
   handler: async (
     ctx,
-    { threadId, content, attachments, integrations, skills, options, incognito },
+    {
+      threadId,
+      content,
+      attachments,
+      integrations,
+      skills,
+      options,
+      incognito,
+      agentId,
+    },
   ) => {
     const userId = await getCurrentUserId(ctx);
     const now = Date.now();
+    const agent =
+      !threadId && agentId
+        ? await requireAgentForUser(ctx, userId, agentId)
+        : null;
 
     // Ownership-checked and name-snapshotted — the client's labels are
     // never trusted (see convex/turns.ts).
@@ -549,6 +566,7 @@ export const sendUserMessage = mutationGeneric({
           updatedAt: now,
           model,
           incognito: true,
+          ...(agent ? { agentId: agent.key } : {}),
         });
       } else {
         scheduleTitleFor = titlePromptInput(content);
@@ -559,6 +577,7 @@ export const sendUserMessage = mutationGeneric({
           createdAt: now,
           updatedAt: now,
           model,
+          ...(agent ? { agentId: agent.key } : {}),
         });
       }
     } else {
