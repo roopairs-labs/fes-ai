@@ -8,3 +8,8 @@ date	decision	picked	beat	why
 2026-12-22	font weight	--font-weight-semibold and -bold set to 500 in @theme	editing every font-semibold class	one lever enforces the 400/500 rule app-wide; markdown strong keeps the browser weight
 2026-12-22	Geist Mono source	self-hosted woff2 from the geist npm package (OFL) next to Inter	next/font or a CDN link	matches the existing fonts.css setup and its no-custom-property rule
 2026-12-22	dark theme	warm ladder #1A1915 page, #22211C chrome, #26251F well, green #3FB27F	neutral greys from Whirl	keeps the ink brown cast so dark reads as the same brand
+2026-12-22	package name	keep @whirl/backend and the whirl:* frame protocol names	rename in one codemod	104 import lines plus lockstep protocol names; zero user-visible effect
+2026-12-22	home starters	static FES_STARTERS list, chips send through a Composer actionsRef.send(text)	Whirl LLM-generated suggestions; filling the draft then auto-submitting from an effect	the starters describe the product; the handle reuses the composer funnel (model, gates) without an effect
+2026-12-22	visible Whirl copy	TypeScript-aware codemod (apps/v2/scripts/rebrand-strings.mjs) over string and JSX text only	hand edits or a blind sed	leaves identifiers, imports and comments alone; rerunnable by a reviewer
+2026-12-22	site links	repo points at roopairs-labs/fes-ai; status, discord, email, privacy, terms set to null; console still upstream	keeping Whirl links	no FES equivalents yet; null hides each surface
+2026-12-22	Whirl open-source announcement	unmounted from the app shell (component kept for /debug)	rebranding it	it announced Whirl going open source, which is not an FES event
