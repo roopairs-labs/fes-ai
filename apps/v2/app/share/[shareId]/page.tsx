@@ -16,8 +16,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { shareId } = await params;
   return publicPageMetadata({
-    title: "Shared on Whirl",
-    description: "A conversation shared from Whirl.",
+    title: "Shared on FES AI",
+    description: "A conversation shared from FES AI.",
     path: `/share/${shareId}`,
   });
 }

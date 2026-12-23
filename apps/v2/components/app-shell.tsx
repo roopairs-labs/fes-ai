@@ -17,7 +17,6 @@ import { ChatView } from "./chat-view";
 import { HistoryView } from "./mobile/history-view";
 import { MobileTabBar } from "./mobile/tab-bar";
 import { IncognitoJanitor } from "./incognito-toggle";
-import { OpenSourceAnnouncement } from "./open-source/open-source-announcement";
 import { PageSlide } from "./page-slide";
 import { Sidebar } from "./sidebar";
 import { LockDialogs } from "./locked/lock-dialogs";
@@ -186,16 +185,16 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
   const { enabled: incognito } = useIncognitoState();
   useEffect(() => {
     document.title = settingsOpen
-      ? `${SECTION_TITLES[section]} · Whirl`
+      ? `${SECTION_TITLES[section]} · FES AI`
       : integrationsOpen
-        ? "Integrations · Whirl"
+        ? "Integrations · FES AI"
         : historyOpen
-          ? "Chats · Whirl"
+          ? "Chats · FES AI"
           : activeThread
-            ? `${activeThread.title} · Whirl`
+            ? `${activeThread.title} · FES AI`
             : incognito
-              ? "Incognito · Whirl"
-              : "Whirl";
+              ? "Incognito · FES AI"
+              : "FES AI";
   }, [
     settingsOpen,
     integrationsOpen,
@@ -228,7 +227,6 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
       <LockDialogs />
       <IncognitoJanitor />
       <ResetNoticeDialog enabled={isAuthenticated} />
-      <OpenSourceAnnouncement />
       <DeploymentWatcher />
       {children}
     </div>

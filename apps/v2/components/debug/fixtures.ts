@@ -97,9 +97,9 @@ const WEATHER_DAILY: WeatherDay[] = [
 
 /* ---- Artifact fixtures ----------------------------------------------- */
 
-const DOC_BODY = `# The Whirl Manifesto
+const DOC_BODY = `# The FES AI Manifesto
 
-Chat apps got heavy. Whirl stays light — one composer, no ceremony, and the
+Chat apps got heavy. FES AI stays light — one composer, no ceremony, and the
 model does the showing off.
 
 ## The rules
@@ -166,7 +166,7 @@ const PAGE_HTML = `<style>
   .card span { font-size: 13px; color: var(--whirl-muted); }
 </style>
 <div class="hero">
-  <h1>Whirl</h1>
+  <h1>FES AI</h1>
   <p>The chat app that spins up faster than your coffee order.</p>
   <a class="cta" href="#">Take it for a spin</a>
 </div>
@@ -182,7 +182,7 @@ const PAGE_HTML = `<style>
 export const FIXTURE_ARTIFACTS: FixtureArtifacts = {
   documents: {
     "fixture-doc-1": {
-      title: "The Whirl Manifesto",
+      title: "The FES AI Manifesto",
       status: "complete",
       content: DOC_BODY,
     },
@@ -208,7 +208,7 @@ export const FIXTURE_ARTIFACTS: FixtureArtifacts = {
     },
     "fixture-page-1": {
       kind: "full",
-      title: "Whirl launch page",
+      title: "FES AI launch page",
       status: "complete",
       content: PAGE_HTML,
       shortId: "debug",
@@ -661,7 +661,7 @@ export function buildScenarios(): DebugScenario[] {
                 kind: "document",
                 op: "create",
                 documentId: "fixture-doc-1",
-                title: "The Whirl Manifesto",
+                title: "The FES AI Manifesto",
                 ok: true,
               },
               {
@@ -685,7 +685,7 @@ export function buildScenarios(): DebugScenario[] {
                 mode: "full",
                 op: "create",
                 htmlId: "fixture-page-1",
-                title: "Whirl launch page",
+                title: "FES AI launch page",
                 ok: true,
               },
             ],

@@ -26,17 +26,14 @@ export const metadata: Metadata = {
   title: DEFAULT_TITLE,
   description: DEFAULT_DESCRIPTION,
   keywords: [
-    "AI chat",
-    "AI assistant",
-    "AI models",
-    "AI memory",
-    "living documents",
-    "data visualization",
+    "commercial food equipment",
+    "food equipment service",
+    "restaurant equipment repair",
+    "food equipment parts",
+    "manufacturer reps",
+    "equipment dealers",
   ],
-  authors: [{ name: "Anterra", url: "https://anterra.sh" }],
-  creator: "Anterra",
-  publisher: "Anterra",
-  category: "technology",
+  category: "business",
   /* Installed on an iPhone, Whirl opens without Safari's chrome and titles
      its own home screen icon. The status bar is left on `default` so it
      takes its colour from the theme-color tag, which tracks the app's

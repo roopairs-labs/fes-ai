@@ -215,7 +215,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     });
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : "Whirl cannot find this chat.";
+      error instanceof Error ? error.message : "FES AI cannot find this chat.";
     return withCors(
       new Response(line({ t: "error", message }), { status: 403 }),
     );
@@ -271,7 +271,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     return fail(
       policy.known
         ? "This model cannot answer in a locked chat. Select a different model."
-        : "Whirl cannot confirm this model's data retention. Try again in a moment.",
+        : "FES AI cannot confirm this model's data retention. Try again in a moment.",
       403,
     );
   }
@@ -413,7 +413,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       await emit({
         t: "error",
         message: abort.signal.aborted
-          ? "This reply took too much time. Whirl stopped it."
+          ? "This reply took too much time. FES AI stopped it."
           : error instanceof Error
             ? error.message
             : "The model stopped.",

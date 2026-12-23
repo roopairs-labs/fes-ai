@@ -1,11 +1,11 @@
-/* Everything that ties this build to one particular Whirl: its address and
-   the places it sends people. A fork edits this file and sets
+/* Everything that ties this build to FES AI: its address and the places it
+   sends people. A fork edits this file and sets
    NEXT_PUBLIC_SITE_URL; nothing else in the app hardcodes a domain.
 
    The optional links can be set to null, and every surface that shows one
    leaves it out. */
 
-export const SITE_NAME = "Whirl";
+export const SITE_NAME = "FES AI";
 
 /** The public origin, without a trailing slash. When it's unset,
  *  next.config.ts fills it in from Vercel's production domain, or falls
@@ -27,14 +27,17 @@ type SiteLinks = {
   terms: string | null;
 };
 
+/* FES AI has no status page, community or legal pages of its own yet, so
+   those stay null and every surface that would show them leaves them out.
+   The console still points at upstream Whirl's until FES runs its own. */
 export const SITE_LINKS: SiteLinks = {
-  repo: "https://github.com/whirlchat/whirl",
+  repo: "https://github.com/roopairs-labs/fes-ai",
   console: "https://console.whirl.chat",
-  status: "https://status.whirl.chat",
-  discord: "https://discord.gg/SrgwbaGHqE",
-  contactEmail: "hello@whirl.chat",
-  privacy: "https://anterra.sh/legal/whirl/privacy",
-  terms: "https://anterra.sh/legal/whirl/terms",
+  status: null,
+  discord: null,
+  contactEmail: null,
+  privacy: null,
+  terms: null,
 };
 
 /** "console.whirl.chat" out of "https://console.whirl.chat", for copy. */

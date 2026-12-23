@@ -56,7 +56,7 @@ export const LockedThread = memo(function LockedThread({
         .retry(threadId, message, messages ?? [])
         .catch((error: unknown) =>
           showToast(
-            error instanceof Error ? error.message : "Whirl cannot retry.",
+            error instanceof Error ? error.message : "FES AI cannot retry.",
           ),
         );
     },
@@ -71,7 +71,7 @@ export const LockedThread = memo(function LockedThread({
           showToast(
             error instanceof Error
               ? error.message
-              : "Whirl cannot save the change.",
+              : "FES AI cannot save the change.",
           ),
         );
     },
@@ -84,7 +84,7 @@ export const LockedThread = memo(function LockedThread({
         threadId: threadId as Id<"threads">,
         messageId: message.id as Id<"messages">,
       }).catch(() =>
-        showToast("Whirl cannot delete the messages. Try again."),
+        showToast("FES AI cannot delete the messages. Try again."),
       );
     },
     [rollback, threadId],
