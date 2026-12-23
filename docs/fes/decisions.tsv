@@ -3,3 +3,8 @@ date	decision	picked	beat	why
 2026-12-22	chat to FES data	native Convex tools	MCP integration	no paid gate, typed phases for cards
 2026-12-22	connectors	Composio v3.1 sessions on existing Whirl integration	own OAuth	already built, v3 frozen
 2026-12-22	models	per-user OpenRouter key	direct provider keys first	one code path
+2026-12-22	industry connector test runner	bun test with fixture transport	vitest (backend's runner)	no vite install for a pure TS package; Bun is the repo tool
+2026-12-22	ZIP to point for connector search	Zippopotam via the polite client, injectable geocodeZip	bundled Census ZCTA table; Hobart zipsearch as geocoder	no 1 MB table in the repo; Hobart's lookup stays Hobart's evidence
+2026-12-22	contact emails in connector fixtures	blanked at capture	committing them as published	public repo; no parser or Listing field uses email (rule 12)
+2026-12-22	Hobart location kinds	Hobart's own filter labels by type (342 service, 481 parts, 341/560 dealer, 340 corporate)	title or tp heuristics	use the source's words; Hobart Service Bay Area stays a Parts Location as published
+2026-12-22	Hoshizaki residential-only reps	dropped in the normalizer	keeping all 1,241	out of scope for commercial food equipment
