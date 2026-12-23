@@ -570,3 +570,38 @@ describe("approve while generating, and the run's outcome (item 7)", () => {
     expect(card).toMatchObject({ decision: "approved", outcome: "executed" });
   });
 });
+
+describe("idempotency keys", () => {
+  test("a retried requestApproval returns the same row and adds no second card", async () => {
+    const { t, request, threadId, assistantId } = await setup();
+    const first = await request({ idempotencyKey: "turn1:call_1" });
+    const again = await request({ idempotencyKey: "turn1:call_1" });
+    expect(again).toBe(first);
+    const rows = await t.run((ctx) =>
+      ctx.db
+        .query("agentApprovals")
+        .withIndex("by_thread_and_status", (q) => q.eq("threadId", threadId))
+        .collect(),
+    );
+    expect(rows).toHaveLength(1);
+    const cards = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases?.filter(
+      (phase) => phase.kind === "approval",
+    );
+    expect(cards).toHaveLength(1);
+  });
+
+  test("a retried addAssistantPhase with the same key adds the phase once", async () => {
+    const { t, assistantId } = await setup();
+    const add = () =>
+      t.mutation(internal.inference.addAssistantPhase, {
+        assistantId,
+        idempotencyKey: "tool:call_7",
+        phase: { kind: "mcp", pending: true, contentOffset: 3 },
+      } as never);
+    await add();
+    await add();
+    const phases = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases ?? [];
+    expect(phases.filter((phase) => phase.kind === "mcp")).toHaveLength(2);
+    // The seeded pending chip plus exactly one added phase.
+  });
+});
