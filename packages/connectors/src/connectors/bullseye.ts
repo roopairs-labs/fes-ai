@@ -15,9 +15,27 @@ export type BullseyeInterface = {
   /** Subdomain of bullseyelocations.com that serves the locator page. */
   subdomain: string;
   interfaceName: string;
+  /** Path prefix of the public page on the subdomain: "local" (default) or "pages". */
+  pagePath?: "local" | "pages";
+  /**
+   * Keep only rows whose Bullseye category names include this one. For interfaces shared by
+   * several brands, so a row is "Listed by <brand>" only when that brand's category lists it.
+   */
+  category?: string;
   kind: ListingKind;
   terms: RunnableTerms;
 };
+
+export function bullseyePageUrl(spec: Pick<BullseyeInterface, "subdomain" | "interfaceName" | "pagePath">): string {
+  return `https://${spec.subdomain}.bullseyelocations.com/${spec.pagePath ?? "local"}/${spec.interfaceName}`;
+}
+
+function categoryNames(row: BullseyeRow): string[] {
+  return (clean(row.CategoryNames) ?? "")
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean);
+}
 
 const PAGE_SIZE = 100;
 
@@ -82,9 +100,12 @@ export function normalizeBullseye(
   rows: BullseyeRow[],
   seenAt: string,
 ): Listing[] {
-  const pageUrl = `https://${spec.subdomain}.bullseyelocations.com/local/${spec.interfaceName}`;
-  return rows.map((row) => {
-    const category = clean(row.CategoryNames);
+  const pageUrl = bullseyePageUrl(spec);
+  const kept = spec.category
+    ? rows.filter((row) => categoryNames(row).includes(spec.category!))
+    : rows;
+  return kept.map((row) => {
+    const category = spec.category ?? clean(row.CategoryNames);
     const stateZip = [clean(row.State), clean(row.PostCode)].filter(Boolean).join(" ");
     return {
       source: spec.id,
@@ -119,7 +140,7 @@ export function bullseyeConnector(spec: BullseyeInterface): Connector {
   return {
     id: spec.id,
     name: spec.name,
-    homepage: `https://${spec.subdomain}.bullseyelocations.com/local/${spec.interfaceName}`,
+    homepage: bullseyePageUrl(spec),
     terms: spec.terms,
     brands: [spec.brand],
     kinds: [spec.kind],
@@ -140,8 +161,25 @@ export const pitco = bullseyeConnector({
   interfaceName: "PitcoServiceLocator",
   kind: "service_agent",
   terms: {
-    status: "unclear",
-    checkedOn: "2026-12-22",
-    note: "Bullseye robots.txt allows /local/; the API hosts have no robots.txt. Bullseye's terms have no scraping clause and pitco.com has no terms link.",
+    status: "allowed",
+    checkedOn: "2026-12-23",
+    note: "Bullseye robots.txt allows /local/; the API hosts have no robots.txt. pitco.com and middleby.com publish no website terms, and Bullseye's terms are a customer subscription agreement with no scraping clause.",
+  },
+});
+
+/** Southbend shares one Bullseye interface with Crown; only rows in the Southbend category count. */
+export const southbend = bullseyeConnector({
+  id: "southbend",
+  name: "Southbend service agent locator",
+  brand: "Southbend",
+  subdomain: "carter-hoffmann",
+  interfaceName: "SouthbendCrownServiceAgents",
+  pagePath: "pages",
+  category: "Southbend Service Agents",
+  kind: "service_agent",
+  terms: {
+    status: "allowed",
+    checkedOn: "2026-12-23",
+    note: "Bullseye robots.txt allows /pages/; the API hosts have no robots.txt. southbendnc.com and middleby.com publish no website terms; Bullseye's terms have no scraping clause.",
   },
 });

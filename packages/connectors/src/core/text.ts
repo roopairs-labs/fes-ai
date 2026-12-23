@@ -49,7 +49,8 @@ export function toCoordinate(value: unknown, limit: 90 | 180): number | null {
 
 export function toWebsite(value: string | null | undefined): string | null {
   const text = clean(value);
-  if (!text) return null;
+  // An email typed into a website field would otherwise become https://user@host/.
+  if (!text || text.includes("@")) return null;
   const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text}`;
   try {
     return new URL(withScheme).toString();

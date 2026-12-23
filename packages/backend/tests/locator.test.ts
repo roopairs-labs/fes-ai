@@ -116,13 +116,27 @@ const ALL_ON = Object.fromEntries(
 
 const TRUE_94122: LocatorInput = { brand: "True", zip: "94122" };
 
+const RATIONAL_OFF: Record<string, SourceSwitch> = {
+  ...LOCATOR_SOURCES,
+  rational: { enabled: false, reason: "Off pending a terms check (terms unclear)." },
+};
+
 describe("source switches", () => {
   test("only sources whose terms were judged allowed are on by default", () => {
     const on = Object.entries(LOCATOR_SOURCES)
       .filter(([, s]) => s.enabled)
       .map(([id]) => id)
       .sort();
-    expect(on).toEqual(["cfesa", "true-mfg"]);
+    expect(on).toEqual([
+      "alto-shaam",
+      "cfesa",
+      "ice-o-matic",
+      "jackson",
+      "pitco",
+      "rational",
+      "southbend",
+      "true-mfg",
+    ]);
     for (const id of on) {
       expect(CONNECTORS.find((c) => c.id === id)?.terms.status).toBe("allowed");
     }
@@ -140,22 +154,41 @@ describe("source switches", () => {
   });
 
   test("a disabled brand source is never called and says why", async () => {
-    const { deps, seen } = harness();
-    const out = await runLocator({ brand: "Hobart", zip: "94122" }, deps);
-    expect(seen.some((r) => r.url.host === "www.hobartcorp.com")).toBe(false);
-    const hobart = out.sources.find((s) => s.id === "hobart");
-    expect(hobart?.status).toBe("disabled");
-    expect(hobart?.note).toContain("pending a terms check");
-    expect(out.notes).toContain("Hobart's own locator is off pending a terms check.");
+    const { deps, seen } = harness({ switches: RATIONAL_OFF });
+    const out = await runLocator({ brand: "Rational", zip: "94122" }, deps);
+    expect(seen.some((r) => r.url.host === "www.rational-online.com")).toBe(false);
+    const rational = out.sources.find((s) => s.id === "rational");
+    expect(rational?.status).toBe("disabled");
+    expect(rational?.note).toContain("pending a terms check");
+    expect(out.notes).toContain("Rational's own locator is off pending a terms check.");
     expect(out.results.every((r) => r.label === "Per CFESA")).toBe(true);
     expect(out.results.map((r) => r.name)).toEqual(["Golden Gate Kitchen Service"]);
   });
 
-  test("a brand with no connector still gets CFESA members and a plain note", async () => {
-    const { deps } = harness();
-    const out = await runLocator({ brand: "Rational", zip: "94122" }, deps);
-    expect(out.notes[0]).toBe("No Rational locator is connected yet.");
+  test("a brand whose terms forbid reuse (Hobart) has no source: CFESA members and a plain note", async () => {
+    const { deps, seen } = harness();
+    const out = await runLocator({ brand: "Hobart", zip: "94122" }, deps);
+    expect(out.notes[0]).toBe("No Hobart locator is connected yet.");
     expect(out.sources.map((s) => s.id)).toEqual(["cfesa"]);
+    expect(seen.some((r) => r.url.host === "www.hobartcorp.com")).toBe(false);
+  });
+
+  test("each new manufacturer locator answers with its own Listed by label", async () => {
+    const cases: Array<[string, string]> = [
+      ["Alto-Shaam", "alto-shaam"],
+      ["Pitco", "pitco"],
+      ["Southbend", "southbend"],
+      ["Rational", "rational"],
+      ["Ice-O-Matic", "ice-o-matic"],
+      ["Jackson", "jackson"],
+    ];
+    for (const [brand, id] of cases) {
+      const out = await runLocator({ brand, zip: "94122", radiusMiles: 250, limit: 25 }, harness().deps);
+      const rows = out.results.filter((r) => r.source === id);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((r) => r.label === `Listed by ${brand}` && r.labelKind === "listed_by")).toBe(true);
+      expect(out.sources.find((s) => s.id === id)?.status).toBe("ok");
+    }
   });
 
   test("with every source off, nothing is fetched besides the ZIP lookup", async () => {
@@ -187,8 +220,9 @@ describe("labels", () => {
 
   test("coverage and hours are never claimed", async () => {
     const { deps } = harness({ switches: ALL_ON });
-    const out = await runLocator({ brand: "Hoshizaki", zip: "94122" }, deps);
-    expect(out.results.filter((r) => r.source === "hoshizaki").length).toBeGreaterThan(0);
+    // Jackson publishes opening hours; they are still never shown as confirmed.
+    const out = await runLocator({ brand: "Jackson", zip: "94122", radiusMiles: 250 }, deps);
+    expect(out.results.filter((r) => r.source === "jackson").length).toBeGreaterThan(0);
     for (const row of out.results) {
       expect(row.coverage).toBe(COVERAGE_NOT_CONFIRMED);
       expect(row.hours).toBe(HOURS_NOT_CONFIRMED);
@@ -204,11 +238,11 @@ describe("labels", () => {
     expect(rows.every((r) => r.detail !== null && !r.detail.includes("("))).toBe(true);
   });
 
-  test("service agents only: Hobart's dealer and parts rows never show", async () => {
+  test("service agents only: Alto-Shaam's dealer and rep rows never show", async () => {
     const { deps } = harness({ switches: ALL_ON });
-    const out = await runLocator({ brand: "Hobart", zip: "94122", limit: 25 }, deps);
+    const out = await runLocator({ brand: "Alto-Shaam", zip: "94122", limit: 25 }, deps);
+    expect(out.results.some((r) => r.source === "alto-shaam")).toBe(true);
     expect(out.results.every((r) => r.kind === "service_agent")).toBe(true);
-    expect(out.results.some((r) => r.source === "hobart")).toBe(false);
   });
 
   test("Listed by needs the row to come from that manufacturer's locator", () => {
@@ -368,9 +402,9 @@ describe("the tool", () => {
   });
 
   test("the digest names each source's status", async () => {
-    const out = await runLocator({ brand: "Hobart", zip: "94122" }, harness().deps);
+    const out = await runLocator({ brand: "Rational", zip: "94122" }, harness({ switches: RATIONAL_OFF }).deps);
     const text = summarizeLocatorForModel(out);
-    expect(text).toContain("Hobart Find Service");
+    expect(text).toContain("Rational Service Partner locator");
     expect(text).toContain("off pending a terms check");
   });
 });

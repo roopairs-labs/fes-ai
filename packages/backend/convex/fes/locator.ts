@@ -463,7 +463,7 @@ export type LocatorPhaseWrite = { kind: "fes_locator"; toolCallId: string } & (
 const INPUT_SCHEMA = {
   type: "object",
   properties: {
-    brand: { type: "string", maxLength: 80, description: "Equipment brand, e.g. True, Hobart, Hoshizaki." },
+    brand: { type: "string", maxLength: 80, description: "Equipment brand, e.g. True, Rational, Ice-O-Matic." },
     zip: { type: "string", pattern: "^\\d{5}$", description: "The user's 5-digit US ZIP. Prefer this." },
     place: {
       type: "string",

@@ -13,6 +13,18 @@ async function fileResponse(name: string): Promise<Response> {
   return new Response(await fixture(name), { status: 200 });
 }
 
+/** Bullseye fixtures by interface name (config call) and client id (search call). */
+const BULLSEYE_INTERFACES: Record<string, string> = {
+  PitcoServiceLocator: "pitco",
+  SouthbendCrownServiceAgents: "southbend",
+};
+const BULLSEYE_CLIENTS: Record<string, string> = { "7511": "pitco", "7654": "southbend" };
+
+function bullseyeFile(id: string | undefined, part: "config" | "search"): Promise<Response> {
+  if (!id) return Promise.resolve(new Response("unknown Bullseye interface", { status: 404 }));
+  return fileResponse(`bullseye-${id}-${part}.json`);
+}
+
 /** Serves saved fixtures by host and path. robots.txt is 404 (no rules) unless a route says otherwise. */
 export const fixtureRoutes: Route[] = [
   (u) =>
@@ -21,23 +33,11 @@ export const fixtureRoutes: Route[] = [
         ? fileResponse("cfesa-listings-page1.json")
         : new Response("[]")
       : null,
-  (u) =>
-    u.host === "www.hobartcorp.com" && u.pathname === "/locations"
-      ? fileResponse("hobart-locations.html")
-      : null,
-  (u) =>
-    u.host === "www.hobartcorp.com" && u.pathname === "/api/locations/zipsearch"
-      ? fileResponse("hobart-zipsearch.json")
-      : null,
   (u, init) =>
     u.host === "www.alto-shaam.com" &&
     u.pathname === "/en-US/RsdListing/GetData" &&
     init.method === "POST"
       ? fileResponse("alto-shaam-getdata.json")
-      : null,
-  (u) =>
-    u.host === "halocatorprod.powerappsportals.com" && u.pathname === "/ServiceRepLocator/"
-      ? fileResponse("hoshizaki-locator.html")
       : null,
   (u) =>
     u.host === "www.truemfg.com" &&
@@ -48,11 +48,23 @@ export const fixtureRoutes: Route[] = [
   (u) =>
     u.host === "wswrapper.bullseyelocations.com" &&
     u.pathname === "/InterfaceConfiguration/GetInterfaceConfiguration"
-      ? fileResponse("bullseye-pitco-config.json")
+      ? bullseyeFile(BULLSEYE_INTERFACES[u.searchParams.get("interfaceName") ?? ""], "config")
       : null,
   (u) =>
     u.host === "ws.bullseyelocations.com" && u.pathname === "/RestSearch.svc/DoSearch2"
-      ? fileResponse("bullseye-pitco-search.json")
+      ? bullseyeFile(BULLSEYE_CLIENTS[u.searchParams.get("ClientId") ?? ""], "search")
+      : null,
+  (u) =>
+    u.host === "www.rational-online.com" && u.pathname === "/en_us/system/servicepartnerjson.json"
+      ? fileResponse("rational-servicepartners-us.json")
+      : null,
+  (u) =>
+    u.host === "cdn.storelocatorwidgets.com" && u.pathname.startsWith("/json/")
+      ? fileResponse("ice-o-matic-stores.js")
+      : null,
+  (u) =>
+    u.host === "www.jacksonwws.com" && u.pathname === "/find-an-agent/"
+      ? fileResponse("jackson-find-an-agent.html")
       : null,
   (u) =>
     u.host === "api.zippopotam.us" && u.pathname === "/us/94122"
