@@ -352,6 +352,26 @@ function buildSupermemorySection(context: SupermemoryPromptContext) {
     : MEMORY_SYSTEM_INSTRUCTION;
 }
 
+const LOCKED_SYSTEM_INSTRUCTION =
+  "This conversation is locked: it is end-to-end encrypted, and you have no tools, no web search, no memory of the user, and no access to their other chats. Answer from what is in this conversation. If something genuinely needs a live lookup or a file you cannot see, say so in a line and offer what you can do without it. Never claim to have searched, remembered, or opened anything.";
+
+/* Locked chats have no tools, search or memory, so they get a short prompt of
+   their own. It still opens with the emergency and warranty rules: a gas
+   smell in a locked chat needs the same first line as anywhere else. */
+export function buildLockedSystemPrompt(userName?: string): string {
+  return [
+    EMERGENCY_SAFETY_SYSTEM_INSTRUCTION,
+    PERSONALITY_SYSTEM_INSTRUCTION,
+    WARRANTY_SYSTEM_INSTRUCTION,
+    WRITING_STYLE_SYSTEM_INSTRUCTION,
+    FORMATTING_SYSTEM_INSTRUCTION,
+    OUTPUT_HYGIENE_SYSTEM_INSTRUCTION,
+    LATEX_SYSTEM_INSTRUCTION,
+    LOCKED_SYSTEM_INSTRUCTION,
+    ...(userName ? [`The user's name is ${userName}.`] : []),
+  ].join("\n\n");
+}
+
 export function buildSystemPrompt({
   search,
   compactionSummary,

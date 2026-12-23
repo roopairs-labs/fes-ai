@@ -21,13 +21,7 @@ import {
 import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { createTurnUsageMeter } from "./inference/turnUsage";
-import {
-  FORMATTING_SYSTEM_INSTRUCTION,
-  LATEX_SYSTEM_INSTRUCTION,
-  OUTPUT_HYGIENE_SYSTEM_INSTRUCTION,
-  PERSONALITY_SYSTEM_INSTRUCTION,
-  WRITING_STYLE_SYSTEM_INSTRUCTION,
-} from "./prompts";
+import { buildLockedSystemPrompt } from "./prompts";
 import { chargeUsage } from "./usageLedger";
 import {
   modelKeyProblemMessage,
@@ -141,21 +135,6 @@ function toModelMessages(messages: WireMessage[]): ModelMessage[] {
       ],
     };
   });
-}
-
-const LOCKED_SYSTEM_INSTRUCTION =
-  "This conversation is locked: it is end-to-end encrypted, and you have no tools, no web search, no memory of the user, and no access to their other chats. Answer from what is in this conversation. If something genuinely needs a live lookup or a file you cannot see, say so in a line and offer what you can do without it. Never claim to have searched, remembered, or opened anything.";
-
-function buildSystemPrompt(userName?: string): string {
-  return [
-    PERSONALITY_SYSTEM_INSTRUCTION,
-    WRITING_STYLE_SYSTEM_INSTRUCTION,
-    FORMATTING_SYSTEM_INSTRUCTION,
-    OUTPUT_HYGIENE_SYSTEM_INSTRUCTION,
-    LATEX_SYSTEM_INSTRUCTION,
-    LOCKED_SYSTEM_INSTRUCTION,
-    ...(userName ? [`The user's name is ${userName}.`] : []),
-  ].join("\n\n");
 }
 
 /* ---- the handler ----------------------------------------------------- */
@@ -362,7 +341,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     try {
       const result = tracedStreamText({
         model: language,
-        system: buildSystemPrompt(identity.name ?? undefined),
+        system: buildLockedSystemPrompt(identity.name ?? undefined),
         messages: toModelMessages(messages),
         abortSignal: abort.signal,
         providerOptions: {
