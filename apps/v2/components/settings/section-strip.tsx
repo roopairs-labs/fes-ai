@@ -19,6 +19,7 @@ const LABELS: Record<(typeof SETTINGS_SECTIONS)[number], string> = {
   personalization: "Personalization",
   memory: "Memory",
   models: "Models",
+  connectors: "Connectors",
   integrations: "Integrations",
   account: "Account",
   billing: "Billing",

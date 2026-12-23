@@ -2,6 +2,7 @@
 
 import {
   IconAdjustmentsFilled,
+  IconAppsFilled,
   IconArrowLeft,
   IconChartPieFilled,
   IconCoinFilled,
@@ -24,6 +25,7 @@ const SECTIONS: { key: SettingsSection; label: string; icon: Icon }[] = [
   { key: "personalization", label: "Personalization", icon: IconPaletteFilled },
   { key: "memory", label: "Memory", icon: IconBrainFilled },
   { key: "models", label: "Models", icon: IconSparklesFilled },
+  { key: "connectors", label: "Connectors", icon: IconAppsFilled },
   { key: "integrations", label: "Integrations", icon: IconPuzzleFilled },
   { key: "account", label: "Account", icon: IconUserFilled },
   { key: "billing", label: "Billing", icon: IconCreditCardFilled },
