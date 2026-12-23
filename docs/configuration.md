@@ -15,7 +15,7 @@ A few secrets have to match on both sides; they're marked _shared_ below.
 | Where    | Variable                            | What it's for                                         |
 | -------- | ----------------------------------- | ----------------------------------------------------- |
 | Convex   | `CLERK_JWT_ISSUER_DOMAIN`           | Your Clerk Frontend API URL, so Convex trusts sign-ins |
-| Convex   | `OPENROUTER_API_KEY`                | Every model call: chat, titles, images, transcription |
+| Convex   | `MODEL_KEY_ENCRYPTION_KEY`          | Encrypts the OpenRouter key each user adds in Settings > Models. 32 bytes, base64 |
 | Convex   | `SITE_URL`                          | The web app's public origin, for share links, OAuth returns, and emails. Defaults to `http://localhost:3000` |
 | Web app  | `NEXT_PUBLIC_CONVEX_URL`            | Your deployment's `.convex.cloud` URL                 |
 | Web app  | `NEXT_PUBLIC_CONVEX_SITE_URL`       | Your deployment's `.convex.site` URL                  |
@@ -23,9 +23,10 @@ A few secrets have to match on both sides; they're marked _shared_ below.
 | Web app  | `CLERK_SECRET_KEY`                  | Clerk secret key                                      |
 | Web app  | `NEXT_PUBLIC_SITE_URL`              | Public origin for canonical URLs and share cards. Filled in automatically on Vercel |
 
-With just these, you get the full chat experience: every model, thinking,
-artifacts, sharing, folders, locked and incognito chats, and image
-generation.
+With just these, each user adds their own OpenRouter key in Settings >
+Models and gets the full chat experience: every model, thinking, artifacts,
+sharing, folders, locked and incognito chats, and image generation. Until a
+user adds a key, their replies show a prompt to add one.
 
 ## Optional features
 
@@ -34,6 +35,7 @@ controls it can't honor instead of letting them fail.
 
 | Feature              | Where  | Variables                                  | Without it                                                          |
 | -------------------- | ------ | ------------------------------------------ | ------------------------------------------------------------------- |
+| Shared model key     | Convex | `OPENROUTER_API_KEY`                       | Users without their own key are asked to add one; store categorization skips |
 | Integrations (MCP)   | Convex | `MCP_ENCRYPTION_KEY`                       | Connecting an integration that stores credentials fails with a clear error |
 | Web search           | Convex | `EXA_API_KEY`                              | The search toggle hides, and replies run without the web            |
 | Long-term memory     | Convex | `SUPERMEMORY_API_KEY`                      | Memory stays off                                                    |
@@ -51,6 +53,27 @@ bunx convex env set MCP_ENCRYPTION_KEY "$(openssl rand -base64 32)"
 
 Don't rotate it casually: credentials encrypted with the old key can't be
 read with a new one, so everyone would have to reconnect.
+
+### Model keys
+
+Each user's OpenRouter key is stored encrypted with
+`MODEL_KEY_ENCRYPTION_KEY` and only decrypted server-side, right before a
+model call. It's its own key, separate from `MCP_ENCRYPTION_KEY`, so
+rotating one never signs anyone out of the other. It must decode to exactly
+32 bytes:
+
+```sh
+bunx convex env set MODEL_KEY_ENCRYPTION_KEY "$(openssl rand -base64 32)"
+```
+
+Rotating it makes every saved key unreadable, and users have to paste theirs
+again.
+
+A request runs on the user's own key when OpenRouter accepted it, else on
+`OPENROUTER_API_KEY` when that's set, else the reply asks the user to add a
+key. Chat, locked chats, voice input, image painting, titles, compaction and
+home suggestions follow that rule. Store categorization (a global sweep) and
+Kirkify only ever use `OPENROUTER_API_KEY`.
 
 ### Billing
 

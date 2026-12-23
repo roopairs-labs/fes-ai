@@ -6,6 +6,7 @@ import { internal } from "../_generated/api";
 import { internalQuery, type ActionCtx } from "../_generated/server";
 import { AI_COST_FEATURE_ID, hasUsageBalance } from "../inference/billing";
 import { chargeUsage } from "../usageLedger";
+import { resolveOpenRouterKey } from "../modelKeys/resolve";
 import { captureAiGeneration } from "../posthog";
 import { APP_NAME, siteUrl } from "../site";
 import {
@@ -202,13 +203,12 @@ export async function generateSuggestionBatch({
   count: number;
   excluded: string[];
 }): Promise<HomeSuggestion[]> {
-  const openRouterApiKey = process.env.OPENROUTER_API_KEY;
-  if (!openRouterApiKey) {
-    console.warn(
-      "Home suggestions are using fallbacks: OPENROUTER_API_KEY is not set.",
-    );
+  // The user's own key when they've added one (modelKeys/resolve.ts).
+  const openRouterKey = await resolveOpenRouterKey(ctx, userId);
+  if (!openRouterKey.ok) {
     return pickFallbackSuggestions(count, excluded);
   }
+  const openRouterApiKey = openRouterKey.apiKey;
 
   /* Personalized starters are a paid extra, like thread titles and
      compaction: generate only against a pool that can cover the batch, and

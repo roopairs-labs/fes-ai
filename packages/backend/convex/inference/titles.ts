@@ -6,6 +6,7 @@ import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { THREAD_TITLE_SYSTEM_PROMPT } from "../prompts";
 import { hasUsageBalance } from "./billing";
+import { resolveOpenRouterKey } from "../modelKeys/resolve";
 import { captureAiGeneration } from "../posthog";
 import { APP_NAME, siteUrl } from "../site";
 import {
@@ -97,13 +98,15 @@ export async function requestTitleFromModel({
   eventName: string;
   customerId?: string;
 }): Promise<string | null> {
-  const openRouterApiKey = process.env.OPENROUTER_API_KEY;
   const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
-
-  if (!openRouterApiKey) return null;
-
   const identity = await ctx.auth.getUserIdentity();
   const billableUserId = customerId ?? identity?.subject ?? null;
+
+  // The thread owner's own key when they've added one, so titles work on a
+  // deployment without OPENROUTER_API_KEY (modelKeys/resolve.ts).
+  const openRouterKey = await resolveOpenRouterKey(ctx, billableUserId);
+  if (!openRouterKey.ok) return null;
+  const openRouterApiKey = openRouterKey.apiKey;
 
   if (autumnSecretKey && billableUserId) {
     const autumn = new Autumn({ secretKey: autumnSecretKey });

@@ -211,10 +211,15 @@ export function isTerminal(status: MessageStatus | undefined): boolean {
    "error" (convex/inference/billing.ts). */
 const GATE_SENTINEL_PREFIX = "__AUTUMN_GATE__:";
 const OVERLOAD_SENTINEL = "__SERVER_OVERLOAD__";
+/* No usable OpenRouter key for this user (convex/modelKeys/resolve.ts). */
+const MODEL_KEY_SENTINEL_PREFIX = "__MODEL_KEY__:";
+
+export type ModelKeyProblem = "no_key" | "key_invalid" | "key_unverified";
 
 export type MessageError =
   | { kind: "gate"; feature: string }
   | { kind: "overload" }
+  | { kind: "model_key"; problem: ModelKeyProblem }
   | { kind: "generic"; detail?: string };
 
 /* Isolate/system errors read like stack traces to a person. Map the known
@@ -238,6 +243,16 @@ export function parseMessageError(content: string): MessageError {
     };
   }
   if (content === OVERLOAD_SENTINEL) return { kind: "overload" };
+  if (content.startsWith(MODEL_KEY_SENTINEL_PREFIX)) {
+    const problem = content.slice(MODEL_KEY_SENTINEL_PREFIX.length);
+    return {
+      kind: "model_key",
+      problem:
+        problem === "key_invalid" || problem === "key_unverified"
+          ? problem
+          : "no_key",
+    };
+  }
   return {
     kind: "generic",
     detail: content ? friendlyErrorDetail(content) : undefined,

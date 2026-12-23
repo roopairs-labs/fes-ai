@@ -32,6 +32,7 @@ import {
   parseMessageError,
   type ChatMessage,
   type MessageError,
+  type ModelKeyProblem,
 } from "@/lib/messages";
 import { buildMessageRenderPlan } from "@/lib/message-render-plan";
 import { useIsImageModelKey } from "@/lib/model-catalog";
@@ -68,6 +69,54 @@ const GATE_COPY: Record<string, string> = {
   image: "Image generation needs a paid plan.",
   compact: "This conversation has outgrown the free plan.",
 };
+
+const PRIMARY_PILL =
+  "cursor-pointer rounded-full bg-primary px-3 py-1.5 text-[13px]/4 font-medium text-primary-foreground transition-[background-color,scale] duration-150 hover:bg-(--primary-hover) active:scale-[0.96]";
+const SECONDARY_PILL =
+  "cursor-pointer rounded-full bg-secondary px-3 py-1.5 text-[13px]/4 font-medium text-secondary-foreground transition-[background-color,scale] duration-150 hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] active:scale-[0.96]";
+
+const MODEL_KEY_COPY: Record<
+  ModelKeyProblem,
+  { headline: string; subline: string }
+> = {
+  no_key: {
+    headline: "Add your OpenRouter key to start chatting.",
+    subline: "Paste it in Settings > Models, then try again.",
+  },
+  key_invalid: {
+    headline: "OpenRouter turned down your key.",
+    subline: "Paste a fresh one in Settings > Models, then try again.",
+  },
+  key_unverified: {
+    headline: "We couldn't check your OpenRouter key yet.",
+    subline: "Check it again in Settings > Models, then try again.",
+  },
+};
+
+function errorCopy(error: MessageError): {
+  headline: string;
+  subline: string;
+} {
+  switch (error.kind) {
+    case "gate":
+      return {
+        headline: GATE_COPY[error.feature] ?? "That needs a paid plan.",
+        subline: "Upgrade to keep going, or switch things up.",
+      };
+    case "model_key":
+      return MODEL_KEY_COPY[error.problem];
+    case "overload":
+      return {
+        headline: "FES AI is a little overloaded right now.",
+        subline: "Give it a moment and try again.",
+      };
+    case "generic":
+      return {
+        headline: "Something went wrong.",
+        subline: error.detail ?? "The reply didn't make it. Try again?",
+      };
+  }
+}
 
 export function AssistantMessage({
   message,
@@ -366,18 +415,10 @@ function ErrorBanner({
   error: MessageError;
   onRetry?: () => void;
 }) {
-  const { openPricing } = useView();
+  const { openPricing, openSettings } = useView();
   const gate = error.kind === "gate";
-  const headline = gate
-    ? (GATE_COPY[error.feature] ?? "That needs a paid plan.")
-    : error.kind === "overload"
-      ? "FES AI is a little overloaded right now."
-      : "Something went wrong.";
-  const subline = gate
-    ? "Upgrade to keep going, or switch things up."
-    : error.kind === "overload"
-      ? "Give it a moment and try again."
-      : (error.detail ?? "The reply didn't make it. Try again?");
+  const modelKey = error.kind === "model_key";
+  const { headline, subline } = errorCopy(error);
 
   return (
     <div className="flex w-full max-w-md flex-col gap-3 rounded-2xl bg-well px-4 py-3.5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]">
@@ -397,7 +438,21 @@ function ErrorBanner({
         </div>
       </div>
       <div className="flex items-center gap-2 pl-[27.5px]">
-        {gate ? (
+        {modelKey && (
+          <button
+            type="button"
+            onClick={() => openSettings("models")}
+            className={PRIMARY_PILL}
+          >
+            Open Settings
+          </button>
+        )}
+        {modelKey && onRetry && (
+          <button type="button" onClick={onRetry} className={SECONDARY_PILL}>
+            Try again
+          </button>
+        )}
+        {modelKey ? null : gate ? (
           <button
             type="button"
             onClick={openPricing}

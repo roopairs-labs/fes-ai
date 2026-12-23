@@ -1,0 +1,109 @@
+import { internal } from "../_generated/api";
+import type { ActionCtx } from "../_generated/server";
+import { decryptSecret } from "../inference/crypto";
+import { checkOpenRouterKey } from "./openrouter";
+import type { ModelKeyStatus } from "./tables";
+
+/* Which OpenRouter key serves a request. One rule, used by every caller that
+   runs a model on a user's behalf:
+     1. the user's own key, if OpenRouter accepted it;
+     2. else the deployment's OPENROUTER_API_KEY, if set;
+     3. else a reason the caller turns into "add a key in Settings". */
+
+export type StoredUserKey =
+  | { status: "valid"; apiKey: string }
+  | { status: Exclude<ModelKeyStatus, "valid"> };
+
+export type ModelKeyProblem = "no_key" | "key_invalid" | "key_unverified";
+
+export type ResolvedModelKey =
+  | { ok: true; apiKey: string; source: "user" | "deployment" }
+  | { ok: false; problem: ModelKeyProblem };
+
+export function pickOpenRouterKey({
+  userKey,
+  deploymentKey,
+}: {
+  userKey: StoredUserKey | null;
+  deploymentKey: string | undefined;
+}): ResolvedModelKey {
+  if (userKey?.status === "valid") {
+    return { ok: true, apiKey: userKey.apiKey, source: "user" };
+  }
+  if (deploymentKey) {
+    return { ok: true, apiKey: deploymentKey, source: "deployment" };
+  }
+  if (!userKey) return { ok: false, problem: "no_key" };
+  return {
+    ok: false,
+    problem: userKey.status === "invalid" ? "key_invalid" : "key_unverified",
+  };
+}
+
+const PROBLEM_MESSAGES: Record<ModelKeyProblem, string> = {
+  no_key: "Add your OpenRouter key in Settings > Models to start chatting.",
+  key_invalid:
+    "OpenRouter turned down your saved key. Update it in Settings > Models to keep chatting.",
+  key_unverified:
+    "We couldn't check your OpenRouter key yet. Open Settings > Models and check it again.",
+};
+
+export function modelKeyProblemMessage(problem: ModelKeyProblem): string {
+  return PROBLEM_MESSAGES[problem];
+}
+
+/* Smuggled through an errored assistant message's content, like the billing
+   sentinels (inference/billing.ts). The web app (lib/messages.ts) reads it
+   and shows the add-a-key prompt with a button to Settings > Models. */
+export const MODEL_KEY_SENTINEL_PREFIX = "__MODEL_KEY__:";
+
+export function modelKeySentinel(problem: ModelKeyProblem): string {
+  return `${MODEL_KEY_SENTINEL_PREFIX}${problem}`;
+}
+
+/** Load, decrypt and pick. `userId` null means no user is behind the call,
+ *  so only the deployment key can serve it. An unverified key gets checked
+ *  here once, so a key saved while OpenRouter was down heals on first use. */
+export async function resolveOpenRouterKey(
+  ctx: ActionCtx,
+  userId: string | null,
+): Promise<ResolvedModelKey> {
+  const deploymentKey = process.env.OPENROUTER_API_KEY || undefined;
+  if (!userId) return pickOpenRouterKey({ userKey: null, deploymentKey });
+
+  const row = await ctx.runQuery(internal.modelKeys.manage.keyForResolver, {
+    userId,
+    provider: "openrouter",
+  });
+  if (!row) return pickOpenRouterKey({ userKey: null, deploymentKey });
+  if (row.status === "invalid") {
+    return pickOpenRouterKey({ userKey: { status: "invalid" }, deploymentKey });
+  }
+
+  let apiKey: string;
+  try {
+    apiKey = await decryptSecret(row.keyCipher, "modelKeys");
+  } catch {
+    // Rotated or missing MODEL_KEY_ENCRYPTION_KEY: the saved key is gone for
+    // good, and the user has to paste it again. Never log the cipher.
+    console.error("model_key_unreadable", { userId, provider: "openrouter" });
+    return pickOpenRouterKey({ userKey: { status: "invalid" }, deploymentKey });
+  }
+
+  let status: ModelKeyStatus = row.status;
+  if (status === "unverified") {
+    const check = await checkOpenRouterKey(apiKey);
+    if (check !== "unreachable") {
+      status = check;
+      await ctx.runMutation(internal.modelKeys.manage.recordCheck, {
+        id: row._id,
+        keyCipher: row.keyCipher,
+        status,
+      });
+    }
+  }
+  return pickOpenRouterKey({
+    userKey: status === "valid" ? { status, apiKey } : { status },
+    deploymentKey,
+  });
+}

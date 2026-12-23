@@ -22,6 +22,7 @@ import {
   isPaidCustomer,
 } from "./inference/billing";
 import { APP_NAME, siteUrl } from "./site";
+import { resolveOpenRouterKey } from "./modelKeys/resolve";
 import { chargeUsage } from "./usageLedger";
 import {
   flushBraintrust,
@@ -275,14 +276,16 @@ export const runCompaction = internalAction({
     customerId: v.string(),
   },
   handler: async (ctx, { threadId, customerId }) => {
-    const openRouterApiKey = process.env.OPENROUTER_API_KEY;
+    // The thread owner's own key when they've added one (modelKeys/resolve.ts).
+    const openRouterKey = await resolveOpenRouterKey(ctx, customerId);
     const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
-    if (!openRouterApiKey) {
+    if (!openRouterKey.ok) {
       await ctx.runMutation(internal.compaction.clearCompactionStatus, {
         threadId,
       });
       return;
     }
+    const openRouterApiKey = openRouterKey.apiKey;
 
     if (autumnSecretKey) {
       const autumn = new Autumn({ secretKey: autumnSecretKey });

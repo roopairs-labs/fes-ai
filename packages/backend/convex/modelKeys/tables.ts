@@ -1,0 +1,33 @@
+import { defineTable } from "convex/server";
+import { v, type Infer } from "convex/values";
+
+/* Who a user's own model key talks to. OpenRouter alone for now; direct
+   Anthropic and OpenAI keys join this union as one more literal each. */
+export const modelKeyProvider = v.union(v.literal("openrouter"));
+export type ModelKeyProvider = Infer<typeof modelKeyProvider>;
+
+/* unverified: saved, but the provider couldn't be reached to check it.
+   valid: the provider accepted it at verifiedAt.
+   invalid: the provider turned it down at verifiedAt. */
+export const modelKeyStatus = v.union(
+  v.literal("unverified"),
+  v.literal("valid"),
+  v.literal("invalid"),
+);
+export type ModelKeyStatus = Infer<typeof modelKeyStatus>;
+
+export const modelKeyTables = {
+  /* One row per (user, provider). keyCipher is the API key encrypted with
+     the `modelKeys` keyring (inference/crypto.ts). It is read only by the
+     internal key resolver and never leaves the server: client-facing
+     queries return last4 and status. */
+  userModelKeys: defineTable({
+    userId: v.string(),
+    provider: modelKeyProvider,
+    keyCipher: v.string(),
+    last4: v.string(),
+    status: modelKeyStatus,
+    verifiedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  }).index("by_userId_and_provider", ["userId", "provider"]),
+};

@@ -11,8 +11,10 @@ import { useModelFavorites } from "@/lib/model-favorites";
 import { searchModels } from "@/lib/model-search";
 import type { ComposerModel } from "@/lib/models";
 import { ToggleSwitch } from "../toggle-switch";
+import { ModelKeyCard } from "./model-key-card";
 import {
   SettingsCard,
+  SettingsGroupHeader,
   SettingsHeader,
   SettingsRow,
   SettingsSearchRow,
@@ -80,6 +82,11 @@ export function ModelsSection() {
     <>
       <SettingsHeader
         title="Models"
+        description="Connect your model key and pick the models you want close at hand."
+      />
+      <ModelKeyCard />
+      <SettingsGroupHeader
+        title="Quick picker"
         description="Choose which models show up in the composer's quick picker."
       />
       <SettingsCard>

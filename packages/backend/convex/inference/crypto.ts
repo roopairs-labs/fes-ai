@@ -1,9 +1,11 @@
-// AES-GCM encryption for MCP server header secrets (e.g. bearer tokens). The
-// key lives in the `MCP_ENCRYPTION_KEY` Convex env var as 32 raw bytes, base64
-// encoded. Ciphertext is stored as "ivBase64:cipherBase64"; the plaintext is
-// only ever reconstructed server-side, right before a request goes out to the
-// user's MCP server. Runs on Web Crypto so it stays in Convex's default runtime
-// (no Node), same as convex/clerk.ts.
+// AES-GCM encryption for stored secrets. Each keyring has its own Convex env
+// var holding 32 raw bytes, base64 encoded: `mcp` (MCP server headers and
+// OAuth tokens) uses MCP_ENCRYPTION_KEY, `modelKeys` (users' own model API
+// keys) uses MODEL_KEY_ENCRYPTION_KEY. Separate keys mean rotating one never
+// locks out the other. Ciphertext is stored as "ivBase64:cipherBase64"; the
+// plaintext is only ever reconstructed server-side, right before a request
+// goes out. Runs on Web Crypto so it stays in Convex's default runtime (no
+// Node), same as convex/clerk.ts.
 
 const IV_BYTES = 12;
 const KEY_BYTES = 32;
@@ -21,17 +23,30 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-async function importKey(): Promise<CryptoKey> {
-  const keyB64 = process.env.MCP_ENCRYPTION_KEY;
+export type SecretKeyring = "mcp" | "modelKeys";
+
+const KEYRING_ENV: Record<SecretKeyring, string> = {
+  mcp: "MCP_ENCRYPTION_KEY",
+  modelKeys: "MODEL_KEY_ENCRYPTION_KEY",
+};
+
+/** Whether this deployment has the env key a keyring needs. */
+export function isKeyringConfigured(keyring: SecretKeyring): boolean {
+  return Boolean(process.env[KEYRING_ENV[keyring]]);
+}
+
+async function importKey(keyring: SecretKeyring): Promise<CryptoKey> {
+  const envName = KEYRING_ENV[keyring];
+  const keyB64 = process.env[envName];
   if (!keyB64) {
     throw new Error(
-      "MCP_ENCRYPTION_KEY is not set. Add a 32-byte base64 key in the Convex dashboard.",
+      `${envName} is not set. Add a 32-byte base64 key in the Convex dashboard.`,
     );
   }
   const raw = base64ToBytes(keyB64);
   if (raw.length !== KEY_BYTES) {
     throw new Error(
-      `MCP_ENCRYPTION_KEY must decode to ${KEY_BYTES} bytes (got ${raw.length}).`,
+      `${envName} must decode to ${KEY_BYTES} bytes (got ${raw.length}).`,
     );
   }
   return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, [
@@ -41,8 +56,11 @@ async function importKey(): Promise<CryptoKey> {
 }
 
 /** Encrypt a secret into an "ivBase64:cipherBase64" blob. */
-export async function encryptSecret(plain: string): Promise<string> {
-  const key = await importKey();
+export async function encryptSecret(
+  plain: string,
+  keyring: SecretKeyring = "mcp",
+): Promise<string> {
+  const key = await importKey(keyring);
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
   const cipher = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
@@ -53,8 +71,11 @@ export async function encryptSecret(plain: string): Promise<string> {
 }
 
 /** Decrypt an "ivBase64:cipherBase64" blob back to its plaintext secret. */
-export async function decryptSecret(blob: string): Promise<string> {
-  const key = await importKey();
+export async function decryptSecret(
+  blob: string,
+  keyring: SecretKeyring = "mcp",
+): Promise<string> {
+  const key = await importKey(keyring);
   const [ivB64, cipherB64] = blob.split(":");
   if (!ivB64 || !cipherB64) {
     throw new Error("Malformed ciphertext.");
