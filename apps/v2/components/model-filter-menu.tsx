@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { ComposerModel } from "@/lib/models";
 import { ModelGlyph } from "./model-glyph";
-import { WhirlRings } from "./whirl-rings";
+import { FesLogo } from "./fes-logo";
 
 /* The model filter, shared by the composer's picker and the Models
    settings page: a round button opening a context menu — a Provider
@@ -27,7 +27,7 @@ import { WhirlRings } from "./whirl-rings";
 
 /** The first-party shelf in the provider filter: every white-labeled tier
  *  files under Whirl, wearing the rings instead of a maker's mark. */
-export const WHIRL_PROVIDER = "Whirl";
+export const WHIRL_PROVIDER = "FES AI";
 
 /** Which provider a model files under: the white-labeled tiers are ours —
  *  they group as "Whirl" — and catalog models go by their maker. */
@@ -137,7 +137,7 @@ export function ModelFilterMenu({
               </DropdownMenuRadioItem>
               <DropdownMenuRadioItem value={WHIRL_PROVIDER}>
                 <span className="relative block size-3.5 shrink-0 text-muted-foreground">
-                  <WhirlRings layers={[{ className: "bg-current" }]} />
+                  <FesLogo size={12} />
                 </span>
                 {WHIRL_PROVIDER}
               </DropdownMenuRadioItem>

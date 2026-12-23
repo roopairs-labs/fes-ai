@@ -12,7 +12,7 @@ import { pickIncognitoTagline, useIncognitoState } from "@/lib/incognito";
 import { EASE_OUT, pinRasterPath, rise, SHED_BLUR } from "@/lib/motion";
 import { useCachedName } from "@/lib/name-cache";
 import { SuggestionCards } from "./suggestion-cards";
-import { WhirlLogo } from "./whirl-logo";
+import { FesLogo } from "./fes-logo";
 
 declare global {
   interface Window {
@@ -189,7 +189,7 @@ export function HomeGreeting() {
                     <IconGhost2Filled size={30} />
                   </motion.span>
                 ) : (
-                  <WhirlLogo size={32} />
+                  <FesLogo size={32} />
                 )}
               </motion.span>
             </AnimatePresence>

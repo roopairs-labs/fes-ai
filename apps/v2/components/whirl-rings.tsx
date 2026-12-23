@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
-  AnimatePresence,
   animate,
   motion,
   useMotionValue,
@@ -61,95 +60,6 @@ export type RingLayer = {
   className?: string;
   style?: CSSProperties;
 };
-
-// The SVG runs a 2.4s cycle with a 440ms cascade across its twelve petals.
-// Keep it mounted until the final petal has fully returned to rest.
-export const TWIRL_MS = 2840;
-const TWIRL_FADE_SECONDS = 0.16;
-
-/** Hover-twirl state: one breath cycle per trigger, with a short cooldown. */
-export function useTwirl() {
-  const [twirling, setTwirling] = useState(false);
-  const busyRef = useRef(false);
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-
-  useEffect(
-    () => () => timersRef.current.forEach((t) => clearTimeout(t)),
-    [],
-  );
-
-  const twirl = () => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setTwirling(true);
-    timersRef.current = [
-      setTimeout(() => setTwirling(false), TWIRL_MS),
-      setTimeout(() => {
-        busyRef.current = false;
-      }, TWIRL_MS + TWIRL_FADE_SECONDS * 1000),
-    ];
-  };
-
-  return { twirling, twirl };
-}
-
-/* The animated SVG's 240 × 242 viewBox adds 30px of breathing room around the
-   original 180 × 182 mark. Scale that padded canvas by 242 / 182 so its resting
-   artwork lands exactly on the static mask underneath, including the slight
-   180 / 182 horizontal inset. */
-const ANIMATED_MARK_WIDTH_PCT = (240 / 182) * 100;
-const ANIMATED_MARK_HEIGHT_PCT = (242 / 182) * 100;
-
-/** The supplied animated Whirl mark, shared by every interactive logo. */
-export function WhirlAnimatedMark({
-  className = "",
-}: {
-  className?: string;
-}) {
-  return (
-    <motion.img
-      src="/whirl-animate.svg"
-      alt=""
-      aria-hidden
-      draggable={false}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{
-        duration: TWIRL_FADE_SECONDS,
-        ease: [0.22, 1, 0.36, 1],
-      }}
-      style={{
-        width: `${ANIMATED_MARK_WIDTH_PCT}%`,
-        height: `${ANIMATED_MARK_HEIGHT_PCT}%`,
-      }}
-      className={`pointer-events-none absolute top-1/2 left-1/2 max-w-none -translate-x-1/2 -translate-y-1/2 dark:invert ${className}`}
-    />
-  );
-}
-
-/** Crossfade between the resting mask and a complete animated SVG cycle. */
-export function WhirlHoverMark({
-  twirling,
-  layers,
-}: {
-  twirling: boolean;
-  layers: RingLayer[];
-}) {
-  return (
-    <>
-      <WhirlRings
-        layers={layers}
-        className={`transition-opacity duration-150 ease-out ${
-          twirling ? "opacity-0" : "opacity-100"
-        }`}
-      />
-      <AnimatePresence>
-        {twirling && <WhirlAnimatedMark key="animated-whirl" />}
-      </AnimatePresence>
-    </>
-  );
-}
 
 /**
  * The Whirl mark as two counter-rotating rings, colored by masked `layers`
