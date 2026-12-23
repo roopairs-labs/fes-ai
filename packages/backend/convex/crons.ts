@@ -75,4 +75,12 @@ crons.interval(
   {},
 );
 
+// Drop manufacturer_locator cache rows past their 24 h (fes/locatorStore.ts).
+crons.interval(
+  "sweep manufacturer locator cache",
+  { hours: 6 },
+  internal.fes.locatorStore.sweepCache,
+  {},
+);
+
 export default crons;

@@ -23,6 +23,8 @@ export {
   InvalidQueryError,
   DEFAULT_RADIUS_MILES,
   MAX_RADIUS_MILES,
+  sameBrand,
+  type ConnectorCacheStore,
   type ConnectorClient,
   type ConnectorClientOptions,
   type SearchResult,
@@ -37,5 +39,11 @@ export {
   SourceFormatError,
   SourceNetworkError,
 } from "./core/errors";
-export type { ZipGeocoder } from "./core/geocode";
+export type { ZipGeocoder, PlaceGeocoder, PlaceZip } from "./core/geocode";
+export {
+  zippopotamGeocoder,
+  zippopotamPlaceGeocoder,
+  zippopotamPlaceUrl,
+  parseZippopotamPlace,
+} from "./core/geocode";
 export { bullseyeConnector, type BullseyeInterface } from "./connectors/bullseye";

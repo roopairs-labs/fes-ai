@@ -7,6 +7,7 @@ export const FES_PHASE_KINDS = [
   "fes_coverage",
   "fes_brands",
   "fes_compare",
+  "fes_locator",
 ] as const;
 
 export type FesPhaseKind = (typeof FES_PHASE_KINDS)[number];

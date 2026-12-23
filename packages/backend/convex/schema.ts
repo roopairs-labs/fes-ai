@@ -1007,4 +1007,23 @@ export default defineSchema({
     .index("by_status_and_next_attempt", ["status", "nextAttemptAt"])
     // A reply's charges, for refunding one.
     .index("by_assistant_id", ["assistantId"]),
+
+  // manufacturer_locator's 24 h cache (convex/fes/locatorStore.ts): locator
+  // answers, full source lists and geocodes, stored as JSON text. Public
+  // locator data only, never FES Directory records.
+  connectorCache: defineTable({
+    key: v.string(),
+    value: v.string(),
+    fetchedAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_key", ["key"])
+    .index("by_expiresAt", ["expiresAt"]),
+
+  // The next free request time per locator host, so all actions together
+  // send at most one request per 2 s to any one host.
+  connectorHostSlots: defineTable({
+    host: v.string(),
+    nextAt: v.number(),
+  }).index("by_host", ["host"]),
 });

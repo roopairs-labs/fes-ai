@@ -105,10 +105,18 @@ export class PoliteHttp {
     const init: RequestInit = {
       method: request.method ?? "GET",
       headers: { "user-agent": USER_AGENT, ...request.headers },
-      signal: AbortSignal.timeout(this.timeoutMs),
+      signal: timeoutSignal(this.timeoutMs),
       redirect: "follow",
     };
     if (request.body !== undefined) init.body = request.body;
     return this.transport(url, init);
   }
+}
+
+/** AbortSignal.timeout where the runtime has it (Bun, Node), a timer elsewhere (some edge runtimes). */
+function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
 }

@@ -423,6 +423,7 @@ export const phaseValidator = v.union(
   fesPhaseValidator("fes_coverage"),
   fesPhaseValidator("fes_brands"),
   fesPhaseValidator("fes_compare"),
+  fesPhaseValidator("fes_locator"),
 );
 
 export type MessagePhase = Infer<typeof phaseValidator>;

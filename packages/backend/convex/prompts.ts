@@ -34,6 +34,11 @@ export const TOOL_EFFICIENCY_SYSTEM_INSTRUCTION =
 export const FES_RESULTS_SYSTEM_INSTRUCTION =
   "FES Directory results show as cards, and the cards already show each company's place, distance, phone, hours, Listed by and coverage. Keep the text short: pick the best 1 to 3, say in a few words why each fits (distance, brand relation, coverage), and end with one next step. Don't list every result or repeat phones, hours or addresses from the cards.";
 
+// Live manufacturer locators are a fallback, never a substitute for the
+// directory, and their labels say exactly who listed each Service Company.
+export const LOCATOR_SYSTEM_INSTRUCTION =
+  "Look in FES Directory first. Only when it has no fitting Service Company for the brand and area (or the user asks for the manufacturer's own list), check the manufacturer locators. Say which source each result came from: \"Listed by <manufacturer>\" when that manufacturer's own locator lists them, \"Per CFESA\" for CFESA members. These are not FES Directory listings: coverage and hours are not confirmed unless the source states them, and a CFESA member is not tied to any brand. If a manufacturer's locator is off or not connected, say so plainly.";
+
 // The whole guard against scratch work reaching the user. Nothing downstream
 // inspects reply text for leaks anymore — pattern-matching for them kept
 // killing honest answers (W-144) — so this instruction is the enforcement,
@@ -396,6 +401,7 @@ export function buildSystemPrompt({
     FORMATTING_SYSTEM_INSTRUCTION,
     TOOL_EFFICIENCY_SYSTEM_INSTRUCTION,
     FES_RESULTS_SYSTEM_INSTRUCTION,
+    LOCATOR_SYSTEM_INSTRUCTION,
     OUTPUT_HYGIENE_SYSTEM_INSTRUCTION,
     HISTORY_NOTES_SYSTEM_INSTRUCTION,
     MERMAID_SYSTEM_INSTRUCTION,

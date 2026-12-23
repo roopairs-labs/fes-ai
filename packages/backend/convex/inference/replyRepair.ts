@@ -304,6 +304,7 @@ const TOOL_WORK_LABELS: Record<string, string> = {
   generateImage: "painted an image",
   getWeather: "checked the weather",
   load_skill: "loaded one of your skills",
+  manufacturer_locator: "checked the manufacturer locators",
   mcp_call_tool: "used your connected apps",
   mcp_list_tools: "looked through your connected apps",
   searchChatHistory: "searched your past chats",

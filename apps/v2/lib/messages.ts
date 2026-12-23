@@ -14,6 +14,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { stopAssistantStream } from "./assistant-stream";
 import type { AttachmentUpload } from "./attachments";
 import type { ChartSpec } from "./chart-spec";
+import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
 import type { MessagePhaseKind } from "./phase-kinds";
 import {
@@ -143,9 +144,10 @@ export type MessagePhase = {
   questions?: QuestionSpec[];
   answers?: QuestionAnswer[];
   answered?: boolean;
-  /* FES Directory results (fes_* kinds) — the parsed tool result, typed by
-     the backend contract (convex/fes/schemas.ts). */
-  fes?: FesResult;
+  /* FES Directory results (fes_* kinds): the parsed tool result, typed by
+     the backend contract (convex/fes/schemas.ts). fes_locator carries a
+     manufacturer_locator result instead (convex/fes/locatorTypes.ts). */
+  fes?: FesResult | LocatorResult;
 };
 
 export type ChatMessage = {

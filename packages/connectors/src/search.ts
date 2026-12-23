@@ -22,11 +22,21 @@ export type SearchResult = {
   sources: SourceOutcome[];
 };
 
+/**
+ * A shared cache behind the in-memory one, for hosts whose memory does not outlive a request
+ * (a Convex action). The store owns its own expiry. Values are plain JSON.
+ */
+export type ConnectorCacheStore = {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
+};
+
 export type ConnectorClientOptions = PoliteHttpOptions & {
   connectors?: readonly Connector[];
   geocodeZip?: ZipGeocoder;
   /** How long full lists and page configs are reused. Default 6 hours. */
   cacheTtlMs?: number;
+  store?: ConnectorCacheStore;
 };
 
 export class InvalidQueryError extends Error {
@@ -57,7 +67,8 @@ export function createConnectorClient(options: ConnectorClientOptions = {}): Con
   function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
     const hit = cache.get(key);
     if (hit && now() - hit.storedAt < ttl) return hit.value as Promise<T>;
-    const value = load();
+    const store = options.store;
+    const value = store ? throughStore(store, key, load) : load();
     cache.set(key, { value, storedAt: now() });
     // A failed load is dropped so the next search retries, unless a newer load already replaced it.
     value.catch(() => {
@@ -113,7 +124,20 @@ export function createConnectorClient(options: ConnectorClientOptions = {}): Con
   };
 }
 
-function sameBrand(a: string, b: string): boolean {
+/** Read the shared store first; a store failure never fails the search, it only costs a fetch. */
+async function throughStore<T>(
+  store: ConnectorCacheStore,
+  key: string,
+  load: () => Promise<T>,
+): Promise<T> {
+  const hit = await store.get(key).catch(() => undefined);
+  if (hit !== undefined && hit !== null) return hit as T;
+  const value = await load();
+  await store.set(key, value).catch(() => undefined);
+  return value;
+}
+
+export function sameBrand(a: string, b: string): boolean {
   const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   return key(a) === key(b);
 }

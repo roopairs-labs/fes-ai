@@ -1,0 +1,360 @@
+import { describe, expect, test } from "bun:test";
+import { CONNECTORS, USER_AGENT, type ConnectorCacheStore } from "@fes/connectors";
+
+import {
+  fixtureTransport,
+  type Route,
+} from "../../connectors/test/fixture-transport";
+import {
+  createLocatorTool,
+  labelFor,
+  runLocator,
+  summarizeLocatorForModel,
+  type LocatorDeps,
+  type LocatorPhaseWrite,
+} from "../convex/fes/locator";
+import { LOCATOR_SOURCES, type SourceSwitch } from "../convex/fes/locatorConfig";
+import {
+  COVERAGE_NOT_CONFIRMED,
+  HOURS_NOT_CONFIRMED,
+  type LocatorInput,
+} from "../convex/fes/locatorTypes";
+import { phaseValidator } from "../convex/validators";
+import { LOCATOR_SYSTEM_INSTRUCTION } from "../convex/prompts";
+
+/* manufacturer_locator against the saved connector fixtures (ZIP 94122).
+   Nothing here touches the network: the fixture transport throws on any
+   request it has no file for. */
+
+const SF_CFESA_MEMBER = {
+  id: 9001,
+  name: "Golden Gate Kitchen Service",
+  permalink: "https://cfesa.com/directory/golden-gate-kitchen-service/",
+  status: "publish",
+  address: "1200 Irving St, San Francisco, CA 94122, USA",
+  latitude: "37.7638",
+  longitude: "-122.4700",
+  phone: "(415) 555-0100",
+  phone_2: "",
+  website: "https://example.com",
+};
+
+/** CFESA's saved page has no Bay Area member, so tests add one. */
+const cfesaWithSfMember: Route = (u) =>
+  u.host === "cfesa.com" && u.pathname === "/wp-json/directorist/v1/listings"
+    ? new Response(JSON.stringify(u.searchParams.get("page") === "1" ? [SF_CFESA_MEMBER] : []))
+    : null;
+
+const sfPlace: Route = (u) =>
+  u.host === "api.zippopotam.us" && u.pathname === "/us/ca/san%20francisco"
+    ? new Response(
+        JSON.stringify({
+          places: [{ "post code": "94122", latitude: "37.7593", longitude: "-122.4836" }],
+        }),
+      )
+    : null;
+
+function memoryStore(): ConnectorCacheStore & { data: Map<string, unknown>; sets: string[] } {
+  const data = new Map<string, unknown>();
+  const sets: string[] = [];
+  return {
+    data,
+    sets,
+    async get(key) {
+      return data.has(key) ? structuredClone(data.get(key)) : undefined;
+    },
+    async set(key, value) {
+      sets.push(key);
+      data.set(key, structuredClone(value));
+    },
+  };
+}
+
+/** A fake clock and a host gate with the production rule: one slot per 2 s per host. */
+function harness(options: {
+  switches?: Record<string, SourceSwitch>;
+  routes?: Route[];
+  store?: ReturnType<typeof memoryStore>;
+} = {}) {
+  let clock = 1_000_000;
+  const nextAt = new Map<string, number>();
+  const sentAt: { host: string; at: number }[] = [];
+  const { transport, seen } = fixtureTransport([cfesaWithSfMember, sfPlace, ...(options.routes ?? [])]);
+  const store = options.store ?? memoryStore();
+  const deps: LocatorDeps = {
+    store,
+    transport: async (url, init) => {
+      sentAt.push({ host: new URL(url).host, at: clock });
+      return transport(url, init);
+    },
+    reserveHostSlot: async (host) => {
+      const start = Math.max(clock, nextAt.get(host) ?? 0);
+      nextAt.set(host, start + 2_000);
+      return start - clock;
+    },
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    now: () => clock,
+    ...(options.switches ? { switches: options.switches } : {}),
+  };
+  return { deps, seen, store, sentAt };
+}
+
+const ALL_ON = Object.fromEntries(
+  Object.keys(LOCATOR_SOURCES).map((id) => [id, { enabled: true, reason: "test" }]),
+);
+
+const TRUE_94122: LocatorInput = { brand: "True", zip: "94122" };
+
+describe("source switches", () => {
+  test("only sources whose terms were judged allowed are on by default", () => {
+    const on = Object.entries(LOCATOR_SOURCES)
+      .filter(([, s]) => s.enabled)
+      .map(([id]) => id)
+      .sort();
+    expect(on).toEqual(["cfesa", "true-mfg"]);
+    for (const id of on) {
+      expect(CONNECTORS.find((c) => c.id === id)?.terms.status).toBe("allowed");
+    }
+  });
+
+  test("every connector has a switch, and every unclear one is off pending a terms check", () => {
+    for (const connector of CONNECTORS) {
+      const sw = LOCATOR_SOURCES[connector.id];
+      expect(sw).toBeDefined();
+      if (connector.terms.status === "unclear") {
+        expect(sw!.enabled).toBe(false);
+        expect(sw!.reason).toContain("pending a terms check");
+      }
+    }
+  });
+
+  test("a disabled brand source is never called and says why", async () => {
+    const { deps, seen } = harness();
+    const out = await runLocator({ brand: "Hobart", zip: "94122" }, deps);
+    expect(seen.some((r) => r.url.host === "www.hobartcorp.com")).toBe(false);
+    const hobart = out.sources.find((s) => s.id === "hobart");
+    expect(hobart?.status).toBe("disabled");
+    expect(hobart?.note).toContain("pending a terms check");
+    expect(out.notes).toContain("Hobart's own locator is off pending a terms check.");
+    expect(out.results.every((r) => r.label === "Per CFESA")).toBe(true);
+    expect(out.results.map((r) => r.name)).toEqual(["Golden Gate Kitchen Service"]);
+  });
+
+  test("a brand with no connector still gets CFESA members and a plain note", async () => {
+    const { deps } = harness();
+    const out = await runLocator({ brand: "Rational", zip: "94122" }, deps);
+    expect(out.notes[0]).toBe("No Rational locator is connected yet.");
+    expect(out.sources.map((s) => s.id)).toEqual(["cfesa"]);
+  });
+
+  test("with every source off, nothing is fetched besides the ZIP lookup", async () => {
+    const off = Object.fromEntries(
+      Object.keys(LOCATOR_SOURCES).map((id) => [id, { enabled: false, reason: "Off pending a terms check." }]),
+    );
+    const { deps, seen } = harness({ switches: off });
+    const out = await runLocator(TRUE_94122, deps);
+    expect(out.results).toEqual([]);
+    expect(new Set(seen.map((r) => r.url.host))).toEqual(new Set(["api.zippopotam.us"]));
+    expect(out.sources.every((s) => s.status === "disabled")).toBe(true);
+  });
+});
+
+describe("labels", () => {
+  test("a manufacturer's own locator reads exactly Listed by <manufacturer>; CFESA reads Per CFESA", async () => {
+    const { deps } = harness();
+    const out = await runLocator(TRUE_94122, deps);
+    const trueRows = out.results.filter((r) => r.source === "true-mfg");
+    const cfesaRows = out.results.filter((r) => r.source === "cfesa");
+    expect(trueRows.length).toBeGreaterThan(0);
+    expect(trueRows.every((r) => r.label === "Listed by True" && r.labelKind === "listed_by")).toBe(true);
+    expect(cfesaRows.map((r) => [r.label, r.labelKind])).toEqual([["Per CFESA", "per_cfesa"]]);
+    // Manufacturer rows first, then CFESA, each nearest first.
+    expect(out.results.at(-1)?.source).toBe("cfesa");
+    const miles = trueRows.map((r) => r.miles);
+    expect(miles).toEqual([...miles].sort((a, b) => a - b));
+  });
+
+  test("coverage and hours are never claimed", async () => {
+    const { deps } = harness({ switches: ALL_ON });
+    const out = await runLocator({ brand: "Hoshizaki", zip: "94122" }, deps);
+    expect(out.results.filter((r) => r.source === "hoshizaki").length).toBeGreaterThan(0);
+    for (const row of out.results) {
+      expect(row.coverage).toBe(COVERAGE_NOT_CONFIRMED);
+      expect(row.hours).toBe(HOURS_NOT_CONFIRMED);
+    }
+  });
+
+  test("the source's own detail moves out of the label", async () => {
+    const { deps } = harness({ switches: ALL_ON });
+    const out = await runLocator({ brand: "Alto-Shaam", zip: "94122", limit: 25 }, deps);
+    const rows = out.results.filter((r) => r.source === "alto-shaam");
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.label === "Listed by Alto-Shaam")).toBe(true);
+    expect(rows.every((r) => r.detail !== null && !r.detail.includes("("))).toBe(true);
+  });
+
+  test("service agents only: Hobart's dealer and parts rows never show", async () => {
+    const { deps } = harness({ switches: ALL_ON });
+    const out = await runLocator({ brand: "Hobart", zip: "94122", limit: 25 }, deps);
+    expect(out.results.every((r) => r.kind === "service_agent")).toBe(true);
+    expect(out.results.some((r) => r.source === "hobart")).toBe(false);
+  });
+
+  test("Listed by needs the row to come from that manufacturer's locator", () => {
+    const trueMfg = CONNECTORS.find((c) => c.id === "true-mfg")!;
+    const cfesa = CONNECTORS.find((c) => c.id === "cfesa")!;
+    expect(labelFor(trueMfg, { source: "true-mfg", brands: ["True"] }).label).toBe("Listed by True");
+    expect(labelFor(trueMfg, { source: "cfesa", brands: [] }).label).toBe("Per CFESA");
+    expect(labelFor(cfesa, { source: "cfesa", brands: [] }).label).toBe("Per CFESA");
+  });
+
+  test("brand aliases resolve to the connector's spelling", async () => {
+    const { deps } = harness();
+    const out = await runLocator({ brand: "True Manufacturing", zip: "94122" }, deps);
+    expect(out.brand).toBe("True");
+    expect(out.results.some((r) => r.label === "Listed by True")).toBe(true);
+  });
+});
+
+describe("cache", () => {
+  test("a repeat ask within the TTL is served from the store with no requests", async () => {
+    const store = memoryStore();
+    const first = harness({ store });
+    const a = await runLocator(TRUE_94122, first.deps);
+    expect(a.cached).toBe(false);
+    expect(store.sets.some((k) => k.startsWith("locator:v1:true:94122:"))).toBe(true);
+    expect(store.sets).toContain("geo:zip:94122");
+    expect(store.sets).toContain("conn:v1:cfesa:all");
+
+    const second = harness({ store });
+    const b = await runLocator(TRUE_94122, second.deps);
+    expect(b.cached).toBe(true);
+    expect(second.seen).toEqual([]);
+    expect(b.results).toEqual(a.results);
+  });
+
+  test("a full list cached for one ZIP is reused for another ask", async () => {
+    const store = memoryStore();
+    await runLocator({ brand: "Hobart", zip: "94122" }, harness({ store }).deps);
+    const again = harness({ store });
+    await runLocator({ brand: "Hobart", zip: "94122", radiusMiles: 25 }, again.deps);
+    expect(again.seen.some((r) => r.url.host === "cfesa.com")).toBe(false);
+  });
+
+  test("an answer with a failed source is not cached", async () => {
+    const store = memoryStore();
+    const broken: Route = (u) =>
+      u.host === "www.truemfg.com" && u.pathname !== "/robots.txt"
+        ? new Response("busy", { status: 503 })
+        : null;
+    const out = await runLocator(TRUE_94122, harness({ store, routes: [broken] }).deps);
+    expect(out.sources.find((s) => s.id === "true-mfg")?.status).toBe("error");
+    expect(out.notes.some((n) => n.includes("could not be reached"))).toBe(true);
+    expect(store.sets.some((k) => k.startsWith("locator:"))).toBe(false);
+  });
+});
+
+describe("politeness", () => {
+  test("every request names FES AI in its User-Agent", async () => {
+    const { deps, seen } = harness({ switches: ALL_ON });
+    await runLocator({ brand: "Pitco", zip: "94122" }, deps);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const request of seen) expect(request.headers.get("user-agent")).toBe(USER_AGENT);
+    expect(USER_AGENT).toContain("FES-AI");
+  });
+
+  test("requests to one host are at least 2 s apart", async () => {
+    const { deps, sentAt } = harness({ switches: ALL_ON });
+    await runLocator({ brand: "Pitco", zip: "94122" }, deps);
+    const byHost = new Map<string, number[]>();
+    for (const { host, at } of sentAt) byHost.set(host, [...(byHost.get(host) ?? []), at]);
+    let checked = 0;
+    for (const times of byHost.values()) {
+      for (let i = 1; i < times.length; i++) {
+        expect(times[i]! - times[i - 1]!).toBeGreaterThanOrEqual(2_000);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+});
+
+describe("input", () => {
+  test("a city and state resolves to a ZIP", async () => {
+    const { deps } = harness();
+    const out = await runLocator({ brand: "True", place: "San Francisco, CA" }, deps);
+    expect(out.origin).toEqual({ label: "San Francisco, CA", zip: "94122" });
+    expect(out.results.length).toBeGreaterThan(0);
+  });
+
+  test("bad or missing places are readable errors", async () => {
+    const { deps } = harness();
+    await expect(runLocator({ brand: "True" }, deps)).rejects.toThrow("Give a ZIP or a city and state");
+    await expect(runLocator({ brand: "True", zip: "9412" }, deps)).rejects.toThrow("not a 5-digit US ZIP");
+    await expect(runLocator({ brand: "True", place: "Fresno" }, deps)).rejects.toThrow("City, ST");
+    await expect(runLocator({ brand: " ", zip: "94122" }, deps)).rejects.toThrow("Say which brand");
+  });
+});
+
+describe("the tool", () => {
+  async function call(tool: ReturnType<typeof createLocatorTool>, input: LocatorInput, id: string) {
+    return (await tool.execute!(input, { toolCallId: id, messages: [] } as never)) as string;
+  }
+
+  test("a result fills its phase and the model gets a labeled digest", async () => {
+    const writes: LocatorPhaseWrite[] = [];
+    const tool = createLocatorTool({ deps: harness().deps, onPhase: async (w) => void writes.push(w) });
+    const text = await call(tool, TRUE_94122, "call-1");
+    expect(writes).toHaveLength(1);
+    const write = writes[0]!;
+    expect(write.kind).toBe("fes_locator");
+    expect("result" in write && write.result.tool).toBe("manufacturer_locator");
+    expect(text).toContain("Listed by True");
+    expect(text).toContain("Per CFESA");
+    expect(text).toContain("Not FES Directory listings");
+    expect(text).toContain('"Listed by <manufacturer>"');
+    expect(text).not.toContain("\u2014");
+    // The message validator knows the phase kind the result is saved under.
+    const kinds = phaseValidator.members.map((member) => member.fields.kind.value);
+    expect(kinds).toContain("fes_locator");
+  });
+
+  test("a repeat in the same turn points at the first call", async () => {
+    const writes: LocatorPhaseWrite[] = [];
+    const tool = createLocatorTool({ deps: harness().deps, onPhase: async (w) => void writes.push(w) });
+    await call(tool, TRUE_94122, "call-1");
+    const text = await call(tool, { ...TRUE_94122, limit: 3 }, "call-2");
+    expect(writes[1]).toEqual({ kind: "fes_locator", toolCallId: "call-2", duplicateOf: "call-1" });
+    expect(text).toContain("Same lookup as call call-1");
+  });
+
+  test("a bad input becomes a readable error phase", async () => {
+    const writes: LocatorPhaseWrite[] = [];
+    const tool = createLocatorTool({ deps: harness().deps, onPhase: async (w) => void writes.push(w) });
+    const text = await call(tool, { brand: "True" }, "call-1");
+    expect(writes[0]).toEqual({
+      kind: "fes_locator",
+      toolCallId: "call-1",
+      error: "Give a ZIP or a city and state to search near.",
+    });
+    expect(text).toContain("Error: Give a ZIP");
+  });
+
+  test("the digest names each source's status", async () => {
+    const out = await runLocator({ brand: "Hobart", zip: "94122" }, harness().deps);
+    const text = summarizeLocatorForModel(out);
+    expect(text).toContain("Hobart Find Service");
+    expect(text).toContain("off pending a terms check");
+  });
+});
+
+describe("system prompt", () => {
+  test("directory first, connectors second, and say the source", () => {
+    expect(LOCATOR_SYSTEM_INSTRUCTION).toContain("FES Directory first");
+    expect(LOCATOR_SYSTEM_INSTRUCTION).toContain('"Listed by <manufacturer>"');
+    expect(LOCATOR_SYSTEM_INSTRUCTION).toContain('"Per CFESA"');
+    expect(LOCATOR_SYSTEM_INSTRUCTION).not.toContain("\u2014");
+  });
+});

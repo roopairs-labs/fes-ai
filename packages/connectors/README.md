@@ -20,6 +20,16 @@ await client.run("alto-shaam", { lat: 37.76, lng: -122.48 });
 
 `search` takes a ZIP or a lat/lng, plus optional `brand`, `kind` (`service_agent`, `dealer`, `parts`, `rep`, `corporate`) and `radiusMiles` (default 50, max 250). A ZIP is turned into a point with Zippopotam unless you pass `geocodeZip`. Rows without coordinates are left out, since they cannot be placed inside the radius. A brand filter skips brand-agnostic sources such as CFESA, because they do not say which brands a member covers.
 
+## In the FES AI chat
+
+The chat calls this package through one native Convex tool, `manufacturer_locator` (`packages/backend/convex/fes/locator.ts`), for when FES Directory has nothing for a brand and place. It takes a brand and a ZIP (or "City, ST", resolved to a ZIP with Zippopotam) and returns service agents only.
+
+- **Sources on or off**: `packages/backend/convex/fes/locatorConfig.ts`. Only sources marked `allowed` below are on (CFESA, True). Every `unclear` source is off pending a terms check. A test fails if an unclear source is switched on without changing its terms entry here.
+- **Labels**: a row from a manufacturer's own locator reads exactly "Listed by <manufacturer>". A CFESA row reads "Per CFESA" and is shown whatever brand was asked, since CFESA does not say which brands a member covers. Coverage and hours always read "Coverage not confirmed" and "Hours not confirmed", because no source publishes them.
+- **Cache**: answers, full lists and geocodes live 24 h in the Convex `connectorCache` table (`ConnectorClientOptions.store`). A partial answer (a source failed) is not cached.
+- **Rate limit**: every request first claims a slot in the Convex `connectorHostSlots` table, so all actions together send at most one request per 2 s to any host, on top of robots.txt Crawl-delay. The User-Agent is `USER_AGENT` above.
+- It never writes FES Directory data.
+
 ## Connectors and terms
 
 | id | Source | Mode | Kinds | Terms |

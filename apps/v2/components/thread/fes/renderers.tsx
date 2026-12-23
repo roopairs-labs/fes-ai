@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { FesPhaseKind } from "@whirl/backend/convex/fes/kinds";
+import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
 import type { PhaseRenderer } from "../phase-renderer";
@@ -9,6 +10,7 @@ import { CompareTable } from "./compare-table";
 import { CoverageCheck } from "./coverage-check";
 import { FesErrorNotice, FesSkeleton } from "./fes-ui";
 import { ListingResults } from "./listing-results";
+import { LocatorResults } from "./locator-results";
 
 type FesCard<K extends FesPhaseKind> = ComponentType<{
   result: FesResultFor<K>;
@@ -32,10 +34,20 @@ function fesRenderer<K extends FesPhaseKind>(
   };
 }
 
+/* manufacturer_locator results carry their own payload (fes/locatorTypes.ts),
+   not a FES Directory tool result. */
+const renderLocatorPhase: PhaseRenderer = ({ phase, key, animate }) => {
+  if (phase.pending) return <FesSkeleton key={key} rows={2} label="Checking manufacturer locators" />;
+  if (phase.error) return <FesErrorNotice key={key} message={phase.error} />;
+  if (!phase.fes) return null;
+  return <LocatorResults key={key} result={phase.fes as LocatorResult} animate={animate} />;
+};
+
 export const FES_RENDERERS = {
   fes_listings: fesRenderer("fes_listings", ListingResults, { rows: 3, label: "Searching FES Directory" }),
   fes_company: fesRenderer("fes_company", CompanySummaryCard, { rows: 1, label: "Opening the profile" }),
   fes_coverage: fesRenderer("fes_coverage", CoverageCheck, { rows: 1, label: "Checking coverage" }),
   fes_brands: fesRenderer("fes_brands", BrandResults, { rows: 2, label: "Looking up brands" }),
   fes_compare: fesRenderer("fes_compare", CompareTable, { rows: 2, label: "Comparing companies" }),
+  fes_locator: renderLocatorPhase,
 } satisfies Record<FesPhaseKind, PhaseRenderer>;
