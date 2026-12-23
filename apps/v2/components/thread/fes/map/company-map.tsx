@@ -10,6 +10,7 @@ import {
   Map as MapLibreMap,
   Marker,
   NavigationControl,
+  Popup,
   setWorkerUrl,
 } from "maplibre-gl";
 import { IconLoader2 } from "@tabler/icons-react";
@@ -24,7 +25,10 @@ import {
 import {
   CLUSTER_MAX_ZOOM,
   CLUSTER_RADIUS,
+  MAP_MAX_ZOOM,
+  clusterClickAction,
   createClusterElement,
+  createClusterList,
   PIN_LAYER_ID,
   PIN_SOURCE_ID,
   pinFeatures,
@@ -32,6 +36,13 @@ import {
   updateClusterElement,
   type PinFeatureCollection,
 } from "./map-clusters";
+import {
+  canUseWebGL,
+  nextLoadState,
+  shouldAutoFrame,
+  STYLE_LOAD_DEADLINE_MS,
+  type MapLoadEvent,
+} from "./map-load";
 import type { FesMapView } from "./map-view";
 
 /* The MapLibre map behind the FES results panel. Loaded on demand (see
@@ -79,7 +90,9 @@ export function CompanyMap({
   const containerRef = useRef<HTMLDivElement>(null);
   /* The map, once its style has loaded; everything below waits for it. */
   const [map, setMap] = useState<MapLibreMap | null>(null);
-  const [failed, setFailed] = useState(() => !canUseWebGL());
+  const [loadState, setLoadState] = useState(() => (canUseWebGL() ? "loading" : "failed") as ReturnType<typeof nextLoadState>);
+  const failed = loadState === "failed";
+  const onPickRef = useRef<(slug: string) => void>(() => {});
   const markersRef = useRef(new Map<string, MarkerEntry>());
   const clustersRef = useRef(new Map<number, ClusterEntry>());
   const dataRef = useRef<PinFeatureCollection>(pinFeatures([], null));
@@ -88,9 +101,11 @@ export function CompanyMap({
   const styleRef = useRef(dark ? STYLE_URL.dark : STYLE_URL.light);
   const userMovedRef = useRef(false);
 
+  const selectedFromRef = useRef(selectedFrom);
   useEffect(() => {
     onSelectRef.current = onSelect;
-  }, [onSelect]);
+    selectedFromRef.current = selectedFrom;
+  }, [onSelect, selectedFrom]);
 
   /* Create the map once; tear everything down on unmount. */
   useEffect(() => {
@@ -109,9 +124,10 @@ export function CompanyMap({
         touchPitch: false,
       });
     } catch {
-      void Promise.resolve().then(() => setFailed(true));
+      void Promise.resolve().then(() => setLoadState((state) => nextLoadState(state, "no-webgl")));
       return;
     }
+    const dispatch = (event: MapLoadEvent) => setLoadState((state) => nextLoadState(state, event));
     instance.touchZoomRotate.disableRotation();
     instance.addControl(new NavigationControl({ showCompass: false }), "top-right");
 
@@ -135,6 +151,50 @@ export function CompanyMap({
         paint: { "circle-radius": 0, "circle-opacity": 0 },
       });
     };
+    instance.setMaxZoom(MAP_MAX_ZOOM);
+
+    /* A bubble that can't split within the zoom range (same address) opens
+       a small list of its companies instead. */
+    let listPopup: Popup | null = null;
+    const openClusterList = async (clusterId: number, lngLat: [number, number], count: number) => {
+      const source = instance.getSource<GeoJSONSource>(PIN_SOURCE_ID);
+      if (!source) return;
+      const leaves = await source.getClusterLeaves(clusterId, count, 0).catch(() => []);
+      const items = leaves.flatMap((leaf) => {
+        const props = leaf.properties ?? {};
+        return typeof props.slug === "string"
+          ? [{ slug: props.slug, index: Number(props.index) || 0, name: String(props.name ?? props.slug) }]
+          : [];
+      });
+      if (items.length === 0) return;
+      listPopup?.remove();
+      listPopup = new Popup({ closeButton: true, maxWidth: "260px", className: "fes-map-stack-popup", offset: 18 })
+        .setLngLat(lngLat)
+        .setDOMContent(
+          createClusterList(items, (slug) => {
+            listPopup?.remove();
+            onSelectRef.current(slug);
+          }),
+        )
+        .addTo(instance);
+    };
+    const onClusterClick = async (clusterId: number, lngLat: [number, number], count: number) => {
+      userMovedRef.current = true;
+      const source = instance.getSource<GeoJSONSource>(PIN_SOURCE_ID);
+      if (!source) return;
+      const expansionZoom = await source.getClusterExpansionZoom(clusterId).catch(() => instance.getZoom() + 2);
+      const action = clusterClickAction({
+        expansionZoom,
+        maxZoom: instance.getMaxZoom(),
+        currentZoom: instance.getZoom(),
+      });
+      if (action === "list") {
+        await openClusterList(clusterId, lngLat, count);
+        return;
+      }
+      instance.easeTo({ center: lngLat, zoom: expansionZoom, duration: prefersReducedMotion() ? 0 : 500 });
+    };
+    onPickRef.current = () => listPopup?.remove();
     instance.on("style.load", addPinSource);
 
     /* After every frame, show each pin or bubble the source says stands
@@ -170,8 +230,11 @@ export function CompanyMap({
         const element = createClusterElement(cluster.count);
         element.addEventListener("click", (event) => {
           event.stopPropagation();
-          userMovedRef.current = true;
-          void zoomIntoCluster(instance, cluster.id, lngLat);
+          const entry = [...bubbles.entries()].find(([, value]) => value.element === element);
+          const id = entry?.[0] ?? cluster.id;
+          const at = entry ? (entry[1].marker.getLngLat().toArray() as [number, number]) : lngLat;
+          const count = Number(element.dataset.count) || cluster.count;
+          void onClusterClick(id, at, count);
         });
         const marker = new Marker({ element, anchor: "center" }).setLngLat(lngLat).addTo(instance);
         bubbles.set(cluster.id, { marker, element });
@@ -179,16 +242,15 @@ export function CompanyMap({
     };
     instance.on("render", syncMarkers);
 
-    let loaded = false;
     const onLoad = () => {
-      loaded = true;
+      clearTimeout(deadline);
+      dispatch("load");
       setMap(instance);
     };
-    /* Only a failure before the first paint (no style, no WebGL) is fatal;
-       a missing tile later just leaves a blank square. */
-    const onError = () => {
-      if (!loaded) setFailed(true);
-    };
+    /* An error (a tile, a glyph) is never fatal by itself: a map that loads
+       anyway is shown, and only a style that misses the deadline fails. */
+    const onError = () => dispatch("error");
+    const deadline = setTimeout(() => dispatch("deadline"), STYLE_LOAD_DEADLINE_MS);
     const onUserMove = (event: { originalEvent?: unknown }) => {
       if (event.originalEvent) userMovedRef.current = true;
     };
@@ -203,6 +265,8 @@ export function CompanyMap({
     const markers = markersRef.current;
     const bubbles = clustersRef.current;
     return () => {
+      clearTimeout(deadline);
+      listPopup?.remove();
       observer.disconnect();
       for (const { marker } of markers.values()) marker.remove();
       for (const { marker } of bubbles.values()) marker.remove();
@@ -277,13 +341,15 @@ export function CompanyMap({
     origin ? `origin@${origin.lng},${origin.lat}` : "",
   ].join("|");
   useEffect(() => {
-    if (!map || userMovedRef.current) return;
+    if (!map || !shouldAutoFrame({ userMoved: userMovedRef.current, selectedFrom: selectedFromRef.current })) return;
     const points = [
       ...pins.map((pin) => pin.point),
       ...(origin ? [{ lng: origin.lng, lat: origin.lat }] : []),
     ];
     if (points.length === 0) return;
     const timer = setTimeout(() => {
+      /* A row picked (or the map moved) while this waited wins. */
+      if (!shouldAutoFrame({ userMoved: userMovedRef.current, selectedFrom: selectedFromRef.current })) return;
       const duration = prefersReducedMotion() ? 0 : 600;
       if (points.length === 1) {
         map.easeTo({ center: [points[0].lng, points[0].lat], zoom: SINGLE_PIN_ZOOM, duration });
@@ -304,7 +370,9 @@ export function CompanyMap({
     for (const [slug, { element }] of markersRef.current) {
       setPinSelected(element, slug === selected);
     }
+    if (selected) onPickRef.current(selected);
     if (!selected || selectedFrom !== "list") return;
+    userMovedRef.current = true;
     const pin = pins.find((entry) => entry.slug === selected);
     if (!pin) return;
     userMovedRef.current = true;
@@ -320,31 +388,18 @@ export function CompanyMap({
     <div className="fes-map absolute inset-0 bg-surface">
       {/* MapLibre makes its container position: relative, so size it outright. */}
       <div ref={containerRef} className="h-full w-full" />
-      {!map && !failed && (
+      {!map && loadState === "loading" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <IconLoader2 size={18} className="animate-spin text-muted-foreground" />
         </div>
       )}
-      {failed && (
+      {failed && !map && (
         <div className="absolute inset-0 flex items-center justify-center bg-surface px-6 text-center text-[13px]/5 text-muted-foreground">
           The map couldn’t load here. Every Service Company is still in the list.
         </div>
       )}
     </div>
   );
-}
-
-async function zoomIntoCluster(map: MapLibreMap, clusterId: number, center: [number, number]) {
-  const source = map.getSource<GeoJSONSource>(PIN_SOURCE_ID);
-  if (!source) return;
-  let zoom: number;
-  try {
-    zoom = await source.getClusterExpansionZoom(clusterId);
-  } catch {
-    /* The data changed under the bubble; a plain step in still helps. */
-    zoom = map.getZoom() + 2;
-  }
-  map.easeTo({ center, zoom, duration: prefersReducedMotion() ? 0 : 500 });
 }
 
 function fitPadding(map: MapLibreMap) {
@@ -357,15 +412,6 @@ function fitPadding(map: MapLibreMap) {
     bottom: Math.round(FIT_PADDING.bottom * scale),
     left: Math.round(FIT_PADDING.left * scale),
   };
-}
-
-function canUseWebGL(): boolean {
-  try {
-    const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
-  } catch {
-    return false;
-  }
 }
 
 function prefersReducedMotion(): boolean {

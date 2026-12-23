@@ -6,13 +6,14 @@ import { IconLoader2, IconMapPinOff, IconMapPins } from "@tabler/icons-react";
 
 import { CloseButton, FullscreenToggle } from "@/components/thread/artifacts/artifact-shell";
 import { closeArtifactPanel } from "@/lib/artifact-panel";
+import { retryCompanyLocation } from "@/lib/fes-locations";
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { useIsDark } from "@/lib/theme";
 import type { MapPin } from "./map-pins";
 import { countLabel, type FesMapView } from "./map-view";
 import { SelectedCompanyCard } from "./selected-company-card";
 import { LocateCompanies } from "./locate-companies";
-import { useCompanyPoints } from "./use-company-points";
+import { isPoint, useCompanyPoints } from "./use-company-points";
 
 /* MapLibre is a big download, so it loads only when a map actually opens;
    the chat page never carries it. */
@@ -38,11 +39,12 @@ export function MapPanelBody({ view, fullscreen }: { view: FesMapView; fullscree
     () =>
       view.companies.flatMap((company, i) => {
         const point = points.get(company.slug);
-        return point ? [{ slug: company.slug, name: company.name, index: i + 1, point }] : [];
+        return isPoint(point) ? [{ slug: company.slug, name: company.name, index: i + 1, point }] : [];
       }),
     [view, points],
   );
   const unmapped = view.companies.filter((company) => points.get(company.slug) === null);
+  const failed = view.companies.filter((company) => points.get(company.slug) === "failed");
   const finding = view.companies.some((company) => points.get(company.slug) === undefined);
   const selectedIndex = view.companies.findIndex((company) => company.slug === selected);
   const selectedCompany = selectedIndex >= 0 ? view.companies[selectedIndex] : null;
@@ -89,33 +91,79 @@ export function MapPanelBody({ view, fullscreen }: { view: FesMapView; fullscree
             key={selectedCompany.slug}
             company={selectedCompany}
             index={selectedIndex + 1}
-            mapped={points.get(selectedCompany.slug) !== null}
+            mapped={isPoint(points.get(selectedCompany.slug)) || points.get(selectedCompany.slug) === undefined}
             view={view}
             onDismiss={() => selectMapCompany(null)}
           />
         )}
       </div>
 
-      {unmapped.length > 0 && (
-        <footer className="flex shrink-0 items-start gap-2 border-t border-border px-4 py-2.5 text-[12px]/4 text-muted-foreground">
-          <IconMapPinOff size={14} className="mt-px shrink-0" />
-          <span className="min-w-0">
-            Location not mapped:{" "}
-            {unmapped.map((company, i) => (
-              <span key={company.slug}>
-                {i > 0 && ", "}
-                <button
-                  type="button"
-                  className="underline-offset-2 hover:text-foreground hover:underline"
-                  onClick={() => selectMapCompany({ viewId: view.id, slug: company.slug, from: "map" })}
-                >
-                  {company.name}
-                </button>
-              </span>
-            ))}
-          </span>
-        </footer>
+      {(unmapped.length > 0 || failed.length > 0) && (
+        <UnmappedFooter
+          unmapped={unmapped}
+          failed={failed}
+          onPick={(slug) => selectMapCompany({ viewId: view.id, slug, from: "map" })}
+          onRetry={(slug) => retryCompanyLocation(slug)}
+        />
       )}
     </>
+  );
+}
+
+type Named = { slug: string; name: string };
+
+/* Companies with no pin, named instead of quietly missing: no location on
+   file, or a lookup that failed (with a retry). Capped and scrolling, so a
+   long list never squeezes the map. */
+export function UnmappedFooter({
+  unmapped,
+  failed,
+  onPick,
+  onRetry,
+}: {
+  unmapped: Named[];
+  failed: Named[];
+  onPick: (slug: string) => void;
+  onRetry: (slug: string) => void;
+}) {
+  const names = (companies: Named[], retry: boolean) =>
+    companies.map((company, i) => (
+      <span key={company.slug}>
+        {i > 0 && ", "}
+        <button
+          type="button"
+          className="underline-offset-2 hover:text-foreground hover:underline"
+          onClick={() => onPick(company.slug)}
+        >
+          {company.name}
+        </button>
+        {retry && (
+          <button
+            type="button"
+            className="ml-1 underline-offset-2 hover:text-foreground hover:underline"
+            aria-label={`Try again to look up the location of ${company.name}`}
+            onClick={() => onRetry(company.slug)}
+          >
+            (try again)
+          </button>
+        )}
+      </span>
+    ));
+  return (
+    <footer className="flex max-h-24 shrink-0 items-start gap-2 overflow-y-auto border-t border-border px-4 py-2.5 text-[12px]/4 text-muted-foreground">
+      <IconMapPinOff size={14} className="mt-px shrink-0" />
+      <span className="flex min-w-0 flex-col gap-1">
+        {unmapped.length > 0 && (
+          <span>
+            Location not mapped: {names(unmapped, false)}
+          </span>
+        )}
+        {failed.length > 0 && (
+          <span>
+            Couldn&apos;t look up the location: {names(failed, true)}
+          </span>
+        )}
+      </span>
+    </footer>
   );
 }

@@ -56,7 +56,7 @@ export function summarizeListings(result: ListingsResult): ListingsSummary {
         heading: `Near ${result.output.origin.label}`,
         notes: result.output.notes,
         hasMore: false,
-        origin: result.output.origin,
+        origin: validOrigin(result.output.origin),
       };
     case "find_by_brand":
       return {
@@ -77,6 +77,12 @@ export function summarizeListings(result: ListingsResult): ListingsSummary {
       };
     }
   }
+}
+
+/** An origin MapLibre can draw, or null (a bad latitude would throw inside the map). */
+function validOrigin(origin: { label: string; lat: number; lng: number }): FesMapView["origin"] {
+  const point = cardPoint(origin);
+  return point ? { ...point, label: origin.label } : null;
 }
 
 export function cardPoint(card: { lat?: number | null; lng?: number | null }): LngLat | null {
@@ -122,17 +128,22 @@ export function mapViewFromCoverage(result: FesResultFor<"fes_coverage">, id: st
   const slug = typeof result.input.slug === "string" ? result.input.slug : company?.slug;
   if (!slug) return null;
   const name = company?.name ?? titleFromSlug(slug);
+  /* The place the coverage was asked about (or the branch the check named)
+     decides which of the company's branches to pin. */
+  const place =
+    result.output.nearestBranch?.label ?? (typeof result.input.place === "string" ? result.input.place : null);
   return {
     id,
     heading: name,
     origin: null,
-    companies: [{ slug, name, place: null, miles: null, point: null, types: [], phone: null }],
+    companies: [{ slug, name, place, miles: result.output.nearestBranch?.miles ?? null, point: null, types: [], phone: null }],
   };
 }
 
 export function mapViewFromCompare(result: FesResultFor<"fes_compare">, id: string): FesMapView | null {
   const companies = result.output.companies;
   if (companies.length === 0) return null;
+  const place = typeof result.input.place === "string" ? result.input.place : null;
   return {
     id,
     heading: "Compared Service Companies",
@@ -140,7 +151,7 @@ export function mapViewFromCompare(result: FesResultFor<"fes_compare">, id: stri
     companies: companies.map(({ slug, name }) => ({
       slug,
       name,
-      place: null,
+      place,
       miles: null,
       point: null,
       types: [],
@@ -159,10 +170,10 @@ export function mapViewFromLocator(result: LocatorResult, id: string): FesMapVie
     id,
     heading: `${output.brand} near ${output.origin.label}`,
     origin: origin ? { ...origin, label: output.origin.label } : null,
-    companies: output.results.map((row) => ({
+    companies: uniqueLocatorRows(output.results).map((row) => ({
       slug: row.id,
-      name: row.name,
-      place: row.address,
+      name: plainDashes(row.name),
+      place: row.address === null ? null : plainDashes(row.address),
       miles: row.miles,
       point: cardPoint(row),
       types: ["Service Companies"],
@@ -170,6 +181,18 @@ export function mapViewFromLocator(result: LocatorResult, id: string): FesMapVie
       external: { sourceUrl: safeHref(row.sourceUrl), label: row.label },
     })),
   };
+}
+
+/** Saved answers can hold the same row twice (one source listing a member
+ *  twice); show it once so list numbers, pins and React keys line up. */
+export function uniqueLocatorRows<T extends { id: string }>(rows: T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => !seen.has(row.id) && seen.add(row.id));
+}
+
+/** Source text shown in the app: no em dashes (answers saved before the server cleaned them). */
+export function plainDashes(text: string): string {
+  return text.replace(/\s*\u2014\s*/g, " - ");
 }
 
 /** "5 Service Companies" when every result is one, else "5 companies". */
@@ -204,16 +227,28 @@ export function pickLocation(
       distanceSquared(next.point, origin) < distanceSquared(best.point, origin) ? next : best,
     ).point;
   }
-  const city = place?.split(",")[0]?.trim().toLowerCase();
-  const inCity = city
-    ? located.find((location) => location.address?.toLowerCase().includes(city))
-    : undefined;
+  const inCity = place ? located.find((location) => sameCity(location.address, place)) : undefined;
   const headquarters = located.find((location) => /^(hq|headquarters)$/i.test(location.kind));
   return (inCity ?? headquarters ?? located[0]).point;
 }
 
+/** "Fremont, CA" matches an address in Fremont, CA, never Fremont, NE. */
+function sameCity(address: string | null, place: string): boolean {
+  if (!address) return false;
+  const [cityPart, statePart] = place.split(",").map((part) => part.trim().toLowerCase());
+  if (!cityPart) return false;
+  const lower = address.toLowerCase();
+  const cityAt = lower.indexOf(cityPart);
+  if (cityAt < 0) return false;
+  const state = statePart?.match(/^[a-z]{2}\b/)?.[0];
+  if (!state) return true;
+  return new RegExp(`\\b${state}\\b`).test(lower.slice(cityAt + cityPart.length));
+}
+
 function distanceSquared(a: LngLat, b: LngLat): number {
   const dLat = a.lat - b.lat;
-  const dLng = (a.lng - b.lng) * Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180));
+  // Wrap across the antimeridian: 179.9 and -179.9 are 0.2 degrees apart.
+  const rawLng = Math.abs(a.lng - b.lng) % 360;
+  const dLng = (rawLng > 180 ? 360 - rawLng : rawLng) * Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180));
   return dLat * dLat + dLng * dLng;
 }

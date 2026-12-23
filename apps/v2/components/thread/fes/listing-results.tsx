@@ -10,7 +10,7 @@ import {
   openMapPanel,
   useArtifactPanel,
 } from "@/lib/artifact-panel";
-import { cachedCompanyProfile } from "@/lib/fes-locations";
+import { cachedCompanyProfile, retryCompanyLocation } from "@/lib/fes-locations";
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -86,6 +86,8 @@ export function ListingResults({
               selected={selected === card.slug}
               scrollIntoView={selection?.from === "map"}
               unmapped={points.get(card.slug) === null}
+              lookupFailed={points.get(card.slug) === "failed"}
+              onRetry={() => retryCompanyLocation(card.slug)}
               onSelect={() => {
                 selectMapCompany({ viewId: view.id, slug: card.slug, from: "list" });
                 if (!mapOpen) openMapPanel(view);

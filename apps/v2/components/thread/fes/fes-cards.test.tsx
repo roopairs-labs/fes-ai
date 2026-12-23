@@ -86,7 +86,7 @@ describe("listing cards", () => {
     expect(out).toContain("Coverage not confirmed");
     expect(out).toContain("M - F 8:00a - 5:00p");
     expect(html).toContain('href="tel:5105550142"');
-    expect(html).toContain('aria-label="Open profile"');
+    expect(html).toContain('aria-label="Open profile for United Service Technologies"');
     expect(html).toContain('aria-pressed="false"');
     expect(out).toMatch(/^\s*Near 94539 \(Fremont, CA\) · 1 Service Company Map 1 United Service Technologies/);
     expect(out).not.toContain("Show all");

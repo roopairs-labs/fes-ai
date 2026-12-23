@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { IconExternalLink } from "@tabler/icons-react";
-import type {
-  LocatorListing,
-  LocatorResult,
-  LocatorSourceStatus,
+import {
+  allSourcesFailed,
+  type LocatorListing,
+  type LocatorResult,
+  type LocatorSourceStatus,
 } from "@whirl/backend/convex/fes/locatorTypes";
 
 import { autoOpenMapPanel, openMapPanel, useArtifactPanel } from "@/lib/artifact-panel";
@@ -17,7 +18,7 @@ import { formatMiles, plural, safeHref, telHref } from "./fes-format";
 import { FesPill, WELL } from "./fes-ui";
 import { CallAction, ICON_ACTION, ResultRow } from "./listing-row";
 import { MapToggle } from "./map/map-toggle";
-import { mapViewFromLocator } from "./map/map-view";
+import { mapViewFromLocator, plainDashes, uniqueLocatorRows } from "./map/map-view";
 
 const COLLAPSED_COUNT = 6;
 const WIDE_SCREEN = "(min-width: 768px)";
@@ -44,7 +45,8 @@ export function LocatorResults({
 }) {
   const [expanded, setExpanded] = useState(false);
   const { output } = result;
-  const rows = output.results;
+  const rows = useMemo(() => uniqueLocatorRows(output.results), [output.results]);
+  const failed = rows.length === 0 && allSourcesFailed(output.sources);
   const view = useMemo(() => mapViewFromLocator(result, mapId), [result, mapId]);
   const mappable = view.companies.some((company) => company.point);
   const selection = useMapSelection();
@@ -69,13 +71,17 @@ export function LocatorResults({
     >
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 text-[12.5px]/4 text-muted-foreground">
-          {heading} · {rows.length === 0 ? "no matches" : plural(rows.length, "Service Company", "Service Companies")}
+          {heading} · {failed ? "search not completed" : rows.length === 0 ? "no matches" : plural(rows.length, "Service Company", "Service Companies")}
           {" · "}from public locators, not FES Directory
         </p>
         {mappable && <MapToggle view={view} open={mapOpen} />}
       </div>
 
-      {rows.length === 0 ? (
+      {failed ? (
+        <p className="text-[13.5px]/5">
+          The search could not be completed. Every source that was checked failed, so nothing was found or ruled out.
+        </p>
+      ) : rows.length === 0 ? (
         <p className="text-[13.5px]/5">No Service Companies found in these locators.</p>
       ) : (
         <ol className={cn(WELL, "flex flex-col gap-0.5 p-1")}>
@@ -140,12 +146,14 @@ export function LocatorRow({
 }) {
   const tel = telHref(row.phone);
   const source = safeHref(row.sourceUrl);
-  const meta = [row.address, formatMiles(row.miles), row.hours].filter(Boolean).join(" · ");
+  const meta = [row.address === null ? null : plainDashes(row.address), formatMiles(row.miles), row.hours]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <ResultRow
       rowKey={row.id}
-      name={row.name}
+      name={plainDashes(row.name)}
       meta={meta}
       index={index}
       selected={selected}
@@ -157,7 +165,7 @@ export function LocatorRow({
           <FesPill tone={row.labelKind === "listed_by" ? "green" : "muted"} title={row.sourceName}>
             {row.label}
           </FesPill>
-          {row.detail && <FesPill>{row.detail}</FesPill>}
+          {row.detail && <FesPill>{plainDashes(row.detail)}</FesPill>}
           <FesPill>{row.coverage}</FesPill>
         </>
       }

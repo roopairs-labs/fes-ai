@@ -85,6 +85,7 @@ export function SelectedCompanyCard({
             size="sm"
             variant="ghost"
             className="rounded-full px-3"
+            aria-label={`Open profile for ${company.name}`}
             onClick={() => openCompanyPanel(company.slug, cachedCompanyProfile(company.slug), view)}
           >
             <IconBuildingStore />

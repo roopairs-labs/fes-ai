@@ -157,6 +157,23 @@ export const LOCATOR_FIXTURES: FesFixture[] = [
     ),
   },
   {
+    id: "locator-all-failed",
+    label: "Locator: every source failed",
+    phase: phase(
+      output({
+        results: [],
+        sources: [
+          { id: "true-mfg", name: "True service locator", status: "error", count: 0, note: "could not be reached" },
+          { id: "cfesa", name: "CFESA member directory", status: "error", count: 0, note: "could not be reached" },
+        ],
+        notes: [
+          "True service locator could not be reached. Try again later.",
+          "CFESA member directory could not be reached. Try again later.",
+        ],
+      }),
+    ),
+  },
+  {
     id: "locator-error",
     label: "Locator: error",
     phase: { kind: "fes_locator", error: "Give a ZIP or a city and state to search near." },

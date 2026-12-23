@@ -10,8 +10,11 @@ export const PIN_SOURCE_ID = "fes-pins";
 export const PIN_LAYER_ID = "fes-pins-tiles";
 /** Pixels: pins closer than this on screen share a bubble. */
 export const CLUSTER_RADIUS = 44;
-/** Past this zoom every pin stands alone. */
-export const CLUSTER_MAX_ZOOM = 14;
+/** The map's deepest zoom. Clustering runs to one level short of it, so pins
+ *  at the same spot stay one bubble (which then lists them) instead of
+ *  stacking into a pin nobody can click. */
+export const MAP_MAX_ZOOM = 18;
+export const CLUSTER_MAX_ZOOM = MAP_MAX_ZOOM - 1;
 
 export type PinFeatureCollection = {
   type: "FeatureCollection";
@@ -19,7 +22,7 @@ export type PinFeatureCollection = {
     type: "Feature";
     id: number;
     geometry: { type: "Point"; coordinates: [number, number] };
-    properties: { slug: string; index: number };
+    properties: { slug: string; index: number; name: string };
   }[];
 };
 
@@ -34,7 +37,7 @@ export function pinFeatures(pins: MapPin[], selected: string | null): PinFeature
         type: "Feature" as const,
         id: pin.index,
         geometry: { type: "Point" as const, coordinates: [pin.point.lng, pin.point.lat] as [number, number] },
-        properties: { slug: pin.slug, index: pin.index },
+        properties: { slug: pin.slug, index: pin.index, name: pin.name },
       })),
   };
 }
@@ -85,9 +88,52 @@ export function createClusterElement(count: number): HTMLButtonElement {
 }
 
 export function updateClusterElement(element: HTMLElement, count: number): void {
+  element.dataset.count = String(count);
   const label = `${count} Service Companies close together. Zoom in to see them.`;
   element.setAttribute("aria-label", label);
   element.title = label;
   const dot = element.firstElementChild;
   if (dot) dot.textContent = String(count);
+}
+
+/** What a bubble click does: zoom to where it splits, or, when it can't split
+ *  within the map's zoom range (pins at the same address), list its companies. */
+export function clusterClickAction({
+  expansionZoom,
+  maxZoom,
+  currentZoom = 0,
+}: {
+  expansionZoom: number;
+  maxZoom: number;
+  currentZoom?: number;
+}): "zoom" | "list" {
+  if (expansionZoom > maxZoom) return "list";
+  if (currentZoom >= maxZoom) return "list";
+  return "zoom";
+}
+
+/** The list a bubble opens: numbered buttons that select a company. */
+export function createClusterList(
+  leaves: { slug: string; index: number; name: string }[],
+  onPick: (slug: string) => void,
+): HTMLElement {
+  const list = document.createElement("div");
+  list.className = "fes-map-stack";
+  list.setAttribute("role", "list");
+  list.setAttribute("aria-label", `${leaves.length} Service Companies at this spot`);
+  for (const leaf of [...leaves].sort((a, b) => a.index - b.index)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "fes-map-stack-item";
+    button.setAttribute("role", "listitem");
+    const number = document.createElement("span");
+    number.className = "fes-map-stack-index";
+    number.textContent = String(leaf.index);
+    const name = document.createElement("span");
+    name.textContent = leaf.name;
+    button.append(number, name);
+    button.addEventListener("click", () => onPick(leaf.slug));
+    list.append(button);
+  }
+  return list;
 }
