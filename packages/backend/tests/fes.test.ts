@@ -447,6 +447,21 @@ describe("FES contract", () => {
     }
   });
 
+  test("summaries replace directory em dashes", () => {
+    const text = summarizeForModel({
+      tool: "nearby",
+      input: { zip: "94539" },
+      output: {
+        ...NEARBY,
+        results: [{ ...NEARBY.results[0], name: "Hobart Sales \u2014 Fremont", place: "Fremont\u2014CA" }],
+        notes: ["Open late \u2014 call ahead."],
+      },
+    } as FesResult);
+    expect(text).not.toContain("\u2014");
+    expect(text).toContain("Hobart Sales, Fremont");
+    expect(text).toContain("Open late, call ahead.");
+  });
+
   test("summaries stay compact", () => {
     for (const fixture of FES_FIXTURES) {
       const result = fixture.phase.fes as FesResult | undefined;

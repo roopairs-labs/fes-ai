@@ -142,7 +142,8 @@ function notes(list: string[]): string {
   return list.length ? `Notes: ${list.join(" ")}` : "";
 }
 
-/* Directory text can't close our tag or open a fake one. */
+/* Directory text can't close our tag or open a fake one, and its em dashes
+   become commas so the model has none to copy (product rule: no em dashes). */
 function clean(text: string): string {
-  return text.replace(/[<>]/g, "");
+  return text.replace(/[<>]/g, "").replace(/\s*\u2014\s*/g, ", ");
 }
