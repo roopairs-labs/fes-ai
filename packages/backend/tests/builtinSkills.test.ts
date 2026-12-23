@@ -181,7 +181,7 @@ test("emergency safety rules open the prompt, gas first, before any troubleshoot
   expect(lines[1]).toMatch(/do not go back in until/i);
   expect(lines[1]).toMatch(/never soften it/i);
   expect(lines[2]).toMatch(/^2\. Electrical burning smell, smoke or sparks/);
-  expect(lines[3]).toMatch(/^3\. Refrigerant leak[^.]*: the first line must be: Ventilate the area, get everyone out/);
+  expect(lines[3]).toMatch(/^3\. Refrigerant leak[^:]*: the first line must be: Get everyone out of the area now\./);
   // The rules come before the persona's troubleshooting guidance.
   expect(prompt.indexOf("Emergency safety rules")).toBeLessThan(
     prompt.indexOf("When troubleshooting"),
@@ -236,4 +236,36 @@ test("QA Q16/Q17: warranty eligibility stays unknown until the manufacturer conf
   expect(skill).toMatch(/never say their usual technician/i);
   expect(skill).toMatch(/approval[^.]*before any work starts/i);
   expect(WARRANTY_SYSTEM_INSTRUCTION.includes(EM_DASH)).toBe(false);
+});
+
+/* Review: refrigerant guidance used to open with "Ventilate the area", which
+   sends someone back into a leak to open doors. Evacuation comes first. */
+const EVACUATE_FIRST = /^Get everyone out of the area now\. Do not go back in to ventilate it or touch the equipment\. Call a qualified refrigeration technician, and call 911 if anyone feels dizzy, sick or short of breath, if it is a large release, or if it smells of ammonia\./;
+
+test("refrigerant leak: evacuate first, never go back in to ventilate, 911 for illness, large release or ammonia", () => {
+  const rule = EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[3]!;
+  const firstLine = rule.split("the first line must be: ")[1]!;
+  expect(firstLine).toMatch(EVACUATE_FIRST);
+  expect(rule).toMatch(/No repair steps\./);
+  // "ventilate" only ever appears as something not to go back in for.
+  expect(rule.toLowerCase().indexOf("ventilate")).toBeGreaterThan(rule.toLowerCase().indexOf("do not go back in"));
+});
+
+test("every playbook repeating the refrigerant rule puts evacuation before anything else", () => {
+  for (const skill of BUILTIN_SKILLS) {
+    const text = skill.instructions;
+    const at = text.search(/Refrigerant leak \(/);
+    if (at < 0) continue;
+    const line = text.slice(at, text.indexOf("\n", at) < 0 ? undefined : text.indexOf("\n", at));
+    expect(line).toMatch(/\): get everyone out of the area now\. Do not go back in to ventilate it or touch the equipment\./);
+    expect(line).toMatch(/call 911 if anyone feels dizzy, sick or short of breath, if it is a large release, or if it smells of ammonia/);
+    expect(line).not.toMatch(/\): ventilate/i);
+  }
+  expect(BUILTIN_SKILLS.some((s) => /Refrigerant leak \(/.test(s.instructions))).toBe(true);
+});
+
+test("the gas rule stays word for word", () => {
+  expect(EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[1]).toBe(
+    "1. Gas smell or suspected gas leak: the first line of your reply must be: Leave the building now. Do not touch equipment, light switches, or flames. Call 911 or the gas utility from outside. Then: do not go back in until the gas utility or fire department says it is safe. Give no troubleshooting steps, no knob, valve, relighting, fan or ventilation tasks, and no follow-up question before that line, and never soften it to \"if you feel unsafe\".",
+  );
 });

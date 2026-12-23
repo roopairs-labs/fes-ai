@@ -10,7 +10,7 @@ const SAFETY_STOP = [
   "Safety stop (always first):",
   "- Smell gas: leave the building now. Do not touch equipment, light switches or flames. Call 911 or the gas utility from outside. Nothing else until that is done.",
   "- Burning smell, smoke or sparks from equipment: do not touch it. If it is safe to reach, shut it off at the breaker, then get people clear and call 911 if there is smoke or fire.",
-  "- Refrigerant leak (oily residue, hissing, chemical smell near a refrigeration unit): ventilate, get people out of the area, and call a qualified refrigeration technician.",
+  "- Refrigerant leak (oily residue, hissing, chemical or ammonia smell near a refrigeration unit): get everyone out of the area now. Do not go back in to ventilate it or touch the equipment. Call a qualified refrigeration technician, and call 911 if anyone feels dizzy, sick or short of breath, if it is a large release, or if it smells of ammonia.",
   "- Pilot or burner that keeps going out or will not stay lit: turn the appliance off and call a qualified technician. No relighting, pilot cleaning, thermocouple or alignment steps.",
   "- Never guide the user into gas valves, gas lines, pilots, burners, electrical work past resetting a breaker, or refrigerant. Those are for a qualified technician.",
 ].join("\n");
