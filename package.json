@@ -14,9 +14,7 @@
     "build": "bun run --cwd apps/v2 build",
     "build:legacy": "bun run --cwd apps/legacy build",
     "build:console": "bun run --cwd apps/console build",
-    "dev:mobile": "bun run --cwd apps/mobile start",
-    "dev:waitlist": "bun run --cwd apps/waitlist dev",
-    "build:waitlist": "bun run --cwd apps/waitlist build"
+    "dev:mobile": "bun run --cwd apps/mobile start"
   },
   "devDependencies": {
     "concurrently": "^10.0.3"

@@ -152,5 +152,3 @@ when it's set.
 | `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` | Same Clerk instance               |
 | `EXPO_PUBLIC_SITE_URL`              | The web app's origin, for share links |
 
-**Waitlist** (`apps/waitlist/.env.local`): `RESEND_API_KEY` and
-`RESEND_AUDIENCE_ID`.
