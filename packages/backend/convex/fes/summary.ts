@@ -1,3 +1,4 @@
+import { askedBrand, otherBrandListings } from "./provenance";
 import type { CompanyCard, FesResult } from "./schemas";
 
 /* The text the model gets back from a FES tool. The user already sees the
@@ -8,6 +9,11 @@ import type { CompanyCard, FesResult } from "./schemas";
 
 const MAX_ROWS = 12;
 
+/* QA prompts 3, 8, 9 and 26 dead-ended (or promised a dispatch) when the
+   directory had little for an area. */
+const SPARSE_HINT =
+  "The directory is sparse here. If no manufacturer locator fills the gap (or it is off or not connected), say so and give the manufacturer's official service contact path. Never say anyone will dispatch, book or charge a fee.";
+
 export function summarizeForModel(result: FesResult): string {
   return wrap(result.tool, digest(result));
 }
@@ -17,6 +23,11 @@ export function errorForModel(tool: string, message: string): string {
     tool,
     `Error: ${message}\nTell the user plainly; don't invent results.`,
   );
+}
+
+/** A note in place of a result: nothing was looked up. */
+export function noticeForModel(tool: string, body: string): string {
+  return wrap(tool, body);
 }
 
 /** A repeat of a lookup already answered this turn. */
@@ -38,6 +49,10 @@ function wrap(tool: string, body: string): string {
 }
 
 function digest(result: FesResult): string {
+  const companyLines = (cards: CompanyCard[]) =>
+    [companyRows(cards, askedBrand(result)), cards.length <= 1 ? SPARSE_HINT : ""]
+      .filter(Boolean)
+      .join("\n");
   switch (result.tool) {
     case "search_companies":
       return [
@@ -108,15 +123,21 @@ function digest(result: FesResult): string {
   }
 }
 
-function companyLines(cards: CompanyCard[]): string {
+function companyRows(cards: CompanyCard[], brand: string | null): string {
   if (cards.length === 0) return "No companies matched.";
   const lines = cards.slice(0, MAX_ROWS).map((card, i) => {
+    const otherBrand = otherBrandListings(card, brand);
     const parts = [
       `${i + 1}. ${card.name} (${card.slug})`,
       card.types.join(", "),
       card.place,
       card.miles === null ? null : `${card.miles.toFixed(1)} mi`,
-      card.listedBy.length ? `Listed by ${card.listedBy.join(", ")}` : null,
+      card.listedBy.length
+        ? otherBrand.length
+          ? `Listed by ${otherBrand.join(", ")} (a different brand, not a ${brand} listing)`
+          : `Listed by ${card.listedBy.join(", ")}`
+        : null,
+      card.phone ? null : "no phone on file",
       card.evidence?.length
         ? card.evidence.map((e) => e.label).join(", ")
         : null,

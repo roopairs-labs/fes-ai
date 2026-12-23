@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { IconBuildingStore, IconMapPinOff, IconPhoneFilled, IconRefresh } from "@tabler/icons-react";
+import { otherBrandListings } from "@whirl/backend/convex/fes/provenance";
 import type { CompanyCard } from "@whirl/backend/convex/fes/schemas";
 
 import { cn } from "@/lib/utils";
@@ -19,11 +20,14 @@ export function ListingRow({
   scrollIntoView,
   unmapped,
   lookupFailed = false,
+  askedBrand = null,
   onRetry,
   onSelect,
   onOpenProfile,
 }: {
   card: CompanyCard;
+  /** The brand this search was for: a listing by another brand says so. */
+  askedBrand?: string | null;
   index: number;
   selected: boolean;
   /** The map picked this row: bring it into view. */
@@ -42,6 +46,7 @@ export function ListingRow({
     (evidence) => !card.listedBy.some((brand) => evidence.label === `Listed by ${brand}`),
   );
   const hasPills = card.listedBy.length > 0 || card.cfesa || claims.length > 0 || card.coverage;
+  const otherBrand = otherBrandListings(card, askedBrand);
 
   return (
     <ResultRow
@@ -59,10 +64,15 @@ export function ListingRow({
         hasPills ? (
           <>
             {card.listedBy.map((brand) => (
-              <FesPill key={brand} tone="green">
+              <FesPill key={brand} tone={otherBrand.includes(brand) ? "muted" : "green"}>
                 Listed by {brand}
               </FesPill>
             ))}
+            {otherBrand.length > 0 && askedBrand && (
+              <span className="basis-full text-[12px]/4 text-muted-foreground">
+                This listing is for {otherBrand.join(", ")}, not {askedBrand}.
+              </span>
+            )}
             {card.cfesa && <FesPill>CFESA member</FesPill>}
             {claims.map((evidence, i) => (
               <FesPill key={`${evidence.label}-${i}`} tone={evidence.assertedBy === "issuer" ? "green" : "muted"}>

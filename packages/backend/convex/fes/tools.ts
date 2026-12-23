@@ -8,7 +8,9 @@ import {
   type FesToolName,
   type FesToolOutput,
 } from "./schemas";
-import { duplicateForModel, errorForModel, summarizeForModel } from "./summary";
+import { askedBrand, rankForBrand } from "./provenance";
+import { checkPlaceConflict, conflictForModel, type PlaceGeoDeps } from "./placeCheck";
+import { duplicateForModel, errorForModel, noticeForModel, summarizeForModel } from "./summary";
 
 /* The 8 native FES Directory tools. Always on and unmetered: they read public
    directory records through the typed client, save the parsed result onto the
@@ -20,6 +22,8 @@ export type FesPhaseWrite = { kind: FesPhaseKind; toolCallId: string } & (
   | { error: string }
   /** A repeat of an earlier lookup this turn: drop this call's pending card. */
   | { duplicateOf: string }
+  /** Nothing was looked up (the city and ZIP disagree): drop the pending card. */
+  | { skipped: true }
 );
 
 type JsonSchema = Record<string, unknown>;
@@ -36,7 +40,8 @@ const ZIP: JsonSchema = {
 const PLACE: JsonSchema = {
   type: "string",
   maxLength: 80,
-  description: 'City and state, e.g. "Fresno, CA". Use only when there is no ZIP.',
+  description:
+    'City and state, e.g. "Fresno, CA". When the user gave a city and a ZIP, pass both: a ZIP that is not in that city comes back as a question for the user instead of results.',
 };
 
 /* The model gives a plain `zip` (or `place`); the server wants `near`. A
@@ -88,6 +93,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
       type: "object",
       properties: {
         zip: ZIP,
+        place: PLACE,
         type: { type: "string", description: CATEGORY_HINT },
         radiusMiles: { type: "integer", minimum: 5, maximum: 250 },
         limit: { type: "integer", minimum: 1, maximum: 25 },
@@ -109,6 +115,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
         },
         state: { type: "string", pattern: "^[A-Z]{2}$", description: "Two-letter state." },
         zip: USER_ZIP,
+        place: PLACE,
         limit: { type: "integer", minimum: 1, maximum: 25 },
       },
       required: ["brand"],
@@ -189,9 +196,12 @@ export const FES_TOOL_NAMES = Object.keys(SPECS) as FesToolName[];
 export function createFesTools({
   client,
   onPhase,
+  geo = {},
 }: {
   client: FesClient;
   onPhase: (write: FesPhaseWrite) => Promise<void>;
+  /** Geocoder for the city-vs-ZIP check (placeCheck.ts); tests inject one. */
+  geo?: PlaceGeoDeps;
 }): Record<FesToolName, Tool> {
   /** Lookup key -> the toolCallId that answered it, or null if it failed. */
   const answered = new Map<string, Promise<string | null>>();
@@ -206,11 +216,11 @@ export function createFesTools({
     ): Promise<{ text: string; ok: boolean }> => {
       try {
         const output = await client.call(name, serverArgs(name, input));
-        const result = {
+        const result = brandFirst({
           tool: name,
           input,
           output: nearestFirst(name, input, output),
-        } as FesResult;
+        } as FesResult);
         await onPhase({ kind, toolCallId, result });
         return { text: summarizeForModel(result), ok: true };
       } catch (error) {
@@ -227,6 +237,13 @@ export function createFesTools({
       description: spec.description,
       inputSchema: jsonSchema<Record<string, unknown>>(spec.input),
       execute: async (input, { toolCallId }) => {
+        if (typeof input.zip === "string" && typeof input.place === "string") {
+          const check = await checkPlaceConflict({ zip: input.zip, place: input.place }, geo);
+          if (check.conflict) {
+            await onPhase({ kind, toolCallId, skipped: true });
+            return noticeForModel(name, conflictForModel(check));
+          }
+        }
         const key = lookupKey(name, input);
         const pending = answered.get(key);
         const earlier = pending ? await pending : null;
@@ -257,7 +274,11 @@ function serverArgs(
   name: FesToolName,
   input: Record<string, unknown>,
 ): Record<string, unknown> {
-  if (!NEAR_TOOLS.has(name)) return input;
+  if (!NEAR_TOOLS.has(name)) {
+    /* nearby takes the ZIP alone; its place only fed the conflict check. */
+    const { place: _place, ...rest } = input;
+    return rest;
+  }
   const { zip, place, ...rest } = input;
   const near =
     typeof zip === "string"
@@ -290,6 +311,17 @@ function nearestFirst<T extends FesToolName>(
     results: sorted.slice(0, limit),
     hasMore: brand.hasMore || sorted.length > limit,
   } as FesToolOutput<T>;
+}
+
+/** Companies listed only by other brands go after the asked brand's (provenance.ts). */
+function brandFirst(result: FesResult): FesResult {
+  if (result.tool !== "find_by_brand" && result.tool !== "search_companies") return result;
+  const brand = askedBrand(result);
+  if (!brand) return result;
+  return {
+    ...result,
+    output: { ...result.output, results: rankForBrand(result.output.results, brand) },
+  } as FesResult;
 }
 
 function lookupKey(name: FesToolName, input: Record<string, unknown>): string {

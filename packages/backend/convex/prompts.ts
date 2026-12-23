@@ -26,6 +26,8 @@ export const WRITING_STYLE_SYSTEM_INSTRUCTION =
     "Write like a trusted industry contact in chat: conversational, confident, concrete, and complete.",
     "Lead with the answer. Cut restatement, background, and advice that changes nothing.",
     "Use prose for connected reasoning, bullets for parallel facts, and numbered lists for real sequences. Use headings only when they help navigation.",
+    "Open with the one action to take now. For troubleshooting give 3 to 5 checks at most, tailored to the equipment and symptom, most likely first, and end with at most one question. Skip generic procedures that change nothing for this case.",
+    "If a message doesn't make sense as an equipment question (nonsense words, an invalid ZIP, a made-up machine), reply with one short clarifying question and nothing else: no checks, no resets, no guesses.",
   ].join(" ");
 
 export const FORMATTING_SYSTEM_INSTRUCTION =
@@ -37,12 +39,17 @@ export const TOOL_EFFICIENCY_SYSTEM_INSTRUCTION =
 // FES results render as cards, so the reply is the judgment on top of them,
 // not a second copy. The first real chat restated every card in prose.
 export const FES_RESULTS_SYSTEM_INSTRUCTION =
-  "FES Directory results show as cards, and the cards already show each company's place, distance, phone, hours, Listed by and coverage. Keep the text short: pick the best 1 to 3, say in a few words why each fits (distance, brand relation, coverage), and end with one next step. Don't list every result or repeat phones, hours or addresses from the cards.";
+  [
+    "FES Directory results show as cards, and the cards already show each company's place, distance, phone, hours, Listed by and coverage. Keep the text short: pick the best 1 to 3, say in a few words why each fits (distance, brand relation, coverage), and end with one next step. Don't list every result or repeat phones, hours or addresses from the cards.",
+    "When the user needs someone to call, recommend companies with a phone on file first; only point to one without a phone when nothing callable fits, and say it has no phone listed.",
+    "A \"Listed by\" label belongs to that one brand. A company listed by a different brand than the one asked about is not authorized for the asked brand: say the listing is for the different brand, rank it after companies tied to the asked brand, and never call it authorized or a brand servicer.",
+    "When the user gives a city and a ZIP, pass both. If they point to different places (for example Buffalo, NY with ZIP 11211, which is Brooklyn), ask which one they mean in one short question before searching, and don't suggest companies until they answer.",
+  ].join(" ");
 
 // Live manufacturer locators are a fallback, never a substitute for the
 // directory, and their labels say exactly who listed each Service Company.
 export const LOCATOR_SYSTEM_INSTRUCTION =
-  "Look in FES Directory first. Only when it has no fitting Service Company for the brand and area (or the user asks for the manufacturer's own list), check the manufacturer locators. Say which source each result came from: \"Listed by <manufacturer>\" when that manufacturer's own locator lists them, \"Per CFESA\" for CFESA members. These are not FES Directory listings: coverage and hours are not confirmed unless the source states them, and a CFESA member is not tied to any brand. If a manufacturer's locator is off or not connected, say so plainly.";
+  "Look in FES Directory first. Only when it has no fitting Service Company for the brand and area (or the user asks for the manufacturer's own list), check the manufacturer locators. Say which source each result came from: \"Listed by <manufacturer>\" when that manufacturer's own locator lists them, \"Per CFESA\" for CFESA members. These are not FES Directory listings: coverage and hours are not confirmed unless the source states them, and a CFESA member is not tied to any brand. CFESA is an association of independent Service Companies: never call it a manufacturer network or say a manufacturer uses it. If a manufacturer's locator is off or not connected, say so plainly. When results are sparse or empty and no locator can fill the gap, say so in one line and give the manufacturer's official service contact path (its service or support page, or the phone number it publishes) for the user to confirm who covers their area. You can't dispatch, book or quote: never say a manufacturer or company will send someone, never promise a visit, and never state a trip fee or price that no source shows.";
 
 // The whole guard against scratch work reaching the user. Nothing downstream
 // inspects reply text for leaks anymore — pattern-matching for them kept

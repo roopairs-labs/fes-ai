@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
+import { askedBrand } from "@whirl/backend/convex/fes/provenance";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
 import {
@@ -54,6 +55,7 @@ export function ListingResults({
   const selectedIndex = cards.findIndex((card) => card.slug === selected);
   const showAll = expanded || selectedIndex >= COLLAPSED_COUNT;
   const shown = showAll ? cards : cards.slice(0, COLLAPSED_COUNT);
+  const brand = askedBrand(result);
 
   useEffect(() => {
     if (!live || view.companies.length === 0) return;
@@ -88,6 +90,7 @@ export function ListingResults({
               scrollIntoView={selection?.from === "map"}
               unmapped={points.get(card.slug) === null}
               lookupFailed={points.get(card.slug) === "failed"}
+              askedBrand={brand}
               onRetry={() => retryCompanyLocation(card.slug)}
               onSelect={() => {
                 selectMapCompany({ viewId: view.id, slug: card.slug, from: "list" });

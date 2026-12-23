@@ -1,0 +1,129 @@
+/* "I'm in Buffalo, NY 11211": 11211 is Brooklyn, 290 miles away. The model
+   used to search the ZIP silently (QA prompt 10). When a lookup carries both
+   a ZIP and a city, resolve the two and, if they are clearly different
+   places, hand the model a question for the user instead of results. One
+   free geocoder (Open-Meteo, no key, the one the weather tool uses) answers
+   both. Any failure means "no conflict": this check can never block a
+   search on its own. */
+
+const GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search";
+/** Beyond this, a city and a ZIP are different places for a service call. */
+export const CONFLICT_MILES = 50;
+const TIMEOUT_MS = 3_000;
+
+const STATES: Record<string, string> = {
+  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
+  CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia",
+  FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois",
+  IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana",
+  ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan",
+  MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana",
+  NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey",
+  NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota",
+  OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania",
+  RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota",
+  TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia",
+  WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming",
+  PR: "Puerto Rico",
+};
+const ABBREVIATIONS = Object.fromEntries(
+  Object.entries(STATES).map(([abbr, name]) => [name.toLowerCase(), abbr]),
+);
+
+type GeoRow = {
+  name?: string;
+  admin1?: string;
+  latitude: number;
+  longitude: number;
+  postcodes?: string[];
+};
+
+type Point = { label: string; state: string | null; lat: number; lng: number; postcodes: string[] };
+
+export type PlaceGeoDeps = { fetch?: typeof fetch; timeoutMs?: number };
+
+export type PlaceCheck =
+  | { conflict: false }
+  | { conflict: true; zip: string; zipLabel: string; place: string; placeLabel: string; miles: number };
+
+export async function checkPlaceConflict(
+  { zip, place }: { zip: string; place: string },
+  deps: PlaceGeoDeps = {},
+): Promise<PlaceCheck> {
+  try {
+    const { city, state } = parsePlace(place);
+    if (!city) return { conflict: false };
+    const [zipRows, cityRows] = await Promise.all([
+      search(zip, deps),
+      search(city, deps),
+    ]);
+    const zipPoint = toPoint(zipRows[0]);
+    const cityRow = state
+      ? cityRows.find((row) => abbreviation(row.admin1) === state)
+      : cityRows[0];
+    const cityPoint = toPoint(cityRow);
+    if (!zipPoint || !cityPoint) return { conflict: false };
+    if (cityPoint.postcodes.includes(zip)) return { conflict: false };
+    const miles = milesBetween(zipPoint, cityPoint);
+    if (miles <= CONFLICT_MILES) return { conflict: false };
+    return {
+      conflict: true,
+      zip,
+      zipLabel: zipPoint.label,
+      place,
+      placeLabel: cityPoint.label,
+      miles: Math.round(miles),
+    };
+  } catch {
+    return { conflict: false };
+  }
+}
+
+export function conflictForModel(check: Extract<PlaceCheck, { conflict: true }>): string {
+  return [
+    `Location conflict: ZIP ${check.zip} is in ${check.zipLabel}, about ${check.miles} miles from ${check.placeLabel}.`,
+    "Nothing was searched. Ask the user which location they mean (one short question naming both) before searching, and don't show or suggest companies until they answer.",
+  ].join("\n");
+}
+
+function parsePlace(place: string): { city: string; state: string | null } {
+  const [cityPart, statePart] = place.split(",").map((part) => part.trim());
+  const raw = (statePart ?? "").replace(/\s+\d{5}(-\d{4})?$/, "").trim();
+  const state = raw.length === 2 ? raw.toUpperCase() : abbreviation(raw);
+  return { city: cityPart ?? "", state: state && STATES[state] ? state : null };
+}
+
+function abbreviation(name: string | undefined): string | null {
+  return name ? (ABBREVIATIONS[name.toLowerCase()] ?? null) : null;
+}
+
+function toPoint(row: GeoRow | undefined): Point | null {
+  if (!row || typeof row.latitude !== "number" || typeof row.longitude !== "number") return null;
+  const state = abbreviation(row.admin1);
+  return {
+    label: [row.name, state ?? row.admin1].filter(Boolean).join(", "),
+    state,
+    lat: row.latitude,
+    lng: row.longitude,
+    postcodes: row.postcodes ?? [],
+  };
+}
+
+async function search(name: string, deps: PlaceGeoDeps): Promise<GeoRow[]> {
+  const doFetch = deps.fetch ?? fetch;
+  const url = `${GEOCODE_URL}?name=${encodeURIComponent(name)}&count=10&language=en&format=json&countryCode=US`;
+  const response = await doFetch(url, { signal: AbortSignal.timeout(deps.timeoutMs ?? TIMEOUT_MS) });
+  if (!response.ok) return [];
+  const data = (await response.json()) as { results?: GeoRow[] };
+  return data.results ?? [];
+}
+
+function milesBetween(a: Point, b: Point): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(h));
+}
