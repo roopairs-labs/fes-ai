@@ -72,8 +72,8 @@ again.
 A request runs on the user's own key when OpenRouter accepted it, else on
 `OPENROUTER_API_KEY` when that's set, else the reply asks the user to add a
 key. Chat, locked chats, voice input, image painting, titles, compaction and
-home suggestions follow that rule. Store categorization (a global sweep) and
-Kirkify only ever use `OPENROUTER_API_KEY`.
+home suggestions follow that rule. Store categorization (a global sweep) only
+ever uses `OPENROUTER_API_KEY`.
 
 ### Billing
 
