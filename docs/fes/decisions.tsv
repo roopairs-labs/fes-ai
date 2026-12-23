@@ -3,3 +3,5 @@ date	decision	picked	beat	why
 2026-12-22	chat to FES data	native Convex tools	MCP integration	no paid gate, typed phases for cards
 2026-12-22	connectors	Composio v3.1 sessions on existing Whirl integration	own OAuth	already built, v3 frozen
 2026-12-22	models	per-user OpenRouter key	direct provider keys first	one code path
+2026-12-22	billing code	keep Whirl billing (off) as future FES credits	delete in later pass	usage pool + top-ups is the credits fallback machinery
+2026-12-22	model access order	own connection > company > FES credits > free tier; no plan pooling	pool team subscriptions (Weave style)	OpenAI terms ban pooling; Anthropic bans third-party plan routing
