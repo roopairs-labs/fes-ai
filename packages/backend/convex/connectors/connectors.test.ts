@@ -193,6 +193,31 @@ describe("callback", () => {
   });
 });
 
+describe("stale failures", () => {
+  test("a failure for an older attempt leaves the newer attempt alone", async () => {
+    const t = convexTest(schema, modules);
+    const first = await startGmail(t);
+    const second = await startGmail(t);
+    expect(second.install?.attempt?.id).not.toBe(first.install?.attempt?.id);
+
+    await t.mutation(internal.connectors.rows.markError, {
+      serverId: first.serverId,
+      attemptId: first.install!.attempt!.id,
+      error: "The sign-in didn't finish. Try connecting again.",
+    });
+    const kept = await t.run((ctx) => ctx.db.get(first.serverId));
+    expect(kept?.composio).toMatchObject({ status: "pending", attempt: { id: second.install!.attempt!.id } });
+
+    await t.mutation(internal.connectors.rows.markError, {
+      serverId: second.serverId,
+      attemptId: second.install!.attempt!.id,
+      error: "The sign-in didn't finish. Try connecting again.",
+    });
+    const failed = await t.run((ctx) => ctx.db.get(second.serverId));
+    expect(failed?.composio).toMatchObject({ status: "error" });
+  });
+});
+
 describe("disconnect", () => {
   test("deletes the account at Composio (with revoke) and the row", async () => {
     const t = convexTest(schema, modules);

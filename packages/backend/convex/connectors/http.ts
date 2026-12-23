@@ -62,6 +62,7 @@ export const composioCallback = httpAction(async (ctx, request) => {
       if (statusFromAccount(account.status) === "error" || !sameToolkit) {
         await ctx.runMutation(internal.connectors.rows.markError, {
           serverId: row._id,
+          attemptId: check.attemptId,
           error,
         });
       }
@@ -72,7 +73,7 @@ export const composioCallback = httpAction(async (ctx, request) => {
       internal.connectors.rows.markConnected,
       {
         serverId: row._id,
-        attemptId: install.attempt?.id,
+        attemptId: check.attemptId,
         connectedAccountId: check.connectedAccountId,
       },
     );

@@ -198,13 +198,15 @@ export const markConnected = internalMutation({
   },
 });
 
-/** A failed attempt: keep the row, say why. */
+/** A failed attempt: keep the row, say why. Only the attempt that failed is
+ * touched, so a late failure can't clear a newer connect the user started. */
 export const markError = internalMutation({
-  args: { serverId: v.id("mcpServers"), error: v.string() },
+  args: { serverId: v.id("mcpServers"), attemptId: v.string(), error: v.string() },
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
     if (!row || !install) return null;
+    if (install.attempt?.id !== args.attemptId) return null;
     // A working connection stays working: a failed reconnect attempt
     // doesn't take it down.
     if (install.status === "connected") return null;

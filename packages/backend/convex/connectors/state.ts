@@ -66,7 +66,7 @@ export type CallbackParams = {
 };
 
 export type CallbackCheck =
-  | { ok: true; connectedAccountId: string }
+  | { ok: true; attemptId: string; connectedAccountId: string }
   | { ok: false; error: string };
 
 /**
@@ -110,7 +110,11 @@ export function checkCallback(
       error: "The sign-in didn't finish. Try connecting again.",
     };
   }
-  return { ok: true, connectedAccountId: attempt.connectedAccountId };
+  return {
+    ok: true,
+    attemptId: attempt.id,
+    connectedAccountId: attempt.connectedAccountId,
+  };
 }
 
 function base64(bytes: ArrayBuffer): string {
