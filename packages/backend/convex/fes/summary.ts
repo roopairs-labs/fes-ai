@@ -19,6 +19,14 @@ export function errorForModel(tool: string, message: string): string {
   );
 }
 
+/** A repeat of a lookup already answered this turn. */
+export function duplicateForModel(tool: string, earlierCallId: string): string {
+  return wrap(
+    tool,
+    `Same lookup as call ${earlierCallId} earlier this turn. Its cards are already on screen; answer from that result and don't call it again.`,
+  );
+}
+
 function wrap(tool: string, body: string): string {
   return [
     `<fes_directory_data tool="${tool}">`,

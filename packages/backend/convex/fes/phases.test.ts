@@ -72,3 +72,17 @@ describe("FES phase finalize", () => {
     });
   });
 });
+
+describe("FES phase drop", () => {
+  test("a duplicate call removes only its own pending card", async () => {
+    const t = convexTest(schema, modules);
+    const assistantId = await messageWithPending(t);
+
+    await t.mutation(internal.fes.phases.drop, { assistantId, toolCallId: "late" });
+
+    const phases = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases;
+    expect(phases).toEqual([
+      { kind: "fes_listings", pending: true, contentOffset: 3, toolCallId: "early" },
+    ]);
+  });
+});

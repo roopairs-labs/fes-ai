@@ -206,6 +206,72 @@ describe("FES tools", () => {
   });
 });
 
+describe("FES duplicate calls within one turn", () => {
+  const HOBART = {
+    brand: { slug: "hobart", name: "Hobart" },
+    results: [{ ...NEARBY.results[0], evidence: [] }],
+    notes: [],
+    hasMore: false,
+  };
+
+  function countingTools() {
+    const writes: FesPhaseWrite[] = [];
+    const calls: Record<string, unknown>[] = [];
+    let fail = false;
+    const tools = createFesTools({
+      client: {
+        call: async (_tool, args) => {
+          calls.push(args);
+          if (fail) throw new FesDirectoryError("timeout", "FES Directory took too long to answer.");
+          return HOBART as never;
+        },
+      },
+      onPhase: async (write) => {
+        writes.push(write);
+      },
+    });
+    const run = (input: Record<string, unknown>, toolCallId: string) =>
+      tools.find_by_brand.execute!(input, { toolCallId, messages: [] } as never) as Promise<string>;
+    return { writes, calls, run, failNext: (value: boolean) => (fail = value) };
+  }
+
+  test("a repeat of the same lookup reuses the first result instead of drawing a second card group", async () => {
+    const { writes, calls, run } = countingTools();
+    await run({ brand: "Hobart", limit: 10 }, "first");
+    // The real chat repeated the brand lookup with only a bigger limit.
+    const text = await run({ limit: 15, brand: "Hobart" }, "second");
+
+    expect(calls).toHaveLength(1);
+    expect(writes.map((w) => ("result" in w ? "result" : "duplicateOf" in w ? w.duplicateOf : "error"))).toEqual([
+      "result",
+      "first",
+    ]);
+    expect(writes[1]).toEqual({ kind: "fes_listings", toolCallId: "second", duplicateOf: "first" });
+    expect(text).toContain("first");
+    expect(text).toContain("already on screen");
+  });
+
+  test("parallel identical calls run the lookup once", async () => {
+    const { calls, writes, run } = countingTools();
+    await Promise.all([run({ brand: "Hobart" }, "a"), run({ brand: "Hobart" }, "b")]);
+    expect(calls).toHaveLength(1);
+    expect(writes.filter((w) => "result" in w)).toHaveLength(1);
+  });
+
+  test("different details still run, and a failed lookup can be retried", async () => {
+    const { calls, run, failNext } = countingTools();
+    await run({ brand: "Hobart" }, "a");
+    await run({ brand: "Hobart", relation: "services" }, "b");
+    expect(calls).toHaveLength(2);
+
+    failNext(true);
+    await run({ brand: "Vulcan" }, "c");
+    failNext(false);
+    await run({ brand: "Vulcan" }, "d");
+    expect(calls).toHaveLength(4);
+  });
+});
+
 describe("FES upstream diagnostics", () => {
   const MARKER = "upstream-diagnostic https://internal.fes.example/db?token=s3cret";
   const logs: string[] = [];

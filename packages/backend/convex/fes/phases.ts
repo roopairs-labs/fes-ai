@@ -54,3 +54,20 @@ export const finalize = internalMutation({
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
   },
 });
+
+/* A repeated lookup reuses the first call's cards; take away the pending
+   card its own tool-input-start opened so only one result group shows. */
+export const drop = internalMutation({
+  args: { assistantId: v.id("messages"), toolCallId: v.string() },
+  handler: async (ctx, { assistantId, toolCallId }) => {
+    const assistant = await ctx.db.get(assistantId);
+    if (!assistant) throw new Error("Assistant message not found");
+    const phases = assistant.phases ?? [];
+    const kept = phases.filter(
+      (phase) =>
+        !(phase.pending && "toolCallId" in phase && phase.toolCallId === toolCallId),
+    );
+    if (kept.length === phases.length) return;
+    await ctx.db.patch(assistantId, { phases: kept, updatedAt: Date.now() });
+  },
+});

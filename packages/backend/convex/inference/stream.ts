@@ -818,6 +818,13 @@ export async function runAssistantTurn(
         ? createFesTools({
             client: createFesClient(fesConfig),
             onPhase: async (write) => {
+              if ("duplicateOf" in write) {
+                await runMutation(internal.fes.phases.drop, {
+                  assistantId: requestInfo.assistantId,
+                  toolCallId: write.toolCallId,
+                });
+                return;
+              }
               await runMutation(internal.fes.phases.finalize, {
                 assistantId: requestInfo.assistantId,
                 toolCallId: write.toolCallId,
