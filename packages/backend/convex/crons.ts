@@ -68,4 +68,13 @@ crons.interval(
   {},
 );
 
+// Names, logos and categories for the curated Connectors list. A no-op
+// without COMPOSIO_API_KEY.
+crons.interval(
+  "sync composio catalog",
+  { hours: 24 },
+  internal.connectors.sync.syncCatalog,
+  {},
+);
+
 export default crons;

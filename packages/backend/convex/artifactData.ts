@@ -17,6 +17,7 @@ import {
   readDeclaredSource,
   BINDING_MAX_RESULT_CHARS,
 } from "./inference/bindingRead";
+import { isComposioReady } from "./connectors/state";
 import { applyChartBinding } from "./inference/chartBinding";
 import { resolveMcpServerConfigs, type StoredMcpServer } from "./inference/mcpResolve";
 import type { ArtifactBinding } from "./validators";
@@ -82,12 +83,13 @@ export const userServers = internalQuery({
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .collect();
     return servers
-      .filter((s) => s.enabled && (!s.composio || s.composio.connected))
+      .filter((s) => s.enabled && isComposioReady(s))
       .map((s) => ({
         id: s._id as string,
         name: s.name,
         url: s.url,
         authMode: s.authMode ?? "headers",
+        composio: s.composio !== undefined,
         headers: (s.headers ?? []).map((h) => ({
           key: h.key,
           valueCipher: h.valueCipher,

@@ -1,0 +1,60 @@
+import { type Infer, v } from "convex/values";
+
+// Stored shapes for Composio connectors. Only ids and status live in the
+// database: provider tokens stay at Composio, and the org COMPOSIO_API_KEY is
+// read from the deployment env at call time (see inference/mcpResolve.ts).
+
+export const connectorStatusValidator = v.union(
+  // Row exists, the hosted sign-in hasn't finished yet.
+  v.literal("pending"),
+  // Composio confirmed the connected account ACTIVE.
+  v.literal("connected"),
+  // It used to work and stopped (expiry webhook, revoked grant).
+  v.literal("needs_reconnect"),
+  // The last connect attempt failed outright.
+  v.literal("error"),
+);
+export type ConnectorStatus = Infer<typeof connectorStatusValidator>;
+
+/** One in-flight hosted sign-in. The callback must match all of it. */
+export const connectAttemptValidator = v.object({
+  id: v.string(),
+  connectedAccountId: v.string(),
+  startedAt: v.number(),
+});
+export type ConnectAttempt = Infer<typeof connectAttemptValidator>;
+
+/** `mcpServers.composio`: a user's connection to one Composio toolkit. */
+export const composioInstallValidator = v.object({
+  toolkit: v.string(),
+  status: connectorStatusValidator,
+  // The user's v3.1 session for this toolkit; its MCP URL is the row's `url`.
+  sessionId: v.optional(v.string()),
+  connectedAccountId: v.optional(v.string()),
+  attempt: v.optional(connectAttemptValidator),
+  lastCheckedAt: v.optional(v.number()),
+  error: v.optional(v.string()),
+});
+export type ComposioInstall = Infer<typeof composioInstallValidator>;
+
+/** The pre-sessions shape (v3 MCP servers). Kept only until
+ * connectors/migrate.ts has run on a deployment; then drop it from schema. */
+export const legacyComposioInstallValidator = v.object({
+  connectedAccountId: v.optional(v.string()),
+  connected: v.boolean(),
+});
+export type LegacyComposioInstall = Infer<
+  typeof legacyComposioInstallValidator
+>;
+
+/** `composioToolkits`: cached catalog metadata for the Connectors page. */
+export const composioToolkitFields = {
+  slug: v.string(),
+  name: v.string(),
+  description: v.string(),
+  logoUrl: v.optional(v.string()),
+  categories: v.array(v.string()),
+  noAuth: v.boolean(),
+  managedAuth: v.boolean(),
+  syncedAt: v.number(),
+};

@@ -1,0 +1,127 @@
+import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import { httpAction } from "../_generated/server";
+import { callbackHtml } from "../mcpOAuthFlow";
+import { requireComposioClient } from "./composioApi";
+import { currentInstall } from "./rows";
+import {
+  checkCallback,
+  parseConnectorEvent,
+  statusFromAccount,
+  verifyWebhookSignature,
+} from "./state";
+
+/**
+ * Where Composio's hosted sign-in sends the popup back. Unauthenticated, so
+ * nothing in the query is trusted on its own: the attempt id and connected
+ * account id must match the attempt stored when the link was minted, and
+ * Composio itself must report that account ACTIVE for this toolkit.
+ */
+export const composioCallback = httpAction(async (ctx, request) => {
+  const respond = (payload: { ok: boolean; error?: string; name?: string }) =>
+    new Response(callbackHtml(payload), {
+      status: 200,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+
+  const query = new URL(request.url).searchParams;
+  let row: Doc<"mcpServers"> | null = null;
+  try {
+    const serverId = query.get("server");
+    if (serverId) {
+      row = await ctx.runQuery(internal.connectors.rows.getRow, {
+        serverId: serverId as Id<"mcpServers">,
+      });
+    }
+  } catch {
+    // A malformed id is just another mismatch.
+  }
+
+  const check = checkCallback(
+    row?.composio,
+    {
+      attemptId: query.get("attempt"),
+      status: query.get("status"),
+      connectedAccountId: query.get("connected_account_id"),
+    },
+    Date.now(),
+  );
+  const install = currentInstall(row);
+  if (!check.ok || !row || !install) {
+    return respond({ ok: false, error: check.ok ? undefined : check.error });
+  }
+
+  try {
+    const client = requireComposioClient();
+    const account = await client.getConnectedAccount(check.connectedAccountId);
+    const sameToolkit = !account.toolkit || account.toolkit === install.toolkit;
+    if (account.status !== "ACTIVE" || !sameToolkit) {
+      const error = sameToolkit
+        ? "The sign-in didn't finish. Try connecting again."
+        : "This connect link doesn't match a pending connection.";
+      if (statusFromAccount(account.status) === "error" || !sameToolkit) {
+        await ctx.runMutation(internal.connectors.rows.markError, {
+          serverId: row._id,
+          error,
+        });
+      }
+      return respond({ ok: false, error });
+    }
+
+    const { replaced } = await ctx.runMutation(
+      internal.connectors.rows.markConnected,
+      {
+        serverId: row._id,
+        attemptId: install.attempt?.id,
+        connectedAccountId: check.connectedAccountId,
+      },
+    );
+    // A reconnect made a fresh account; the old one is dead weight.
+    if (replaced) {
+      await client.deleteConnectedAccount(replaced, false).catch(() => {});
+    }
+    return respond({ ok: true, name: row.name });
+  } catch (error) {
+    return respond({
+      ok: false,
+      error:
+        error instanceof Error ? error.message : "Couldn't verify the sign-in.",
+    });
+  }
+});
+
+/**
+ * Composio's project webhook. Verifies the signature (COMPOSIO_WEBHOOK_SECRET)
+ * and turns `composio.connected_account.expired` into "Needs reconnect".
+ * Other event types are acknowledged and ignored.
+ */
+export const composioWebhook = httpAction(async (ctx, request) => {
+  const secret = process.env.COMPOSIO_WEBHOOK_SECRET?.trim();
+  if (!secret) {
+    return new Response("Composio webhooks are not set up.", { status: 503 });
+  }
+  const rawBody = await request.text();
+  const valid = await verifyWebhookSignature(
+    secret,
+    {
+      id: request.headers.get("webhook-id"),
+      timestamp: request.headers.get("webhook-timestamp"),
+      signature: request.headers.get("webhook-signature"),
+    },
+    rawBody,
+    Date.now(),
+  );
+  if (!valid) return new Response("Invalid signature.", { status: 401 });
+
+  const event = parseConnectorEvent(rawBody);
+  if (!event) return new Response("Unreadable event.", { status: 400 });
+  if (
+    event.type === "composio.connected_account.expired" &&
+    event.connectedAccountId
+  ) {
+    await ctx.runMutation(internal.connectors.rows.markNeedsReconnect, {
+      connectedAccountId: event.connectedAccountId,
+    });
+  }
+  return new Response(null, { status: 204 });
+});

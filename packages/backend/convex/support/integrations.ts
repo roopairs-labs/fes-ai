@@ -5,6 +5,7 @@ import { v } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
 import { query } from "../_generated/server";
+import { isComposioReady } from "../connectors/state";
 import { assertSupportSecret } from "./guard";
 
 /* Installs are capped well below this in the store. */
@@ -45,7 +46,7 @@ function stateOf(server: Doc<"mcpServers">): {
     };
   }
   const oauthPending = server.authMode === "oauth" && !server.oauth?.connected;
-  const composioPending = server.composio !== undefined && !server.composio.connected;
+  const composioPending = !isComposioReady(server);
   if (oauthPending || composioPending) {
     return {
       state: "not_connected",

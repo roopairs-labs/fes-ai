@@ -1,0 +1,193 @@
+import { ConvexError, v } from "convex/values";
+
+import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import { action, type ActionCtx } from "../_generated/server";
+import { curatedToolkit, normalizeToolkitSlug } from "./catalog";
+import {
+  ComposioApiError,
+  ComposioNotConfiguredError,
+  requireComposioClient,
+  type ComposioClient,
+} from "./composioApi";
+import { currentInstall, type ConnectConfig } from "./rows";
+
+// Connect and disconnect. Connecting never waits for OAuth inside the action
+// (it can outlast the action time limit): it mints a hosted link and returns,
+// and the callback in http.ts finishes the job.
+
+export const CALLBACK_PATH = "/composio/oauth/callback";
+
+async function requireUserId(ctx: ActionCtx): Promise<string> {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) throw new ConvexError("Sign in to manage connectors.");
+  return identity.subject;
+}
+
+/** Composio errors reach the user as plain words, never as a stack. */
+function userFacing(error: unknown): ConvexError<string> {
+  if (error instanceof ComposioNotConfiguredError) {
+    return new ConvexError(error.message);
+  }
+  if (error instanceof ComposioApiError) return new ConvexError(error.message);
+  if (error instanceof ConvexError) return error;
+  return new ConvexError("Couldn't reach Composio. Try again in a moment.");
+}
+
+function newAttemptId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Start (or restart) the hosted sign-in for one connector row: reuse its
+ * session or create one, then mint a link whose callback carries a fresh
+ * attempt id. No-auth toolkits need no link and go live right away.
+ */
+export async function beginConnect(
+  ctx: ActionCtx,
+  client: ComposioClient,
+  userId: string,
+  serverId: Id<"mcpServers">,
+): Promise<{ redirectUrl: string | null }> {
+  const config: ConnectConfig | null = await ctx.runQuery(
+    internal.connectors.rows.connectConfig,
+    { serverId, userId },
+  );
+  if (!config) throw new ConvexError("That connector isn't yours to connect.");
+
+  const siteUrl = process.env.CONVEX_SITE_URL;
+  if (!siteUrl) throw new ConvexError("CONVEX_SITE_URL is not configured.");
+
+  let sessionId = config.sessionId;
+  if (!sessionId) {
+    const session = await client.createSession({
+      userId,
+      toolkit: config.toolkit,
+      authConfigId: config.authConfigId,
+      tools: config.tools,
+    });
+    sessionId = session.sessionId;
+    await ctx.runMutation(internal.connectors.rows.setSession, {
+      serverId,
+      sessionId,
+      mcpUrl: session.mcpUrl,
+    });
+  }
+
+  if (config.noAuth) {
+    await ctx.runMutation(internal.connectors.rows.markConnected, {
+      serverId,
+    });
+    return { redirectUrl: null };
+  }
+
+  const attemptId = newAttemptId();
+  const callback = new URL(CALLBACK_PATH, siteUrl);
+  callback.searchParams.set("server", serverId);
+  callback.searchParams.set("attempt", attemptId);
+  const link = await client.createLink(
+    sessionId,
+    config.toolkit,
+    callback.toString(),
+  );
+  await ctx.runMutation(internal.connectors.rows.setAttempt, {
+    serverId,
+    attempt: {
+      id: attemptId,
+      connectedAccountId: link.connectedAccountId,
+      startedAt: Date.now(),
+    },
+  });
+  return { redirectUrl: link.redirectUrl };
+}
+
+/** Settings > Connectors: connect a toolkit by slug. */
+export const connect = action({
+  args: { toolkit: v.string() },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ serverId: Id<"mcpServers">; redirectUrl: string | null }> => {
+    const userId = await requireUserId(ctx);
+    const toolkit = normalizeToolkitSlug(args.toolkit);
+    if (!toolkit) throw new ConvexError("Pick a connector first.");
+    try {
+      const client = requireComposioClient();
+      const cached: { name: string } | null = await ctx.runQuery(
+        internal.connectors.sync.getCached,
+        { slug: toolkit },
+      );
+      const name =
+        cached?.name ??
+        curatedToolkit(toolkit)?.name ??
+        (await client.getToolkit(toolkit))?.name ??
+        toolkit;
+      const serverId: Id<"mcpServers"> = await ctx.runMutation(
+        internal.connectors.rows.ensureConnectorRow,
+        { userId, toolkit, name },
+      );
+      const { redirectUrl } = await beginConnect(ctx, client, userId, serverId);
+      return { serverId, redirectUrl };
+    } catch (error) {
+      throw userFacing(error);
+    }
+  },
+});
+
+/** Reconnect or resume a row the user already has (Settings or store). */
+export const reconnect = action({
+  args: { serverId: v.id("mcpServers") },
+  handler: async (ctx, args): Promise<{ redirectUrl: string | null }> => {
+    const userId = await requireUserId(ctx);
+    try {
+      return await beginConnect(
+        ctx,
+        requireComposioClient(),
+        userId,
+        args.serverId,
+      );
+    } catch (error) {
+      throw userFacing(error);
+    }
+  },
+});
+
+/**
+ * Remove a connector: delete the connected account at Composio (optionally
+ * revoking the grant at the provider too), then the row. A missing key or an
+ * account Composio already forgot doesn't block removing the row.
+ */
+export const disconnect = action({
+  args: { serverId: v.id("mcpServers"), revoke: v.optional(v.boolean()) },
+  handler: async (ctx, args): Promise<null> => {
+    const userId = await requireUserId(ctx);
+    const row: Doc<"mcpServers"> | null = await ctx.runQuery(
+      internal.connectors.rows.getRow,
+      { serverId: args.serverId },
+    );
+    if (!row || row.userId !== userId || !row.composio) {
+      throw new ConvexError("That connector isn't connected.");
+    }
+    const accountId =
+      currentInstall(row)?.connectedAccountId ?? row.composio.connectedAccountId;
+    if (accountId) {
+      try {
+        await requireComposioClient().deleteConnectedAccount(
+          accountId,
+          args.revoke === true,
+        );
+      } catch (error) {
+        const gone =
+          error instanceof ComposioApiError && error.status === 404;
+        if (!gone && !(error instanceof ComposioNotConfiguredError)) {
+          throw userFacing(error);
+        }
+      }
+    }
+    await ctx.runMutation(internal.connectors.rows.deleteRow, {
+      serverId: args.serverId,
+    });
+    return null;
+  },
+});
