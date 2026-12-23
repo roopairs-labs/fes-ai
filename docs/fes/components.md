@@ -2,7 +2,7 @@
 
 The chat renders FES Directory results as cards. Every value comes from the tool result saved on the message phase (`convex/fes/schemas.ts`). The model never types a number, hour, ZIP or label into these components.
 
-Code lives in `apps/v2/components/thread/fes/`. Fixtures are in `apps/v2/test/fixtures/fes.ts`. The dev-only gallery at `/dev/fes-gallery` renders every state below for Playwright. `packages/backend/tests/fesComponents.test.tsx` renders the same fixtures to HTML and checks the honest-label rules.
+Code lives in `apps/v2/components/thread/fes/`. Fixtures are in `apps/v2/test/fixtures/fes.ts`. The dev-only gallery at `/debug/fes` renders every state below through `PhaseCards`, each inside a `data-fixture` wrapper for Playwright. `components/thread/fes/fes-cards.test.tsx` (run `bun test components/thread/fes` in `apps/v2`) renders the same fixtures to HTML and checks the honest-label rules. `packages/backend/tests/fes.test.ts` parses every fixture with the zod contract.
 
 ## Phase kind to component
 
@@ -14,7 +14,7 @@ Code lives in `apps/v2/components/thread/fes/`. Fixtures are in `apps/v2/test/fi
 | `fes_brands` | `list_brands`, `get_brand` | `BrandResults` | none |
 | `fes_compare` | `compare_companies` | `CompareTable` | none |
 
-Renderers register in `components/thread/fes/renderers.tsx`, keyed by phase kind. `phase-cards.tsx` looks the kind up in one registry map instead of a switch.
+FES renderers register in `components/thread/fes/renderers.tsx`, keyed by phase kind (`satisfies Record<FesPhaseKind, PhaseRenderer>`, so a missing kind fails typecheck). `phase-cards.tsx` looks every kind up in one registry map instead of a switch.
 
 ## Props
 

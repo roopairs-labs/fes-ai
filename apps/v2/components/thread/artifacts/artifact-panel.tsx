@@ -59,6 +59,7 @@ import { CodeDownloadButton } from "./code-download-button";
 import { ArtifactDataSources } from "./artifact-data-sources";
 import { ArtifactFrameView } from "./artifact-frame-view";
 import { HtmlExportButtons } from "./html-export-buttons";
+import { CompanyPanelBody } from "../fes/company-panel";
 
 /* The artifact side panel: whirl-authored documents in a full TipTap
    markdown editor (mirroring the body live while it streams, editable with
@@ -94,6 +95,18 @@ export function ArtifactPanel() {
           fullscreen={isFullscreen}
         >
           <HtmlPanelBody htmlId={target.htmlId} fullscreen={isFullscreen} />
+        </Shell>
+      ) : target?.kind === "company" ? (
+        <Shell
+          key={`company:${target.slug}:${target.profile ? "loaded" : "fetch"}`}
+          onClose={closeArtifactPanel}
+          fullscreen={isFullscreen}
+        >
+          <CompanyPanelBody
+            slug={target.slug}
+            profile={target.profile}
+            fullscreen={isFullscreen}
+          />
         </Shell>
       ) : null}
     </AnimatePresence>

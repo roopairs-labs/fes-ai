@@ -16,9 +16,11 @@ import {
   IconSchool,
   IconSearch,
   IconStack2,
+  IconToolsKitchen2,
   IconWorld,
 } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
+import { FES_PHASE_KINDS, isFesPhaseKind } from "@whirl/backend/convex/fes/kinds";
 
 import { IntegrationIcon } from "@/components/integration-logo";
 import { useIntegrationActivity } from "@/lib/integration-activity";
@@ -83,7 +85,9 @@ function ActivityGlyph({
     case "image":
       return <IconPhotoFilled size={size} />;
     default:
-      return null;
+      return kind && isFesPhaseKind(kind) ? (
+        <IconToolsKitchen2 size={size} stroke={2} />
+      ) : null;
   }
 }
 
@@ -100,6 +104,7 @@ const GLYPH_KINDS = new Set([
   "weather",
   "chart",
   "image",
+  ...FES_PHASE_KINDS,
 ]);
 
 /** The assistant turn's one activity surface. Before prose arrives it stays

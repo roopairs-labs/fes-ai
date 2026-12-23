@@ -1,3 +1,6 @@
+import { isFesPhaseKind } from "@whirl/backend/convex/fes/kinds";
+
+import { fesCompletedLabel, fesPhaseAction } from "./fes-activity";
 import type { MessagePhase, MessageStatus } from "./messages";
 
 const COMPACT_KINDS = new Set([
@@ -66,7 +69,8 @@ export function currentPhase(
         phase.kind === "weather" ||
         phase.kind === "chart" ||
         phase.kind === "integrationSuggestion" ||
-        phase.kind === "question",
+        phase.kind === "question" ||
+        isFesPhaseKind(phase.kind),
     );
 }
 
@@ -110,7 +114,7 @@ export function phaseAction(
     case "image":
       return "Painting an image";
     default:
-      return null;
+      return isFesPhaseKind(phase.kind) ? fesPhaseAction(phase.kind) : null;
   }
 }
 
@@ -171,7 +175,9 @@ export function completedLabel(phase: MessagePhase): string {
     case "question":
       return "Asked you a question";
     default:
-      return "Finished a task";
+      return isFesPhaseKind(phase.kind)
+        ? fesCompletedLabel(phase.kind, phase.error !== undefined)
+        : "Finished a task";
   }
 }
 
