@@ -14,6 +14,8 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { stopAssistantStream } from "./assistant-stream";
 import type { AttachmentUpload } from "./attachments";
 import type { ChartSpec } from "./chart-spec";
+import type { FesResult } from "@whirl/backend/convex/fes/schemas";
+import type { MessagePhaseKind } from "./phase-kinds";
 import {
   useCachedThreadMessages,
   writeThreadMessageCache,
@@ -83,7 +85,7 @@ export type CalcItem = {
    view renders the common shape plus the typed payloads it has widgets
    for (weather cards, document/html artifacts) and ignores the rest. */
 export type MessagePhase = {
-  kind: string;
+  kind: MessagePhaseKind;
   pending?: boolean;
   error?: string;
   ok?: boolean;
@@ -141,6 +143,9 @@ export type MessagePhase = {
   questions?: QuestionSpec[];
   answers?: QuestionAnswer[];
   answered?: boolean;
+  /* FES Directory results (fes_* kinds) — the parsed tool result, typed by
+     the backend contract (convex/fes/schemas.ts). */
+  fes?: FesResult;
 };
 
 export type ChatMessage = {

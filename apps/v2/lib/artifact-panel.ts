@@ -1,14 +1,24 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import type { FesToolOutput } from "@whirl/backend/convex/fes/schemas";
 
-/* Which artifact (document or full HTML page) the side panel is showing,
+/* Which artifact (document, full HTML page, or FES company profile) the side
+   panel is showing,
    plus its desktop fullscreen state, as a tiny module-level store (mirrors
    lib/toasts.ts) — the cards that open it and the panel that renders it
    live in different corners of the thread face. */
 
 export type ArtifactPanelTarget =
-  { kind: "document"; documentId: string } | { kind: "html"; htmlId: string };
+  | { kind: "document"; documentId: string }
+  | { kind: "html"; htmlId: string }
+  /* A FES Directory company. `profile` is set when a get_company result
+     opened it; otherwise the panel loads the profile by slug. */
+  | {
+      kind: "company";
+      slug: string;
+      profile?: FesToolOutput<"get_company">;
+    };
 
 type PanelState = {
   target: ArtifactPanelTarget | null;
@@ -38,6 +48,13 @@ export function openDocumentPanel(documentId: string) {
 export function openHtmlPanel(htmlId: string) {
   autoOpened.add(htmlId);
   set({ ...state, target: { kind: "html", htmlId } });
+}
+
+export function openCompanyPanel(
+  slug: string,
+  profile?: FesToolOutput<"get_company">,
+) {
+  set({ ...state, target: { kind: "company", slug, profile } });
 }
 
 export function closeArtifactPanel() {

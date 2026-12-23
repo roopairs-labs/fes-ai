@@ -6,6 +6,7 @@ import {
   assistantActivityState,
   furthestAssistantText,
 } from "./assistant-state";
+import type { MessagePhase } from "./messages";
 
 describe("furthestAssistantText", () => {
   test("keeps fast local text while the persisted stream is empty", () => {
@@ -40,7 +41,7 @@ describe("furthestAssistantText", () => {
 });
 
 describe("assistantActivityState", () => {
-  const completedTool = {
+  const completedTool: MessagePhase = {
     kind: "mcp",
     server: "Linear",
     tool: "get_issue",

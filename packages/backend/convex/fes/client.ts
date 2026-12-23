@@ -1,0 +1,281 @@
+import { FES_TOOLS, type FesToolName, type FesToolOutput } from "./schemas";
+
+/* A small typed client for FES Directory's read-only MCP endpoint
+   (fes.directory/mcp/fes). Streamable HTTP is JSON-RPC over POST, so this is
+   `initialize` + `tools/call` with fetch. The answer is parsed with the tool's
+   zod schema here, at the boundary; everything past this file trusts the type.
+   Every failure becomes a FesDirectoryError whose message a person can read. */
+
+const PROTOCOL_VERSION = "2025-06-18";
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+export type FesErrorCode =
+  | "not_configured"
+  | "timeout"
+  | "unreachable"
+  | "rate_limited"
+  | "unauthorized"
+  | "server"
+  | "tool"
+  | "bad_response";
+
+export class FesDirectoryError extends Error {
+  constructor(
+    readonly code: FesErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "FesDirectoryError";
+  }
+}
+
+export type FesClientConfig = {
+  url: string;
+  /** Optional bearer key so busy chats get a higher rate limit. Never logged. */
+  token?: string;
+  timeoutMs?: number;
+  fetch?: typeof fetch;
+};
+
+export type FesClient = {
+  call<T extends FesToolName>(
+    tool: T,
+    args: Record<string, unknown>,
+  ): Promise<FesToolOutput<T>>;
+};
+
+type RpcMessage = {
+  id?: number | string;
+  result?: unknown;
+  error?: { code?: number; message?: string };
+};
+
+/** Read the env once per call site. Returns null when FES isn't set up. */
+export function fesConfigFromEnv(): FesClientConfig | null {
+  const url = process.env.FES_DIRECTORY_MCP_URL?.trim();
+  if (!url) return null;
+  const token = process.env.FES_DIRECTORY_MCP_TOKEN?.trim();
+  return { url, ...(token ? { token } : {}) };
+}
+
+export function createFesClient(config: FesClientConfig): FesClient {
+  const doFetch = config.fetch ?? fetch;
+  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  const headers = (sessionId?: string): Record<string, string> => ({
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+    "MCP-Protocol-Version": PROTOCOL_VERSION,
+    ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}),
+    ...(sessionId ? { "Mcp-Session-Id": sessionId } : {}),
+  });
+
+  const post = async (
+    body: object,
+    signal: AbortSignal,
+    sessionId?: string,
+  ): Promise<Response> => {
+    let response: Response;
+    try {
+      response = await doFetch(config.url, {
+        method: "POST",
+        headers: headers(sessionId),
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (error) {
+      if (signal.aborted) {
+        throw new FesDirectoryError(
+          "timeout",
+          "FES Directory took too long to answer. Try again in a moment.",
+        );
+      }
+      throw new FesDirectoryError(
+        "unreachable",
+        `Couldn't reach FES Directory (${errorText(error)}).`,
+      );
+    }
+    if (!response.ok) throw httpError(response.status);
+    return response;
+  };
+
+  return {
+    async call(tool, args) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const init = await post(
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: PROTOCOL_VERSION,
+              capabilities: {},
+              clientInfo: { name: "fes-ai", version: "1.0.0" },
+            },
+          },
+          controller.signal,
+        );
+        const sessionId = init.headers.get("mcp-session-id") ?? undefined;
+        const initMessage = await readRpcMessage(init, 1);
+        if (initMessage?.error) throw rpcError(initMessage.error);
+
+        /* Stateless servers ignore the ack; stateful ones need it. */
+        await post(
+          { jsonrpc: "2.0", method: "notifications/initialized" },
+          controller.signal,
+          sessionId,
+        ).catch(() => {});
+
+        const response = await post(
+          {
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: { name: tool, arguments: args },
+          },
+          controller.signal,
+          sessionId,
+        );
+        const message = await readRpcMessage(response, 2);
+        if (!message) {
+          throw new FesDirectoryError(
+            "bad_response",
+            "FES Directory sent an empty answer.",
+          );
+        }
+        if (message.error) throw rpcError(message.error);
+        return parseToolResult(tool, message.result);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+
+/** Pull the structured payload out of a tools/call result and parse it. */
+export function parseToolResult<T extends FesToolName>(
+  tool: T,
+  result: unknown,
+): FesToolOutput<T> {
+  const record = (result ?? {}) as {
+    isError?: boolean;
+    structuredContent?: unknown;
+    content?: Array<{ type?: string; text?: string }>;
+  };
+  const text = (record.content ?? [])
+    .filter((block) => block?.type === "text" && typeof block.text === "string")
+    .map((block) => block.text)
+    .join("\n")
+    .trim();
+
+  if (record.isError) {
+    throw new FesDirectoryError(
+      "tool",
+      text ? clip(text, 200) : `FES Directory couldn't run ${tool}.`,
+    );
+  }
+
+  let payload = record.structuredContent;
+  if (payload === undefined && text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = undefined;
+    }
+  }
+  if (payload === undefined) {
+    throw new FesDirectoryError(
+      "bad_response",
+      `FES Directory answered ${tool} without any data.`,
+    );
+  }
+
+  const parsed = FES_TOOLS[tool].output.safeParse(payload);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = issue?.path.join(".") || "the result";
+    throw new FesDirectoryError(
+      "bad_response",
+      `FES Directory's ${tool} answer didn't match the expected shape (${where}: ${issue?.message ?? "invalid"}).`,
+    );
+  }
+  return parsed.data as FesToolOutput<T>;
+}
+
+/** One JSON-RPC message by id, from a JSON body or an SSE stream. */
+async function readRpcMessage(
+  response: Response,
+  id: number,
+): Promise<RpcMessage | null> {
+  const body = await response.text();
+  if (!body.trim()) return null;
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("text/event-stream")) {
+    try {
+      return JSON.parse(body) as RpcMessage;
+    } catch {
+      throw new FesDirectoryError(
+        "bad_response",
+        "FES Directory sent something that isn't JSON.",
+      );
+    }
+  }
+  for (const block of body.split(/\r?\n\r?\n/)) {
+    const data = block
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim())
+      .join("\n");
+    if (!data) continue;
+    try {
+      const message = JSON.parse(data) as RpcMessage;
+      if (message.id === id) return message;
+    } catch {
+      /* keepalives and comments */
+    }
+  }
+  return null;
+}
+
+function httpError(status: number): FesDirectoryError {
+  if (status === 429) {
+    return new FesDirectoryError(
+      "rate_limited",
+      "FES Directory is getting a lot of questions right now. Try again in a minute.",
+    );
+  }
+  if (status === 401 || status === 403) {
+    return new FesDirectoryError(
+      "unauthorized",
+      "FES Directory turned down this app's key. An admin needs to check the FES Directory settings.",
+    );
+  }
+  if (status === 404) {
+    return new FesDirectoryError(
+      "unreachable",
+      "FES Directory's tool endpoint wasn't found. An admin needs to check FES_DIRECTORY_MCP_URL.",
+    );
+  }
+  return new FesDirectoryError(
+    "server",
+    `FES Directory had a problem (HTTP ${status}). Try again shortly.`,
+  );
+}
+
+function rpcError(error: { code?: number; message?: string }) {
+  const detail = error.message ? clip(error.message, 200) : "unknown error";
+  return new FesDirectoryError(
+    error.code === -32602 ? "tool" : "server",
+    `FES Directory rejected the request: ${detail}`,
+  );
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}

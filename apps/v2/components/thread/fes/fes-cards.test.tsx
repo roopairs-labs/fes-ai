@@ -1,0 +1,171 @@
+// @ts-expect-error Bun provides this module to its test runner; the Next app
+// intentionally does not include Bun's ambient types in its client tsconfig.
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import {
+  FES_EMPTY_PROFILE_FIXTURE,
+  FES_FIXTURES,
+  FES_PROFILE_FIXTURE,
+} from "@/test/fixtures/fes";
+import { CompanyProfileView } from "./company-panel";
+import { FES_RENDERERS } from "./renderers";
+
+/* Renders every fixture state to HTML through the same registry the thread
+   uses, and checks what a person would see: the honest labels, the links,
+   and that no state renders blank. */
+
+function render(id: string): string {
+  const fixture = FES_FIXTURES.find((entry) => entry.id === id);
+  if (!fixture) throw new Error(`no fixture ${id}`);
+  const renderer = FES_RENDERERS[fixture.phase.kind as keyof typeof FES_RENDERERS];
+  const node = renderer({
+    phase: fixture.phase,
+    key: 0,
+    animate: false,
+    order: 0,
+    messageTerminal: true,
+  });
+  return renderToStaticMarkup(<>{node}</>);
+}
+
+function text(html: string): string {
+  return html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+}
+
+describe("every fixture renders something", () => {
+  for (const fixture of FES_FIXTURES) {
+    test(fixture.label, () => {
+      const html = render(fixture.id);
+      expect(html.length).toBeGreaterThan(40);
+      expect(text(html)).not.toMatch(/\bverified\b|\bauthorized\b/i);
+    });
+  }
+});
+
+describe("listing cards", () => {
+  test("streaming shows a busy skeleton", () => {
+    expect(render("listings-streaming")).toContain('aria-busy="true"');
+  });
+
+  test("error shows the readable message", () => {
+    expect(text(render("listings-error"))).toContain("FES Directory took too long to answer");
+  });
+
+  test("empty says so and keeps the server's note", () => {
+    const out = text(render("listings-empty"));
+    expect(out).toContain("No companies matched.");
+    expect(out).toContain("No Parts Suppliers within 50 mi of 94539.");
+  });
+
+  test("one card: name, place, Listed by, coverage, hours, call and profile", () => {
+    const html = render("listings-one");
+    const out = text(html);
+    expect(out).toContain("United Service Technologies");
+    expect(out).toContain("Fremont, CA · 3.4 mi");
+    expect(out).toContain("Listed by Jackson");
+    expect(out).toContain("CFESA member");
+    expect(out).toContain("Coverage not confirmed");
+    expect(out).toContain("Open now · M - F 8:00a - 5:00p");
+    expect(html).toContain('href="tel:5105550142"');
+    expect(out).toContain("Open profile");
+    expect(out).not.toContain("Show all");
+  });
+
+  test("many collapses past six and states missing hours", () => {
+    const out = text(render("listings-many"));
+    expect(out).toContain("8 companies");
+    expect(out).toContain("Show all 8");
+    expect(out).toContain("Hours not confirmed");
+    expect(out).toContain("Serves Alameda County, CA");
+    expect(out).toContain("Hours on file for 1 of 8 results");
+  });
+
+  test("long name keeps its full title and says there is no phone", () => {
+    const html = render("listings-long-name");
+    expect(html).toContain('title="Pacific Coast Commercial Kitchen Equipment Service and Repair Specialists of Northern California"');
+    expect(text(html)).toContain("No phone on file");
+    expect(html).not.toContain("tel:");
+  });
+
+  test("brand search shows why each company matched, claims as claims", () => {
+    const out = text(render("listings-brand"));
+    expect(out).toContain("Hobart · 2 companies");
+    expect(out).toContain("MAFSI rep list");
+    expect(out).toContain("Company says");
+    expect(out).not.toContain("Listed by Hobart");
+  });
+
+  test("search shows the query and the has-more hint", () => {
+    const out = text(render("listings-search"));
+    expect(out).toContain("“walk-in cooler repair”");
+    expect(out).toContain("More companies match.");
+  });
+});
+
+describe("coverage check", () => {
+  test("unknown reads Coverage not confirmed and falls back to the slug name", () => {
+    const out = text(render("coverage-unknown"));
+    expect(out).toContain("East Bay Refrigeration");
+    expect(out).toContain("Coverage not confirmed");
+    expect(out).toContain("Nearest branch: Hayward, CA, about 9.8 mi");
+  });
+
+  test("covered states the reason and who said it", () => {
+    const out = text(render("coverage-covered"));
+    expect(out).toContain("Covers this area");
+    expect(out).toContain("Serves Alameda County, CA");
+    expect(out).toContain("Company says");
+  });
+
+  test("not listed with no branch", () => {
+    const out = text(render("coverage-not-listed"));
+    expect(out).toContain("Area listed doesn't include this ZIP");
+    expect(out).toContain("No branch distance on file");
+  });
+});
+
+describe("brands and compare", () => {
+  test("brand tiles, empty list and brand page", () => {
+    expect(text(render("brands-list"))).toContain("ITW Food Equipment Group");
+    expect(text(render("brands-empty"))).toContain("No brands matched.");
+    const page = text(render("brand-page"));
+    expect(page).toContain("Listed by Jackson");
+    expect(page).toContain("Company says it services");
+    expect(page).toContain("Parts 0 None on file");
+  });
+
+  test("compare table uses server heads, or slugs when missing", () => {
+    const two = text(render("compare-two"));
+    expect(two).toContain("United Service Technologies");
+    expect(two).toContain("Brands in common");
+    const four = render("compare-four-no-heads");
+    expect(text(four)).toContain("Bay Master Appliance");
+    expect(four.match(/<th scope="col"/g)?.length).toBe(4);
+  });
+});
+
+describe("company profile panel", () => {
+  test("overview of a full profile", () => {
+    const out = text(renderToStaticMarkup(<CompanyProfileView profile={FES_PROFILE_FIXTURE} />));
+    for (const tab of ["Overview", "Brands and services", "Coverage and locations", "Credentials", "Company"]) {
+      expect(out).toContain(tab);
+    }
+    expect(out).toContain("Hot-side equipment service");
+    expect(out).toContain("Coverage not confirmed");
+    expect(out).toContain("Hours not confirmed");
+    expect(out).toContain("CFESA member, Listed by Jackson");
+  });
+
+  test("a profile with nothing on file says so instead of rendering blank", () => {
+    const out = text(renderToStaticMarkup(<CompanyProfileView profile={FES_EMPTY_PROFILE_FIXTURE} />));
+    expect(out).toContain("No description on file.");
+    expect(out).toContain("No brands on file");
+    expect(out).toContain("No public locations on file.");
+  });
+
+  test("summary card in the thread", () => {
+    const out = text(render("company-full"));
+    expect(out).toContain("2 locations · 3 brands");
+  });
+});

@@ -11,11 +11,15 @@ import { HtmlCard } from "./artifacts/html-card";
 import { GeneratingImageFrame, MorphingImage } from "./generated-image";
 import { QuestionCard } from "./question-card";
 import { WeatherWidget } from "./weather/weather-widget";
+import { FES_RENDERERS } from "./fes/renderers";
+import type { PhaseRendererRegistry } from "./phase-renderer";
 
 /* The rich phase blocks — weather widgets, charts, document cards, HTML
-   artifacts, painted images — rendered between the activity chips and the prose.
-   Chip-sized phase kinds stay in phase-chips.tsx; this file owns
-   everything that takes up real estate. */
+   artifacts, painted images, FES Directory results — rendered between the
+   activity chips and the prose. Chip-sized phase kinds stay in
+   phase-chips.tsx; this file owns everything that takes up real estate.
+   Each kind's renderer sits in one registry keyed by phase kind; FES cards
+   register from components/thread/fes/renderers.tsx. */
 
 /** An image phase earns a card while painting or once pictures landed;
  * failed and legacy paints stay a quiet chip (phase-chips.tsx defers to
@@ -26,6 +30,57 @@ export function isImageCardPhase(phase: MessagePhase): boolean {
     (phase.pending === true || (phase.images ?? []).length > 0)
   );
 }
+
+/** Rich renderers by phase kind. A kind with no entry renders no card. */
+const PHASE_RENDERERS: PhaseRendererRegistry = {
+  weather: ({ phase, key, animate }) =>
+    phase.pending ? null : <WeatherWidget key={key} phase={phase} animate={animate} />,
+  /* Still drawing: the activity line above is narrating it
+     (lib/phase-activity.ts), so nothing goes here until the spec lands and
+     the card can draw the whole chart at once. */
+  chart: ({ phase, key, animate, messageId, phaseIndex }) =>
+    phase.pending ? null : (
+      <ChartCard
+        key={key}
+        phase={phase}
+        animate={animate}
+        messageId={messageId}
+        phaseIndex={phaseIndex}
+      />
+    ),
+  document: ({ phase, key, messageTerminal }) => (
+    <DocumentCard key={key} phase={phase} messageTerminal={messageTerminal} />
+  ),
+  html: ({ phase, key, order, messageTerminal }) => (
+    <HtmlCard key={key} phase={phase} order={order} messageTerminal={messageTerminal} />
+  ),
+  integrationSuggestion: ({ phase, key, animate }) =>
+    phase.pending ? null : (
+      <IntegrationSuggestionCard key={key} phase={phase} animate={animate} />
+    ),
+  question: ({ phase, key }) =>
+    phase.pending ? null : <QuestionCard key={key} phase={phase} />,
+  image: ({ phase, key }) => {
+    if (!isImageCardPhase(phase)) return null;
+    const images = phase.images ?? [];
+    return (
+      <div key={key} className="mb-2 flex min-w-0 flex-wrap gap-1.5">
+        {images.length === 0 ? (
+          <GeneratingImageFrame label="Painting an image" />
+        ) : (
+          images.map((url, imageIndex) => (
+            <MorphingImage
+              key={url}
+              src={url}
+              alt={phase.prompt ?? `Painted image ${imageIndex + 1}`}
+            />
+          ))
+        )}
+      </div>
+    );
+  },
+  ...FES_RENDERERS,
+};
 
 export const PhaseCards = memo(function PhaseCards({
   phases,
@@ -50,81 +105,17 @@ export const PhaseCards = memo(function PhaseCards({
   messageTerminal?: boolean;
 }) {
   const cards = phases
-    .map((phase, index) => {
-      switch (phase.kind) {
-        case "weather":
-          return phase.pending ? null : (
-            <WeatherWidget key={index} phase={phase} animate={animate} />
-          );
-        case "chart":
-          /* Still drawing: the activity line above is narrating it
-             (lib/phase-activity.ts), so nothing goes here until the spec
-             lands and the card can draw the whole chart at once. */
-          return phase.pending ? null : (
-            <ChartCard
-              key={index}
-              phase={phase}
-              animate={animate}
-              messageId={messageId}
-              phaseIndex={
-                phaseIndex === undefined ? undefined : phaseIndex + index
-              }
-            />
-          );
-        case "document":
-          return (
-            <DocumentCard
-              key={index}
-              phase={phase}
-              messageTerminal={messageTerminal}
-            />
-          );
-        case "html":
-          return (
-            <HtmlCard
-              key={index}
-              phase={phase}
-              order={order + index / 1_000_000}
-              messageTerminal={messageTerminal}
-            />
-          );
-        case "integrationSuggestion":
-          return phase.pending ? null : (
-            <IntegrationSuggestionCard
-              key={index}
-              phase={phase}
-              animate={animate}
-            />
-          );
-        case "question":
-          return phase.pending ? null : (
-            <QuestionCard key={index} phase={phase} />
-          );
-        case "image": {
-          if (!isImageCardPhase(phase)) return null;
-          const images = phase.images ?? [];
-          return (
-            <div key={index} className="mb-2 flex min-w-0 flex-wrap gap-1.5">
-              {images.length === 0 ? (
-                <GeneratingImageFrame label="Painting an image" />
-              ) : (
-                images.map((url, imageIndex) => (
-                  <MorphingImage
-                    key={url}
-                    src={url}
-                    alt={
-                      phase.prompt ?? `Painted image ${imageIndex + 1}`
-                    }
-                  />
-                ))
-              )}
-            </div>
-          );
-        }
-        default:
-          return null;
-      }
-    })
+    .map((phase, index) =>
+      PHASE_RENDERERS[phase.kind]?.({
+        phase,
+        key: index,
+        animate,
+        order: order + index / 1_000_000,
+        messageTerminal,
+        messageId,
+        phaseIndex: phaseIndex === undefined ? undefined : phaseIndex + index,
+      }) ?? null,
+    )
     .filter(Boolean);
 
   if (cards.length === 0) return null;

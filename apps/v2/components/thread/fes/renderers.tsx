@@ -1,0 +1,41 @@
+import type { ComponentType } from "react";
+import type { FesPhaseKind } from "@whirl/backend/convex/fes/kinds";
+import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
+
+import type { PhaseRenderer } from "../phase-renderer";
+import { BrandResults } from "./brand-results";
+import { CompanySummaryCard } from "./company-summary-card";
+import { CompareTable } from "./compare-table";
+import { CoverageCheck } from "./coverage-check";
+import { FesErrorNotice, FesSkeleton } from "./fes-ui";
+import { ListingResults } from "./listing-results";
+
+type FesCard<K extends FesPhaseKind> = ComponentType<{
+  result: FesResultFor<K>;
+  animate: boolean;
+}>;
+
+/* One renderer per FES phase kind. Streaming shows a skeleton, a failed call
+   shows its readable error, and a result goes to the kind's card. The
+   backend writes `fes` from the same tool table that picks the kind
+   (convex/fes/schemas.ts FES_TOOLS), so the cast below is that pairing. */
+function fesRenderer<K extends FesPhaseKind>(
+  _kind: K,
+  Card: FesCard<NoInfer<K>>,
+  skeleton: { rows: number; label: string },
+): PhaseRenderer {
+  return function renderFesPhase({ phase, key, animate }) {
+    if (phase.pending) return <FesSkeleton key={key} rows={skeleton.rows} label={skeleton.label} />;
+    if (phase.error) return <FesErrorNotice key={key} message={phase.error} />;
+    if (!phase.fes) return null;
+    return <Card key={key} result={phase.fes as FesResultFor<K>} animate={animate} />;
+  };
+}
+
+export const FES_RENDERERS = {
+  fes_listings: fesRenderer("fes_listings", ListingResults, { rows: 3, label: "Searching FES Directory" }),
+  fes_company: fesRenderer("fes_company", CompanySummaryCard, { rows: 1, label: "Opening the profile" }),
+  fes_coverage: fesRenderer("fes_coverage", CoverageCheck, { rows: 1, label: "Checking coverage" }),
+  fes_brands: fesRenderer("fes_brands", BrandResults, { rows: 2, label: "Looking up brands" }),
+  fes_compare: fesRenderer("fes_compare", CompareTable, { rows: 2, label: "Comparing companies" }),
+} satisfies Record<FesPhaseKind, PhaseRenderer>;
