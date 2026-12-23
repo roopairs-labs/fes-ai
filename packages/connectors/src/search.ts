@@ -29,9 +29,20 @@ export type SearchResult = {
 export type ConnectorCacheStore = {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown): Promise<void>;
+  /**
+   * Optional single flight across hosts: true when this caller should load `key` (it now
+   * holds a short lease), false when another caller already is. Losers wait for the value.
+   */
+  claim?(key: string): Promise<boolean>;
 };
 
+/** How long a caller that lost the claim waits for the winner's value before loading itself. */
+export const SINGLE_FLIGHT_WAIT_MS = 30_000;
+const SINGLE_FLIGHT_POLL_MS = 1_000;
+
 export type ConnectorClientOptions = PoliteHttpOptions & {
+  /** Share one polite client (robots cache, Crawl-delays, gate) across connector clients. */
+  http?: PoliteHttp;
   connectors?: readonly Connector[];
   geocodeZip?: ZipGeocoder;
   /** How long full lists and page configs are reused. Default 6 hours. */
@@ -56,8 +67,9 @@ export type ConnectorClient = {
 };
 
 export function createConnectorClient(options: ConnectorClientOptions = {}): ConnectorClient {
-  const http = new PoliteHttp(options);
+  const http = options.http ?? new PoliteHttp(options);
   const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const connectors = options.connectors ?? CONNECTORS;
   const geocodeZip = options.geocodeZip ?? zippopotamGeocoder(http);
   const ttl = options.cacheTtlMs ?? 6 * 60 * 60 * 1_000;
@@ -68,7 +80,7 @@ export function createConnectorClient(options: ConnectorClientOptions = {}): Con
     const hit = cache.get(key);
     if (hit && now() - hit.storedAt < ttl) return hit.value as Promise<T>;
     const store = options.store;
-    const value = store ? throughStore(store, key, load) : load();
+    const value = store ? throughStore(store, key, load, { sleep, now, signal: options.signal }) : load();
     cache.set(key, { value, storedAt: now() });
     // A failed load is dropped so the next search retries, unless a newer load already replaced it.
     value.catch(() => {
@@ -125,20 +137,36 @@ export function createConnectorClient(options: ConnectorClientOptions = {}): Con
 }
 
 /** Read the shared store first; a store failure never fails the search, it only costs a fetch. */
-async function throughStore<T>(
+export async function throughStore<T>(
   store: ConnectorCacheStore,
   key: string,
   load: () => Promise<T>,
+  wait: { sleep: (ms: number) => Promise<void>; now: () => number; signal?: AbortSignal | undefined },
 ): Promise<T> {
-  const hit = await store.get(key).catch(() => undefined);
-  if (hit !== undefined && hit !== null) return hit as T;
+  const read = async () => {
+    const hit = await store.get(key).catch(() => undefined);
+    return hit !== undefined && hit !== null ? (hit as T) : undefined;
+  };
+  const first = await read();
+  if (first !== undefined) return first;
+  const mine = store.claim ? await store.claim(key).catch(() => true) : true;
+  if (!mine) {
+    const until = wait.now() + SINGLE_FLIGHT_WAIT_MS;
+    while (wait.now() < until) {
+      wait.signal?.throwIfAborted();
+      await wait.sleep(SINGLE_FLIGHT_POLL_MS);
+      const value = await read();
+      if (value !== undefined) return value;
+    }
+  }
   const value = await load();
   await store.set(key, value).catch(() => undefined);
   return value;
 }
 
 export function sameBrand(a: string, b: string): boolean {
-  const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  // Letters and digits of any script: "True Mfg." matches "truemfg", "Ölto" never matches "lto".
+  const key = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   return key(a) === key(b);
 }
 

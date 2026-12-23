@@ -47,22 +47,42 @@ describe("host gate", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  test("each host gets one slot per 2 s; other hosts are not held up", async () => {
+  test("a send is claimed only once the host's gap has passed; other hosts are not held up", async () => {
     const t = convexTest(schema, modules);
-    const reserve = (host: string) =>
-      t.mutation(internal.fes.locatorStore.reserveHostSlot, { host });
-    expect(await reserve("www.truemfg.com")).toBe(0);
-    expect(await reserve("www.truemfg.com")).toBe(2_000);
-    expect(await reserve("www.truemfg.com")).toBe(4_000);
-    expect(await reserve("cfesa.com")).toBe(0);
-    vi.advanceTimersByTime(10_000);
-    expect(await reserve("www.truemfg.com")).toBe(0);
+    const claim = (host: string, intervalMs?: number) =>
+      t.mutation(internal.fes.locatorStore.claimHostSend, { host, ...(intervalMs ? { intervalMs } : {}) });
+    expect(await claim("www.truemfg.com")).toBe(0);
+    // Not reserved ahead: a second caller is told to wait, and nothing is booked for it.
+    expect(await claim("www.truemfg.com")).toBe(2_000);
+    expect(await claim("www.truemfg.com")).toBe(2_000);
+    expect(await claim("cfesa.com")).toBe(0);
+    vi.advanceTimersByTime(2_000);
+    expect(await claim("www.truemfg.com")).toBe(0);
+  });
+
+  test("a robots.txt Crawl-delay of 10 s holds across callers", async () => {
+    const t = convexTest(schema, modules);
+    const claim = () => t.mutation(internal.fes.locatorStore.claimHostSend, { host: "slow", intervalMs: 10_000 });
+    expect(await claim()).toBe(0);
+    vi.advanceTimersByTime(4_000);
+    expect(await claim()).toBe(6_000);
+    vi.advanceTimersByTime(6_000);
+    expect(await claim()).toBe(0);
   });
 
   test("a caller cannot ask for less than 2 s", async () => {
     const t = convexTest(schema, modules);
-    await t.mutation(internal.fes.locatorStore.reserveHostSlot, { host: "h", intervalMs: 10 });
-    expect(await t.mutation(internal.fes.locatorStore.reserveHostSlot, { host: "h" })).toBe(2_000);
+    await t.mutation(internal.fes.locatorStore.claimHostSend, { host: "h", intervalMs: 10 });
+    expect(await t.mutation(internal.fes.locatorStore.claimHostSend, { host: "h" })).toBe(2_000);
+  });
+
+  test("a cache lease goes to the first caller until it expires", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const lease = (at: number) => t.mutation(internal.fes.locatorStore.claimCacheLease, { key: "k", now: at });
+    expect(await lease(now)).toBe(true);
+    expect(await lease(now + 1_000)).toBe(false);
+    expect(await lease(now + 61_000)).toBe(true);
   });
 });
 

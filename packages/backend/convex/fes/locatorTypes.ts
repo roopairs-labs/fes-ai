@@ -77,3 +77,9 @@ export type LocatorResult = {
   input: LocatorInput;
   output: LocatorOutput;
 };
+
+/** Every source that ran failed, so an empty answer means "could not search", not "no matches". */
+export function allSourcesFailed(sources: LocatorSourceStatus[]): boolean {
+  const ran = sources.filter((s) => s.status === "ok" || s.status === "error");
+  return ran.length > 0 && ran.every((s) => s.status === "error");
+}

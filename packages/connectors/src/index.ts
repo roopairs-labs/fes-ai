@@ -24,6 +24,8 @@ export {
   DEFAULT_RADIUS_MILES,
   MAX_RADIUS_MILES,
   sameBrand,
+  throughStore,
+  SINGLE_FLIGHT_WAIT_MS,
   type ConnectorCacheStore,
   type ConnectorClient,
   type ConnectorClientOptions,
@@ -31,7 +33,14 @@ export {
   type ListingResult,
   type SourceOutcome,
 } from "./search";
-export { PoliteHttp, USER_AGENT, type Transport, type PoliteHttpOptions } from "./core/http";
+export {
+  PoliteHttp,
+  USER_AGENT,
+  memoryGate,
+  type HostGate,
+  type Transport,
+  type PoliteHttpOptions,
+} from "./core/http";
 export {
   ConnectorBlockedError,
   RobotsDisallowedError,

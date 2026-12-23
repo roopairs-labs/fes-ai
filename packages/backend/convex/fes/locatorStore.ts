@@ -7,6 +7,7 @@ import {
   LOCATOR_CACHE_MAX_BYTES,
   LOCATOR_CACHE_TTL_MS,
   LOCATOR_HOST_INTERVAL_MS,
+  LOCATOR_MAX_HOST_INTERVAL_MS,
 } from "./locatorConfig";
 
 /* Storage for manufacturer_locator: a 24 h cache of locator answers, full
@@ -42,22 +43,51 @@ export const setCache = internalMutation({
   },
 });
 
-/** Claims the next slot for a host and returns how many ms to wait before sending. */
-export const reserveHostSlot = internalMutation({
+/** Claims a send to a host now, if max(2 s, intervalMs) has passed since the last claimed
+ *  send; returns 0 when claimed, else ms to wait before asking again. Checked at send time
+ *  (not reserved ahead), so a slow request never squeezes the next one closer. */
+export const claimHostSend = internalMutation({
   args: { host: v.string(), intervalMs: v.optional(v.number()) },
   handler: async (ctx, { host, intervalMs }): Promise<number> => {
     const now = Date.now();
-    const gap = Math.max(intervalMs ?? LOCATOR_HOST_INTERVAL_MS, LOCATOR_HOST_INTERVAL_MS);
+    const gap = Math.min(
+      Math.max(intervalMs ?? LOCATOR_HOST_INTERVAL_MS, LOCATOR_HOST_INTERVAL_MS),
+      LOCATOR_MAX_HOST_INTERVAL_MS,
+    );
     const row = await ctx.db
       .query("connectorHostSlots")
       .withIndex("by_host", (q) => q.eq("host", host))
       .first();
-    const start = Math.max(now, row?.nextAt ?? 0);
-    if (row) await ctx.db.patch(row._id, { nextAt: start + gap });
-    else await ctx.db.insert("connectorHostSlots", { host, nextAt: start + gap });
-    return start - now;
+    /* Due when this caller's own gap has passed since the last send (a 10 s Crawl-delay
+       counts from the robots.txt fetch too), and never before a slot booked by the older
+       reserve-ahead gate (nextAt). */
+    const due = Math.max(row?.nextAt ?? 0, row?.lastAt !== undefined ? row.lastAt + gap : 0);
+    if (now < due) return due - now;
+    if (row) await ctx.db.patch(row._id, { lastAt: now, nextAt: now });
+    else await ctx.db.insert("connectorHostSlots", { host, lastAt: now, nextAt: now });
+    return 0;
   },
 });
+
+/** Single flight for a cache key: true for the first caller (a 60 s lease), false while
+ *  someone else holds it. Stored in connectorCache under "lease:" so the sweep clears it. */
+export const claimCacheLease = internalMutation({
+  args: { key: v.string(), now: v.number() },
+  handler: async (ctx, { key, now }): Promise<boolean> => {
+    const leaseKey = `lease:${key}`;
+    const row = await ctx.db
+      .query("connectorCache")
+      .withIndex("by_key", (q) => q.eq("key", leaseKey))
+      .first();
+    if (row && row.expiresAt > now) return false;
+    const expiresAt = now + LEASE_MS;
+    if (row) await ctx.db.patch(row._id, { value: "1", fetchedAt: now, expiresAt });
+    else await ctx.db.insert("connectorCache", { key: leaseKey, value: "1", fetchedAt: now, expiresAt });
+    return true;
+  },
+});
+
+const LEASE_MS = 60_000;
 
 /** Daily cleanup of expired cache rows, in batches. */
 export const sweepCache = internalMutation({
@@ -92,8 +122,11 @@ export function convexLocatorDeps(ctx: Pick<ActionCtx, "runQuery" | "runMutation
           now: Date.now(),
         });
       },
+      async claim(key) {
+        return ctx.runMutation(internal.fes.locatorStore.claimCacheLease, { key, now: Date.now() });
+      },
     },
-    reserveHostSlot: (host) =>
-      ctx.runMutation(internal.fes.locatorStore.reserveHostSlot, { host }),
+    claimHostSend: (host, intervalMs) =>
+      ctx.runMutation(internal.fes.locatorStore.claimHostSend, { host, intervalMs }),
   };
 }

@@ -42,6 +42,12 @@ export const LOCATOR_SOURCES: Readonly<Record<string, SourceSwitch>> = {
 /** Spacing between requests to one host, across every action. */
 export const LOCATOR_HOST_INTERVAL_MS = 2_000;
 
+/** The longest one request waits for its host slot before the source is reported as busy. */
+export const LOCATOR_MAX_GATE_WAIT_MS = 30_000;
+
+/** A robots.txt Crawl-delay above this is capped for the shared gate (and the wait cap still applies). */
+export const LOCATOR_MAX_HOST_INTERVAL_MS = 60_000;
+
 /** How long a locator answer, a full list or a geocode is reused. */
 export const LOCATOR_CACHE_TTL_MS = 24 * 60 * 60 * 1_000;
 

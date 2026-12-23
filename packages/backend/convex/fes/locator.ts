@@ -8,11 +8,13 @@ import {
   zippopotamGeocoder,
   zippopotamPlaceGeocoder,
   PoliteHttp,
+  SINGLE_FLIGHT_WAIT_MS,
   type Connector,
   type ConnectorCacheStore,
   type GeoPoint,
   type ListingResult,
   type SearchResult,
+  type HostGate,
   type SourceOutcome,
   type Transport,
 } from "@fes/connectors";
@@ -21,6 +23,7 @@ import {
   BRAND_ALIASES,
   LOCATOR_CACHE_TTL_MS,
   LOCATOR_HOST_INTERVAL_MS,
+  LOCATOR_MAX_GATE_WAIT_MS,
   LOCATOR_SOURCES,
   type SourceSwitch,
 } from "./locatorConfig";
@@ -28,6 +31,7 @@ import {
   COVERAGE_NOT_CONFIRMED,
   HOURS_NOT_CONFIRMED,
   LOCATOR_TOOL_NAME,
+  allSourcesFailed,
   type LocatorInput,
   type LocatorListing,
   type LocatorOutput,
@@ -60,8 +64,11 @@ export class LocatorInputError extends Error {
 export type LocatorDeps = {
   /** The 24 h shared cache (a Convex table in production). */
   store: ConnectorCacheStore;
-  /** Claims the next request slot for a host; resolves to how long to wait first. */
-  reserveHostSlot: (host: string) => Promise<number>;
+  /** Claims a send to `host` now if `intervalMs` (at least the 2 s floor) has passed since the
+   *  last one; resolves to 0 when claimed, else how long to wait before asking again. */
+  claimHostSend: (host: string, intervalMs: number) => Promise<number>;
+  /** The turn's abort signal: Stop ends waits and requests. */
+  signal?: AbortSignal;
   /** The network edge. Tests serve fixtures here. */
   transport?: Transport;
   sleep?: (ms: number) => Promise<void>;
@@ -73,7 +80,7 @@ export type LocatorDeps = {
 type Resolved = { zip: string; point: GeoPoint; label: string };
 
 export async function runLocator(
-  input: LocatorInput,
+  rawInput: unknown,
   deps: LocatorDeps,
 ): Promise<LocatorOutput> {
   const now = deps.now ?? Date.now;
@@ -82,26 +89,40 @@ export async function runLocator(
   const switches = deps.switches ?? LOCATOR_SOURCES;
   const isOn = (c: Connector) => switches[c.id]?.enabled === true;
 
-  const typedBrand = typeof input.brand === "string" ? input.brand.trim() : "";
-  if (!typedBrand) throw new LocatorInputError("Say which brand to look up.");
-  const brand = canonicalBrand(typedBrand, connectors);
-  const radiusMiles = clamp(input.radiusMiles ?? LOCATOR_DEFAULT_RADIUS_MILES, 5, 250);
-  const limit = clamp(input.limit ?? LOCATOR_DEFAULT_LIMIT, 1, MAX_LIMIT);
+  const signal = deps.signal;
+  signal?.throwIfAborted();
 
-  const send = deps.transport ?? ((url: string, init: RequestInit) => fetch(url, init));
-  const gated: Transport = async (url, init) => {
-    const wait = await deps.reserveHostSlot(new URL(url).host);
-    if (wait > 0) await sleep(wait);
-    return send(url, init);
+  const parsed = parseLocatorInput(rawInput);
+  const brand = canonicalBrand(parsed.brand, connectors);
+  const radiusMiles = clamp(parsed.radiusMiles ?? LOCATOR_DEFAULT_RADIUS_MILES, 5, 250);
+  const limit = clamp(parsed.limit ?? LOCATOR_DEFAULT_LIMIT, 1, MAX_LIMIT);
+
+  const send: Transport = deps.transport ?? ((url: string, init: RequestInit) => fetch(url, init));
+  /* The one host gate, shared by every action through Convex (locatorStore.claimHostSend).
+     PoliteHttp calls it right before each send with max(2 s, robots Crawl-delay), and a wait
+     longer than LOCATOR_MAX_GATE_WAIT_MS gives up instead of queueing without bound. */
+  const gate: HostGate = async (host, intervalMs, gateSignal) => {
+    const started = now();
+    for (;;) {
+      gateSignal?.throwIfAborted();
+      const wait = await deps.claimHostSend(host, intervalMs);
+      if (wait <= 0) return;
+      if (now() - started + wait > LOCATOR_MAX_GATE_WAIT_MS) {
+        throw new Error(`${host} is busy; not queueing longer`);
+      }
+      await sleep(wait);
+    }
   };
-  const politeOptions = {
-    transport: gated,
+  const http = new PoliteHttp({
+    transport: send,
     sleep,
     now,
+    gate,
     minIntervalMs: LOCATOR_HOST_INTERVAL_MS,
-  };
+    ...(signal ? { signal } : {}),
+  });
 
-  const where = await resolveWhere(input, deps.store, new PoliteHttp(politeOptions));
+  const where = await resolveWhere(parsed, deps.store, http);
 
   const relevant = connectors.filter(
     (c) => c.brands.length === 0 || c.brands.some((b) => sameBrand(b, brand)),
@@ -114,19 +135,44 @@ export async function runLocator(
   const resultKey = [
     "locator",
     ANSWER_VERSION,
-    brandKey(brand),
+    brandKey(brand) || encodeURIComponent(brand.toLowerCase()),
     where.zip,
     radiusMiles,
     limit,
     [...onBrand, ...onGeneral].map((c) => c.id).join(","),
   ].join(":");
-  const hit = await deps.store.get(resultKey).catch(() => undefined);
-  if (isLocatorOutput(hit)) return { ...hit, cached: true };
+  /* A cached answer is keyed by the canonical brand and ZIP, so the brand spelling and the
+     place label shown come from this ask, not the one that filled the cache. */
+  const fromCache = (hit: LocatorOutput): LocatorOutput => ({
+    ...hit,
+    brand,
+    origin: originOf(where),
+    cached: true,
+  });
+  const readAnswer = async () => {
+    const hit = await deps.store.get(resultKey).catch(() => undefined);
+    return isLocatorOutput(hit) ? hit : null;
+  };
+  const hit = await readAnswer();
+  if (hit) return fromCache(hit);
+  // Single flight: when another action is already loading this answer, wait for it.
+  if (deps.store.claim && !(await deps.store.claim(resultKey).catch(() => true))) {
+    const until = now() + SINGLE_FLIGHT_WAIT_MS;
+    while (now() < until) {
+      signal?.throwIfAborted();
+      await sleep(1_000);
+      const late = await readAnswer();
+      if (late) return fromCache(late);
+    }
+  }
 
   const geocodeZip = async (zip: string) => (zip === where.zip ? where.point : null);
   const clientFor = (list: readonly Connector[]) =>
     createConnectorClient({
-      ...politeOptions,
+      http,
+      sleep,
+      now,
+      ...(signal ? { signal } : {}),
       connectors: list,
       geocodeZip,
       cacheTtlMs: LOCATOR_CACHE_TTL_MS,
@@ -144,10 +190,12 @@ export async function runLocator(
       const connector = byId.get(row.source);
       return connector ? [toListing(row, connector)] : [];
     });
-  const results = [
-    ...listings(brandRun).slice(0, limit),
-    ...listings(generalRun).slice(0, limit),
-  ];
+  signal?.throwIfAborted();
+  // Manufacturer rows first, then CFESA; duplicates collapse before the one overall cap.
+  const seenIds = new Set<string>();
+  const results = [...listings(brandRun), ...listings(generalRun)]
+    .filter((row) => !seenIds.has(row.id) && seenIds.add(row.id))
+    .slice(0, limit);
 
   const outcomes = [...(brandRun?.sources ?? []), ...(generalRun?.sources ?? [])];
   const sources: LocatorSourceStatus[] = relevant.map((c) =>
@@ -156,7 +204,7 @@ export async function runLocator(
 
   const output: LocatorOutput = {
     brand,
-    origin: { label: where.label, zip: where.zip, lat: where.point.lat, lng: where.point.lng },
+    origin: originOf(where),
     radiusMiles,
     results,
     sources,
@@ -189,10 +237,12 @@ function toListing(row: ListingResult, connector: Connector): LocatorListing {
   const { label, labelKind } = labelFor(connector, row);
   const paren = /\(([^()]+)\)\s*$/.exec(row.evidenceLabel)?.[1]?.trim() ?? null;
   const detail = paren ?? (row.evidenceLabel.startsWith("Listed by") ? null : row.evidenceLabel);
+  const name = displayText(row.name) ?? row.name;
+  const address = displayText(row.address);
   return {
-    id: `${row.source}:${row.name}:${row.address ?? ""}`.toLowerCase(),
-    name: row.name,
-    address: row.address,
+    id: `${row.source}:${name}:${address ?? ""}`.toLowerCase(),
+    name,
+    address,
     lat: row.lat,
     lng: row.lng,
     miles: row.distanceMiles,
@@ -203,7 +253,7 @@ function toListing(row: ListingResult, connector: Connector): LocatorListing {
     sourceName: connector.name,
     label,
     labelKind,
-    detail,
+    detail: displayText(detail),
     kind: row.kind,
     // No connector publishes coverage areas or hours today.
     coverage: COVERAGE_NOT_CONFIRMED,
@@ -265,6 +315,60 @@ function notesFor(
 
 /* ---- Location -------------------------------------------------------- */
 
+function originOf(where: Resolved): LocatorOutput["origin"] {
+  return { label: where.label, zip: where.zip, lat: where.point.lat, lng: where.point.lng };
+}
+
+/** Source text shown on cards: no em dashes (house style), spaces collapsed. */
+function displayText(text: string | null): string | null {
+  if (text === null) return null;
+  const clean = text.replace(/\s*\u2014\s*/g, " - ").replace(/\s+/g, " ").trim();
+  return clean || null;
+}
+
+/** The model's arguments checked at runtime: the JSON schema is a hint, not a guarantee. */
+export function parseLocatorInput(raw: unknown): LocatorInput {
+  if (!raw || typeof raw !== "object") throw new LocatorInputError("Say which brand to look up.");
+  const record = raw as Record<string, unknown>;
+  const text = (field: string, max: number): string | undefined => {
+    const value = record[field];
+    if (value === undefined || value === null) return undefined;
+    if (typeof value !== "string") {
+      throw new LocatorInputError(
+        field === "zip"
+          ? "Give the ZIP as 5 digits."
+          : field === "place"
+            ? `Write the place as City, ST (for example "Fresno, CA").`
+            : "Say which brand to look up.",
+      );
+    }
+    const trimmed = value.trim();
+    if (trimmed.length > max) throw new LocatorInputError(`The ${field} is too long.`);
+    return trimmed || undefined;
+  };
+  const number = (field: string): number | undefined => {
+    const value = record[field];
+    if (value === undefined || value === null) return undefined;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new LocatorInputError(`${field} must be a number.`);
+    }
+    return value;
+  };
+  const brand = text("brand", 80);
+  if (!brand) throw new LocatorInputError("Say which brand to look up.");
+  const zip = text("zip", 10);
+  const place = text("place", 80);
+  const radiusMiles = number("radiusMiles");
+  const limit = number("limit");
+  return {
+    brand,
+    ...(zip !== undefined ? { zip } : {}),
+    ...(place !== undefined ? { place } : {}),
+    ...(radiusMiles !== undefined ? { radiusMiles } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+
 async function resolveWhere(
   input: LocatorInput,
   store: ConnectorCacheStore,
@@ -309,16 +413,19 @@ async function memo<T>(
 }
 
 function prefixed(store: ConnectorCacheStore, prefix: string): ConnectorCacheStore {
+  const claim = store.claim?.bind(store);
   return {
     get: (key) => store.get(prefix + key),
     set: (key, value) => store.set(prefix + key, value),
+    ...(claim ? { claim: (key: string) => claim(prefix + key) } : {}),
   };
 }
 
 /* ---- Small helpers --------------------------------------------------- */
 
+/** Letters and digits of any script, lowercased: "True Mfg." and "truemfg" match, "Ölto" and "lto" don't. */
 function brandKey(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 /** The connector's own spelling when it knows the brand, an alias if one matches, else as typed. */
@@ -327,7 +434,8 @@ export function canonicalBrand(typed: string, connectors: readonly Connector[]):
     const known = connector.brands.find((b) => sameBrand(b, typed));
     if (known) return known;
   }
-  return BRAND_ALIASES[brandKey(typed)] ?? typed;
+  const key = brandKey(typed);
+  return Object.hasOwn(BRAND_ALIASES, key) ? BRAND_ALIASES[key]! : typed;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -383,15 +491,16 @@ export function createLocatorTool({
   const answered = new Map<string, Promise<string | null>>();
   const kind = "fes_locator" as const;
 
-  const lookup = async (input: LocatorInput, toolCallId: string) => {
+  const lookup = async (input: LocatorInput, toolCallId: string, signal?: AbortSignal) => {
     try {
-      const output = await runLocator(input, deps);
+      const output = await runLocator(input, signal ? { ...deps, signal } : deps);
       const result: LocatorResult = { tool: LOCATOR_TOOL_NAME, input, output };
       await onPhase({ kind, toolCallId, result });
       return { text: summarizeLocatorForModel(output), ok: true };
     } catch (error) {
-      const message =
-        error instanceof LocatorInputError
+      const message = signal?.aborted
+        ? "Stopped before the manufacturer locators answered."
+        : error instanceof LocatorInputError
           ? error.message
           : "Something went wrong reading the manufacturer locators.";
       await onPhase({ kind, toolCallId, error: message });
@@ -402,8 +511,23 @@ export function createLocatorTool({
   return tool({
     description: LOCATOR_TOOL_DESCRIPTION,
     inputSchema: jsonSchema<LocatorInput>(INPUT_SCHEMA as unknown as Record<string, unknown>),
-    execute: async (input, { toolCallId }) => {
-      const key = [brandKey(String(input.brand ?? "")), input.zip ?? "", (input.place ?? "").toLowerCase(), input.radiusMiles ?? ""].join("|");
+    execute: async (raw, { toolCallId, abortSignal }) => {
+      let input: LocatorInput;
+      try {
+        input = parseLocatorInput(raw);
+      } catch (error) {
+        const message = error instanceof LocatorInputError ? error.message : "Say which brand to look up.";
+        await onPhase({ kind, toolCallId, error: message });
+        return locatorErrorForModel(message);
+      }
+      // Same exact arguments (normalized), same lookup. A different limit or radius is new.
+      const key = JSON.stringify([
+        brandKey(input.brand),
+        input.zip ?? "",
+        (input.place ?? "").toLowerCase().replace(/\s+/g, " "),
+        input.radiusMiles ?? null,
+        input.limit ?? null,
+      ]);
       const pending = answered.get(key);
       const earlier = pending ? await pending : null;
       if (earlier) {
@@ -412,7 +536,7 @@ export function createLocatorTool({
           `Same lookup as call ${earlier} earlier this turn. Its cards are already on screen; answer from that result.`,
         );
       }
-      const run = lookup(input, toolCallId);
+      const run = lookup(input, toolCallId, abortSignal);
       answered.set(key, run.then(({ ok }) => (ok ? toolCallId : null)));
       return (await run).text;
     },
@@ -425,7 +549,11 @@ export function summarizeLocatorForModel(output: LocatorOutput): string {
   const lines = [
     `${output.brand} near ${output.origin.label} (${output.radiusMiles} mi). Not FES Directory listings. ${COVERAGE_NOT_CONFIRMED}. ${HOURS_NOT_CONFIRMED}.`,
   ];
-  if (output.results.length === 0) lines.push("No matches.");
+  if (allSourcesFailed(output.sources)) {
+    lines.push("The search could not be completed: every source that was checked failed. Nothing was found or ruled out.");
+  } else if (output.results.length === 0) {
+    lines.push("No matches.");
+  }
   output.results.forEach((row, i) => {
     const parts = [row.name, row.address, `${row.miles} mi`, row.label, `source: ${row.sourceName}`];
     if (row.detail) parts.push(row.detail);

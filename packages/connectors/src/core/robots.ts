@@ -1,7 +1,7 @@
 /**
  * Minimal robots.txt reader (RFC 9309): groups by user-agent, longest-match Allow/Disallow
- * with `*` and `$`, plus the non-standard Crawl-delay. Crawl-delay lines outside any group
- * apply to every agent.
+ * with `*` and `$`, exact product-token matching, percent-normalized paths, plus the
+ * non-standard Crawl-delay. Crawl-delay lines outside any group apply to every agent.
  */
 export type RobotsRules = {
   isAllowed(path: string): boolean;
@@ -36,28 +36,34 @@ export function parseRobots(text: string, userAgentToken: string): RobotsRules {
       lastWasAgent = true;
       continue;
     }
-    lastWasAgent = false;
+    // Only group members end a run of user-agent lines. Sitemap and unknown
+    // records sit outside groups (RFC 9309 2.2.4), so they change nothing.
     if (field === "crawl-delay") {
+      lastWasAgent = false;
       const seconds = Number(value);
       if (!Number.isFinite(seconds) || seconds < 0) continue;
       if (current) current.crawlDelay = seconds;
       else globalDelay = seconds;
       continue;
     }
-    if (!current || (field !== "allow" && field !== "disallow")) continue;
+    if (field !== "allow" && field !== "disallow") continue;
+    lastWasAgent = false;
+    if (!current) continue;
     if (field === "disallow" && value === "") continue;
-    current.rules.push({ allow: field === "allow", pattern: value });
+    current.rules.push({ allow: field === "allow", pattern: normalizePath(value) });
   }
 
+  // RFC 9309 2.2.1: the product token matches a user-agent line exactly, case-insensitively.
   const token = userAgentToken.toLowerCase();
-  const named = groups.filter((g) => g.agents.some((a) => a !== "*" && token.includes(a)));
+  const named = groups.filter((g) => g.agents.includes(token));
   const chosen = named.length > 0 ? named : groups.filter((g) => g.agents.includes("*"));
   const rules = chosen.flatMap((g) => g.rules);
   const groupDelay = chosen.map((g) => g.crawlDelay).find((d) => d !== null) ?? null;
 
   return {
     crawlDelaySeconds: groupDelay ?? globalDelay,
-    isAllowed(path: string) {
+    isAllowed(rawPath: string) {
+      const path = normalizePath(rawPath);
       let best: Rule | null = null;
       for (const rule of rules) {
         if (!matches(rule.pattern, path)) continue;
@@ -68,6 +74,17 @@ export function parseRobots(text: string, userAgentToken: string): RobotsRules {
       return best ? best.allow : true;
     },
   };
+}
+
+/** RFC 3986 normalization for comparing paths: non-ASCII is percent-encoded,
+ *  escapes of unreserved characters are decoded, other escapes get upper-case hex. */
+export function normalizePath(path: string): string {
+  return path
+    .replace(/[^\x21-\x7e]+/g, (run) => encodeURIComponent(run))
+    .replace(/%([0-9a-fA-F]{2})/g, (_, hex: string) => {
+      const char = String.fromCharCode(parseInt(hex, 16));
+      return /[A-Za-z0-9\-._~]/.test(char) ? char : `%${hex.toUpperCase()}`;
+    });
 }
 
 function matches(pattern: string, path: string): boolean {

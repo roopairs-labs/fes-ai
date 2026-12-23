@@ -1020,10 +1020,12 @@ export default defineSchema({
     .index("by_key", ["key"])
     .index("by_expiresAt", ["expiresAt"]),
 
-  // The next free request time per locator host, so all actions together
-  // send at most one request per 2 s to any one host.
+  // The last request time per locator host, so all actions together send at
+  // most one request per max(2 s, robots Crawl-delay) to any one host.
   connectorHostSlots: defineTable({
     host: v.string(),
     nextAt: v.number(),
+    // When the last request was claimed; the gap is checked against it at send time.
+    lastAt: v.optional(v.number()),
   }).index("by_host", ["host"]),
 });

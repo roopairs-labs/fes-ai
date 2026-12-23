@@ -6,6 +6,7 @@ import {
   type Route,
 } from "../../connectors/test/fixture-transport";
 import {
+  canonicalBrand,
   createLocatorTool,
   labelFor,
   runLocator,
@@ -70,16 +71,20 @@ function memoryStore(): ConnectorCacheStore & { data: Map<string, unknown>; sets
   };
 }
 
-/** A fake clock and a host gate with the production rule: one slot per 2 s per host. */
+/** A fake clock and a host gate with the production rule (locatorStore.claimHostSend): a
+ *  send is claimed only when max(2 s, the asked interval) has passed since the last one. */
 function harness(options: {
   switches?: Record<string, SourceSwitch>;
   routes?: Route[];
   store?: ReturnType<typeof memoryStore>;
+  signal?: AbortSignal;
+  /** Let other work run during each sleep (for tests that race two asks). */
+  yieldOnSleep?: boolean;
 } = {}) {
   let clock = 1_000_000;
   const nextAt = new Map<string, number>();
   const sentAt: { host: string; at: number }[] = [];
-  const { transport, seen } = fixtureTransport([cfesaWithSfMember, sfPlace, ...(options.routes ?? [])]);
+  const { transport, seen } = fixtureTransport([...(options.routes ?? []), cfesaWithSfMember, sfPlace]);
   const store = options.store ?? memoryStore();
   const deps: LocatorDeps = {
     store,
@@ -87,13 +92,17 @@ function harness(options: {
       sentAt.push({ host: new URL(url).host, at: clock });
       return transport(url, init);
     },
-    reserveHostSlot: async (host) => {
-      const start = Math.max(clock, nextAt.get(host) ?? 0);
-      nextAt.set(host, start + 2_000);
-      return start - clock;
+    claimHostSend: async (host, intervalMs) => {
+      const last = nextAt.get(host);
+      const due = last === undefined ? clock : last + Math.max(2_000, intervalMs);
+      if (clock < due) return due - clock;
+      nextAt.set(host, clock);
+      return 0;
     },
+    ...(options.signal ? { signal: options.signal } : {}),
     sleep: async (ms) => {
       clock += ms;
+      if (options.yieldOnSleep) await new Promise((resolve) => setTimeout(resolve, 5));
     },
     now: () => clock,
     ...(options.switches ? { switches: options.switches } : {}),
@@ -341,7 +350,7 @@ describe("the tool", () => {
     const writes: LocatorPhaseWrite[] = [];
     const tool = createLocatorTool({ deps: harness().deps, onPhase: async (w) => void writes.push(w) });
     await call(tool, TRUE_94122, "call-1");
-    const text = await call(tool, { ...TRUE_94122, limit: 3 }, "call-2");
+    const text = await call(tool, { ...TRUE_94122 }, "call-2");
     expect(writes[1]).toEqual({ kind: "fes_locator", toolCallId: "call-2", duplicateOf: "call-1" });
     expect(text).toContain("Same lookup as call call-1");
   });
@@ -372,5 +381,127 @@ describe("system prompt", () => {
     expect(LOCATOR_SYSTEM_INSTRUCTION).toContain('"Listed by <manufacturer>"');
     expect(LOCATOR_SYSTEM_INSTRUCTION).toContain('"Per CFESA"');
     expect(LOCATOR_SYSTEM_INSTRUCTION).not.toContain("\u2014");
+  });
+});
+
+describe("review findings", () => {
+  async function call(tool: ReturnType<typeof createLocatorTool>, input: unknown, id: string, abortSignal?: AbortSignal) {
+    return (await tool.execute!(input as LocatorInput, { toolCallId: id, messages: [], abortSignal } as never)) as string;
+  }
+  const trueRobots = (text: string): Route => (u) =>
+    u.host === "www.truemfg.com" && u.pathname === "/robots.txt" ? new Response(text) : null;
+
+  test("a robots.txt Crawl-delay of 10 s holds at send time through the shared gate", async () => {
+    const { deps, sentAt } = harness({ routes: [trueRobots("User-agent: *\nCrawl-delay: 10")] });
+    await runLocator(TRUE_94122, deps);
+    const times = sentAt.filter((s) => s.host === "www.truemfg.com").map((s) => s.at);
+    expect(times.length).toBe(2);
+    expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(10_000);
+  });
+
+  test("a redirect off the source's origin is never followed", async () => {
+    const redirect: Route = (u) =>
+      u.host === "www.truemfg.com" && u.pathname === "/wp-admin/admin-ajax.php"
+        ? new Response("", { status: 302, headers: { location: "https://elsewhere.test/rows.json" } })
+        : null;
+    const { deps, seen } = harness({ routes: [redirect] });
+    const out = await runLocator(TRUE_94122, deps);
+    expect(seen.some((r) => r.url.host === "elsewhere.test")).toBe(false);
+    expect(out.sources.find((s) => s.id === "true-mfg")?.status).toBe("error");
+  });
+
+  test("Stop cancels: an aborted turn sends nothing and writes an error phase", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { deps, seen } = harness();
+    const writes: LocatorPhaseWrite[] = [];
+    const tool = createLocatorTool({ deps, onPhase: async (w) => void writes.push(w) });
+    await call(tool, TRUE_94122, "call-1", controller.signal);
+    expect(seen).toHaveLength(0);
+    expect(writes[0] && "error" in writes[0]).toBe(true);
+  });
+
+  test("two cold asks at once load the answer once", async () => {
+    const store = memoryStore() as ReturnType<typeof memoryStore> & { claim(key: string): Promise<boolean> };
+    const leases = new Set<string>();
+    store.claim = async (key) => {
+      if (leases.has(key)) return false;
+      leases.add(key);
+      return true;
+    };
+    const a = harness({ store, yieldOnSleep: true });
+    const b = harness({ store, yieldOnSleep: true });
+    await Promise.all([runLocator(TRUE_94122, a.deps), runLocator(TRUE_94122, b.deps)]);
+    const trueCalls = [...a.seen, ...b.seen].filter((r) => r.url.pathname === "/wp-admin/admin-ajax.php");
+    expect(trueCalls).toHaveLength(1);
+  });
+
+  test("a cached answer still uses this ask's place label", async () => {
+    const store = memoryStore();
+    await runLocator({ brand: "True", place: "San Francisco, CA" }, harness({ store }).deps);
+    const out = await runLocator(TRUE_94122, harness({ store }).deps);
+    expect(out.cached).toBe(true);
+    expect(out.origin.label).toBe("94122");
+  });
+
+  test("brands that differ only in non-ASCII letters never share a cache entry", async () => {
+    const store = memoryStore();
+    await runLocator({ brand: "Ölto", zip: "94122" }, harness({ store }).deps);
+    const out = await runLocator({ brand: "lto", zip: "94122" }, harness({ store }).deps);
+    expect(out.cached).toBe(false);
+    expect(out.brand).toBe("lto");
+  });
+
+  test("limit caps the whole answer, and a different limit is a different lookup", async () => {
+    const out = await runLocator({ ...TRUE_94122, limit: 1 }, harness().deps);
+    expect(out.results.length).toBeLessThanOrEqual(1);
+    const writes: LocatorPhaseWrite[] = [];
+    const tool = createLocatorTool({ deps: harness().deps, onPhase: async (w) => void writes.push(w) });
+    await call(tool, TRUE_94122, "call-1");
+    await call(tool, { ...TRUE_94122, limit: 3 }, "call-2");
+    expect(writes[1] && "result" in writes[1]).toBe(true);
+  });
+
+  test("bad input types become an error phase, never a throw", async () => {
+    const writes: LocatorPhaseWrite[] = [];
+    const tool = createLocatorTool({ deps: harness().deps, onPhase: async (w) => void writes.push(w) });
+    const text = await call(tool, { brand: "True", place: 12345 }, "call-1");
+    expect(writes[0] && "error" in writes[0]).toBe(true);
+    expect(text).toContain("Error:");
+    expect(canonicalBrand("constructor", CONNECTORS)).toBe("constructor");
+    expect(canonicalBrand("toString", CONNECTORS)).toBe("toString");
+  });
+
+  test("when every source fails the digest says the search could not be completed", async () => {
+    const down: Route = (u) =>
+      (u.host === "www.truemfg.com" || u.host === "cfesa.com") && u.pathname !== "/robots.txt"
+        ? new Response("", { status: 500 })
+        : null;
+    const out = await runLocator(TRUE_94122, harness({ routes: [down] }).deps);
+    expect(out.results).toHaveLength(0);
+    const text = summarizeLocatorForModel(out);
+    expect(text).toContain("could not be completed");
+    expect(text).not.toContain("No matches.");
+  });
+
+  test("duplicate source rows collapse before the cap, and em dashes never reach a card", async () => {
+    const twice: Route = (u) =>
+      u.host === "cfesa.com" && u.pathname === "/wp-json/directorist/v1/listings"
+        ? new Response(
+            JSON.stringify(
+              u.searchParams.get("page") === "1"
+                ? [
+                    { ...SF_CFESA_MEMBER, name: "Golden Gate \u2014 Kitchen Service" },
+                    { ...SF_CFESA_MEMBER, id: 9002, name: "Golden Gate \u2014 Kitchen Service" },
+                  ]
+                : [],
+            ),
+          )
+        : null;
+    const out = await runLocator(TRUE_94122, harness({ routes: [twice] }).deps);
+    const cfesaRows = out.results.filter((r) => r.source === "cfesa");
+    expect(cfesaRows).toHaveLength(1);
+    expect(new Set(out.results.map((r) => r.id)).size).toBe(out.results.length);
+    expect(JSON.stringify(out.results)).not.toContain("\u2014");
   });
 });
