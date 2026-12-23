@@ -105,7 +105,7 @@ async function detectFromOpenRouter(rawSlug: string): Promise<DetectedModel> {
   const slug = rawSlug.trim();
   if (!/^[\w.-]+\/[\w.:-]+$/.test(slug)) {
     throw new Error(
-      `"${slug}" doesn't look like an OpenRouter slug — expected author/model, like "anthropic/claude-fable-5".`,
+      `"${slug}" doesn't look like an OpenRouter slug. Expected author/model, like "anthropic/claude-fable-5".`,
     );
   }
 
@@ -113,11 +113,11 @@ async function detectFromOpenRouter(rawSlug: string): Promise<DetectedModel> {
   try {
     res = await fetch(`${OPENROUTER_API_BASE}/models/${slug}/endpoints`);
   } catch {
-    throw new Error("Couldn't reach OpenRouter — try again in a moment.");
+    throw new Error("Couldn't reach OpenRouter. Try again in a moment.");
   }
   if (res.status === 404) {
     throw new Error(
-      `OpenRouter doesn't know "${slug}" — double-check the slug on openrouter.ai/models.`,
+      `OpenRouter doesn't know "${slug}". Double-check the slug on openrouter.ai/models.`,
     );
   }
 
@@ -477,7 +477,7 @@ export const setEnabled = mutation({
     if (!row) throw new Error("That model is gone already.");
     if (row.tier) {
       throw new Error(
-        "Tier overrides are always live — reset the tier to default instead.",
+        "Tier overrides are always live. Reset the tier to default instead.",
       );
     }
     await ctx.db.patch(args.id, { enabled: args.enabled, updatedAt: Date.now() });
@@ -495,7 +495,7 @@ export const setLegacy = mutation({
     if (!row) throw new Error("That model is gone already.");
     if (row.tier) {
       throw new Error(
-        "Tier overrides can't retire — reset the tier to default instead.",
+        "Tier overrides can't retire. Reset the tier to default instead.",
       );
     }
     await ctx.db.patch(args.id, { legacy: args.legacy, updatedAt: Date.now() });

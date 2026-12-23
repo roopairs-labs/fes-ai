@@ -50,7 +50,7 @@ export function platinumInviteHtml({
           <h1 style="margin:22px 0 12px;font-size:22px;font-weight:600;letter-spacing:-0.02em;">A place is available.</h1>
           <p style="margin:0 0 28px;font-size:15px;line-height:1.6;color:#3f3f3f;">
             ${escapeHtml(greetingName(name))} request for ${plan} has been
-            approved. This link is issued to your account — please don't
+            approved. This link is issued to your account, so please don't
             forward it.
           </p>
           <a href="${url}" style="display:inline-block;padding:13px 22px;background:#141414;color:#ffffff;border-radius:999px;font-size:14px;font-weight:600;text-decoration:none;">
@@ -79,12 +79,12 @@ export function platinumInviteText({
   return [
     "A place is available.",
     "",
-    `${greetingName(name)} request for ${planName} has been approved. This link is issued to your account — please don't forward it.`,
+    `${greetingName(name)} request for ${planName} has been approved. This link is issued to your account, so please don't forward it.`,
     "",
     checkoutUrl,
     "",
     "Nothing is charged until you complete checkout.",
     "",
-    "— FES AI",
+    "FES AI",
   ].join("\n");
 }

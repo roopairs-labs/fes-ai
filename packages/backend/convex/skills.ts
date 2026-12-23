@@ -110,7 +110,7 @@ function normalizeIconSvg(raw: string | undefined): string | undefined {
   const svg = raw?.trim();
   if (!svg) return undefined;
   if (svg.length > MAX_ICON_SVG_LENGTH) {
-    throw new Error("That icon SVG is too large — keep it under 32 KB.");
+    throw new Error("That icon SVG is too large. Keep it under 32 KB.");
   }
   if (!svg.toLowerCase().includes("<svg")) {
     throw new Error("The icon needs to be an SVG.");
@@ -123,7 +123,7 @@ function normalizeInstructions(raw: string): string {
   if (!instructions) throw new Error("Paste the skill's instructions.");
   if (instructions.length > MAX_SKILL_INSTRUCTIONS_LENGTH) {
     throw new Error(
-      `The skill text is too long — keep it under ${MAX_SKILL_INSTRUCTIONS_LENGTH.toLocaleString("en-US")} characters.`,
+      `The skill text is too long. Keep it under ${MAX_SKILL_INSTRUCTIONS_LENGTH.toLocaleString("en-US")} characters.`,
     );
   }
   return instructions;

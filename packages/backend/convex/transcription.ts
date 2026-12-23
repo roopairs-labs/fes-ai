@@ -57,7 +57,7 @@ function transcriptionFailureMessage(status: number) {
     return "That recording was too long to transcribe. Try a shorter one.";
   }
   if (status === 401 || status === 403) {
-    return "Voice input isn't authorized right now. This one's on us — try again later.";
+    return "Voice input isn't authorized right now. This one's on us. Try again later.";
   }
   return "Voice input couldn't transcribe that. Try again?";
 }

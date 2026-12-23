@@ -71,14 +71,14 @@ export function createLoadSkillTool({
         return fail(
           skill,
           skills.length > 0
-            ? `no skill by that name — installed skills: ${installedNames(skills)}`
+            ? `no skill by that name. Installed skills: ${installedNames(skills)}`
             : "the user has no skills installed",
         );
       }
       const cacheKey = summary.name.toLowerCase();
       if (loaded.has(cacheKey)) {
         await onLoaded({ name: summary.name, ok: true });
-        return `You already loaded "${summary.name}" this turn — its instructions are above. Follow them.`;
+        return `You already loaded "${summary.name}" this turn; its instructions are above. Follow them.`;
       }
       let result: { name: string; instructions: string } | null;
       try {

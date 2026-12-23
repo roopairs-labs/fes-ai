@@ -29,10 +29,10 @@
  * Keep it short: it rides on every request that wires the HTML tools in.
  */
 export const FULL_PAGE_DESIGN_NOTES = `Page craft:
-- Build the whole thing from real content — facts, definitions, examples, questions — organized into clear sections with strong visual hierarchy. Never a skeleton, never lorem filler.
+- Build the whole thing from real content (facts, definitions, examples, questions), organized into clear sections with strong visual hierarchy. Never a skeleton, never lorem filler.
 - Read the room before styling: pick an aesthetic that fits the subject and audience, not a default. Banned AI-tells: purple/indigo gradient washes, a centered hero over a dark mesh, three equal feature cards, glassmorphism everywhere, uniform border-radius cards on every block, em-dash-riddled copy.
 - Typography carries the design: system font stacks only, one confident display size, disciplined weight/size/tracking steps, a consistent spacing scale.
-- Crafted inline SVG, CSS gradients/patterns, and canvas are the image layer — make them genuinely good, not gray placeholder boxes. Conversation-hosted image URLs may be used per the sandbox rules.
+- Crafted inline SVG, CSS gradients/patterns, and canvas are the image layer: make them genuinely good, not gray placeholder boxes. Conversation-hosted image URLs may be used per the sandbox rules.
 - Add tasteful interactivity with vanilla JS where it earns its place (tabs, collapsible sections, flashcards, quizzes, SVG/canvas charts). Animate only transform and opacity; respect prefers-reduced-motion.
 - Before finishing, self-audit: would a designer claim this page, or does it read as templated AI output? Fix it before returning.`;
 

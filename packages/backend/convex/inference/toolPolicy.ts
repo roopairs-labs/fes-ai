@@ -33,7 +33,7 @@ const MAX_DUPLICATE_CALLS = 6;
 // this, models keep tool-looping past their own question or answer it
 // themselves in prose.
 export const ASK_QUESTION_WRAPUP_INSTRUCTION =
-  "Your question form is on the user's screen now and tool use for this reply is over. End your turn with at most one short sentence pointing at the form, or nothing at all. Do not repeat the questions in prose, answer them yourself, or promise background work — the user's answers arrive as their next message.";
+  "Your question form is on the user's screen now and tool use for this reply is over. End your turn with at most one short sentence pointing at the form, or nothing at all. Do not repeat the questions in prose, answer them yourself, or promise background work; the user's answers arrive as their next message.";
 
 /* The riskiest moment for scratch work reaching the user: the model has
    been in the tool loop, gets cut off, and has to switch voices in one
@@ -54,7 +54,7 @@ export function buildRepeatedCallsInstruction(
 ): string {
   return `You have repeated an identical call (same tool, same input) to: ${repeatedTools.join(
     ", ",
-  )}. An identical call returns the identical result — reuse what it already returned instead of calling it again. If a result was not what you needed, change the input or the approach, and if no approach is left, finish the reply and tell the user plainly what you found and what you could not.`;
+  )}. An identical call returns the identical result; reuse what it already returned instead of calling it again. If a result was not what you needed, change the input or the approach, and if no approach is left, finish the reply and tell the user plainly what you found and what you could not.`;
 }
 
 export type ToolCallRecord = {

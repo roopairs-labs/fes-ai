@@ -57,7 +57,7 @@ function formatWeatherForModel(
 
   return {
     place: approximate
-      ? `${place} (approximate — derived from timezone, not GPS)`
+      ? `${place} (approximate, derived from timezone, not GPS)`
       : place,
     timezone,
     units,
@@ -97,7 +97,7 @@ function formatWeatherForModel(
     })),
     widgetNote: visible
       ? "The user sees a live widget with this same data. Use the full hourly and daily forecast to answer precisely; don't dump every number in prose unless they asked for specifics."
-      : "Invisible mode: no widget is shown. This data is for your own reasoning only — the user can't see any of it, so weave whatever's relevant into your reply yourself.",
+      : "Invisible mode: no widget is shown. This data is for your own reasoning only. The user can't see any of it, so weave whatever's relevant into your reply yourself.",
   };
 }
 

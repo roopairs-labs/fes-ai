@@ -204,7 +204,7 @@ function callbackHtml(payload: { ok: boolean; error?: string }) {
   const heading = escapeHtml(payload.ok ? "Connected!" : "Couldn't connect");
   const detail = escapeHtml(
     payload.ok
-      ? "Head back to the console — the scan continues there."
+      ? "Head back to the console; the scan continues there."
       : (payload.error ?? "Something went wrong."),
   );
   const delay = payload.ok ? 500 : 2500;

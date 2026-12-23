@@ -73,7 +73,7 @@ export function createChatHistorySearchTool({
         const retryHint = semantic
           ? "Try once more with a differently-worded description if you haven't already"
           : "Try once more with different, more distinctive keywords if you haven't already";
-        return `No past messages match "${trimmed}". ${retryHint}; otherwise tell the user you couldn't find it — never invent a past conversation.`;
+        return `No past messages match "${trimmed}". ${retryHint}; otherwise tell the user you couldn't find it, and never invent a past conversation.`;
       }
 
       return {

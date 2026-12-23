@@ -114,7 +114,7 @@ const SYSTEM_PROMPT = [
 
 function entryLine(entry: Entry, n: number): string {
   const bits = [`${n}. [${entry.kind}] ${entry.name}`];
-  if (entry.description) bits.push(`— ${entry.description}`);
+  if (entry.description) bits.push(`- ${entry.description}`);
   if (entry.toolNames?.length) bits.push(`(tools: ${entry.toolNames.join(", ")})`);
   return bits.join(" ");
 }

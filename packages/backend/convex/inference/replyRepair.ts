@@ -32,7 +32,7 @@ const REPAIR_TIMEOUT_MS = 60_000;
  * provider that returned none.
  */
 const REPAIR_INSTRUCTION =
-  "Tool use for this reply is over and no tool can be called. Using the conversation and the tool results above, write the final user-facing answer now — non-empty, addressed to the user in second person. If part of the task could not be finished, say plainly what got done and what remains. Do not describe plans, private reasoning, instructions, tool names, calls, or implementation details.";
+  "Tool use for this reply is over and no tool can be called. Using the conversation and the tool results above, write the final user-facing answer now: non-empty, addressed to the user in second person. If part of the task could not be finished, say plainly what got done and what remains. Do not describe plans, private reasoning, instructions, tool names, calls, or implementation details.";
 
 /**
  * A model call that came back successfully with nothing in it. Thrown from

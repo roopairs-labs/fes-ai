@@ -234,7 +234,7 @@ export function createCodeDocumentTool({
 }) {
   return tool({
     description:
-      "Create a keepable, editable text file of any type — code, config, data (CSV, JSON, YAML), or SVG — in the side panel.",
+      "Create a keepable, editable text file of any type (code, config, data such as CSV, JSON or YAML, or SVG) in the side panel.",
     inputSchema: jsonSchema<{
       title: string;
       fileName: string;

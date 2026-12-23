@@ -130,7 +130,7 @@ function finite(value: unknown, where: string): number {
 function seriesName(value: unknown, index: number): string {
   if (typeof value !== "string" || !value.trim()) {
     fail(
-      `\`series[${index}]\` must be a non-empty series name — \`series\` is the list of names, and the numbers go in \`values\`.`,
+      `\`series[${index}]\` must be a non-empty series name. \`series\` is the list of names, and the numbers go in \`values\`.`,
     );
   }
   return trimTo(value, MAX_SERIES_NAME);
@@ -236,7 +236,7 @@ function readSeriesInput(
   const rawValues = raw.values;
   if (!Array.isArray(rawValues)) {
     fail(
-      "`values` must be an array of rows — one row of numbers per series, in the same order as `series`.",
+      "`values` must be an array of rows: one row of numbers per series, in the same order as `series`.",
     );
   }
   /* A single series written as one bare row instead of a row of rows. */
@@ -267,7 +267,7 @@ export function normalizeChartSpec(input: unknown): ChartSpec {
   const title =
     typeof raw.title === "string" && raw.title.trim()
       ? trimTo(raw.title, MAX_TITLE)
-      : fail("`title` is required — a chart without one has no headline.");
+      : fail("`title` is required: a chart without one has no headline.");
 
   const seriesInput = readSeriesInput(raw, type);
 
@@ -281,7 +281,7 @@ export function normalizeChartSpec(input: unknown): ChartSpec {
   }
   if (type === "pie" && seriesInput.names.length !== 1) {
     fail(
-      "A pie chart takes exactly one series — its slices are the categories. Use a stacked bar chart to compare several groups.",
+      "A pie chart takes exactly one series: its slices are the categories. Use a stacked bar chart to compare several groups.",
     );
   }
 
@@ -291,12 +291,12 @@ export function normalizeChartSpec(input: unknown): ChartSpec {
     const rawCategories = raw.categories;
     if (!Array.isArray(rawCategories) || rawCategories.length === 0) {
       fail(
-        "`categories` is required for this chart type — one label per point along the x-axis.",
+        "`categories` is required for this chart type: one label per point along the x-axis.",
       );
     }
     if (rawCategories.length > MAX_CATEGORIES) {
       fail(
-        `That's ${rawCategories.length} categories; the cap is ${MAX_CATEGORIES}. Bucket or trim the data — nobody can read more than that in a chat-width chart anyway.`,
+        `That's ${rawCategories.length} categories; the cap is ${MAX_CATEGORIES}. Bucket or trim the data; nobody can read more than that in a chat-width chart anyway.`,
       );
     }
     categories = rawCategories.map((label, index) => {
@@ -340,7 +340,7 @@ export function normalizeChartSpec(input: unknown): ChartSpec {
     }
     if (values.length !== categories!.length) {
       fail(
-        `\`values[${index}]\` ("${name}") has ${values.length} entries but there are ${categories!.length} categories. They must line up — use null for a genuine gap.`,
+        `\`values[${index}]\` ("${name}") has ${values.length} entries but there are ${categories!.length} categories. They must line up; use null for a genuine gap.`,
       );
     }
     totalPoints += values.length;
@@ -357,7 +357,7 @@ export function normalizeChartSpec(input: unknown): ChartSpec {
     const values = series[0].values ?? [];
     if (values.some((value) => value !== null && value < 0)) {
       fail(
-        "A pie chart can't show negative values — every slice is a share of a whole. Use a bar chart instead.",
+        "A pie chart can't show negative values: every slice is a share of a whole. Use a bar chart instead.",
       );
     }
     if (!values.some((value) => value !== null && value > 0)) {
@@ -419,7 +419,7 @@ const CHART_INPUT_SCHEMA = {
       type: "string",
       maxLength: MAX_TITLE,
       description:
-        "The chart's headline. State what it shows, not the chart type — 'Revenue by quarter', never 'Bar chart'.",
+        "The chart's headline. State what it shows, not the chart type: 'Revenue by quarter', never 'Bar chart'.",
     },
     subtitle: {
       type: "string",
@@ -453,7 +453,7 @@ const CHART_INPUT_SCHEMA = {
         items: { type: ["number", "null"] },
       },
       description:
-        "One row per series, in the same order as `series`: that series' number for each category, in the same order as `categories`. Use null for a genuine gap in the data — never 0 to mean 'unknown'. Required for every type except scatter.",
+        "One row per series, in the same order as `series`: that series' number for each category, in the same order as `categories`. Use null for a genuine gap in the data, never 0 to mean 'unknown'. Required for every type except scatter.",
     },
     pointsX: {
       type: "array",
@@ -483,7 +483,7 @@ const CHART_INPUT_SCHEMA = {
       type: "string",
       maxLength: MAX_AXIS_LABEL,
       description:
-        "Optional y-axis label — usually the unit ('GB', 'signups').",
+        "Optional y-axis label, usually the unit ('GB', 'signups').",
     },
     format: {
       type: "string",
@@ -494,7 +494,7 @@ const CHART_INPUT_SCHEMA = {
     currency: {
       type: "string",
       maxLength: 3,
-      description: "ISO code (USD, EUR) — only with format: currency.",
+      description: "ISO code (USD, EUR), only with format: currency.",
     },
     source: {
       type: "string",
@@ -515,7 +515,7 @@ const CHART_INPUT_SCHEMA = {
 const CHART_BINDING_SCHEMA = {
   type: "object",
   description:
-    "Also keep this chart live: the integration is re-read every time the user opens the thread, so the numbers stay current. Fill in `categories` and `values` from what you already have as well — the binding only refreshes them, and if the source can't be read the chart still draws from what you wrote. Only omit them when you have no numbers yet. Not available for scatter, which needs (x, y) pairs you supply yourself.",
+    "Also keep this chart live: the integration is re-read every time the user opens the thread, so the numbers stay current. Fill in `categories` and `values` from what you already have as well: the binding only refreshes them, and if the source can't be read the chart still draws from what you wrote. Only omit them when you have no numbers yet. Not available for scatter, which needs (x, y) pairs you supply yourself.",
   properties: {
     integration: {
       type: "string",
@@ -532,7 +532,7 @@ const CHART_BINDING_SCHEMA = {
     path: {
       type: "string",
       description:
-        "Dot path to the array of records in the response, if it isn't obvious. Usually omit — the wrapper is found automatically.",
+        "Dot path to the array of records in the response, if it isn't obvious. Usually omit; the wrapper is found automatically.",
     },
     categoryField: {
       type: "string",
@@ -550,7 +550,7 @@ const CHART_BINDING_SCHEMA = {
       type: "string",
       enum: ["none", "count", "sum", "average"],
       description:
-        "'count' groups the records by categoryField and charts how many fall in each — the usual answer for 'issues by status', 'orders by region'. 'sum'/'average' group the same way and aggregate valueFields. 'none' (default) charts one record per category, in the order returned.",
+        "'count' groups the records by categoryField and charts how many fall in each, the usual answer for 'issues by status', 'orders by region'. 'sum'/'average' group the same way and aggregate valueFields. 'none' (default) charts one record per category, in the order returned.",
     },
     limit: {
       type: "number",
@@ -607,7 +607,7 @@ export function createChartTool({
 
   return tool({
     description: bindingsEnabled
-      ? "Draw a chart inline in the reply — from data you already have, or bound live to a connected integration. Types: line, area, bar, hbar, pie, scatter."
+      ? "Draw a chart inline in the reply, from data you already have, or bound live to a connected integration. Types: line, area, bar, hbar, pie, scatter."
       : "Draw a chart inline in the reply from data you already have. Types: line, area, bar, hbar, pie, scatter.",
     inputSchema: jsonSchema<Record<string, unknown>>(
       schema as unknown as Record<string, unknown>,
@@ -657,7 +657,7 @@ export function createChartTool({
           await onReject();
           return {
             error: bindingError
-              ? `That live source couldn't be read (${bindingError}), and there's nothing to draw without it: ${error.message} Don't retry the binding — write the numbers you already have into \`categories\` and \`values\` instead.`
+              ? `That live source couldn't be read (${bindingError}), and there's nothing to draw without it: ${error.message} Don't retry the binding; write the numbers you already have into \`categories\` and \`values\` instead.`
               : error.message,
           };
         }
@@ -677,10 +677,10 @@ export function createChartTool({
         title: spec.title,
         summary: `${spec.type} chart, ${spec.series.length} series, ${points} points`,
         note: bindingError
-          ? `The chart is drawn and visible to the user, from the numbers you supplied. The live link was dropped — that source couldn't be read (${bindingError}) — so the chart is a snapshot and won't refresh. Don't call the tool again for this; mention the numbers are a snapshot if it matters, and don't repeat them in prose.`
+          ? `The chart is drawn and visible to the user, from the numbers you supplied. The live link was dropped (that source couldn't be read: ${bindingError}), so the chart is a snapshot and won't refresh. Don't call the tool again for this; mention the numbers are a snapshot if it matters, and don't repeat them in prose.`
           : binding
-            ? "The chart is visible to the user and refreshes itself from the integration, so its numbers will move on without you — describe what it shows, never the specific values, and don't restate them in prose."
-            : "The chart is now visible to the user. Don't repeat its numbers in prose — add only what the chart can't say (the takeaway, a caveat).",
+            ? "The chart is visible to the user and refreshes itself from the integration, so its numbers will move on without you. Describe what it shows, never the specific values, and don't restate them in prose."
+            : "The chart is now visible to the user. Don't repeat its numbers in prose; add only what the chart can't say (the takeaway, a caveat).",
       };
     },
   });

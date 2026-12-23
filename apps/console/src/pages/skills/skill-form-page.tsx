@@ -94,7 +94,7 @@ function SkillFormPage({ initial }: { initial?: Skill }) {
     }
     if (!instructions.trim()) return "Paste the skill's instructions.";
     if (instructions.length > MAX_INSTRUCTIONS) {
-      return `The skill text is too long — keep it under ${MAX_INSTRUCTIONS.toLocaleString("en-US")} characters.`;
+      return `The skill text is too long. Keep it under ${MAX_INSTRUCTIONS.toLocaleString("en-US")} characters.`;
     }
     return null;
   };

@@ -303,8 +303,8 @@ export function assistantHistoryEvents(
       .join(" · ");
     events.push(
       phase.answered
-        ? `whirl asked the user with an interactive form: ${asked} — they answered via the form in their next message.`
-        : `whirl asked the user with an interactive form: ${asked} — they replied in their own words instead of the form.`,
+        ? `whirl asked the user with an interactive form: ${asked}. They answered via the form in their next message.`
+        : `whirl asked the user with an interactive form: ${asked}. They replied in their own words instead of the form.`,
     );
   }
   // Tool results are not replayed as provider tool messages on later turns,
@@ -493,7 +493,7 @@ export function messageContentForModel(
       // a note so the model can say why instead of the request hard-failing.
       parts.push({
         type: "text",
-        text: `[Attachment omitted: ${attachment.name} (${mediaType}, ${attachment.size} bytes). No text could be extracted and the current model can't read raw files — try the Heavy model for scanned documents.]`,
+        text: `[Attachment omitted: ${attachment.name} (${mediaType}, ${attachment.size} bytes). No text could be extracted and the current model can't read raw files. Try the Heavy model for scanned documents.]`,
       });
     } else {
       // Natively-readable binaries: PDFs (incl. scanned passthrough), plus the

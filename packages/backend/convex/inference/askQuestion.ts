@@ -81,7 +81,7 @@ export function createAskUserQuestionTool({
                 minItems: 2,
                 maxItems: MAX_OPTIONS,
                 description:
-                  "Choices for single/multi questions. 2-6 distinct options; never add an 'other' option yourself — the form provides one.",
+                  "Choices for single/multi questions. 2-6 distinct options; never add an 'other' option yourself; the form provides one.",
                 items: {
                   type: "object",
                   properties: {
@@ -167,7 +167,7 @@ export function createAskUserQuestionTool({
 
       return {
         formShown: normalized.map(({ prompt, type }) => ({ prompt, type })),
-        note: "The form is on the user's screen now. End your turn with at most one short sentence (or nothing) — do not repeat the questions in prose or answer them yourself. The user's answers will arrive as their next message.",
+        note: "The form is on the user's screen now. End your turn with at most one short sentence (or nothing). Do not repeat the questions in prose or answer them yourself. The user's answers will arrive as their next message.",
       };
     },
   });

@@ -117,20 +117,20 @@ export function createSuggestIntegrationsTool({
             verified: picked.verified,
             setup: setupOf(picked),
           },
-          note: "The user sees one install card for it right where you called this. Reference it in a short line — it already shows the name, description and an install button — and don't repeat those details, add links, or offer the alternatives.",
+          note: "The user sees one install card for it right where you called this. Reference it in a short line (it already shows the name, description and an install button), and don't repeat those details, add links, or offer the alternatives.",
         };
       }
 
       /* --- step one: hand the shelf back, show nothing yet --- */
       if (matches.length === 0) {
         await onResult({ query: trimmed, items: [], stage: "none" });
-        return `No integrations in the store match "${trimmed}". Tell the user nothing fits yet — don't invent alternatives from memory.`;
+        return `No integrations in the store match "${trimmed}". Tell the user nothing fits yet; don't invent alternatives from memory.`;
       }
       if (installable.length === 0) {
         await onResult({ query: trimmed, items: [], stage: "none" });
         return {
           alreadyConnected: alreadyInstalled.map((m) => m.name),
-          note: "Everything matching is already connected. Nothing was shown — just use the connected integration.",
+          note: "Everything matching is already connected. Nothing was shown, so just use the connected integration.",
         };
       }
 
@@ -149,7 +149,7 @@ export function createSuggestIntegrationsTool({
         ...(alreadyInstalled.length > 0
           ? { alreadyConnected: alreadyInstalled.map((m) => m.name) }
           : {}),
-        note: "Nothing is on screen yet. Pick the ONE that best fits what the user actually asked for and call this again with the same query plus its integrationId. If none of them fit, don't call again — say so in prose.",
+        note: "Nothing is on screen yet. Pick the ONE that best fits what the user actually asked for and call this again with the same query plus its integrationId. If none of them fit, don't call again; say so in prose.",
       };
     },
   });

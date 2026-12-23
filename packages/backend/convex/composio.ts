@@ -43,7 +43,7 @@ function composioApiKey(): string {
   const key = process.env.COMPOSIO_API_KEY;
   if (!key) {
     throw new Error(
-      "Composio isn't configured — set the COMPOSIO_API_KEY environment variable on the Convex deployment.",
+      "Composio isn't configured. Set the COMPOSIO_API_KEY environment variable on the Convex deployment.",
     );
   }
   return key;

@@ -41,7 +41,7 @@ export function createGenerateImageTool({
         return {
           ok: true,
           status: "painting",
-          note: "The image is being painted in the background and will appear in your reply automatically, exactly where you called this tool. Do not write a markdown image, URL, or placeholder for it — continue your reply and refer to the picture naturally.",
+          note: "The image is being painted in the background and will appear in your reply automatically, exactly where you called this tool. Do not write a markdown image, URL, or placeholder for it; continue your reply and refer to the picture naturally.",
         };
       } catch (error) {
         // A failure HERE means the paint never even got scheduled (the stamp +

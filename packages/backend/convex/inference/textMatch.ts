@@ -118,7 +118,7 @@ export function applyFindReplaceEdits(
     if (match.count > 1) {
       failed.push({
         find,
-        reason: `found ${match.count} times — add surrounding context so it's unique`,
+        reason: `found ${match.count} times; add surrounding context so it's unique`,
       });
       continue;
     }
