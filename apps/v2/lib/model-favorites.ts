@@ -127,7 +127,7 @@ export function useModelFavorites() {
     save({ keys: [...next] })
       .catch(() =>
         showToast(
-          "Couldn't sync that favorite — it'll stay on this device for now.",
+          "Couldn't sync that favorite. It'll stay on this device for now.",
         ),
       )
       .finally(() => {

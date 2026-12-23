@@ -74,7 +74,7 @@ export function ConnectedIntegrationsCard() {
       <section>
         <SettingsGroupHeader
           title="Connected integrations"
-          description="Installed from the store — their tools join every chat."
+          description="Installed from the store. Their tools join every chat."
           control={
             <Button variant="secondary" size="sm" onClick={openIntegrations}>
               <IconBuildingStore size={14} stroke={2} />
@@ -87,7 +87,7 @@ export function ConnectedIntegrationsCard() {
             <RowSkeletons rows={2} />
           ) : installed.length === 0 ? (
             <p className="p-4 text-sm text-muted-foreground">
-              Nothing installed yet — the store has plenty to plug in.
+              Nothing installed yet. The store has plenty to plug in.
             </p>
           ) : (
             <InstalledRowsList>

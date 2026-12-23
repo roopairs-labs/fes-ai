@@ -36,7 +36,7 @@ function normalizeInstructions(raw: string): string {
   if (!instructions) throw new Error("Write the skill's instructions first.");
   if (instructions.length > MAX_INSTRUCTIONS_LENGTH) {
     throw new Error(
-      `The skill text is too long — keep it under ${MAX_INSTRUCTIONS_LENGTH.toLocaleString("en-US")} characters.`,
+      `The skill text is too long. Keep it under ${MAX_INSTRUCTIONS_LENGTH.toLocaleString("en-US")} characters.`,
     );
   }
   return instructions;

@@ -92,7 +92,7 @@ export function SkillsCard() {
       <section>
         <SettingsGroupHeader
           title="Skills"
-          description="Instruction packs FES AI pulls in mid-chat — installed from the store or written by you."
+          description="Instruction packs FES AI pulls in mid-chat. Installed from the store or written by you."
           control={
             editing === "new" ? undefined : (
               <Button
@@ -122,7 +122,7 @@ export function SkillsCard() {
           ) : empty ? (
             editing !== "new" && (
               <p className="p-4 text-sm text-muted-foreground">
-                No skills yet — install one from the store or write your own.
+                No skills yet. Install one from the store or write your own.
               </p>
             )
           ) : (

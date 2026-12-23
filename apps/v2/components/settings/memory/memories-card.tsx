@@ -148,7 +148,7 @@ export function MemoriesCard({
           </div>
         ) : count === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
-            Nothing yet. FES AI picks memories up as you chat — or write the
+            Nothing yet. FES AI picks memories up as you chat, or write the
             first one yourself.
           </p>
         ) : visible?.length === 0 ? (

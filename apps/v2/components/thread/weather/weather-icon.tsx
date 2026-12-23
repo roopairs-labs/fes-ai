@@ -131,7 +131,7 @@ export function weatherLabel(code: number): string {
     case 99:
       return "thunderstorm, hail";
     default:
-      return "—";
+      return "–";
   }
 }
 

@@ -137,7 +137,7 @@ export function SlotMachine({
           className="slot-lever"
           onClick={onSpin}
           disabled={disabled || spinning}
-          aria-label="Pull the lever — spin for 10 tokens"
+          aria-label="Pull the lever. Spin for 10 tokens"
         >
           <span className="slot-lever-arm" />
           <span className="slot-lever-knob" />

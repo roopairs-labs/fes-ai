@@ -77,7 +77,7 @@ export function PricingPage() {
           {...rise(0.18)}
           className="mt-5 text-[12px]/4 text-muted-foreground"
         >
-          Prices are in USD. Switch or cancel anytime — proration is automatic.
+          Prices are in USD. Switch or cancel anytime. Proration is automatic.
         </motion.p>
       </div>
     </motion.main>

@@ -90,7 +90,7 @@ function answerText(question: QuestionSpec, answer?: QuestionAnswer): string {
         : "(no files attached)",
     );
   }
-  return parts.length > 0 ? parts.join(" — ") : "(skipped)";
+  return parts.length > 0 ? parts.join("; ") : "(skipped)";
 }
 
 /** The follow-up message body. A lone question sends its answer bare; a

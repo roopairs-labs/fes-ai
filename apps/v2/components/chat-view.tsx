@@ -658,10 +658,10 @@ export function ChatView({
                 placeholder={
                   isLocked
                     ? lockIsOpen
-                      ? "Ask anything — locked"
+                      ? "Ask anything (locked chat)"
                       : "Unlock this chat to keep going"
                     : incognito.enabled
-                      ? "Ask anything — off the record"
+                      ? "Ask anything (off the record)"
                       : undefined
                 }
                 question={composerQuestion}

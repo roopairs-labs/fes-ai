@@ -53,7 +53,7 @@ function statusLine(server: McpServer): React.ReactNode {
         <span className="text-destructive">
           <IconAlertTriangleFilled size={11} className="mr-0.5 -mt-px inline" />
           {server.authMode === "oauth"
-            ? "Sign-in expired — reconnect"
+            ? "Sign-in expired. Reconnect"
             : "Credentials stopped working"}
         </span>
       </>
@@ -121,7 +121,7 @@ export function ServersCard() {
     <section>
       <SettingsGroupHeader
         title="Custom MCP servers"
-        description="Point FES AI at any remote (HTTP) MCP server — its tools join every chat."
+        description="Point FES AI at any remote (HTTP) MCP server. Its tools join every chat."
         control={
           editing === "new" ? undefined : (
             <Button
@@ -152,7 +152,7 @@ export function ServersCard() {
         ) : ownServers.length === 0 ? (
           editing !== "new" && (
             <p className="p-4 text-sm text-muted-foreground">
-              No servers yet — add one to give FES AI your own tools.
+              No servers yet. Add one to give FES AI your own tools.
             </p>
           )
         ) : (
@@ -226,7 +226,7 @@ export function ServersCard() {
                               showToast(
                                 errorText(
                                   error,
-                                  "That didn't stick — try again.",
+                                  "That didn't stick. Try again.",
                                 ),
                               ),
                             );

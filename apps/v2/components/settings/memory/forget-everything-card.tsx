@@ -45,7 +45,7 @@ export function ForgetEverythingCard({
       <SettingsCard>
         <SettingsRow
           title="Forget everything"
-          description="Delete every memory and every synced chat. Your conversations stay put — only what FES AI learned from them goes."
+          description="Delete every memory and every synced chat. Your conversations stay put. Only what FES AI learned from them goes."
           control={
             <Button
               variant="destructive"

@@ -80,7 +80,7 @@ export function CustomSkillForm({
         <Input
           value={description}
           onChange={(event) => setDescription(event.target.value)}
-          placeholder="Optional — when should FES AI reach for this?"
+          placeholder="Optional: when should FES AI reach for this?"
           maxLength={MAX_DESCRIPTION_LENGTH}
         />
         <p className="text-[11.5px] text-muted-foreground/70">

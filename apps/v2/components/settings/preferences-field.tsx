@@ -50,7 +50,7 @@ export function PreferencesField() {
   return (
     <SettingsRow
       title="Your preferences"
-      description="Anything FES AI should know about you — tone, interests, how you like answers. Applied to every conversation."
+      description="Anything FES AI should know about you: tone, interests, how you like answers. Applied to every conversation."
     >
       <textarea
         value={text ?? ""}
@@ -61,7 +61,7 @@ export function PreferencesField() {
         disabled={text === null}
         rows={5}
         maxLength={MAX_PREFERENCES_LENGTH}
-        placeholder="e.g. I'm a med student, keep explanations short, no emojis please"
+        placeholder="e.g. I run three restaurant kitchens, keep answers short and tell me who to call"
         className="w-full resize-y rounded-lg bg-well px-3 py-2.5 text-[13px]/5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] outline-none transition-shadow placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
       />
       {text !== null && text.length >= MAX_PREFERENCES_LENGTH - 200 && (

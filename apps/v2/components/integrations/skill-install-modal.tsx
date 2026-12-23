@@ -115,7 +115,7 @@ export function SkillInstallModal({
             chips={
               <ListingChip>
                 <IconBulbFilled size={12} />
-                Skill — instructions FES AI picks up mid-chat
+                Skill: instructions FES AI picks up mid-chat
               </ListingChip>
             }
           />
@@ -149,7 +149,7 @@ export function SkillInstallModal({
                 FES AI studies up whenever a chat calls for it.
               </StepHint>
             ) : (
-              <StepHint>No setup — one click and FES AI knows it.</StepHint>
+              <StepHint>No setup. One click and FES AI knows it.</StepHint>
             )}
           </div>
         </div>

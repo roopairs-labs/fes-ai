@@ -281,7 +281,7 @@ function DataLockedRow({ title }: { title: string }) {
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-[13.5px]/5 font-medium">{title}</span>
         <span className="truncate text-[11.5px]/4 text-muted-foreground">
-          Not shown here — it reads live data from connected apps
+          Not shown here: it reads live data from connected apps
         </span>
       </span>
     </div>

@@ -20,7 +20,7 @@ const SOFT_REASONS: Record<string, string> = {
   paid: "Syncing past chats is available on paid plans.",
   running: "A sync is already running.",
   cooldown: "You can sync your past chats once a day.",
-  empty: "Nothing new to sync — memory is already up to date.",
+  empty: "Nothing new to sync. Memory is already up to date.",
   disabled: "Turn memory on first, then sync.",
 };
 

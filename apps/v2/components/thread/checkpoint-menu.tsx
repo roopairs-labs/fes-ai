@@ -85,7 +85,7 @@ export function CheckpointMenu({
         open={confirming === "rollback"}
         onOpenChange={(open) => setConfirming(open ? "rollback" : null)}
         title="Roll back to this point?"
-        message="Everything after this message will be deleted from the thread. This can't be undone — branch off first if you want to keep both timelines."
+        message="Everything after this message will be deleted from the thread. This can't be undone. Branch off first if you want to keep both timelines."
         confirmLabel="Roll back"
         destructive
         onConfirm={() => onRollback?.()}

@@ -77,7 +77,7 @@ function artifactBlock(
     const doc = thread.documents[ref.refId];
     if (!doc) return null;
     const link = doc.shortId
-      ? ` — [open](${origin}${documentPath(doc.shortId)})`
+      ? ` · [open](${origin}${documentPath(doc.shortId)})`
       : "";
     if (ref.op === "edit") {
       return `*Updated document "${doc.title}"${editSuffix(ref.editCount)}*${link}`;
@@ -94,7 +94,7 @@ function artifactBlock(
   /* A locked artifact has no body and no link to offer — the transcript says
      it existed and why it isn't here, rather than pointing at nothing. */
   if (visual.dataLocked) {
-    return `*"${visual.title}" isn't included — it reads live data from connected apps.*`;
+    return `*"${visual.title}" isn't included: it reads live data from connected apps.*`;
   }
   const label =
     visual.runtime === "react"
@@ -103,7 +103,7 @@ function artifactBlock(
         ? "Page"
         : "Visual";
   const link = visual.shortId
-    ? ` — [view](${origin}${visualPath(visual.shortId)})`
+    ? ` · [view](${origin}${visualPath(visual.shortId)})`
     : "";
   if (ref.op === "edit") {
     return `*Updated ${label.toLowerCase()} "${visual.title}"${editSuffix(ref.editCount)}*${link}`;

@@ -114,7 +114,7 @@ export function IntegrationsView() {
     showToast(
       ok
         ? "Connected."
-        : (error ?? "The sign-in didn't finish — try connecting again."),
+        : (error ?? "The sign-in didn't finish. Try connecting again."),
     );
   });
 
@@ -207,7 +207,7 @@ export function IntegrationsView() {
               Integrations
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Teach FES AI new tricks — plug in the tools you already use.
+              Teach FES AI new tricks. Plug in the tools you already use.
             </p>
           </div>
           <label className="flex h-9 w-full max-w-[260px] items-center gap-2 rounded-full bg-well px-3.5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_var(--ring)] max-md:max-w-full">
@@ -271,12 +271,12 @@ export function IntegrationsView() {
                   q ? (
                     <EmptyState
                       title={`Nothing matching "${query.trim()}"`}
-                      body="Try a different name — or clear the search to see everything."
+                      body="Try a different name, or clear the search to see everything."
                     />
                   ) : (
                     <EmptyState
                       title="Nothing on the shelves yet"
-                      body="The store is warming up — approved integrations will show up here as developers publish them."
+                      body="The store is warming up. Approved integrations will show up here as developers publish them."
                     />
                   )
                 ) : browseShelves ? (
@@ -300,7 +300,7 @@ export function IntegrationsView() {
                 q ? (
                   <EmptyState
                     title={`Nothing matching "${query.trim()}"`}
-                    body="Try a different name — or clear the search to see everything."
+                    body="Try a different name, or clear the search to see everything."
                   />
                 ) : (
                   <EmptyState

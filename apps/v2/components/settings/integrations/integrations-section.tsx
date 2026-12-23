@@ -33,7 +33,7 @@ export function IntegrationsSection() {
      words need saying. */
   useOAuthResult(({ ok, error }) => {
     showToast(
-      ok ? "Connected." : (error ?? "The sign-in didn't finish — try again."),
+      ok ? "Connected." : (error ?? "The sign-in didn't finish. Try again."),
     );
   });
 
@@ -43,7 +43,7 @@ export function IntegrationsSection() {
     <>
       <SettingsHeader
         title="Integrations"
-        description="Your connected apps, skills, and MCP servers — the store lives at Integrations in the sidebar."
+        description="Your connected apps, skills, and MCP servers. The store lives at Integrations in the sidebar."
       />
       {/* Roomy gaps: each group is heading + card, and the whitespace is
           what tells them apart — gap-4 read as one continuous list. */}

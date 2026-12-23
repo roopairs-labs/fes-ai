@@ -63,7 +63,7 @@ export function MemorySection() {
             <SettingsRow
               icon={IconBrain}
               title="Memory is a paid perk"
-              description="FES AI picks up your preferences, projects, and context as you chat, then brings them to every new one — and you get to edit every last bit of it here."
+              description="FES AI picks up your preferences, projects, and context as you chat, then brings them to every new one, and you get to edit every last bit of it here."
               control={
                 <Button onClick={openPricing}>
                   <IconSparkles size={15} stroke={2} />
@@ -83,7 +83,7 @@ export function MemorySection() {
             <SettingsCard>
               <SettingsRow
                 title="Use memory"
-                description="Let FES AI draw on what it knows about you and keep learning from new chats. Turning it off pauses both — nothing already saved is deleted."
+                description="Let FES AI draw on what it knows about you and keep learning from new chats. Turning it off pauses both. Nothing already saved is deleted."
                 control={<SupermemoryToggle />}
               />
             </SettingsCard>

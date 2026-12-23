@@ -106,7 +106,7 @@ function buildTrend(
   let projection: Trend["projection"] = null;
   let verdict: string;
   if (used >= limit) {
-    verdict = "Limit hit — the reset takes it from here.";
+    verdict = "Limit hit. The reset takes it from here.";
   } else if (rate <= 0) {
     verdict = isFree ? "No messages used lately." : "No spend lately.";
   } else {
@@ -178,7 +178,7 @@ export function UsageTrendCard({ rows }: { rows: UsageRow[] | undefined }) {
         <div className="p-4">
           <span className="text-sm font-medium">The pace</span>
           <p className="mt-1 text-[13px]/[18px] text-muted-foreground">
-            Unlimited plan — nothing to pace.
+            Unlimited plan. Nothing to pace.
           </p>
         </div>
       </SettingsCard>

@@ -343,7 +343,7 @@ export function ModelMixCard({ rows }: { rows: UsageRow[] | undefined }) {
         ) : slices.length === 0 ? (
           <div className="flex flex-1 items-center justify-center px-4 py-10 text-center text-[13px]/[18px] text-muted-foreground">
             {mode === "tokens"
-              ? "No token counts in this window — new messages carry them."
+              ? "No token counts in this window. New messages carry them."
               : messageMode
                 ? "No messages in this window."
                 : "Nothing spent in this window."}

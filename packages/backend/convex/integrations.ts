@@ -151,7 +151,7 @@ function normalizeIconSvg(raw: string | undefined): string | undefined {
   const svg = raw?.trim();
   if (!svg) return undefined;
   if (svg.length > MAX_ICON_SVG_LENGTH) {
-    throw new Error("That icon SVG is too large — keep it under 32 KB.");
+    throw new Error("That icon SVG is too large. Keep it under 32 KB.");
   }
   if (!svg.toLowerCase().includes("<svg")) {
     throw new Error("The icon needs to be an SVG.");
@@ -290,14 +290,14 @@ export const scanTools = action({
         return {
           ok: false,
           tools: [],
-          error: "That sign-in has expired — connect again.",
+          error: "That sign-in has expired. Connect again.",
         };
       }
       if (flow.status !== "connected" || !flow.accessTokenCipher) {
         return {
           ok: false,
           tools: [],
-          error: "Not connected yet — finish signing in first.",
+          error: "Not connected yet. Finish signing in first.",
         };
       }
       headers.push({

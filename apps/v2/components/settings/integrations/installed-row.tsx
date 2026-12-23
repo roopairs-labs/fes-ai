@@ -63,8 +63,8 @@ export function integrationStatus(item: InstalledIntegration): RowStatus {
     return {
       icon: IconAlertTriangleFilled,
       text: canReconnect(item)
-        ? "Sign-in expired — reconnect to keep using this"
-        : "Credentials stopped working — reinstall with fresh keys",
+        ? "Sign-in expired. Reconnect to keep using this"
+        : "Credentials stopped working. Reinstall with fresh keys",
       className: "text-destructive",
     };
   }
