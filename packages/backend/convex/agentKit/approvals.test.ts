@@ -463,3 +463,55 @@ describe("approval rows follow the chat's lifecycle (item 5)", () => {
     );
   });
 });
+
+describe("branching and rollback (item 6)", () => {
+  test("a branch copies the card inert: no approval id, shown as cancelled", async () => {
+    const { t, request, threadId, assistantId } = await setup();
+    await request();
+    const newThreadId = await t
+      .withIdentity(alice)
+      .mutation(api.threads.branchThread, { threadId, messageId: assistantId })
+      .then((result: unknown) =>
+        typeof result === "string" ? result : (result as { threadId: string }).threadId,
+      );
+    const copied = await t.run((ctx) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_created_at", (q) =>
+          q.eq("threadId", newThreadId as Id<"threads">),
+        )
+        .collect(),
+    );
+    const card = copied.flatMap((m) => m.phases ?? []).find((p) => p.kind === "approval");
+    expect(card).toBeDefined();
+    expect(card).not.toHaveProperty("approvalId");
+    expect(card).toMatchObject({ outcome: "cancelled" });
+  });
+
+  test("an approval whose reply was deleted can't be answered", async () => {
+    const { t, request, decide, assistantId } = await setup();
+    const approvalId = await request();
+    await t.run((ctx) => ctx.db.delete(assistantId));
+    await expect(decide(approvalId)).rejects.toThrow(/doesn't exist/);
+  });
+
+  test("rolling back past the card deletes its approval", async () => {
+    const { t, request, decide, threadId } = await setup();
+    const checkpoint = await t.run((ctx) =>
+      ctx.db.insert("messages", {
+        threadId,
+        userId: "alice",
+        role: "user",
+        content: "Open a work order",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const approvalId = await request();
+    await t
+      .withIdentity(alice)
+      .mutation(api.threads.rollbackToMessage, { threadId, messageId: checkpoint });
+    expect(await t.run((ctx) => ctx.db.get(approvalId))).toBeNull();
+    await expect(decide(approvalId)).rejects.toThrow(/doesn't exist/);
+  });
+});
