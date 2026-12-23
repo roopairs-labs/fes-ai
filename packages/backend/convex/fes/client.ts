@@ -86,17 +86,7 @@ export function createFesClient(config: FesClientConfig): FesClient {
         signal,
       });
     } catch (error) {
-      if (signal.aborted) {
-        throw new FesDirectoryError(
-          "timeout",
-          "FES Directory took too long to answer. Try again in a moment.",
-        );
-      }
-      logDetail("fetch failed", errorText(error));
-      throw new FesDirectoryError(
-        "unreachable",
-        "Couldn't reach FES Directory. Try again in a moment.",
-      );
+      throw transportError(error, signal);
     }
     if (!response.ok) throw httpError(response.status);
     return response;
@@ -150,6 +140,11 @@ export function createFesClient(config: FesClientConfig): FesClient {
         }
         if (message.error) throw rpcError(message.error);
         return parseToolResult(tool, message.result);
+      } catch (error) {
+        /* Reading a body can stall or drop after the headers arrived, and the
+           deadline aborts it too, so it fails the same way a fetch does. */
+        if (error instanceof FesDirectoryError) throw error;
+        throw transportError(error, controller.signal);
       } finally {
         clearTimeout(timer);
       }
@@ -244,6 +239,21 @@ async function readRpcMessage(
     }
   }
   return null;
+}
+
+/** A failed fetch or body read: the deadline, or a dropped connection. */
+function transportError(error: unknown, signal: AbortSignal): FesDirectoryError {
+  if (signal.aborted) {
+    return new FesDirectoryError(
+      "timeout",
+      "FES Directory took too long to answer. Try again in a moment.",
+    );
+  }
+  logDetail("connection failed", errorText(error));
+  return new FesDirectoryError(
+    "unreachable",
+    "Couldn't reach FES Directory. Try again in a moment.",
+  );
 }
 
 function httpError(status: number): FesDirectoryError {

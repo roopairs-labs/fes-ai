@@ -115,6 +115,25 @@ describe("FES client", () => {
     await expect(call).rejects.toMatchObject({ code: "timeout" });
   });
 
+  test("times out with the same typed error when the body stalls mid-read", async () => {
+    const stall = ((_url: string, init: RequestInit) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              init.signal?.addEventListener("abort", () =>
+                controller.error(new DOMException("aborted", "AbortError")),
+              );
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+      )) as typeof fetch;
+    const call = createFesClient({ url: "https://x", fetch: stall, timeoutMs: 20 }).call("list_brands", {});
+    await expect(call).rejects.toMatchObject({ code: "timeout" });
+    await expect(call).rejects.toThrow("FES Directory took too long to answer");
+  });
+
   test("surfaces tool errors and contract mismatches as FesDirectoryError", () => {
     expect(() =>
       parseToolResult("get_company", {
