@@ -1,5 +1,6 @@
 import { type Infer, v } from "convex/values";
 
+import { approvalPhaseFields } from "./agentKit/validators";
 import { type FesPhaseKind, isFesPhaseKind } from "./fes/kinds";
 
 export const attachmentValidator = v.object({
@@ -424,6 +425,9 @@ export const phaseValidator = v.union(
   fesPhaseValidator("fes_brands"),
   fesPhaseValidator("fes_compare"),
   fesPhaseValidator("fes_locator"),
+  // An agent's request to take an action, and the user's answer
+  // (convex/agentApprovals.ts). Written settled, never pending.
+  v.object(approvalPhaseFields),
 );
 
 export type MessagePhase = Infer<typeof phaseValidator>;

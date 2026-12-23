@@ -10,6 +10,7 @@ import { ChartCard } from "./chart/chart-card";
 import { HtmlCard } from "./artifacts/html-card";
 import { GeneratingImageFrame, MorphingImage } from "./generated-image";
 import { QuestionCard } from "./question-card";
+import { ApprovalCard } from "./approval-card";
 import { WeatherWidget } from "./weather/weather-widget";
 import { FES_RENDERERS } from "./fes/renderers";
 import type { PhaseRendererRegistry } from "./phase-renderer";
@@ -60,6 +61,8 @@ const PHASE_RENDERERS: PhaseRendererRegistry = {
     ),
   question: ({ phase, key }) =>
     phase.pending ? null : <QuestionCard key={key} phase={phase} />,
+  approval: ({ phase, key }) =>
+    phase.pending ? null : <ApprovalCard key={key} phase={phase} />,
   image: ({ phase, key }) => {
     if (!isImageCardPhase(phase)) return null;
     const images = phase.images ?? [];

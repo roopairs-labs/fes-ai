@@ -144,6 +144,12 @@ export type MessagePhase = {
   questions?: QuestionSpec[];
   answers?: QuestionAnswer[];
   answered?: boolean;
+  /* Approval cards (an agent asking to take an action): the exact call,
+     and the user's decision once they answer (convex/agentApprovals.ts). */
+  approvalId?: string;
+  agentName?: string;
+  arguments?: string;
+  decision?: "approved" | "denied";
   /* FES Directory results (fes_* kinds): the parsed tool result, typed by
      the backend contract (convex/fes/schemas.ts). fes_locator carries a
      manufacturer_locator result instead (convex/fes/locatorTypes.ts). */
@@ -451,6 +457,9 @@ export type SendMessageArgs = {
      verifies ownership and preloads: integration tools, skill text. */
   integrations?: { serverId: string; name: string }[];
   skills?: { installId: string; name: string }[];
+  /* Run a new chat as this agent (convex/agents.ts). Ignored for an
+     existing thread, which switches agents through its own mutation. */
+  agentId?: string;
 };
 
 const WIRE_MODEL_KEYS = ["Auto", "Fast", "Basic", "Max", "Image"] as const;
@@ -593,6 +602,7 @@ export function useMessageActions() {
       incognito,
       integrations,
       skills,
+      agentId,
     }: SendMessageArgs): Promise<string> => {
       const startedAt = performance.now();
       let result;
@@ -601,6 +611,7 @@ export function useMessageActions() {
           threadId: threadId ? (threadId as Id<"threads">) : undefined,
           content: text,
           ...(incognito ? { incognito: true } : {}),
+          ...(agentId && !threadId ? { agentId } : {}),
           ...(attachments.length > 0
             ? {
                 attachments: attachments.map((file) => ({

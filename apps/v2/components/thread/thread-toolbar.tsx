@@ -1,5 +1,6 @@
 "use client";
 
+import { AgentBadge } from "@/components/agents/agent-badge";
 import { ThreadFilesMenu } from "./thread-files-menu";
 import { ThreadShare } from "./thread-share";
 
@@ -23,6 +24,7 @@ export function ThreadToolbar({
   if (locked) return null;
   return (
     <div className="flex items-center gap-1.5">
+      <AgentBadge threadId={threadId} />
       <ThreadFilesMenu threadId={threadId} />
       <ThreadShare key={threadId} threadId={threadId} />
     </div>

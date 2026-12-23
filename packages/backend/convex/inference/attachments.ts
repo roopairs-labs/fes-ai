@@ -197,6 +197,8 @@ export type AssistantHistoryPhase = {
   htmlId?: string;
   questions?: { prompt: string }[];
   answered?: boolean;
+  arguments?: string;
+  decision?: string;
 };
 
 export type HistoryEventOptions = {
@@ -315,6 +317,20 @@ export function assistantHistoryEvents(
     if (!label) continue;
     events.push(
       `Integration action already attempted: ${label} (${phase.ok === false ? "failed" : "succeeded"}). Do not repeat the same action on a follow-up unless the user explicitly asks to retry, refresh, or run it again.`,
+    );
+  }
+  // Approval cards (agents that may take actions). The exact arguments are
+  // replayed so an approved call can be re-issued unchanged: the server only
+  // runs the call the user approved, byte for byte.
+  for (const phase of message.phases ?? []) {
+    if (phase.kind !== "approval" || !phase.tool) continue;
+    const call = `"${phase.tool}" on ${phase.server ?? "an integration"} with arguments ${phase.arguments ?? "{}"}`;
+    events.push(
+      phase.decision === "approved"
+        ? `whirl asked to run ${call}; the user approved it. If it has not run yet, call it again with exactly these arguments.`
+        : phase.decision === "denied"
+          ? `whirl asked to run ${call}; the user denied it. Do not run it.`
+          : `whirl asked to run ${call}; the user has not answered the approval card. It did not run.`,
     );
   }
   return events;

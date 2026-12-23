@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type RefObject,
+  type ReactNode,
 } from "react";
 import { IconCloudUpload } from "@tabler/icons-react";
 import { useConvexAuth } from "convex/react";
@@ -169,6 +170,7 @@ export function Composer({
   question = null,
   onQuestionAnswered,
   actionsRef,
+  accessory,
 }: {
   value: string;
   onValueChange: (value: string) => void;
@@ -223,6 +225,9 @@ export function Composer({
    *  (model, search and thinking gates), as Enter would: a home starter
    *  chip sends its question this way. */
   actionsRef?: RefObject<ComposerActions | null>;
+  /** An extra control for the pill's right corner, ahead of the model chip
+   *  (the chat face puts the agent picker here). */
+  accessory?: ReactNode;
 }) {
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
   const ref = textareaRef ?? fallbackRef;
@@ -997,6 +1002,7 @@ export function Composer({
                   ref={rightRef}
                   className="absolute right-2 bottom-2 flex items-center gap-1.5"
                 >
+                  {accessory}
                   <ModelSelect
                     value={model}
                     onValueChange={onModelChange}

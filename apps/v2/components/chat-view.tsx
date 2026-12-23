@@ -60,6 +60,8 @@ import type { QueuedTurn } from "./composer-queue";
 import { ArtifactPanel } from "./thread/artifacts/artifact-panel";
 import { SectionErrorBoundary } from "./errors/section-error-boundary";
 import { ThreadToolbar } from "./thread/thread-toolbar";
+import { AgentPicker } from "./agents/agent-picker";
+import { setNextChatAgent, useChatAgent } from "@/lib/agents";
 import { ThreadErrorBoundary, ThreadView } from "./thread/thread-view";
 import { ComposerStatusPills } from "./system-status";
 
@@ -135,6 +137,9 @@ export function ChatView({
   const knownLocked = useKnownLocked(threadId);
   const isLocked = activeThread ? activeThread.locked === true : knownLocked;
   const lockIsOpen = useIsThreadOpen(isLocked ? threadId : null);
+  /* Who answers: the chat's agent, or on home the pick for the next chat.
+     Locked chats run in this tab with no server tools, so no agents there. */
+  const chatAgent = useChatAgent(threadId, !isLocked);
   /* Session replay records the DOM, so a locked chat on screen is a locked
      chat in a recording — the transcript, and the password on its way into
      the composer. Held off for the whole visit to the thread, not just
@@ -395,8 +400,13 @@ export function ChatView({
         incognito: incognito.enabled,
         integrations: mentions.integrations,
         skills: mentions.skills,
+        ...(!threadId && chatAgent.agentKey
+          ? { agentId: chatAgent.agentKey }
+          : {}),
       });
       setComposerDraft("");
+      /* The pick belonged to this new chat; the next one starts plain. */
+      if (!threadId) setNextChatAgent(null);
       /* Incognito never navigates — the thread id latches into the store
          and the URL keeps pretending nothing happened. */
       if (incognito.enabled) latchIncognitoThread(targetThreadId);
@@ -623,6 +633,14 @@ export function ChatView({
                 onSubmit={submit}
                 model={model}
                 onModelChange={setModel}
+                accessory={
+                  isAuthenticated && !isLocked ? (
+                    <AgentPicker
+                      value={chatAgent.agentKey}
+                      onChange={chatAgent.setAgentKey}
+                    />
+                  ) : undefined
+                }
                 textareaRef={composerRef}
                 floating={inThread}
                 isGenerating={inThread && isGenerating}

@@ -1,0 +1,126 @@
+"use client";
+
+import { useCallback, useSyncExternalStore } from "react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
+
+import { api } from "@whirl/backend/convex/_generated/api";
+import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+import {
+  BUILTIN_TOOL_LABELS,
+  PERMISSION_LABELS,
+  type AgentSpecInput,
+  type ResolvedAgent,
+} from "@whirl/backend/convex/agentKit/spec";
+import { errorText } from "./integrations-data";
+import { showToast } from "./toasts";
+
+/* Client bindings for agents (convex/agents.ts): the list, the mutators,
+   which agent a chat runs as, and the pick for the next new chat. */
+
+export type Agent = ResolvedAgent & { updatedAt?: number };
+export type AgentInput = AgentSpecInput;
+
+/** Starter agents (always) plus the user's own (when signed in). */
+export function useAgents() {
+  const { isAuthenticated } = useConvexAuth();
+  const list = useQuery(api.agents.listAgents, {});
+  return {
+    starters: list?.starters as Agent[] | undefined,
+    mine: (isAuthenticated ? list?.mine : []) as Agent[] | undefined,
+    createAgent: useMutation(api.agents.createAgent),
+    updateAgent: useMutation(api.agents.updateAgent),
+    removeAgent: useMutation(api.agents.removeAgent),
+  };
+}
+
+/** The recipe without its identity, ready to prefill a form or save. */
+export function toAgentInput(agent: Agent): AgentInput {
+  return {
+    name: agent.name,
+    description: agent.description,
+    instructions: agent.instructions,
+    tools: {
+      builtin: [...agent.tools.builtin],
+      integrations: [...agent.tools.integrations],
+    },
+    skills: [...agent.skills],
+    permissions: { mode: agent.permissions.mode },
+    trigger: { kind: agent.trigger.kind },
+  };
+}
+
+/** Short human labels for what an agent can reach. */
+export function agentCapabilityLabels(agent: Agent): string[] {
+  return [
+    ...agent.tools.builtin.map((grant) => BUILTIN_TOOL_LABELS[grant].label),
+    ...agent.tools.integrations,
+    ...agent.skills.map((skill) => `${skill} skill`),
+  ];
+}
+
+export function permissionLabel(mode: Agent["permissions"]["mode"]): string {
+  return PERMISSION_LABELS[mode].label;
+}
+
+/* The agent picked for the next new chat. A module store, so the Agents
+   page can hand a pick to the composer on the chat face. */
+let nextChatAgent: string | null = null;
+const listeners = new Set<() => void>();
+
+function subscribe(onChange: () => void) {
+  listeners.add(onChange);
+  return () => {
+    listeners.delete(onChange);
+  };
+}
+
+export function setNextChatAgent(key: string | null): void {
+  if (key === nextChatAgent) return;
+  nextChatAgent = key;
+  for (const listener of listeners) listener();
+}
+
+export function useNextChatAgent(): string | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => nextChatAgent,
+    () => null,
+  );
+}
+
+/**
+ * Which agent the composer is set to. In a chat it is the chat's own agent
+ * (stored on the thread); on home it is the pick for the next new chat.
+ */
+export function useChatAgent(threadId: string | null, enabled: boolean) {
+  const { isAuthenticated } = useConvexAuth();
+  const live = useQuery(
+    api.agents.threadAgent,
+    threadId && enabled && isAuthenticated
+      ? { threadId: threadId as Id<"threads"> }
+      : "skip",
+  );
+  const pending = useNextChatAgent();
+  const setThreadAgent = useMutation(api.agents.setThreadAgent);
+
+  const setAgentKey = useCallback(
+    (key: string | null) => {
+      if (!threadId) {
+        setNextChatAgent(key);
+        return;
+      }
+      setThreadAgent({
+        threadId: threadId as Id<"threads">,
+        agentKey: key,
+      }).catch((error: unknown) =>
+        showToast(errorText(error, "Couldn't switch agents. Try again.")),
+      );
+    },
+    [threadId, setThreadAgent],
+  );
+
+  return {
+    agentKey: threadId ? (live?.key ?? null) : pending,
+    setAgentKey,
+  };
+}
