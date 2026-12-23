@@ -1,0 +1,57 @@
+# @fes/connectors
+
+Typed connectors for public commercial food equipment locators: OEM service networks, dealer and rep lists, and trade directories. Every connector returns the same `Listing` shape with an honest evidence label such as "Listed by Hobart".
+
+This package only exports an API. The native chat tools and the MCP server call it. It holds no Dirstarter code and no secrets.
+
+## Use
+
+```ts
+import { createConnectorClient, search } from "@fes/connectors";
+
+const result = await search({ zip: "94122", brand: "Hobart", radiusMiles: 50 });
+result.results; // Listing & { distanceMiles }, nearest first
+result.sources; // per connector: ok (count), skipped (reason) or error (message)
+
+// One client per process keeps robots.txt, rate limits and full lists cached.
+const client = createConnectorClient({ cacheTtlMs: 6 * 60 * 60 * 1000 });
+await client.run("alto-shaam", { lat: 37.76, lng: -122.48 });
+```
+
+`search` takes a ZIP or a lat/lng, plus optional `brand`, `kind` (`service_agent`, `dealer`, `parts`, `rep`, `corporate`) and `radiusMiles` (default 50, max 250). A ZIP is turned into a point with Zippopotam unless you pass `geocodeZip`. Rows without coordinates are left out, since they cannot be placed inside the radius. A brand filter skips brand-agnostic sources such as CFESA, because they do not say which brands a member covers.
+
+## Connectors and terms
+
+| id | Source | Mode | Kinds | Terms |
+|---|---|---|---|---|
+| `cfesa` | CFESA member directory (Directorist REST) | full list | service_agent | allowed |
+| `hobart` | Hobart Find Service (embedded settings + ZIP search) | full list | service_agent, parts, dealer, corporate | unclear |
+| `alto-shaam` | Alto-Shaam How to Buy (`RsdListing/GetData`) | full list | service_agent, dealer, rep | unclear |
+| `hoshizaki` | Hoshizaki service rep locator (embedded `accountData`) | full list | service_agent | unclear |
+| `true-mfg` | True service locator (WP Store Locator) | near point | service_agent | allowed |
+| `pitco` | Pitco ASAP locator (generic Bullseye client) | near ZIP | service_agent | unclear |
+| `welbilt-kitchencare`, `parts-town`, `allpoints`, `webstaurantstore`, `henny-penny`, `middleby-advantage` | | | | blocked |
+
+The stance, recorded per connector in code:
+
+- **allowed**: robots.txt allows the path and the terms have no anti-automation clause.
+- **unclear**: robots.txt allows the path, but no readable terms were found. Unclear is not permission. Re-check before launch.
+- **blocked**: the terms ban automated access or robots.txt disallows the path. A blocked source has no fetch code, and `getConnector` / `client.run` throw `ConnectorBlockedError` for it. The reason is in `src/registry.ts`.
+
+Every request goes through `PoliteHttp`: a User-Agent that names FES AI and links here, a 15 s timeout, robots.txt read before the first request to each host (cached for 24 h), and requests to one host spaced by max(1 s, Crawl-delay). Hosts with Crawl-delay 10 (True) therefore take about 10 s on a cold client. Errors never echo a key from a URL. Full lists and the Bullseye page config are cached per client (6 h by default).
+
+Sign-in portals may run only under the user's own login. They are out of scope for this package today.
+
+## Add a connector
+
+1. Read the site's robots.txt and terms. If either forbids automation, add a `blocked(...)` entry to `BLOCKED_SOURCES` with the reason and stop.
+2. Watch the public page's own network calls and copy that request. Do not invent parameters.
+3. Create `src/connectors/<id>.ts` with three exported parts: a request builder (URL and options), a zod parser (`parseWith`) that is the only place raw data is trusted, and a normalizer to `Listing[]` with an evidence label in the source's own words. Compose them in a `Connector` with `terms`, `brands`, `kinds`, `coverage` and `needsZip`. Wrap full-list loads in `ctx.cached`.
+4. For a locator hosted on Bullseye, call `bullseyeConnector({...})` with the subdomain and interface name instead. The search key is read at runtime and must never be committed.
+5. Add a capture step to `scripts/capture-fixtures.ts`, run it once, and check the fixture for keys and emails. Add the route to `test/fixture-transport.ts` and a row to `fixtures/SOURCES.md`.
+6. Register it in `CONNECTORS` and add tests that assert real values from the fixture.
+
+```sh
+bun run typecheck
+bun test
+```

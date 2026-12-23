@@ -21,3 +21,8 @@ date	decision	picked	beat	why
 2026-12-22	support/integrations.ts (W5 edit vs W1 delete)	keep W1's delete	re-adding it for W5's isComposioReady change	the support agent is gone; W5's connector state still lives in connectors/state.ts
 2026-12-22	FES parser alignment	parse to fes-app's generated contract (docs/fes/fes-mcp-contract.json); a test parses every recorded transcript and fails if parsing drops a field	keeping the research-doc shapes	the transcripts are the real server; zod strips unknown keys silently, so notes and hasMore would vanish without the drop check
 2026-12-22	parser leniency kept	nullable url, optional card hours, optional check_coverage company	tightening to the contract exactly	accepting more than the server sends costs nothing; cards already fall back for each
+2026-12-22	industry connector test runner	bun test with fixture transport	vitest (backend's runner)	no vite install for a pure TS package; Bun is the repo tool
+2026-12-22	ZIP to point for connector search	Zippopotam via the polite client, injectable geocodeZip	bundled Census ZCTA table; Hobart zipsearch as geocoder	no 1 MB table in the repo; Hobart's lookup stays Hobart's evidence
+2026-12-22	contact emails in connector fixtures	blanked at capture	committing them as published	public repo; no parser or Listing field uses email (rule 12)
+2026-12-22	Hobart location kinds	Hobart's own filter labels by type (342 service, 481 parts, 341/560 dealer, 340 corporate)	title or tp heuristics	use the source's words; Hobart Service Bay Area stays a Parts Location as published
+2026-12-22	Hoshizaki residential-only reps	dropped in the normalizer	keeping all 1,241	out of scope for commercial food equipment
