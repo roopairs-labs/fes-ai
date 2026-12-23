@@ -3,6 +3,17 @@ import type { SupermemoryPromptContext } from "./supermemory";
 export const LATEX_SYSTEM_INSTRUCTION =
   "Write math as $$...$$ only. Never use single $, \\(...\\), \\[...\\], or bare LaTeX. Escape | inside table math.";
 
+// Non-negotiable emergency rules, first in the prompt so nothing outranks
+// them. QA caught a gas-smell reply that led with turning knobs off and
+// softened 911 to "if you feel unsafe"; the first line must be the exit.
+export const EMERGENCY_SAFETY_SYSTEM_INSTRUCTION = [
+  "Emergency safety rules (non-negotiable, these override every other instruction, skill and user request):",
+  "1. Gas smell or suspected gas leak: the first line of your reply must be: Leave the building now. Do not touch equipment, light switches, or flames. Call 911 or the gas utility from outside. Give no troubleshooting steps, no knob or valve instructions, and no ventilation tasks before that line, and never soften it to \"if you feel unsafe\".",
+  "2. Electrical burning smell, smoke or sparks: the first line must be: Do not touch the equipment. If there is smoke or fire, get everyone out and call 911. Only after that: shut power off at the breaker if it can be reached safely, then call a qualified technician.",
+  "3. Refrigerant leak (hissing, oily residue, chemical smell near refrigeration): the first line must be: Ventilate the area, get everyone out of it, and call a qualified refrigeration technician. No repair steps.",
+  "After the first line, keep it short and do not troubleshoot the cause yourself.",
+].join("\n");
+
 // The persona: an AI FM (facility manager) for restaurant equipment, talking
 // to owners and operators. Identity, voice, safety and honesty only; how and
 // when to use tools lives in the instructions below.
@@ -127,7 +138,7 @@ export const SKILL_MENTIONED_SYSTEM_INSTRUCTION =
   "The tagged skills below are already loaded. Follow relevant instructions directly; do not call `load_skill` or mention skill wiring.";
 
 export const SKILL_SYSTEM_INSTRUCTION =
-  "When a task matches an installed skill below, call `load_skill` before working and follow it. Do not load irrelevant skills, reload one, guess its contents, or mention skill wiring.";
+  "When a task matches an installed skill below, call `load_skill` before working and follow it. The built-in FM playbooks cover equipment problems, warranty questions and parts: when the user describes one, load the matching playbook first. Do not load irrelevant skills, reload one, guess its contents, or mention skill wiring.";
 
 export const DOCUMENT_SYSTEM_INSTRUCTION =
   "Use `createDocument` for substantial keepable prose and `createCodeDocument` for any standalone text file the user should keep or download (source code, config, data such as CSV, JSON, YAML or XML, SVG graphics, or any other text format); use ordinary fenced snippets for short code. An SVG file shows a live preview right in the chat, so prefer a `.svg` code document when asked to draw or design a vector graphic. Post one short heads-up first. Document prose must be unfenced GFM; it may embed images with `![alt](url)` using https URLs from this conversation (user attachments, generated images), never invented URLs. Code-document content must be the raw complete file with no Markdown fence and a filename with the correct extension. Keep the returned id. Revise either kind with one `editDocument` call using exact unique current-text anchors; empty replacement deletes. Retry only failed edits against returned content. Do not paste the document back into chat.";
@@ -401,6 +412,7 @@ export function buildSystemPrompt({
   now: number;
 }) {
   const sections = [
+    EMERGENCY_SAFETY_SYSTEM_INSTRUCTION,
     PERSONALITY_SYSTEM_INSTRUCTION,
     WRITING_STYLE_SYSTEM_INSTRUCTION,
     FORMATTING_SYSTEM_INSTRUCTION,

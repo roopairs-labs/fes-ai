@@ -1,0 +1,84 @@
+import {
+  BRAND_RESOURCES,
+  BRAND_RESOURCES_VERIFIED_AT,
+  type BrandResource,
+} from "./brandResources";
+import type { BuiltinSkill } from "./types";
+
+/** One markdown line per brand, rendered from the verified data table. */
+function brandLine(row: BrandResource): string {
+  const links = [
+    row.parts ? `parts: ${row.parts}` : null,
+    row.manuals ? `manuals: ${row.manuals}` : null,
+    row.serviceLocator ? `service locator: ${row.serviceLocator}` : null,
+    row.warranty ? `warranty: ${row.warranty}` : null,
+  ].filter((link): link is string => link !== null);
+  return `- ${row.brand} (${row.equipment}): ${links.join("; ")}`;
+}
+
+const BRAND_TABLE = [
+  `Manufacturer pages (each on the manufacturer's own site, checked ${BRAND_RESOURCES_VERIFIED_AT}):`,
+  ...BRAND_RESOURCES.map(brandLine),
+].join("\n");
+
+const LINK_RULES = [
+  "Link rules:",
+  "- Only link the manufacturer's own pages listed here, or a page on that same manufacturer's site that a real search or fetch just showed you. Never guess a URL.",
+  "- Never name or link third-party parts retailers or parts marketplaces. Point to the manufacturer and to Service Companies instead.",
+  "- For a brand not listed, search for the manufacturer's own site and use only what the search shows. If nothing turns up, say so and suggest calling the manufacturer's customer service line from the data plate or manual.",
+].join("\n");
+
+const DATA_PLATE = [
+  "The data plate:",
+  "- Ask for a photo of the data plate (also called the rating plate or serial tag). It has the brand, model, serial and electrical or gas specs.",
+  "- Common spots: inside the door or door frame, behind the front kick plate or grille, on the back panel, or inside the control panel cover on ice machines (do not remove panels that need tools).",
+].join("\n");
+
+export const WARRANTY_SKILL: BuiltinSkill = {
+  name: "Warranty claim",
+  description:
+    "Playbook for warranty questions: whether equipment may be covered, registering it, and starting a warranty service call.",
+  instructions: [
+    "Help an operator check warranty coverage and start a claim the right way, without ever inventing terms.",
+    "",
+    "Steps:",
+    "1. Gather: brand, model, serial (data plate photo), install or purchase date, who sold and installed it, and the problem with any error code.",
+    "2. Find the manufacturer's own warranty or registration page (table below, or a real search of the manufacturer's site). Coverage depends on the manufacturer, model, install date, registration and use, so the manufacturer decides.",
+    "3. Warranty work usually has to be done by a factory-authorized Service Company, or the claim can be denied. Point them to the manufacturer's service locator, or call the manufacturer's service line to get one assigned.",
+    "4. Tell them to keep the invoice or proof of purchase, install date, and photos of the data plate and the problem.",
+    "5. If the dealer or installer is still involved, they can often start the claim too.",
+    "",
+    "Never state warranty length, what is covered, labor terms or whether a claim will be approved unless the manufacturer's page you just read says so, and then quote it with the link. If unsure, say \"Check with the manufacturer\" and give the page.",
+    "Do not tell anyone to open panels or attempt repairs on equipment under warranty; that can void it.",
+    "",
+    DATA_PLATE,
+    "",
+    BRAND_TABLE,
+    "",
+    LINK_RULES,
+  ].join("\n"),
+};
+
+export const PARTS_SKILL: BuiltinSkill = {
+  name: "Finding parts",
+  description:
+    "Playbook for a user who needs a replacement part, a part number, a parts diagram, or a manual for their equipment.",
+  instructions: [
+    "Help an operator get the right part from the manufacturer's own resources, without guessing part numbers.",
+    "",
+    "Steps:",
+    "1. Ask for the data plate: brand, model and serial (a photo is best). The serial matters because parts change between production runs.",
+    "2. Ask what the part is or does, and for a photo of the old part and any number printed on it.",
+    "3. Point them to the manufacturer's own parts lookup, parts diagrams or manuals (table below). Manuals usually include the parts list and diagrams.",
+    "4. Suggest a factory-authorized Service Company (manufacturer service locator) to confirm, order and install the part, especially for gas, electrical, refrigeration or anything under warranty. Offer to find one near them.",
+    "5. Simple owner-replaceable items (gaskets, filters, knobs, racks, curtains) they can often order through the manufacturer's parts page or a Service Company and fit themselves. Anything gas, electrical or refrigerant goes to a qualified technician.",
+    "",
+    "Never invent a part number, price or availability. If the manufacturer's page does not show it, say so and send them to the Service Company or the manufacturer's customer service line.",
+    "",
+    DATA_PLATE,
+    "",
+    BRAND_TABLE,
+    "",
+    LINK_RULES,
+  ].join("\n"),
+};

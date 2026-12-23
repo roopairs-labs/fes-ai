@@ -119,6 +119,7 @@ import {
 import { resolveMcpLifecycleMetadata } from "./mcpMetadata";
 import { resolveMcpServerConfigs } from "./mcpResolve";
 import { createExaAnswerTool } from "./search";
+import { findBuiltinSkill, withBuiltinSkills } from "../builtinSkills";
 import { createLoadSkillTool, LOAD_SKILL_NAME } from "./skills";
 import { createWebFetchTool } from "./webFetch";
 import { createWeatherTool, type WeatherPhasePayload } from "./weather";
@@ -2055,36 +2056,38 @@ export async function runAssistantTurn(
         }
       }
 
-      // Installed skills ride the same paid gate as integrations: name +
-      // description in the prompt, one load_skill gateway tool to pull a
-      // skill's text on demand. A turn that never needs one pays nothing.
-      // @mentioned skills arrive with their instructions inlined — those go
+      // Skills: name + description in the prompt, one load_skill gateway
+      // tool to pull a skill's text on demand. FES AI's built-in FM
+      // playbooks (convex/builtinSkills) are listed for everyone, free or
+      // paid; store and custom installs ride the paid gate like integrations.
+      // @mentioned installs arrive with their instructions inlined: those go
       // straight into the prompt, and the tool treats them as already loaded.
-      let skillTools: Record<string, Tool> = {};
-      let installedSkills: { name: string; description?: string }[] = [];
-      let mentionedSkills: { name: string; instructions: string }[] = [];
-      if (isPaid && requestInfo.installedSkills.length > 0) {
-        installedSkills = requestInfo.installedSkills.map(
-          ({ name, description }) => ({ name, description }),
+      const userSkills = isPaid ? requestInfo.installedSkills : [];
+      const installedSkills: { name: string; description?: string }[] =
+        withBuiltinSkills(
+          userSkills.map(({ name, description }) => ({ name, description })),
         );
-        mentionedSkills = requestInfo.installedSkills.flatMap((skill) =>
-          skill.mentioned && skill.instructions
+      const mentionedSkills: { name: string; instructions: string }[] =
+        userSkills.flatMap((skill) =>
+          skill.mentioned &&
+          skill.instructions &&
+          !findBuiltinSkill(skill.name)
             ? [{ name: skill.name, instructions: skill.instructions }]
             : [],
         );
-        skillTools = {
-          [LOAD_SKILL_NAME]: createLoadSkillTool({
-            skills: installedSkills,
-            preloaded: mentionedSkills.map((skill) => skill.name),
-            fetchSkill: (name) =>
-              ctx.runQuery(internal.skillStore.loadSkillText, {
-                userId: customerId,
-                name,
-              }),
-            onLoaded: persistSkill,
-          }),
-        };
-      }
+      const skillTools: Record<string, Tool> = {
+        [LOAD_SKILL_NAME]: createLoadSkillTool({
+          skills: installedSkills,
+          preloaded: mentionedSkills.map((skill) => skill.name),
+          fetchSkill: async (name) =>
+            findBuiltinSkill(name) ??
+            (await ctx.runQuery(internal.skillStore.loadSkillText, {
+              userId: customerId,
+              name,
+            })),
+          onLoaded: persistSkill,
+        }),
+      };
 
       let memoryContext: SupermemoryPromptContext | undefined;
       if (memoryActive) {
@@ -2648,9 +2651,9 @@ export async function runAssistantTurn(
             // mcp_list_tools + mcp_call_tool. Empty unless paid + the user has
             // enabled servers; the real tools are discovered on demand.
             ...mcpTools,
-            // The gateway to the user's installed skills: load_skill pulls a
-            // skill's instruction text in on demand. Empty unless paid + the
-            // user has enabled skill installs.
+            // The skills gateway: load_skill pulls a skill's instruction text
+            // in on demand. Always wired, since the built-in FM playbooks are
+            // listed for every user.
             ...skillTools,
           },
           prepareStep: ({ steps, messages }) => {
