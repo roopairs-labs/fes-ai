@@ -820,6 +820,7 @@ export async function runAssistantTurn(
             onPhase: async (write) => {
               await runMutation(internal.fes.phases.finalize, {
                 assistantId: requestInfo.assistantId,
+                toolCallId: write.toolCallId,
                 contentOffset: text.length,
                 kind: write.kind,
                 ...("result" in write
@@ -2769,6 +2770,7 @@ export async function runAssistantTurn(
                               kind: FES_TOOLS[part.toolName].phase,
                               contentOffset: text.length,
                               pending: true,
+                              toolCallId: part.id,
                             })
                         : part.toolName === "createChart"
                           ? ({

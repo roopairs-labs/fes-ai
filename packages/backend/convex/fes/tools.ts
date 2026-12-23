@@ -14,9 +14,10 @@ import { errorForModel, summarizeForModel } from "./summary";
    message as a phase (the cards render from it), and hand the model a compact
    digest. The model never types numbers, hours or labels into the UI. */
 
-export type FesPhaseWrite =
-  | { kind: FesPhaseKind; result: FesResult }
-  | { kind: FesPhaseKind; error: string };
+export type FesPhaseWrite = { kind: FesPhaseKind; toolCallId: string } & (
+  | { result: FesResult }
+  | { error: string }
+);
 
 type JsonSchema = Record<string, unknown>;
 
@@ -180,18 +181,18 @@ export function createFesTools({
     const fesTool = tool({
       description: spec.description,
       inputSchema: jsonSchema<Record<string, unknown>>(spec.input),
-      execute: async (input) => {
+      execute: async (input, { toolCallId }) => {
         try {
           const output = await client.call(name, input);
           const result = { tool: name, input, output } as FesResult;
-          await onPhase({ kind, result });
+          await onPhase({ kind, toolCallId, result });
           return summarizeForModel(result);
         } catch (error) {
           const message =
             error instanceof FesDirectoryError
               ? error.message
               : "Something went wrong reading FES Directory.";
-          await onPhase({ kind, error: message });
+          await onPhase({ kind, toolCallId, error: message });
           return errorForModel(name, message);
         }
       },

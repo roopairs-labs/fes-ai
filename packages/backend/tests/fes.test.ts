@@ -200,7 +200,7 @@ describe("FES tools", () => {
       { toolCallId: "t", messages: [] } as never,
     )) as string;
     expect(writes).toEqual([
-      { kind: "fes_coverage", error: expect.stringContaining("lot of questions") },
+      { kind: "fes_coverage", toolCallId: "t", error: expect.stringContaining("lot of questions") },
     ]);
     expect(text).toContain("don't invent results");
   });
@@ -243,7 +243,9 @@ describe("FES upstream diagnostics", () => {
       } as never)) as string;
       expect(text).not.toContain("upstream-diagnostic");
       expect(JSON.stringify(writes)).not.toContain("upstream-diagnostic");
-      expect(writes).toEqual([{ kind: "fes_brands", error: expect.stringContaining("FES Directory") }]);
+      expect(writes).toEqual([
+        { kind: "fes_brands", toolCallId: "t", error: expect.stringContaining("FES Directory") },
+      ]);
       expect(logs).toHaveLength(1);
     } finally {
       restore();

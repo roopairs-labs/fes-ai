@@ -181,8 +181,10 @@ export const questionAnswerValidator = v.object({
    coverage check, brand results or a comparison. `fes` holds the parsed tool
    result ({ tool, input, output }, typed by fes/schemas.ts); it was checked
    with zod at the boundary, so it is stored as-is and old rows keep
-   validating when the contract grows. Opened pending on tool-input-start;
-   `error` carries a readable reason when the directory call failed. */
+   validating when the contract grows. Opened pending on tool-input-start
+   with the call's `toolCallId`, so parallel calls of one kind each fill their
+   own phase; `error` carries a readable reason when the directory call
+   failed. */
 function fesPhaseValidator<K extends FesPhaseKind>(kind: K) {
   return v.object({
     kind: v.literal(kind),
@@ -190,6 +192,7 @@ function fesPhaseValidator<K extends FesPhaseKind>(kind: K) {
     error: v.optional(v.string()),
     contentOffset: v.optional(v.number()),
     pending: v.optional(v.boolean()),
+    toolCallId: v.optional(v.string()),
   });
 }
 

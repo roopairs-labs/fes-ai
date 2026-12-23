@@ -7,6 +7,7 @@ export default defineConfig({
       "convex/slots/**/*.test.ts",
       "convex/modelKeys.test.ts",
       "convex/connectors/**/*.test.ts",
+      "convex/fes/**/*.test.ts",
     ],
   },
 });
