@@ -14,6 +14,10 @@ export type LocatorListing = {
   id: string;
   name: string;
   address: string | null;
+  /** Where the source puts the row, so the results map can pin it. Missing
+   *  on answers saved before the map, which read "Location not mapped". */
+  lat?: number | null;
+  lng?: number | null;
   miles: number;
   phone: string | null;
   website: string | null;
@@ -48,7 +52,7 @@ export type LocatorSourceStatus = {
 export type LocatorOutput = {
   brand: string;
   /** What the search was centered on: the ZIP, or the city and the ZIP that stood in for it. */
-  origin: { label: string; zip: string };
+  origin: { label: string; zip: string; lat?: number; lng?: number };
   radiusMiles: number;
   /** Manufacturer locator rows first, then CFESA, each nearest first. */
   results: LocatorListing[];

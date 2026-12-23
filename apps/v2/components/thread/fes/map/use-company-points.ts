@@ -18,7 +18,7 @@ export function useCompanyPoints(view: FesMapView): CompanyPoints {
   return useMemo(() => {
     const points = new Map<string, LngLat | null | undefined>();
     for (const company of view.companies) {
-      if (company.point) {
+      if (company.point || company.external) {
         points.set(company.slug, company.point);
         continue;
       }
@@ -40,7 +40,7 @@ export function useCompanyPoints(view: FesMapView): CompanyPoints {
 export function useLocateCompanies(view: FesMapView): void {
   const load = useAction(api.fes.actions.getCompany);
   const slugs = view.companies
-    .filter((company) => !company.point)
+    .filter((company) => !company.point && !company.external)
     .map((company) => company.slug)
     .join("\n");
 

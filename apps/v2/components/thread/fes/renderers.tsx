@@ -48,11 +48,19 @@ function fesRenderer<K extends FesPhaseKind>(
 
 /* manufacturer_locator results carry their own payload (fes/locatorTypes.ts),
    not a FES Directory tool result. */
-const renderLocatorPhase: PhaseRenderer = ({ phase, key, animate }) => {
+const renderLocatorPhase: PhaseRenderer = ({ phase, key, animate, order, messageId, phaseIndex, messageTerminal }) => {
   if (phase.pending) return <FesSkeleton key={key} rows={2} label="Checking manufacturer locators" />;
   if (phase.error) return <FesErrorNotice key={key} message={phase.error} />;
   if (!phase.fes) return null;
-  return <LocatorResults key={key} result={phase.fes as LocatorResult} animate={animate} />;
+  return (
+    <LocatorResults
+      key={key}
+      result={phase.fes as LocatorResult}
+      animate={animate}
+      mapId={`fes:${messageId ?? "thread"}:${phaseIndex ?? order}`}
+      live={!messageTerminal}
+    />
+  );
 };
 
 export const FES_RENDERERS = {

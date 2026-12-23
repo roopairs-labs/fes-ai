@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
-import { IconBuildingStore, IconPhoneFilled, IconX } from "@tabler/icons-react";
+import { IconBuildingStore, IconExternalLink, IconPhoneFilled, IconX } from "@tabler/icons-react";
 
 import { Button } from "@/components/ui/button";
 import { openCompanyPanel } from "@/lib/artifact-panel";
@@ -11,7 +11,8 @@ import { formatMiles, telHref } from "../fes-format";
 import type { FesMapView, MapCompany } from "./map-view";
 
 /* The highlighted Service Company, floating over the bottom of the map:
-   who it is, and the two next steps (call, or open the full profile). */
+   who it is, and the two next steps (call, or open the full profile). A
+   public locator row has no profile, so it shows its label and source. */
 export function SelectedCompanyCard({
   company,
   index,
@@ -63,15 +64,33 @@ export function SelectedCompanyCard({
             Call
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="ghost"
-          className="rounded-full px-3"
-          onClick={() => openCompanyPanel(company.slug, cachedCompanyProfile(company.slug), view)}
-        >
-          <IconBuildingStore />
-          Open profile
-        </Button>
+        {company.external ? (
+          <>
+            <span className="text-[12px]/4 text-muted-foreground">{company.external.label}</span>
+            {company.external.sourceUrl && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="rounded-full px-3"
+                nativeButton={false}
+                render={<a href={company.external.sourceUrl} target="_blank" rel="noopener noreferrer" />}
+              >
+                <IconExternalLink />
+                View source
+              </Button>
+            )}
+          </>
+        ) : (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="rounded-full px-3"
+            onClick={() => openCompanyPanel(company.slug, cachedCompanyProfile(company.slug), view)}
+          >
+            <IconBuildingStore />
+            Open profile
+          </Button>
+        )}
       </div>
     </motion.div>
   );

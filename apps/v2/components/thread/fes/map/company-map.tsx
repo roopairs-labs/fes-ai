@@ -5,6 +5,7 @@ import "./company-map.css";
 
 import { useEffect, useRef, useState } from "react";
 import {
+  type GeoJSONSource,
   LngLatBounds,
   Map as MapLibreMap,
   Marker,
@@ -20,11 +21,25 @@ import {
   updatePinElement,
   type MapPin,
 } from "./map-pins";
+import {
+  CLUSTER_MAX_ZOOM,
+  CLUSTER_RADIUS,
+  createClusterElement,
+  PIN_LAYER_ID,
+  PIN_SOURCE_ID,
+  pinFeatures,
+  readRendered,
+  updateClusterElement,
+  type PinFeatureCollection,
+} from "./map-clusters";
 import type { FesMapView } from "./map-view";
 
 /* The MapLibre map behind the FES results panel. Loaded on demand (see
    map-panel.tsx) so the chat page never pays for it. Tiles and styles come
-   from OpenFreeMap: free, no key, OpenStreetMap data. */
+   from OpenFreeMap: free, no key, OpenStreetMap data. Pins close together
+   (a Bay Area search) share a count bubble that zooms in on click; the
+   grouping is MapLibre's own GeoJSON cluster option (map-clusters.ts) and
+   the pins and bubbles stay DOM markers so they match the chat list. */
 
 /* MapLibre looks for its worker next to its own file, which a bundled chunk
    isn't. The worker is one self-contained file, so the bundler ships it as
@@ -43,7 +58,8 @@ const FIT_MAX_ZOOM = 12;
 const REFIT_DELAY_MS = 250;
 const CONTINENTAL_US: [number, number] = [-98.5, 39.5];
 
-type MarkerEntry = { marker: Marker; element: HTMLElement };
+type MarkerEntry = { marker: Marker; element: HTMLElement; onMap: boolean };
+type ClusterEntry = { marker: Marker; element: HTMLElement };
 
 export function CompanyMap({
   pins,
@@ -65,6 +81,9 @@ export function CompanyMap({
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [failed, setFailed] = useState(() => !canUseWebGL());
   const markersRef = useRef(new Map<string, MarkerEntry>());
+  const clustersRef = useRef(new Map<number, ClusterEntry>());
+  const dataRef = useRef<PinFeatureCollection>(pinFeatures([], null));
+  const selectedRef = useRef(selected);
   const onSelectRef = useRef(onSelect);
   const styleRef = useRef(dark ? STYLE_URL.dark : STYLE_URL.light);
   const userMovedRef = useRef(false);
@@ -96,6 +115,70 @@ export function CompanyMap({
     instance.touchZoomRotate.disableRotation();
     instance.addControl(new NavigationControl({ showCompass: false }), "top-right");
 
+    /* A theme swap (setStyle) drops sources, so the pin source comes back
+       on every style load, with the current pins. */
+    const addPinSource = () => {
+      if (instance.getSource(PIN_SOURCE_ID)) return;
+      instance.addSource(PIN_SOURCE_ID, {
+        type: "geojson",
+        data: dataRef.current,
+        cluster: true,
+        clusterRadius: CLUSTER_RADIUS,
+        clusterMaxZoom: CLUSTER_MAX_ZOOM,
+      });
+      /* Invisible: it only makes MapLibre build the clustered tiles that
+         the DOM markers are read from. */
+      instance.addLayer({
+        id: PIN_LAYER_ID,
+        type: "circle",
+        source: PIN_SOURCE_ID,
+        paint: { "circle-radius": 0, "circle-opacity": 0 },
+      });
+    };
+    instance.on("style.load", addPinSource);
+
+    /* After every frame, show each pin or bubble the source says stands
+       alone at this zoom, and hide the rest. */
+    const syncMarkers = () => {
+      if (!instance.getSource(PIN_SOURCE_ID) || !instance.isSourceLoaded(PIN_SOURCE_ID)) return;
+      const { slugs, clusters } = readRendered(
+        instance.querySourceFeatures(PIN_SOURCE_ID),
+        selectedRef.current,
+      );
+      for (const [slug, entry] of markersRef.current) {
+        const show = slugs.has(slug);
+        if (show === entry.onMap) continue;
+        if (show) entry.marker.addTo(instance);
+        else entry.marker.remove();
+        entry.onMap = show;
+      }
+      const bubbles = clustersRef.current;
+      const live = new Set(clusters.map((cluster) => cluster.id));
+      for (const [id, entry] of bubbles) {
+        if (live.has(id)) continue;
+        entry.marker.remove();
+        bubbles.delete(id);
+      }
+      for (const cluster of clusters) {
+        const lngLat: [number, number] = [cluster.point.lng, cluster.point.lat];
+        const existing = bubbles.get(cluster.id);
+        if (existing) {
+          existing.marker.setLngLat(lngLat);
+          updateClusterElement(existing.element, cluster.count);
+          continue;
+        }
+        const element = createClusterElement(cluster.count);
+        element.addEventListener("click", (event) => {
+          event.stopPropagation();
+          userMovedRef.current = true;
+          void zoomIntoCluster(instance, cluster.id, lngLat);
+        });
+        const marker = new Marker({ element, anchor: "center" }).setLngLat(lngLat).addTo(instance);
+        bubbles.set(cluster.id, { marker, element });
+      }
+    };
+    instance.on("render", syncMarkers);
+
     let loaded = false;
     const onLoad = () => {
       loaded = true;
@@ -118,10 +201,13 @@ export function CompanyMap({
     observer.observe(container);
 
     const markers = markersRef.current;
+    const bubbles = clustersRef.current;
     return () => {
       observer.disconnect();
       for (const { marker } of markers.values()) marker.remove();
+      for (const { marker } of bubbles.values()) marker.remove();
       markers.clear();
+      bubbles.clear();
       instance.remove();
     };
   }, []);
@@ -134,7 +220,7 @@ export function CompanyMap({
     map.setStyle(next);
   }, [map, dark]);
 
-  /* Keep one marker per pin. */
+  /* Keep one marker per pin; the render loop decides which are on the map. */
   useEffect(() => {
     if (!map) return;
     const markers = markersRef.current;
@@ -157,10 +243,21 @@ export function CompanyMap({
         event.stopPropagation();
         onSelectRef.current(pin.slug);
       });
-      const marker = new Marker({ element, anchor: "center" }).setLngLat(lngLat).addTo(map);
-      markers.set(pin.slug, { marker, element });
+      const marker = new Marker({ element, anchor: "center" }).setLngLat(lngLat);
+      markers.set(pin.slug, { marker, element, onMap: false });
     }
   }, [map, pins]);
+
+  /* Feed the clustered source. The selected pin is left out so it always
+     stands alone. */
+  useEffect(() => {
+    selectedRef.current = selected;
+    dataRef.current = pinFeatures(pins, selected);
+    if (!map) return;
+    const source = map.getSource<GeoJSONSource>(PIN_SOURCE_ID);
+    source?.setData(dataRef.current);
+    map.triggerRepaint();
+  }, [map, pins, selected]);
 
   /* The searched place, as a quiet dot under the pins. */
   useEffect(() => {
@@ -235,6 +332,19 @@ export function CompanyMap({
       )}
     </div>
   );
+}
+
+async function zoomIntoCluster(map: MapLibreMap, clusterId: number, center: [number, number]) {
+  const source = map.getSource<GeoJSONSource>(PIN_SOURCE_ID);
+  if (!source) return;
+  let zoom: number;
+  try {
+    zoom = await source.getClusterExpansionZoom(clusterId);
+  } catch {
+    /* The data changed under the bubble; a plain step in still helps. */
+    zoom = map.getZoom() + 2;
+  }
+  map.easeTo({ center, zoom, duration: prefersReducedMotion() ? 0 : 500 });
 }
 
 function fitPadding(map: MapLibreMap) {

@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { CompanyLocation, FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
 import { FES_FIXTURES, FES_PROFILE_FIXTURE } from "@/test/fixtures/fes";
+import { LOCATOR_FIXTURES } from "@/test/fixtures/fes-locator";
+import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import {
   cachedCompanyProfile,
   requestCompanyLocations,
@@ -18,8 +20,11 @@ import {
   mapViewFromCompare,
   mapViewFromCoverage,
   mapViewFromListings,
+  mapViewFromLocator,
   pickLocation,
 } from "./map-view";
+import { pinFeatures, readRendered } from "./map-clusters";
+import type { MapPin } from "./map-pins";
 import { SelectedCompanyCard } from "./selected-company-card";
 
 /* The results map: what each FES answer pins, which location wins, the
@@ -219,5 +224,70 @@ describe("the short list beside the map", () => {
       renderToStaticMarkup(<SelectedCompanyCard company={company} index={1} mapped={false} view={view} onDismiss={() => {}} />),
     );
     expect(unmapped).toContain("Location not mapped");
+  });
+});
+
+function locator(id: string): LocatorResult {
+  const found = LOCATOR_FIXTURES.find((entry) => entry.id === id);
+  if (!found?.phase.fes) throw new Error(`no fixture ${id}`);
+  return found.phase.fes as LocatorResult;
+}
+
+describe("locator rows on the map", () => {
+  test("rows with coordinates pin; the rest and the origin follow what the source gave", () => {
+    const view = mapViewFromLocator(locator("locator-bay-area"), "v");
+    expect(view.heading).toBe("True near 94122");
+    expect(view.origin).toEqual({ lat: 37.7593, lng: -122.4836, label: "94122" });
+    expect(view.companies).toHaveLength(8);
+    expect(view.companies[0].point).toEqual({ lat: 37.7786, lng: -122.3893 });
+    expect(view.companies[2].point).toBeNull();
+    expect(view.companies.every((company) => company.external)).toBe(true);
+    expect(view.companies[0].external).toEqual({
+      sourceUrl: "https://www.truemfg.com/service-locator/",
+      label: "Listed by True",
+    });
+  });
+
+  test("an answer saved before rows carried coordinates maps nothing", () => {
+    const view = mapViewFromLocator(locator("locator-mixed"), "v");
+    expect(view.origin).toBeNull();
+    expect(view.companies.every((company) => company.point === null)).toBe(true);
+  });
+
+  test("the selected locator row on the map: label and source, never a profile", () => {
+    const view = mapViewFromLocator(locator("locator-bay-area"), "v");
+    const markup = renderToStaticMarkup(
+      <SelectedCompanyCard company={view.companies[0]} index={1} mapped view={view} onDismiss={() => {}} />,
+    );
+    expect(text(markup)).toContain("Listed by True");
+    expect(text(markup)).toContain("View source");
+    expect(markup).toContain('href="https://www.truemfg.com/service-locator/"');
+    expect(text(markup)).not.toContain("Open profile");
+  });
+});
+
+describe("pin clustering", () => {
+  const pins: MapPin[] = [
+    { slug: "a", name: "A", index: 1, point: { lng: -122.4, lat: 37.7 } },
+    { slug: "b", name: "B", index: 2, point: { lng: -122.41, lat: 37.71 } },
+    { slug: "c", name: "C", index: 3, point: { lng: -121.9, lat: 37.3 } },
+  ];
+
+  test("the source gets every pin but the selected one", () => {
+    expect(pinFeatures(pins, null).features.map((f) => f.properties.slug)).toEqual(["a", "b", "c"]);
+    const data = pinFeatures(pins, "b");
+    expect(data.features.map((f) => f.properties.slug)).toEqual(["a", "c"]);
+    expect(data.features[0].geometry.coordinates).toEqual([-122.4, 37.7]);
+  });
+
+  test("rendered features split into standalone pins and count bubbles, deduplicated", () => {
+    const cluster = {
+      geometry: { type: "Point", coordinates: [-122.405, 37.705] },
+      properties: { cluster: true, cluster_id: 7, point_count: 2 },
+    };
+    const lone = { geometry: { type: "Point", coordinates: [-121.9, 37.3] }, properties: { slug: "c", index: 3 } };
+    const { slugs, clusters } = readRendered([cluster, lone, cluster, lone], "b");
+    expect([...slugs].sort()).toEqual(["b", "c"]);
+    expect(clusters).toEqual([{ id: 7, count: 2, point: { lng: -122.405, lat: 37.705 } }]);
   });
 });

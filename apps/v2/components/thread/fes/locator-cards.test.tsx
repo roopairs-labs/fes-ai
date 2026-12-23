@@ -64,6 +64,25 @@ describe("locator cards", () => {
     expect(markup).toContain('href="tel:4155550123"');
   });
 
+  test("rows use the short list look: numbered, hours in the meta line", () => {
+    const markup = html("locator-mixed");
+    expect(markup).toContain('data-slug="true-mfg:sunset refrigeration:1 main st"');
+    expect(render("locator-mixed")).toContain("1 Main St, San Francisco, CA 94122 · 2.4 mi · Hours not confirmed");
+  });
+
+  test("rows without coordinates say Location not mapped and offer no map", () => {
+    const out = render("locator-mixed");
+    expect(out.match(/Location not mapped/g)?.length).toBe(2);
+    expect(out).not.toContain(" Map ");
+  });
+
+  test("rows with coordinates offer the map; the rest still say Location not mapped", () => {
+    const out = render("locator-bay-area");
+    expect(out).toContain(" Map ");
+    expect(out).toContain("8 Service Companies");
+    expect(out.match(/Location not mapped/g)?.length).toBe(1);
+  });
+
   test("a source that is off says so", () => {
     const out = render("locator-off");
     expect(out).toContain("Off pending a terms check: Hobart Find Service.");

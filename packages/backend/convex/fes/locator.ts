@@ -46,6 +46,9 @@ export const LOCATOR_DEFAULT_RADIUS_MILES = 50;
 export const LOCATOR_DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 25;
 const CACHE_VERSION = "v1";
+/** Answers only: v2 rows carry lat and lng for the map, so v1 answers are not reused.
+ *  Source lists and geocodes keep CACHE_VERSION, since their rows already had them. */
+const ANSWER_VERSION = "v2";
 
 export class LocatorInputError extends Error {
   constructor(message: string) {
@@ -110,7 +113,7 @@ export async function runLocator(
 
   const resultKey = [
     "locator",
-    CACHE_VERSION,
+    ANSWER_VERSION,
     brandKey(brand),
     where.zip,
     radiusMiles,
@@ -153,7 +156,7 @@ export async function runLocator(
 
   const output: LocatorOutput = {
     brand,
-    origin: { label: where.label, zip: where.zip },
+    origin: { label: where.label, zip: where.zip, lat: where.point.lat, lng: where.point.lng },
     radiusMiles,
     results,
     sources,
@@ -190,6 +193,8 @@ function toListing(row: ListingResult, connector: Connector): LocatorListing {
     id: `${row.source}:${row.name}:${row.address ?? ""}`.toLowerCase(),
     name: row.name,
     address: row.address,
+    lat: row.lat,
+    lng: row.lng,
     miles: row.distanceMiles,
     phone: row.phone,
     website: row.website,

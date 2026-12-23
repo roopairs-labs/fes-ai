@@ -3,8 +3,9 @@ import type {
   CompanyLocation,
   FesResultFor,
 } from "@whirl/backend/convex/fes/schemas";
+import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 
-import { plural, titleFromSlug } from "../fes-format";
+import { plural, safeHref, titleFromSlug } from "../fes-format";
 
 /* The results map's data, built from saved FES phases. Pure, so the list,
    the panel and the tests all read the same shape. A company's pin comes
@@ -22,6 +23,10 @@ export type MapCompany = {
   point: LngLat | null;
   types: string[];
   phone: string | null;
+  /** Set for a company that is not a FES Directory record (a public
+   *  locator row): no profile to look up or open, only its source page.
+   *  Its pin is `point` or nothing. */
+  external?: { sourceUrl: string | null; label: string };
 };
 
 export type FesMapView = {
@@ -140,6 +145,29 @@ export function mapViewFromCompare(result: FesResultFor<"fes_compare">, id: stri
       point: null,
       types: [],
       phone: null,
+    })),
+  };
+}
+
+/** manufacturer_locator rows: pinned from the source's own coordinates.
+ *  Answers saved before rows carried lat and lng map nothing, and each row
+ *  says "Location not mapped". */
+export function mapViewFromLocator(result: LocatorResult, id: string): FesMapView {
+  const { output } = result;
+  const origin = cardPoint(output.origin);
+  return {
+    id,
+    heading: `${output.brand} near ${output.origin.label}`,
+    origin: origin ? { ...origin, label: output.origin.label } : null,
+    companies: output.results.map((row) => ({
+      slug: row.id,
+      name: row.name,
+      place: row.address,
+      miles: row.miles,
+      point: cardPoint(row),
+      types: ["Service Companies"],
+      phone: row.phone,
+      external: { sourceUrl: safeHref(row.sourceUrl), label: row.label },
     })),
   };
 }

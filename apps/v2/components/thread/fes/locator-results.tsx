@@ -1,40 +1,65 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
-import { IconClockHour4, IconExternalLink, IconPhoneFilled } from "@tabler/icons-react";
+import { IconExternalLink } from "@tabler/icons-react";
 import type {
   LocatorListing,
   LocatorResult,
   LocatorSourceStatus,
 } from "@whirl/backend/convex/fes/locatorTypes";
 
-import { Button } from "@/components/ui/button";
+import { autoOpenMapPanel, openMapPanel, useArtifactPanel } from "@/lib/artifact-panel";
+import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { formatMiles, plural, safeHref, telHref } from "./fes-format";
 import { FesPill, WELL } from "./fes-ui";
+import { CallAction, ICON_ACTION, ResultRow } from "./listing-row";
+import { MapToggle } from "./map/map-toggle";
+import { mapViewFromLocator } from "./map/map-view";
 
 const COLLAPSED_COUNT = 6;
+const WIDE_SCREEN = "(min-width: 768px)";
 
-/* Service Companies from public manufacturer locators and CFESA, shown with
-   the same row look as FES Directory listings. They are not directory
-   records, so there is no profile to open: the row links to the source page
-   instead. The label says exactly who listed the company ("Listed by
-   <manufacturer>" or "Per CFESA"), and coverage and hours read "not
-   confirmed" because no locator publishes them. */
+/* Service Companies from public manufacturer locators and CFESA, in the same
+   numbered rows as FES Directory listings, with the same map in the side
+   panel when the source gave coordinates. They are not directory records,
+   so there is no profile to open: the row links to the source page instead.
+   The label says exactly who listed the company ("Listed by <manufacturer>"
+   or "Per CFESA"), and coverage and hours read "not confirmed" because no
+   locator publishes them. */
 export function LocatorResults({
   result,
   animate,
+  mapId = "fes-locator-map",
+  live = false,
 }: {
   result: LocatorResult;
   animate: boolean;
+  /** Stable id for this saved result's map. */
+  mapId?: string;
+  /** The reply is still streaming, so this result just arrived. */
+  live?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const { output } = result;
   const rows = output.results;
-  const shown = expanded ? rows : rows.slice(0, COLLAPSED_COUNT);
-  const heading = `${output.brand} near ${output.origin.label}`;
+  const view = useMemo(() => mapViewFromLocator(result, mapId), [result, mapId]);
+  const mappable = view.companies.some((company) => company.point);
+  const selection = useMapSelection();
+  const selected = selectedSlugFor(selection, view.id);
+  const panel = useArtifactPanel();
+  const mapOpen = panel.target?.kind === "map" && panel.target.view.id === view.id;
+  const selectedIndex = rows.findIndex((row) => row.id === selected);
+  const showAll = expanded || selectedIndex >= COLLAPSED_COUNT;
+  const shown = showAll ? rows : rows.slice(0, COLLAPSED_COUNT);
+  const heading = view.heading;
+
+  useEffect(() => {
+    if (!live || !mappable) return;
+    if (window.matchMedia(WIDE_SCREEN).matches) autoOpenMapPanel(view);
+  }, [live, mappable, view]);
 
   return (
     <motion.section
@@ -42,24 +67,45 @@ export function LocatorResults({
       className="mb-2 flex w-full max-w-xl flex-col gap-2"
       aria-label={heading}
     >
-      <p className="text-[12.5px]/4 text-muted-foreground">
-        {heading} · {rows.length === 0 ? "no matches" : plural(rows.length, "Service Company", "Service Companies")}
-        {" · "}from public locators, not FES Directory
-      </p>
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 text-[12.5px]/4 text-muted-foreground">
+          {heading} · {rows.length === 0 ? "no matches" : plural(rows.length, "Service Company", "Service Companies")}
+          {" · "}from public locators, not FES Directory
+        </p>
+        {mappable && <MapToggle view={view} open={mapOpen} />}
+      </div>
 
       {rows.length === 0 ? (
         <p className="text-[13.5px]/5">No Service Companies found in these locators.</p>
       ) : (
-        shown.map((row) => <LocatorCard key={row.id} row={row} />)
+        <ol className={cn(WELL, "flex flex-col gap-0.5 p-1")}>
+          {shown.map((row, i) => (
+            <LocatorRow
+              key={row.id}
+              row={row}
+              index={i + 1}
+              selected={selected === row.id}
+              scrollIntoView={selection?.from === "map"}
+              unmapped={!view.companies[i]?.point}
+              onSelect={() => {
+                selectMapCompany({ viewId: view.id, slug: row.id, from: "list" });
+                if (mappable && !mapOpen) openMapPanel(view);
+              }}
+            />
+          ))}
+        </ol>
       )}
 
       {rows.length > COLLAPSED_COUNT && (
         <button
           type="button"
-          onClick={() => setExpanded((value) => !value)}
+          onClick={() => {
+            if (showAll && selectedIndex >= COLLAPSED_COUNT) selectMapCompany(null);
+            setExpanded(!showAll);
+          }}
           className="self-start rounded-full px-2 py-1 text-[12.5px]/4 text-muted-foreground transition-colors duration-150 hover:text-foreground"
         >
-          {expanded ? "Show fewer" : `Show all ${rows.length}`}
+          {showAll ? "Show fewer" : `Show all ${rows.length}`}
         </button>
       )}
 
@@ -75,56 +121,64 @@ export function LocatorResults({
   );
 }
 
-export function LocatorCard({ row }: { row: LocatorListing }) {
+/* One locator row in the shared row look. Hours sit in the meta line and
+   coverage in a pill, both as the source gave them ("not confirmed"). */
+export function LocatorRow({
+  row,
+  index,
+  selected,
+  scrollIntoView,
+  unmapped,
+  onSelect,
+}: {
+  row: LocatorListing;
+  index: number;
+  selected: boolean;
+  scrollIntoView: boolean;
+  unmapped: boolean;
+  onSelect: () => void;
+}) {
   const tel = telHref(row.phone);
   const source = safeHref(row.sourceUrl);
-  const meta = [row.address, formatMiles(row.miles)].filter(Boolean).join(" · ");
+  const meta = [row.address, formatMiles(row.miles), row.hours].filter(Boolean).join(" · ");
 
   return (
-    <article className={cn(WELL, "flex flex-col gap-2.5 px-4 py-3.5")}>
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <h3 className="line-clamp-2 text-[14.5px]/5 font-medium tracking-tight" title={row.name}>
-          {row.name}
-        </h3>
-        {meta && <p className="truncate text-[12.5px]/4 text-muted-foreground">{meta}</p>}
-      </div>
-
-      <div className="flex flex-wrap gap-1.5">
-        <FesPill tone={row.labelKind === "listed_by" ? "green" : "muted"} title={row.sourceName}>
-          {row.label}
-        </FesPill>
-        {row.detail && <FesPill>{row.detail}</FesPill>}
-        <FesPill>{row.coverage}</FesPill>
-      </div>
-
-      <p className="flex items-center gap-1.5 text-[12.5px]/4 text-muted-foreground">
-        <IconClockHour4 size={14} stroke={2} className="shrink-0" />
-        <span className="truncate">{row.hours}</span>
-      </p>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {tel ? (
-          <Button size="sm" className="rounded-full px-3" nativeButton={false} render={<a href={tel} />}>
-            <IconPhoneFilled />
-            Call {row.phone}
-          </Button>
-        ) : (
-          <span className="text-[12.5px]/4 text-muted-foreground">No phone on file</span>
-        )}
-        {source && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="rounded-full px-3"
-            nativeButton={false}
-            render={<a href={source} target="_blank" rel="noopener noreferrer" />}
-          >
-            <IconExternalLink />
-            View source
-          </Button>
-        )}
-      </div>
-    </article>
+    <ResultRow
+      rowKey={row.id}
+      name={row.name}
+      meta={meta}
+      index={index}
+      selected={selected}
+      scrollIntoView={scrollIntoView}
+      unmapped={unmapped}
+      onSelect={onSelect}
+      pills={
+        <>
+          <FesPill tone={row.labelKind === "listed_by" ? "green" : "muted"} title={row.sourceName}>
+            {row.label}
+          </FesPill>
+          {row.detail && <FesPill>{row.detail}</FesPill>}
+          <FesPill>{row.coverage}</FesPill>
+        </>
+      }
+      actions={
+        <>
+          <CallAction phone={row.phone} tel={tel} />
+          {source && (
+            <a
+              href={source}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="View source"
+              title={`View source: ${row.sourceName}`}
+              className={ICON_ACTION}
+            >
+              <IconExternalLink size={16} />
+            </a>
+          )}
+        </>
+      }
+    />
   );
 }
 

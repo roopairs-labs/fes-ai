@@ -218,13 +218,27 @@ describe("labels", () => {
   });
 });
 
+describe("map coordinates", () => {
+  test("every row and the origin carry the source's lat and lng", async () => {
+    const { deps } = harness();
+    const out = await runLocator(TRUE_94122, deps);
+    expect(out.results.length).toBeGreaterThan(0);
+    for (const row of out.results) {
+      expect(Number.isFinite(row.lat)).toBe(true);
+      expect(Number.isFinite(row.lng)).toBe(true);
+    }
+    expect(Number.isFinite(out.origin.lat)).toBe(true);
+    expect(Number.isFinite(out.origin.lng)).toBe(true);
+  });
+});
+
 describe("cache", () => {
   test("a repeat ask within the TTL is served from the store with no requests", async () => {
     const store = memoryStore();
     const first = harness({ store });
     const a = await runLocator(TRUE_94122, first.deps);
     expect(a.cached).toBe(false);
-    expect(store.sets.some((k) => k.startsWith("locator:v1:true:94122:"))).toBe(true);
+    expect(store.sets.some((k) => k.startsWith("locator:v2:true:94122:"))).toBe(true);
     expect(store.sets).toContain("geo:zip:94122");
     expect(store.sets).toContain("conn:v1:cfesa:all");
 
@@ -285,7 +299,9 @@ describe("input", () => {
   test("a city and state resolves to a ZIP", async () => {
     const { deps } = harness();
     const out = await runLocator({ brand: "True", place: "San Francisco, CA" }, deps);
-    expect(out.origin).toEqual({ label: "San Francisco, CA", zip: "94122" });
+    expect(out.origin).toMatchObject({ label: "San Francisco, CA", zip: "94122" });
+    expect(typeof out.origin.lat).toBe("number");
+    expect(typeof out.origin.lng).toBe("number");
     expect(out.results.length).toBeGreaterThan(0);
   });
 
