@@ -918,7 +918,7 @@ export async function runAssistantTurn(
       const locatorTool = withToolDeadline(createLocatorTool({
         deps: convexLocatorDeps(ctx),
         onPhase: async (write) => {
-          if ("duplicateOf" in write) {
+          if ("duplicateOf" in write || "skipped" in write) {
             await runMutation(internal.fes.phases.drop, {
               assistantId: requestInfo.assistantId,
               toolCallId: write.toolCallId,

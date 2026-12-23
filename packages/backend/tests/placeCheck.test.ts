@@ -1,6 +1,12 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { checkPlaceConflict, conflictForModel } from "../convex/fes/placeCheck";
+import {
+  createLocatorTool,
+  LOCATOR_TOOL_DESCRIPTION,
+  type LocatorDeps,
+  type LocatorPhaseWrite,
+} from "../convex/fes/locator";
 import { createFesTools, type FesPhaseWrite } from "../convex/fes/tools";
 
 type Row = { name: string; admin1: string; latitude: number; longitude: number; postcodes?: string[] };
@@ -115,4 +121,60 @@ test("nearby still sends the ZIP alone", async () => {
   );
   expect(sent[0]?.name).toBe("nearby");
   expect(sent[0]?.args).toEqual({ zip: "94538" });
+});
+
+/* Review: the manufacturer locator used the ZIP and ignored the city, so
+   "Buffalo, NY 11211" searched Brooklyn without asking. It now runs the same
+   city-vs-ZIP gate as the directory tools. */
+describe("manufacturer locator city vs ZIP", () => {
+  function locatorHarness(geoFetch: typeof fetch) {
+    const sent: string[] = [];
+    const writes: LocatorPhaseWrite[] = [];
+    const deps: LocatorDeps = {
+      store: { get: async () => undefined, set: async () => {} },
+      claimHostSend: async () => 0,
+      sleep: async () => {},
+      transport: async (url) => {
+        sent.push(url);
+        return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+      },
+    };
+    const tool = createLocatorTool({ deps, onPhase: async (w) => void writes.push(w), geo: { fetch: geoFetch } });
+    const call = async (input: Record<string, unknown>, id: string) =>
+      String(await tool.execute!(input, { toolCallId: id, messages: [] } as never));
+    return { sent, writes, call };
+  }
+
+  test("Buffalo, NY with ZIP 11211 asks instead of searching", async () => {
+    const { sent, writes, call } = locatorHarness(fakeFetch);
+    const text = await call({ brand: "True", zip: "11211", place: "Buffalo, NY" }, "l1");
+    expect(sent).toEqual([]);
+    expect(text).toMatch(/Location conflict/);
+    expect(text).toMatch(/ask/i);
+    expect(writes).toEqual([{ kind: "fes_locator", toolCallId: "l1", skipped: true }]);
+  });
+
+  test("a geocoder failure never blocks the locator", async () => {
+    const broken = (async () => {
+      throw new Error("down");
+    }) as unknown as typeof fetch;
+    const { writes, call } = locatorHarness(broken);
+    const text = await call({ brand: "True", zip: "11211", place: "Buffalo, NY" }, "l2");
+    expect(text).not.toMatch(/Location conflict/);
+    expect(writes.some((w) => "skipped" in w)).toBe(false);
+  });
+
+  test("the directory tools and the locator share one validator", async () => {
+    const read = (file: string) => Bun.file(new URL(`../convex/fes/${file}`, import.meta.url)).text();
+    for (const file of ["tools.ts", "locator.ts"]) {
+      const source = await read(file);
+      expect(source).toContain("placeConflictNotice(");
+      expect(source).not.toContain("checkPlaceConflict(");
+    }
+  });
+
+  test("the locator schema tells the model to pass the city with the ZIP", () => {
+    expect(LOCATOR_TOOL_DESCRIPTION).not.toMatch(/a ZIP \(or a city and state\)/);
+    expect(LOCATOR_TOOL_DESCRIPTION).toMatch(/both/i);
+  });
 });

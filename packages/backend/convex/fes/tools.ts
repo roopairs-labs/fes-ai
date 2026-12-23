@@ -9,7 +9,7 @@ import {
   type FesToolOutput,
 } from "./schemas";
 import { askedBrand, rankForBrand } from "./provenance";
-import { checkPlaceConflict, conflictForModel, type PlaceGeoDeps } from "./placeCheck";
+import { placeConflictNotice, type PlaceGeoDeps } from "./placeCheck";
 import { duplicateForModel, errorForModel, noticeForModel, summarizeForModel } from "./summary";
 
 /* The 8 native FES Directory tools. Always on and unmetered: they read public
@@ -237,12 +237,10 @@ export function createFesTools({
       description: spec.description,
       inputSchema: jsonSchema<Record<string, unknown>>(spec.input),
       execute: async (input, { toolCallId }) => {
-        if (typeof input.zip === "string" && typeof input.place === "string") {
-          const check = await checkPlaceConflict({ zip: input.zip, place: input.place }, geo);
-          if (check.conflict) {
-            await onPhase({ kind, toolCallId, skipped: true });
-            return noticeForModel(name, conflictForModel(check));
-          }
+        const conflict = await placeConflictNotice(input, geo);
+        if (conflict) {
+          await onPhase({ kind, toolCallId, skipped: true });
+          return noticeForModel(name, conflict);
         }
         const key = lookupKey(name, input);
         const pending = answered.get(key);

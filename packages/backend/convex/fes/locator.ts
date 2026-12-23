@@ -38,6 +38,7 @@ import {
   type LocatorResult,
   type LocatorSourceStatus,
 } from "./locatorTypes";
+import { placeConflictNotice, type PlaceGeoDeps } from "./placeCheck";
 
 /* manufacturer_locator: a live look at the public service locators that
    manufacturers (and CFESA) publish, for when FES Directory has nothing for a
@@ -375,6 +376,8 @@ async function resolveWhere(
   http: PoliteHttp,
 ): Promise<Resolved> {
   const zip = typeof input.zip === "string" ? input.zip.trim() : "";
+  /* With both, the ZIP is the more precise point. The tool has already run
+     placeConflictNotice, so a city far from the ZIP never reaches here. */
   if (zip) {
     if (!/^\d{5}$/.test(zip)) throw new LocatorInputError(`"${zip}" is not a 5-digit US ZIP.`);
     const point = await memo(store, `geo:zip:${zip}`, () => zippopotamGeocoder(http)(zip));
@@ -458,6 +461,8 @@ export type LocatorPhaseWrite = { kind: "fes_locator"; toolCallId: string } & (
   | { result: LocatorResult }
   | { error: string }
   | { duplicateOf: string }
+  /** Not searched: the city and ZIP disagree, so the model asks first. */
+  | { skipped: true }
 );
 
 const INPUT_SCHEMA = {
@@ -468,7 +473,8 @@ const INPUT_SCHEMA = {
     place: {
       type: "string",
       maxLength: 80,
-      description: 'City and two-letter state, e.g. "Fresno, CA". Use only when there is no ZIP.',
+      description:
+        'City and two-letter state, e.g. "Fresno, CA". When the user gives both a city and a ZIP, pass both: if they are far apart you get a question to ask instead of results.',
     },
     radiusMiles: { type: "integer", minimum: 5, maximum: 250 },
     limit: { type: "integer", minimum: 1, maximum: 25 },
@@ -478,15 +484,18 @@ const INPUT_SCHEMA = {
 } as const;
 
 export const LOCATOR_TOOL_DESCRIPTION =
-  "Live look at public service locators: a manufacturer's own list of service agents for its brand, plus CFESA member Service Companies near the area. Use only after FES Directory had nothing that fits the brand and area, or when the user asks for the manufacturer's list. Pass the brand and a ZIP (or a city and state). Results show as cards. These are not FES Directory listings.";
+  "Live look at public service locators: a manufacturer's own list of service agents for its brand, plus CFESA member Service Companies near the area. Use only after FES Directory had nothing that fits the brand and area, or when the user asks for the manufacturer's list. Pass the brand and the user's ZIP, their city and state, or both when they give both. Results show as cards. These are not FES Directory listings.";
 
 /** One instance serves one turn. A repeat of a lookup that already worked points at the first call. */
 export function createLocatorTool({
   deps,
   onPhase,
+  geo = {},
 }: {
   deps: LocatorDeps;
   onPhase: (write: LocatorPhaseWrite) => Promise<void>;
+  /** Geocoder for the city-vs-ZIP check (placeCheck.ts); tests inject one. */
+  geo?: PlaceGeoDeps;
 }): Tool {
   const answered = new Map<string, Promise<string | null>>();
   const kind = "fes_locator" as const;
@@ -519,6 +528,13 @@ export function createLocatorTool({
         const message = error instanceof LocatorInputError ? error.message : "Say which brand to look up.";
         await onPhase({ kind, toolCallId, error: message });
         return locatorErrorForModel(message);
+      }
+      /* Same gate as the directory tools: a city and ZIP that are clearly
+         different places get a question, not a search of the ZIP alone. */
+      const conflict = await placeConflictNotice(input, geo);
+      if (conflict) {
+        await onPhase({ kind, toolCallId, skipped: true });
+        return conflict;
       }
       // Same exact arguments (normalized), same lookup. A different limit or radius is new.
       const key = JSON.stringify([

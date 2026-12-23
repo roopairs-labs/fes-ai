@@ -79,6 +79,18 @@ export async function checkPlaceConflict(
   }
 }
 
+/** The one city-vs-ZIP gate the directory tools and the manufacturer locator
+ *  run before searching. Returns the question for the model when a ZIP and a
+ *  city are clearly different places, else null (also on a geocoder failure). */
+export async function placeConflictNotice(
+  input: { zip?: unknown; place?: unknown },
+  deps: PlaceGeoDeps = {},
+): Promise<string | null> {
+  if (typeof input.zip !== "string" || typeof input.place !== "string") return null;
+  const check = await checkPlaceConflict({ zip: input.zip, place: input.place }, deps);
+  return check.conflict ? conflictForModel(check) : null;
+}
+
 export function conflictForModel(check: Extract<PlaceCheck, { conflict: true }>): string {
   return [
     `Location conflict: ZIP ${check.zip} is in ${check.zipLabel}, about ${check.miles} miles from ${check.placeLabel}.`,
