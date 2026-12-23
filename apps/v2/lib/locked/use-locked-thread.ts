@@ -256,7 +256,7 @@ export function useLockedMessageActions() {
         failure =
           cause instanceof Error
             ? cause.message
-            : "Whirl cannot generate this reply. Try again.";
+            : "FES AI cannot generate this reply. Try again.";
       }
 
       const hasText = text.trim().length > 0;

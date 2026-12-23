@@ -39,8 +39,6 @@ controls it can't honor instead of letting them fail.
 | Long-term memory     | Convex | `SUPERMEMORY_API_KEY`                      | Memory stays off                                                    |
 | Billing              | Convex | `AUTUMN_SECRET_KEY`                        | Everyone gets every feature, nothing is metered, and plan UI hides |
 | Composio integrations| Convex | `COMPOSIO_API_KEY`                         | Composio listings can't be installed                                |
-| Support agent        | Both   | `MEDIAN_KEY`, `MEDIAN_SUPPORT_SECRET` (shared) | The Support menu item hides                                     |
-| Kirkify              | Both   | `KIRKIFY_SECRET` (shared)                  | `/kirkify` returns 404 and drops out of the nav and sitemap         |
 
 ### Integrations
 
@@ -144,13 +142,3 @@ when it's set.
 | `VITE_APP_URL`               | The web app's address, for "Open Whirl"    |
 | `VITE_POSTHOG_PROJECT_TOKEN`, `VITE_POSTHOG_HOST` | Optional analytics    |
 
-**Mobile** (`apps/mobile/.env.local`)
-
-| Variable                            | What it's for                     |
-| ----------------------------------- | --------------------------------- |
-| `EXPO_PUBLIC_CONVEX_URL`            | Same deployment as the web app    |
-| `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` | Same Clerk instance               |
-| `EXPO_PUBLIC_SITE_URL`              | The web app's origin, for share links |
-
-**Waitlist** (`apps/waitlist/.env.local`): `RESEND_API_KEY` and
-`RESEND_AUDIENCE_ID`.

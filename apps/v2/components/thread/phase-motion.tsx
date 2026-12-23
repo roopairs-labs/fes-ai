@@ -181,10 +181,10 @@ export function WhirlActivityIcon() {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src="/whirl-animate.svg"
+      src="/fes-ai-animate.svg"
       alt=""
       draggable={false}
-      className="size-[26px] max-w-none dark:invert"
+      className="size-5 max-w-none dark:invert"
     />
   );
 }

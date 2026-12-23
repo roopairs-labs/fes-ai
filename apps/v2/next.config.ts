@@ -1,5 +1,4 @@
 import type { NextConfig } from "next";
-import { withBotId } from "botid/next/config";
 
 const nextConfig: NextConfig = {
   /* Turbopack keeps a filesystem cache in .next between dev sessions, on by
@@ -41,6 +40,4 @@ const nextConfig: NextConfig = {
     .filter(Boolean),
 };
 
-/* BotID proxies its challenge script through this origin (see the rewrites
-   withBotId adds), so an ad blocker can't strip it. */
-export default withBotId(nextConfig);
+export default nextConfig;

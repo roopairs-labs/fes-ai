@@ -1,6 +1,5 @@
 import type { MetadataRoute } from "next";
 
-import { kirkifyEnabled } from "@/lib/kirkify/enabled";
 import { SITE_URL } from "@/lib/seo";
 
 const pages = [
@@ -13,14 +12,10 @@ const pages = [
   { path: "/about/pricing", changeFrequency: "monthly", priority: 0.7 },
   { path: "/about/about", changeFrequency: "yearly", priority: 0.6 },
   { path: "/integrations", changeFrequency: "weekly", priority: 0.7 },
-  { path: "/kirkify", changeFrequency: "weekly", priority: 0.6 },
 ] as const;
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const kirkify = kirkifyEnabled();
-  return pages
-    .filter(({ path }) => kirkify || path !== "/kirkify")
-    .map(({ path, changeFrequency, priority }) => ({
+  return pages.map(({ path, changeFrequency, priority }) => ({
       url: new URL(path, SITE_URL).toString(),
       changeFrequency,
       priority,

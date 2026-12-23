@@ -17,7 +17,7 @@ import { TranscriptHandoffDialog } from "@/components/share/transcript-handoff-d
 import { ArtifactPanel } from "@/components/thread/artifacts/artifact-panel";
 import { ThreadView } from "@/components/thread/thread-view";
 import { Toaster } from "@/components/toaster";
-import { WhirlLogo } from "@/components/whirl-logo";
+import { FesLogo } from "@/components/fes-logo";
 import { closeArtifactPanel } from "@/lib/artifact-panel";
 import {
   FixtureArtifactsProvider,
@@ -53,7 +53,7 @@ export function SharedThread({ shareId }: { shareId: string }) {
   }, []);
 
   useEffect(() => {
-    if (thread) document.title = `${thread.title} · Whirl`;
+    if (thread) document.title = `${thread.title} · FES AI`;
   }, [thread]);
 
   const view = useMemo(() => {
@@ -190,12 +190,12 @@ function SharedThreadHeader({
     <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border px-4">
       <a
         href="/"
-        aria-label="Whirl home"
+        aria-label="FES AI home"
         className="flex shrink-0 items-center gap-2"
       >
-        <WhirlLogo size={18} />
+        <FesLogo size={18} />
         <span className="text-[14px]/4 font-semibold max-sm:hidden">
-          Whirl
+          FES AI
         </span>
       </a>
       <span className="h-4 w-px shrink-0 bg-border" />
@@ -273,7 +273,7 @@ function ContinueButton({ shareId }: { shareId: string }) {
 export function NotAvailable() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-      <WhirlLogo size={32} />
+      <FesLogo size={32} />
       <div>
         <div className="text-[15px]/5 font-medium">
           This conversation isn&apos;t available

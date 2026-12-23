@@ -56,7 +56,7 @@ export function ImageShimmer({ label }: { label: string }) {
 }
 
 /** The breathing border-beam that means "the model is working on this".
- * One tuning for every surface that paints, so a Kirkify on the marketing
+ * One tuning for every surface that paints, so an image on the marketing
  * page pulses exactly like a paint in the thread. */
 export function GeneratingBeam({
   children,

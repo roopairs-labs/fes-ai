@@ -1,0 +1,16 @@
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    /* The FES AI mark's three bars, scanning: each one stretches out and
+       settles back in turn, like a list being read top to bottom. Black on
+       transparent; the app inverts it on dark grounds. */
+    line { stroke: #000; stroke-width: 2.25; stroke-linecap: round; animation: scan 1.5s cubic-bezier(.25,1,.5,1) infinite; }
+    .b2 { animation-delay: .15s; }
+    .b3 { animation-delay: .3s; }
+    @keyframes scan { 0%, 60%, 100% { transform: scaleX(1); } 30% { transform: scaleX(1.35); } }
+    line { transform-origin: 6px 0; }
+    @media (prefers-reduced-motion: reduce) { line { animation: none; } }
+  </style>
+  <line class="b1" x1="6" y1="7" x2="16" y2="7"/>
+  <line class="b2" x1="6" y1="12" x2="13.5" y2="12"/>
+  <line class="b3" x1="6" y1="17" x2="11" y2="17"/>
+</svg>

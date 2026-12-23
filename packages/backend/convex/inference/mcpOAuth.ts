@@ -182,7 +182,7 @@ function registrationFailure(status: number, text: string): Error {
   }
   if (code === "invalid_redirect_uri") {
     return new Error(
-      "This server only allows a fixed set of apps to sign in and rejected Whirl's callback URL, so OAuth won't work here. Connect it with an API key or auth header instead.",
+      "This server only allows a fixed set of apps to sign in and rejected FES AI's callback URL, so OAuth won't work here. Connect it with an API key or auth header instead.",
     );
   }
   const detail = description ?? text.slice(0, 200);
@@ -211,7 +211,7 @@ export async function registerClient({
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
-          client_name: "Whirl",
+          client_name: "FES AI",
           redirect_uris: [redirectUri],
           grant_types: ["authorization_code", "refresh_token"],
           response_types: ["code"],

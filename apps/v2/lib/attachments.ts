@@ -368,7 +368,7 @@ function readAsDataUrl(file: File): Promise<string> {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () =>
-      reject(new Error(`Whirl cannot read ${file.name}. Attach it again.`));
+      reject(new Error(`FES AI cannot read ${file.name}. Attach it again.`));
     reader.readAsDataURL(file);
   });
 }

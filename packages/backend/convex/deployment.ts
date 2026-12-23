@@ -2,7 +2,6 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import { httpAction, internalMutation, query } from "./_generated/server";
-import { siteUrl } from "./site";
 
 /**
  * The version (git SHA) of the currently live production deployment. Clients
@@ -76,37 +75,6 @@ async function verifySignature(
   return timingSafeEqual(expected, signature);
 }
 
-// The support agent's tool route, re-read after every production deploy.
-//
-// Median holds its own copy of what apps/v2/median.config.ts declares, and a
-// GET on that route carrying `Authorization: Bearer $MEDIAN_KEY` is what
-// refreshes it (a bare GET is a 401 since agent-tools 0.3). Without this, a
-// tool renamed or retired in a release keeps being offered to customers until
-// somebody remembers to curl it by hand. MEDIAN_KEY is the same value Vercel
-// has: `npx convex env set MEDIAN_KEY median_key_...`. The support agent is
-// optional, so a deployment without the key skips this quietly.
-//
-// Best effort on purpose: a Median outage must not fail the webhook, because
-// the same request is what tells every open tab that a new version shipped.
-async function resyncMedianTools(): Promise<void> {
-  const key = process.env.MEDIAN_KEY;
-  if (!key) return;
-  const site = siteUrl();
-  try {
-    const response = await fetch(`${site}/api/median`, {
-      headers: { authorization: `Bearer ${key}` },
-    });
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      console.error(
-        `median_tools_resync_failed status=${response.status} ${detail}`.trim(),
-      );
-    }
-  } catch (error) {
-    console.error("median_tools_resync_failed", error);
-  }
-}
-
 /**
  * Receives Vercel deployment webhooks. On a successful production deployment it
  * records the new git SHA, which Convex then pushes to every connected client
@@ -154,7 +122,6 @@ export const vercelDeployHook = httpAction(async (ctx, req) => {
       version: sha,
       updatedAt: Date.now(),
     });
-    await resyncMedianTools();
   }
 
   // Always 200 so Vercel doesn't retry events we intentionally ignore.

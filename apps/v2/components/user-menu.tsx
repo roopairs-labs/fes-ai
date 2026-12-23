@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   IconCreditCardFilled,
   IconDeviceDesktopFilled,
-  IconLifebuoyFilled,
   IconLogout,
   IconMoonFilled,
   IconSettingsFilled,
@@ -26,7 +25,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatFreeMessagesLeft, formatResetsIn } from "@/lib/plan";
 import { useCachedUsage } from "@/lib/usage-cache";
-import { resetSupport } from "@/lib/support";
 import { useTheme, type Theme } from "@/lib/theme";
 import { useView } from "@/lib/view";
 import { PlanBadge } from "./plan-badge";
@@ -119,12 +117,9 @@ function UsageBlock() {
 
 export function UserMenuContent({
   billing = true,
-  onSupport,
 }: {
   /** False on a deployment without billing: no usage, no plans. */
   billing?: boolean;
-  /** Absent when the deployment has no support agent. */
-  onSupport?: () => void;
 }) {
   const { signOut } = useClerk();
   const { theme, setTheme } = useTheme();
@@ -174,12 +169,6 @@ export function UserMenuContent({
         </DropdownMenuSubContent>
       </DropdownMenuSub>
 
-      {onSupport && (
-        <DropdownMenuItem className={ITEM} onClick={onSupport}>
-          <IconLifebuoyFilled size={15} className={ICON} />
-          Support
-        </DropdownMenuItem>
-      )}
       {billing && (
         <DropdownMenuItem render={<Link href="/pricing" />} className={ITEM}>
           <IconCreditCardFilled size={15} className={ICON} />
@@ -196,7 +185,6 @@ export function UserMenuContent({
       <DropdownMenuItem
         className={ITEM}
         onClick={() => {
-          void resetSupport();
           void signOut();
         }}
       >

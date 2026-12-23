@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -141,6 +142,11 @@ export type ComposerMentions = {
   skills: { installId: string; name: string }[];
 };
 
+export type ComposerActions = {
+  /** Sends `text` as if it had been typed and Enter pressed. */
+  send: (text: string) => void;
+};
+
 export function Composer({
   value,
   onValueChange,
@@ -162,6 +168,7 @@ export function Composer({
   placeholder = "Ask anything",
   question = null,
   onQuestionAnswered,
+  actionsRef,
 }: {
   value: string;
   onValueChange: (value: string) => void;
@@ -212,6 +219,10 @@ export function Composer({
   question?: ComposerQuestion | null;
   /** Fired after the answers send, so the thread can settle the phase. */
   onQuestionAnswered?: (answers: QuestionAnswer[]) => void;
+  /** Lets the page send a message through this composer's own funnel
+   *  (model, search and thinking gates), as Enter would: a home starter
+   *  chip sends its question this way. */
+  actionsRef?: RefObject<ComposerActions | null>;
 }) {
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
   const ref = textareaRef ?? fallbackRef;
@@ -417,8 +428,8 @@ export function Composer({
   /* Nothing typed and nothing attached — what the mic button waits for. */
   const composerEmpty =
     value.length === 0 && attachments.drafts.length === 0;
-  const canSend =
-    (value.trim().length > 0 || attachments.drafts.length > 0) &&
+  const canSendText = (text: string) =>
+    (text.trim().length > 0 || attachments.drafts.length > 0) &&
     !hasInvalidFiles &&
     !sending &&
     /* A locked chat with no cleared model has nowhere safe to send. Held
@@ -426,10 +437,11 @@ export function Composer({
        box with the reason under it. */
     lockedRejection === null &&
     compactionStatus !== "compacting";
+  const canSend = canSendText(value);
   /* Send and queue are the same message going two places, so they share
      one funnel; only the handler differs. */
-  const dispatch = async (handler: typeof onSubmit) => {
-    if (!canSend) return;
+  const dispatch = async (handler: typeof onSubmit, text = value) => {
+    if (!canSendText(text)) return;
     setSending(true);
     try {
       /* Waits out any upload still in flight — send during an upload just
@@ -441,16 +453,16 @@ export function Composer({
       /* Mentions leave as structured payload — the server only trusts ids
          it can verify, never the "@Name" text. */
       const mentions: ComposerMentions = {
-        integrations: findMentionedTargets(value, integrations).map(
+        integrations: findMentionedTargets(text, integrations).map(
           ({ serverId, name }) => ({ serverId, name }),
         ),
-        skills: findMentionedTargets(value, mentionableSkills).map(
+        skills: findMentionedTargets(text, mentionableSkills).map(
           ({ serverId, name }) => ({ installId: serverId, name }),
         ),
       };
       if (sendModel === null) return;
       await handler(
-        value.trim(),
+        text.trim(),
         sendModel,
         files,
         effectiveGates(currentModel, { search: searchOn, thinking }, isPaid),
@@ -615,6 +627,13 @@ export function Composer({
   const { openPricing } = useView();
   const integrations = useMentionableIntegrations();
   const mentionableSkills = useMentionableSkills();
+  /* Declared after the mention hooks dispatch reads. */
+  useImperativeHandle(actionsRef, () => ({
+    send: (text: string) => {
+      if (isGenerating) return;
+      void dispatch(onSubmit, text);
+    },
+  }));
   const { favorites } = useModelFavorites();
   const imageTags = useMemo(
     () =>

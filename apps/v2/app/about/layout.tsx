@@ -4,11 +4,11 @@ import { MarketingShell } from "@/components/marketing/marketing-shell";
 
 export const metadata: Metadata = {
   title: {
-    default: "Whirl · A thinking partner that actually cares",
-    template: "%s · Whirl",
+    default: "FES AI · A thinking partner that actually cares",
+    template: "%s · FES AI",
   },
   description:
-    "Whirl is an AI chat app with real memory, the best models, living documents, visualizations, and integrations.",
+    "FES AI is an AI chat app with real memory, the best models, living documents, visualizations, and integrations.",
 };
 
 export default function AboutLayout({

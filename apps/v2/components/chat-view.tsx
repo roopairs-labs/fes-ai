@@ -44,7 +44,11 @@ import { cn } from "@/lib/utils";
 import { useView } from "@/lib/view";
 import { useThreadActions, type ThreadSummary } from "@/lib/threads";
 import { ChatComposer } from "./chat-composer";
-import type { ComposerGates, ComposerMentions } from "./composer";
+import type {
+  ComposerActions,
+  ComposerGates,
+  ComposerMentions,
+} from "./composer";
 import { HomeFooter } from "./home-footer";
 import { HomeGreeting, HomeSuggestions } from "./home-intro";
 import { IncognitoToggle } from "./incognito-toggle";
@@ -298,15 +302,10 @@ export function ChatView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const fillComposer = (prompt: string) => {
-    setComposerDraft(prompt);
-    requestAnimationFrame(() => {
-      const el = composerRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
-    });
-  };
+  /* A home starter chip sends at once, through the composer's own funnel
+     (model, search and thinking gates included). */
+  const composerActions = useRef<ComposerActions | null>(null);
+  const sendStarter = (prompt: string) => composerActions.current?.send(prompt);
 
   /* The marketing composer stashes its draft before navigating home. Read it
      only after hydration, clear it atomically, then focus the real textarea. */
@@ -662,6 +661,7 @@ export function ChatView({
                 }
                 question={composerQuestion}
                 onQuestionAnswered={recordQuestionAnswers}
+                actionsRef={composerActions}
               />
             </motion.div>
             <AnimatePresence mode="popLayout" initial={false}>
@@ -673,7 +673,7 @@ export function ChatView({
                   {...TRIM_FADE}
                   className="pointer-events-auto"
                 >
-                  <HomeSuggestions onPick={fillComposer} />
+                  <HomeSuggestions onPick={sendStarter} />
                 </motion.div>
               )}
             </AnimatePresence>

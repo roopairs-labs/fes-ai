@@ -20,8 +20,8 @@ import { useEffect } from "react";
    where <main> runs edge to edge. Canvas tint shifts these a hair; not worth
    parsing computed styles over — the status bar is a 40px band, not a
    surface anyone colour-matches against. */
-const LIGHT = "#ffffff";
-const DARK = "#181818";
+const LIGHT = "#f7f7f4";
+const DARK = "#1a1915";
 
 export function ThemeColor() {
   useEffect(() => {

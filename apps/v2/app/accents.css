@@ -3,7 +3,7 @@
    pre-paint by the root layout script, switched by lib/accent.ts) and
    re-inks the --primary family plus the focus ring — anything painted
    with bg-primary / text-primary-foreground follows along. No attribute
-   means graphite, the stock monochrome ink from globals.css.
+   means FES green, the stock accent from globals.css.
 
    Values are spelled out literally on purpose: the compiler's
    browser-target downgrade mangles color functions built from vars (see
@@ -11,6 +11,20 @@
    lib/accent.ts mirror each accent's light/dark --primary — keep the two
    files in step. Selectors are html-scoped so they outrank :root and
    .dark regardless of import order. */
+
+/* Ink: the FES contract's one dark button color, warm near-black. */
+html[data-accent="graphite"] {
+  --primary: #26251e;
+  --primary-hover: #3b3a33;
+  --primary-foreground: #f7f7f4;
+  --ring: #a3a39e;
+}
+html.dark[data-accent="graphite"] {
+  --primary: #edece6;
+  --primary-hover: #ffffff;
+  --primary-foreground: #26251e;
+  --ring: #6e6d67;
+}
 
 html[data-accent="cherry"] {
   --primary: oklch(0.55 0.19 25);

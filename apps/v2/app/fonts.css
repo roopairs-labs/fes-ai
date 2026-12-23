@@ -28,3 +28,14 @@
   font-display: swap;
   src: url("/fonts/InterVariable-Italic.woff2") format("woff2");
 }
+
+/* Geist Mono (OFL, from the `geist` npm package, license beside the file)
+   for small uppercase labels, code and aligned numbers. Not preloaded: it
+   never sets the first paint. */
+@font-face {
+  font-family: GeistMonoVariable;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/GeistMono-Variable.woff2") format("woff2");
+}

@@ -27,7 +27,7 @@ import { SyncIndicator } from "./sync-indicator";
 import { SquishButton } from "./squish-button";
 import { ThreadList } from "./thread-list";
 import { UserButton } from "./user-button";
-import { WhirlLogo } from "./whirl-logo";
+import { FesLogo } from "./fes-logo";
 
 /* Width rides `--sidebar-width` (painted pre-hydration by the layout script,
    driven live by useSidebar), so drags track 1:1 and the collapse toggle
@@ -116,10 +116,13 @@ export function Sidebar() {
           logo on the rail, gliding on the width curve instead of the old
           instant justify-center jump. */}
       <div className="sidebar-glide relative flex h-7 items-center px-1.5 transition-[padding] sidebar-collapsed:pl-2.5">
-        <WhirlLogo
+        <FesLogo
           size={20}
           className="transition-opacity duration-150 sidebar-collapsed:group-hover/sidebar:opacity-0"
         />
+        <span className="ml-2 text-[15px] text-foreground sidebar-collapsed:hidden">
+          FES AI
+        </span>
         <SyncIndicator />
         {/* Only surfaces while the pointer is over the sidebar; when
             collapsed it overlays the header and crossfades with the logo. */}

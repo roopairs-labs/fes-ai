@@ -8,15 +8,11 @@
   "scripts": {
     "dev": "concurrently -n v2,console,convex -c cyan,magenta,yellow \"bun run dev:v2\" \"bun run dev:console\" \"bun run dev:backend\"",
     "dev:v2": "bun run --cwd apps/v2 dev",
-    "dev:legacy": "bun run --cwd apps/legacy dev",
     "dev:backend": "bun run --cwd packages/backend dev",
     "dev:console": "bun run --cwd apps/console dev",
     "build": "bun run --cwd apps/v2 build",
-    "build:legacy": "bun run --cwd apps/legacy build",
     "build:console": "bun run --cwd apps/console build",
-    "dev:mobile": "bun run --cwd apps/mobile start",
-    "dev:waitlist": "bun run --cwd apps/waitlist dev",
-    "build:waitlist": "bun run --cwd apps/waitlist build"
+    "secrets:scan": "if [ -x /opt/homebrew/bin/gitleaks ]; then /opt/homebrew/bin/gitleaks detect --no-banner --redact; else gitleaks detect --no-banner --redact; fi"
   },
   "devDependencies": {
     "concurrently": "^10.0.3"

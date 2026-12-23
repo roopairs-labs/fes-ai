@@ -1,6 +1,6 @@
-# Whirl web app
+# FES AI web app
 
-The Next.js app behind [whirl.chat](https://whirl.chat). It talks to the
+The Next.js app behind FES AI, built from the open-source Whirl app. It talks to the
 Convex backend in [`packages/backend`](../../packages/backend) for nearly
 everything, and signs people in with Clerk.
 

@@ -11,7 +11,6 @@ import {
 
 import { SITE_LINKS } from "@/lib/site";
 import { showToast } from "@/lib/toasts";
-import { AnterraLogo } from "./anterra-logo";
 
 const linkClass =
   "transition-colors hover:text-neutral-600 dark:hover:text-neutral-300";
@@ -81,7 +80,6 @@ export function HomeFooter() {
   /* The optional links (lib/site.ts) drop out when a deployment sets them to
      null, and the dots only ever sit between what's left. */
   const items: ReactNode[] = [
-    <AnterraLogo key="maker" size={14} />,
     <Link key="about" href="/about" className={linkClass}>
       Learn More
     </Link>,

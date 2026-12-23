@@ -7,9 +7,9 @@ import { publicPageMetadata } from "@/lib/seo";
    or ?s=<skill> — the client face reads and strips them on mount. */
 
 export const metadata: Metadata = publicPageMetadata({
-  title: "Integrations · Whirl",
+  title: "Integrations · FES AI",
   description:
-    "Browse and install integrations that give Whirl new tools — connect your favorite apps in a couple of clicks.",
+    "Browse and install integrations that give FES AI new tools — connect your favorite apps in a couple of clicks.",
   path: "/integrations",
 });
 

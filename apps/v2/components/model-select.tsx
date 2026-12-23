@@ -54,7 +54,7 @@ import { ModelGlyph } from "./model-glyph";
 import { ScrollFade, useScrollFades } from "./scroll-fade";
 import { SteppedSlider } from "./stepped-slider";
 import { ToggleSwitch } from "./toggle-switch";
-import { WhirlRings } from "./whirl-rings";
+import { FesLogo } from "./fes-logo";
 
 const SMALL_WIDTH = 232;
 const BIG_WIDTH = 320;
@@ -136,7 +136,7 @@ function MoreUsageBadge() {
         }
       >
         <span className="relative block size-3">
-          <WhirlRings layers={[{ className: "bg-current" }]} />
+          <FesLogo size={12} />
         </span>
       </TooltipTrigger>
       <TooltipContent>You get extra usage on this model.</TooltipContent>

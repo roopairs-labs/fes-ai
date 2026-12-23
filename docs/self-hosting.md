@@ -156,7 +156,6 @@ features it powers hide until then:
 | Long-term memory       | `SUPERMEMORY_API_KEY` on Convex         |
 | Plans and billing      | `AUTUMN_SECRET_KEY` on Convex           |
 | Product analytics      | PostHog keys on the web app and Convex  |
-| The support agent      | `MEDIAN_KEY` on the web app and Convex  |
 
 [Configuration](configuration.md) has the full list, including what billing
 expects to find in your Autumn account.
@@ -220,10 +219,6 @@ status page, community, and policies, or set the optional ones to `null` to
 hide them. On the backend, `APP_NAME` in
 [`packages/backend/convex/site.ts`](../packages/backend/convex/site.ts) is
 the name OpenRouter shows for your traffic.
-
-The mobile app's bundle identifiers and Expo project live in
-[`apps/mobile/app.json`](../apps/mobile/app.json). Change them before you
-build your own copy.
 
 ## Troubleshooting
 

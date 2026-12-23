@@ -15,7 +15,7 @@ import { DEFAULT_DESCRIPTION, SITE_NAME } from "@/lib/seo";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: `${SITE_NAME} — AI chat with memory`,
+    name: `${SITE_NAME} · Food equipment finder`,
     short_name: SITE_NAME,
     description: DEFAULT_DESCRIPTION,
     start_url: "/",
@@ -24,9 +24,9 @@ export default function manifest(): MetadataRoute.Manifest {
     /* Never force rotation: a phone held sideways and a tablet in a
        keyboard case are both real ways to use a chat app. */
     orientation: "any",
-    background_color: "#f3f3f3",
-    theme_color: "#ffffff",
-    categories: ["productivity", "utilities"],
+    background_color: "#f2f1ed",
+    theme_color: "#f7f7f4",
+    categories: ["business", "productivity"],
     lang: "en",
     dir: "ltr",
     icons: [
