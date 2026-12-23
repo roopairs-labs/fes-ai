@@ -26,9 +26,19 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Prefill for add mode, e.g. a facility software preset. Header values
+ *  are never prefilled: the user pastes their own keys. */
+export type McpServerFormInitial = {
+  name: string;
+  url: string;
+  authMode: McpAuthMode;
+  headerKeys?: string[];
+};
+
 /** Add or edit one MCP server. `server` undefined => add mode. */
 export function McpServerForm({
   server,
+  initial,
   onSave,
   onTest,
   onConnect,
@@ -36,6 +46,7 @@ export function McpServerForm({
   onCancel,
 }: {
   server?: McpServer;
+  initial?: McpServerFormInitial;
   onSave: (args: {
     name: string;
     url: string;
@@ -52,16 +63,18 @@ export function McpServerForm({
 }) {
   const isEdit = Boolean(server);
   const [authMode, setAuthMode] = useState<McpAuthMode>(
-    server?.authMode ?? "headers",
+    server?.authMode ?? initial?.authMode ?? "headers",
   );
-  const [name, setName] = useState(server?.name ?? "");
-  const [url, setUrl] = useState(server?.url ?? "");
+  const [name, setName] = useState(server?.name ?? initial?.name ?? "");
+  const [url, setUrl] = useState(server?.url ?? initial?.url ?? "");
   const [headers, setHeaders] = useState<HeaderRow[]>(
     server?.headers.map((h) => ({
       key: h.key,
       value: "",
       hasValue: h.hasValue,
-    })) ?? [],
+    })) ??
+      initial?.headerKeys?.map((key) => ({ key, value: "", hasValue: false })) ??
+      [],
   );
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);

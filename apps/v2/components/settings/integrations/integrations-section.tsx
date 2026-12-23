@@ -13,12 +13,13 @@ import { showToast } from "@/lib/toasts";
 import { useView } from "@/lib/view";
 import { SettingsCard, SettingsHeader, SettingsRow } from "../settings-rows";
 import { ConnectedIntegrationsCard } from "./connected-integrations-card";
+import { FacilitySoftwareCard } from "./facility-software-card";
 import { ServersCard } from "./servers-card";
 import { SkillsCard } from "./skills-card";
 
 /* The Integrations tab: everything the user has plugged into Whirl, in one
-   place — store installs, skills (installed or hand-written), and custom
-   MCP servers. The store itself stays at /integrations; this is the manage
+   place: store installs, facility software presets, skills (installed or
+   hand-written), and custom MCP servers. The store itself stays at /integrations; this is the manage
    side. */
 
 export function IntegrationsSection() {
@@ -81,6 +82,7 @@ export function IntegrationsSection() {
                 page that is actively costing the user something. */}
             <ReauthNotice className="-mb-4" />
             <ConnectedIntegrationsCard />
+            <FacilitySoftwareCard />
             <SkillsCard />
             <ServersCard />
           </>
