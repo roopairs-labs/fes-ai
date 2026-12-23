@@ -181,11 +181,11 @@ export function CredentialsTab({ profile }: CompanyTabProps) {
 
 export function CompanyTab({ profile }: CompanyTabProps) {
   const { company, contacts, family, sources } = profile;
-  const website = safeHref(company.website);
+  const website = safeHref(company.websiteUrl);
   const facts: [string, string | null][] = [
     ["Type", company.types.join(", ") || null],
     ["Based in", company.place],
-    ["Website", company.website],
+    ["Website", company.websiteUrl],
     ["Parent company", family.parent?.name ?? null],
     ["Divisions", family.children.map((child) => child.name).join(", ") || null],
   ];

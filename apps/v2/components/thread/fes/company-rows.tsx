@@ -56,15 +56,19 @@ export function EvidenceMeta({ evidence }: { evidence: Evidence }) {
 export function LocationRow({ location }: { location: CompanyLocation }) {
   const hours = hoursLine(location.hours);
   const tel = telHref(location.phone);
-  const directions = `https://maps.google.com/?q=${encodeURIComponent(location.address)}`;
+  // fes.directory sends lowercase kinds ("headquarters", "branch").
+  const kind = location.kind.toLowerCase();
+  const directions = location.address
+    ? `https://maps.google.com/?q=${encodeURIComponent(location.address)}`
+    : null;
   return (
     <div className="grid grid-cols-1 gap-1 border-b border-border py-3 sm:grid-cols-[1fr_auto] sm:gap-x-4">
       <div className="min-w-0">
         <div className="flex items-center gap-2 text-[14px]/5">
-          <span className="truncate">{location.address}</span>
-          {location.kind !== "Branch" && (
+          <span className="truncate">{location.address ?? "Address not on file"}</span>
+          {kind !== "branch" && (
             <span className="shrink-0 rounded-full bg-foreground/[0.05] px-1.5 text-[11px]/4 text-muted-foreground">
-              {location.kind === "Headquarters" ? "HQ" : location.kind}
+              {kind === "headquarters" ? "HQ" : location.kind}
             </span>
           )}
         </div>
@@ -74,9 +78,11 @@ export function LocationRow({ location }: { location: CompanyLocation }) {
       </div>
       <div className="flex items-center gap-3 text-[12.5px]/4">
         {tel && <a href={tel}>{location.phone}</a>}
-        <a href={directions} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
-          Directions ↗
-        </a>
+        {directions && (
+          <a href={directions} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
+            Directions ↗
+          </a>
+        )}
       </div>
     </div>
   );

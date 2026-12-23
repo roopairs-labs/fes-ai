@@ -86,7 +86,7 @@ function digest(result: FesResult): string {
     case "get_brand": {
       const o = result.output;
       return [
-        `${o.brand.name} (${o.brand.slug})${o.owner ? ` · owner ${o.owner}` : ""}`,
+        `${o.brand.name} (${o.brand.slug})${o.owner ? ` · owner ${o.owner.name}` : ""}`,
         `Listed by ${o.brand.name}: ${names(o.servicers.listedBy)}`,
         `Company says it services: ${names(o.servicers.companySays)}`,
         `Reps: ${o.repsByRegion.map((r) => `${r.region}: ${names(r.companies)}`).join("; ") || "none on file"}`,
@@ -122,7 +122,7 @@ function companyLines(cards: CompanyCard[]): string {
   return lines.join("\n");
 }
 
-function names(cards: CompanyCard[]): string {
+function names(cards: { name: string }[]): string {
   if (cards.length === 0) return "none on file";
   const shown = cards.slice(0, 8).map((c) => c.name);
   return cards.length > 8

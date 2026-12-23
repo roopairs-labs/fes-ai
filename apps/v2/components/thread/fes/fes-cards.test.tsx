@@ -9,6 +9,7 @@ import {
   FES_PROFILE_FIXTURE,
 } from "@/test/fixtures/fes";
 import { CompanyProfileView } from "./company-panel";
+import { LocationRow } from "./company-rows";
 import { FES_RENDERERS } from "./renderers";
 
 /* Renders every fixture state to HTML through the same registry the thread
@@ -135,11 +136,11 @@ describe("brands and compare", () => {
     expect(page).toContain("Parts 0 None on file");
   });
 
-  test("compare table uses server heads, or slugs when missing", () => {
+  test("compare table uses the server's column heads", () => {
     const two = text(render("compare-two"));
     expect(two).toContain("United Service Technologies");
     expect(two).toContain("Brands in common");
-    const four = render("compare-four-no-heads");
+    const four = render("compare-four");
     expect(text(four)).toContain("Bay Master Appliance");
     expect(four.match(/<th scope="col"/g)?.length).toBe(4);
   });
@@ -167,5 +168,29 @@ describe("company profile panel", () => {
   test("summary card in the thread", () => {
     const out = text(render("company-full"));
     expect(out).toContain("2 locations · 3 brands");
+  });
+});
+
+describe("location rows from real fes.directory shapes", () => {
+  const base = {
+    id: "loc",
+    lng: null,
+    lat: null,
+    phone: null,
+    hours: { state: "not_confirmed" as const, text: "Hours not confirmed" as const },
+  };
+
+  test("lowercase kinds: headquarters reads HQ, branches carry no badge", () => {
+    const hq = text(renderToStaticMarkup(<LocationRow location={{ ...base, kind: "headquarters", address: "17806 Murphy Parkway, Lathrop, CA 95330" }} />));
+    expect(hq).toContain("HQ");
+    expect(hq).not.toContain("headquarters");
+    const branch = text(renderToStaticMarkup(<LocationRow location={{ ...base, kind: "branch", address: "Fremont, CA" }} />));
+    expect(branch).not.toContain("branch");
+  });
+
+  test("a location with no address says so and offers no directions", () => {
+    const out = text(renderToStaticMarkup(<LocationRow location={{ ...base, kind: "branch", address: null }} />));
+    expect(out).toContain("Address not on file");
+    expect(out).not.toContain("Directions");
   });
 });

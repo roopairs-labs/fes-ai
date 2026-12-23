@@ -4,7 +4,8 @@ import type { FesPhaseKind } from "./kinds";
 
 export { FES_PHASE_KINDS, isFesPhaseKind, type FesPhaseKind } from "./kinds";
 
-/* The FES Directory tool contract (docs/fes/research/fes-data-tools.md).
+/* The FES Directory tool contract (docs/fes/fes-mcp-contract.json, generated
+   by fes-app; real exchanges in docs/fes/mcp-transcripts).
    fes.directory serves these 8 tools at /mcp/fes; this file parses what comes
    back at the boundary. Optional fields get defaults so the rest of the app
    reads one complete shape. Unknown keys are dropped. The web app imports
@@ -56,6 +57,22 @@ export const companyRefSchema = z.object({
   name: z.string(),
 });
 
+export const relationSchema = z.enum([
+  "services",
+  "listed_by",
+  "reps",
+  "parts",
+  "sells",
+]);
+
+/** A company on a brand page: who it is and why it is there. */
+export const brandCompanySchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  place: z.string().nullable().default(null),
+  evidence: z.array(evidenceSchema).default([]),
+});
+
 export const companyCardSchema = z.object({
   slug: z.string(),
   name: z.string(),
@@ -71,7 +88,8 @@ export const companyCardSchema = z.object({
   coverage: coverageSchema.optional(),
   /** Only on brand searches: why this company matched, issuer first. */
   evidence: z.array(evidenceSchema).optional(),
-  /** Hours for the matched location, when the server sends them. */
+  /** Not in the contract yet: the server sends no hours on cards today, so
+   *  cards read "Hours not confirmed" until it does. */
   hours: hoursSchema.optional(),
 });
 
@@ -92,7 +110,7 @@ export const nearbyOutput = z.object({
 export const companyLocationSchema = z.object({
   id: z.string(),
   kind: z.string(),
-  address: z.string(),
+  address: z.string().nullable().default(null),
   lng: z.number().nullable().default(null),
   lat: z.number().nullable().default(null),
   phone: z.string().nullable().default(null),
@@ -104,10 +122,11 @@ export const companyProfileSchema = z.object({
   name: z.string(),
   types: z.array(z.string()).default([]),
   url: z.string().nullable().default(null),
-  website: z.string().nullable().default(null),
+  websiteUrl: z.string().nullable().default(null),
   description: z.string().nullable().default(null),
   place: z.string().nullable().default(null),
-  phone: z.string().nullable().default(null),
+  listedBy: z.array(z.string()).default([]),
+  cfesa: z.boolean().default(false),
 });
 
 export const getCompanyOutput = z.object({
@@ -126,7 +145,7 @@ export const getCompanyOutput = z.object({
     .array(
       z.object({
         brand: z.string(),
-        relation: z.string(),
+        relation: relationSchema,
         evidence: evidenceSchema,
       }),
     )
@@ -135,9 +154,9 @@ export const getCompanyOutput = z.object({
   serviceAreas: z
     .array(
       z.object({
-        kind: z.string(),
+        kind: z.enum(["zip", "county", "radius", "state"]),
         summary: z.string(),
-        evidence: evidenceSchema.nullable().default(null),
+        evidence: evidenceSchema,
       }),
     )
     .default([]),
@@ -157,22 +176,27 @@ export const getCompanyOutput = z.object({
       children: z.array(companyRefSchema).default([]),
     })
     .default({ parent: null, children: [] }),
+  notes: z.array(z.string()).default([]),
 });
 
 export const checkCoverageOutput = z.object({
-  /** Not in the first contract draft; the card falls back to the slug. */
+  /** Not in the contract; the card falls back to the slug. */
   company: companyRefSchema.optional(),
   coverage: coverageSchema,
   nearestBranch: z
     .object({ label: z.string(), miles: z.number() })
     .nullable()
     .default(null),
+  notes: z.array(z.string()).default([]),
 });
 
 export const findByBrandOutput = z.object({
   brand: companyRefSchema,
-  results: z.array(companyCardSchema),
+  results: z.array(
+    companyCardSchema.extend({ evidence: z.array(evidenceSchema).default([]) }),
+  ),
   notes: z.array(z.string()).default([]),
+  hasMore: z.boolean().default(false),
 });
 
 export const listBrandsOutput = z.object({
@@ -184,34 +208,35 @@ export const listBrandsOutput = z.object({
       counts: z.record(z.string(), z.number()).default({}),
     }),
   ),
+  hasMore: z.boolean().default(false),
 });
 
 export const getBrandOutput = z.object({
-  brand: companyRefSchema,
-  owner: z.string().nullable().default(null),
+  brand: companyRefSchema.extend({ url: z.string().nullable().default(null) }),
+  owner: companyRefSchema.nullable().default(null),
   aliases: z.array(z.string()).default([]),
   servicers: z
     .object({
-      listedBy: z.array(companyCardSchema).default([]),
-      companySays: z.array(companyCardSchema).default([]),
+      listedBy: z.array(brandCompanySchema).default([]),
+      companySays: z.array(brandCompanySchema).default([]),
     })
     .default({ listedBy: [], companySays: [] }),
   repsByRegion: z
     .array(
       z.object({
         region: z.string(),
-        companies: z.array(companyCardSchema).default([]),
+        companies: z.array(brandCompanySchema).default([]),
       }),
     )
     .default([]),
-  partsSources: z.array(companyCardSchema).default([]),
-  dealers: z.array(companyCardSchema).default([]),
-  nearbyUnknown: z.array(companyCardSchema).optional(),
+  partsSources: z.array(brandCompanySchema).default([]),
+  dealers: z.array(brandCompanySchema).default([]),
+  notes: z.array(z.string()).default([]),
 });
 
 export const compareCompaniesOutput = z.object({
-  /** Column heads. Not in the first contract draft; falls back to slugs. */
-  companies: z.array(companyRefSchema).optional(),
+  /** Column heads, one per compared company, in column order. */
+  companies: z.array(companyRefSchema),
   rows: z.array(
     z.object({
       field: z.string(),
@@ -246,6 +271,7 @@ export type CoverageState = z.infer<typeof coverageStateSchema>;
 export type Hours = z.infer<typeof hoursSchema>;
 export type CompanyCard = z.infer<typeof companyCardSchema>;
 export type CompanyRef = z.infer<typeof companyRefSchema>;
+export type BrandCompany = z.infer<typeof brandCompanySchema>;
 export type CompanyLocation = z.infer<typeof companyLocationSchema>;
 
 export type FesToolOutput<T extends FesToolName> = z.infer<

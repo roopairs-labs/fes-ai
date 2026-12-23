@@ -1,4 +1,5 @@
 import type {
+  BrandCompany,
   CompanyCard,
   Evidence,
   FesResult,
@@ -6,9 +7,9 @@ import type {
 } from "@whirl/backend/convex/fes/schemas";
 import type { MessagePhase } from "@/lib/messages";
 
-/* FES result fixtures, built from the example outputs in
-   docs/fes/research/fes-data-tools.md (real names from the 22 Dec 2026 data
-   pull). Each entry is a whole message phase, so the gallery and the render
+/* FES result fixtures, shaped like docs/fes/fes-mcp-contract.json and the
+   recorded exchanges in docs/fes/mcp-transcripts (real names from the
+   22 Dec 2026 data pull). Each entry is a whole message phase, so the gallery and the render
    tests go through the same registry the thread uses. Backend tests parse
    every `fes` payload with the zod contract, so a fixture can't drift from
    what the client accepts. */
@@ -144,6 +145,19 @@ function listings(
   return { kind: "fes_listings", fes: { tool: "nearby", input, output } };
 }
 
+/** A company as a brand page lists it: who it is and why. */
+function brandCompany({ slug, name, place }: CompanyCard, evidence: Evidence[]): BrandCompany {
+  return { slug, name, place, evidence };
+}
+
+const IGNITE = card({
+  slug: "ignite-foodservice-solutions",
+  name: "Ignite Foodservice Solutions",
+  types: ["Manufacturer Reps"],
+  place: "Sacramento, CA",
+  phone: "(916) 555-0110",
+});
+
 const ORIGIN = { label: "94539 (Fremont, CA)", lng: -121.92, lat: 37.53 };
 
 const HOBART: FesResult = {
@@ -152,23 +166,19 @@ const HOBART: FesResult = {
   output: {
     brand: { slug: "hobart", name: "Hobart" },
     notes: [],
+    hasMore: false,
     results: [
-      card({
-        slug: "ignite-foodservice-solutions",
-        name: "Ignite Foodservice Solutions",
-        types: ["Manufacturer Reps"],
-        place: "Sacramento, CA",
-        phone: "(916) 555-0110",
-        evidence: [MAFSI],
-      }),
-      card({
-        slug: "bay-master-appliance",
-        name: "Bay Master Appliance",
-        place: "Oakland, CA",
-        phone: "(510) 555-0170",
-        brands: ["Hobart"],
+      { ...IGNITE, evidence: [MAFSI] },
+      {
+        ...card({
+          slug: "bay-master-appliance",
+          name: "Bay Master Appliance",
+          place: "Oakland, CA",
+          phone: "(510) 555-0170",
+          brands: ["Hobart"],
+        }),
         evidence: [COMPANY_SAYS_HOBART],
-      }),
+      },
     ],
   },
 };
@@ -179,16 +189,17 @@ const PROFILE: FesToolOutput<"get_company"> = {
     name: "United Service Technologies",
     types: ["Service Companies"],
     url: "https://fes.directory/united-service-technologies",
-    website: "https://www.ust-service.com",
+    websiteUrl: "https://www.ust-service.com",
     description:
       "Hot-side equipment service for supermarkets: delis, bakeries, meat and seafood counters.",
     place: "Fremont, CA",
-    phone: "(510) 555-0142",
+    listedBy: ["Jackson"],
+    cfesa: true,
   },
   locations: [
     {
       id: "loc-1",
-      kind: "Headquarters",
+      kind: "headquarters",
       address: "4120 Business Center Dr, Fremont, CA 94538",
       lng: -121.97,
       lat: 37.5,
@@ -202,7 +213,7 @@ const PROFILE: FesToolOutput<"get_company"> = {
     },
     {
       id: "loc-2",
-      kind: "Branch",
+      kind: "branch",
       address: "1450 N Market Blvd, Sacramento, CA 95834",
       lng: -121.49,
       lat: 38.64,
@@ -215,15 +226,15 @@ const PROFILE: FesToolOutput<"get_company"> = {
     { phone: null, email: "service@ust-service.com", purpose: "main" },
   ],
   brands: [
-    { brand: "Jackson", relation: "oem_listed_service", evidence: JACKSON },
+    { brand: "Jackson", relation: "listed_by", evidence: JACKSON },
     {
       brand: "Hobart",
-      relation: "services_claimed",
+      relation: "services",
       evidence: { ...COMPANY_SAYS_HOBART, sourceUrl: "https://www.ust-service.com" },
     },
     {
       brand: "Vulcan",
-      relation: "services_claimed",
+      relation: "services",
       evidence: { ...COMPANY_SAYS_HOBART, sourceUrl: "https://www.ust-service.com" },
     },
   ],
@@ -242,6 +253,7 @@ const PROFILE: FesToolOutput<"get_company"> = {
     CFESA,
   ],
   family: { parent: null, children: [] },
+  notes: [],
 };
 
 const EMPTY_PROFILE: FesToolOutput<"get_company"> = {
@@ -250,10 +262,11 @@ const EMPTY_PROFILE: FesToolOutput<"get_company"> = {
     name: "Sierra Hood Cleaning",
     types: [],
     url: null,
-    website: null,
+    websiteUrl: null,
     description: null,
     place: null,
-    phone: null,
+    listedBy: [],
+    cfesa: false,
   },
   locations: [],
   contacts: [],
@@ -263,6 +276,7 @@ const EMPTY_PROFILE: FesToolOutput<"get_company"> = {
   credentials: [],
   sources: [],
   family: { parent: null, children: [] },
+  notes: [],
 };
 
 export type FesFixture = { id: string; label: string; phase: MessagePhase };
@@ -346,7 +360,11 @@ export const FES_FIXTURES: FesFixture[] = [
       fes: {
         tool: "check_coverage",
         input: { slug: "east-bay-refrigeration", zip: "94539" },
-        output: { coverage: NOT_CONFIRMED, nearestBranch: { label: "Hayward, CA", miles: 9.8 } },
+        output: {
+          coverage: NOT_CONFIRMED,
+          nearestBranch: { label: "Hayward, CA", miles: 9.8 },
+          notes: ["No service area on file. Unknown is not a no."],
+        },
       },
     },
   },
@@ -362,6 +380,7 @@ export const FES_FIXTURES: FesFixture[] = [
           company: { slug: "east-bay-refrigeration", name: "East Bay Refrigeration" },
           coverage: EAST_BAY.coverage!,
           nearestBranch: { label: "Hayward, CA", miles: 9.8 },
+          notes: [],
         },
       },
     },
@@ -383,6 +402,7 @@ export const FES_FIXTURES: FesFixture[] = [
             evidence: null,
           },
           nearestBranch: null,
+          notes: [],
         },
       },
     },
@@ -403,10 +423,11 @@ export const FES_FIXTURES: FesFixture[] = [
         input: { query: "ho" },
         output: {
           brands: [
-            { slug: "hobart", name: "Hobart", owner: "ITW Food Equipment Group", counts: { services_claimed: 12, represents: 5, stocks_parts: 2 } },
-            { slug: "hoshizaki", name: "Hoshizaki", owner: null, counts: { services_claimed: 9 } },
-            { slug: "hollymatic", name: "Hollymatic Corporation of America Meat Processing Equipment", owner: null, counts: {} },
+            { slug: "hobart", name: "Hobart", owner: "ITW Food Equipment Group", counts: { services: 12, listed_by: 0, reps: 5, parts: 2, sells: 0 } },
+            { slug: "hoshizaki", name: "Hoshizaki", owner: null, counts: { services: 9, listed_by: 0, reps: 0, parts: 0, sells: 0 } },
+            { slug: "hollymatic", name: "Hollymatic Corporation of America Meat Processing Equipment", owner: null, counts: { services: 0, listed_by: 0, reps: 0, parts: 0, sells: 0 } },
           ],
+          hasMore: false,
         },
       },
     },
@@ -414,7 +435,7 @@ export const FES_FIXTURES: FesFixture[] = [
   {
     id: "brands-empty",
     label: "Brands: none matched",
-    phase: { kind: "fes_brands", fes: { tool: "list_brands", input: { query: "zzz" }, output: { brands: [] } } },
+    phase: { kind: "fes_brands", fes: { tool: "list_brands", input: { query: "zzz" }, output: { brands: [], hasMore: false } } },
   },
   {
     id: "brand-page",
@@ -425,13 +446,17 @@ export const FES_FIXTURES: FesFixture[] = [
         tool: "get_brand",
         input: { slug: "jackson", state: "CA" },
         output: {
-          brand: { slug: "jackson", name: "Jackson" },
-          owner: "Ali Group",
+          brand: { slug: "jackson", name: "Jackson", url: "https://fes.directory/brands/jackson" },
+          owner: { slug: "ali-group", name: "Ali Group" },
           aliases: ["Jackson WWS", "Jackson MSC"],
-          servicers: { listedBy: [UST], companySays: [EAST_BAY] },
-          repsByRegion: [{ region: "Northern California", companies: [HOBART.output.results[0]] }],
+          servicers: {
+            listedBy: [brandCompany(UST, [JACKSON])],
+            companySays: [brandCompany(EAST_BAY, [COMPANY_SAYS_HOBART])],
+          },
+          repsByRegion: [{ region: "Northern California", companies: [brandCompany(IGNITE, [MAFSI])] }],
           partsSources: [],
           dealers: [],
+          notes: [],
         },
       },
     },
@@ -466,14 +491,15 @@ export const FES_FIXTURES: FesFixture[] = [
     },
   },
   {
-    id: "compare-four-no-heads",
-    label: "Compare: four, no column heads from server",
+    id: "compare-four",
+    label: "Compare: four companies",
     phase: {
       kind: "fes_compare",
       fes: {
         tool: "compare_companies",
         input: { slugs: [UST.slug, EAST_BAY.slug, LONG_NAME.slug, MORE[0].slug] },
         output: {
+          companies: [UST, EAST_BAY, LONG_NAME, MORE[0]].map(({ slug, name }) => ({ slug, name })),
           rows: [
             { field: "types", values: ["Service Companies", "Service Companies", "Service Companies, Parts Suppliers", "Service Companies"] },
             { field: "phone", values: ["(510) 555-0142", "(510) 555-0199", "Not on file", "(925) 555-0110"] },

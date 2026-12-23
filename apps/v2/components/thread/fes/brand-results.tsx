@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
-import type { CompanyCard, FesResultFor } from "@whirl/backend/convex/fes/schemas";
+import type { BrandCompany, FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
 import { openCompanyPanel } from "@/lib/artifact-panel";
 import { rise } from "@/lib/motion";
@@ -77,7 +77,7 @@ function BrandPage({
       <div>
         <h3 className="text-[15px]/5 font-medium tracking-tight">{output.brand.name}</h3>
         <p className="text-[12.5px]/4 text-muted-foreground">
-          {[output.owner ? `Owned by ${output.owner}` : null, output.aliases.length ? `Also ${output.aliases.join(", ")}` : null]
+          {[output.owner ? `Owned by ${output.owner.name}` : null, output.aliases.length ? `Also ${output.aliases.join(", ")}` : null]
             .filter(Boolean)
             .join(" · ") || "Owner not on file"}
         </p>
@@ -97,7 +97,7 @@ function BrandPage({
   );
 }
 
-function CompanyList({ title, companies }: { title: string; companies: CompanyCard[] }) {
+function CompanyList({ title, companies }: { title: string; companies: BrandCompany[] }) {
   return (
     <div>
       <SectionHead title={title} count={companies.length} />
