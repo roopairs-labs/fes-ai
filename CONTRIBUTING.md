@@ -42,7 +42,6 @@ yarn, or pnpm. They don't understand the `workspace:*` links and will leave
 | `packages/backend` | The Convex backend: schema, queries, mutations, AI pipeline |
 | `apps/console`     | Admin console for models, integrations, and skills (Vite)   |
 | `apps/mobile`      | Native app (Expo)                                           |
-| `apps/remotion`    | Promo video compositions                                    |
 | `apps/legacy`      | The previous web app. Frozen; please don't send PRs here.   |
 
 See [docs/architecture.md](docs/architecture.md) for how a message travels
