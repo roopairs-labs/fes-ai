@@ -72,8 +72,8 @@ export function LocationRow({ location }: { location: CompanyLocation }) {
             </span>
           )}
         </div>
-        <div className={cn("text-[12.5px]/4", hours.tone === "open" ? GREEN_TEXT : "text-muted-foreground")}>
-          {hours.text}
+        <div className="text-[12.5px]/4 text-muted-foreground">
+          {hours}
         </div>
       </div>
       <div className="flex items-center gap-3 text-[12.5px]/4">

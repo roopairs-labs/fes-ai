@@ -12,7 +12,7 @@ import { openCompanyPanel } from "@/lib/artifact-panel";
 import { cn } from "@/lib/utils";
 import { CoveragePill } from "./coverage-pill";
 import { evidenceText, formatMiles, hoursLine, telHref } from "./fes-format";
-import { FesPill, GREEN_TEXT, WELL } from "./fes-ui";
+import { FesPill, WELL } from "./fes-ui";
 
 /* One company from a FES search: who they are, why they showed up (Listed by,
    memberships, brand evidence), whether they cover the place asked about,
@@ -54,14 +54,9 @@ export function ListingCard({ card }: { card: CompanyCard }) {
         </div>
       )}
 
-      <p
-        className={cn(
-          "flex items-center gap-1.5 text-[12.5px]/4",
-          hours.tone === "open" ? GREEN_TEXT : "text-muted-foreground",
-        )}
-      >
+      <p className="flex items-center gap-1.5 text-[12.5px]/4 text-muted-foreground">
         <IconClockHour4 size={14} stroke={2} className="shrink-0" />
-        <span className="truncate">{hours.text}</span>
+        <span className="truncate">{hours}</span>
       </p>
 
       <div className="flex flex-wrap items-center gap-2">

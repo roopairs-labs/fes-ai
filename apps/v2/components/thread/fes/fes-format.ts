@@ -58,16 +58,12 @@ export function titleFromSlug(slug: string): string {
     .join(" ");
 }
 
-export function hoursLine(hours: Hours | undefined): {
-  text: string;
-  tone: "open" | "closed" | "muted";
-} {
-  if (!hours || hours.state === "not_confirmed") {
-    return { text: HOURS_NOT_CONFIRMED, tone: "muted" };
-  }
-  if (hours.openNow === "open") return { text: `Open now · ${hours.text}`, tone: "open" };
-  if (hours.openNow === "closed") return { text: `Closed now · ${hours.text}`, tone: "closed" };
-  return { text: hours.text, tone: "muted" };
+/** Hours as published. A saved result's `openNow` was true when it was
+ * fetched, not when it is read, and the contract carries no structured hours
+ * or time zone to recompute it, so no "Open now" badge is shown. */
+export function hoursLine(hours: Hours | undefined): string {
+  if (!hours || hours.state === "not_confirmed") return HOURS_NOT_CONFIRMED;
+  return hours.text;
 }
 
 /** Issuer evidence may say "Listed by"; everything else reads as a claim.

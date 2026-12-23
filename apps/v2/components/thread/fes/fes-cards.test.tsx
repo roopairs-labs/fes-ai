@@ -2,6 +2,7 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { Hours } from "@whirl/backend/convex/fes/schemas";
 
 import {
   FES_EMPTY_PROFILE_FIXTURE,
@@ -28,6 +29,22 @@ function render(id: string): string {
     messageTerminal: true,
   });
   return renderToStaticMarkup(<>{node}</>);
+}
+
+/** The one-card listing fixture with its card patched, rendered to text. */
+function renderCardWith(patch: Record<string, unknown>): string {
+  type Listing = { fes: { output: { results: Record<string, unknown>[] } } };
+  const one = FES_FIXTURES.find((entry) => entry.id === "listings-one")!.phase as unknown as Listing;
+  const results = [{ ...one.fes.output.results[0], ...patch }];
+  const phase = { ...one, fes: { ...one.fes, output: { ...one.fes.output, results } } };
+  const node = FES_RENDERERS.fes_listings({
+    phase: phase as never,
+    key: 0,
+    animate: false,
+    order: 0,
+    messageTerminal: true,
+  });
+  return text(renderToStaticMarkup(<>{node}</>));
 }
 
 function text(html: string): string {
@@ -67,10 +84,25 @@ describe("listing cards", () => {
     expect(out).toContain("Listed by Jackson");
     expect(out).toContain("CFESA member");
     expect(out).toContain("Coverage not confirmed");
-    expect(out).toContain("Open now · M - F 8:00a - 5:00p");
+    expect(out).toContain("M - F 8:00a - 5:00p");
     expect(html).toContain('href="tel:5105550142"');
     expect(out).toContain("Open profile");
     expect(out).not.toContain("Show all");
+  });
+
+  test("saved hours show as published, never as open or closed now", () => {
+    // A phase is a snapshot: "open now" was true when it was saved, not when
+    // it is read. With no time zone in the contract, the badge can't be
+    // recomputed, so it isn't shown.
+    const evidence = { label: "Company website", assertedBy: "company_says", source: null, sourceUrl: null, seenAt: null } as const;
+    for (const openNow of ["open", "closed"] as const) {
+      const hours: Hours = { state: "as_published", text: "M - F 8:00a - 5:00p", openNow, evidence };
+      const out = renderCardWith({ hours });
+      expect(out).toContain("M - F 8:00a - 5:00p");
+      expect(out).not.toMatch(/Open now|Closed now/);
+      const row = text(renderToStaticMarkup(<LocationRow location={{ ...FES_PROFILE_FIXTURE.locations[0], hours }} />));
+      expect(row).not.toMatch(/Open now|Closed now/);
+    }
   });
 
   test("many collapses past six and states missing hours", () => {
@@ -98,21 +130,8 @@ describe("listing cards", () => {
   });
 
   test("third-party evidence never reads Listed by", () => {
-    const one = FES_FIXTURES.find((entry) => entry.id === "listings-one")!.phase as any;
-    const card = one.fes.output.results[0];
     const withSource = { label: "Listed by Hobart", assertedBy: "third_party", source: "MAFSI rep list", sourceUrl: null, seenAt: null };
-    const phase = {
-      ...one,
-      fes: {
-        ...one.fes,
-        output: {
-          ...one.fes.output,
-          results: [{ ...card, evidence: [withSource, { ...withSource, label: "Listed by Vulcan", source: null }] }],
-        },
-      },
-    };
-    const node = FES_RENDERERS.fes_listings({ phase, key: 0, animate: false, order: 0, messageTerminal: true });
-    const out = text(renderToStaticMarkup(<>{node}</>));
+    const out = renderCardWith({ evidence: [withSource, { ...withSource, label: "Listed by Vulcan", source: null }] });
     expect(out).toContain("Per MAFSI rep list");
     expect(out).not.toContain("Listed by Hobart");
     expect(out).not.toContain("Listed by Vulcan");
