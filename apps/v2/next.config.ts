@@ -1,5 +1,11 @@
 import type { NextConfig } from "next";
 
+import { assertNoDemoUserInProduction } from "./lib/demo-mode";
+
+/* Fail the build, so it never goes live, when the shared demo user is set on
+   the production deployment. */
+assertNoDemoUserInProduction(process.env);
+
 const nextConfig: NextConfig = {
   /* Turbopack keeps a filesystem cache in .next between dev sessions, on by
      default since Next 16.1. It is not bounded, and it does not prune: over

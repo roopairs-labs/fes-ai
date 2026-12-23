@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 
+import { demoUserId } from "@/lib/demo-mode";
+
 /* Test-only shortcut: /try signs the visitor in as one shared demo user, so
    testers can open a link and start chatting with no account. It runs only
-   when FES_DEMO_USER_ID is set (never set it in production). Clerk mints a
-   one-time sign-in ticket that expires in 10 minutes. */
+   when FES_DEMO_USER_ID is set, and never on the production deployment
+   (lib/demo-mode.ts; the build fails there too). Clerk mints a one-time
+   sign-in ticket that expires in 10 minutes. */
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const demoUserId = process.env.FES_DEMO_USER_ID;
+  const demoUser = demoUserId(process.env);
   const secret = process.env.CLERK_SECRET_KEY;
   // Behind a tunnel or proxy, request.url says localhost; use the public host.
   const fwdHost = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
@@ -15,7 +18,7 @@ export async function GET(request: Request) {
   const origin = fwdHost
     ? `${fwdHost.startsWith("localhost") ? "http" : fwdProto}://${fwdHost}`
     : new URL(request.url).origin;
-  if (!demoUserId || !secret) {
+  if (!demoUser || !secret) {
     return NextResponse.redirect(new URL("/", origin));
   }
   const res = await fetch("https://api.clerk.com/v1/sign_in_tokens", {
@@ -24,7 +27,7 @@ export async function GET(request: Request) {
       Authorization: `Bearer ${secret}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ user_id: demoUserId, expires_in_seconds: 600 }),
+    body: JSON.stringify({ user_id: demoUser, expires_in_seconds: 600 }),
     cache: "no-store",
   });
   if (!res.ok) {
