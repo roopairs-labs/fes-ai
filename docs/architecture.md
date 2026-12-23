@@ -116,7 +116,6 @@ Defined in `convex/crons.ts`:
 | Refresh free-user server load     | Feeds the free-tier overload throttle                  |
 | Refresh zero-retention models     | Keeps the locked-chat model list current               |
 | Categorize store listings         | Sorts new integrations and skills into store sections  |
-| Sweep Kirkify counters            | Clears old daily quotas                                |
 
 ## Front-end conventions
 

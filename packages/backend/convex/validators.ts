@@ -568,18 +568,3 @@ export const threadLockValidator = v.object({
   // The same content key wrapped under the printed recovery key.
   recoveryWrapped: v.string(),
 });
-
-// /kirkify: which daily budget paid for a run, and how the run ended.
-// `refunded` means the provider never produced an image and the slot was
-// handed back; a content refusal stays `failed` and keeps the slot.
-export const kirkifyPoolValidator = v.union(
-  v.literal("anonymous"),
-  v.literal("account"),
-  v.literal("paid"),
-);
-export const kirkifyRunStatusValidator = v.union(
-  v.literal("running"),
-  v.literal("done"),
-  v.literal("failed"),
-  v.literal("refunded"),
-);

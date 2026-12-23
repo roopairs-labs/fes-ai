@@ -58,14 +58,4 @@ crons.interval(
   {},
 );
 
-// /kirkify's daily counters only mean something for their own UTC day, and
-// its run log only for as long as somebody might ask what a day cost. Both
-// are dropped once they're past that (convex/kirkify.ts).
-crons.interval(
-  "sweep kirkify counters",
-  { hours: 6 },
-  internal.kirkify.sweep,
-  {},
-);
-
 export default crons;

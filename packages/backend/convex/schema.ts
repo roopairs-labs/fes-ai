@@ -10,8 +10,6 @@ import {
   compactionUsageValidator,
   homeSuggestionValidator,
   integrationMentionValidator,
-  kirkifyPoolValidator,
-  kirkifyRunStatusValidator,
   messageStatusValidator,
   modelCapabilitiesValidator,
   phaseValidator,
@@ -1005,34 +1003,4 @@ export default defineSchema({
     .index("by_status_and_next_attempt", ["status", "nextAttemptAt"])
     // A reply's charges, for refunding one.
     .index("by_assistant_id", ["assistantId"]),
-  // /kirkify's daily budget: one counter per (key, UTC day). Keys are
-  // "ip:<hash>", "device:<cookie id>", "user:<clerk id>", "ipAccounts:<hash>",
-  // "paid:<clerk id>" and the two "global:" cost breakers — the shapes and
-  // the limits live in convex/kirkify/limits.ts. Every counter a request
-  // touches is bumped in one mutation, so two requests racing for the last
-  // slot can't both get it. The cron drops rows once their day is over.
-  kirkifyQuota: defineTable({
-    key: v.string(),
-    day: v.string(),
-    count: v.number(),
-  })
-    .index("by_key_and_day", ["key", "day"])
-    .index("by_day", ["day"]),
-
-  // One row per Kirkify attempt: which pool paid for it, what the provider
-  // charged, and how it ended. The audit trail for a feature that spends real
-  // money on anonymous traffic. Swept after a month.
-  kirkifyRuns: defineTable({
-    day: v.string(),
-    pool: kirkifyPoolValidator,
-    status: kirkifyRunStatusValidator,
-    ipHash: v.string(),
-    deviceId: v.string(),
-    userId: v.optional(v.string()),
-    model: v.string(),
-    costDollars: v.optional(v.number()),
-    error: v.optional(v.string()),
-    durationMs: v.optional(v.number()),
-    createdAt: v.number(),
-  }).index("by_day", ["day"]),
 });

@@ -24,7 +24,7 @@ const BASE_TIME = 1_752_000_000_000;
 
 const ROWS = [
   { title: "Migrate off the old billing ledger", ago: 0, running: true },
-  { title: "Kirkify the team offsite photos", ago: 4, finished: true },
+  { title: "Find a Hobart slicer repair near 94538", ago: 4, finished: true },
   { title: "Why is my Tailwind chip purple", ago: 21 },
   { title: "Sourdough starter timeline", ago: 55 },
   { title: "Lisbon in October", ago: 3 * 60, pinned: true },

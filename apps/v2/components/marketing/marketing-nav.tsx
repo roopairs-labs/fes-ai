@@ -27,15 +27,8 @@ const RESOURCES = [
 ].filter((item): item is { label: string; href: string } => !!item.href);
 
 /* Pages of ours that live under Resources rather than in the main run:
-   the seasonal ones, which shouldn't sit next to Pricing. Kirkify only
-   exists where it's configured (KIRKIFY_SECRET), so the shell says whether
-   to list it. */
-const ARCADE = { label: "Token Arcade", href: "/about/slots" };
-const KIRKIFY = { label: "Kirkify", href: "/kirkify" };
-
-function extrasFor(kirkify: boolean) {
-  return kirkify ? [ARCADE, KIRKIFY] : [ARCADE];
-}
+   the seasonal ones, which shouldn't sit next to Pricing. */
+const EXTRAS = [{ label: "Token Arcade", href: "/about/slots" }];
 
 const row =
   "flex h-8 w-fit items-center rounded-full px-2.5 text-sm font-medium text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-950 dark:text-neutral-400 dark:hover:bg-white/7 dark:hover:text-white";
@@ -95,8 +88,8 @@ function ResourceLinks() {
   ));
 }
 
-export function MarketingSidebarNav({ kirkify }: { kirkify: boolean }) {
-  const extras = extrasFor(kirkify);
+export function MarketingSidebarNav() {
+  const extras = EXTRAS;
   const pathname = usePathname();
   /* An extra's own page opens the group it lives in, so the active row is
      never hidden behind a closed disclosure. */
@@ -141,8 +134,8 @@ export function MarketingSidebarNav({ kirkify }: { kirkify: boolean }) {
   );
 }
 
-export function MarketingMobileNav({ kirkify }: { kirkify: boolean }) {
-  const extras = extrasFor(kirkify);
+export function MarketingMobileNav() {
+  const extras = EXTRAS;
   return (
     <nav aria-label="About Whirl" className="flex flex-col gap-4 md:hidden">
       <div className="flex items-center justify-between">
