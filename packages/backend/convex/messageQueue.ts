@@ -8,6 +8,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { drainApprovalContinuation } from "./agentApprovals";
 import { resolveSendModel } from "./models";
 import {
   appendUserTurn,
@@ -173,6 +174,9 @@ export async function drainQueuedMessages(
   ctx: MutationCtx,
   threadId: Id<"threads">,
 ): Promise<boolean> {
+  // An approved agent action goes ahead of typed-ahead messages: the user
+  // approved it while this reply was still being written.
+  if (await drainApprovalContinuation(ctx, threadId)) return true;
   const next = await queuedFor(ctx, threadId).order("asc").first();
   if (!next) return false;
 

@@ -1,13 +1,20 @@
 import { ConvexError, v } from "convex/values";
 
-import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalMutation,
   mutation,
   type MutationCtx,
+  type QueryCtx,
 } from "./_generated/server";
-import { resolveAgentForUser } from "./agents";
+import { mcpServerRevision, sha256Hex } from "./agentKit/binding";
+import {
+  canonicalArguments,
+  MAX_GATED_ARGUMENTS_CHARS,
+} from "./agentKit/policy";
+import type { MessagePhase } from "./validators";
+import { resolveAgentBinding } from "./agents";
+import { drainQueuedMessages } from "./messageQueue";
 import {
   appendUserTurn,
   displayNameFromIdentity,
@@ -15,36 +22,137 @@ import {
 } from "./turns";
 
 /* The approval gate's ledger (see agentKit/policy.ts). When an agent that
-   may take actions reaches for an integration call that changes something,
-   the stream records the exact call here as pending and puts an approval
-   card on the reply. The call only ever runs once the user approves it in
-   their own signed-in session: decideApproval checks ownership, and the
-   stream consumes one approved, unused, unexpired row per run. The model
-   has no path to write an approval, so it cannot approve itself. */
+   may take actions reaches for an integration call its server does not mark
+   read-only, the stream records the exact call here as pending and puts an
+   approval card on the reply. The call only ever runs once the user approves
+   it in their own signed-in session: decideApproval checks ownership, and
+   the stream consumes one approved, unused, unexpired row per run. The model
+   has no path to write an approval, so it cannot approve itself.
+
+   An approval is bound to the full canonical arguments (by SHA-256), the
+   resolved server row and its config revision, the thread, and the agent
+   and its recipe revision. If any of those change, the approval is void:
+   consuming it fails, and its continuation turn never starts. */
 
 /** How long an approval stays usable after the user grants it. */
 export const APPROVAL_TTL_MS = 30 * 60 * 1000;
-const MAX_ARGUMENTS_CHARS = 8_000;
-const SCAN_LIMIT = 50;
+/** How long an unanswered card can still be answered. */
+export const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+/** Rows older than this are no longer actionable and get pruned. */
+export const APPROVAL_RETENTION_MS = PENDING_TTL_MS + APPROVAL_TTL_MS;
+const MATCH_LIMIT = 10;
+const PRUNE_BATCH = 200;
 
-const actionArgs = {
-  userId: v.string(),
-  threadId: v.id("threads"),
-  integration: v.string(),
-  tool: v.string(),
-  arguments: v.string(),
-};
+type CardOutcome = "executed" | "failed" | "cancelled" | "expired";
+
+/** Why an approval no longer applies, or null when it still does. Checks
+ *  the live thread, agent and server against what the row was bound to. */
+export async function approvalBindingProblem(
+  ctx: QueryCtx | MutationCtx,
+  row: Pick<
+    Doc<"agentApprovals">,
+    | "userId"
+    | "threadId"
+    | "agentKey"
+    | "agentRevision"
+    | "serverId"
+    | "serverRevision"
+  >,
+): Promise<string | null> {
+  const thread = await ctx.db.get(row.threadId);
+  if (!thread || thread.userId !== row.userId) return "This chat is gone.";
+  if (thread.lock) return "This chat is locked.";
+  if (thread.incognito) {
+    return "Actions that need approval are off in incognito chats.";
+  }
+  if (thread.agentId !== row.agentKey) {
+    return "This chat's agent changed, so the request was cancelled.";
+  }
+  const binding = await resolveAgentBinding(ctx, row.userId, row.agentKey);
+  if (!binding || binding.revision !== row.agentRevision) {
+    return "The agent changed, so the request was cancelled.";
+  }
+  if (binding.agent.permissions.mode !== "ask_before_actions") {
+    return "This agent is read-only now, so the request was cancelled.";
+  }
+  if (!row.serverId || !row.serverRevision) {
+    return "This request can't be matched to an integration.";
+  }
+  const server = await ctx.db.get(row.serverId);
+  if (!server || server.userId !== row.userId || !server.enabled) {
+    return "The integration is gone or switched off.";
+  }
+  if ((await mcpServerRevision(server)) !== row.serverRevision) {
+    return "The integration's settings changed, so the request was cancelled.";
+  }
+  return null;
+}
+
+/** Update this approval's card on its reply. */
+async function patchCard(
+  ctx: MutationCtx,
+  row: Doc<"agentApprovals">,
+  fields: {
+    decision?: "approved" | "denied";
+    outcome?: CardOutcome;
+    expiresAt?: number;
+  },
+) {
+  const message = await ctx.db.get(row.assistantId);
+  if (!message?.phases) return;
+  let changed = false;
+  const phases = message.phases.map((phase): MessagePhase => {
+    if (phase.kind !== "approval" || phase.approvalId !== row._id) return phase;
+    changed = true;
+    return { ...phase, ...fields };
+  });
+  if (changed) {
+    await ctx.db.patch(row.assistantId, { phases, updatedAt: Date.now() });
+  }
+}
+
+async function revoke(
+  ctx: MutationCtx,
+  row: Doc<"agentApprovals">,
+  outcome: "cancelled" | "expired",
+) {
+  await ctx.db.patch(row._id, { status: "revoked", continuation: undefined });
+  await patchCard(ctx, row, { outcome });
+}
 
 /** Record a pending action and swap the call's pending tool chip on the reply
  *  for an approval card. */
 export const requestApproval = internalMutation({
   args: {
-    ...actionArgs,
+    userId: v.string(),
+    threadId: v.id("threads"),
     assistantId: v.id("messages"),
     agentKey: v.string(),
+    serverId: v.id("mcpServers"),
+    serverRevision: v.string(),
+    integration: v.string(),
+    tool: v.string(),
+    arguments: v.string(),
     contentOffset: v.optional(v.number()),
+    idempotencyKey: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<Id<"agentApprovals">> => {
+    // A retried call returns the card it already raised.
+    if (args.idempotencyKey) {
+      const existing = await ctx.db
+        .query("agentApprovals")
+        .withIndex("by_idempotency_key", (q) =>
+          q.eq("idempotencyKey", args.idempotencyKey),
+        )
+        .first();
+      if (
+        existing &&
+        existing.userId === args.userId &&
+        existing.threadId === args.threadId
+      ) {
+        return existing._id;
+      }
+    }
     const assistant = await ctx.db.get(args.assistantId);
     if (
       !assistant ||
@@ -53,20 +161,53 @@ export const requestApproval = internalMutation({
     ) {
       throw new Error("Assistant message not found");
     }
-    const agent = await resolveAgentForUser(ctx, args.userId, args.agentKey);
-    if (!agent) throw new Error("Agent not found");
+    const canonical = canonicalArguments(args.arguments);
+    if (canonical === null) throw new ConvexError("Those arguments aren't valid JSON.");
+    if (canonical.length > MAX_GATED_ARGUMENTS_CHARS) {
+      throw new ConvexError(
+        `This action's arguments are too long to approve (over ${MAX_GATED_ARGUMENTS_CHARS.toLocaleString("en-US")} characters).`,
+      );
+    }
+    const thread = await ctx.db.get(args.threadId);
+    if (!thread || thread.userId !== args.userId) {
+      throw new Error("Thread not found");
+    }
+    if (thread.incognito) {
+      throw new ConvexError("Actions that need approval are off in incognito chats.");
+    }
+    if (thread.lock) throw new ConvexError("This chat is locked.");
+    if (thread.agentId !== args.agentKey) {
+      throw new ConvexError("This chat's agent changed.");
+    }
+    const binding = await resolveAgentBinding(ctx, args.userId, args.agentKey);
+    if (!binding) throw new Error("Agent not found");
+    if (binding.agent.permissions.mode !== "ask_before_actions") {
+      throw new ConvexError("This agent is read-only.");
+    }
+    const server = await ctx.db.get(args.serverId);
+    if (!server || server.userId !== args.userId || !server.enabled) {
+      throw new Error("Integration not found");
+    }
+    const serverRevision = await mcpServerRevision(server);
+    if (serverRevision !== args.serverRevision) {
+      throw new ConvexError("This integration's settings changed. Try again.");
+    }
 
-    const argumentsText = args.arguments.slice(0, MAX_ARGUMENTS_CHARS);
     const approvalId = await ctx.db.insert("agentApprovals", {
       userId: args.userId,
       threadId: args.threadId,
       assistantId: args.assistantId,
-      agentKey: agent.key,
-      agentName: agent.name,
+      agentKey: binding.agent.key,
+      agentRevision: binding.revision,
+      agentName: binding.agent.name,
       integration: args.integration,
+      serverId: args.serverId,
+      serverRevision,
       tool: args.tool,
-      arguments: argumentsText,
+      arguments: canonical,
+      argsHash: await sha256Hex(canonical),
       status: "pending",
+      ...(args.idempotencyKey ? { idempotencyKey: args.idempotencyKey } : {}),
       createdAt: Date.now(),
     });
 
@@ -84,10 +225,11 @@ export const requestApproval = internalMutation({
     const card = {
       kind: "approval" as const,
       approvalId,
-      agentName: agent.name,
+      agentName: binding.agent.name,
       server: args.integration,
       tool: args.tool,
-      arguments: argumentsText,
+      // The full arguments: exactly what runs if the user approves.
+      arguments: canonical,
       ...(offset !== undefined ? { contentOffset: offset } : {}),
     };
     if (pendingChip >= 0) phases[pendingChip] = card;
@@ -97,108 +239,185 @@ export const requestApproval = internalMutation({
   },
 });
 
-function sameAction(
-  row: Doc<"agentApprovals">,
-  action: { integration: string; tool: string; arguments: string },
-) {
-  return (
-    row.integration.trim().toLowerCase() ===
-      action.integration.trim().toLowerCase() &&
-    row.tool === action.tool &&
-    row.arguments === action.arguments.slice(0, MAX_ARGUMENTS_CHARS)
-  );
-}
-
 /**
- * Use up the user's approval for this exact call, if they gave one. True
- * means the call may run now; the row is marked used in the same
- * transaction, so one approval runs one call.
+ * Use up the user's approval for this exact call, if they gave one and it is
+ * still bound to this thread, agent and server as configured. Returns the
+ * approval's id when the call may run now; the row is marked used in the
+ * same transaction, so one approval runs one call.
  */
 export const consumeApproval = internalMutation({
-  args: { ...actionArgs, now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<boolean> => {
+  args: {
+    userId: v.string(),
+    threadId: v.id("threads"),
+    agentKey: v.string(),
+    serverId: v.id("mcpServers"),
+    serverRevision: v.string(),
+    tool: v.string(),
+    arguments: v.string(),
+    now: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<Id<"agentApprovals"> | null> => {
     const now = args.now ?? Date.now();
-    const approved = await ctx.db
+    const canonical = canonicalArguments(args.arguments);
+    if (canonical === null || canonical.length > MAX_GATED_ARGUMENTS_CHARS) {
+      return null;
+    }
+    const argsHash = await sha256Hex(canonical);
+    const candidates = await ctx.db
       .query("agentApprovals")
-      .withIndex("by_thread_and_status", (q) =>
-        q.eq("threadId", args.threadId).eq("status", "approved"),
+      .withIndex("by_thread_hash_status", (q) =>
+        q
+          .eq("threadId", args.threadId)
+          .eq("argsHash", argsHash)
+          .eq("status", "approved")
+          .gte("decidedAt", now - APPROVAL_TTL_MS),
       )
-      .take(SCAN_LIMIT);
-    const match = approved.find(
-      (row) =>
-        row.userId === args.userId &&
-        sameAction(row, args) &&
-        row.decidedAt !== undefined &&
-        now - row.decidedAt <= APPROVAL_TTL_MS,
-    );
-    if (!match) return false;
-    await ctx.db.patch(match._id, { status: "used", usedAt: now });
-    return true;
+      .take(MATCH_LIMIT);
+    for (const row of candidates) {
+      if (
+        row.userId !== args.userId ||
+        row.agentKey !== args.agentKey ||
+        row.serverId !== args.serverId ||
+        row.serverRevision !== args.serverRevision ||
+        row.tool !== args.tool ||
+        row.arguments !== canonical
+      ) {
+        continue;
+      }
+      if (await approvalBindingProblem(ctx, row)) {
+        await revoke(ctx, row, "cancelled");
+        continue;
+      }
+      await ctx.db.patch(row._id, {
+        status: "used",
+        usedAt: now,
+        continuation: undefined,
+      });
+      return row._id;
+    }
+    return null;
   },
 });
 
-async function markCard(
-  ctx: MutationCtx,
-  row: Doc<"agentApprovals">,
-  decision: "approved" | "denied",
-) {
-  const message = await ctx.db.get(row.assistantId);
-  if (!message) return;
-  const phases = (message.phases ?? []).map((phase) =>
-    phase.kind === "approval" && phase.approvalId === row._id
-      ? { ...phase, decision }
-      : phase,
-  );
-  await ctx.db.patch(row.assistantId, { phases, updatedAt: Date.now() });
-}
+/** How an approved call went, for its card and later turns' history. */
+export const recordApprovalOutcome = internalMutation({
+  args: { approvalId: v.id("agentApprovals"), ok: v.boolean() },
+  handler: async (ctx, { approvalId, ok }) => {
+    const row = await ctx.db.get(approvalId);
+    if (!row) return null;
+    const outcome = ok ? "executed" : "failed";
+    await ctx.db.patch(approvalId, { outcome });
+    await patchCard(ctx, row, { outcome });
+    return null;
+  },
+});
 
-/** The user's answer to an approval card. Approving also continues the chat
- *  so the agent can run the call; denying just closes the card. */
+/** The user's answer to an approval card. Approving queues the continuation
+ *  turn that runs the call: it starts now if the chat is idle, or the moment
+ *  the current reply settles. Denying just closes the card. */
 export const decideApproval = mutation({
   args: {
     approvalId: v.id("agentApprovals"),
     decision: v.union(v.literal("approved"), v.literal("denied")),
   },
-  handler: async (ctx, { approvalId, decision }) => {
+  handler: async (
+    ctx,
+    { approvalId, decision },
+  ): Promise<{ status: "approved" | "denied" | "cancelled" | "expired" }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in to answer this.");
     const row = await ctx.db.get(approvalId);
     if (!row || row.userId !== identity.subject) {
       throw new ConvexError("That approval request doesn't exist.");
     }
+    if (row.status === "revoked") {
+      throw new ConvexError("This request was cancelled. Ask the agent again.");
+    }
     if (row.status !== "pending") {
       throw new ConvexError("You already answered this one.");
     }
-    await ctx.db.patch(approvalId, { status: decision, decidedAt: Date.now() });
-    await markCard(ctx, row, decision);
-    if (decision === "approved") {
-      const userName = await displayNameFromIdentity(ctx);
-      await ctx.scheduler.runAfter(
-        0,
-        internal.agentApprovals.continueAfterApproval,
-        { approvalId, ...(userName ? { userName } : {}) },
-      );
+    // The card must still be where it was raised: in this chat, on its reply.
+    const message = await ctx.db.get(row.assistantId);
+    const thread = await ctx.db.get(row.threadId);
+    if (
+      !thread ||
+      !message ||
+      message.threadId !== row.threadId ||
+      !(message.phases ?? []).some(
+        (phase) => phase.kind === "approval" && phase.approvalId === row._id,
+      )
+    ) {
+      throw new ConvexError("That approval request doesn't exist anymore.");
     }
-    return null;
+    const now = Date.now();
+    if (now - row.createdAt > PENDING_TTL_MS) {
+      await revoke(ctx, row, "expired");
+      return { status: "expired" };
+    }
+    if (decision === "denied") {
+      await ctx.db.patch(approvalId, { status: "denied", decidedAt: now });
+      await patchCard(ctx, row, { decision });
+      return { status: "denied" };
+    }
+    if (await approvalBindingProblem(ctx, row)) {
+      await revoke(ctx, row, "cancelled");
+      return { status: "cancelled" };
+    }
+    const userName = await displayNameFromIdentity(ctx);
+    await ctx.db.patch(approvalId, {
+      status: "approved",
+      decidedAt: now,
+      continuation: "queued",
+      ...(userName ? { userName } : {}),
+    });
+    await patchCard(ctx, row, { decision, expiresAt: now + APPROVAL_TTL_MS });
+    // Starts the continuation now if nothing is generating; otherwise the
+    // settle of the current reply does (messageQueue.ts).
+    await drainQueuedMessages(ctx, row.threadId);
+    return { status: "approved" };
   },
 });
 
-/** Start the turn that runs an approved call: a short user line saying so,
- *  then a normal reply. Skipped while another reply is still running; the
- *  approval stays usable and the user can say "go ahead" themselves. */
-export const continueAfterApproval = internalMutation({
-  args: { approvalId: v.id("agentApprovals"), userName: v.optional(v.string()) },
-  handler: async (ctx, { approvalId, userName }) => {
-    const row = await ctx.db.get(approvalId);
-    if (!row || row.status !== "approved") return null;
-    const thread = await ctx.db.get(row.threadId);
-    if (!thread || thread.userId !== row.userId || thread.lock) return null;
-    if (await isThreadRunning(ctx, row.threadId)) return null;
-    const now = Date.now();
+/**
+ * Start the continuation turn for an approved call, if one is queued and
+ * the thread is idle. Called first by every settle (drainQueuedMessages).
+ * An approval whose agent, server or chat changed, or that lapsed while
+ * waiting, is voided here and never starts a turn. Returns whether a turn
+ * started.
+ */
+export async function drainApprovalContinuation(
+  ctx: MutationCtx,
+  threadId: Id<"threads">,
+): Promise<boolean> {
+  const queued = await ctx.db
+    .query("agentApprovals")
+    .withIndex("by_thread_continuation", (q) =>
+      q.eq("threadId", threadId).eq("continuation", "queued"),
+    )
+    .take(MATCH_LIMIT);
+  if (queued.length === 0) return false;
+  if (await isThreadRunning(ctx, threadId)) return false;
+  const now = Date.now();
+  for (const row of queued) {
+    if (row.status !== "approved" || row.decidedAt === undefined) {
+      await ctx.db.patch(row._id, { continuation: undefined });
+      continue;
+    }
+    if (now - row.decidedAt > APPROVAL_TTL_MS) {
+      await revoke(ctx, row, "expired");
+      continue;
+    }
+    if (await approvalBindingProblem(ctx, row)) {
+      await revoke(ctx, row, "cancelled");
+      continue;
+    }
+    const thread = await ctx.db.get(threadId);
+    if (!thread) return false;
+    await ctx.db.patch(row._id, { continuation: undefined });
     const model = thread.model ?? "Auto";
-    await ctx.db.patch(row.threadId, { updatedAt: now });
+    await ctx.db.patch(threadId, { updatedAt: now });
     await appendUserTurn(ctx, {
-      threadId: row.threadId,
+      threadId,
       userId: row.userId,
       content: `Approved. Go ahead and run "${row.tool}" on ${row.integration}.`,
       attachments: undefined,
@@ -206,9 +425,59 @@ export const continueAfterApproval = internalMutation({
       skillMentions: undefined,
       options: { thinking: false, search: false, model },
       model,
-      userName,
+      userName: row.userName,
       now,
+      approvalId: row._id,
     });
+    return true;
+  }
+  return false;
+}
+
+/** Kept for continuations scheduled before the durable queue existed. */
+export const continueAfterApproval = internalMutation({
+  args: { approvalId: v.id("agentApprovals"), userName: v.optional(v.string()) },
+  handler: async (ctx, { approvalId }) => {
+    const row = await ctx.db.get(approvalId);
+    if (!row) return null;
+    await drainQueuedMessages(ctx, row.threadId);
     return null;
+  },
+});
+
+/** Every approval row in a thread goes when the thread is deleted, purged
+ *  or locked: they hold plaintext tool arguments. */
+export async function deleteApprovalsForThread(
+  ctx: MutationCtx,
+  threadId: Id<"threads">,
+  only?: (row: Doc<"agentApprovals">) => boolean,
+) {
+  const rows = await ctx.db
+    .query("agentApprovals")
+    .withIndex("by_thread_and_status", (q) => q.eq("threadId", threadId))
+    .collect();
+  for (const row of rows) {
+    if (only && !only(row)) continue;
+    await ctx.db.delete(row._id);
+  }
+}
+
+/** Drop rows that can no longer be answered or used. Open cards among them
+ *  are marked expired so nobody clicks a dead button. */
+export const pruneExpiredApprovals = internalMutation({
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx, { now }) => {
+    const cutoff = (now ?? Date.now()) - APPROVAL_RETENTION_MS;
+    const rows = await ctx.db
+      .query("agentApprovals")
+      .withIndex("by_created_at", (q) => q.lt("createdAt", cutoff))
+      .take(PRUNE_BATCH);
+    for (const row of rows) {
+      if (row.status === "pending" || row.status === "approved") {
+        await patchCard(ctx, row, { outcome: "expired" });
+      }
+      await ctx.db.delete(row._id);
+    }
+    return { deleted: rows.length, more: rows.length === PRUNE_BATCH };
   },
 });

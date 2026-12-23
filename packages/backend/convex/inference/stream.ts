@@ -1938,16 +1938,16 @@ export async function runAssistantTurn(
         ? createApprovalGate({
             mode: activeAgent.permissions.mode,
             incognito: requestInfo.incognito,
-            consumeApproval: async (action) =>
-              (await runMutation(internal.agentApprovals.consumeApproval, {
+            consumeApproval: (action) =>
+              runMutation(internal.agentApprovals.consumeApproval, {
                 userId: customerId,
                 threadId: requestInfo.threadId,
-                integration: action.integration,
+                agentKey: activeAgent.key,
+                serverId: action.serverId as Id<"mcpServers">,
+                serverRevision: action.serverRevision,
                 tool: action.tool,
                 arguments: action.arguments,
-              }))
-                ? action.serverId
-                : null,
+              }),
             requestApproval: async (action) => {
               approvalRequested = true;
               await runMutation(internal.agentApprovals.requestApproval, {
@@ -1955,10 +1955,23 @@ export async function runAssistantTurn(
                 threadId: requestInfo.threadId,
                 assistantId: requestInfo.assistantId,
                 agentKey: activeAgent.key,
+                serverId: action.serverId as Id<"mcpServers">,
+                serverRevision: action.serverRevision,
                 contentOffset: text.length,
                 integration: action.integration,
                 tool: action.tool,
                 arguments: action.arguments,
+                ...(action.toolCallId
+                  ? {
+                      idempotencyKey: `${requestInfo.assistantId}:${action.toolCallId}`,
+                    }
+                  : {}),
+              });
+            },
+            recordOutcome: async (approvalId, ok) => {
+              await runMutation(internal.agentApprovals.recordApprovalOutcome, {
+                approvalId: approvalId as Id<"agentApprovals">,
+                ok,
               });
             },
             onBlocked: (action, reason) =>

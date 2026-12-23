@@ -29,26 +29,58 @@ export const agentTables = {
   // One integration action an agent asked to take and the user's answer.
   // The server only runs a write call when a matching row is approved and
   // unused (convex/agentApprovals.ts), so a model can never approve itself.
+  // A row is bound to the full arguments (argsHash), the resolved server row
+  // and its config revision, and the agent and its revision; any change voids
+  // it. Fields added after launch are optional so older rows stay valid;
+  // those rows simply never match again.
   agentApprovals: defineTable({
     userId: v.string(),
     threadId: v.id("threads"),
     assistantId: v.id("messages"),
     agentKey: v.string(),
+    agentRevision: v.optional(v.string()),
     agentName: v.string(),
+    // The server's display name when asked, for the card only.
     integration: v.string(),
+    serverId: v.optional(v.id("mcpServers")),
+    serverRevision: v.optional(v.string()),
     tool: v.string(),
-    // Canonical JSON of the call's arguments (agentKit/policy.ts).
+    // Canonical JSON of the call's full arguments (agentKit/policy.ts),
+    // capped by refusing longer calls, never by truncating.
     arguments: v.string(),
+    // SHA-256 of `arguments`, the matching key.
+    argsHash: v.optional(v.string()),
     status: v.union(
       v.literal("pending"),
       v.literal("approved"),
       v.literal("denied"),
       v.literal("used"),
+      // Voided: its agent, server or chat changed, or it expired.
+      v.literal("revoked"),
     ),
+    // "queued" while an approved call waits for its continuation turn,
+    // which starts once the thread's current reply settles.
+    continuation: v.optional(v.literal("queued")),
+    // The approver's display name, for the continuation's prompt.
+    userName: v.optional(v.string()),
+    // The caller's retry key (stream + tool call), so a retried request
+    // returns the same row instead of adding a second card.
+    idempotencyKey: v.optional(v.string()),
+    // How the approved call went once it ran.
+    outcome: v.optional(v.union(v.literal("executed"), v.literal("failed"))),
     createdAt: v.number(),
     decidedAt: v.optional(v.number()),
     usedAt: v.optional(v.number()),
   })
     .index("by_thread_and_status", ["threadId", "status"])
+    .index("by_thread_hash_status", [
+      "threadId",
+      "argsHash",
+      "status",
+      "decidedAt",
+    ])
+    .index("by_thread_continuation", ["threadId", "continuation"])
+    .index("by_idempotency_key", ["idempotencyKey"])
+    .index("by_created_at", ["createdAt"])
     .index("by_user", ["userId"]),
 };

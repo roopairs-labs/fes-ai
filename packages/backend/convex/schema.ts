@@ -136,6 +136,12 @@ export default defineSchema({
     // Integrations the user @mentioned in this (user) message. The stream
     // handler preloads these servers' toolsets for the turn.
     integrations: v.optional(v.array(integrationMentionValidator)),
+    // Set on the user line that continues a chat after an approval card
+    // (convex/agentApprovals.ts). The turn only gets integrations while that
+    // approval is still bound to the chat's current agent; otherwise it runs
+    // without them, so a removed or changed agent never leaves an ungated
+    // continuation behind.
+    approvalContinuation: v.optional(v.id("agentApprovals")),
     // Skills the user @mentioned in this (user) message. The stream handler
     // preloads these skills' full instructions for the turn.
     skills: v.optional(v.array(skillMentionValidator)),
@@ -625,6 +631,10 @@ export default defineSchema({
     // reconnect in red instead of an install nudge in amber. Cleared the
     // moment anything succeeds against the server again.
     authExpiredAt: v.optional(v.number()),
+    // Bumped whenever the OAuth account behind the row is connected or
+    // disconnected, so agent approvals bound to the old account stop
+    // matching (agentKit/binding.ts). Absent on rows never re-authorized.
+    authRevision: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
