@@ -1483,6 +1483,7 @@ export async function runAssistantTurn(
               contentOffset: offset,
               pending: true,
             },
+            idempotencyKey: `html:${toolCallId}`,
           });
           const { htmlId } = await runMutation(
             internal.html.createStreamingHtml,
@@ -3028,6 +3029,7 @@ export async function runAssistantTurn(
                 await runMutation(internal.inference.addAssistantPhase, {
                   assistantId: requestInfo.assistantId,
                   phase: toolPhase,
+                  idempotencyKey: `tool:${part.id}`,
                 });
               }
               break;

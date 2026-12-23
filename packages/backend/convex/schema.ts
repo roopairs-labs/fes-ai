@@ -142,6 +142,9 @@ export default defineSchema({
     // without them, so a removed or changed agent never leaves an ungated
     // continuation behind.
     approvalContinuation: v.optional(v.id("agentApprovals")),
+    // Retry keys of phases already added to this (assistant) message, so a
+    // retried addAssistantPhase can't add the same phase twice. Capped.
+    phaseKeys: v.optional(v.array(v.string())),
     // Skills the user @mentioned in this (user) message. The stream handler
     // preloads these skills' full instructions for the turn.
     skills: v.optional(v.array(skillMentionValidator)),

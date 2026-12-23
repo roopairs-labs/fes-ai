@@ -613,19 +613,30 @@ export const setAssistantStatus = internalMutation({
   },
 });
 
+/** How many applied phase keys a message remembers for retry dedupe. */
+const MAX_PHASE_KEYS = 200;
+
 export const addAssistantPhase = internalMutation({
   args: {
     assistantId: v.id("messages"),
     phase: phaseValidator,
+    /** The caller's retry key (e.g. the tool call id). A second call with
+     *  the same key is a no-op, so a retried call can't duplicate a phase. */
+    idempotencyKey: v.optional(v.string()),
   },
-  handler: async (ctx, { assistantId, phase }) => {
+  handler: async (ctx, { assistantId, phase, idempotencyKey }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    const keys = assistant.phaseKeys ?? [];
+    if (idempotencyKey && keys.includes(idempotencyKey)) return;
 
     await ctx.db.patch(assistantId, {
       phases: [...(assistant.phases ?? []), phase],
+      ...(idempotencyKey
+        ? { phaseKeys: [...keys, idempotencyKey].slice(-MAX_PHASE_KEYS) }
+        : {}),
       updatedAt: Date.now(),
     });
   },
