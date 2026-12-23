@@ -6,7 +6,7 @@ import { IconEye, IconHandStop } from "@tabler/icons-react";
 import {
   AGENT_LIMITS,
   BUILTIN_TOOL_GRANTS,
-  BUILTIN_TOOL_LABELS,
+  builtinToolLabel,
   PERMISSION_LABELS,
   TRIGGER_LABELS,
   type AgentPermissionMode,
@@ -188,8 +188,8 @@ export function AgentForm({
           aria-label="Built-in capabilities"
           options={BUILTIN_TOOL_GRANTS.map((grant) => ({
             value: grant,
-            label: BUILTIN_TOOL_LABELS[grant].label,
-            hint: BUILTIN_TOOL_LABELS[grant].description,
+            label: builtinToolLabel(grant, draft.permissions.mode).label,
+            hint: builtinToolLabel(grant, draft.permissions.mode).description,
           }))}
           selected={draft.tools.builtin}
           onToggle={(value) =>

@@ -40,13 +40,31 @@ export const BUILTIN_TOOL_LABELS: Record<
 
 export type AgentPermissionMode = "read_only" | "ask_before_actions";
 
+/** A capability's label as it applies under a permission mode. A read-only
+ *  agent can read documents already in the chat but never write them, so
+ *  its documents grant says so. */
+export function builtinToolLabel(
+  grant: BuiltinToolGrant,
+  mode: AgentPermissionMode,
+): { label: string; description: string } {
+  if (grant === "documents" && mode === "read_only") {
+    return {
+      label: "Documents (read only)",
+      description:
+        "Reads documents already in the chat. Writing and editing them needs an agent that can take actions.",
+    };
+  }
+  return BUILTIN_TOOL_LABELS[grant];
+}
+
 export const PERMISSION_LABELS: Record<
   AgentPermissionMode,
   { label: string; description: string }
 > = {
   read_only: {
     label: "Read-only",
-    description: "Looks things up. Never creates, sends or changes anything.",
+    description:
+      "Looks things up and reads documents. Never creates, sends or changes anything, including documents.",
   },
   ask_before_actions: {
     label: "Can take actions, asks first",
