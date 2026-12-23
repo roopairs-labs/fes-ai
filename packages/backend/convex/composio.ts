@@ -17,9 +17,8 @@ import { isAdminIdentity, requireAdmin } from "./admin";
 // config + a single-toolkit MCP server) and drops a pre-approved listing into
 // the regular `integrations` store table — from there it rides the exact same
 // pipeline as any other integration: storefront, installs, and
-// the MCP tool gateway. The only Composio-specific wrinkle lives at install
-// time (see integrationStore.installInternal): each user's server URL gets a
-// `user_id` param and our org API key rides along as an encrypted header.
+// the MCP tool gateway. Each user's install then connects through a v3.1
+// session (connectors/flow.ts), with the org key injected at call time.
 
 const COMPOSIO_API_BASE = "https://backend.composio.dev";
 
@@ -216,50 +215,6 @@ function toolPhrases(label: string): { running: string; done: string } {
   if (!forms || rest.length === 0) return { running: label, done: label };
   const tail = rest.join(" ");
   return { running: `${forms[0]} ${tail}`, done: `${forms[1]} ${tail}` };
-}
-
-// --- Connected accounts (install-time auth) ------------------------------------
-
-export type ComposioConnectLink = {
-  connectedAccountId: string;
-  redirectUrl: string;
-};
-
-/**
- * Mint a hosted auth link for one user + auth config — Composio's link flow.
- * The user completes OAuth (or key entry) on Composio's hosted page; the
- * connected account flips to ACTIVE when they're done. Called from
- * integrationStore's install/connect actions.
- */
-export async function createComposioConnectLink(
-  authConfigId: string,
-  userId: string,
-  callbackUrl?: string,
-): Promise<ComposioConnectLink> {
-  const json = await composioFetch(`/api/v3/connected_accounts/link`, {
-    method: "POST",
-    body: {
-      auth_config_id: authConfigId,
-      user_id: userId,
-      ...(callbackUrl ? { callback_url: callbackUrl } : {}),
-    },
-  });
-  const connectedAccountId = firstString(json.connected_account_id, json.id);
-  const redirectUrl = firstString(json.redirect_url, json.redirect_uri);
-  if (!connectedAccountId || !redirectUrl) {
-    throw new Error("Composio didn't return a connect link.");
-  }
-  return { connectedAccountId, redirectUrl };
-}
-
-/** True once Composio reports the connected account usable. */
-export async function isComposioAccountActive(
-  connectedAccountId: string,
-): Promise<boolean> {
-  const json = await composioFetch(
-    `/api/v3/connected_accounts/${encodeURIComponent(connectedAccountId)}`,
-  );
-  return firstString(json.status)?.toUpperCase() === "ACTIVE";
 }
 
 // --- Queries -------------------------------------------------------------------

@@ -5,16 +5,16 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   action,
-  httpAction,
   internalMutation,
   internalQuery,
   query,
   type QueryCtx,
 } from "./_generated/server";
-import { createComposioConnectLink, isComposioAccountActive } from "./composio";
+import { beginConnect } from "./connectors/flow";
+import { requireComposioClient } from "./connectors/composioApi";
+import { composioStatus } from "./connectors/state";
 import { isPaidCustomer } from "./inference/billing";
 import { encryptSecret } from "./inference/crypto";
-import { callbackHtml } from "./mcpOAuthFlow";
 
 // The user-facing side of the integration store: browsing approved
 // integrations, installing one, and managing the installs. Registration and
@@ -49,7 +49,7 @@ function needsComposioConnect(row: Doc<"integrations">): boolean {
 /** Whether an install row is fully usable: Composio installs must have their
  * connected account ACTIVE; OAuth installs must hold a grant. */
 function isInstallConnected(server: Doc<"mcpServers">): boolean {
-  if (server.composio) return server.composio.connected;
+  if (server.composio) return composioStatus(server.composio) === "connected";
   return server.authMode !== "oauth" || server.oauth?.connected === true;
 }
 
@@ -167,10 +167,15 @@ export const listInstalled = query({
           // Composio installs: whether this row runs the hosted connect flow
           // and whether the user's account is linked yet.
           composioConnect: Boolean(server.composio),
-          composioConnected: server.composio?.connected === true,
+          composioConnected: server.composio
+            ? composioStatus(server.composio) === "connected"
+            : false,
           // The credential used to work and stopped: a reconnect, not a
           // first-time setup, and the row says so in red.
-          needsReauth: server.authExpiredAt !== undefined,
+          needsReauth:
+            server.authExpiredAt !== undefined ||
+            (server.composio !== undefined &&
+              composioStatus(server.composio) === "needs_reconnect"),
           authExpiredAt: server.authExpiredAt,
           lastError: server.lastError,
           installedAt: server.createdAt,
@@ -323,7 +328,25 @@ export const install = action({
       if (!paid) throw new Error("Integrations are a paid feature.");
     }
 
-    return ctx.runMutation(internal.integrationStore.installInternal, args);
+    const result: { serverId: Id<"mcpServers"> } = await ctx.runMutation(
+      internal.integrationStore.installInternal,
+      args,
+    );
+    // No-auth Composio toolkits need a session but no sign-in, so they go
+    // live here instead of through the connect popup.
+    const listing: Doc<"integrations"> | null = await ctx.runQuery(
+      internal.composio.getListing,
+      { id: args.id },
+    );
+    if (listing?.composio?.noAuth) {
+      await beginConnect(
+        ctx,
+        requireComposioClient(),
+        identity.subject,
+        result.serverId,
+      );
+    }
+    return result;
   },
 });
 
@@ -372,35 +395,22 @@ export const installInternal = internalMutation({
       }
     }
 
-    // Composio-backed extensions connect per user: the server URL carries the
-    // installer's id (Composio keys connected accounts off it), and our org
-    // API key rides along as an encrypted header like any other integration
-    // secret. Account linking happens right after this write, via the hosted
-    // connect popup (startComposioConnect below) — until it completes the
-    // install stays composio.connected=false and out of the model's reach.
-    let url = row.mcpUrl!;
-    if (row.composio) {
-      const composioKey = process.env.COMPOSIO_API_KEY;
-      if (composioKey) {
-        headers.push({
-          key: "x-api-key",
-          valueCipher: await encryptSecret(composioKey),
-        });
-      }
-      const separator = url.includes("?") ? "&" : "?";
-      url = `${url}${separator}user_id=${encodeURIComponent(userId)}`;
-    }
-
+    // Composio-backed extensions connect per user through a v3.1 session
+    // (connectors/flow.ts): the connect step swaps in the session's MCP URL,
+    // and runtime attaches the org key from env. Until then the install is
+    // "pending" and out of the model's reach.
     const now = Date.now();
     const serverId = await ctx.db.insert("mcpServers", {
       userId,
       name: row.name,
-      url,
+      url: row.mcpUrl!,
       enabled: true,
       integrationId: args.id,
       authMode: authMode === "oauth" ? "oauth" : "headers",
       headers,
-      composio: needsComposioConnect(row) ? { connected: false } : undefined,
+      composio: row.composio
+        ? { toolkit: row.composio.slug, status: "pending" }
+        : undefined,
       createdAt: now,
       updatedAt: now,
     });
@@ -410,145 +420,24 @@ export const installInternal = internalMutation({
 
 // --- Composio account connect (install-time auth) -----------------------------
 //
-// Composio's MCP servers don't speak MCP-spec OAuth — auth is a "connected
-// account" Composio manages per user. So instead of mcpOAuthFlow's DCR dance,
-// connecting is: mint a hosted link (fresh each click; link sessions expire),
-// open it in the same popup UX, and let the callback below verify with
-// Composio that the account went ACTIVE before flipping the install on.
+// Composio's MCP endpoints don't speak MCP-spec OAuth; auth is a "connected
+// account" Composio manages per user. Connecting mints a hosted link (fresh
+// each click) through the same core as Settings > Connectors, and the shared
+// /composio/oauth/callback route (connectors/http.ts) flips the install on.
 
-/**
- * Mint a hosted Composio sign-in link for an install and remember which
- * connected account to watch. The client opens the URL in the OAuth popup.
- */
+/** Mint a hosted Composio sign-in link for a store install. */
 export const startComposioConnect = action({
   args: { id: v.id("mcpServers") },
   handler: async (ctx, args): Promise<{ redirectUrl: string }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
-
-    const server: Doc<"mcpServers"> | null = await ctx.runQuery(
-      internal.mcpServers.getServerInternal,
-      { id: args.id },
-    );
-    if (!server || server.userId !== identity.subject) {
-      throw new Error("Server not found");
-    }
-    if (!server.integrationId || !server.composio) {
-      throw new Error("This integration doesn't use Composio sign-in.");
-    }
-    const listing: Doc<"integrations"> | null = await ctx.runQuery(
-      internal.composio.getListing,
-      { id: server.integrationId },
-    );
-    if (!listing?.composio) {
-      throw new Error("That integration isn't available right now.");
-    }
-
-    const siteUrl = process.env.CONVEX_SITE_URL;
-    if (!siteUrl) throw new Error("CONVEX_SITE_URL is not configured.");
-    // The server id in the callback URL only tells the callback which row to
-    // re-check — connection state is verified against Composio, not the URL.
-    const callbackUrl = `${siteUrl}/composio/oauth/callback?server=${args.id}`;
-
-    const link = await createComposioConnectLink(
-      listing.composio.authConfigId,
+    const { redirectUrl } = await beginConnect(
+      ctx,
+      requireComposioClient(),
       identity.subject,
-      callbackUrl,
+      args.id,
     );
-    await ctx.runMutation(internal.integrationStore.setComposioAccount, {
-      serverId: args.id,
-      connectedAccountId: link.connectedAccountId,
-    });
-    return { redirectUrl: link.redirectUrl };
+    if (!redirectUrl) throw new Error("This integration is already connected.");
+    return { redirectUrl };
   },
-});
-
-/** Remember the connected account a fresh link session created. */
-export const setComposioAccount = internalMutation({
-  args: {
-    serverId: v.id("mcpServers"),
-    connectedAccountId: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const server = await ctx.db.get(args.serverId);
-    if (!server?.composio) return null;
-    await ctx.db.patch(args.serverId, {
-      composio: {
-        connectedAccountId: args.connectedAccountId,
-        connected: false,
-      },
-      updatedAt: Date.now(),
-    });
-    return null;
-  },
-});
-
-/** Flip the install live once Composio confirms the account is ACTIVE. */
-export const markComposioConnected = internalMutation({
-  args: { serverId: v.id("mcpServers") },
-  handler: async (ctx, args) => {
-    const server = await ctx.db.get(args.serverId);
-    if (!server?.composio) return null;
-    await ctx.db.patch(args.serverId, {
-      composio: { ...server.composio, connected: true },
-      lastConnectedAt: Date.now(),
-      lastError: undefined,
-      updatedAt: Date.now(),
-    });
-    return null;
-  },
-});
-
-/**
- * Where Composio's hosted flow sends the user afterwards. Not authenticated —
- * the `server` param is only a pointer at which install to re-check, and the
- * connected flag flips solely on Composio's word that the account is ACTIVE
- * (asked over our API key), so a forged call can't connect anything.
- */
-export const composioOAuthCallback = httpAction(async (ctx, request) => {
-  const respond = (payload: { ok: boolean; error?: string; name?: string }) =>
-    new Response(callbackHtml(payload), {
-      status: 200,
-      headers: { "Content-Type": "text/html; charset=utf-8" },
-    });
-
-  const serverParam = new URL(request.url).searchParams.get("server");
-  if (!serverParam) return respond({ ok: false, error: "Missing install." });
-
-  let server: Doc<"mcpServers"> | null = null;
-  try {
-    server = await ctx.runQuery(internal.mcpServers.getServerInternal, {
-      id: serverParam as Id<"mcpServers">,
-    });
-  } catch {
-    // Garbage id — fall through to the shared error below.
-  }
-  if (!server?.composio?.connectedAccountId) {
-    return respond({
-      ok: false,
-      error: "This connect link doesn't match a pending install.",
-    });
-  }
-
-  try {
-    const active = await isComposioAccountActive(
-      server.composio.connectedAccountId,
-    );
-    if (!active) {
-      return respond({
-        ok: false,
-        error: "The sign-in didn't finish — try connecting again.",
-      });
-    }
-    await ctx.runMutation(internal.integrationStore.markComposioConnected, {
-      serverId: server._id,
-    });
-    return respond({ ok: true, name: server.name });
-  } catch (error) {
-    return respond({
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Couldn't verify the sign-in.",
-    });
-  }
 });

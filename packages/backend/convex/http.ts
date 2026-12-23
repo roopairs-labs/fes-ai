@@ -1,6 +1,7 @@
 import { httpRouter } from "convex/server";
 
 import { clerkWebhook } from "./clerk";
+import { composioCallback, composioWebhook } from "./connectors/http";
 import { vercelDeployHook } from "./deployment";
 import { streamAssistant, streamAssistantOptions } from "./inference";
 import { integrationScanCallback } from "./integrationScan";
@@ -8,7 +9,6 @@ import {
   streamLockedTurn,
   streamLockedTurnOptions,
 } from "./lockedInference";
-import { composioOAuthCallback } from "./integrationStore";
 import { mcpOAuthCallback } from "./mcpOAuthFlow";
 
 const http = httpRouter();
@@ -52,12 +52,20 @@ http.route({
 });
 
 // Composio's hosted connect flow lands here after the user links an account
-// for a Composio-backed extension; the handler verifies the account went
-// ACTIVE with Composio before flipping the install to connected.
+// (Settings > Connectors or a Composio store listing). The handler matches
+// the stored attempt and confirms ACTIVE with Composio before going live.
 http.route({
   path: "/composio/oauth/callback",
   method: "GET",
-  handler: composioOAuthCallback,
+  handler: composioCallback,
+});
+
+// Composio project webhook (signed). Expired accounts flip to "Needs
+// reconnect". Set COMPOSIO_WEBHOOK_SECRET from the webhook subscription.
+http.route({
+  path: "/composio/webhook",
+  method: "POST",
+  handler: composioWebhook,
 });
 
 // Vercel deployment webhook → records the live production version so clients

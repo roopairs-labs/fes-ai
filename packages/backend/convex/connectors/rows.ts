@@ -1,0 +1,257 @@
+import { v } from "convex/values";
+
+import type { Doc, Id } from "../_generated/dataModel";
+import {
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+  type QueryCtx,
+} from "../_generated/server";
+import { curatedToolkit } from "./catalog";
+import { COMPOSIO_API_BASE } from "./composioApi";
+import { isLegacyComposio } from "./state";
+import { connectAttemptValidator, type ComposioInstall } from "./validators";
+
+// Internal reads and writes on `mcpServers` rows that carry a Composio
+// connector. The actions in flow.ts and http.ts call these; nothing here
+// talks to Composio.
+
+/** Until a session exists the row has no MCP URL; runtime skips it anyway. */
+export const PENDING_URL = COMPOSIO_API_BASE;
+
+/** The current-shape install on a row, or null for legacy/non-Composio. */
+export function currentInstall(
+  row: Doc<"mcpServers"> | null,
+): ComposioInstall | null {
+  if (!row?.composio || isLegacyComposio(row.composio)) return null;
+  return row.composio;
+}
+
+async function patchInstall(
+  ctx: MutationCtx,
+  row: Doc<"mcpServers">,
+  install: ComposioInstall,
+  extra: Partial<Doc<"mcpServers">> = {},
+) {
+  await ctx.db.patch(row._id, {
+    composio: install,
+    updatedAt: Date.now(),
+    ...extra,
+  });
+}
+
+/** The user's Settings connector row for a toolkit (store installs excluded). */
+export async function findConnectorRow(
+  ctx: QueryCtx,
+  userId: string,
+  toolkit: string,
+): Promise<Doc<"mcpServers"> | null> {
+  const rows = await ctx.db
+    .query("mcpServers")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  return (
+    rows.find(
+      (row) =>
+        !row.integrationId && currentInstall(row)?.toolkit === toolkit,
+    ) ?? null
+  );
+}
+
+export const getRow = internalQuery({
+  args: { serverId: v.id("mcpServers") },
+  handler: async (ctx, { serverId }) => ctx.db.get(serverId),
+});
+
+/** Create (or find) the user's row for a toolkit picked in Settings. */
+export const ensureConnectorRow = internalMutation({
+  args: { userId: v.string(), toolkit: v.string(), name: v.string() },
+  handler: async (ctx, args): Promise<Id<"mcpServers">> => {
+    const existing = await findConnectorRow(ctx, args.userId, args.toolkit);
+    if (existing) return existing._id;
+    const now = Date.now();
+    return ctx.db.insert("mcpServers", {
+      userId: args.userId,
+      name: args.name,
+      url: PENDING_URL,
+      enabled: true,
+      authMode: "headers",
+      headers: [],
+      composio: { toolkit: args.toolkit, status: "pending" },
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+export type ConnectConfig = {
+  toolkit: string;
+  sessionId?: string;
+  authConfigId?: string;
+  tools?: string[];
+  noAuth: boolean;
+};
+
+/**
+ * Everything a connect needs to know about a row: the toolkit, the session
+ * to reuse, and the session config (a store listing's auth config and tool
+ * list, or the curated list's tools).
+ */
+export const connectConfig = internalQuery({
+  args: { serverId: v.id("mcpServers"), userId: v.string() },
+  handler: async (ctx, { serverId, userId }): Promise<ConnectConfig | null> => {
+    const row = await ctx.db.get(serverId);
+    const install = currentInstall(row);
+    if (!row || !install || row.userId !== userId) return null;
+    const listing = row.integrationId
+      ? await ctx.db.get(row.integrationId)
+      : null;
+    const cached = await ctx.db
+      .query("composioToolkits")
+      .withIndex("by_slug", (q) => q.eq("slug", install.toolkit))
+      .unique();
+    const listingTools = listing?.tools?.map((t) => t.name);
+    return {
+      toolkit: install.toolkit,
+      sessionId: install.sessionId,
+      authConfigId: listing?.composio?.authConfigId,
+      tools: listingTools?.length
+        ? listingTools
+        : curatedToolkit(install.toolkit)?.tools,
+      noAuth: listing?.composio?.noAuth === true || cached?.noAuth === true,
+    };
+  },
+});
+
+export const setSession = internalMutation({
+  args: {
+    serverId: v.id("mcpServers"),
+    sessionId: v.string(),
+    mcpUrl: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.serverId);
+    const install = currentInstall(row);
+    if (!row || !install) return null;
+    await patchInstall(
+      ctx,
+      row,
+      { ...install, sessionId: args.sessionId },
+      { url: args.mcpUrl },
+    );
+    return null;
+  },
+});
+
+export const setAttempt = internalMutation({
+  args: { serverId: v.id("mcpServers"), attempt: connectAttemptValidator },
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.serverId);
+    const install = currentInstall(row);
+    if (!row || !install) return null;
+    await patchInstall(ctx, row, { ...install, attempt: args.attempt });
+    return null;
+  },
+});
+
+/**
+ * Flip a row live. With an `attemptId`, only if that attempt is still the
+ * current one, so a stale callback can't overwrite a newer connect. Returns
+ * the account this replaced, for best-effort cleanup at Composio.
+ */
+export const markConnected = internalMutation({
+  args: {
+    serverId: v.id("mcpServers"),
+    attemptId: v.optional(v.string()),
+    connectedAccountId: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ replaced: string | null }> => {
+    const row = await ctx.db.get(args.serverId);
+    const install = currentInstall(row);
+    if (!row || !install) return { replaced: null };
+    if (args.attemptId && install.attempt?.id !== args.attemptId) {
+      return { replaced: null };
+    }
+    const previous = install.connectedAccountId;
+    const now = Date.now();
+    await patchInstall(
+      ctx,
+      row,
+      {
+        toolkit: install.toolkit,
+        sessionId: install.sessionId,
+        connectedAccountId: args.connectedAccountId ?? previous,
+        status: "connected",
+        lastCheckedAt: now,
+      },
+      {
+        lastConnectedAt: now,
+        lastError: undefined,
+        authExpiredAt: undefined,
+      },
+    );
+    const replaced =
+      previous && args.connectedAccountId && previous !== args.connectedAccountId
+        ? previous
+        : null;
+    return { replaced };
+  },
+});
+
+/** A failed attempt: keep the row, say why. */
+export const markError = internalMutation({
+  args: { serverId: v.id("mcpServers"), error: v.string() },
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.serverId);
+    const install = currentInstall(row);
+    if (!row || !install) return null;
+    // A working connection stays working: a failed reconnect attempt
+    // doesn't take it down.
+    if (install.status === "connected") return null;
+    await patchInstall(
+      ctx,
+      row,
+      { ...install, status: "error", error: args.error, attempt: undefined },
+      { lastError: args.error },
+    );
+    return null;
+  },
+});
+
+/** Expiry webhook: every row on that account needs a reconnect. */
+export const markNeedsReconnect = internalMutation({
+  args: { connectedAccountId: v.string() },
+  handler: async (ctx, { connectedAccountId }): Promise<number> => {
+    const rows = await ctx.db
+      .query("mcpServers")
+      .withIndex("by_composio_connectedAccountId", (q) =>
+        q.eq("composio.connectedAccountId", connectedAccountId),
+      )
+      .take(20);
+    const now = Date.now();
+    let marked = 0;
+    for (const row of rows) {
+      const install = currentInstall(row);
+      if (!install) continue;
+      await patchInstall(
+        ctx,
+        row,
+        { ...install, status: "needs_reconnect", lastCheckedAt: now },
+        {
+          authExpiredAt: row.authExpiredAt ?? now,
+          lastError: "The sign-in expired. Reconnect to keep using this.",
+        },
+      );
+      marked += 1;
+    }
+    return marked;
+  },
+});
+
+export const deleteRow = internalMutation({
+  args: { serverId: v.id("mcpServers") },
+  handler: async (ctx, { serverId }) => {
+    if (await ctx.db.get(serverId)) await ctx.db.delete(serverId);
+    return null;
+  },
+});

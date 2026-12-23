@@ -7,6 +7,7 @@ import { paneFlip } from "@/lib/motion";
 import { useView } from "@/lib/view";
 import { AccountSection } from "./account-section";
 import { BillingSection } from "./billing-section";
+import { ConnectorsSection } from "./connectors/connectors-section";
 import { ExtraUsageSection } from "./extra-usage/extra-usage-section";
 import { GeneralSection } from "./general-section";
 import { IntegrationsSection } from "./integrations/integrations-section";
@@ -21,6 +22,7 @@ const SECTION_VIEWS = {
   personalization: PersonalizationSection,
   memory: MemorySection,
   models: ModelsSection,
+  connectors: ConnectorsSection,
   integrations: IntegrationsSection,
   account: AccountSection,
   billing: BillingSection,

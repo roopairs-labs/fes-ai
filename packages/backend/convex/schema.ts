@@ -2,6 +2,11 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { modelKeyTables } from "./modelKeys/tables";
 import { slotTables } from "./slots/tables";
+import { connectorTables } from "./connectors/tables";
+import {
+  composioInstallValidator,
+  legacyComposioInstallValidator,
+} from "./connectors/validators";
 
 import {
   artifactBindingValidator,
@@ -24,6 +29,7 @@ import {
 export default defineSchema({
   ...slotTables,
   ...modelKeyTables,
+  ...connectorTables,
   threads: defineTable({
     userId: v.string(),
     title: v.string(),
@@ -596,18 +602,12 @@ export default defineSchema({
         connected: v.optional(v.boolean()),
       }),
     ),
-    // Composio-backed installs (the listing has `integrations.composio`):
-    // install-time account connection state. Present from install for any
-    // Composio listing whose toolkit needs an account; `connectedAccountId`
-    // is filled in when the user starts the hosted link flow, and `connected`
-    // flips true once Composio reports the account ACTIVE (verified by the
-    // /composio/oauth/callback route). Runtime skips servers where
-    // `connected` is false, mirroring not-connected OAuth servers.
+    // Composio connectors (Settings > Connectors, or a store listing with
+    // `integrations.composio`): ids and status only, see
+    // convex/connectors/validators.ts. Runtime skips rows that aren't
+    // "connected". The legacy shape goes once connectors/migrate.ts has run.
     composio: v.optional(
-      v.object({
-        connectedAccountId: v.optional(v.string()),
-        connected: v.boolean(),
-      }),
+      v.union(composioInstallValidator, legacyComposioInstallValidator),
     ),
     lastConnectedAt: v.optional(v.number()),
     lastError: v.optional(v.string()),
@@ -619,7 +619,9 @@ export default defineSchema({
     authExpiredAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_user", ["userId"]),
+  })
+    .index("by_user", ["userId"])
+    .index("by_composio_connectedAccountId", ["composio.connectedAccountId"]),
 
   // In-flight OAuth authorization-code flows (PKCE). One short-lived row per
   // "Connect" click; looked up by `state` when the provider redirects back to

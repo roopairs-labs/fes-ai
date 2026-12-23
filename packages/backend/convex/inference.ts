@@ -41,6 +41,7 @@ import { generateThreadTitleForPrompt } from "./inference/titles";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
 import { documentShareLink, visualShareLink } from "./shareLinks";
+import { isComposioReady } from "./connectors/state";
 import { listRuntimeCustomSkills } from "./customSkills";
 import { listRuntimeSkills } from "./skillStore";
 import {
@@ -185,13 +186,10 @@ export const getRequestForStream = internalQuery({
     );
     const mcpServers = await Promise.all(
       mcpServerRows
-        // Enabled only — and a Composio-backed install must also have its
-        // account connected (the install-time link flow) before the model
-        // may see it, mirroring how unconnected OAuth servers drop out in
-        // the stream's config resolution.
-        .filter(
-          (row) => row.enabled && (!row.composio || row.composio.connected),
-        )
+        // Enabled only — and a Composio connector must also be connected
+        // before the model may see it, mirroring how unconnected OAuth
+        // servers drop out in the stream's config resolution.
+        .filter((row) => row.enabled && isComposioReady(row))
         .map(async (row) => {
           const listing = row.integrationId
             ? await ctx.db.get(row.integrationId)
@@ -207,6 +205,7 @@ export const getRequestForStream = internalQuery({
             // have no metadata and retain the generic fallback.
             tools: listing?.tools ?? [],
             authMode: row.authMode ?? "headers",
+            composio: row.composio !== undefined,
             headers: (row.headers ?? []).map((h) => ({
               key: h.key,
               valueCipher: h.valueCipher,

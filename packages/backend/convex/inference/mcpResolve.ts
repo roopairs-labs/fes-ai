@@ -19,6 +19,8 @@ export type StoredMcpServer = {
   name: string;
   url: string;
   authMode?: string;
+  /** A Composio connector: the org key is attached here, never stored. */
+  composio?: boolean;
   headers: { key: string; valueCipher: string }[];
   oauth?: {
     clientId: string;
@@ -126,9 +128,21 @@ export async function resolveMcpServerConfigs(
         }
       }
 
+      // Composio rows authenticate with the org key from env, read now so a
+      // key rotation needs no row rewrite. No key means no Composio on this
+      // server, so the row drops out like an unconnected one.
+      const composioKey = server.composio
+        ? process.env.COMPOSIO_API_KEY?.trim()
+        : undefined;
+      if (server.composio && !composioKey) return null;
+
+      const stored = composioKey
+        ? server.headers.filter((h) => h.key.toLowerCase() !== "x-api-key")
+        : server.headers;
+
       const headers = (
         await Promise.all(
-          server.headers.map(async (h) => {
+          stored.map(async (h) => {
             try {
               return {
                 key: h.key,
@@ -142,6 +156,7 @@ export async function resolveMcpServerConfigs(
           }),
         )
       ).filter((h): h is McpHeader => h !== null);
+      if (composioKey) headers.push({ key: "x-api-key", value: composioKey });
 
       return {
         id: server.id,

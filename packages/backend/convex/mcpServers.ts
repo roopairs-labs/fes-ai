@@ -59,7 +59,9 @@ function toView(row: Doc<"mcpServers">): ServerView {
     name: row.name,
     url: row.url,
     enabled: row.enabled,
-    fromStore: row.integrationId !== undefined,
+    // Composio connectors live in Settings > Connectors, not with the
+    // hand-added servers.
+    fromStore: row.integrationId !== undefined || row.composio !== undefined,
     authMode: row.authMode ?? "headers",
     headers: (row.headers ?? []).map((h) => ({
       key: h.key,

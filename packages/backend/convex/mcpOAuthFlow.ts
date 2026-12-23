@@ -279,7 +279,7 @@ function escapeHtml(s: string): string {
 }
 
 /** Shared by the MCP OAuth callback below and the Composio connect callback
- * (integrationStore.composioOAuthCallback) — both popups speak the same
+ * (connectors/http.ts composioCallback) — both popups speak the same
  * `mcp-oauth` postMessage dialect to the app. */
 export function callbackHtml(payload: {
   ok: boolean;
