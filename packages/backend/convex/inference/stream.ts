@@ -14,7 +14,7 @@ import {
   APPROVAL_WRAPUP_INSTRUCTION,
   applyAgentToolPolicy,
   withAgentPrompt,
-  type ApprovalGateDeps,
+  createApprovalGate,
 } from "../agentKit/policy";
 import {
   checkAutumnGate,
@@ -120,6 +120,7 @@ import {
   isMcpToolName,
   MCP_CALL_TOOL_NAME,
   MCP_LIST_TOOLS_NAME,
+  type McpCallAuthorizer,
   type McpServerConfig,
 } from "./mcp";
 import { resolveMcpLifecycleMetadata } from "./mcpMetadata";
@@ -1926,6 +1927,50 @@ export async function runAssistantTurn(
       // per-turn tools/list round trips; header decryption and OAuth refresh
       // run lazily (memoized) the first time the model reaches for one, so a
       // turn that never touches an integration pays nothing for them.
+      // The approval gate for a chat running as an agent (agentKit/policy.ts):
+      // integration calls the server does not mark read-only either refuse
+      // (read-only agent) or wait for the user's approval card, enforced in
+      // the MCP gateway rather than in the UI. Set once a card goes up so
+      // prepareStep can end the turn cleanly.
+      let approvalRequested = false;
+      const activeAgent = requestInfo.agent;
+      const approvalGate: McpCallAuthorizer | undefined = activeAgent
+        ? createApprovalGate({
+            mode: activeAgent.permissions.mode,
+            incognito: requestInfo.incognito,
+            consumeApproval: async (action) =>
+              (await runMutation(internal.agentApprovals.consumeApproval, {
+                userId: customerId,
+                threadId: requestInfo.threadId,
+                integration: action.integration,
+                tool: action.tool,
+                arguments: action.arguments,
+              }))
+                ? action.serverId
+                : null,
+            requestApproval: async (action) => {
+              approvalRequested = true;
+              await runMutation(internal.agentApprovals.requestApproval, {
+                userId: customerId,
+                threadId: requestInfo.threadId,
+                assistantId: requestInfo.assistantId,
+                agentKey: activeAgent.key,
+                contentOffset: text.length,
+                integration: action.integration,
+                tool: action.tool,
+                arguments: action.arguments,
+              });
+            },
+            onBlocked: (action, reason) =>
+              persistMcp({
+                server: action.integration,
+                tool: action.tool,
+                ok: false,
+                error: reason,
+              }),
+          })
+        : undefined;
+
       let mcpTools: Record<string, Tool> = {};
       let mcpIntegrations: { name: string; description?: string }[] = [];
       /* The gateway's memoized server resolver, hoisted so the chart tool can
@@ -2025,6 +2070,7 @@ export async function runAssistantTurn(
         resolveMcpConfigs = () => (configsPromise ??= resolveConfigs());
         const gateway = createMcpGatewayTools({
           resolveServers: resolveMcpConfigs,
+          authorize: approvalGate,
           onToolsListed: async ({ server, toolCount }) => {
             await captureServerEvent({
               event: "mcp_tools_listed",
@@ -2349,42 +2395,6 @@ export async function runAssistantTurn(
       // action rather than wrapped around a single call.
       turn.enter();
 
-      // The approval gate for a chat running as an agent (agentKit/policy.ts):
-      // integration writes either refuse (read-only agent) or wait for the
-      // user's approval card, enforced here rather than in the UI. Set once
-      // a card goes up so prepareStep can end the turn cleanly.
-      let approvalRequested = false;
-      const activeAgent = requestInfo.agent;
-      const approvalGate: ApprovalGateDeps | undefined = activeAgent
-        ? {
-            mode: activeAgent.permissions.mode,
-            consumeApproval: (action) =>
-              runMutation(internal.agentApprovals.consumeApproval, {
-                userId: customerId,
-                threadId: requestInfo.threadId,
-                ...action,
-              }),
-            requestApproval: async (action) => {
-              approvalRequested = true;
-              await runMutation(internal.agentApprovals.requestApproval, {
-                userId: customerId,
-                threadId: requestInfo.threadId,
-                assistantId: requestInfo.assistantId,
-                agentKey: activeAgent.key,
-                contentOffset: text.length,
-                ...action,
-              });
-            },
-            onBlocked: (action, reason) =>
-              persistMcp({
-                server: action.integration,
-                tool: action.tool,
-                ok: false,
-                error: reason,
-              }),
-          }
-        : undefined;
-
       try {
         const result = tracedStreamText({
           model,
@@ -2397,7 +2407,7 @@ export async function runAssistantTurn(
           system: systemPrompt,
           messages: requestInfo.messages as ModelMessage[],
           // Without an agent this is the full set; with one, only its
-          // grants survive and integration calls pass the approval gate.
+          // grants survive (integration calls pass the gate in the gateway).
           tools: applyAgentToolPolicy(activeAgent, {
             // The calculators are always available: models are unreliable at
             // arithmetic, so they can offload any maths to a deterministic
@@ -2718,7 +2728,7 @@ export async function runAssistantTurn(
             // in on demand. Always wired, since the built-in FM playbooks are
             // listed for every user.
             ...skillTools,
-          }, approvalGate),
+          }),
           prepareStep: ({ steps, messages }) => {
             // Auto picks a model per request, so the encrypted reasoning the
             // last step produced can't be replayed into this one — the

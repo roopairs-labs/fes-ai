@@ -210,6 +210,9 @@ export const getRequestForStream = internalQuery({
             : null;
           return {
             id: row._id,
+            ...(row.composio && "toolkit" in row.composio
+              ? { preset: row.composio.toolkit.toLowerCase() }
+              : {}),
             name: row.name,
             url: row.url,
             mentioned: mentionedServerIds.has(row._id),

@@ -2,6 +2,7 @@ import type { Tool } from "ai";
 
 import { isFesToolName } from "../fes/schemas";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
+import type { McpCallAuthorizer, McpToolDef } from "../inference/mcp";
 import type { BuiltinToolGrant, ResolvedAgent } from "./spec";
 
 /* What an agent may do at runtime. Two rules live here, both enforced on the
@@ -11,9 +12,12 @@ import type { BuiltinToolGrant, ResolvedAgent } from "./spec";
       recipe grants, plus a few harmless basics (calculators and the
       clarifying-question form).
    2. The approval gate. Integration actions that change something (create a
-      work order, send an email) never run on the model's say-so. A read-only
-      agent refuses them outright; an agent that may act raises an approval
-      card, and the call only runs after the user approves that exact call. */
+      work order, send an email) never run on the model's say-so. Default
+      deny: a call is a read only when the connected server marks the tool
+      read-only in its own listing, or the tool is on a code-level allowlist.
+      A read-only agent refuses everything else outright; an agent that may
+      act raises an approval card, and the call only runs after the user
+      approves that exact call on that exact server. */
 
 const MCP_LIST_TOOLS = "mcp_list_tools";
 const MCP_CALL_TOOL = "mcp_call_tool";
@@ -80,55 +84,53 @@ export function filterSkillsForAgent<T extends { name: string }>(
   return skills.filter((skill) => allowed.has(skill.name.trim().toLowerCase()));
 }
 
-// --- Write detection --------------------------------------------------------
-
-const WRITE_WORDS = new Set([
-  "create", "send", "update", "delete", "remove", "add", "post", "insert",
-  "upsert", "patch", "put", "set", "write", "edit", "modify", "cancel",
-  "close", "assign", "approve", "reject", "reply", "forward", "archive",
-  "move", "schedule", "book", "submit", "pay", "charge", "refund", "invite",
-  "publish", "upload", "mark", "complete", "start", "stop", "trigger", "run",
-  "execute", "transfer", "merge", "comment", "dispatch", "purchase",
-  "share", "rename", "copy", "draft", "label", "star", "trash", "enable",
-  "disable", "revoke", "grant", "reset", "sync", "import",
-]);
-
-const READ_WORDS = new Set([
-  "get", "list", "search", "find", "fetch", "read", "query", "lookup",
-  "describe", "retrieve", "view", "show", "count", "check", "preview",
-  "download", "export", "browse", "summarize", "inspect", "status",
-]);
-
-function words(name: string): string[] {
-  return name
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
-}
+// --- Read vs write ---------------------------------------------------------
 
 /**
- * Whether an integration tool changes something. Conservative on purpose: a
- * name with any write word is a write, a name with only read words is a read,
- * and a name we cannot place is treated as a write, so an unfamiliar tool
- * asks first instead of acting.
+ * Code-level allowlist of read-only tools, per integration preset (the
+ * connector toolkit slug, lowercase). For servers that do not annotate their
+ * tools. Empty by default: a tool only belongs here after someone has checked
+ * it cannot change anything.
  */
-export function isWriteAction(toolName: string): boolean {
-  const parts = words(toolName);
-  if (parts.some((part) => WRITE_WORDS.has(part))) return true;
-  if (parts.some((part) => READ_WORDS.has(part))) return false;
-  return true;
+export const READ_ONLY_TOOL_ALLOWLIST: Readonly<
+  Record<string, readonly string[]>
+> = {};
+
+/**
+ * Whether an integration tool only reads. Default deny: a tool is a read only
+ * when the connected server's own tools/list marks it readOnlyHint, or when it
+ * is on the allowlist for that server's preset. Its name never counts, so
+ * "get_and_delete_records" is a write unless the server says otherwise.
+ */
+export function isReadOnlyTool(
+  tool: Pick<McpToolDef, "name" | "readOnlyHint">,
+  preset: string | undefined,
+  allowlist: Readonly<Record<string, readonly string[]>> = READ_ONLY_TOOL_ALLOWLIST,
+): boolean {
+  if (tool.readOnlyHint === true) return true;
+  const key = preset?.trim().toLowerCase();
+  if (!key) return false;
+  return Object.hasOwn(allowlist, key) && allowlist[key].includes(tool.name);
 }
 
 // --- The approval gate ------------------------------------------------------
 
-/** One concrete integration call, with its arguments in a stable form so
- *  "the call the user approved" and "the call being made" compare exactly. */
+/** The longest canonical arguments an approval can cover. Longer calls are
+ *  refused rather than truncated, so what the user approves is what runs. */
+export const MAX_GATED_ARGUMENTS_CHARS = 8_000;
+
+/** One concrete integration call, bound to the resolved server row and its
+ *  config revision, with arguments in a stable form so "the call the user
+ *  approved" and "the call being made" compare exactly. */
 export type GatedAction = {
+  /** The server's display name, for the card and messages only. */
   integration: string;
+  serverId: string;
+  serverRevision: string;
   tool: string;
   /** Canonical JSON (sorted keys) of the call's arguments. */
   arguments: string;
+  toolCallId?: string;
 };
 
 function canonicalize(value: unknown): unknown {
@@ -157,35 +159,27 @@ export function canonicalArguments(raw: string | undefined): string | null {
   }
 }
 
-export function describeGatedAction(input: unknown): GatedAction | null {
-  if (!input || typeof input !== "object") return null;
-  const record = input as Record<string, unknown>;
-  if (typeof record.integration !== "string" || typeof record.tool !== "string") {
-    return null;
-  }
-  const args = canonicalArguments(
-    typeof record.arguments === "string" ? record.arguments : undefined,
-  );
-  if (args === null) return null;
-  return {
-    integration: record.integration.trim(),
-    tool: record.tool.trim(),
-    arguments: args,
-  };
-}
-
 export type ApprovalGateDeps = {
   mode: ResolvedAgent["permissions"]["mode"];
-  /** Use up a matching approval the user granted. True when one existed. */
-  consumeApproval: (action: GatedAction) => Promise<boolean>;
+  /** Incognito chats keep no approval rows, so writes are refused there. */
+  incognito?: boolean;
+  /** Overrides READ_ONLY_TOOL_ALLOWLIST (tests). */
+  allowlist?: Readonly<Record<string, readonly string[]>>;
+  /** Use up a matching approval the user granted. Its id when one existed. */
+  consumeApproval: (action: GatedAction) => Promise<string | null>;
   /** Put an approval card in the chat for this call (it takes the place of
    *  the call's pending tool chip). */
   requestApproval: (action: GatedAction) => Promise<void>;
-  /** Settle the pending tool chip for a call a read-only agent refused. */
-  onBlocked?: (action: GatedAction, reason: string) => Promise<void>;
+  /** Record on the approval whether the approved call worked. */
+  recordOutcome?: (approvalId: string, ok: boolean) => Promise<void>;
+  /** Settle the pending tool chip for a call the gate refused. */
+  onBlocked?: (
+    action: { integration: string; tool: string },
+    reason: string,
+  ) => Promise<void>;
 };
 
-export function readOnlyRefusal(action: GatedAction): string {
+export function readOnlyRefusal(action: { integration: string; tool: string }): string {
   return `Blocked: this agent is read-only, so "${action.tool}" on ${action.integration} was not run and nothing was changed. Tell the user what you would have done and that they can do it themselves or switch to an agent that may take actions.`;
 }
 
@@ -193,48 +187,82 @@ export function approvalPendingMessage(action: GatedAction): string {
   return `Not run yet: "${action.tool}" on ${action.integration} changes something, so it needs the user's approval first. An approval card is on their screen now. End your turn with one short sentence pointing at the card. Do not claim the action happened. If they approve, call ${MCP_CALL_TOOL} again with exactly the same integration, tool and arguments.`;
 }
 
-/** Wrap mcp_call_tool so write calls pass through the approval gate. Reads
- *  and calls that fail to parse go straight to the real tool, which already
- *  rejects bad arguments without sending anything. */
-export function withApprovalGate(inner: Tool, deps: ApprovalGateDeps): Tool {
-  const execute = inner.execute;
-  if (!execute) return inner;
-  return {
-    ...inner,
-    execute: async (input: unknown, options: unknown) => {
-      const action = describeGatedAction(input);
-      if (!action || !isWriteAction(action.tool)) {
-        return execute(input as never, options as never);
-      }
-      if (deps.mode === "read_only") {
-        await deps.onBlocked?.(action, "Blocked: this agent is read-only");
-        return readOnlyRefusal(action);
-      }
-      if (await deps.consumeApproval(action)) {
-        return execute(input as never, options as never);
-      }
-      await deps.requestApproval(action);
-      return approvalPendingMessage(action);
-    },
-  } as Tool;
+export function argumentsTooLongRefusal(action: { integration: string; tool: string }): string {
+  return `Blocked: the arguments for "${action.tool}" on ${action.integration} are longer than ${MAX_GATED_ARGUMENTS_CHARS.toLocaleString("en-US")} characters, too long to show the user for approval, so it was not run and nothing was changed. Split the work into smaller calls.`;
+}
+
+export function incognitoRefusal(action: { integration: string; tool: string }): string {
+  return `Blocked: "${action.tool}" on ${action.integration} changes something, and actions that need approval are off in incognito chats. Nothing was changed. Tell the user to run this agent in a regular chat to take actions.`;
+}
+
+const UNVERIFIED_SERVER_REFUSAL =
+  "Blocked: this integration could not be verified for approval, so the action was not run and nothing was changed.";
+
+/**
+ * The gate the MCP gateway runs before sending a call (inference/mcp.ts). It
+ * only sees calls whose tool is in the resolved server's own listing. Reads
+ * pass; everything else is refused for a read-only agent and needs a matching
+ * approval for an agent that may act.
+ */
+export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
+  return async ({ server, tool, rawArguments, toolCallId }) => {
+    if (isReadOnlyTool(tool, server.preset, deps.allowlist)) {
+      return { allow: true };
+    }
+    const named = { integration: server.name, tool: tool.name };
+    const block = async (reason: string, message: string) => {
+      await deps.onBlocked?.(named, reason);
+      return { allow: false as const, message };
+    };
+    if (deps.mode !== "ask_before_actions") {
+      return block("Blocked: this agent is read-only", readOnlyRefusal(named));
+    }
+    const args = canonicalArguments(rawArguments);
+    if (!server.id || !server.revision || args === null) {
+      return block("Blocked: integration not verified", UNVERIFIED_SERVER_REFUSAL);
+    }
+    if (args.length > MAX_GATED_ARGUMENTS_CHARS) {
+      return block("Blocked: arguments too long to approve", argumentsTooLongRefusal(named));
+    }
+    if (deps.incognito) {
+      return block("Blocked: no actions in incognito chats", incognitoRefusal(named));
+    }
+    const action: GatedAction = {
+      ...named,
+      serverId: server.id,
+      serverRevision: server.revision,
+      arguments: args,
+      ...(toolCallId ? { toolCallId } : {}),
+    };
+    const approvalId = await deps.consumeApproval(action);
+    if (approvalId) {
+      return {
+        allow: true,
+        settle: async ({ ok }) => {
+          await deps.recordOutcome?.(approvalId, ok);
+        },
+      };
+    }
+    await deps.requestApproval(action);
+    return { allow: false, message: approvalPendingMessage(action) };
+  };
 }
 
 /**
  * The tool set a chat turn actually gets. Without an agent nothing changes.
- * With one, tools outside its grants are dropped and, when a gate is given,
- * integration calls are wrapped by it.
+ * With one, tools outside its grants are dropped. Integration calls are gated
+ * inside the MCP gateway (createApprovalGate), where the resolved server and
+ * its own tool listing are known.
  */
 export function applyAgentToolPolicy<T extends Record<string, Tool>>(
   agent: ResolvedAgent | null,
   tools: T,
-  gate?: ApprovalGateDeps,
 ): Record<string, Tool> {
   if (!agent) return tools;
   const out: Record<string, Tool> = {};
   for (const [name, value] of Object.entries(tools)) {
     if (!isToolAllowedForAgent(agent, name)) continue;
-    out[name] =
-      name === MCP_CALL_TOOL && gate ? withApprovalGate(value, gate) : value;
+    out[name] = value;
   }
   return out;
 }
