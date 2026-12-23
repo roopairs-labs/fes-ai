@@ -37,14 +37,14 @@ const CUSTOMER_PAGE_SIZE = 100;
 // resets their quota, when the admin doesn't supply custom text. A random one
 // is picked per user so a batch reset doesn't show everyone the same line.
 const DEFAULT_RESET_MESSAGES = [
-  "Lucky you — your usage quota just got a fresh reset. Go wild.",
+  "Lucky you, your usage quota just got a fresh reset. Go wild.",
   "Surprise! Your usage quota is back to full. Make it count.",
   "Ka-ching! We just topped your usage quota right back up.",
-  "Fresh slate, full tank — your usage quota has been reset.",
+  "Fresh slate, full tank: your usage quota has been reset.",
   "You've been refilled! Your usage quota is good as new. ✨",
   "Boom. Full quota, zero guilt. Have at it.",
   "A wild reset appeared! Your usage quota is full again.",
-  "Treat yourself — your usage quota just bounced back to full.",
+  "Treat yourself, your usage quota just bounced back to full.",
 ];
 
 function pickDefaultResetMessage(): string {

@@ -50,7 +50,7 @@ export function PasteChoiceDialog({
         <DialogHeader>
           <DialogTitle>That&apos;s a big paste</DialogTitle>
           <DialogDescription>
-            {charCount.toLocaleString()} characters — keep it inline, or tuck
+            {charCount.toLocaleString()} characters. Keep it inline, or tuck
             it into a file?
           </DialogDescription>
         </DialogHeader>
@@ -72,9 +72,9 @@ export function PasteChoiceDialog({
             <ToggleSwitch
               checked={dontAskAgain}
               onCheckedChange={setDontAskAgain}
-              aria-label="Don't ask again — always paste as text"
+              aria-label="Don't ask again. Always paste as text"
             />
-            Don&apos;t ask again — always paste as text
+            Don&apos;t ask again. Always paste as text
           </label>
         </div>
       </DialogContent>

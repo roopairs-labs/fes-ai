@@ -42,10 +42,10 @@ function AutumnBridge({ children }: { children: React.ReactNode }) {
     () => ({
       action: (ref: unknown, args: unknown) => {
         if (!billingRef.current) {
-          return Promise.reject(new Error("Billing is off — skipping Autumn call"));
+          return Promise.reject(new Error("Billing is off, skipping Autumn call"));
         }
         if (!authRef.current) {
-          return Promise.reject(new Error("Signed-out — skipping Autumn call"));
+          return Promise.reject(new Error("Signed-out, skipping Autumn call"));
         }
         return convex.action(
           ref as Parameters<ConvexReactClient["action"]>[0],

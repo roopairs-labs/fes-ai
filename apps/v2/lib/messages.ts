@@ -239,7 +239,7 @@ export type MessageError =
    provider errors are often genuinely readable ("model is overloaded"). */
 function friendlyErrorDetail(detail: string): string {
   if (/ran out of memory|memory usage|out of memory/i.test(detail)) {
-    return "That message was too heavy to process — a large attachment is the usual cause. Try a smaller file, or send it on its own.";
+    return "That message was too heavy to process. A large attachment is the usual cause. Try a smaller file, or send it on its own.";
   }
   if (/JavaScript execution|InternalServerError|stack trace/i.test(detail)) {
     return "The server hit a snag on that one. Try again?";

@@ -89,7 +89,7 @@ export function ChartTable({ spec }: { spec: ChartSpec }) {
                     return (
                       <td key={series.name} className={cellClass}>
                         {value === null || value === undefined
-                          ? "—"
+                          ? "–"
                           : formatChartValue(value, spec)}
                       </td>
                     );

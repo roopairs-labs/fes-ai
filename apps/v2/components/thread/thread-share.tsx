@@ -115,7 +115,7 @@ export function ThreadShare({ threadId }: { threadId: string }) {
                     Anyone with the link can view
                   </div>
                   <div className="mt-0.5 text-[12.5px]/4.5 text-muted-foreground">
-                    A live, read-only copy of this conversation — documents
+                    A live, read-only copy of this conversation, with documents
                     and visualizations included.
                   </div>
                 </div>
@@ -184,7 +184,7 @@ export function ThreadShare({ threadId }: { threadId: string }) {
                 Share this conversation
               </div>
               <p className="mt-1 text-[12.5px]/4.5 text-muted-foreground">
-                Creates a public link to a live, read-only view — messages,
+                Creates a public link to a live, read-only view: messages,
                 documents, and visualizations. Thinking, sources, and
                 attachments stay private.
               </p>

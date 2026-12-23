@@ -102,7 +102,7 @@ export function UsageTable({ rows }: { rows: UsageRow[] | undefined }) {
         </ul>
       ) : rows.length === 0 ? (
         <div className="px-4 py-10 text-center text-[13px]/[18px] text-muted-foreground">
-          No requests yet — send a message and it&apos;ll show up here.
+          No requests yet. Send a message and it&apos;ll show up here.
         </div>
       ) : (
         <>
@@ -142,7 +142,7 @@ export function UsageTable({ rows }: { rows: UsageRow[] | undefined }) {
                     </Tooltip>
                   ) : (
                     <span className="text-right text-[13px] text-muted-foreground">
-                      —
+                      –
                     </span>
                   )}
                   <span className="text-right text-[13px] font-medium tabular-nums">

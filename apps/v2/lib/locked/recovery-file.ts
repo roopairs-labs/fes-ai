@@ -9,7 +9,7 @@ import { formatRecoveryCode, normalizeRecoveryCode } from "./crypto";
    preamble is there so that finding this file in a downloads folder two
    years from now tells you what it is and what to do with it. */
 
-const FILE_HEADER = "FES AI locked chat — recovery key";
+const FILE_HEADER = "FES AI locked chat. Recovery key";
 
 /** The file's contents for one thread's recovery key. */
 export function recoveryFileContents({

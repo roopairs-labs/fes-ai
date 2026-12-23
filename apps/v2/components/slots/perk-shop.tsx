@@ -87,7 +87,7 @@ export function PerkShop({
                   <button
                     onClick={() => onBuy(perk.id, price)}
                     disabled={busy || Boolean(reason)}
-                    aria-label={`Buy ${perk.name} for ${price} tokens${reason ? ` — ${reason}` : ""}`}
+                    aria-label={`Buy ${perk.name} for ${price} tokens${reason ? `, ${reason}` : ""}`}
                   >
                     <IconCoinFilled size={15} />
                     {price.toLocaleString()}

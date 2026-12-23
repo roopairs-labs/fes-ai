@@ -94,7 +94,7 @@ export function ExtraUsageSection() {
           <SettingsRow
             icon={IconCoinFilled}
             title="A paid-plan perk"
-            description="Extra usage tops up a plan's included pool — pick a plan first, then you can load up a balance that never expires."
+            description="Extra usage tops up a plan's included pool. Pick a plan first, then you can load up a balance that never expires."
           />
         </SettingsCard>
       </>
@@ -124,7 +124,7 @@ export function ExtraUsageSection() {
               </>
             ) : (
               <p className="mt-1 text-[13px]/[18px] text-muted-foreground">
-                Nothing loaded yet — top up below and it&apos;ll wait
+                Nothing loaded yet. Top up below and it&apos;ll wait
                 patiently.
               </p>
             )}

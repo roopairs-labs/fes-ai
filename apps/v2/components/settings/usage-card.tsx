@@ -65,7 +65,7 @@ export function UsageCard() {
           </>
         ) : usage.unlimited ? (
           <p className="mt-1 text-[13px]/[18px] text-muted-foreground">
-            Unlimited messages — go wild.
+            Unlimited messages. Go wild.
           </p>
         ) : (
           <>

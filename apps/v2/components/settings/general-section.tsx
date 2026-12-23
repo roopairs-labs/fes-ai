@@ -53,7 +53,7 @@ export function GeneralSection() {
 
   return (
     <>
-      <SettingsHeader title="General" description="Make whirl feel like home." />
+      <SettingsHeader title="General" description="Make FES AI work the way you do." />
       <div className="flex flex-col gap-4">
         <SettingsCard>
           <SettingsRow

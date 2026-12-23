@@ -80,7 +80,7 @@ export function AddMemoryDialog({
             onChange={setDraft}
             onSubmit={() => void save()}
             onCancel={close}
-            placeholder="e.g. I'm allergic to shellfish — never suggest it"
+            placeholder="e.g. I'm allergic to shellfish, never suggest it"
             disabled={saving}
           />
         </div>

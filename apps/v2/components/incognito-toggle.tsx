@@ -73,7 +73,7 @@ export function IncognitoToggle() {
         open={confirming}
         onOpenChange={setConfirming}
         title="Leave incognito?"
-        message="This chat was never saved — leaving deletes it for good."
+        message="This chat was never saved. Leaving deletes it for good."
         confirmLabel="Leave & delete"
         destructive
         onConfirm={leave}

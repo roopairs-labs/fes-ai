@@ -328,7 +328,7 @@ function LiveFootnote({
       />
       <span className="min-w-0 flex-1 truncate text-[11px]/4 text-muted-foreground">
         {error
-          ? `Showing the last numbers — ${error}`
+          ? `Showing the last numbers: ${error}`
           : refreshing && !fetchedAt
             ? `Live from ${integration}`
             : fetchedAt

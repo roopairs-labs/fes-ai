@@ -69,7 +69,7 @@ export function useIncognitoActions() {
     if (!threadId) return;
     clearPendingSend(threadId);
     void purge({ threadId: threadId as Id<"threads"> }).catch(() =>
-      showToast("Couldn't delete the incognito chat — it'll be swept next visit"),
+      showToast("Couldn't delete the incognito chat. It'll be swept next visit"),
     );
   }, [purge]);
 

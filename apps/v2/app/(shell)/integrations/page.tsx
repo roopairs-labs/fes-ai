@@ -9,7 +9,7 @@ import { publicPageMetadata } from "@/lib/seo";
 export const metadata: Metadata = publicPageMetadata({
   title: "Integrations · FES AI",
   description:
-    "Browse and install integrations that give FES AI new tools — connect your favorite apps in a couple of clicks.",
+    "Browse and install integrations that give FES AI new tools. Connect your favorite apps in a couple of clicks.",
   path: "/integrations",
 });
 

@@ -152,7 +152,7 @@ function useSyncedGates() {
       save(next)
         .catch(() =>
           showToast(
-            "Couldn't sync that toggle — it'll stay on this device for now.",
+            "Couldn't sync that toggle. It'll stay on this device for now.",
           ),
         )
         .finally(() => {

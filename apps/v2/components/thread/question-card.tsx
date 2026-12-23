@@ -71,7 +71,7 @@ function AnswerLine({
       ))}
       {text && (
         <span className="text-[13px]/5 text-foreground">
-          {selected.length > 0 ? `— ${text}` : `“${text}”`}
+          {selected.length > 0 ? `· ${text}` : `“${text}”`}
         </span>
       )}
       {files.length > 0 && (

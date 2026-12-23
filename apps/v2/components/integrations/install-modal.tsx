@@ -257,7 +257,7 @@ export function IntegrationInstallModal({
             ) : listing.authMode === "apiKey" ? (
               <StepHint>You'll paste a key on the next step.</StepHint>
             ) : (
-              <StepHint>No sign-in needed — one click and it's yours.</StepHint>
+              <StepHint>No sign-in needed. One click and it's yours.</StepHint>
             )}
           </div>
         </div>
@@ -341,7 +341,7 @@ export function IntegrationInstallModal({
             </div>
           </form>
           <StepHint>
-            Stored encrypted, never shown to anyone — not even you.
+            Stored encrypted, never shown to anyone. Not even you.
           </StepHint>
         </div>
       )}

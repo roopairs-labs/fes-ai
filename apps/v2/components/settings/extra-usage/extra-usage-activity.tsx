@@ -57,7 +57,7 @@ export function ExtraUsageActivity({ rows }: { rows: UsageRow[] | undefined }) {
         </ul>
       ) : extraRows.length === 0 ? (
         <div className="px-4 py-8 text-center text-[13px]/[18px] text-muted-foreground">
-          Nothing drawn from extra usage yet — your plan&apos;s covered
+          Nothing drawn from extra usage yet. Your plan&apos;s covered
           everything so far.
         </div>
       ) : (

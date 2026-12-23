@@ -79,7 +79,7 @@ export function UsagePoolCard() {
           </>
         ) : usage.unlimited ? (
           <p className="mt-1 text-[13px]/[18px] text-muted-foreground">
-            Unlimited — there&apos;s no bar to run down.
+            Unlimited. There&apos;s no bar to run down.
           </p>
         ) : (
           <>

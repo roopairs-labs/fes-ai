@@ -225,7 +225,7 @@ function FolderRow({
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title="Delete folder?"
-        message={`Chats inside "${folder.name}" won't be deleted — they'll move back to your history.`}
+        message={`Chats inside "${folder.name}" won't be deleted. They'll move back to your history.`}
         confirmLabel="Delete"
         destructive
         onConfirm={() => run(folderActions.remove(folder.id))}
