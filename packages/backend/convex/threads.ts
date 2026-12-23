@@ -16,6 +16,7 @@ import {
   readHtmlBody,
 } from "./artifactContent";
 import { uniqueDocumentShortId } from "./documents";
+import { deleteApprovalsForThread } from "./agentApprovals";
 import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary } from "./threadCompaction";
 import { modelKeyValidator } from "./validators";
@@ -390,6 +391,7 @@ export const deleteThread = mutationGeneric({
     );
     await clearCompactionSummary(ctx, threadId);
     await deleteQueuedForThread(ctx, threadId);
+    await deleteApprovalsForThread(ctx, threadId);
     await ctx.db.delete(threadId);
 
     return null;
@@ -459,6 +461,9 @@ async function purgeThreadCompletely(ctx: any, threadId: string) {
   // cast is just re-stating what the caller already guaranteed.
   await clearCompactionSummary(ctx, threadId as any);
   await deleteQueuedForThread(ctx, threadId as any);
+  // Approval rows hold plaintext tool arguments; nothing of an incognito
+  // chat may survive the purge.
+  await deleteApprovalsForThread(ctx, threadId as any);
   await ctx.db.delete(threadId);
 }
 

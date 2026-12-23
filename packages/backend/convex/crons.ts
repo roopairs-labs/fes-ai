@@ -92,4 +92,14 @@ crons.daily(
   {},
 );
 
+// Agent approval rows that can no longer be answered or used (24 hours for
+// an unanswered card, plus the 30 minute window of an approval). They hold
+// plaintext tool arguments, so they don't linger.
+crons.interval(
+  "prune expired agent approvals",
+  { hours: 1 },
+  internal.agentApprovals.pruneExpiredApprovals,
+  {},
+);
+
 export default crons;
