@@ -5,6 +5,31 @@
 
 export const COMPOSIO_API_BASE = "https://backend.composio.dev/api/v3.1";
 
+/** The only origin the org key is ever sent to as an MCP header. */
+const COMPOSIO_MCP_ORIGIN = "https://backend.composio.dev";
+/** Session MCP URLs, plus the pre-session server URLs legacy rows still hold. */
+const COMPOSIO_MCP_PATH_PREFIXES = ["/tool_router/", "/v3/mcp/"];
+
+/**
+ * Whether a row's URL is a Composio MCP endpoint, judged by exact origin and
+ * path prefix. The org key rides on whatever URL passes, so a lookalike host,
+ * another port, plain http or a REST path all fail.
+ */
+export function isComposioMcpUrl(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  return (
+    url.origin === COMPOSIO_MCP_ORIGIN &&
+    !url.username &&
+    !url.password &&
+    COMPOSIO_MCP_PATH_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))
+  );
+}
+
 /** The org key, or null when this server has no Composio set up. */
 export function composioApiKey(): string | null {
   const key = process.env.COMPOSIO_API_KEY?.trim();

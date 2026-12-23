@@ -196,6 +196,13 @@ export const updateServer = mutation({
     const userId = await requireUserId(ctx);
     const row = await ctx.db.get(id);
     if (!row || row.userId !== userId) throw new Error("Server not found");
+    // A connector's URL is the session Composio minted and its key is
+    // attached at call time; neither is the user's to edit here.
+    if (row.composio !== undefined && (url !== undefined || headers !== undefined)) {
+      throw new ConvexError(
+        "Connectors manage their own address and sign-in. Reconnect it from Settings > Connectors instead.",
+      );
+    }
 
     const nextUrl = url !== undefined ? normalizeUrl(url) : undefined;
     const urlChanged = nextUrl !== undefined && nextUrl !== row.url;

@@ -1,3 +1,4 @@
+import { isComposioMcpUrl } from "../connectors/composioApi";
 import { decryptSecret, encryptSecret } from "./crypto";
 import type { McpHeader, McpServerConfig } from "./mcp";
 import { resolveBearer, type OAuthTokens } from "./mcpOAuth";
@@ -130,11 +131,18 @@ export async function resolveMcpServerConfigs(
 
       // Composio rows authenticate with the org key from env, read now so a
       // key rotation needs no row rewrite. No key means no Composio on this
-      // server, so the row drops out like an unconnected one.
+      // server, so the row drops out like an unconnected one. Neither does a
+      // row whose URL isn't Composio's MCP endpoint: the key goes nowhere else.
       const composioKey = server.composio
         ? process.env.COMPOSIO_API_KEY?.trim()
         : undefined;
       if (server.composio && !composioKey) return null;
+      if (server.composio && !isComposioMcpUrl(server.url)) {
+        console.warn(
+          `[connectors] skipped Composio row ${server.id}: its URL isn't a Composio MCP endpoint`,
+        );
+        return null;
+      }
 
       const stored = composioKey
         ? server.headers.filter((h) => h.key.toLowerCase() !== "x-api-key")

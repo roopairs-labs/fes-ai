@@ -107,6 +107,35 @@ async function readRpcMessage(
   }
 }
 
+const MAX_REDIRECTS = 3;
+
+/**
+ * POST to a server without ever carrying its headers to another origin. Fetch
+ * keeps custom headers like `x-api-key` across a 307, so redirects are taken
+ * by hand: same-origin ones (a trailing slash, a moved path) are followed, a
+ * hop anywhere else fails. Secrets and the URL safety check both stay on the
+ * origin the user saved.
+ */
+async function mcpFetch(url: string, init: RequestInit): Promise<Response> {
+  let current = new URL(url);
+  for (let hop = 0; ; hop += 1) {
+    const res = await fetch(current, { ...init, redirect: "manual" });
+    const location =
+      res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!location) return res;
+    const next = new URL(location, current);
+    if (next.origin !== current.origin) {
+      throw new Error(
+        "The integration redirected to a different site, so its credentials weren't sent along.",
+      );
+    }
+    if (hop >= MAX_REDIRECTS) {
+      throw new Error("The integration redirected too many times.");
+    }
+    current = next;
+  }
+}
+
 /** Open a session: `initialize` then the `notifications/initialized` ack. */
 async function handshake(
   url: string,
@@ -116,7 +145,7 @@ async function handshake(
   // Both list + call routes start here, so this one guard covers every JSON-RPC
   // fetch against a server URL (https + non-internal host).
   assertSafeFetchUrl(url);
-  const initRes = await fetch(url, {
+  const initRes = await mcpFetch(url, {
     method: "POST",
     headers: baseHeaders(headers),
     signal,
@@ -150,7 +179,7 @@ async function handshake(
 
   // Best-effort ack; some servers require it, none should fail the turn on it.
   try {
-    await fetch(url, {
+    await mcpFetch(url, {
       method: "POST",
       headers: baseHeaders(headers, sessionId),
       signal,
@@ -180,7 +209,7 @@ export async function mcpListTools(
   const { signal, done } = withTimeout();
   try {
     const sessionId = await handshake(url, headers, signal);
-    const res = await fetch(url, {
+    const res = await mcpFetch(url, {
       method: "POST",
       headers: baseHeaders(headers, sessionId),
       signal,
@@ -287,7 +316,7 @@ export async function mcpCallTool(
   const { signal, done } = withTimeout();
   try {
     const sessionId = await handshake(url, headers, signal);
-    const res = await fetch(url, {
+    const res = await mcpFetch(url, {
       method: "POST",
       headers: baseHeaders(headers, sessionId),
       signal,

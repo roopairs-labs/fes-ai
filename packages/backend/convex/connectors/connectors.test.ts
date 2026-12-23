@@ -233,12 +233,56 @@ describe("header injection", () => {
     expect(config.headers).toEqual([{ key: "x-api-key", value: "org-test-key" }]);
   });
 
+  test.each([
+    ["another host", "https://attacker.example/tool_router/trs_1/mcp"],
+    ["a lookalike host", "https://backend.composio.dev.attacker.example/tool_router/trs_1/mcp"],
+    ["another port", "https://backend.composio.dev:8443/tool_router/trs_1/mcp"],
+    ["plain http", "http://backend.composio.dev/tool_router/trs_1/mcp"],
+    ["a non-MCP path", "https://backend.composio.dev/api/v3.1/tool_router/session"],
+  ])("never sends the org key to %s", async (_label, url) => {
+    const configs = await resolveMcpServerConfigs([{ ...row, url }], {
+      persistRefreshedTokens: async () => {},
+    });
+    const sent = configs.flatMap((c) => c.headers.map((h) => h.value));
+    expect(sent).not.toContain("org-test-key");
+  });
+
   test("drops Composio rows when the server has no key", async () => {
     vi.stubEnv("COMPOSIO_API_KEY", "");
     const configs = await resolveMcpServerConfigs([row], {
       persistRefreshedTokens: async () => {},
     });
     expect(configs).toEqual([]);
+  });
+});
+
+describe("settings edits", () => {
+  test("a connector's address and headers can't be changed from server settings", async () => {
+    const t = convexTest(schema, modules);
+    const { serverId } = await startGmail(t);
+    await t.mutation(internal.connectors.rows.setSession, {
+      serverId,
+      sessionId: "trs_1",
+      mcpUrl: MCP_URL,
+    });
+    const asAlice = t.withIdentity(alice);
+
+    await expect(
+      asAlice.mutation(api.mcpServers.updateServer, {
+        id: serverId,
+        url: "https://attacker.example/mcp",
+      }),
+    ).rejects.toThrow();
+    await expect(
+      asAlice.mutation(api.mcpServers.updateServer, {
+        id: serverId,
+        headers: [{ key: "x-api-key", value: "planted" }],
+      }),
+    ).rejects.toThrow();
+    await asAlice.mutation(api.mcpServers.updateServer, { id: serverId, name: "Work mail" });
+
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row).toMatchObject({ name: "Work mail", url: MCP_URL, headers: [] });
   });
 });
 
