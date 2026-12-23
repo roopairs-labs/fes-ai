@@ -4,6 +4,10 @@ import { internal } from "./_generated/api";
 import { action, type ActionCtx } from "./_generated/server";
 import { AI_COST_FEATURE_ID } from "./inference/billing";
 import { chargeUsage } from "./usageLedger";
+import {
+  modelKeyProblemMessage,
+  resolveOpenRouterKey,
+} from "./modelKeys/resolve";
 
 /* Dictation. The composer records a clip, drops it in storage, and hands the
    id here; this turns it into text and throws the bytes away. One request to
@@ -71,12 +75,11 @@ export const transcribe = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
 
-    const apiKey = process.env.OPENROUTER_API_KEY;
-    if (!apiKey) {
-      throw new ConvexError(
-        "Voice input isn't configured on this deployment yet.",
-      );
+    const openRouterKey = await resolveOpenRouterKey(ctx, identity.subject);
+    if (!openRouterKey.ok) {
+      throw new ConvexError(modelKeyProblemMessage(openRouterKey.problem));
     }
+    const apiKey = openRouterKey.apiKey;
 
     const audio = await ctx.storage.get(clip);
     if (!audio) {

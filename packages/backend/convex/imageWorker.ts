@@ -6,6 +6,10 @@ import { AI_COST_FEATURE_ID, IMAGE_COST_MARKUP } from "./inference/billing";
 import { callOpenRouterImageGeneration } from "./inference/image";
 import { captureServerEvent } from "./posthog";
 import { chargeUsage } from "./usageLedger";
+import {
+  modelKeyProblemMessage,
+  resolveOpenRouterKey,
+} from "./modelKeys/resolve";
 
 /**
  * Background painter for the generateImage chat tool. Scheduled by
@@ -66,12 +70,15 @@ export const paintImage = internalAction({
       });
     };
 
-    const openRouterApiKey = process.env.OPENROUTER_API_KEY;
-    if (!openRouterApiKey) {
-      console.error("paintImage: OPENROUTER_API_KEY is not set");
-      await settle({ ok: false, error: "image generation is not configured" });
+    const openRouterKey = await resolveOpenRouterKey(ctx, args.userId);
+    if (!openRouterKey.ok) {
+      await settle({
+        ok: false,
+        error: modelKeyProblemMessage(openRouterKey.problem),
+      });
       return;
     }
+    const openRouterApiKey = openRouterKey.apiKey;
 
     try {
       // The generateImage tool paints with whatever serves the Image tier —

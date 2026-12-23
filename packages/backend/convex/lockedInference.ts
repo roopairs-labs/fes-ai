@@ -28,6 +28,10 @@ import {
   WRITING_STYLE_SYSTEM_INSTRUCTION,
 } from "./prompts";
 import { chargeUsage } from "./usageLedger";
+import {
+  modelKeyProblemMessage,
+  resolveOpenRouterKey,
+} from "./modelKeys/resolve";
 
 /* The turn handler for locked threads.
 
@@ -231,13 +235,11 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     return withCors(new Response(line({ t: "error", message }), { status }));
   };
 
-  const openRouterApiKey = process.env.OPENROUTER_API_KEY;
-  if (!openRouterApiKey) {
-    return fail(
-      "The server is missing part of its configuration, so this reply never started. This one's on us — try again in a bit.",
-      500,
-    );
+  const openRouterKey = await resolveOpenRouterKey(ctx, identity.subject);
+  if (!openRouterKey.ok) {
+    return fail(modelKeyProblemMessage(openRouterKey.problem), 412);
   }
+  const openRouterApiKey = openRouterKey.apiKey;
 
   // Billing is optional (see createBillingClient): without it everyone
   // counts as paid and nothing is deducted.

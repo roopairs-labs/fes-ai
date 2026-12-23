@@ -57,6 +57,7 @@ import {
   tracedStreamText,
 } from "../braintrust";
 import { captureBackendPerformance } from "../performance";
+import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
 import { streamFlushIntervalMs } from "../streamFlush";
 import {
   createBatchCalculatorTool,
@@ -346,24 +347,25 @@ export async function runAssistantTurn(
   const customerId = userId;
   timings.mark("identity");
 
-  // A misconfigured deployment can't generate anything — say so on the
-  // message instead of leaving the row to the watchdog.
-  const failPreflight = async (reason: string) => {
-    console.error("assistant_turn_preflight_failed", { streamId, reason });
+  const requestedModelKey = resolveModelKey(requestInfo.model);
+  const exaApiKey = process.env.EXA_API_KEY || undefined;
+  // The user's own OpenRouter key, else the deployment's (modelKeys/resolve.ts).
+  // With neither, the message becomes the add-a-key prompt instead of being
+  // left to the watchdog.
+  const openRouterKey = await resolveOpenRouterKey(ctx, userId);
+  if (!openRouterKey.ok) {
+    console.warn("assistant_turn_needs_model_key", {
+      streamId,
+      problem: openRouterKey.problem,
+    });
     await ctx.runMutation(internal.inference.setAssistantStatus, {
       assistantId: requestInfo.assistantId,
       status: "error",
-      content:
-        "The server is missing part of its configuration, so this reply never started. This one's on us — try again in a bit.",
+      content: modelKeySentinel(openRouterKey.problem),
     });
-  };
-
-  const requestedModelKey = resolveModelKey(requestInfo.model);
-  const openRouterApiKey = process.env.OPENROUTER_API_KEY;
-  const exaApiKey = process.env.EXA_API_KEY || undefined;
-  if (!openRouterApiKey) {
-    return failPreflight("OPENROUTER_API_KEY");
+    return;
   }
+  const openRouterApiKey = openRouterKey.apiKey;
   // Web search is optional: without an Exa key a search turn runs without
   // the web instead of failing over a toggle this deployment can't honor.
   // The composer hides the toggle in that case (convex/features.ts), so
