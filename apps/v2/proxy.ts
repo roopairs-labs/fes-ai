@@ -3,7 +3,7 @@ import { transformMiddlewareRequest } from "@axiomhq/nextjs";
 import { NextResponse } from "next/server";
 
 import { logger } from "@/lib/axiom/server";
-import { demoUserId } from "@/lib/demo-mode";
+import { demoUserId, skipsDemoSignIn } from "@/lib/demo-mode";
 
 // Next 16 renamed the middleware convention to proxy. Clerk still owns the
 // auth handshake; Axiom observes the same request without changing it.
@@ -11,7 +11,6 @@ import { demoUserId } from "@/lib/demo-mode";
    a page signed out is sent through /try, which signs them in as the shared
    test user. No login screen for testers. */
 const DEMO_MODE = demoUserId(process.env) !== null;
-const DEMO_SKIP = /^\/(try|sso-callback|api|_next|share|doc|visual|artifact-frame)(\/|$)/;
 
 export default clerkMiddleware(async (auth, request, event) => {
   if (request.nextUrl.pathname !== "/api/axiom") {
@@ -22,7 +21,7 @@ export default clerkMiddleware(async (auth, request, event) => {
   if (
     DEMO_MODE &&
     request.method === "GET" &&
-    !DEMO_SKIP.test(request.nextUrl.pathname) &&
+    !skipsDemoSignIn(request.nextUrl.pathname) &&
     request.headers.get("accept")?.includes("text/html")
   ) {
     const { userId } = await auth();

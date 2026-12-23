@@ -45,3 +45,15 @@ export function demoUserId(env: Env): string | null {
   if (isProductionDeployment(env)) return null;
   return configuredDemoUserId(env);
 }
+
+/* Paths a signed-out visitor reaches as they are, even in test mode: the
+   sign-in flow itself, APIs, shared links, and public pages like /connect
+   that must read the same signed in or out. */
+const DEMO_SKIP =
+  /^\/(try|sso-callback|api|_next|share|doc|visual|artifact-frame|connect)(\/|$)/;
+
+/** True when test mode should leave this path alone instead of sending a
+ *  signed-out visitor through /try. */
+export function skipsDemoSignIn(pathname: string): boolean {
+  return DEMO_SKIP.test(pathname);
+}

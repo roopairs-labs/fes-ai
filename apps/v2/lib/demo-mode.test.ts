@@ -7,6 +7,7 @@ import {
   demoModeProblem,
   demoUserId,
   isProductionDeployment,
+  skipsDemoSignIn,
 } from "./demo-mode";
 
 const PROD = { NODE_ENV: "production", VERCEL_ENV: "production" };
@@ -46,5 +47,24 @@ describe("demo user guard", () => {
 
   test("dev with no demo user is off", () => {
     expect(demoUserId({ NODE_ENV: "development" })).toBeNull();
+  });
+});
+
+describe("signed-out paths in test mode", () => {
+  test("/connect and its subpaths stay public", () => {
+    expect(skipsDemoSignIn("/connect")).toBe(true);
+    expect(skipsDemoSignIn("/connect/")).toBe(true);
+  });
+
+  test("the sign-in flow and shared links stay public", () => {
+    for (const path of ["/try", "/sso-callback", "/api/chat", "/share/abc", "/doc/x"]) {
+      expect(skipsDemoSignIn(path)).toBe(true);
+    }
+  });
+
+  test("the app itself and look-alike paths still go through /try", () => {
+    for (const path of ["/", "/history", "/connectors/verify", "/connection"]) {
+      expect(skipsDemoSignIn(path)).toBe(false);
+    }
   });
 });
