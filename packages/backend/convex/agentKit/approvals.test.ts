@@ -383,3 +383,83 @@ describe("agent binding and fail-closed continuation (item 4)", () => {
     expect(row?.status).toBe("revoked");
   });
 });
+
+describe("approval rows follow the chat's lifecycle (item 5)", () => {
+  async function rowsFor(t: Awaited<ReturnType<typeof setup>>["t"], threadId: Id<"threads">) {
+    return await t.run((ctx) =>
+      ctx.db
+        .query("agentApprovals")
+        .withIndex("by_thread_and_status", (q) => q.eq("threadId", threadId))
+        .collect(),
+    );
+  }
+
+  test("deleting a chat deletes its approvals", async () => {
+    const { t, request, threadId } = await setup();
+    await request();
+    expect(await rowsFor(t, threadId)).toHaveLength(1);
+    await t.withIdentity(alice).mutation(api.threads.deleteThread, { threadId });
+    expect(await rowsFor(t, threadId)).toEqual([]);
+  });
+
+  test("locking a chat deletes its plaintext approvals", async () => {
+    const { t, request, threadId, assistantId } = await setup();
+    await request();
+    await t.withIdentity(alice).mutation(api.lockedThreads.lockThread, {
+      threadId,
+      lock: {
+        version: 1,
+        salt: "salt",
+        iterations: 1,
+        passwordWrapped: "a.b",
+        recoveryWrapped: "c.d",
+      },
+      lockedTitle: "sealed-title",
+      bodies: [{ messageId: assistantId, content: "sealed" }],
+    });
+    expect(await rowsFor(t, threadId)).toEqual([]);
+  });
+
+  test("purging an incognito chat deletes any approvals it had", async () => {
+    const { t, threadId, assistantId, agentKey } = await setup();
+    await t.run(async (ctx) => {
+      await ctx.db.patch(threadId, { incognito: true });
+      await ctx.db.insert("agentApprovals", {
+        userId: "alice",
+        threadId,
+        assistantId,
+        agentKey,
+        agentName: "Walk-in Watch",
+        integration: "Work Orders",
+        tool: "create_work_order",
+        arguments: ARGS,
+        status: "pending",
+        createdAt: Date.now(),
+      });
+    });
+    await t.withIdentity(alice).mutation(api.threads.purgeIncognito, { threadId });
+    expect(await rowsFor(t, threadId)).toEqual([]);
+  });
+
+  test("incognito chats never persist an approval", async () => {
+    const { t, request, threadId } = await setup();
+    await t.run((ctx) => ctx.db.patch(threadId, { incognito: true }));
+    await expect(request()).rejects.toThrow(/incognito/);
+    expect(await rowsFor(t, threadId)).toEqual([]);
+  });
+
+  test("expired rows are pruned on a schedule and their open cards marked expired", async () => {
+    const { t, request, assistantId } = await setup();
+    const approvalId = await request();
+    const later = Date.now() + 2 * 24 * 60 * 60 * 1000;
+    await t.mutation(internal.agentApprovals.pruneExpiredApprovals, { now: later });
+    expect(await t.run((ctx) => ctx.db.get(approvalId))).toBeNull();
+    const card = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases?.[0];
+    expect(card).toMatchObject({ kind: "approval", outcome: "expired" });
+    const { default: crons } = await import("../crons");
+    const jobs = (crons as unknown as { crons: Record<string, { name: string }> }).crons;
+    expect(Object.values(jobs).map((job) => job.name)).toContain(
+      "agentApprovals:pruneExpiredApprovals",
+    );
+  });
+});
