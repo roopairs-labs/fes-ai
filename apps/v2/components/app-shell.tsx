@@ -267,7 +267,7 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
         <MobileTabBar />
       </SectionErrorBoundary>
       <Toaster />
-      <SectionErrorBoundary label="Lock dialogs" variant="silent">
+      <SectionErrorBoundary label="Locked chats" variant="compact" fallbackClassName="fixed bottom-20 left-4 z-50 md:bottom-4">
         <LockDialogs />
       </SectionErrorBoundary>
       <SectionErrorBoundary label="Incognito cleanup" variant="silent">

@@ -6,13 +6,17 @@ import { IconAlertTriangleFilled, IconRefresh } from "@tabler/icons-react";
 import { cn } from "@/lib/utils";
 import { isChunkLoadError, reportClientError } from "./client-errors";
 
-type Variant = "pane" | "inline" | "silent";
+type Variant = "pane" | "inline" | "compact" | "silent";
 
 type Props = {
   /** What failed, in the user's words: "Settings", "This panel". */
   label: string;
-  /** pane fills its region, inline is a compact row, silent renders nothing. */
+  /** pane fills its region, inline is a compact row, compact is a small
+   *  "Couldn't load. Retry" chip for a control (a toolbar, a row of chips),
+   *  silent renders nothing and is only for regions with nothing to click. */
   variant?: Variant;
+  /** Where the compact chip sits, for hosts that are not in the layout flow. */
+  fallbackClassName?: string;
   /** A new key (a different thread, section or artifact) clears the failure. */
   resetKey?: string | number | null;
   children: ReactNode;
@@ -56,6 +60,11 @@ export class SectionErrorBoundary extends Component<Props, State> {
     if (!error) return this.props.children;
     const variant = this.props.variant ?? "pane";
     if (variant === "silent") return null;
+    if (variant === "compact") {
+      return (
+        <SectionErrorChip label={this.props.label} className={this.props.fallbackClassName} onRetry={this.retry} />
+      );
+    }
     return <SectionErrorFallback label={this.props.label} variant={variant} onRetry={this.retry} />;
   }
 }
@@ -66,7 +75,7 @@ export function SectionErrorFallback({
   onRetry,
 }: {
   label: string;
-  variant?: Exclude<Variant, "silent">;
+  variant?: Exclude<Variant, "silent" | "compact">;
   onRetry: () => void;
 }) {
   return (
@@ -90,6 +99,41 @@ export function SectionErrorFallback({
       >
         <IconRefresh size={14} />
         Try again
+      </button>
+    </div>
+  );
+}
+
+/** A failed control keeps its spot: a small chip instead of vanishing. */
+export function SectionErrorChip({
+  label,
+  className,
+  onRetry,
+}: {
+  label: string;
+  className?: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-[12px]/4 text-muted-foreground",
+        className,
+      )}
+    >
+      <IconAlertTriangleFilled size={12} className="shrink-0" aria-hidden />
+      <span>
+        <span className="sr-only">{label}: </span>
+        Couldn&apos;t load.
+      </span>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="inline-flex cursor-pointer items-center gap-1 rounded-full font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <IconRefresh size={12} aria-hidden />
+        Retry
       </button>
     </div>
   );

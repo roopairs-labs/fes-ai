@@ -575,7 +575,7 @@ export function ChatView({
               {...TOOLBAR_FADE}
               className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 z-10"
             >
-              <SectionErrorBoundary label="Thread toolbar" variant="silent" resetKey={routeThreadId}>
+              <SectionErrorBoundary label="Thread toolbar" variant="compact" resetKey={routeThreadId}>
                 <ThreadToolbar threadId={routeThreadId} locked={isLocked} />
               </SectionErrorBoundary>
             </motion.div>
@@ -614,7 +614,7 @@ export function ChatView({
                 </motion.div>
               )}
             </AnimatePresence>
-            <SectionErrorBoundary label="Composer status" variant="silent">
+            <SectionErrorBoundary label="Composer status" variant="compact" fallbackClassName="mb-1.5 ml-auto flex w-fit">
               <ComposerStatusPills />
             </SectionErrorBoundary>
             <motion.div
@@ -696,7 +696,7 @@ export function ChatView({
                   {...TRIM_FADE}
                   className="pointer-events-auto"
                 >
-                  <SectionErrorBoundary label="Suggestions" variant="silent">
+                  <SectionErrorBoundary label="Suggestions" variant="compact">
                     <HomeSuggestions onPick={sendStarter} />
                   </SectionErrorBoundary>
                 </motion.div>
