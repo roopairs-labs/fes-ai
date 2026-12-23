@@ -272,6 +272,86 @@ describe("FES duplicate calls within one turn", () => {
   });
 });
 
+describe("FES tools near a ZIP", () => {
+  const card = (name: string, miles: number | null, assertedBy: "issuer" | "company_says") => ({
+    ...NEARBY.results[0],
+    slug: name.toLowerCase().replace(/\W+/g, "-"),
+    name,
+    miles,
+    evidence: [{ label: "x", assertedBy, source: null, sourceUrl: null, seenAt: null }],
+  });
+
+  function recordingTools(output: unknown) {
+    const sent: { tool: string; args: Record<string, unknown> }[] = [];
+    const writes: FesPhaseWrite[] = [];
+    const tools = createFesTools({
+      client: {
+        call: async (tool, args) => {
+          sent.push({ tool, args });
+          return output as never;
+        },
+      },
+      onPhase: async (write) => {
+        writes.push(write);
+      },
+    });
+    return { sent, writes, tools };
+  }
+
+  test("find_by_brand sends the ZIP as near and shows the nearest companies first", async () => {
+    // The server ranks issuer-listed companies ahead of distance.
+    const { sent, writes, tools } = recordingTools({
+      brand: { slug: "hobart", name: "Hobart" },
+      results: [
+        card("Premier Marketing Group", 82.2, "issuer"),
+        card("Ignite Foodservice Solutions", 684.4, "issuer"),
+        card("Bay Master Appliance Services", 8.9, "company_says"),
+        card("ChefTech Solutions", null, "company_says"),
+        card("Cal West Service Inc", 13.9, "company_says"),
+      ],
+      notes: [],
+      hasMore: false,
+    });
+    const text = (await tools.find_by_brand.execute!(
+      { brand: "Hobart", zip: "94538", limit: 3 },
+      { toolCallId: "t", messages: [] } as never,
+    )) as string;
+
+    expect(sent[0].args.near).toEqual({ zip: "94538" });
+    expect(sent[0].args).not.toHaveProperty("zip");
+    const write = writes[0];
+    if (!("result" in write) || write.result.tool !== "find_by_brand") throw new Error("no result");
+    expect(write.result.output.results.map((r) => r.name)).toEqual([
+      "Bay Master Appliance Services",
+      "Cal West Service Inc",
+      "Premier Marketing Group",
+    ]);
+    expect(write.result.output.hasMore).toBe(true);
+    expect(text.indexOf("Bay Master")).toBeLessThan(text.indexOf("Premier"));
+  });
+
+  test("search_companies sends a ZIP or place as near", async () => {
+    const { sent, tools } = recordingTools({ results: [], notes: [], hasMore: false });
+    const opts = { toolCallId: "t", messages: [] } as never;
+    await tools.search_companies.execute!({ brand: "Hobart", zip: "94538" }, opts);
+    await tools.search_companies.execute!({ query: "ice", place: "Fresno, CA" }, opts);
+    expect(sent.map((s) => s.args)).toEqual([
+      { brand: "Hobart", near: { zip: "94538" } },
+      { query: "ice", near: { place: "Fresno, CA" } },
+    ]);
+  });
+
+  test("brand and search tools take the ZIP as a plain zip field", async () => {
+    const { tools } = recordingTools({});
+    for (const name of ["find_by_brand", "search_companies"] as const) {
+      const schema = await (tools[name].inputSchema as { jsonSchema: any }).jsonSchema;
+      expect([name, schema.properties.zip?.pattern]).toEqual([name, "^\\d{5}$"]);
+      expect(schema.properties).not.toHaveProperty("near");
+      expect(tools[name].description).toMatch(/ZIP/);
+    }
+  });
+});
+
 describe("FES upstream diagnostics", () => {
   const MARKER = "upstream-diagnostic https://internal.fes.example/db?token=s3cret";
   const logs: string[] = [];
@@ -353,9 +433,8 @@ describe("FES contract", () => {
     expect((await advertised("compare_companies")).slugs.items.maxLength).toBe(
       defs.compare_companies_input.properties.slugs.items.maxLength,
     );
-    expect((await advertised("find_by_brand")).near.required).toEqual(
-      defs.find_by_brand_input.properties.near.required,
-    );
+    // Tools take a flat zip; what reaches the server keeps the contract's near shape.
+    expect(defs.find_by_brand_input.properties.near.required).toEqual(["zip"]);
   });
 
   test("every fixture payload parses unchanged with the zod contract", () => {

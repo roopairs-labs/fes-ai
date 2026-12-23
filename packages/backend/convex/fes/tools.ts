@@ -6,6 +6,7 @@ import {
   type FesPhaseKind,
   type FesResult,
   type FesToolName,
+  type FesToolOutput,
 } from "./schemas";
 import { duplicateForModel, errorForModel, summarizeForModel } from "./summary";
 
@@ -32,16 +33,19 @@ const ZIP: JsonSchema = {
   description: "5-digit US ZIP.",
 };
 
-const NEAR: JsonSchema = {
-  type: "object",
-  description: "Where to search from. Give exactly one of zip, place, or lat+lng.",
-  properties: {
-    zip: ZIP,
-    place: { type: "string", maxLength: 80, description: 'e.g. "Fresno, CA".' },
-    lat: { type: "number" },
-    lng: { type: "number" },
-  },
-  additionalProperties: false,
+const PLACE: JsonSchema = {
+  type: "string",
+  maxLength: 80,
+  description: 'City and state, e.g. "Fresno, CA". Use only when there is no ZIP.',
+};
+
+/* The model gives a plain `zip` (or `place`); the server wants `near`. A
+   flat field is the shape every other FES tool already takes, and the
+   nested object went missing in the Hobart chat even though the model meant
+   to pass it. */
+const USER_ZIP: JsonSchema = {
+  ...ZIP,
+  description: "The user's 5-digit US ZIP. Always pass it when they gave one; results come back nearest first.",
 };
 
 /** The contract's slug limit (docs/fes/fes-mcp-contract.json). */
@@ -61,14 +65,15 @@ const ONE_CALL =
 const SPECS: Record<FesToolName, ToolSpec> = {
   search_companies: {
     description:
-      "Search FES Directory for food equipment companies (service companies, manufacturers, reps, dealers, parts suppliers) by text, type, brand or place. Use for most \"find me a…\" questions. Results show as cards." + ONE_CALL,
+      "Search FES Directory for food equipment companies (service companies, manufacturers, reps, dealers, parts suppliers) by text, type, brand, ZIP or place. Use for most \"find me a…\" questions. Results show as cards." + ONE_CALL,
     input: {
       type: "object",
       properties: {
         query: { type: "string", maxLength: 120 },
         type: { type: "string", description: CATEGORY_HINT },
         brand: { type: "string", maxLength: 80, description: "Brand name or slug." },
-        near: NEAR,
+        zip: USER_ZIP,
+        place: PLACE,
         radiusMiles: { type: "integer", minimum: 5, maximum: 250 },
         openNow: { type: "boolean" },
         limit: { type: "integer", minimum: 1, maximum: 25 },
@@ -93,7 +98,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   find_by_brand: {
     description:
-      "Find companies tied to one brand: who services it, is listed by it, reps it, sells it or stocks its parts. Each result says why it matched." + ONE_CALL,
+      "Find companies tied to one brand: who services it, is listed by it, reps it, sells it or stocks its parts. Each result says why it matched. For a repair, use relation services and the user's ZIP." + ONE_CALL,
     input: {
       type: "object",
       properties: {
@@ -103,12 +108,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
           enum: ["services", "listed_by", "reps", "parts", "sells"],
         },
         state: { type: "string", pattern: "^[A-Z]{2}$", description: "Two-letter state." },
-        near: {
-          type: "object",
-          properties: { zip: ZIP },
-          required: ["zip"],
-          additionalProperties: false,
-        },
+        zip: USER_ZIP,
         limit: { type: "integer", minimum: 1, maximum: 25 },
       },
       required: ["brand"],
@@ -205,8 +205,12 @@ export function createFesTools({
       toolCallId: string,
     ): Promise<{ text: string; ok: boolean }> => {
       try {
-        const output = await client.call(name, input);
-        const result = { tool: name, input, output } as FesResult;
+        const output = await client.call(name, serverArgs(name, input));
+        const result = {
+          tool: name,
+          input,
+          output: nearestFirst(name, input, output),
+        } as FesResult;
         await onPhase({ kind, toolCallId, result });
         return { text: summarizeForModel(result), ok: true };
       } catch (error) {
@@ -240,6 +244,52 @@ export function createFesTools({
     return [name, fesTool] as const;
   });
   return Object.fromEntries(entries) as Record<FesToolName, Tool>;
+}
+
+const NEAR_TOOLS: ReadonlySet<FesToolName> = new Set([
+  "search_companies",
+  "find_by_brand",
+]);
+const MAX_LIMIT = 25;
+
+/** The model's flat zip/place becomes the server's `near`. */
+function serverArgs(
+  name: FesToolName,
+  input: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!NEAR_TOOLS.has(name)) return input;
+  const { zip, place, ...rest } = input;
+  const near =
+    typeof zip === "string"
+      ? { zip }
+      : typeof place === "string"
+        ? { place }
+        : null;
+  if (!near) return rest;
+  /* find_by_brand ranks issuer-listed companies ahead of distance and cuts
+     at limit, so take the most it gives and keep the nearest ourselves. */
+  return name === "find_by_brand"
+    ? { ...rest, near, limit: MAX_LIMIT }
+    : { ...rest, near };
+}
+
+/** With a ZIP, brand results show nearest first, then those with no distance. */
+function nearestFirst<T extends FesToolName>(
+  name: T,
+  input: Record<string, unknown>,
+  output: FesToolOutput<T>,
+): FesToolOutput<T> {
+  if (name !== "find_by_brand" || typeof input.zip !== "string") return output;
+  const brand = output as FesToolOutput<"find_by_brand">;
+  const limit = typeof input.limit === "number" ? input.limit : MAX_LIMIT;
+  const sorted = [...brand.results].sort(
+    (a, b) => (a.miles ?? Infinity) - (b.miles ?? Infinity),
+  );
+  return {
+    ...brand,
+    results: sorted.slice(0, limit),
+    hasMore: brand.hasMore || sorted.length > limit,
+  } as FesToolOutput<T>;
 }
 
 function lookupKey(name: FesToolName, input: Record<string, unknown>): string {
