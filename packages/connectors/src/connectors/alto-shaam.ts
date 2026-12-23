@@ -1,0 +1,83 @@
+import { z } from "zod";
+import type { Connector, ConnectorContext } from "../connector";
+import { looseNumber, looseString, parseWith } from "../core/parse";
+import { clean, joinAddress, toCoordinate, toWebsite } from "../core/text";
+import type { Listing, ListingKind } from "../types";
+
+const SOURCE = "alto-shaam";
+export const ALTO_SHAAM_DATA_URL = "https://www.alto-shaam.com/en-US/RsdListing/GetData";
+
+/** Same request the page's rsd-listing.js makes: POST, no body, XHR header (without it the site returns HTML). */
+export const ALTO_SHAAM_REQUEST = {
+  method: "POST",
+  headers: { "x-requested-with": "XMLHttpRequest", accept: "application/json" },
+} as const;
+
+const RSD_TYPES: Record<string, { kind: ListingKind; label: string }> = {
+  ServiceAgent: { kind: "service_agent", label: "Service Agent" },
+  Dealer: { kind: "dealer", label: "Dealer" },
+  Rep: { kind: "rep", label: "Rep" },
+};
+
+const AltoShaamRow = z.object({
+  name: z.string(),
+  street: looseString,
+  city: looseString,
+  phone: looseString,
+  phone2: looseString,
+  website: looseString,
+  lat: looseNumber,
+  long: looseNumber,
+  rsdType: z.string(),
+});
+export type AltoShaamRow = z.output<typeof AltoShaamRow>;
+
+export function parseAltoShaam(data: unknown): AltoShaamRow[] {
+  return parseWith(SOURCE, z.array(AltoShaamRow), data);
+}
+
+export function normalizeAltoShaam(rows: AltoShaamRow[], seenAt: string): Listing[] {
+  return rows.flatMap((row): Listing[] => {
+    const type = RSD_TYPES[row.rsdType];
+    if (!type) return [];
+    return [
+      {
+        source: SOURCE,
+        sourceUrl: ALTO_SHAAM_DATA_URL,
+        seenAt,
+        kind: type.kind,
+        name: clean(row.name) ?? row.name,
+        address: joinAddress([row.street, row.city]),
+        lat: toCoordinate(row.lat, 90),
+        lng: toCoordinate(row.long, 180),
+        phone: clean(row.phone) ?? clean(row.phone2),
+        website: toWebsite(row.website),
+        brands: ["Alto-Shaam"],
+        evidenceLabel: `Listed by Alto-Shaam (${type.label})`,
+      },
+    ];
+  });
+}
+
+async function loadAll(ctx: ConnectorContext): Promise<Listing[]> {
+  return normalizeAltoShaam(
+    parseAltoShaam(await ctx.http.json(ALTO_SHAAM_DATA_URL, ALTO_SHAAM_REQUEST)),
+    ctx.seenAt,
+  );
+}
+
+export const altoShaam: Connector = {
+  id: SOURCE,
+  name: "Alto-Shaam How to Buy",
+  homepage: "https://www.alto-shaam.com/",
+  terms: {
+    status: "unclear",
+    checkedOn: "2026-12-22",
+    note: "robots.txt blocks only /admin, /my-account and /search. The terms page has no anti-automation text.",
+  },
+  brands: ["Alto-Shaam"],
+  kinds: ["service_agent", "dealer", "rep"],
+  coverage: "full_list",
+  needsZip: false,
+  fetch: (ctx) => ctx.cached(`${SOURCE}:all`, () => loadAll(ctx)),
+};

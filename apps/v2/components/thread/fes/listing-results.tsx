@@ -1,31 +1,64 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
-import type { CompanyCard, FesResultFor } from "@whirl/backend/convex/fes/schemas";
+import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
+import {
+  autoOpenMapPanel,
+  openCompanyPanel,
+  openMapPanel,
+  useArtifactPanel,
+} from "@/lib/artifact-panel";
+import { cachedCompanyProfile, retryCompanyLocation } from "@/lib/fes-locations";
+import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
 import { EMPTY_LISTINGS } from "./empty-copy";
-import { plural } from "./fes-format";
-import { ListingCard } from "./listing-card";
+import { cn } from "@/lib/utils";
+import { WELL } from "./fes-ui";
+import { ListingRow } from "./listing-row";
+import { LocateCompanies } from "./map/locate-companies";
+import { MapToggle } from "./map/map-toggle";
+import { countLabel, mapViewFromListings, summarizeListings } from "./map/map-view";
+import { useCompanyPoints } from "./map/use-company-points";
 
 const COLLAPSED_COUNT = 6;
+const WIDE_SCREEN = "(min-width: 768px)";
 
-type ListingsResult = FesResultFor<"fes_listings">;
-
-/* Listing cards for search_companies, nearby and find_by_brand. A short head
-   line says what was searched; server notes (filters the data couldn't
-   answer) sit under the list instead of silently dropping results. */
+/* The short results list for search_companies, nearby and find_by_brand,
+   with a map of everybody in the side panel. A fresh search opens the map
+   on wide screens; on a phone the Map button opens it. Server notes (filters
+   the data couldn't answer) sit under the list instead of silently dropping
+   results. */
 export function ListingResults({
   result,
   animate,
+  mapId = "fes-map",
+  live = false,
 }: {
-  result: ListingsResult;
+  result: FesResultFor<"fes_listings">;
   animate: boolean;
+  /** Stable id for this saved result's map. */
+  mapId?: string;
+  /** The reply is still streaming, so this result just arrived. */
+  live?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { cards, heading, notes, hasMore } = describe(result);
-  const shown = expanded ? cards : cards.slice(0, COLLAPSED_COUNT);
+  const { cards, heading, notes, hasMore } = summarizeListings(result);
+  const view = useMemo(() => mapViewFromListings(result, mapId), [result, mapId]);
+  const points = useCompanyPoints(view);
+  const selection = useMapSelection();
+  const selected = selectedSlugFor(selection, view.id);
+  const panel = useArtifactPanel();
+  const mapOpen = panel.target?.kind === "map" && panel.target.view.id === view.id;
+  const selectedIndex = cards.findIndex((card) => card.slug === selected);
+  const showAll = expanded || selectedIndex >= COLLAPSED_COUNT;
+  const shown = showAll ? cards : cards.slice(0, COLLAPSED_COUNT);
+
+  useEffect(() => {
+    if (!live || view.companies.length === 0) return;
+    if (window.matchMedia(WIDE_SCREEN).matches) autoOpenMapPanel(view);
+  }, [live, view]);
 
   return (
     <motion.section
@@ -33,23 +66,49 @@ export function ListingResults({
       className="mb-2 flex w-full max-w-xl flex-col gap-2"
       aria-label={heading}
     >
-      <p className="text-[12.5px]/4 text-muted-foreground">
-        {heading} · {cards.length === 0 ? "no matches" : plural(cards.length, "company", "companies")}
-      </p>
+      {(live || mapOpen) && cards.length > 0 && <LocateCompanies view={view} />}
+
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 truncate text-[12.5px]/4 text-muted-foreground">
+          {heading} · {cards.length === 0 ? "no matches" : countLabel(view.companies)}
+        </p>
+        {cards.length > 0 && <MapToggle view={view} open={mapOpen} />}
+      </div>
 
       {cards.length === 0 ? (
         <p className="text-[13.5px]/5">{EMPTY_LISTINGS}</p>
       ) : (
-        shown.map((card) => <ListingCard key={card.slug} card={card} />)
+        <ol className={cn(WELL, "flex flex-col gap-0.5 p-1")}>
+          {shown.map((card, i) => (
+            <ListingRow
+              key={card.slug}
+              card={card}
+              index={i + 1}
+              selected={selected === card.slug}
+              scrollIntoView={selection?.from === "map"}
+              unmapped={points.get(card.slug) === null}
+              lookupFailed={points.get(card.slug) === "failed"}
+              onRetry={() => retryCompanyLocation(card.slug)}
+              onSelect={() => {
+                selectMapCompany({ viewId: view.id, slug: card.slug, from: "list" });
+                if (!mapOpen) openMapPanel(view);
+              }}
+              onOpenProfile={() => openCompanyPanel(card.slug, cachedCompanyProfile(card.slug), view)}
+            />
+          ))}
+        </ol>
       )}
 
       {cards.length > COLLAPSED_COUNT && (
         <button
           type="button"
-          onClick={() => setExpanded((value) => !value)}
+          onClick={() => {
+            if (showAll && selectedIndex >= COLLAPSED_COUNT) selectMapCompany(null);
+            setExpanded(!showAll);
+          }}
           className="self-start rounded-full px-2 py-1 text-[12.5px]/4 text-muted-foreground transition-colors duration-150 hover:text-foreground"
         >
-          {expanded ? "Show fewer" : `Show all ${cards.length}`}
+          {showAll ? "Show fewer" : `Show all ${cards.length}`}
         </button>
       )}
 
@@ -63,37 +122,4 @@ export function ListingResults({
       )}
     </motion.section>
   );
-}
-
-function describe(result: ListingsResult): {
-  cards: CompanyCard[];
-  heading: string;
-  notes: string[];
-  hasMore: boolean;
-} {
-  switch (result.tool) {
-    case "nearby":
-      return {
-        cards: result.output.results,
-        heading: `Near ${result.output.origin.label}`,
-        notes: result.output.notes,
-        hasMore: false,
-      };
-    case "find_by_brand":
-      return {
-        cards: result.output.results,
-        heading: result.output.brand.name,
-        notes: result.output.notes,
-        hasMore: false,
-      };
-    case "search_companies": {
-      const query = typeof result.input.query === "string" ? result.input.query : null;
-      return {
-        cards: result.output.results,
-        heading: query ? `“${query}”` : "FES Directory",
-        notes: result.output.notes,
-        hasMore: result.output.hasMore,
-      };
-    }
-  }
 }

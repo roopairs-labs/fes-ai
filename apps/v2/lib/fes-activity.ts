@@ -8,6 +8,7 @@ const ACTION: Record<FesPhaseKind, string> = {
   fes_coverage: "Checking coverage",
   fes_brands: "Looking up brands",
   fes_compare: "Comparing companies",
+  fes_locator: "Checking manufacturer locators",
 };
 
 const DONE: Record<FesPhaseKind, string> = {
@@ -16,6 +17,7 @@ const DONE: Record<FesPhaseKind, string> = {
   fes_coverage: "Checked coverage",
   fes_brands: "Looked up brands",
   fes_compare: "Compared companies",
+  fes_locator: "Checked manufacturer locators",
 };
 
 export function fesPhaseAction(kind: FesPhaseKind): string {
@@ -23,5 +25,6 @@ export function fesPhaseAction(kind: FesPhaseKind): string {
 }
 
 export function fesCompletedLabel(kind: FesPhaseKind, failed: boolean): string {
-  return failed ? "Couldn't reach FES Directory" : DONE[kind];
+  if (!failed) return DONE[kind];
+  return kind === "fes_locator" ? "Couldn't check the manufacturer locators" : "Couldn't reach FES Directory";
 }

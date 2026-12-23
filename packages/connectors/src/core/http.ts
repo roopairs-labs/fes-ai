@@ -1,0 +1,256 @@
+import { RobotsDisallowedError, SourceHttpError, SourceNetworkError } from "./errors";
+import { ALLOW_ALL, DISALLOW_ALL, parseRobots, type RobotsRules } from "./robots";
+
+export const USER_AGENT_TOKEN = "FES-AI-Connectors";
+export const USER_AGENT = `${USER_AGENT_TOKEN}/0.1 (+https://github.com/roopairs-labs/fes-ai/tree/main/packages/connectors)`;
+
+/** The network edge. Tests swap this for a fixture server; nothing else touches the network. */
+export type Transport = (url: string, init: RequestInit) => Promise<Response>;
+
+/**
+ * Waits until one more request may be sent to `host` now, given at least `intervalMs` since
+ * the last send to it, and records that send. Called right before every request (robots.txt,
+ * each redirect hop), so spacing holds at send time. Share one gate across clients, or back it
+ * with a shared table, to hold the limit across them.
+ */
+export type HostGate = (host: string, intervalMs: number, signal?: AbortSignal) => Promise<void>;
+
+export type PoliteHttpOptions = {
+  transport?: Transport;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  timeoutMs?: number;
+  /** Floor between requests to one host. A larger robots.txt Crawl-delay wins. */
+  minIntervalMs?: number;
+  robotsTtlMs?: number;
+  /** Defaults to an in-memory gate for this instance. */
+  gate?: HostGate;
+  /** Stops waits and requests (the user pressed Stop, or a deadline passed). */
+  signal?: AbortSignal;
+};
+
+export type PoliteRequest = {
+  method?: "GET" | "POST";
+  headers?: Record<string, string>;
+  body?: string;
+};
+
+type RobotsEntry = { rules: Promise<RobotsRules>; expiresAt: number };
+
+const MAX_REDIRECTS = 3;
+const MAX_ROBOTS_REDIRECTS = 5;
+/** How long a robots.txt that answered 429 or 5xx keeps us out without a Retry-After. */
+const ROBOTS_UNAVAILABLE_TTL_MS = 60 * 60 * 1_000;
+/** A Retry-After longer than this is capped; the source is simply skipped until then. */
+const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1_000;
+
+/**
+ * Fetch with a timeout, a named User-Agent, robots.txt checked before the first request to
+ * each host, requests to one host spaced by max(floor, Crawl-delay) at send time, Retry-After
+ * honored, and redirects followed only within the same origin after a fresh robots check.
+ */
+export class PoliteHttp {
+  private readonly transport: Transport;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly now: () => number;
+  private readonly timeoutMs: number;
+  private readonly minIntervalMs: number;
+  private readonly robotsTtlMs: number;
+  private readonly gate: HostGate;
+  private readonly signal: AbortSignal | undefined;
+  private readonly robots = new Map<string, RobotsEntry>();
+  private readonly quietUntil = new Map<string, number>();
+
+  constructor(options: PoliteHttpOptions = {}) {
+    this.transport = options.transport ?? ((url, init) => fetch(url, init));
+    this.now = options.now ?? Date.now;
+    this.signal = options.signal;
+    const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    this.sleep = (ms) => abortable(sleep(ms), this.signal);
+    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.minIntervalMs = options.minIntervalMs ?? 1_000;
+    this.robotsTtlMs = options.robotsTtlMs ?? 24 * 60 * 60 * 1_000;
+    this.gate = options.gate ?? memoryGate(this.now, this.sleep);
+  }
+
+  async text(url: string, request: PoliteRequest = {}): Promise<string> {
+    const origin = new URL(url).origin;
+    let current = url;
+    let currentRequest = request;
+    for (let hop = 0; ; hop++) {
+      const target = new URL(current);
+      if (target.origin !== origin) throw new SourceHttpError(url, 310);
+      const rules = await this.rulesFor(target);
+      if (!rules.isAllowed(target.pathname + target.search)) throw new RobotsDisallowedError(current);
+      const delayMs = Math.max(this.minIntervalMs, (rules.crawlDelaySeconds ?? 0) * 1_000);
+      const response = await this.dispatch(target, delayMs, currentRequest);
+      const location = isRedirect(response.status) ? response.headers.get("location") : null;
+      if (location) {
+        if (hop >= MAX_REDIRECTS) throw new SourceHttpError(url, response.status);
+        current = new URL(location, target).href;
+        // 303 (and a 301 or 302 after a POST, as browsers do) turns into a plain GET.
+        if (response.status === 303 || ((response.status === 301 || response.status === 302) && currentRequest.method === "POST")) {
+          currentRequest = currentRequest.headers ? { headers: currentRequest.headers } : {};
+        }
+        continue;
+      }
+      if (!response.ok) {
+        this.noteRetryAfter(target.host, response);
+        throw new SourceHttpError(current, response.status);
+      }
+      return response.text();
+    }
+  }
+
+  async json(url: string, request: PoliteRequest = {}): Promise<unknown> {
+    return JSON.parse(
+      await this.text(url, {
+        ...request,
+        headers: { accept: "application/json", ...request.headers },
+      }),
+    );
+  }
+
+  /** Gate, then send once. Network failures pass only the error name (URLs can carry keys). */
+  private async dispatch(target: URL, delayMs: number, request: PoliteRequest): Promise<Response> {
+    this.signal?.throwIfAborted();
+    const quiet = this.quietUntil.get(target.host) ?? 0;
+    if (quiet > this.now()) throw new SourceHttpError(target.href, 429);
+    await this.gate(target.host, delayMs, this.signal);
+    this.signal?.throwIfAborted();
+    try {
+      return await this.send(target.href, request);
+    } catch (error) {
+      if (this.signal?.aborted) throw error;
+      throw new SourceNetworkError(target.href, error instanceof Error ? error.name : "network error");
+    }
+  }
+
+  private noteRetryAfter(host: string, response: Response): number | null {
+    if (response.status !== 429 && response.status !== 503) return null;
+    const ms = retryAfterMs(response.headers.get("retry-after"), this.now());
+    if (ms === null) return null;
+    this.quietUntil.set(host, this.now() + ms);
+    return ms;
+  }
+
+  private rulesFor(target: URL): Promise<RobotsRules> {
+    const cached = this.robots.get(target.origin);
+    if (cached && this.now() < cached.expiresAt) return cached.rules;
+    const entry: RobotsEntry = { rules: Promise.resolve(DISALLOW_ALL), expiresAt: this.now() + this.robotsTtlMs };
+    entry.rules = this.fetchRobots(target, entry);
+    this.robots.set(target.origin, entry);
+    return entry.rules;
+  }
+
+  /** RFC 9309: 4xx means no rules; 429, 5xx or a network failure means stay out for a while. */
+  private async fetchRobots(target: URL, entry: RobotsEntry): Promise<RobotsRules> {
+    let url = new URL("/robots.txt", target.origin);
+    try {
+      for (let hop = 0; hop <= MAX_ROBOTS_REDIRECTS; hop++) {
+        const response = await this.dispatch(url, this.minIntervalMs, {});
+        const location = isRedirect(response.status) ? response.headers.get("location") : null;
+        if (location) {
+          url = new URL(location, url);
+          continue;
+        }
+        if (response.ok) return parseRobots(await response.text(), USER_AGENT_TOKEN);
+        if (response.status >= 400 && response.status < 500 && response.status !== 429) return ALLOW_ALL;
+        const retry = this.noteRetryAfter(target.host, response);
+        entry.expiresAt = this.now() + (retry ?? ROBOTS_UNAVAILABLE_TTL_MS);
+        return DISALLOW_ALL;
+      }
+      entry.expiresAt = this.now() + ROBOTS_UNAVAILABLE_TTL_MS;
+      return DISALLOW_ALL;
+    } catch (error) {
+      if (this.signal?.aborted) {
+        entry.expiresAt = 0;
+        throw error;
+      }
+      entry.expiresAt = this.now() + ROBOTS_UNAVAILABLE_TTL_MS;
+      return DISALLOW_ALL;
+    }
+  }
+
+  private send(url: string, request: PoliteRequest): Promise<Response> {
+    const init: RequestInit = {
+      method: request.method ?? "GET",
+      headers: { "user-agent": USER_AGENT, ...request.headers },
+      signal: combine(timeoutSignal(this.timeoutMs), this.signal),
+      redirect: "manual",
+    };
+    if (request.body !== undefined) init.body = request.body;
+    return this.transport(url, init);
+  }
+}
+
+/** One instance's gate: per host, sends wait in line and stay `intervalMs` apart. */
+export function memoryGate(now: () => number, sleep: (ms: number) => Promise<void>): HostGate {
+  const lastSent = new Map<string, number>();
+  const line = new Map<string, Promise<void>>();
+  return (host, intervalMs, signal) => {
+    const previous = line.get(host) ?? Promise.resolve();
+    const turn = previous.then(async () => {
+      signal?.throwIfAborted();
+      const last = lastSent.get(host);
+      if (last !== undefined) {
+        const wait = last + intervalMs - now();
+        if (wait > 0) await sleep(wait);
+      }
+      lastSent.set(host, now());
+    });
+    line.set(host, turn.catch(() => undefined));
+    return turn;
+  };
+}
+
+function isRedirect(status: number): boolean {
+  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+}
+
+/** Retry-After as seconds or an HTTP date, in ms from now, capped. */
+export function retryAfterMs(value: string | null, now: number): number | null {
+  if (!value) return null;
+  const seconds = Number(value.trim());
+  const ms = Number.isFinite(seconds) ? seconds * 1_000 : Date.parse(value) - now;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  return Math.min(ms, MAX_RETRY_AFTER_MS);
+}
+
+function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+function combine(a: AbortSignal, b: AbortSignal | undefined): AbortSignal {
+  if (!b) return a;
+  if (typeof AbortSignal.any === "function") return AbortSignal.any([a, b]);
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  a.addEventListener("abort", abort, { once: true });
+  b.addEventListener("abort", abort, { once: true });
+  if (a.aborted || b.aborted) controller.abort();
+  return controller.signal;
+}
+
+/** AbortSignal.timeout where the runtime has it (Bun, Node), a timer elsewhere (some edge runtimes). */
+function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}

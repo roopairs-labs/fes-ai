@@ -1,0 +1,14 @@
+{
+  "country": "United States",
+  "country abbreviation": "US",
+  "post code": "94122",
+  "places": [
+    {
+      "place name": "San Francisco",
+      "longitude": "-122.4836",
+      "latitude": "37.7593",
+      "state": "California",
+      "state abbreviation": "CA"
+    }
+  ]
+}

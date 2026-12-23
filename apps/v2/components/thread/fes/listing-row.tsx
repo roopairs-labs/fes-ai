@@ -1,0 +1,207 @@
+"use client";
+
+import { useEffect, useRef, type ReactNode } from "react";
+import { IconBuildingStore, IconMapPinOff, IconPhoneFilled, IconRefresh } from "@tabler/icons-react";
+import type { CompanyCard } from "@whirl/backend/convex/fes/schemas";
+
+import { cn } from "@/lib/utils";
+import { CoveragePill } from "./coverage-pill";
+import { evidenceText, formatMiles, hoursLine, telHref } from "./fes-format";
+import { FesPill } from "./fes-ui";
+
+/* One Service Company in the short results list: number (matching its map
+   pin), name, place and miles, hours as published, why it showed up, and
+   two small actions. The row itself highlights the company on the map. */
+export function ListingRow({
+  card,
+  index,
+  selected,
+  scrollIntoView,
+  unmapped,
+  lookupFailed = false,
+  onRetry,
+  onSelect,
+  onOpenProfile,
+}: {
+  card: CompanyCard;
+  index: number;
+  selected: boolean;
+  /** The map picked this row: bring it into view. */
+  scrollIntoView: boolean;
+  /** The location lookup finished with nothing to pin. */
+  unmapped: boolean;
+  /** The location lookup itself failed (not the same as no location on file). */
+  lookupFailed?: boolean;
+  onRetry?: () => void;
+  onSelect: () => void;
+  onOpenProfile: () => void;
+}) {
+  const tel = telHref(card.phone);
+  const meta = [card.place, formatMiles(card.miles), hoursLine(card.hours)].filter(Boolean).join(" · ");
+  const claims = (card.evidence ?? []).filter(
+    (evidence) => !card.listedBy.some((brand) => evidence.label === `Listed by ${brand}`),
+  );
+  const hasPills = card.listedBy.length > 0 || card.cfesa || claims.length > 0 || card.coverage;
+
+  return (
+    <ResultRow
+      rowKey={card.slug}
+      name={card.name}
+      meta={meta}
+      index={index}
+      selected={selected}
+      scrollIntoView={scrollIntoView}
+      unmapped={unmapped}
+      lookupFailed={lookupFailed}
+      {...(onRetry ? { onRetry } : {})}
+      onSelect={onSelect}
+      pills={
+        hasPills ? (
+          <>
+            {card.listedBy.map((brand) => (
+              <FesPill key={brand} tone="green">
+                Listed by {brand}
+              </FesPill>
+            ))}
+            {card.cfesa && <FesPill>CFESA member</FesPill>}
+            {claims.map((evidence, i) => (
+              <FesPill key={`${evidence.label}-${i}`} tone={evidence.assertedBy === "issuer" ? "green" : "muted"}>
+                {evidenceText(evidence)}
+              </FesPill>
+            ))}
+            {card.coverage && <CoveragePill coverage={card.coverage} />}
+          </>
+        ) : null
+      }
+      actions={
+        <>
+          <CallAction phone={card.phone} tel={tel} />
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            aria-label={`Open profile for ${card.name}`}
+            title="Open profile"
+            className={ICON_ACTION}
+          >
+            <IconBuildingStore size={16} />
+          </button>
+        </>
+      }
+    />
+  );
+}
+
+/* The row shell every short results list shares (FES Directory listings and
+   public locator rows), so both read the same and both drive the map. */
+export function ResultRow({
+  rowKey,
+  name,
+  meta,
+  index,
+  selected,
+  scrollIntoView,
+  unmapped,
+  lookupFailed = false,
+  onRetry,
+  onSelect,
+  pills,
+  actions,
+}: {
+  rowKey: string;
+  name: string;
+  meta: string;
+  index: number;
+  selected: boolean;
+  scrollIntoView: boolean;
+  unmapped: boolean;
+  lookupFailed?: boolean;
+  onRetry?: () => void;
+  onSelect: () => void;
+  pills: ReactNode;
+  actions: ReactNode;
+}) {
+  const ref = useRef<HTMLLIElement>(null);
+
+  useEffect(() => {
+    if (!selected || !scrollIntoView) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    ref.current?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  }, [selected, scrollIntoView]);
+
+  return (
+    <li
+      ref={ref}
+      data-slug={rowKey}
+      data-selected={selected}
+      className={cn(
+        "group/row relative flex items-start gap-1 rounded-xl transition-colors duration-150",
+        selected ? "bg-foreground/[0.06]" : "hover:bg-foreground/[0.03]",
+      )}
+    >
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={selected}
+        className="flex min-w-0 flex-1 items-start gap-2.5 rounded-xl py-2.5 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span
+          className={cn(
+            "mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-[11px]/none font-semibold tabular-nums transition-colors duration-150",
+            selected ? "bg-foreground text-surface" : "bg-foreground/[0.07] text-foreground/80",
+          )}
+        >
+          {index}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="line-clamp-1 text-[14px]/5 font-medium tracking-tight" title={name}>
+            {name}
+          </span>
+          {meta && <span className="line-clamp-2 text-[12.5px]/4 text-muted-foreground">{meta}</span>}
+          {lookupFailed ? (
+            <span className="flex items-center gap-1 text-[12px]/4 text-muted-foreground">
+              <IconMapPinOff size={13} className="shrink-0" />
+              Couldn&apos;t look up the location.
+            </span>
+          ) : (
+            unmapped && (
+              <span className="flex items-center gap-1 text-[12px]/4 text-muted-foreground">
+                <IconMapPinOff size={13} className="shrink-0" />
+                Location not mapped
+              </span>
+            )
+          )}
+          {pills && <span className="mt-1 flex flex-wrap gap-1.5">{pills}</span>}
+        </span>
+      </button>
+
+      <span className="flex shrink-0 items-center gap-0.5 py-1.5 pr-1.5">
+        {lookupFailed && onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            aria-label={`Try again to look up the location of ${name}`}
+            title="Try again"
+            className={ICON_ACTION}
+          >
+            <IconRefresh size={15} />
+            <span className="sr-only">Try again</span>
+          </button>
+        )}
+        {actions}
+      </span>
+    </li>
+  );
+}
+
+export function CallAction({ phone, tel }: { phone: string | null; tel: string | null }) {
+  return tel ? (
+    <a href={tel} aria-label={`Call ${phone}`} title={`Call ${phone}`} className={ICON_ACTION}>
+      <IconPhoneFilled size={15} />
+    </a>
+  ) : (
+    <span className="sr-only">No phone on file</span>
+  );
+}
+
+export const ICON_ACTION =
+  "flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.07] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";

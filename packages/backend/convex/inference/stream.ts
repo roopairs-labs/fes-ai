@@ -121,6 +121,9 @@ import { resolveWeatherUnits } from "./openMeteo";
 import { createFesClient, fesConfigFromEnv } from "../fes/client";
 import { FES_TOOLS, isFesToolName } from "../fes/schemas";
 import { createFesTools } from "../fes/tools";
+import { createLocatorTool } from "../fes/locator";
+import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
+import { convexLocatorDeps } from "../fes/locatorStore";
 import {
   ASK_QUESTION_WRAPUP_INSTRUCTION,
   buildRepeatedCallsInstruction,
@@ -837,6 +840,31 @@ export async function runAssistantTurn(
             },
           })
         : {};
+
+      // Manufacturer locators (convex/fes/locator.ts). Always on: public
+      // locator pages only, per-source switches in fes/locatorConfig.ts, a
+      // 24 h cache and a per-host request gate in Convex tables.
+      const locatorTool = createLocatorTool({
+        deps: convexLocatorDeps(ctx),
+        onPhase: async (write) => {
+          if ("duplicateOf" in write) {
+            await runMutation(internal.fes.phases.drop, {
+              assistantId: requestInfo.assistantId,
+              toolCallId: write.toolCallId,
+            });
+            return;
+          }
+          await runMutation(internal.fes.phases.finalize, {
+            assistantId: requestInfo.assistantId,
+            toolCallId: write.toolCallId,
+            contentOffset: text.length,
+            kind: write.kind,
+            ...("result" in write
+              ? { fes: write.result }
+              : { error: write.error }),
+          });
+        },
+      });
 
       // Write a validated chart spec onto the message's chart phase, filling
       // the pending one opened on tool-input-start so the card draws. Specs
@@ -2277,6 +2305,7 @@ export async function runAssistantTurn(
               onResult: persistWeather,
             }),
             ...fesTools,
+            [LOCATOR_TOOL_NAME]: locatorTool,
             // Charts. Always on: the model writes a spec, the client draws
             // it, so a chart costs a few hundred tokens instead of a
             // hand-authored SVG — and comes out in the app's own palette,
@@ -2775,6 +2804,13 @@ export async function runAssistantTurn(
                         : isFesToolName(part.toolName)
                           ? ({
                               kind: FES_TOOLS[part.toolName].phase,
+                              contentOffset: text.length,
+                              pending: true,
+                              toolCallId: part.id,
+                            })
+                        : part.toolName === LOCATOR_TOOL_NAME
+                          ? ({
+                              kind: "fes_locator" as const,
                               contentOffset: text.length,
                               pending: true,
                               toolCallId: part.id,

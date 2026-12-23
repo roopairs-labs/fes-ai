@@ -39,6 +39,7 @@
     "html-docx-js-typescript": "^0.1.5",
     "katex": "^0.18.1",
     "lucide-react": "^1.24.0",
+    "maplibre-gl": "^6.23.1",
     "mermaid": "^11.16.0",
     "motion": "^12.42.2",
     "next": "16.3.0",

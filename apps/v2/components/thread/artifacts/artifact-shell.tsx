@@ -19,6 +19,7 @@ import {
 } from "@tabler/icons-react";
 
 import { toggleArtifactFullscreen } from "@/lib/artifact-panel";
+import { modalStack, trapFocus } from "@/lib/modal-stack";
 import {
   DOCUMENT_PANEL_DEFAULT_WIDTH,
   clampDocumentPanelWidth,
@@ -193,32 +194,62 @@ export function EmbeddedPanel({
 
 /** Mobile: a full-screen overlay that slides up over the chat. */
 export function OverlayPanel({ onClose, children }: ShellProps) {
+  /* Portaled into its own body-level host, so the shared modal stack
+     (lib/modal-stack.ts) can make the chat and any overlay still animating
+     out inert, own the scroll lock, and keep focus inside the top one. */
+  const [host] = useState<HTMLDivElement | null>(() => {
+    if (typeof document === "undefined") return null;
+    const element = document.createElement("div");
+    element.className = "contents";
+    return element;
+  });
+  const onCloseRef = useRef(onClose);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = overflow;
-    };
+    onCloseRef.current = onClose;
   }, [onClose]);
 
-  if (typeof document === "undefined") return null;
+  useEffect(() => {
+    if (!host) return;
+    document.body.append(host);
+    const pop = modalStack().push(host);
+    return () => {
+      pop();
+      host.remove();
+    };
+  }, [host]);
+
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!host || !panel) return;
+    const release = trapFocus(panel);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !host.inert) onCloseRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      release();
+    };
+  }, [host]);
+
+  if (!host) return null;
 
   return createPortal(
     <motion.div
+      ref={panelRef}
+      role="dialog"
+      aria-modal="true"
+      tabIndex={-1}
       initial={{ y: "100%" }}
       animate={{ y: 0 }}
       exit={{ y: "100%" }}
       transition={{ type: "spring", stiffness: 360, damping: 36 }}
-      className="fixed inset-0 z-70 flex flex-col bg-surface"
+      className="fixed inset-0 z-70 flex flex-col bg-surface outline-none"
     >
       {children}
     </motion.div>,
-    document.body,
+    host,
   );
 }
 

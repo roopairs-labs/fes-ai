@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { FesPhaseKind } from "@whirl/backend/convex/fes/kinds";
+import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
 import type { PhaseRenderer } from "../phase-renderer";
@@ -9,10 +10,15 @@ import { CompareTable } from "./compare-table";
 import { CoverageCheck } from "./coverage-check";
 import { FesErrorNotice, FesSkeleton } from "./fes-ui";
 import { ListingResults } from "./listing-results";
+import { LocatorResults } from "./locator-results";
 
 type FesCard<K extends FesPhaseKind> = ComponentType<{
   result: FesResultFor<K>;
   animate: boolean;
+  /** Stable per saved phase: names this result's map in the side panel. */
+  mapId: string;
+  /** The reply is still streaming, so the result just arrived. */
+  live: boolean;
 }>;
 
 /* One renderer per FES phase kind. Streaming shows a skeleton, a failed call
@@ -24,13 +30,38 @@ function fesRenderer<K extends FesPhaseKind>(
   Card: FesCard<NoInfer<K>>,
   skeleton: { rows: number; label: string },
 ): PhaseRenderer {
-  return function renderFesPhase({ phase, key, animate }) {
+  return function renderFesPhase({ phase, key, animate, order, messageId, phaseIndex, messageTerminal }) {
     if (phase.pending) return <FesSkeleton key={key} rows={skeleton.rows} label={skeleton.label} />;
     if (phase.error) return <FesErrorNotice key={key} message={phase.error} />;
     if (!phase.fes) return null;
-    return <Card key={key} result={phase.fes as FesResultFor<K>} animate={animate} />;
+    return (
+      <Card
+        key={key}
+        result={phase.fes as FesResultFor<K>}
+        animate={animate}
+        mapId={`fes:${messageId ?? "thread"}:${phaseIndex ?? order}`}
+        live={!messageTerminal}
+      />
+    );
   };
 }
+
+/* manufacturer_locator results carry their own payload (fes/locatorTypes.ts),
+   not a FES Directory tool result. */
+const renderLocatorPhase: PhaseRenderer = ({ phase, key, animate, order, messageId, phaseIndex, messageTerminal }) => {
+  if (phase.pending) return <FesSkeleton key={key} rows={2} label="Checking manufacturer locators" />;
+  if (phase.error) return <FesErrorNotice key={key} message={phase.error} />;
+  if (!phase.fes) return null;
+  return (
+    <LocatorResults
+      key={key}
+      result={phase.fes as LocatorResult}
+      animate={animate}
+      mapId={`fes:${messageId ?? "thread"}:${phaseIndex ?? order}`}
+      live={!messageTerminal}
+    />
+  );
+};
 
 export const FES_RENDERERS = {
   fes_listings: fesRenderer("fes_listings", ListingResults, { rows: 3, label: "Searching FES Directory" }),
@@ -38,4 +69,5 @@ export const FES_RENDERERS = {
   fes_coverage: fesRenderer("fes_coverage", CoverageCheck, { rows: 1, label: "Checking coverage" }),
   fes_brands: fesRenderer("fes_brands", BrandResults, { rows: 2, label: "Looking up brands" }),
   fes_compare: fesRenderer("fes_compare", CompareTable, { rows: 2, label: "Comparing companies" }),
+  fes_locator: renderLocatorPhase,
 } satisfies Record<FesPhaseKind, PhaseRenderer>;

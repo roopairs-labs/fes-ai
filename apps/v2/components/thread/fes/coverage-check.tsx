@@ -1,6 +1,7 @@
 "use client";
 
 import { IconCircleCheckFilled, IconMapPin, IconMapPinOff } from "@tabler/icons-react";
+import { useMemo } from "react";
 import { motion } from "motion/react";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
@@ -9,16 +10,22 @@ import { rise } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { COVERAGE_COPY, evidenceText, formatMiles, titleFromSlug } from "./fes-format";
 import { GREEN_TEXT, WELL } from "./fes-ui";
+import { MapToggle, useMapOpen } from "./map/map-toggle";
+import { mapViewFromCoverage } from "./map/map-view";
 
 /* "Do they cover 94539?" answered in one card: the state in plain words, the
    reason the directory gives, the nearest branch, and who said so. */
 export function CoverageCheck({
   result,
   animate,
+  mapId = "fes-map",
 }: {
   result: FesResultFor<"fes_coverage">;
   animate: boolean;
+  mapId?: string;
 }) {
+  const view = useMemo(() => mapViewFromCoverage(result, mapId), [result, mapId]);
+  const mapOpen = useMapOpen(view?.id);
   const { coverage, nearestBranch, company } = result.output;
   const slug = typeof result.input.slug === "string" ? result.input.slug : company?.slug ?? "";
   const name = company?.name ?? titleFromSlug(slug);
@@ -41,9 +48,12 @@ export function CoverageCheck({
       {...(animate ? rise(0) : { initial: false })}
       className={cn(WELL, "mb-2 flex w-full max-w-xl flex-col gap-2 px-4 py-3.5")}
     >
-      <p className="text-[12.5px]/4 text-muted-foreground">
-        Coverage check · {where}
-      </p>
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 truncate text-[12.5px]/4 text-muted-foreground">
+          Coverage check · {where}
+        </p>
+        {view && <MapToggle view={view} open={mapOpen} label="Show on map" />}
+      </div>
       <div className="flex items-start gap-2">
         <Icon
           size={18}
