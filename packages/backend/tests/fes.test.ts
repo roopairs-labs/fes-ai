@@ -268,6 +268,30 @@ describe("FES upstream diagnostics", () => {
 });
 
 describe("FES contract", () => {
+  test("advertised slug limits and brand proximity match the published contract", async () => {
+    const contract = await Bun.file(`${import.meta.dir}/../../../docs/fes/fes-mcp-contract.json`).json();
+    const defs = contract.$defs as Record<string, { properties: Record<string, any> }>;
+    const tools = createFesTools({
+      client: { call: async () => ({}) as never },
+      onPhase: async () => {},
+    });
+    const advertised = async (name: keyof typeof tools) =>
+      (await (tools[name].inputSchema as { jsonSchema: any }).jsonSchema).properties;
+
+    for (const name of ["get_company", "check_coverage", "get_brand"] as const) {
+      expect([name, (await advertised(name)).slug.maxLength]).toEqual([
+        name,
+        defs[`${name}_input`].properties.slug.maxLength,
+      ]);
+    }
+    expect((await advertised("compare_companies")).slugs.items.maxLength).toBe(
+      defs.compare_companies_input.properties.slugs.items.maxLength,
+    );
+    expect((await advertised("find_by_brand")).near.required).toEqual(
+      defs.find_by_brand_input.properties.near.required,
+    );
+  });
+
   test("every fixture payload parses unchanged with the zod contract", () => {
     for (const fixture of FES_FIXTURES) {
       const result = fixture.phase.fes as FesResult | undefined;

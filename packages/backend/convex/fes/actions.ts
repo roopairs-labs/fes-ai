@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { action } from "../_generated/server";
 import { createFesClient, FesDirectoryError, fesConfigFromEnv } from "./client";
 import type { FesToolOutput } from "./schemas";
+import { SLUG_MAX_LENGTH } from "./tools";
 
 export type CompanyProfileResult =
   | { ok: true; profile: FesToolOutput<"get_company"> }
@@ -25,7 +26,7 @@ export const getCompany = action({
     }
     try {
       const profile = await createFesClient(config).call("get_company", {
-        slug: slug.slice(0, 120),
+        slug: slug.slice(0, SLUG_MAX_LENGTH),
       });
       return { ok: true, profile };
     } catch (error) {

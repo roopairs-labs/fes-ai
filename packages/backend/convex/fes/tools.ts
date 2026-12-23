@@ -42,9 +42,12 @@ const NEAR: JsonSchema = {
   additionalProperties: false,
 };
 
+/** The contract's slug limit (docs/fes/fes-mcp-contract.json). */
+export const SLUG_MAX_LENGTH = 200;
+
 const SLUG: JsonSchema = {
   type: "string",
-  maxLength: 120,
+  maxLength: SLUG_MAX_LENGTH,
   description: "Company slug from an earlier FES result.",
 };
 
@@ -95,7 +98,12 @@ const SPECS: Record<FesToolName, ToolSpec> = {
           enum: ["services", "listed_by", "reps", "parts", "sells"],
         },
         state: { type: "string", pattern: "^[A-Z]{2}$", description: "Two-letter state." },
-        near: { type: "object", properties: { zip: ZIP }, additionalProperties: false },
+        near: {
+          type: "object",
+          properties: { zip: ZIP },
+          required: ["zip"],
+          additionalProperties: false,
+        },
         limit: { type: "integer", minimum: 1, maximum: 25 },
       },
       required: ["brand"],
@@ -144,7 +152,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
     input: {
       type: "object",
       properties: {
-        slug: { type: "string", maxLength: 80, description: "Brand slug." },
+        slug: { type: "string", maxLength: SLUG_MAX_LENGTH, description: "Brand slug." },
         state: { type: "string", pattern: "^[A-Z]{2}$" },
       },
       required: ["slug"],
