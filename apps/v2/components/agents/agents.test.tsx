@@ -68,6 +68,25 @@ describe("agent cards", () => {
   });
 });
 
+describe("read-only documents copy", () => {
+  test("a read-only agent's documents capability reads as read only", () => {
+    const html = renderToStaticMarkup(
+      <AgentCard
+        agent={{
+          ...STARTER_AGENTS[0],
+          key: "def",
+          source: "user",
+          name: "Reader",
+          permissions: { mode: "read_only" },
+          tools: { builtin: ["documents"], integrations: [] },
+        }}
+        onStart={noop}
+      />,
+    );
+    expect(text(html)).toContain("Documents (read only)");
+  });
+});
+
 describe("agent badge", () => {
   test("shows who the chat runs as", () => {
     const html = renderToStaticMarkup(

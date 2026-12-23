@@ -8,7 +8,11 @@ import {
   isReadOnlyTool,
   withAgentPrompt,
 } from "../convex/agentKit/policy";
-import { normalizeAgentSpec, type ResolvedAgent } from "../convex/agentKit/spec";
+import {
+  builtinToolLabel,
+  normalizeAgentSpec,
+  type ResolvedAgent,
+} from "../convex/agentKit/spec";
 import { STARTER_AGENTS, findStarterAgent } from "../convex/agentKit/starters";
 
 /* The Agents runtime rules: which tools a chat running as an agent gets,
@@ -124,6 +128,48 @@ describe("tool restriction", () => {
     expect(withSkills).toContain("load_skill");
     expect(withSkills).toContain("createDocument");
     expect(withSkills).not.toContain("mcp_call_tool");
+  });
+});
+
+describe("read-only agents and documents", () => {
+  const writers = ["createDocument", "createCodeDocument", "editDocument"];
+
+  test("a read-only agent with the documents grant cannot create or edit documents", () => {
+    const names = Object.keys(
+      applyAgentToolPolicy(
+        custom({
+          tools: { builtin: ["documents"], integrations: [] },
+          permissions: { mode: "read_only" },
+        }),
+        toolSet(),
+      ),
+    );
+    for (const name of writers) expect(names).not.toContain(name);
+  });
+
+  test("an agent that may act keeps document writing", () => {
+    const names = Object.keys(
+      applyAgentToolPolicy(
+        custom({ tools: { builtin: ["documents"], integrations: [] } }),
+        toolSet(),
+      ),
+    );
+    for (const name of writers) expect(names).toContain(name);
+  });
+
+  test("the prompt and the labels say documents are read only", () => {
+    const agent = custom({
+      tools: { builtin: ["documents"], integrations: [] },
+      permissions: { mode: "read_only" },
+    });
+    expect(withAgentPrompt("BASE", agent)).toMatch(/never create or edit documents/);
+    const label = builtinToolLabel("documents", "read_only");
+    expect(label.label).toBe("Documents (read only)");
+    expect(label.description).not.toMatch(/^Write and edit/);
+    expect(builtinToolLabel("documents", "ask_before_actions").label).toBe("Documents");
+    for (const text of [label.label, label.description]) {
+      expect(text).not.toContain("\u2014");
+    }
   });
 });
 
