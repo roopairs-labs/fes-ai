@@ -1,3 +1,5 @@
+// @ts-expect-error Bun provides this module to its test runner; the Next app
+// intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +23,7 @@ describe("useOptionalQuery memo key", () => {
   });
 
   test("the memo does not depend on the query reference itself", () => {
-    const src = readFileSync(join(import.meta.dir, "use-optional-query.ts"), "utf8");
+    const src = readFileSync(join(process.cwd(), "lib", "use-optional-query.ts"), "utf8");
     expect(src).toContain("[key],");
     expect(src).not.toContain("[query, key]");
   });
