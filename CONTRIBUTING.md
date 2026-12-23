@@ -41,7 +41,6 @@ yarn, or pnpm. They don't understand the `workspace:*` links and will leave
 | `apps/v2`          | The web app (Next.js). This is the one that ships.          |
 | `packages/backend` | The Convex backend: schema, queries, mutations, AI pipeline |
 | `apps/console`     | Admin console for models, integrations, and skills (Vite)   |
-| `apps/mobile`      | Native app (Expo)                                           |
 
 See [docs/architecture.md](docs/architecture.md) for how a message travels
 from the composer to the model and back.

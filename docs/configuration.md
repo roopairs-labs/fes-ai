@@ -144,11 +144,3 @@ when it's set.
 | `VITE_APP_URL`               | The web app's address, for "Open Whirl"    |
 | `VITE_POSTHOG_PROJECT_TOKEN`, `VITE_POSTHOG_HOST` | Optional analytics    |
 
-**Mobile** (`apps/mobile/.env.local`)
-
-| Variable                            | What it's for                     |
-| ----------------------------------- | --------------------------------- |
-| `EXPO_PUBLIC_CONVEX_URL`            | Same deployment as the web app    |
-| `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` | Same Clerk instance               |
-| `EXPO_PUBLIC_SITE_URL`              | The web app's origin, for share links |
-

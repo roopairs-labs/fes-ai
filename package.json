@@ -11,8 +11,7 @@
     "dev:backend": "bun run --cwd packages/backend dev",
     "dev:console": "bun run --cwd apps/console dev",
     "build": "bun run --cwd apps/v2 build",
-    "build:console": "bun run --cwd apps/console build",
-    "dev:mobile": "bun run --cwd apps/mobile start"
+    "build:console": "bun run --cwd apps/console build"
   },
   "devDependencies": {
     "concurrently": "^10.0.3"

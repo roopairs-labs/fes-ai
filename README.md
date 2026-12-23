@@ -94,9 +94,6 @@ production.
 apps/
   v2/         The web app (Next.js). This is the one in production.
   console/    Admin console for models, integrations, and skills (Vite)
-  mobile/     Native app (Expo)
-  waitlist/   Standalone waitlist page
-  remotion/   Promo video compositions
 packages/
   backend/    Convex backend: schema, functions, and the AI pipeline
 docs/         Guides for self-hosting, configuration, and architecture
