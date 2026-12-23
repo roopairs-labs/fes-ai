@@ -10,6 +10,7 @@
 
 import type * as admin from "../admin.js";
 import type * as agentApprovals from "../agentApprovals.js";
+import type * as agentKit_binding from "../agentKit/binding.js";
 import type * as agentKit_policy from "../agentKit/policy.js";
 import type * as agentKit_spec from "../agentKit/spec.js";
 import type * as agentKit_starters from "../agentKit/starters.js";
@@ -185,6 +186,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   agentApprovals: typeof agentApprovals;
+  "agentKit/binding": typeof agentKit_binding;
   "agentKit/policy": typeof agentKit_policy;
   "agentKit/spec": typeof agentKit_spec;
   "agentKit/starters": typeof agentKit_starters;

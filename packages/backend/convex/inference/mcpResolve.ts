@@ -17,6 +17,11 @@ import { resolveBearer, type OAuthTokens } from "./mcpOAuth";
 /** A stored server row, as the request-info query hands it over. */
 export type StoredMcpServer = {
   id: string;
+  /** Config revision (agentKit/binding.ts), carried onto the config so an
+   *  approval binds to the server exactly as this turn resolved it. */
+  revision?: string;
+  /** Connector toolkit slug, for the read-only allowlist. */
+  preset?: string;
   name: string;
   url: string;
   authMode?: string;
@@ -112,6 +117,8 @@ export async function resolveMcpServerConfigs(
           }
           return {
             id: server.id,
+            ...(server.revision ? { revision: server.revision } : {}),
+            ...(server.preset ? { preset: server.preset } : {}),
             name: server.name,
             url: server.url,
             headers: [{ key: "Authorization", value: `Bearer ${bearer}` }],
@@ -168,6 +175,8 @@ export async function resolveMcpServerConfigs(
 
       return {
         id: server.id,
+        ...(server.revision ? { revision: server.revision } : {}),
+        ...(server.preset ? { preset: server.preset } : {}),
         name: server.name,
         url: server.url,
         headers,

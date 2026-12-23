@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 
 import { internalMutation, internalQuery } from "./_generated/server";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
+import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
 import { threadLockValidator } from "./validators";
 
@@ -214,6 +215,9 @@ export const lockThread = mutationGeneric({
       updatedAt: now,
     });
     await clearCompactionSummary(ctx, threadId);
+    // Approval rows carry the tool and its arguments in the clear, and the
+    // cards that pointed at them were just scrubbed with the phases.
+    await deleteApprovalsForThread(ctx, threadId);
 
     return null;
   },

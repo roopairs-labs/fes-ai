@@ -130,6 +130,9 @@ export const completeOAuth = internalMutation({
         // A fresh grant is exactly what the "sign-in expired" banner was
         // asking for; retire it in the same write.
         authExpiredAt: undefined,
+        // A new grant may be a different account: void agent approvals
+        // bound to the old one (agentKit/binding.ts).
+        authRevision: Date.now(),
         updatedAt: Date.now(),
       });
     }
@@ -261,6 +264,7 @@ export const disconnectOAuth = mutation({
           expiresAt: undefined,
           connected: false,
         },
+        authRevision: Date.now(),
         updatedAt: Date.now(),
       });
     }

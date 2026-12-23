@@ -16,6 +16,7 @@ import {
   readHtmlBody,
 } from "./artifactContent";
 import { uniqueDocumentShortId } from "./documents";
+import { deleteApprovalsForThread } from "./agentApprovals";
 import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary } from "./threadCompaction";
 import { modelKeyValidator } from "./validators";
@@ -390,6 +391,7 @@ export const deleteThread = mutationGeneric({
     );
     await clearCompactionSummary(ctx, threadId);
     await deleteQueuedForThread(ctx, threadId);
+    await deleteApprovalsForThread(ctx, threadId);
     await ctx.db.delete(threadId);
 
     return null;
@@ -459,6 +461,9 @@ async function purgeThreadCompletely(ctx: any, threadId: string) {
   // cast is just re-stating what the caller already guaranteed.
   await clearCompactionSummary(ctx, threadId as any);
   await deleteQueuedForThread(ctx, threadId as any);
+  // Approval rows hold plaintext tool arguments; nothing of an incognito
+  // chat may survive the purge.
+  await deleteApprovalsForThread(ctx, threadId as any);
   await ctx.db.delete(threadId);
 }
 
@@ -777,6 +782,18 @@ function branchArtifactPhases(
         : undefined;
       if (!mapped) continue;
       out.push({ ...phase, htmlId: mapped });
+    } else if (phase.kind === "approval") {
+      // An approval belongs to the chat it was raised in. The copy keeps the
+      // record but loses the id, so it can't be answered or run from here;
+      // anything that hadn't run yet reads as cancelled.
+      const { approvalId: _dropped, expiresAt: _lapsed, ...rest } = phase;
+      out.push({
+        ...rest,
+        outcome:
+          phase.outcome === "executed" || phase.outcome === "failed"
+            ? phase.outcome
+            : "cancelled",
+      });
     } else {
       out.push(phase);
     }
@@ -976,6 +993,11 @@ export const rollbackToMessage = mutationGeneric({
     }
 
     const doomedIds = new Set(doomed.map((message: any) => message._id as string));
+    // Approvals raised by the removed replies go with them, so a card that
+    // no longer exists can't be approved and its call can't run.
+    await deleteApprovalsForThread(ctx, threadId, (row) =>
+      doomedIds.has(row.assistantId as string),
+    );
     for (const message of doomed) {
       if (message.streamId) {
         try {

@@ -39,6 +39,11 @@ export type McpHeader = { key: string; value: string };
 export type McpServerConfig = {
   /** The Convex row id, echoed back via onServerError (position-independent). */
   id?: string;
+  /** Hash of the row's connection config (url, auth, account), so an
+   *  approval can be bound to exactly this server as configured. */
+  revision?: string;
+  /** Stable preset key (a connector toolkit), for code-level allowlists. */
+  preset?: string;
   name: string;
   url: string;
   headers: McpHeader[];
@@ -48,7 +53,33 @@ export type McpToolDef = {
   name: string;
   description?: string;
   inputSchema?: Record<string, unknown>;
+  /** True only when the server's own tools/list marks the tool
+   *  `annotations.readOnlyHint === true`. Never taken from the model. */
+  readOnlyHint?: boolean;
 };
+
+/** One gateway call, after the server and tool were resolved from the
+ *  server's own listing and the arguments parsed. */
+export type McpCallRequest = {
+  server: McpServerConfig;
+  tool: McpToolDef;
+  rawArguments: string | undefined;
+  toolCallId?: string;
+};
+
+export type McpCallDecision =
+  | {
+      allow: true;
+      /** Told how the call went, once it has. */
+      settle?: (result: { ok: boolean }) => Promise<void>;
+    }
+  | { allow: false; message: string };
+
+/** Decides whether a resolved call may be sent. A refusal settles its own
+ *  chat chip; the gateway just hands the message back to the model. */
+export type McpCallAuthorizer = (
+  call: McpCallRequest,
+) => Promise<McpCallDecision>;
 
 type JsonRpcMessage = {
   jsonrpc?: string;
@@ -238,6 +269,7 @@ export async function mcpListTools(
         name?: unknown;
         description?: unknown;
         inputSchema?: unknown;
+        annotations?: unknown;
       };
       if (typeof t.name !== "string" || !t.name) continue;
       defs.push({
@@ -248,6 +280,11 @@ export async function mcpListTools(
           t.inputSchema && typeof t.inputSchema === "object"
             ? (t.inputSchema as Record<string, unknown>)
             : undefined,
+        ...(t.annotations &&
+        typeof t.annotations === "object" &&
+        (t.annotations as { readOnlyHint?: unknown }).readOnlyHint === true
+          ? { readOnlyHint: true }
+          : {}),
       });
     }
     return defs;
@@ -460,6 +497,7 @@ export function createMcpGatewayTools({
   onToolsListResult,
   onToolResult,
   onServerResult,
+  authorize,
 }: {
   /**
    * Resolves the user's enabled servers (decrypting headers / refreshing OAuth)
@@ -490,6 +528,9 @@ export function createMcpGatewayTools({
     /** The server rejected our credential — the row needs a reconnect. */
     authExpired?: boolean;
   }) => Promise<void>;
+  /** The agent approval gate (agentKit/policy.ts). Runs after the tool is
+   *  confirmed in the server's own listing and before anything is sent. */
+  authorize?: McpCallAuthorizer;
 }): {
   tools: Record<string, Tool>;
   preloadTools: (
@@ -648,7 +689,7 @@ export function createMcpGatewayTools({
       },
       required: ["integration", "tool"],
     }),
-    execute: async (input) => {
+    execute: async (input, options) => {
       const toolName = input.tool;
       // Every exit path reports a result so the chat's pending "Using a tool"
       // chip always settles into a finalized state instead of dangling.
@@ -719,6 +760,49 @@ export function createMcpGatewayTools({
           );
         }
       }
+      // Only tools the server itself lists can be called. The listing is the
+      // per-turn cache for this resolved server, so the gate below reads the
+      // server's own annotations, never anything the model supplied.
+      let def: McpToolDef | undefined;
+      try {
+        def = (await listServerTools(server)).find((d) => d.name === toolName);
+      } catch {
+        return fail(
+          server.name,
+          createMcpFailureDiagnostic({
+            operation: toolName,
+            code: "TOOL_LIST_UNAVAILABLE",
+            reason: `Couldn't confirm that ${server.name} offers "${toolName}", so it was not run.`,
+            retryGuidance:
+              "Retry once the integration is reachable; no provider action was sent.",
+            requestWasSent: false,
+          }),
+        );
+      }
+      if (!def) {
+        return fail(
+          server.name,
+          createMcpFailureDiagnostic({
+            operation: toolName,
+            code: "TOOL_NOT_REGISTERED",
+            reason: `${server.name} doesn't offer a tool named "${toolName}".`,
+            retryGuidance: `Call ${MCP_LIST_TOOLS_NAME} to see its tools; no provider action was sent.`,
+            requestWasSent: false,
+          }),
+        );
+      }
+      let settle: ((result: { ok: boolean }) => Promise<void>) | undefined;
+      if (authorize) {
+        const decision = await authorize({
+          server,
+          tool: def,
+          rawArguments: rawArgs,
+          toolCallId: (options as { toolCallId?: string } | undefined)
+            ?.toolCallId,
+        });
+        if (!decision.allow) return decision.message;
+        settle = decision.settle;
+      }
       try {
         const result = await mcpCallTool(
           server.url,
@@ -726,6 +810,7 @@ export function createMcpGatewayTools({
           toolName,
           args,
         );
+        await settle?.({ ok: !result.isError });
         if (result.failure && isAuthFailure(result.failure)) {
           await onServerResult?.({
             id: server.id,
@@ -747,6 +832,7 @@ export function createMcpGatewayTools({
           server.name,
         );
         const message = formatMcpFailureDiagnostic(diagnostic);
+        await settle?.({ ok: false });
         await onServerResult?.({
           id: server.id,
           ok: false,

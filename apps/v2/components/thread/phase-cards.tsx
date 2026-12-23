@@ -61,8 +61,12 @@ const PHASE_RENDERERS: PhaseRendererRegistry = {
     ),
   question: ({ phase, key }) =>
     phase.pending ? null : <QuestionCard key={key} phase={phase} />,
-  approval: ({ phase, key }) =>
-    phase.pending ? null : <ApprovalCard key={key} phase={phase} />,
+  // The reply that raised the card may still be finishing; an approval given
+  // now is queued on the server and runs once it settles.
+  approval: ({ phase, key, messageTerminal }) =>
+    phase.pending ? null : (
+      <ApprovalCard key={key} phase={phase} generating={!messageTerminal} />
+    ),
   image: ({ phase, key }) => {
     if (!isImageCardPhase(phase)) return null;
     const images = phase.images ?? [];

@@ -5,13 +5,14 @@ import {
   AGENT_BASE_TOOLS,
   applyAgentToolPolicy,
   canonicalArguments,
-  isWriteAction,
+  isReadOnlyTool,
   withAgentPrompt,
-  withApprovalGate,
-  type ApprovalGateDeps,
-  type GatedAction,
 } from "../convex/agentKit/policy";
-import { normalizeAgentSpec, type ResolvedAgent } from "../convex/agentKit/spec";
+import {
+  builtinToolLabel,
+  normalizeAgentSpec,
+  type ResolvedAgent,
+} from "../convex/agentKit/spec";
 import { STARTER_AGENTS, findStarterAgent } from "../convex/agentKit/starters";
 
 /* The Agents runtime rules: which tools a chat running as an agent gets,
@@ -130,124 +131,73 @@ describe("tool restriction", () => {
   });
 });
 
-describe("write detection", () => {
-  test("actions that change something are writes", () => {
+describe("read-only agents and documents", () => {
+  const writers = ["createDocument", "createCodeDocument", "editDocument"];
+
+  test("a read-only agent with the documents grant cannot create or edit documents", () => {
+    const names = Object.keys(
+      applyAgentToolPolicy(
+        custom({
+          tools: { builtin: ["documents"], integrations: [] },
+          permissions: { mode: "read_only" },
+        }),
+        toolSet(),
+      ),
+    );
+    for (const name of writers) expect(names).not.toContain(name);
+  });
+
+  test("an agent that may act keeps document writing", () => {
+    const names = Object.keys(
+      applyAgentToolPolicy(
+        custom({ tools: { builtin: ["documents"], integrations: [] } }),
+        toolSet(),
+      ),
+    );
+    for (const name of writers) expect(names).toContain(name);
+  });
+
+  test("the prompt and the labels say documents are read only", () => {
+    const agent = custom({
+      tools: { builtin: ["documents"], integrations: [] },
+      permissions: { mode: "read_only" },
+    });
+    expect(withAgentPrompt("BASE", agent)).toMatch(/never create or edit documents/);
+    const label = builtinToolLabel("documents", "read_only");
+    expect(label.label).toBe("Documents (read only)");
+    expect(label.description).not.toMatch(/^Write and edit/);
+    expect(builtinToolLabel("documents", "ask_before_actions").label).toBe("Documents");
+    for (const text of [label.label, label.description]) {
+      expect(text).not.toContain("\u2014");
+    }
+  });
+});
+
+describe("read vs write", () => {
+  test("names never make a tool a read: default deny", () => {
     for (const name of [
       "create_work_order",
-      "GMAIL_SEND_EMAIL",
-      "updateTicket",
-      "delete-file",
-      "assign_technician",
+      "list_work_orders",
+      "GMAIL_FETCH_EMAILS",
+      "get_and_delete_records",
       "frobnicate",
     ]) {
-      expect(isWriteAction(name)).toBe(true);
+      expect(isReadOnlyTool({ name }, undefined)).toBe(false);
     }
   });
 
-  test("lookups are reads", () => {
-    for (const name of [
-      "list_work_orders",
-      "GMAIL_FETCH_EMAILS",
-      "getTicket",
-      "search-files",
-      "get_work_order",
-    ]) {
-      expect(isWriteAction(name)).toBe(false);
-    }
+  test("the server's readOnlyHint or a preset allowlist makes a read", () => {
+    expect(isReadOnlyTool({ name: "anything", readOnlyHint: true }, undefined)).toBe(true);
+    const allowlist = { acme: ["peek"] };
+    expect(isReadOnlyTool({ name: "peek" }, "ACME", allowlist)).toBe(true);
+    expect(isReadOnlyTool({ name: "peek" }, "other", allowlist)).toBe(false);
+    expect(isReadOnlyTool({ name: "toString" }, "constructor", allowlist)).toBe(false);
   });
 
   test("arguments compare in a stable form", () => {
     expect(canonicalArguments('{"b":1,"a":{"d":2,"c":3}}')).toBe('{"a":{"c":3,"d":2},"b":1}');
     expect(canonicalArguments("")).toBe("{}");
     expect(canonicalArguments("{nope")).toBeNull();
-  });
-});
-
-describe("approval gate", () => {
-  function gate(mode: ApprovalGateDeps["mode"], approved = false) {
-    const requested: GatedAction[] = [];
-    const blocked: GatedAction[] = [];
-    const deps: ApprovalGateDeps = {
-      mode,
-      consumeApproval: async () => approved,
-      requestApproval: async (action) => {
-        requested.push(action);
-      },
-      onBlocked: async (action) => {
-        blocked.push(action);
-      },
-    };
-    return { deps, requested, blocked };
-  }
-
-  async function call(tool: Tool, input: Record<string, unknown>) {
-    return await tool.execute!(input as never, {} as never);
-  }
-
-  const write = {
-    integration: "Work Orders",
-    tool: "create_work_order",
-    arguments: '{"summary":"Fryer down","site":"Main"}',
-  };
-
-  test("a write without approval does not run and raises a card", async () => {
-    const calls: string[] = [];
-    const { deps, requested } = gate("ask_before_actions");
-    const tools = applyAgentToolPolicy(custom(), toolSet(calls), deps);
-    const result = await call(tools.mcp_call_tool, write);
-    expect(calls).toEqual([]);
-    expect(String(result)).toMatch(/needs the user's approval/);
-    expect(requested).toEqual([
-      {
-        integration: "Work Orders",
-        tool: "create_work_order",
-        arguments: '{"site":"Main","summary":"Fryer down"}',
-      },
-    ]);
-  });
-
-  test("an approved write runs", async () => {
-    const calls: string[] = [];
-    const { deps, requested } = gate("ask_before_actions", true);
-    const tools = applyAgentToolPolicy(custom(), toolSet(calls), deps);
-    expect(await call(tools.mcp_call_tool, write)).toBe("mcp_call_tool ran");
-    expect(calls).toEqual(["mcp_call_tool"]);
-    expect(requested).toEqual([]);
-  });
-
-  test("a read-only agent refuses writes even if something claims approval", async () => {
-    const calls: string[] = [];
-    const { deps, requested, blocked } = gate("read_only", true);
-    const tools = applyAgentToolPolicy(
-      custom({ permissions: { mode: "read_only" } }),
-      toolSet(calls),
-      deps,
-    );
-    const result = await call(tools.mcp_call_tool, write);
-    expect(String(result)).toMatch(/read-only/);
-    expect(calls).toEqual([]);
-    expect(requested).toEqual([]);
-    expect(blocked).toHaveLength(1);
-  });
-
-  test("reads pass straight through", async () => {
-    const calls: string[] = [];
-    const { deps, requested } = gate("read_only");
-    const tools = applyAgentToolPolicy(custom(), toolSet(calls), deps);
-    await call(tools.mcp_call_tool, {
-      integration: "Work Orders",
-      tool: "list_work_orders",
-    });
-    expect(calls).toEqual(["mcp_call_tool"]);
-    expect(requested).toEqual([]);
-  });
-
-  test("the gate wraps any tool with an execute", async () => {
-    const calls: string[] = [];
-    const { deps } = gate("ask_before_actions");
-    const wrapped = withApprovalGate(fakeTool("mcp_call_tool", calls), deps);
-    await call(wrapped, write);
-    expect(calls).toEqual([]);
   });
 });
 

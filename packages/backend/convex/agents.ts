@@ -15,6 +15,7 @@ import {
   type AgentSpecInput,
   type ResolvedAgent,
 } from "./agentKit/spec";
+import { agentRevision } from "./agentKit/binding";
 import { STARTER_AGENTS, findStarterAgent } from "./agentKit/starters";
 import { agentInputFields } from "./agentKit/validators";
 
@@ -63,6 +64,28 @@ export async function resolveAgentForUser(
   const row = await ctx.db.get(id);
   if (!row || row.userId !== userId) return null;
   return toResolved(row);
+}
+
+/**
+ * The agent behind `key` plus its recipe revision (agentKit/binding.ts), for
+ * binding approvals. Null exactly when resolveAgentForUser would be.
+ */
+export async function resolveAgentBinding(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+  key: string | undefined,
+): Promise<{ agent: ResolvedAgent; revision: string } | null> {
+  if (!key) return null;
+  if (isStarterKey(key)) {
+    const agent = findStarterAgent(key);
+    return agent ? { agent, revision: await agentRevision(agent) } : null;
+  }
+  const id = ctx.db.normalizeId("agents", key);
+  if (!id) return null;
+  const row = await ctx.db.get(id);
+  if (!row || row.userId !== userId) return null;
+  const agent = toResolved(row);
+  return { agent, revision: await agentRevision(agent, row.updatedAt) };
 }
 
 /** Same as resolveAgentForUser, but a miss is the caller's error. */

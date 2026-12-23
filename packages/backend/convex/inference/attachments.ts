@@ -199,6 +199,8 @@ export type AssistantHistoryPhase = {
   answered?: boolean;
   arguments?: string;
   decision?: string;
+  outcome?: string;
+  expiresAt?: number;
 };
 
 export type HistoryEventOptions = {
@@ -320,17 +322,34 @@ export function assistantHistoryEvents(
     );
   }
   // Approval cards (agents that may take actions). The exact arguments are
-  // replayed so an approved call can be re-issued unchanged: the server only
-  // runs the call the user approved, byte for byte.
+  // replayed so an approved call that has not run yet can be re-issued
+  // unchanged: the server only runs the call the user approved, byte for
+  // byte. Once it ran, lapsed or was cancelled, the record says so and stops
+  // asking for it.
+  const now = Date.now();
   for (const phase of message.phases ?? []) {
     if (phase.kind !== "approval" || !phase.tool) continue;
     const call = `"${phase.tool}" on ${phase.server ?? "an integration"} with arguments ${phase.arguments ?? "{}"}`;
+    const lapsed =
+      phase.outcome === "expired" ||
+      (phase.decision === "approved" &&
+        !phase.outcome &&
+        phase.expiresAt !== undefined &&
+        phase.expiresAt < now);
     events.push(
-      phase.decision === "approved"
-        ? `whirl asked to run ${call}; the user approved it. If it has not run yet, call it again with exactly these arguments.`
-        : phase.decision === "denied"
-          ? `whirl asked to run ${call}; the user denied it. Do not run it.`
-          : `whirl asked to run ${call}; the user has not answered the approval card. It did not run.`,
+      phase.outcome === "executed"
+        ? `whirl asked to run ${call}; the user approved it and it already ran successfully. Do not run it again unless the user asks for it again.`
+        : phase.outcome === "failed"
+          ? `whirl asked to run ${call}; the user approved it, it ran and failed. Do not retry it on your own; tell the user and let them decide.`
+          : phase.outcome === "cancelled"
+            ? `whirl asked to run ${call}; the request was cancelled and it did not run. Do not run it.`
+            : lapsed
+              ? `whirl asked to run ${call}; the approval expired and it did not run. Do not run it without a new approval.`
+              : phase.decision === "approved"
+                ? `whirl asked to run ${call}; the user approved it. If it has not run yet, call it again with exactly these arguments.`
+                : phase.decision === "denied"
+                  ? `whirl asked to run ${call}; the user denied it. Do not run it.`
+                  : `whirl asked to run ${call}; the user has not answered the approval card. It did not run.`,
     );
   }
   return events;

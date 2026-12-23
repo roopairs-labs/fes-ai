@@ -68,6 +68,25 @@ describe("agent cards", () => {
   });
 });
 
+describe("read-only documents copy", () => {
+  test("a read-only agent's documents capability reads as read only", () => {
+    const html = renderToStaticMarkup(
+      <AgentCard
+        agent={{
+          ...STARTER_AGENTS[0],
+          key: "def",
+          source: "user",
+          name: "Reader",
+          permissions: { mode: "read_only" },
+          tools: { builtin: ["documents"], integrations: [] },
+        }}
+        onStart={noop}
+      />,
+    );
+    expect(text(html)).toContain("Documents (read only)");
+  });
+});
+
 describe("agent badge", () => {
   test("shows who the chat runs as", () => {
     const html = renderToStaticMarkup(
@@ -108,6 +127,40 @@ describe("approval card", () => {
       renderToStaticMarkup(<ApprovalCardView phase={{ ...phase, decision: "denied" }} />),
     );
     expect(denied).toContain("You denied this. Nothing was sent.");
+  });
+
+  test("the card shows what became of an approved call", () => {
+    const render = (extra: Partial<MessagePhase>) =>
+      text(renderToStaticMarkup(<ApprovalCardView phase={{ ...phase, ...extra }} />));
+    expect(render({ decision: "approved", outcome: "executed" })).toContain(
+      "You approved this. It ran.",
+    );
+    expect(render({ decision: "approved", outcome: "failed" })).toContain(
+      "You approved this, but it failed.",
+    );
+    const cancelled = render({ outcome: "cancelled" });
+    expect(cancelled).toContain("Cancelled. Nothing was sent.");
+    expect(cancelled).not.toContain("Approve");
+    const expired = render({ outcome: "expired" });
+    expect(expired).toContain("Expired. Nothing was sent.");
+    expect(expired).not.toContain("Deny");
+    for (const shown of [cancelled, expired]) expect(shown).not.toContain("\u2014");
+  });
+
+  test("approving while a reply is still writing says it runs after", () => {
+    const shown = text(
+      renderToStaticMarkup(<ApprovalCardView phase={phase} generating />),
+    );
+    expect(shown).toContain("Approve");
+    expect(shown).toContain("Runs after the current reply finishes.");
+  });
+
+  test("the card shows the full arguments, however long", () => {
+    const long = JSON.stringify({ note: `${"x".repeat(7_000)}END` });
+    const shown = text(
+      renderToStaticMarkup(<ApprovalCardView phase={{ ...phase, arguments: long }} />),
+    );
+    expect(shown).toContain("END");
   });
 });
 

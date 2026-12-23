@@ -147,6 +147,7 @@ export async function appendUserTurn(
     model,
     userName,
     now,
+    approvalId,
   }: {
     threadId: Id<"threads">;
     userId: string;
@@ -158,6 +159,8 @@ export async function appendUserTurn(
     model: string;
     userName: string | undefined;
     now: number;
+    /** Set when this turn continues an approved agent action. */
+    approvalId?: Id<"agentApprovals">;
   },
 ) {
   const status = options?.thinking ? "thinking" : "streaming";
@@ -173,6 +176,7 @@ export async function appendUserTurn(
     attachments,
     ...(mentions ? { integrations: mentions } : {}),
     ...(skillMentions ? { skills: skillMentions } : {}),
+    ...(approvalId ? { approvalContinuation: approvalId } : {}),
   });
 
   const assistantId = await ctx.db.insert("messages", {

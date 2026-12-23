@@ -6,7 +6,7 @@ import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import {
-  BUILTIN_TOOL_LABELS,
+  builtinToolLabel,
   PERMISSION_LABELS,
   type AgentSpecInput,
   type ResolvedAgent,
@@ -52,7 +52,9 @@ export function toAgentInput(agent: Agent): AgentInput {
 /** Short human labels for what an agent can reach. */
 export function agentCapabilityLabels(agent: Agent): string[] {
   return [
-    ...agent.tools.builtin.map((grant) => BUILTIN_TOOL_LABELS[grant].label),
+    ...agent.tools.builtin.map(
+      (grant) => builtinToolLabel(grant, agent.permissions.mode).label,
+    ),
     ...agent.tools.integrations,
     ...agent.skills.map((skill) => `${skill} skill`),
   ];

@@ -49,6 +49,8 @@ import {
 } from "./customSkills";
 import { listRuntimeSkills } from "./skillStore";
 import { resolveAgentForUser } from "./agents";
+import { approvalBindingProblem } from "./agentApprovals";
+import { mcpServerRevision } from "./agentKit/binding";
 import { filterServersForAgent, filterSkillsForAgent } from "./agentKit/policy";
 import {
   attachmentValidator,
@@ -187,6 +189,24 @@ export const getRequestForStream = internalQuery({
     // turn with the owner check, so a deleted agent simply stops applying.
     // Its integration and skill grants narrow what the turn can reach.
     const agent = await resolveAgentForUser(ctx, userId, thread.agentId);
+    // A turn that continues an approved action only gets integrations while
+    // that approval is still bound to this chat's agent (agentApprovals.ts).
+    // If the agent was removed, swapped or edited since, the turn runs with
+    // no integrations at all rather than as an ungated chat.
+    const latestUserMessage = messages.findLast(
+      (message) => message.role === "user",
+    );
+    let integrationsAllowed = true;
+    if (latestUserMessage?.approvalContinuation) {
+      const approval = await ctx.db.get(latestUserMessage.approvalContinuation);
+      integrationsAllowed =
+        approval !== null &&
+        approval.threadId === thread._id &&
+        approval.status === "approved" &&
+        agent !== null &&
+        agent.key === approval.agentKey &&
+        (await approvalBindingProblem(ctx, approval)) === null;
+    }
     const agentSkillNames = new Set(
       (agent?.skills ?? []).map((name) => name.trim().toLowerCase()),
     );
@@ -199,7 +219,7 @@ export const getRequestForStream = internalQuery({
         ),
     );
     const mcpServers = await Promise.all(
-      filterServersForAgent(mcpServerRows, agent)
+      filterServersForAgent(integrationsAllowed ? mcpServerRows : [], agent)
         // Enabled only — and a Composio connector must also be connected
         // before the model may see it, mirroring how unconnected OAuth
         // servers drop out in the stream's config resolution.
@@ -210,6 +230,10 @@ export const getRequestForStream = internalQuery({
             : null;
           return {
             id: row._id,
+            revision: await mcpServerRevision(row),
+            ...(row.composio && "toolkit" in row.composio
+              ? { preset: row.composio.toolkit.toLowerCase() }
+              : {}),
             name: row.name,
             url: row.url,
             mentioned: mentionedServerIds.has(row._id),
@@ -589,19 +613,30 @@ export const setAssistantStatus = internalMutation({
   },
 });
 
+/** How many applied phase keys a message remembers for retry dedupe. */
+const MAX_PHASE_KEYS = 200;
+
 export const addAssistantPhase = internalMutation({
   args: {
     assistantId: v.id("messages"),
     phase: phaseValidator,
+    /** The caller's retry key (e.g. the tool call id). A second call with
+     *  the same key is a no-op, so a retried call can't duplicate a phase. */
+    idempotencyKey: v.optional(v.string()),
   },
-  handler: async (ctx, { assistantId, phase }) => {
+  handler: async (ctx, { assistantId, phase, idempotencyKey }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    const keys = assistant.phaseKeys ?? [];
+    if (idempotencyKey && keys.includes(idempotencyKey)) return;
 
     await ctx.db.patch(assistantId, {
       phases: [...(assistant.phases ?? []), phase],
+      ...(idempotencyKey
+        ? { phaseKeys: [...keys, idempotencyKey].slice(-MAX_PHASE_KEYS) }
+        : {}),
       updatedAt: Date.now(),
     });
   },
