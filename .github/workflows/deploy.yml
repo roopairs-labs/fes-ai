@@ -1,0 +1,56 @@
+name: Deploy
+
+# Push-to-deploy for ai.fes.directory without the Vercel GitHub app.
+#
+# Runs after CI succeeds on a push to main. The build runs on Vercel (not
+# --prebuilt) because CONVEX_DEPLOY_KEY and CLERK_SECRET_KEY are Sensitive
+# Vercel env vars: `vercel pull` only returns placeholders for them, so a local
+# `vercel build` could not run `convex deploy`. On Vercel, apps/v2's
+# scripts/vercel-build.sh deploys Convex and builds Next.js together, so this
+# is the only path that deploys Convex.
+#
+# Secrets: VERCEL_TOKEN (team Roopairs, scoped to project fes-ai),
+# VERCEL_ORG_ID, VERCEL_PROJECT_ID.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  VERCEL_CLI_VERSION: 69.1.0
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+jobs:
+  production:
+    if: >-
+      github.repository == 'roopairs-labs/fes-ai' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://ai.fes.directory
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Install Vercel CLI
+        run: npm install --global "vercel@${VERCEL_CLI_VERSION}"
+
+      - name: Pull project settings
+        run: vercel pull --yes --environment=production --token="${{ secrets.VERCEL_TOKEN }}"
+
+      - name: Deploy to production
+        run: vercel deploy --prod --yes --token="${{ secrets.VERCEL_TOKEN }}"

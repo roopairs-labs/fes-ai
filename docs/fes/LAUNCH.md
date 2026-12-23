@@ -28,8 +28,8 @@ Placeholders look like `<prod-name>`. Real values go in the vault, never here.
    - `https://<prod-name>.convex.site` (HTTP actions: webhooks, OAuth callbacks)
 3. Settings, Deploy keys: create a **production deploy key**. It goes into
    Vercel Production as `CONVEX_DEPLOY_KEY` (step 3). Do not add it to GitHub
-   secrets: `.github/workflows/deploy-convex.yml` then stays a no-op, and only
-   the Vercel build deploys Convex, in lockstep with the web app.
+   secrets: `.github/workflows/deploy-convex.yml` skips itself in this repo,
+   and only the Vercel build deploys Convex, in lockstep with the web app.
 4. Set the backend env (from `packages/backend`; generate fresh keys, never
    reuse dev ones, and save them in the vault first):
 
@@ -118,6 +118,13 @@ Placeholders look like `<prod-name>`. Real values go in the vault, never here.
    touch prod). Or turn preview deployments off until needed.
 6. Deploy once. The build log shows `convex deploy` pushing functions, then
    `next build`.
+7. Push-to-deploy without the Vercel GitHub app: `.github/workflows/deploy.yml`
+   runs after CI passes on a push to `main` and calls `vercel deploy --prod`,
+   so the build (and `convex deploy`) runs on Vercel with the Sensitive env
+   vars. `--prebuilt` would not work: `vercel pull` returns placeholders for
+   Sensitive vars. GitHub secrets: `VERCEL_TOKEN` (Vercel token
+   `fes-ai-github-actions`, team Roopairs, scoped to project `fes-ai`,
+   expires 2027-12-23), `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`.
 
 ## 4. Custom domain ai.fes.directory
 
