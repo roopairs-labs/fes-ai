@@ -30,3 +30,10 @@ test("the system prompt has no em dashes on any path", () => {
 test("the persona states the no em dash rule outright", () => {
   expect(PERSONALITY_SYSTEM_INSTRUCTION).toMatch(/never use em dashes/i);
 });
+
+test("after FES cards, the prompt asks for a short pick instead of a recap", () => {
+  const prompt = buildSystemPrompt({ search: false, now: 0 });
+  expect(prompt).toMatch(/cards already show[^.]*phone[^.]*hours/i);
+  expect(prompt).toMatch(/pick the best 1 to 3/i);
+  expect(prompt).toMatch(/next step/i);
+});

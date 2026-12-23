@@ -29,6 +29,11 @@ export const FORMATTING_SYSTEM_INSTRUCTION =
 export const TOOL_EFFICIENCY_SYSTEM_INSTRUCTION =
   "Use a tool only when needed. Make the narrowest call, never repeat equivalent work, and retry once only after failure or ambiguity. Stop when you have enough and always finish with a useful reply.";
 
+// FES results render as cards, so the reply is the judgment on top of them,
+// not a second copy. The first real chat restated every card in prose.
+export const FES_RESULTS_SYSTEM_INSTRUCTION =
+  "FES Directory results show as cards, and the cards already show each company's place, distance, phone, hours, Listed by and coverage. Keep the text short: pick the best 1 to 3, say in a few words why each fits (distance, brand relation, coverage), and end with one next step. Don't list every result or repeat phones, hours or addresses from the cards.";
+
 // The whole guard against scratch work reaching the user. Nothing downstream
 // inspects reply text for leaks anymore — pattern-matching for them kept
 // killing honest answers (W-144) — so this instruction is the enforcement,
@@ -390,6 +395,7 @@ export function buildSystemPrompt({
     WRITING_STYLE_SYSTEM_INSTRUCTION,
     FORMATTING_SYSTEM_INSTRUCTION,
     TOOL_EFFICIENCY_SYSTEM_INSTRUCTION,
+    FES_RESULTS_SYSTEM_INSTRUCTION,
     OUTPUT_HYGIENE_SYSTEM_INSTRUCTION,
     HISTORY_NOTES_SYSTEM_INSTRUCTION,
     MERMAID_SYSTEM_INSTRUCTION,
