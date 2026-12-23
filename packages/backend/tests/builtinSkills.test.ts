@@ -16,6 +16,8 @@ import { createLoadSkillTool } from "../convex/inference/skills";
 import {
   buildSystemPrompt,
   EMERGENCY_SAFETY_SYSTEM_INSTRUCTION,
+  PERSONALITY_SYSTEM_INSTRUCTION,
+  WARRANTY_SYSTEM_INSTRUCTION,
 } from "../convex/prompts";
 
 const EM_DASH = "\u2014";
@@ -175,7 +177,9 @@ test("emergency safety rules open the prompt, gas first, before any troubleshoot
   expect(lines[1]).toContain(
     "the first line of your reply must be: Leave the building now. Do not touch equipment, light switches, or flames. Call 911 or the gas utility from outside.",
   );
-  expect(lines[1]).toMatch(/no troubleshooting steps[^.]*before that line/i);
+  expect(lines[1]).toMatch(/no troubleshooting steps[^.]*no follow-up question before that line/i);
+  expect(lines[1]).toMatch(/do not go back in until/i);
+  expect(lines[1]).toMatch(/never soften it/i);
   expect(lines[2]).toMatch(/^2\. Electrical burning smell, smoke or sparks/);
   expect(lines[3]).toMatch(/^3\. Refrigerant leak[^.]*: the first line must be: Ventilate the area, get everyone out/);
   // The rules come before the persona's troubleshooting guidance.
@@ -183,4 +187,53 @@ test("emergency safety rules open the prompt, gas first, before any troubleshoot
     prompt.indexOf("When troubleshooting"),
   );
   expect(EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.includes(EM_DASH)).toBe(false);
+});
+
+test("QA Q13: repeated pilot loss is off and call a qualified technician, no gas component steps", () => {
+  const rule = EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[4];
+  expect(rule).toMatch(/^4\. Pilot or burner that keeps going out/);
+  expect(rule).toMatch(/turn the appliance off and call a qualified technician/);
+  expect(rule).toMatch(/never give relighting, pilot or burner cleaning, thermocouple, alignment/i);
+  for (const name of ["Griddle or charbroiler problems", "Fryer not heating"]) {
+    const text = findBuiltinSkill(name)!.instructions;
+    expect(text).toMatch(/keeps going out[^.]*turn it off and call a qualified technician/i);
+    expect(text).toMatch(/do not relight, clean or adjust pilots/i);
+  }
+});
+
+test("QA Q11: warm refrigeration leads with food safety before equipment checks", () => {
+  const rule = EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[5];
+  expect(rule).toMatch(/^5\. Refrigeration running warm with food inside/);
+  expect(rule).toMatch(/lead with food safety before any equipment check/i);
+  expect(rule).toMatch(/isolate the product, check product temperatures/i);
+  expect(rule).toMatch(/above 41F for an unknown[^.]*local health department's food-safety rules/i);
+  for (const name of ["Walk-in cooler or freezer warm", "Reach-in refrigeration not cold"]) {
+    const text = findBuiltinSkill(name)!.instructions;
+    const food = text.indexOf("Food safety first");
+    expect(food).toBeGreaterThan(text.indexOf("Safety stop"));
+    expect(food).toBeLessThan(text.indexOf("Owner-safe checks"));
+    expect(text).toMatch(/isolate the product/i);
+    expect(text).toMatch(/probe thermometer/i);
+    expect(text).toMatch(/above 41F[^.]*unknown[^.]*local health department/i);
+  }
+});
+
+test("QA Q16/Q17: warranty eligibility stays unknown until the manufacturer confirms", () => {
+  const prompt = buildSystemPrompt({ search: false, now: 0 });
+  expect(prompt).toContain(WARRANTY_SYSTEM_INSTRUCTION);
+  expect(prompt.indexOf(WARRANTY_SYSTEM_INSTRUCTION)).toBe(
+    prompt.indexOf(PERSONALITY_SYSTEM_INSTRUCTION) + PERSONALITY_SYSTEM_INSTRUCTION.length + 2,
+  );
+  expect(WARRANTY_SYSTEM_INSTRUCTION).toMatch(/eligibility is unknown until the manufacturer confirms/i);
+  expect(WARRANTY_SYSTEM_INSTRUCTION).toMatch(/whether the purchase or install date counts/i);
+  expect(WARRANTY_SYSTEM_INSTRUCTION).toMatch(/never say their usual technician/i);
+  expect(WARRANTY_SYSTEM_INSTRUCTION).toMatch(/approval[^.]*before any work starts/i);
+  const skill = findBuiltinSkill("Warranty claim")!.instructions;
+  expect(skill.indexOf("Ground rules")).toBeLessThan(skill.indexOf("Steps:"));
+  expect(skill).toMatch(/eligibility is unknown until the manufacturer confirms/i);
+  expect(skill).toMatch(/never open with "yes", "usually" or "in most cases"/i);
+  expect(skill).toMatch(/purchase date or the install date/i);
+  expect(skill).toMatch(/never say their usual technician/i);
+  expect(skill).toMatch(/approval[^.]*before any work starts/i);
+  expect(WARRANTY_SYSTEM_INSTRUCTION.includes(EM_DASH)).toBe(false);
 });

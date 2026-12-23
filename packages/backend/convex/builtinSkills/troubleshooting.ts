@@ -11,7 +11,8 @@ const SAFETY_STOP = [
   "- Smell gas: leave the building now. Do not touch equipment, light switches or flames. Call 911 or the gas utility from outside. Nothing else until that is done.",
   "- Burning smell, smoke or sparks from equipment: do not touch it. If it is safe to reach, shut it off at the breaker, then get people clear and call 911 if there is smoke or fire.",
   "- Refrigerant leak (oily residue, hissing, chemical smell near a refrigeration unit): ventilate, get people out of the area, and call a qualified refrigeration technician.",
-  "- Never guide the user into gas valves, gas lines, electrical work past resetting a breaker, or refrigerant. Those are for a qualified technician.",
+  "- Pilot or burner that keeps going out or will not stay lit: turn the appliance off and call a qualified technician. No relighting, pilot cleaning, thermocouple or alignment steps.",
+  "- Never guide the user into gas valves, gas lines, pilots, burners, electrical work past resetting a breaker, or refrigerant. Those are for a qualified technician.",
 ].join("\n");
 
 const CALL_A_PRO = [
@@ -21,8 +22,16 @@ const CALL_A_PRO = [
   "- Offer to find a Service Company near them. If the unit may be under warranty, use the warranty claim playbook so they use a factory-authorized Service Company.",
 ].join("\n");
 
+const FOOD_SAFETY_FIRST = [
+  "Food safety first (before any equipment check):",
+  "1. Move or isolate the product into a working cooler or freezer, or onto ice.",
+  "2. Check product temperatures with a probe thermometer, not just the unit's display.",
+  "3. If product has been above 41F (or a freezer has thawed) for an unknown or long time, follow the local health department's food-safety rules for discarding it. When in doubt, throw it out.",
+].join("\n");
+
 function playbook(lines: {
   goal: string;
+  foodSafety?: boolean;
   checks: string[];
   callNow: string[];
 }): string {
@@ -31,6 +40,7 @@ function playbook(lines: {
     "",
     SAFETY_STOP,
     "",
+    ...(lines.foodSafety ? [FOOD_SAFETY_FIRST, ""] : []),
     "Owner-safe checks, most likely first (stop and call if any check needs tools, panels removed or gas/electrical/refrigerant work):",
     ...lines.checks.map((check, i) => `${i + 1}. ${check}`),
     "",
@@ -49,9 +59,9 @@ export const TROUBLESHOOTING_SKILLS: BuiltinSkill[] = [
     description:
       "Playbook for a walk-in cooler or walk-in freezer running warm, icing up, or not holding temperature.",
     instructions: playbook({
-      goal: "Help an operator get a warm walk-in cooler or freezer back in range and protect the food while they wait.",
+      goal: "Help an operator protect the food in a warm walk-in cooler or freezer first, then get it back in range.",
+      foodSafety: true,
       checks: [
-        "Food safety first: note the current temperature. Cooler above 41F or freezer above 0F for long means moving product to another unit and following their food safety plan.",
         "Thermostat or controller: confirm the setpoint was not changed and the unit is not stuck in defrost.",
         "Power: check the breaker for the condenser and the evaporator. Reset a tripped breaker once. If it trips again, stop and call.",
         "Door: closes and seals fully, gasket not torn, strip curtain in place, door not propped. Check for ice on the frame or heater wire area.",
@@ -70,9 +80,9 @@ export const TROUBLESHOOTING_SKILLS: BuiltinSkill[] = [
     description:
       "Playbook for a reach-in, undercounter, prep table or display cooler or freezer that is warm or not cooling.",
     instructions: playbook({
-      goal: "Help an operator find why a reach-in or undercounter cooler or freezer is warm.",
+      goal: "Help an operator protect the food in a warm reach-in or undercounter unit first, then find why it is warm.",
+      foodSafety: true,
       checks: [
-        "Food safety: check the temperature and move product if it is out of range.",
         "Power: unit is plugged in, the outlet and breaker are on. Reset a tripped breaker once only.",
         "Setpoint: thermostat or controller not changed, no error code showing (note it).",
         "Door gaskets: no tears, door closes on its own, nothing stopping it. Try the dollar bill test: close the door on a bill, it should not slide out easily.",
@@ -113,7 +123,7 @@ export const TROUBLESHOOTING_SKILLS: BuiltinSkill[] = [
     instructions: playbook({
       goal: "Help an operator find why a fryer is not heating, with gas safety as the hard line.",
       checks: [
-        "Gas fryer: if there is any gas smell, follow the safety stop and nothing else. Do not relight or adjust gas valves.",
+        "Gas fryer: if there is any gas smell, follow the safety stop and nothing else. A pilot or burner that will not light or keeps going out means turn it off and call a qualified technician. Do not relight, clean or adjust pilots, burners or gas valves.",
         "Power: even gas fryers usually need power for the controls. Check it is plugged in and the breaker is on. Reset a tripped breaker once only.",
         "Controls: the fryer is switched on, the setpoint is right, and no error code shows (note the code). Some fryers need a reset after a high-limit trip; the reset button location is in the owner manual.",
         "Oil level: oil at the fill line. Low oil can trip the high limit and is a fire risk.",
@@ -191,7 +201,7 @@ export const TROUBLESHOOTING_SKILLS: BuiltinSkill[] = [
     instructions: playbook({
       goal: "Help an operator with griddle and charbroiler heat problems while keeping gas work off limits.",
       checks: [
-        "Gas units: any gas smell means the safety stop. Do not relight pilots or touch gas valves; that is work for a qualified technician.",
+        "Gas units: any gas smell means the safety stop. A pilot or burner that keeps going out means turn it off and call a qualified technician. Do not relight, clean or adjust pilots, burners or gas valves.",
         "Electric units: breaker on, switch and thermostat on. Reset a tripped breaker once only.",
         "Thermostat setting: right temperature, each zone set as intended.",
         "Cleaning: a heavy carbon or grease layer causes uneven heat. Scrape and clean the plate or grates per the manual, with the unit cool.",
