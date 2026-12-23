@@ -2,7 +2,12 @@
 
 import { useMemo } from "react";
 import { useQueries, type RequestForQueries } from "convex/react";
-import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex/server";
+import {
+  getFunctionName,
+  type FunctionArgs,
+  type FunctionReference,
+  type FunctionReturnType,
+} from "convex/server";
 
 import { reportClientError } from "@/components/errors/client-errors";
 
@@ -16,18 +21,29 @@ export function useOptionalQuery<Query extends FunctionReference<"query">>(
   args: FunctionArgs<Query> | "skip",
   region: string,
 ): FunctionReturnType<Query> | undefined {
-  const key = args === "skip" ? "skip" : JSON.stringify(args);
+  const key = optionalQueryKey(query, args);
   const queries = useMemo<RequestForQueries>(
     () => {
       const request: RequestForQueries = {};
       if (args !== "skip") request.value = { query, args };
       return request;
     },
-    // `key` stands in for `args`, which is a fresh object every render.
+    // `key` stands in for `query` and `args`. Both are fresh objects every
+    // render (`api.x.y` is a proxy that builds a new reference on each read),
+    // and a new request object each render makes useQueries reset its state
+    // during render: "Too many re-renders".
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [query, key],
+    [key],
   );
   return settleOptional(useQueries(queries).value, region) as FunctionReturnType<Query> | undefined;
+}
+
+/** Stable across renders for the same query name and args. */
+export function optionalQueryKey(
+  query: FunctionReference<"query">,
+  args: Record<string, unknown> | "skip",
+): string {
+  return `${getFunctionName(query)}:${args === "skip" ? "skip" : JSON.stringify(args)}`;
 }
 
 const reported = new Set<string>();
