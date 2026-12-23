@@ -66,8 +66,15 @@ open, and in a second one, set the required variables:
 ```sh
 cd packages/backend
 bunx convex env set CLERK_JWT_ISSUER_DOMAIN https://your-instance.clerk.accounts.dev
-bunx convex env set OPENROUTER_API_KEY sk-or-v1-...
+bunx convex env set MODEL_KEY_ENCRYPTION_KEY "$(openssl rand -base64 32)"
 bunx convex env set SITE_URL http://localhost:3000
+```
+
+Each user then adds their own OpenRouter key in Settings > Models. To give
+everyone a shared fallback key (and run store categorization), also set:
+
+```sh
+bunx convex env set OPENROUTER_API_KEY sk-or-v1-...
 ```
 
 If you plan to connect integrations (MCP servers), also set an encryption key
@@ -227,9 +234,10 @@ build your own copy.
 
 ## Troubleshooting
 
-**"The server is missing part of its configuration" on every reply.**
-`OPENROUTER_API_KEY` isn't set on the Convex deployment. Check with
-`bunx convex env list`.
+**"Add your OpenRouter key to start chatting" on every reply.**
+Neither the user nor the deployment has an OpenRouter key. Add one in
+Settings > Models, or set `OPENROUTER_API_KEY` on the Convex deployment as a
+shared fallback. Check with `bunx convex env list`.
 
 **Signed in, but every request is unauthenticated.**
 The Clerk JWT template has to be named exactly `convex`, and

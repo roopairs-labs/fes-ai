@@ -3,8 +3,10 @@ import { isSupermemoryConfigured } from "./supermemory";
 
 /* The optional services this deployment has configured, so the web app can
    hide the controls it can't honor instead of letting them fail. Whirl only
-   needs Convex, Clerk and OpenRouter. Billing, web search, long-term memory
-   and the support agent each switch on with their keys.
+   needs Convex and Clerk; each user brings their own OpenRouter key
+   (modelKeys/), with OPENROUTER_API_KEY as an optional shared fallback.
+   Billing, web search, long-term memory and the support agent each switch
+   on with their keys.
 
    Booleans only, never the keys. It reads nothing from the database, so it
    costs nothing and answers the same for everyone. */

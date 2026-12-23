@@ -3,3 +3,7 @@ date	decision	picked	beat	why
 2026-12-22	chat to FES data	native Convex tools	MCP integration	no paid gate, typed phases for cards
 2026-12-22	connectors	Composio v3.1 sessions on existing Whirl integration	own OAuth	already built, v3 frozen
 2026-12-22	models	per-user OpenRouter key	direct provider keys first	one code path
+2026-12-22	model key encryption	own MODEL_KEY_ENCRYPTION_KEY, no fallback	fall back to MCP_ENCRYPTION_KEY	rows saved under the MCP key would turn unreadable the day MODEL_KEY_ENCRYPTION_KEY is set, and MCP rotation would wipe model keys too
+2026-12-22	which jobs use the user's key	every job run for a user (chat, locked chat, voice, image painting, titles, compaction, home suggestions) goes through resolveOpenRouterKey; storeCategorize and kirkify keep OPENROUTER_API_KEY	deployment key for all background jobs	FES runs without a deployment key, so titles and compaction would never run; storeCategorize has no user and kirkify is slated for removal
+2026-12-22	a key OpenRouter rejects at save	reject it, keep the old key	save it as invalid	a typo must not replace a working key
+2026-12-22	OpenRouter unreachable at save	save as unverified and check on first use	fail the save	an OpenRouter blip shouldn't block setup; the resolver heals it on the next turn
