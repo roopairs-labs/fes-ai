@@ -274,11 +274,13 @@ function serverArgs(
   name: FesToolName,
   input: Record<string, unknown>,
 ): Record<string, unknown> {
-  if (!NEAR_TOOLS.has(name)) {
+  if (name === "nearby") {
     /* nearby takes the ZIP alone; its place only fed the conflict check. */
     const { place: _place, ...rest } = input;
     return rest;
   }
+  /* check_coverage takes zip and place as they are (see its spec above). */
+  if (!NEAR_TOOLS.has(name)) return input;
   const { zip, place, ...rest } = input;
   const near =
     typeof zip === "string"

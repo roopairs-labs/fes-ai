@@ -70,3 +70,49 @@ test("the directory tool asks instead of searching when city and ZIP disagree", 
   expect(String(text)).toMatch(/ask/i);
   expect(writes).toEqual([{ kind: "fes_listings", toolCallId: "t1", skipped: true }]);
 });
+
+/* Review: serverArgs stripped `place` from every tool without `near`, so
+   check_coverage({ slug, place }) reached the server with no place at all.
+   Only nearby takes the ZIP alone. */
+function recordingTools() {
+  const sent: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const tools = createFesTools({
+    client: {
+      call: async (name: string, args: Record<string, unknown>) => {
+        sent.push({ name, args });
+        return { results: [], notes: [], hasMore: false };
+      },
+    } as never,
+    onPhase: async () => {},
+    geo: { fetch: fakeFetch },
+  });
+  return { tools, sent };
+}
+
+test("check_coverage forwards the place to the server", async () => {
+  const { tools, sent } = recordingTools();
+  await tools.check_coverage.execute!(
+    { slug: "acme-refrigeration", place: "Fresno, CA" },
+    { toolCallId: "c1", messages: [] } as never,
+  );
+  expect(sent).toEqual([{ name: "check_coverage", args: { slug: "acme-refrigeration", place: "Fresno, CA" } }]);
+});
+
+test("check_coverage with a matching ZIP and place forwards both", async () => {
+  const { tools, sent } = recordingTools();
+  await tools.check_coverage.execute!(
+    { slug: "acme-refrigeration", zip: "94538", place: "Fremont, CA" },
+    { toolCallId: "c2", messages: [] } as never,
+  );
+  expect(sent[0]?.args).toEqual({ slug: "acme-refrigeration", zip: "94538", place: "Fremont, CA" });
+});
+
+test("nearby still sends the ZIP alone", async () => {
+  const { tools, sent } = recordingTools();
+  await tools.nearby.execute!(
+    { zip: "94538", place: "Fremont, CA" },
+    { toolCallId: "n1", messages: [] } as never,
+  );
+  expect(sent[0]?.name).toBe("nearby");
+  expect(sent[0]?.args).toEqual({ zip: "94538" });
+});
