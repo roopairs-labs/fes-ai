@@ -58,6 +58,7 @@ import { LockedGate } from "./locked/locked-gate";
 import { LockedThread } from "./locked/locked-thread";
 import type { QueuedTurn } from "./composer-queue";
 import { ArtifactPanel } from "./thread/artifacts/artifact-panel";
+import { SectionErrorBoundary } from "./errors/section-error-boundary";
 import { ThreadToolbar } from "./thread/thread-toolbar";
 import { ThreadErrorBoundary, ThreadView } from "./thread/thread-view";
 import { ComposerStatusPills } from "./system-status";
@@ -564,7 +565,9 @@ export function ChatView({
               {...TOOLBAR_FADE}
               className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 z-10"
             >
-              <ThreadToolbar threadId={routeThreadId} locked={isLocked} />
+              <SectionErrorBoundary label="Thread toolbar" variant="silent" resetKey={routeThreadId}>
+                <ThreadToolbar threadId={routeThreadId} locked={isLocked} />
+              </SectionErrorBoundary>
             </motion.div>
           )}
         </AnimatePresence>
@@ -601,7 +604,9 @@ export function ChatView({
                 </motion.div>
               )}
             </AnimatePresence>
-            <ComposerStatusPills />
+            <SectionErrorBoundary label="Composer status" variant="silent">
+              <ComposerStatusPills />
+            </SectionErrorBoundary>
             <motion.div
               ref={dockRef}
               layout="position"
@@ -673,7 +678,9 @@ export function ChatView({
                   {...TRIM_FADE}
                   className="pointer-events-auto"
                 >
-                  <HomeSuggestions onPick={sendStarter} />
+                  <SectionErrorBoundary label="Suggestions" variant="silent">
+                    <HomeSuggestions onPick={sendStarter} />
+                  </SectionErrorBoundary>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -688,10 +695,14 @@ export function ChatView({
 
       {/* The artifact side panel: squeezes the whole chat column (dock and
           all) aside on desktop, covers it on narrow screens. */}
-      <ArtifactPanel />
+      <SectionErrorBoundary label="This panel" variant="inline">
+        <ArtifactPanel />
+      </SectionErrorBoundary>
 
       {/* Invisible: warms the latest threads' transcripts for instant hops. */}
-      <ThreadPrefetcher />
+      <SectionErrorBoundary label="Prefetch" variant="silent">
+        <ThreadPrefetcher />
+      </SectionErrorBoundary>
     </div>
   );
 }

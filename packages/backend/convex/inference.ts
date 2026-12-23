@@ -36,6 +36,7 @@ import {
   runAssistantTurn as runAssistantTurnHandler,
   streamAssistantOptionsResponse,
 } from "./inference/stream";
+import { settleFailedTurn } from "./inference/settleFailedTurn";
 import { regenerateThreadTitleFromThread } from "./inference/titleRegen";
 import { generateThreadTitleForPrompt } from "./inference/titles";
 import { drainQueuedMessages } from "./messageQueue";
@@ -1697,7 +1698,14 @@ export const runAssistantTurn = internalAction({
     userName: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await runAssistantTurnHandler(ctx, args);
+    try {
+      await runAssistantTurnHandler(ctx, args);
+    } catch (error) {
+      // Whatever the handler didn't settle itself (a failure before its own
+      // error path) becomes a readable, retryable reply right away.
+      await settleFailedTurn(ctx, args.streamId, error);
+      throw error;
+    }
   },
 });
 

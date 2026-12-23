@@ -3,7 +3,10 @@ import {
   type StreamId,
 } from "@convex-dev/persistent-text-streaming";
 
+import { v } from "convex/values";
+
 import { components } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
 import { internalMutation } from "./_generated/server";
 import { drainQueuedMessages } from "./messageQueue";
 import { settledPhases } from "./validators";
@@ -36,7 +39,7 @@ const SWEEP_BATCH = 50;
 const LIVE_STATUSES = ["thinking", "searching", "streaming"] as const;
 
 export const INTERRUPTED_TURN_MESSAGE =
-  "This reply was interrupted before it could finish — the connection to the model dropped mid-turn. Retry to run it again.";
+  "This reply was interrupted before it could finish: the connection to the model dropped mid-turn. Retry to run it again.";
 
 export const sweepStuckAssistantTurns = internalMutation({
   args: {},
@@ -108,5 +111,44 @@ export const sweepStuckAssistantTurns = internalMutation({
     }
 
     return reaped;
+  },
+});
+
+const LIVE: ReadonlySet<string> = new Set(LIVE_STATUSES);
+
+/** The patch that settles a turn whose handler failed, or null when the row
+ *  already has a terminal status (the handler wrote its own error). Saved
+ *  cards stay; only phases still shimmering are dropped. */
+export function failedTurnPatch(
+  message: Pick<Doc<"messages">, "status" | "phases">,
+  content: string,
+  now: number,
+) {
+  if (!message.status || !LIVE.has(message.status)) return null;
+  const phases = settledPhases(message.phases);
+  return {
+    status: "error" as const,
+    content,
+    ...(phases && phases !== message.phases ? { phases } : {}),
+    updatedAt: now,
+  };
+}
+
+/* The handler threw before it could write a terminal status (QA prompt 27:
+   the turn's first read timed out). Settle the reply now instead of leaving
+   it in Thinking for the watchdog's three-minute window. */
+export const failTurnForStream = internalMutation({
+  args: { streamId: v.string(), content: v.string() },
+  handler: async (ctx, { streamId, content }) => {
+    const message = await ctx.db
+      .query("messages")
+      .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
+      .first();
+    if (!message || message.role !== "assistant") return false;
+    const patch = failedTurnPatch(message, content, Date.now());
+    if (!patch) return false;
+    await ctx.db.patch(message._id, patch);
+    await drainQueuedMessages(ctx, message.threadId);
+    return true;
   },
 });

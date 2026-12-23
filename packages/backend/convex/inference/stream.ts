@@ -126,6 +126,9 @@ import { resolveWeatherUnits } from "./openMeteo";
 import { createFesClient, fesConfigFromEnv } from "../fes/client";
 import { FES_TOOLS, isFesToolName } from "../fes/schemas";
 import { createFesTools } from "../fes/tools";
+import { withToolDeadline, withToolDeadlines } from "./toolDeadline";
+import { retryTransient } from "./transient";
+import { turnErrorMessage } from "./turnErrors";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
@@ -158,6 +161,13 @@ import {
 const MEMORY_LOOKUP_TIMEOUT_MS = 5_000;
 const SERVER_LOAD_REFRESH_AFTER_MS = 60_000;
 const SLOW_STREAM_LOG_THRESHOLD_MS = 2_000;
+// Per-call bounds for directory and locator lookups (toolDeadline.ts). The FES
+// client gives each request 10 s and a call can take two (session + call);
+// a locator may queue up to 30 s behind its host gate before fetching.
+const FES_TOOL_DEADLINE_MS = 30_000;
+const LOCATOR_TOOL_DEADLINE_MS = 45_000;
+// Longest silence allowed between stream parts, tool time included.
+const MODEL_STALL_MS = 120_000;
 
 const STREAM_CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -344,11 +354,15 @@ export async function runAssistantTurn(
   timings.setMeta({ streamId });
   timings.mark("bodyRead");
 
-  const requestInfo = await ctx.runQuery(internal.inference.getRequestForStream, {
-    streamId,
-    userId,
-    userName,
-  });
+  // Retried on Convex's 1 s timeout: losing this read used to end the turn
+  // before anything could mark the reply as failed (QA prompt 27).
+  const requestInfo = await retryTransient(() =>
+    ctx.runQuery(internal.inference.getRequestForStream, {
+      streamId,
+      userId,
+      userName,
+    }),
+  );
   timings.setMeta({
     assistantId: requestInfo.assistantId,
     model: requestInfo.model,
@@ -868,7 +882,7 @@ export async function runAssistantTurn(
       // listing / company / coverage / brand / compare card renders.
       const fesConfig = fesConfigFromEnv();
       const fesTools = fesConfig
-        ? createFesTools({
+        ? withToolDeadlines(createFesTools({
             client: createFesClient(fesConfig),
             onPhase: async (write) => {
               if ("duplicateOf" in write) {
@@ -888,13 +902,13 @@ export async function runAssistantTurn(
                   : { error: write.error }),
               });
             },
-          })
+          }), FES_TOOL_DEADLINE_MS)
         : {};
 
       // Manufacturer locators (convex/fes/locator.ts). Always on: public
       // locator pages only, per-source switches in fes/locatorConfig.ts, a
       // 24 h cache and a per-host request gate in Convex tables.
-      const locatorTool = createLocatorTool({
+      const locatorTool = withToolDeadline(createLocatorTool({
         deps: convexLocatorDeps(ctx),
         onPhase: async (write) => {
           if ("duplicateOf" in write) {
@@ -914,7 +928,7 @@ export async function runAssistantTurn(
               : { error: write.error }),
           });
         },
-      });
+      }), { ms: LOCATOR_TOOL_DEADLINE_MS });
 
       // Write a validated chart spec onto the message's chart phase, filling
       // the pending one opened on tool-input-start so the card draws. Specs
@@ -1856,9 +1870,7 @@ export async function runAssistantTurn(
               // provider's fault — say what actually went wrong.
               error instanceof ImageReferenceError
                 ? `Image generation failed: ${error.message}.`
-                : error instanceof Error
-                  ? `AI provider error: ${error.message}`
-                  : "AI provider request failed.",
+                : turnErrorMessage(error),
           });
           // Finalize never runs on the error path, so capture the failed
           // generation here — mirroring the chat pipeline's error capture.
@@ -2330,6 +2342,11 @@ export async function runAssistantTurn(
         const result = tracedStreamText({
           model,
           abortSignal: abortController.signal,
+          // No indefinite Thinking: a model or tool that goes silent this
+          // long ends the turn with a readable error (turnErrors.ts) instead
+          // of shimmering until the action dies. Tool calls have their own,
+          // shorter deadlines, so a slow lookup never trips this.
+          timeout: { chunkMs: MODEL_STALL_MS },
           system: systemPrompt,
           messages: requestInfo.messages as ModelMessage[],
           tools: {
@@ -3459,10 +3476,9 @@ export async function runAssistantTurn(
         await runMutation(internal.inference.setAssistantStatus, {
           assistantId: requestInfo.assistantId,
           status: "error",
-          content:
-            error instanceof Error
-              ? `AI provider error: ${error.message}`
-              : "AI provider request failed.",
+          // Cards already saved on the message stay; only the reply text
+          // says what went wrong (turnErrors.ts).
+          content: turnErrorMessage(error),
         });
         timings.mark("error");
         await captureGeneration({ isError: true });

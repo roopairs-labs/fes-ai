@@ -16,6 +16,7 @@ import { ModelsSection } from "./models-section";
 import { PersonalizationSection } from "./personalization-section";
 import { SectionStrip } from "./section-strip";
 import { UsageSection } from "./usage/usage-section";
+import { SectionErrorBoundary } from "../errors/section-error-boundary";
 
 const SECTION_VIEWS = {
   general: GeneralSection,
@@ -64,7 +65,9 @@ export function SettingsView() {
         <SectionStrip />
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div key={section} {...paneFlip}>
-            <Section />
+            <SectionErrorBoundary label="This section" resetKey={section}>
+              <Section />
+            </SectionErrorBoundary>
           </motion.div>
         </AnimatePresence>
       </div>

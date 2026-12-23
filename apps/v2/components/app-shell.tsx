@@ -14,6 +14,7 @@ import { SECTION_TITLES } from "@/lib/settings-sections";
 import { useThreads } from "@/lib/threads";
 import { useView } from "@/lib/view";
 import { ChatView } from "./chat-view";
+import { SectionErrorBoundary } from "./errors/section-error-boundary";
 import { HistoryView } from "./mobile/history-view";
 import { MobileTabBar } from "./mobile/tab-bar";
 import { IncognitoJanitor } from "./incognito-toggle";
@@ -129,13 +130,18 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
         className="flex min-h-0 flex-1 flex-col"
         {...paneFlip}
       >
-        {face === "settings" ? (
-          <SettingsView />
-        ) : face === "integrations" ? (
-          <IntegrationsView />
-        ) : (
-          <HistoryView />
-        )}
+        <SectionErrorBoundary
+          label={face === "settings" ? "Settings" : face === "integrations" ? "Integrations" : "Your chats"}
+          resetKey={face}
+        >
+          {face === "settings" ? (
+            <SettingsView />
+          ) : face === "integrations" ? (
+            <IntegrationsView />
+          ) : (
+            <HistoryView />
+          )}
+        </SectionErrorBoundary>
       </motion.div>
     </AnimatePresence>
   );
@@ -211,23 +217,39 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
        height that yields to an on-screen keyboard, and the document
        scrolling that gets switched off underneath it. */
     <div className="app-frame flex h-dvh w-full flex-col bg-background md:flex-row">
-      <Sidebar />
+      <SectionErrorBoundary label="The sidebar" variant="inline">
+        <Sidebar />
+      </SectionErrorBoundary>
       <main className="raised relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface md:my-2 md:mr-2 md:rounded-lg md:border md:border-border">
-        <UsageMultiplierBanner />
+        <SectionErrorBoundary label="Status" variant="silent">
+          <UsageMultiplierBanner />
+        </SectionErrorBoundary>
         <PageSlide
           page={awayFace === null ? 1 : 2}
           className="min-h-0 flex-1"
           pageClassName="flex flex-col"
-          one={<ChatView activeThread={activeThread} />}
+          one={
+            <SectionErrorBoundary label="This chat" resetKey={threadId ?? "home"}>
+              <ChatView activeThread={activeThread} />
+            </SectionErrorBoundary>
+          }
           two={<AwayFace target={awayFace} />}
         />
       </main>
-      <MobileTabBar />
+      <SectionErrorBoundary label="Navigation" variant="inline">
+        <MobileTabBar />
+      </SectionErrorBoundary>
       <Toaster />
-      <LockDialogs />
-      <IncognitoJanitor />
-      <ResetNoticeDialog enabled={isAuthenticated} />
-      <DeploymentWatcher />
+      <SectionErrorBoundary label="Lock dialogs" variant="silent">
+        <LockDialogs />
+      </SectionErrorBoundary>
+      <SectionErrorBoundary label="Incognito cleanup" variant="silent">
+        <IncognitoJanitor />
+      </SectionErrorBoundary>
+      <SectionErrorBoundary label="Notices" variant="silent">
+        <ResetNoticeDialog enabled={isAuthenticated} />
+        <DeploymentWatcher />
+      </SectionErrorBoundary>
       {children}
     </div>
   );
