@@ -83,6 +83,9 @@ export function HomeFooter() {
     <Link key="about" href="/about" className={linkClass}>
       Learn More
     </Link>,
+    <Link key="connect" href="/connect" className={linkClass}>
+      Use in ChatGPT or Claude
+    </Link>,
     SITE_LINKS.privacy && (
       <ExternalLink key="privacy" href={SITE_LINKS.privacy}>
         Privacy
