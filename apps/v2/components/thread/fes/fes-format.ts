@@ -70,11 +70,20 @@ export function hoursLine(hours: Hours | undefined): {
   return { text: hours.text, tone: "muted" };
 }
 
-/** Issuer evidence may say "Listed by"; everything else reads as a claim. */
+/** Issuer evidence may say "Listed by"; everything else reads as a claim.
+ * A third party's label can still say "Listed by", so it reads as the source
+ * that reported it instead. */
 export function evidenceText(evidence: Evidence): string {
-  if (evidence.assertedBy === "issuer") return evidence.label;
-  if (evidence.assertedBy === "company_says") return "Company says";
-  return evidence.label;
+  switch (evidence.assertedBy) {
+    case "issuer":
+      return evidence.label;
+    case "company_says":
+      return "Company says";
+    case "third_party":
+      return evidence.source ? `Per ${evidence.source}` : "Per a third-party source";
+    default:
+      return evidence.label;
+  }
 }
 
 export function formatSeen(seenAt: string | null): string | null {

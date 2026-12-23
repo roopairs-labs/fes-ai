@@ -97,6 +97,27 @@ describe("listing cards", () => {
     expect(out).not.toContain("Listed by Hobart");
   });
 
+  test("third-party evidence never reads Listed by", () => {
+    const one = FES_FIXTURES.find((entry) => entry.id === "listings-one")!.phase as any;
+    const card = one.fes.output.results[0];
+    const withSource = { label: "Listed by Hobart", assertedBy: "third_party", source: "MAFSI rep list", sourceUrl: null, seenAt: null };
+    const phase = {
+      ...one,
+      fes: {
+        ...one.fes,
+        output: {
+          ...one.fes.output,
+          results: [{ ...card, evidence: [withSource, { ...withSource, label: "Listed by Vulcan", source: null }] }],
+        },
+      },
+    };
+    const node = FES_RENDERERS.fes_listings({ phase, key: 0, animate: false, order: 0, messageTerminal: true });
+    const out = text(renderToStaticMarkup(<>{node}</>));
+    expect(out).toContain("Per MAFSI rep list");
+    expect(out).not.toContain("Listed by Hobart");
+    expect(out).not.toContain("Listed by Vulcan");
+  });
+
   test("search shows the query and the has-more hint", () => {
     const out = text(render("listings-search"));
     expect(out).toContain("“walk-in cooler repair”");
