@@ -18,7 +18,7 @@ import { EASE_OUT, pinRasterPath, rise, SHED_BLUR } from "@/lib/motion";
    first paint is final: no cached name, no boot script, no entrance. */
 
 const HEADLINE_CLASS =
-  "text-balance text-[24px]/[30px] font-normal tracking-[-0.02em] md:text-[32px]/[40px]";
+  "text-balance text-[24px]/[30px] font-normal tracking-[-0.02em] md:text-[30px]/[38px]";
 
 const blurSwap = {
   initial: { opacity: 0, y: 10, filter: "blur(4px)" },
