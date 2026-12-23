@@ -58,6 +58,26 @@ export async function findConnectorRow(
   );
 }
 
+/** The user's row whose current attempt created this connected account. */
+export const findAttemptRow = internalQuery({
+  args: { userId: v.string(), toolkit: v.string(), connectedAccountId: v.string() },
+  handler: async (ctx, args) => {
+    const rows = await ctx.db
+      .query("mcpServers")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .collect();
+    const row = rows.find((candidate) => {
+      const install = currentInstall(candidate);
+      return (
+        install?.toolkit === args.toolkit &&
+        install.attempt?.connectedAccountId === args.connectedAccountId
+      );
+    });
+    const attempt = currentInstall(row ?? null)?.attempt;
+    return row && attempt ? { serverId: row._id, name: row.name, attemptId: attempt.id } : null;
+  },
+});
+
 export const getRow = internalQuery({
   args: { serverId: v.id("mcpServers") },
   handler: async (ctx, { serverId }) => ctx.db.get(serverId),

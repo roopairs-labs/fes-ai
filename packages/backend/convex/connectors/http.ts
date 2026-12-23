@@ -2,7 +2,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { httpAction } from "../_generated/server";
 import { callbackHtml } from "../mcpOAuthFlow";
-import { requireComposioClient } from "./composioApi";
+import { callbackVerifierEnabled, requireComposioClient } from "./composioApi";
 import { currentInstall } from "./rows";
 import {
   checkCallback,
@@ -24,6 +24,15 @@ export const composioCallback = httpAction(async (ctx, request) => {
       status: 200,
       headers: { "Content-Type": "text/html; charset=utf-8" },
     });
+
+  // With Composio's verifier on, connections finish on the signed-in
+  // /connectors/verify page instead (flow.completeVerifiedAuth).
+  if (callbackVerifierEnabled()) {
+    return respond({
+      ok: false,
+      error: "Finish connecting from the FES AI window you started in.",
+    });
+  }
 
   const query = new URL(request.url).searchParams;
   let row: Doc<"mcpServers"> | null = null;

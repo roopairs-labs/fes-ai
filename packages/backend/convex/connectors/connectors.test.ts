@@ -50,6 +50,15 @@ function fakeComposio(
         connected_account_id: `ca_${links}`,
       });
     }
+    if (method === "POST" && path === "/connected_accounts/complete_auth") {
+      // Composio's callback verifier: the session is alice's pending ca_1.
+      const body = JSON.parse(String(init?.body)) as { session_uri?: string; user_id?: string };
+      if (body.session_uri !== "su_1") return json({ error: { message: "Session not found" } }, 404);
+      if (body.user_id !== accountOwner) {
+        return json({ error: { message: "Callback identity verification failed" } }, 400);
+      }
+      return json({ connected_account_id: "ca_1", toolkit_slug: accountToolkit, status: "ACTIVE" });
+    }
     if (method === "GET" && path === "/connected_accounts") {
       // The documented ownership check: filter by id, owner, toolkit, status.
       const q = url.searchParams;
@@ -239,6 +248,53 @@ describe("callback", () => {
     expect(await res.text()).toContain('"ok":false');
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({ status: "pending" });
+  });
+});
+
+describe("callback identity verifier", () => {
+  beforeEach(() => {
+    vi.stubEnv("COMPOSIO_CALLBACK_VERIFIER", "on");
+  });
+
+  test("the signed-in owner finishes the connection", async () => {
+    const t = convexTest(schema, modules);
+    const { serverId } = await startGmail(t);
+    const result = await t
+      .withIdentity(alice)
+      .action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "su_1" });
+    expect(result).toEqual({ name: "Gmail" });
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_1" });
+  });
+
+  test("someone else finishing the link can't attach their account", async () => {
+    const t = convexTest(schema, modules);
+    const { serverId } = await startGmail(t);
+    await expect(
+      t.withIdentity(mallory).action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "su_1" }),
+    ).rejects.toThrow();
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "pending" });
+  });
+
+  test("the unauthenticated callback no longer finishes anything", async () => {
+    const t = convexTest(schema, modules);
+    const { serverId, install } = await startGmail(t);
+    const res = await t.fetch(
+      callbackUrl({ server: serverId, attempt: install!.attempt!.id, connected_account_id: "ca_1" }),
+    );
+    expect(await res.text()).toContain('"ok":false');
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "pending" });
+  });
+
+  test("is refused while the flag is off", async () => {
+    vi.stubEnv("COMPOSIO_CALLBACK_VERIFIER", "");
+    const t = convexTest(schema, modules);
+    await startGmail(t);
+    await expect(
+      t.withIdentity(alice).action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "su_1" }),
+    ).rejects.toThrow();
   });
 });
 

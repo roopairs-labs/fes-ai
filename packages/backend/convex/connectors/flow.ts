@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { action, type ActionCtx } from "../_generated/server";
 import { curatedToolkit, normalizeToolkitSlug } from "./catalog";
 import {
+  callbackVerifierEnabled,
   ComposioApiError,
   ComposioNotConfiguredError,
   requireComposioClient,
@@ -147,6 +148,42 @@ export const reconnect = action({
         userId,
         args.serverId,
       );
+    } catch (error) {
+      throw userFacing(error);
+    }
+  },
+});
+
+/**
+ * The app's /connectors/verify page, where Composio's callback verifier sends
+ * the browser after consent. Redeems the session for the signed-in user, so
+ * whoever finished someone else's link can't attach their account to that
+ * person's connector: Composio fails the connection on a user mismatch.
+ */
+export const completeVerifiedAuth = action({
+  args: { sessionUri: v.string() },
+  handler: async (ctx, { sessionUri }): Promise<{ name: string }> => {
+    const userId = await requireUserId(ctx);
+    if (!callbackVerifierEnabled()) {
+      throw new ConvexError("Sign-in verification isn't turned on for connectors.");
+    }
+    try {
+      const { connectedAccountId, toolkit } =
+        await requireComposioClient().completeAuth(sessionUri, userId);
+      const match = await ctx.runQuery(internal.connectors.rows.findAttemptRow, {
+        userId,
+        toolkit,
+        connectedAccountId,
+      });
+      if (!match) {
+        throw new ConvexError("This sign-in doesn't match a connection you started.");
+      }
+      await ctx.runMutation(internal.connectors.rows.markConnected, {
+        serverId: match.serverId,
+        attemptId: match.attemptId,
+        connectedAccountId,
+      });
+      return { name: match.name };
     } catch (error) {
       throw userFacing(error);
     }

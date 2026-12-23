@@ -36,6 +36,19 @@ export function composioApiKey(): string | null {
   return key ? key : null;
 }
 
+/**
+ * Composio's OAuth callback identity verifier
+ * (https://docs.composio.dev/reference/api-reference/connected-accounts):
+ * set COMPOSIO_CALLBACK_VERIFIER=on once the project's verifier URL points at
+ * the app's /connectors/verify page. Composio then holds each connection
+ * until the signed-in user redeems it, and the unauthenticated callback
+ * stops finishing connections.
+ */
+export function callbackVerifierEnabled(): boolean {
+  const flag = process.env.COMPOSIO_CALLBACK_VERIFIER?.trim().toLowerCase();
+  return flag === "on" || flag === "true" || flag === "1";
+}
+
 export class ComposioNotConfiguredError extends Error {
   constructor() {
     super("Connectors are not set up on this server.");
@@ -265,6 +278,27 @@ export function createComposioClient(
           item.is_disabled !== true &&
           obj(item.auth_config).is_disabled !== true,
       );
+    },
+
+    /**
+     * Redeem a verifier `session_uri` for the signed-in user. Composio
+     * activates the connection only when `userId` owns it; a mismatch fails
+     * the connection for good. The session is single-use.
+     */
+    async completeAuth(
+      sessionUri: string,
+      userId: string,
+    ): Promise<{ connectedAccountId: string; toolkit: string }> {
+      const json = await call("/connected_accounts/complete_auth", {
+        method: "POST",
+        body: { session_uri: sessionUri, user_id: userId },
+      });
+      const connectedAccountId = str(json.connected_account_id) ?? str(json.id);
+      const toolkit = str(json.toolkit_slug) ?? str(obj(json.toolkit).slug);
+      if (!connectedAccountId || !toolkit) {
+        throw new ComposioApiError("Composio didn't confirm the connection.", 502);
+      }
+      return { connectedAccountId, toolkit };
     },
 
     /** Delete the account at Composio; `revoke` also revokes it upstream. */
