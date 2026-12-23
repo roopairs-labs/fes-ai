@@ -92,6 +92,7 @@ export function checkCallback(
   if (!params.attemptId || !constantTimeEqual(params.attemptId, attempt.id)) {
     return mismatch;
   }
+  if (attempt.usedAt !== undefined) return mismatch;
   if (
     params.connectedAccountId !== null &&
     params.connectedAccountId !== attempt.connectedAccountId

@@ -13,9 +13,10 @@ import {
 
 /**
  * Where Composio's hosted sign-in sends the popup back. Unauthenticated, so
- * nothing in the query is trusted on its own: the attempt id and connected
- * account id must match the attempt stored when the link was minted, and
- * Composio itself must report that account ACTIVE for this toolkit.
+ * nothing in the query is trusted on its own: the attempt id (random, minted
+ * for the row owner, good for one callback) and the connected account id
+ * must match the attempt stored when the link was minted, and Composio itself
+ * must list that account ACTIVE for the row owner and this toolkit.
  */
 export const composioCallback = httpAction(async (ctx, request) => {
   const respond = (payload: { ok: boolean; error?: string; name?: string }) =>
@@ -50,6 +51,16 @@ export const composioCallback = httpAction(async (ctx, request) => {
   if (!check.ok || !row || !install) {
     return respond({ ok: false, error: check.ok ? undefined : check.error });
   }
+  const fresh = await ctx.runMutation(internal.connectors.rows.useAttempt, {
+    serverId: row._id,
+    attemptId: check.attemptId,
+  });
+  if (!fresh) {
+    return respond({
+      ok: false,
+      error: "This connect link doesn't match a pending connection.",
+    });
+  }
 
   try {
     const client = requireComposioClient();
@@ -66,6 +77,21 @@ export const composioCallback = httpAction(async (ctx, request) => {
           error,
         });
       }
+      return respond({ ok: false, error });
+    }
+
+    const owned = await client.isOwnedActiveAccount({
+      id: check.connectedAccountId,
+      userId: row.userId,
+      toolkit: install.toolkit,
+    });
+    if (!owned) {
+      const error = "This connect link doesn't match a pending connection.";
+      await ctx.runMutation(internal.connectors.rows.markError, {
+        serverId: row._id,
+        attemptId: check.attemptId,
+        error,
+      });
       return respond({ ok: false, error });
     }
 

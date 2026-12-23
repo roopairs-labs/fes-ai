@@ -16,11 +16,14 @@ export const connectorStatusValidator = v.union(
 );
 export type ConnectorStatus = Infer<typeof connectorStatusValidator>;
 
-/** One in-flight hosted sign-in. The callback must match all of it. */
+/** One in-flight hosted sign-in, on the row of the user who started it. The
+ * callback must match all of it, and only once: `usedAt` marks the first
+ * callback that presented the id. */
 export const connectAttemptValidator = v.object({
   id: v.string(),
   connectedAccountId: v.string(),
   startedAt: v.number(),
+  usedAt: v.optional(v.number()),
 });
 export type ConnectAttempt = Infer<typeof connectAttemptValidator>;
 

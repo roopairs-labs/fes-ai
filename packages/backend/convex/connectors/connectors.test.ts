@@ -19,7 +19,11 @@ const MCP_URL = "https://backend.composio.dev/tool_router/trs_1/mcp";
 
 type Call = { method: string; path: string; body: unknown; apiKey: string | null };
 
-function fakeComposio(accountStatus = "ACTIVE", accountToolkit = "gmail") {
+function fakeComposio(
+  accountStatus = "ACTIVE",
+  accountToolkit = "gmail",
+  accountOwner = alice.subject,
+) {
   const calls: Call[] = [];
   let links = 0;
   const json = (body: unknown, status = 200) =>
@@ -44,6 +48,20 @@ function fakeComposio(accountStatus = "ACTIVE", accountToolkit = "gmail") {
         link_token: `ln_${links}`,
         redirect_url: `https://connect.composio.dev/link/ln_${links}`,
         connected_account_id: `ca_${links}`,
+      });
+    }
+    if (method === "GET" && path === "/connected_accounts") {
+      // The documented ownership check: filter by id, owner, toolkit, status.
+      const q = url.searchParams;
+      const id = q.get("connected_account_ids");
+      const matches =
+        q.get("user_ids") === accountOwner &&
+        q.get("toolkit_slugs") === accountToolkit &&
+        q.get("statuses") === accountStatus;
+      return json({
+        items: matches && id
+          ? [{ id, status: accountStatus, user_id: accountOwner, is_disabled: false, toolkit: { slug: accountToolkit } }]
+          : [],
       });
     }
     if (method === "GET" && path.startsWith("/connected_accounts/")) {
@@ -175,6 +193,37 @@ describe("callback", () => {
         connected_account_id: "ca_someone_else",
       }),
     );
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "pending" });
+  });
+
+  test("refuses an ACTIVE account Composio doesn't list under the row owner", async () => {
+    composio = fakeComposio("ACTIVE", "gmail", mallory.subject);
+    vi.stubGlobal("fetch", vi.fn(composio.handler));
+    const t = convexTest(schema, modules);
+    const { serverId, install } = await startGmail(t);
+    const res = await t.fetch(
+      callbackUrl({ server: serverId, attempt: install!.attempt!.id, connected_account_id: "ca_1" }),
+    );
+    expect(await res.text()).toContain('"ok":false');
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).not.toMatchObject({ status: "connected" });
+  });
+
+  test("an attempt's callback works once", async () => {
+    composio = fakeComposio("INITIATED");
+    vi.stubGlobal("fetch", vi.fn(composio.handler));
+    const t = convexTest(schema, modules);
+    const { serverId, install } = await startGmail(t);
+    const url = callbackUrl({ server: serverId, attempt: install!.attempt!.id, connected_account_id: "ca_1" });
+    await t.fetch(url);
+
+    // Composio activates the account later; replaying the same link must
+    // not finish the connection.
+    composio = fakeComposio("ACTIVE");
+    vi.stubGlobal("fetch", vi.fn(composio.handler));
+    const replay = await t.fetch(url);
+    expect(await replay.text()).toContain('"ok":false');
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({ status: "pending" });
   });

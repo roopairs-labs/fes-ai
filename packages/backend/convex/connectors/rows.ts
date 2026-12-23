@@ -155,6 +155,27 @@ export const setAttempt = internalMutation({
 });
 
 /**
+ * Spend an attempt on its first callback. Returns false when another callback
+ * already used it (a replayed or double-fired link) or it was replaced.
+ */
+export const useAttempt = internalMutation({
+  args: { serverId: v.id("mcpServers"), attemptId: v.string() },
+  handler: async (ctx, args): Promise<boolean> => {
+    const row = await ctx.db.get(args.serverId);
+    const install = currentInstall(row);
+    const attempt = install?.attempt;
+    if (!row || !install || attempt?.id !== args.attemptId || attempt.usedAt) {
+      return false;
+    }
+    await patchInstall(ctx, row, {
+      ...install,
+      attempt: { ...attempt, usedAt: Date.now() },
+    });
+    return true;
+  },
+});
+
+/**
  * Flip a row live. With an `attemptId`, only if that attempt is still the
  * current one, so a stale callback can't overwrite a newer connect. Returns
  * the account this replaced, for best-effort cleanup at Composio.

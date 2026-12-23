@@ -240,6 +240,33 @@ export function createComposioClient(
       };
     },
 
+    /**
+     * Whether Composio lists this account as ACTIVE for this user and
+     * toolkit, with neither it nor its auth config disabled. The documented
+     * ownership check: the account response's own user_id is deprecated.
+     */
+    async isOwnedActiveAccount(params: {
+      id: string;
+      userId: string;
+      toolkit: string;
+    }): Promise<boolean> {
+      const query = new URLSearchParams({
+        connected_account_ids: params.id,
+        user_ids: params.userId,
+        toolkit_slugs: params.toolkit,
+        statuses: "ACTIVE",
+        limit: "1",
+      });
+      const json = await call(`/connected_accounts?${query}`);
+      const items = Array.isArray(json.items) ? json.items.map(obj) : [];
+      return items.some(
+        (item) =>
+          str(item.id) === params.id &&
+          item.is_disabled !== true &&
+          obj(item.auth_config).is_disabled !== true,
+      );
+    },
+
     /** Delete the account at Composio; `revoke` also revokes it upstream. */
     async deleteConnectedAccount(id: string, revoke: boolean): Promise<void> {
       const query = revoke ? "?revoke_on_delete=true" : "";
