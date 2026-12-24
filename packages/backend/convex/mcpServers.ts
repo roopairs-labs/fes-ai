@@ -7,7 +7,11 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { isPaidCustomer } from "./inference/billing";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
-import { resolveBearer, TokenRequestUnknownError } from "./inference/mcpOAuth";
+import {
+  GrantChangedError,
+  resolveBearer,
+  TokenRequestUnknownError,
+} from "./inference/mcpOAuth";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
 import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, mutation, query } from "./membership/guard";
@@ -307,16 +311,28 @@ export const recordConnectionResult = internalMutation({
  * a dashboard's data binding — so the user finds out from the app rather than
  * from a page that renders nothing. Idempotent, and it keeps the FIRST time
  * the credential failed so "expired 3 days ago" stays true.
+ *
+ * `expectedRefreshTokenCipher` is the grant a provider just rejected. When
+ * the row no longer holds it (a reconnect or another turn's refresh landed
+ * first), the rejection is about a grant that is already gone and nothing is
+ * written.
  */
 export const markAuthExpired = internalMutation({
   args: {
     id: v.id("mcpServers"),
     reason: v.string(),
     at: v.number(),
+    expectedRefreshTokenCipher: v.optional(v.string()),
   },
-  handler: async (ctx, { id, reason, at }) => {
+  handler: async (ctx, { id, reason, at, expectedRefreshTokenCipher }) => {
     const row = await ctx.db.get(id);
     if (!row) return null;
+    if (
+      expectedRefreshTokenCipher !== undefined &&
+      row.oauth?.refreshTokenCipher !== expectedRefreshTokenCipher
+    ) {
+      return null;
+    }
     await ctx.db.patch(id, {
       authExpiredAt: row.authExpiredAt ?? at,
       lastError: reason.slice(0, 300),
@@ -423,14 +439,16 @@ export const testConnection = action({
             scope: o.scope,
           },
           async (tokens) => {
-            await ctx.runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
+            const saved = await ctx.runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
               serverId: id!,
               accessTokenCipher: await encryptSecret(tokens.accessToken),
               refreshTokenCipher: tokens.refreshToken
                 ? await encryptSecret(tokens.refreshToken)
                 : undefined,
               expiresAt: tokens.expiresAt,
+              expectedRefreshTokenCipher: o.refreshTokenCipher,
             });
+            if (saved === "stale") throw new GrantChangedError();
           },
           { fetch: gatedFetch(access) },
         );
@@ -443,6 +461,14 @@ export const testConnection = action({
             toolCount: 0,
             tools: [],
             error: "Couldn't reach the sign-in server. Try again.",
+          };
+        }
+        if (error instanceof GrantChangedError) {
+          return {
+            ok: false,
+            toolCount: 0,
+            tools: [],
+            error: "This connection changed while it was being tested. Try again.",
           };
         }
         return {

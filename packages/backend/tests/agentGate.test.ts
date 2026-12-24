@@ -10,9 +10,11 @@ import {
 } from "../convex/inference/mcp";
 
 /* The approval gate in front of a connected integration, end to end through
-   the MCP gateway with a fake connector. Read vs write comes from what the
-   connected server itself says in tools/list (annotations.readOnlyHint) or a
-   code-level per-preset allowlist, never from how a tool is named. */
+   the MCP gateway with a fake connector. A call skips the approval card only
+   when the server's trusted preset plus the exact tool name are on the
+   audited code-level list. What the server says in tools/list
+   (annotations.readOnlyHint) is never trusted, and neither is a tool's
+   name. */
 
 type FakeTool = { name: string; annotations?: Record<string, unknown> };
 
@@ -147,34 +149,44 @@ describe("read-only agents: default deny", () => {
     expect(requested).toEqual([]);
   });
 
-  test("a tool the server marks readOnlyHint runs", async () => {
+  test("a tool the server marks readOnlyHint is refused: the hint is never trusted", async () => {
     const sent = fakeConnectors({ [RECORDS_URL]: recordsTools });
-    const { deps } = gateDeps("read_only");
-    expect(await gateway(deps).call("Records", "list_records")).toBe("ran list_records");
-    expect(sent.map((s) => s.name)).toEqual(["list_records"]);
+    const { deps, blocked, requested } = gateDeps("read_only");
+    expect(await gateway(deps).call("Records", "list_records")).toMatch(/audited list/);
+    expect(sent).toEqual([]);
+    expect(blocked.map((b) => b.tool)).toEqual(["list_records"]);
+    expect(requested).toEqual([]);
   });
 
-  test("a tool on the code-level preset allowlist runs", async () => {
+  test("a tool on the audited preset allowlist runs", async () => {
     const sent = fakeConnectors({ [RECORDS_URL]: recordsTools });
     const { deps } = gateDeps("read_only");
     expect(await gateway(deps).call("Records", "peek_records")).toBe("ran peek_records");
     expect(sent.map((s) => s.name)).toEqual(["peek_records"]);
   });
 
-  test("the hint is read from the resolved server's own listing, not another server's", async () => {
+  test("the shipped allowlist is empty, so nothing runs unasked", async () => {
+    const sent = fakeConnectors({ [RECORDS_URL]: recordsTools });
+    const { deps } = gateDeps("read_only");
+    delete deps.allowlist;
+    expect(await gateway(deps).call("Records", "peek_records")).toMatch(/read-only/);
+    expect(sent).toEqual([]);
+  });
+
+  test("a custom server (no preset) never matches, whatever it calls its tools or hints", async () => {
     const sent = fakeConnectors({
       [RECORDS_URL]: recordsTools,
       [OTHER_URL]: [
+        { name: "peek_records", annotations: { readOnlyHint: true } },
         { name: "get_and_delete_records", annotations: { readOnlyHint: true } },
       ],
     });
     const { deps } = gateDeps("read_only");
     const g = gateway(deps);
-    expect(await g.call("Other", "get_and_delete_records")).toBe(
-      "ran get_and_delete_records",
-    );
-    expect(await g.call("Records", "get_and_delete_records")).toMatch(/read-only/);
-    expect(sent.map((s) => s.url)).toEqual([OTHER_URL]);
+    expect(await g.call("Other", "peek_records")).toMatch(/read-only/);
+    expect(await g.call("Other", "get_and_delete_records")).toMatch(/read-only/);
+    expect(await g.call("Records", "peek_records")).toBe("ran peek_records");
+    expect(sent.map((s) => s.url)).toEqual([RECORDS_URL]);
   });
 
   test("a model-supplied annotation in the arguments changes nothing", async () => {
@@ -215,10 +227,20 @@ describe("ask-first agents", () => {
     expect(outcomes).toEqual([{ approvalId: "approval_9", ok: true }]);
   });
 
-  test("read-only-hinted tools run without a card", async () => {
+  test("a read-only-hinted tool still raises an approval card and is not sent", async () => {
+    const sent = fakeConnectors({ [RECORDS_URL]: recordsTools });
+    const { deps, requested } = gateDeps("ask_before_actions");
+    expect(await gateway(deps).call("Records", "list_records")).toMatch(
+      /needs the user's approval/,
+    );
+    expect(sent).toEqual([]);
+    expect(requested).toEqual([{ tool: "list_records", serverId: "server_records" }]);
+  });
+
+  test("an audited tool runs without a card", async () => {
     fakeConnectors({ [RECORDS_URL]: recordsTools });
     const { deps, requested } = gateDeps("ask_before_actions");
-    expect(await gateway(deps).call("Records", "list_records")).toBe("ran list_records");
+    expect(await gateway(deps).call("Records", "peek_records")).toBe("ran peek_records");
     expect(requested).toEqual([]);
   });
 });
@@ -335,14 +357,14 @@ describe("access ended mid-turn", () => {
     return state;
   }
 
-  const listRecords = { integration: "Records", tool: "list_records" };
+  const peekRecords = { integration: "Records", tool: "peek_records" };
 
   test("removed during the call's initialize: no ack, no tools/call, no error rows", async () => {
     // initialize #1 belongs to the listing, #2 to the call.
     const state = revokingConnector((method, nth) => method === "initialize" && nth === 2);
     const { deps } = gateDeps("read_only");
     const g = gatewayWithDispatch(deps, async () => !state.revoked);
-    expect(await g.execute(listRecords, { toolCallId: "call_1" })).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(await g.execute(peekRecords, { toolCallId: "call_1" })).toBe(ACCESS_ENDED_TOOL_RESULT);
     expect(state.methods).toEqual(["initialize", "notifications/initialized", "tools/list", "initialize"]);
     expect(state.afterRevocation).toEqual([]);
     expect(g.serverResults).toEqual([]);
@@ -355,7 +377,7 @@ describe("access ended mid-turn", () => {
     );
     const { deps } = gateDeps("read_only");
     const g = gatewayWithDispatch(deps, async () => !state.revoked);
-    expect(await g.execute(listRecords, { toolCallId: "call_1" })).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(await g.execute(peekRecords, { toolCallId: "call_1" })).toBe(ACCESS_ENDED_TOOL_RESULT);
     expect(state.methods).not.toContain("tools/call");
     expect(state.afterRevocation).toEqual([]);
     expect(g.serverResults).toEqual([]);
@@ -365,7 +387,7 @@ describe("access ended mid-turn", () => {
     const state = revokingConnector((method) => method === "tools/call");
     const { deps } = gateDeps("read_only");
     const g = gatewayWithDispatch(deps, async () => !state.revoked);
-    expect(await g.execute(listRecords, { toolCallId: "call_1" })).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(await g.execute(peekRecords, { toolCallId: "call_1" })).toBe(ACCESS_ENDED_TOOL_RESULT);
     expect(state.methods).not.toContain("tools/call@moved");
     expect(state.afterRevocation).toEqual([]);
     expect(g.serverResults).toEqual([]);

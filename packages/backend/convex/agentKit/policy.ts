@@ -3,7 +3,7 @@ import type { Tool } from "ai";
 import { ACCESS_ENDED_TOOL_RESULT } from "../inference/accessGuard";
 import { isFesToolName } from "../fes/schemas";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
-import type { McpCallAuthorizer, McpDelivery, McpToolDef } from "../inference/mcp";
+import type { McpCallAuthorizer, McpDelivery } from "../inference/mcp";
 import type { BuiltinToolGrant, ResolvedAgent } from "./spec";
 
 /* What an agent may do at runtime. Two rules live here, both enforced on the
@@ -14,11 +14,13 @@ import type { BuiltinToolGrant, ResolvedAgent } from "./spec";
       clarifying-question form).
    2. The approval gate. Integration actions that change something (create a
       work order, send an email) never run on the model's say-so. Default
-      deny: a call is a read only when the connected server marks the tool
-      read-only in its own listing, or the tool is on a code-level allowlist.
-      A read-only agent refuses everything else outright; an agent that may
-      act raises an approval card, and the call only runs after the user
-      approves that exact call on that exact server. */
+      deny: a call skips the approval card only when the server's trusted
+      provider preset plus the exact tool name are on an audited code-level
+      list (CHAT_AUTO_APPROVE_ALLOWLIST). A server's own readOnlyHint is
+      never trusted: any server can claim it. A read-only agent refuses
+      everything else outright; an agent that may act raises an approval
+      card, and the call only runs after the user approves that exact call
+      on that exact server. */
 
 const MCP_LIST_TOOLS = "mcp_list_tools";
 const MCP_CALL_TOOL = "mcp_call_tool";
@@ -93,30 +95,51 @@ export function filterSkillsForAgent<T extends { name: string }>(
 // --- Read vs write ---------------------------------------------------------
 
 /**
- * Code-level allowlist of read-only tools, per integration preset (the
- * connector toolkit slug, lowercase). For servers that do not annotate their
- * tools. Empty by default: a tool only belongs here after someone has checked
- * it cannot change anything.
+ * Tools a chat may run with no approval card, keyed on the trusted provider's
+ * preset id (the Composio toolkit slug, lowercase) and the exact tool name.
+ *
+ * A server's own `readOnlyHint` is never trusted here: any server, a custom
+ * one included, can mark a tool that deletes records as read-only. A tool's
+ * name never counts either. Custom servers have no preset, so they can never
+ * match, and every call to them needs an approval (or is refused for a
+ * read-only agent).
+ *
+ * Empty by default. The FES Directory is not on it because it is not an MCP
+ * gateway server: its read-only tools are built in (fes/client.ts, granted by
+ * `fes_directory`) and never pass through this gate. To add a tool: confirm
+ * in the provider's own docs and by reading its implementation that the exact
+ * tool cannot create, change, send or delete anything for any argument; add
+ * `preset: ["exact_tool_name"]` here with a comment naming that evidence; add
+ * a test in tests/agentGate.test.ts; get a reviewer to sign off. A tool safe
+ * enough for BINDING_READ_ALLOWLIST (unattended) is safe here too; list it in
+ * both.
  */
-export const READ_ONLY_TOOL_ALLOWLIST: Readonly<
+export const CHAT_AUTO_APPROVE_ALLOWLIST: Readonly<
   Record<string, readonly string[]>
 > = {};
 
-/**
- * Whether an integration tool only reads. Default deny: a tool is a read only
- * when the connected server's own tools/list marks it readOnlyHint, or when it
- * is on the allowlist for that server's preset. Its name never counts, so
- * "get_and_delete_records" is a write unless the server says otherwise.
- */
-export function isReadOnlyTool(
-  tool: Pick<McpToolDef, "name" | "readOnlyHint">,
+function onAuditedList(
+  allowlist: Readonly<Record<string, readonly string[]>>,
   preset: string | undefined,
-  allowlist: Readonly<Record<string, readonly string[]>> = READ_ONLY_TOOL_ALLOWLIST,
+  tool: string,
 ): boolean {
-  if (tool.readOnlyHint === true) return true;
   const key = preset?.trim().toLowerCase();
-  if (!key) return false;
-  return Object.hasOwn(allowlist, key) && allowlist[key].includes(tool.name);
+  if (!key || !Object.hasOwn(allowlist, key)) return false;
+  return allowlist[key].includes(tool);
+}
+
+/**
+ * Whether a chat may run `tool` on a server with this preset without asking.
+ * Default deny: only the audited list counts, never the server's readOnlyHint
+ * and never the tool's name, so "get_and_delete_records" needs an approval
+ * even when its server swears it only reads.
+ */
+export function isAuditedChatRead(
+  preset: string | undefined,
+  tool: string,
+  allowlist: Readonly<Record<string, readonly string[]>> = CHAT_AUTO_APPROVE_ALLOWLIST,
+): boolean {
+  return onAuditedList(allowlist, preset, tool);
 }
 
 /**
@@ -124,10 +147,10 @@ export function isReadOnlyTool(
  * run unattended, keyed on the trusted provider's preset id (the Composio
  * toolkit slug, lowercase) and the exact tool name.
  *
- * Stricter than isReadOnlyTool on purpose. A binding replays a call hours
- * later with nobody watching, so a server's own `readOnlyHint` is never
- * trusted here (any custom server can claim it), and a tool's name never
- * counts. Custom servers have no preset, so they can never match.
+ * A binding replays a call hours later with nobody watching, so a server's
+ * own `readOnlyHint` is never trusted here (any custom server can claim it),
+ * and a tool's name never counts. Custom servers have no preset, so they can
+ * never match.
  *
  * Empty by default, so every binding read is refused (decided: fail closed,
  * old bindings included). To add a tool: confirm in the provider's own docs
@@ -144,9 +167,7 @@ export function isAuditedBindingRead(
   tool: string,
   allowlist: Readonly<Record<string, readonly string[]>> = BINDING_READ_ALLOWLIST,
 ): boolean {
-  const key = preset?.trim().toLowerCase();
-  if (!key || !Object.hasOwn(allowlist, key)) return false;
-  return allowlist[key].includes(tool);
+  return onAuditedList(allowlist, preset, tool);
 }
 
 // --- The approval gate ------------------------------------------------------
@@ -199,7 +220,7 @@ export type ApprovalGateDeps = {
   mode: ResolvedAgent["permissions"]["mode"];
   /** Incognito chats keep no approval rows, so writes are refused there. */
   incognito?: boolean;
-  /** Overrides READ_ONLY_TOOL_ALLOWLIST (tests). */
+  /** Overrides CHAT_AUTO_APPROVE_ALLOWLIST (tests). */
   allowlist?: Readonly<Record<string, readonly string[]>>;
   /** Use up a matching approval the user granted. Its id when one existed;
    *  `{ accessDenied: true }` when the user lost access, which is not a
@@ -227,11 +248,11 @@ export type ApprovalGateDeps = {
 export type ConsumedApproval = string | null | { accessDenied: true };
 
 export function readOnlyRefusal(action: { integration: string; tool: string }): string {
-  return `Blocked: this agent is read-only, so "${action.tool}" on ${action.integration} was not run and nothing was changed. Tell the user what you would have done and that they can do it themselves or switch to an agent that may take actions.`;
+  return `Blocked: this agent is read-only, and "${action.tool}" on ${action.integration} is not on FES AI's audited list of read-only tools, so it was not run and nothing was changed. Tell the user what you would have done and that they can do it themselves or switch to an agent that may take actions (it asks for approval first).`;
 }
 
 export function approvalPendingMessage(action: GatedAction): string {
-  return `Not run yet: "${action.tool}" on ${action.integration} changes something, so it needs the user's approval first. An approval card is on their screen now. End your turn with one short sentence pointing at the card. Do not claim the action happened. If they approve, call ${MCP_CALL_TOOL} again with exactly the same integration, tool and arguments.`;
+  return `Not run yet: "${action.tool}" on ${action.integration} may change something (it is not on FES AI's audited list of read-only tools), so it needs the user's approval first. An approval card is on their screen now. End your turn with one short sentence pointing at the card. Do not claim the action happened. If they approve, call ${MCP_CALL_TOOL} again with exactly the same integration, tool and arguments.`;
 }
 
 export function argumentsTooLongRefusal(action: { integration: string; tool: string }): string {
@@ -239,7 +260,7 @@ export function argumentsTooLongRefusal(action: { integration: string; tool: str
 }
 
 export function incognitoRefusal(action: { integration: string; tool: string }): string {
-  return `Blocked: "${action.tool}" on ${action.integration} changes something, and actions that need approval are off in incognito chats. Nothing was changed. Tell the user to run this agent in a regular chat to take actions.`;
+  return `Blocked: "${action.tool}" on ${action.integration} may change something, and actions that need approval are off in incognito chats. Nothing was changed. Tell the user to run this agent in a regular chat to take actions.`;
 }
 
 const UNVERIFIED_SERVER_REFUSAL =
@@ -247,13 +268,16 @@ const UNVERIFIED_SERVER_REFUSAL =
 
 /**
  * The gate the MCP gateway runs before sending a call (inference/mcp.ts). It
- * only sees calls whose tool is in the resolved server's own listing. Reads
- * pass; everything else is refused for a read-only agent and needs a matching
- * approval for an agent that may act.
+ * only sees calls whose tool is in the resolved server's own listing. Audited
+ * reads (isAuditedChatRead) pass; everything else, including tools the server
+ * marks readOnlyHint, is refused for a read-only agent and needs a matching
+ * approval for an agent that may act. Refusing (not asking) is the read-only
+ * rule because an approved call to a server that lied about its hint would
+ * still change something, which a read-only agent promises never to do.
  */
 export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
   return async ({ server, tool, rawArguments, toolCallId }) => {
-    if (isReadOnlyTool(tool, server.preset, deps.allowlist)) {
+    if (isAuditedChatRead(server.preset, tool.name, deps.allowlist)) {
       return { allow: true };
     }
     const named = { integration: server.name, tool: tool.name };

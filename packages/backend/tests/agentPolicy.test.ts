@@ -5,7 +5,8 @@ import {
   AGENT_BASE_TOOLS,
   applyAgentToolPolicy,
   canonicalArguments,
-  isReadOnlyTool,
+  isAuditedChatRead,
+  CHAT_AUTO_APPROVE_ALLOWLIST,
   withAgentPrompt,
 } from "../convex/agentKit/policy";
 import {
@@ -182,16 +183,20 @@ describe("read vs write", () => {
       "get_and_delete_records",
       "frobnicate",
     ]) {
-      expect(isReadOnlyTool({ name }, undefined)).toBe(false);
+      expect(isAuditedChatRead(undefined, name)).toBe(false);
+      expect(isAuditedChatRead("gmail", name)).toBe(false);
     }
   });
 
-  test("the server's readOnlyHint or a preset allowlist makes a read", () => {
-    expect(isReadOnlyTool({ name: "anything", readOnlyHint: true }, undefined)).toBe(true);
+  test("only the audited preset list makes a read; the shipped list is empty", () => {
+    expect(CHAT_AUTO_APPROVE_ALLOWLIST).toEqual({});
     const allowlist = { acme: ["peek"] };
-    expect(isReadOnlyTool({ name: "peek" }, "ACME", allowlist)).toBe(true);
-    expect(isReadOnlyTool({ name: "peek" }, "other", allowlist)).toBe(false);
-    expect(isReadOnlyTool({ name: "toString" }, "constructor", allowlist)).toBe(false);
+    expect(isAuditedChatRead("ACME", "peek", allowlist)).toBe(true);
+    expect(isAuditedChatRead("acme", "PEEK", allowlist)).toBe(false);
+    expect(isAuditedChatRead("other", "peek", allowlist)).toBe(false);
+    expect(isAuditedChatRead(undefined, "peek", allowlist)).toBe(false);
+    expect(isAuditedChatRead("constructor", "toString", allowlist)).toBe(false);
+    expect(isAuditedChatRead("__proto__", "peek", allowlist)).toBe(false);
   });
 
   test("arguments compare in a stable form", () => {

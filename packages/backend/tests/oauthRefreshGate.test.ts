@@ -164,3 +164,101 @@ test("a token endpoint that answers with a rejection still marks the grant expir
   });
   expect(expired).toEqual(["server_1"]);
 });
+
+/* Only an OAuth error answer proves a grant is dead. A provider outage, a
+   rate limit or an unreadable answer sits the server out for this use and
+   leaves the row alone, so the user is not asked to reconnect for nothing. */
+
+async function refreshWith(reply: () => Response) {
+  globalThis.fetch = (async () => reply()) as typeof fetch;
+  const expired: { serverId: string; expectedRefreshTokenCipher?: string }[] = [];
+  const configs = await resolveMcpServerConfigs([row], {
+    persistRefreshedTokens: async () => {},
+    onAuthExpired: async ({ serverId, expectedRefreshTokenCipher }) => {
+      expired.push({ serverId, expectedRefreshTokenCipher });
+    },
+  });
+  return { configs, expired };
+}
+
+for (const status of [500, 502, 503, 504]) {
+  test(`a refresh answered HTTP ${status} sits out and does not mark the grant expired`, async () => {
+    const { configs, expired } = await refreshWith(
+      () => new Response("<html>Bad gateway</html>", { status }),
+    );
+    expect(configs).toEqual([]);
+    expect(expired).toEqual([]);
+  });
+}
+
+test("a 5xx that carries an OAuth-looking error still does not mark the grant expired", async () => {
+  const { expired } = await refreshWith(() =>
+    Response.json({ error: "server_error" }, { status: 503 }),
+  );
+  expect(expired).toEqual([]);
+});
+
+test("a 429 with an error field is about the request, not the grant", async () => {
+  const { expired } = await refreshWith(() =>
+    Response.json({ error: "slow_down" }, { status: 429 }),
+  );
+  expect(expired).toEqual([]);
+});
+
+test("a 2xx that isn't JSON, or has no access_token, does not mark the grant expired", async () => {
+  for (const reply of [
+    () => new Response("not json", { status: 200 }),
+    () => Response.json({ token_type: "bearer" }),
+  ]) {
+    const { configs, expired } = await refreshWith(reply);
+    expect(configs).toEqual([]);
+    expect(expired).toEqual([]);
+  }
+});
+
+test("a 4xx with no OAuth error field does not mark the grant expired", async () => {
+  const { expired } = await refreshWith(() => new Response("Not Found", { status: 404 }));
+  expect(expired).toEqual([]);
+});
+
+test("an OAuth error answer marks the grant expired, naming the grant that was rejected", async () => {
+  for (const reply of [
+    () => Response.json({ error: "invalid_client" }, { status: 401 }),
+    // Some providers answer an OAuth error with 200.
+    () => Response.json({ error: "bad_refresh_token" }, { status: 200 }),
+  ]) {
+    const { expired } = await refreshWith(reply);
+    expect(expired).toEqual([
+      { serverId: "server_1", expectedRefreshTokenCipher: row.oauth!.refreshTokenCipher },
+    ]);
+  }
+});
+
+/* The refreshed grant is saved with compare-and-set. The save names the
+   grant it refreshed; when the row moved on (or the seat ended) the save is
+   "stale", and the new token is never used. */
+
+test("the save names the stored grant it refreshed", async () => {
+  tokenServer();
+  const saves: { expectedRefreshTokenCipher: string }[] = [];
+  await resolveMcpServerConfigs([row], {
+    persistRefreshedTokens: async ({ expectedRefreshTokenCipher }) => {
+      saves.push({ expectedRefreshTokenCipher });
+      return "updated";
+    },
+  });
+  expect(saves).toEqual([{ expectedRefreshTokenCipher: row.oauth!.refreshTokenCipher! }]);
+});
+
+test("a stale save sits the server out, never uses the token and never marks it expired", async () => {
+  tokenServer();
+  const expired: string[] = [];
+  const configs = await resolveMcpServerConfigs([row], {
+    persistRefreshedTokens: async () => "stale",
+    onAuthExpired: async ({ serverId }) => {
+      expired.push(serverId);
+    },
+  });
+  expect(configs).toEqual([]);
+  expect(expired).toEqual([]);
+});

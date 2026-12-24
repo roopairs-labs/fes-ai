@@ -2192,23 +2192,24 @@ export async function runAssistantTurn(
             // through the turn's access gate and stops with the turn.
             fetch: gatedFetch(access),
             signal: abortController.signal,
-            persistRefreshedTokens: async (tokens) => {
-              await runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
+            persistRefreshedTokens: (tokens) =>
+              runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
                 serverId: tokens.serverId as Id<"mcpServers">,
                 accessTokenCipher: tokens.accessTokenCipher,
                 refreshTokenCipher: tokens.refreshTokenCipher,
                 expiresAt: tokens.expiresAt,
-              });
-            },
+                expectedRefreshTokenCipher: tokens.expectedRefreshTokenCipher,
+              }),
             // A grant that won't refresh used to just vanish from the turn:
             // the model was told the integration wasn't connected, the user
             // was told nothing at all, and settings still said "Ready to
             // use". Record it so the app can ask for the reconnect.
-            onAuthExpired: async ({ serverId, reason }) => {
+            onAuthExpired: async ({ serverId, reason, expectedRefreshTokenCipher }) => {
               await runMutation(internal.mcpServers.markAuthExpired, {
                 id: serverId as Id<"mcpServers">,
                 reason,
                 at: Date.now(),
+                ...(expectedRefreshTokenCipher ? { expectedRefreshTokenCipher } : {}),
               });
             },
           });

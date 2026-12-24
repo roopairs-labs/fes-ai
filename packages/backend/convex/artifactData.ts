@@ -530,22 +530,23 @@ async function runDeclaredBinding(
   try {
     servers = await resolveMcpServerConfigs([row], {
       fetch: gatedFetch(access),
-      persistRefreshedTokens: async (tokens) => {
-        await ctx.runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
+      persistRefreshedTokens: (tokens) =>
+        ctx.runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
           serverId: tokens.serverId as Id<"mcpServers">,
           accessTokenCipher: tokens.accessTokenCipher,
           refreshTokenCipher: tokens.refreshTokenCipher,
           expiresAt: tokens.expiresAt,
-        });
-      },
+          expectedRefreshTokenCipher: tokens.expectedRefreshTokenCipher,
+        }),
       // A dashboard is often the first thing to notice a dead grant, hours
       // after the chat that built it. Record it so the user is told where
       // integrations live, instead of staring at an empty card.
-      onAuthExpired: async ({ serverId, reason }) => {
+      onAuthExpired: async ({ serverId, reason, expectedRefreshTokenCipher }) => {
         await ctx.runMutation(internal.mcpServers.markAuthExpired, {
           id: serverId as Id<"mcpServers">,
           reason,
           at: Date.now(),
+          ...(expectedRefreshTokenCipher ? { expectedRefreshTokenCipher } : {}),
         });
       },
     });

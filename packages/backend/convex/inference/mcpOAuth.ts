@@ -330,15 +330,62 @@ export type TokenTransport = { fetch?: typeof fetch; signal?: AbortSignal };
 /**
  * A token request whose outcome we can't know: it was lost in flight (a
  * network error or abort after it was handed to fetch, so the provider may
- * have rotated the refresh token) or the endpoint answered with a redirect
- * instead of an answer. Not proof the grant is dead, so callers must not
- * mark the sign-in expired; they skip this use and revalidate next time.
+ * have rotated the refresh token), or the endpoint answered with a redirect,
+ * a 5xx (or 408/429), a body that isn't JSON, or neither a token nor an OAuth
+ * error. Not proof the grant is dead, so callers must not mark the sign-in
+ * expired; they skip this use and revalidate next time. Only
+ * TokenRequestRejectedError means the grant is gone.
  */
 export class TokenRequestUnknownError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
     this.name = "TokenRequestUnknownError";
   }
+}
+
+/**
+ * The token endpoint answered with an OAuth error (RFC 6749 section 5.2): a
+ * 4xx, or a 2xx some providers use, whose JSON body has a string `error`
+ * such as `invalid_grant`. The only answer that proves the grant is dead, so
+ * the only one callers may treat as an expired sign-in.
+ */
+export class TokenRequestRejectedError extends Error {
+  constructor(
+    readonly error: string,
+    readonly status: number,
+    description?: string,
+  ) {
+    super(
+      `Token request was rejected (HTTP ${status}): ${error}${
+        description ? `: ${description.slice(0, 200)}` : ""
+      }`,
+    );
+    this.name = "TokenRequestRejectedError";
+  }
+}
+
+/**
+ * A refresh worked, but the row no longer holds the grant that was refreshed
+ * (a reconnect, a disconnect or another refresh landed first) or its owner's
+ * seat ended, so the new tokens were not saved (mcpOAuthFlow
+ * updateOAuthTokens answered "stale"). Not an expired sign-in: callers sit
+ * this use out and leave the row alone.
+ */
+export class GrantChangedError extends Error {
+  constructor() {
+    super("The integration's sign-in changed while it was being refreshed.");
+    this.name = "GrantChangedError";
+  }
+}
+
+/** The OAuth `error` code in a token answer's body, if it has one. */
+function oauthErrorIn(body: unknown): { error: string; description?: string } | null {
+  if (!body || typeof body !== "object") return null;
+  const record = body as Record<string, unknown>;
+  const error = asString(record.error);
+  if (!error) return null;
+  const description = asString(record.error_description);
+  return { error, ...(description ? { description } : {}) };
 }
 
 async function postToken(
@@ -387,20 +434,44 @@ async function postToken(
       `Token endpoint redirected (HTTP ${res.status}) instead of answering.`,
     );
   }
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(
-      `Token request failed (HTTP ${res.status})${text ? `: ${text.slice(0, 200)}` : ""}`,
+  // Only an OAuth error answer proves the grant is dead. A 5xx, a 408 or
+  // 429, a body that isn't JSON, or an answer with neither a token nor an
+  // OAuth error says nothing about the grant: outcome unknown, so the caller
+  // sits this use out instead of asking the user to reconnect.
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch (error) {
+    if (transport.signal?.aborted) throw error;
+    throw new TokenRequestUnknownError(
+      `Token endpoint answered HTTP ${res.status} with a body that isn't JSON.`,
+      { cause: error },
     );
   }
-  const data = (await res.json()) as Record<string, unknown>;
-  const accessToken = asString(data.access_token);
-  if (!accessToken) throw new Error("Token response had no access_token.");
+  const record =
+    data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  const accessToken = asString(record.access_token);
+  if (!res.ok || !accessToken) {
+    const oauthError = oauthErrorIn(record);
+    // A 4xx is the endpoint's own refusal; 408 and 429 are about the
+    // request, not the grant. Some providers answer an OAuth error with 200.
+    const refusal =
+      res.ok ||
+      (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429);
+    if (oauthError && refusal) {
+      throw new TokenRequestRejectedError(oauthError.error, res.status, oauthError.description);
+    }
+    throw new TokenRequestUnknownError(
+      res.ok
+        ? "Token response had no access_token."
+        : `Token request failed (HTTP ${res.status}) without an OAuth error answer.`,
+    );
+  }
   const expiresIn =
-    typeof data.expires_in === "number" ? data.expires_in : undefined;
+    typeof record.expires_in === "number" ? record.expires_in : undefined;
   return {
     accessToken,
-    refreshToken: asString(data.refresh_token),
+    refreshToken: asString(record.refresh_token),
     expiresAt: expiresIn ? Date.now() + expiresIn * 1000 : undefined,
   };
 }
@@ -490,8 +561,10 @@ const REFRESH_SKEW_MS = 60_000;
 /**
  * Return a usable access token for an OAuth server, refreshing first when the
  * current one is missing or about to expire. `onRefreshed` persists the new
- * tokens (re-encrypting them) before they're handed back. Returns null when the
- * server has never been connected and can't be refreshed.
+ * tokens (re-encrypting them) before they're handed back, and throws
+ * GrantChangedError when the save was refused as stale, so a token for a
+ * grant the row no longer holds is never used. Returns null when the server
+ * has never been connected and can't be refreshed.
  */
 export async function resolveBearer(
   oauth: DecryptedOAuth,

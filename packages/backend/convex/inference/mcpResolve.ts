@@ -3,8 +3,9 @@ import { decryptSecret, encryptSecret } from "./crypto";
 import type { McpHeader, McpServerConfig } from "./mcp";
 import { isAccessDenial } from "../membership/accessGate";
 import {
+  GrantChangedError,
   resolveBearer,
-  TokenRequestUnknownError,
+  TokenRequestRejectedError,
   type OAuthTokens,
   type TokenTransport,
 } from "./mcpOAuth";
@@ -67,16 +68,24 @@ export async function resolveMcpServerConfigs(
     fetch: tokenFetch,
     signal,
   }: {
+    /** Saves a refreshed grant with compare-and-set (mcpOAuthFlow
+     *  updateOAuthTokens): only while the row still holds
+     *  `expectedRefreshTokenCipher` and its owner is seated. "stale" means
+     *  nothing was saved; the server then sits this use out. */
     persistRefreshedTokens: (args: {
       serverId: string;
       accessTokenCipher: string;
       refreshTokenCipher?: string;
       expiresAt?: number;
-    }) => Promise<void>;
-    /** The stored grant stopped working; the row needs a reconnect. */
+      expectedRefreshTokenCipher: string;
+    }) => Promise<"updated" | "stale" | void>;
+    /** The stored grant stopped working; the row needs a reconnect. When the
+     *  provider rejected a refresh, `expectedRefreshTokenCipher` is the grant
+     *  it rejected, so a row that has since moved on is left alone. */
     onAuthExpired?: (args: {
       serverId: string;
       reason: string;
+      expectedRefreshTokenCipher?: string;
     }) => Promise<void>;
     /** Sends an OAuth refresh: the user's gated fetch (membership/accessGate
      *  gatedFetch), so a removed member's grant is never refreshed. A denial
@@ -117,14 +126,18 @@ export async function resolveMcpServerConfigs(
               scope: o.scope,
             },
             async (tokens: OAuthTokens) => {
-              await persistRefreshedTokens({
+              // resolveBearer only refreshes with a refresh token, so the
+              // cipher it came from is always set here.
+              const saved = await persistRefreshedTokens({
                 serverId: server.id,
                 accessTokenCipher: await encryptSecret(tokens.accessToken),
                 refreshTokenCipher: tokens.refreshToken
                   ? await encryptSecret(tokens.refreshToken)
                   : undefined,
                 expiresAt: tokens.expiresAt,
+                expectedRefreshTokenCipher: o.refreshTokenCipher ?? "",
               });
+              if (saved === "stale") throw new GrantChangedError();
             },
             transport,
           );
@@ -147,18 +160,31 @@ export async function resolveMcpServerConfigs(
           // Access ended or the turn stopped: not a dead grant. Say nothing
           // about the row and stop resolving.
           if (isAccessDenial(error) || signal?.aborted) throw error;
-          // Lost in flight or redirected: outcome unknown, not a dead
-          // grant. Sit this use out and leave the row; the next use
-          // revalidates (and a truly dead grant fails then, with an answer).
-          if (error instanceof TokenRequestUnknownError) return null;
-          // The refresh itself was rejected — the grant is gone for good.
-          await onAuthExpired?.({
-            serverId: server.id,
-            reason:
-              error instanceof Error && error.message
-                ? `Sign-in expired: ${error.message}`
-                : "Sign-in expired. Reconnect to keep using this.",
-          });
+          // Only an OAuth error answer (invalid_grant and the like) proves
+          // the grant is gone for good, so only that asks for a reconnect.
+          if (error instanceof TokenRequestRejectedError) {
+            await onAuthExpired?.({
+              serverId: server.id,
+              reason: `Sign-in expired: ${error.message}`,
+              ...(o.refreshTokenCipher
+                ? { expectedRefreshTokenCipher: o.refreshTokenCipher }
+                : {}),
+            });
+            return null;
+          }
+          // Everything else says nothing about the grant: a refresh lost in
+          // flight, redirected, answered 5xx or unreadable
+          // (TokenRequestUnknownError), a row that moved on while we
+          // refreshed (GrantChangedError), or a failure on our side. Sit
+          // this use out and leave the row; the next use revalidates (and a
+          // truly dead grant fails then, with an answer).
+          if (!(error instanceof GrantChangedError)) {
+            console.warn(
+              `[mcp] skipped OAuth server ${server.id} this use: ${
+                error instanceof Error ? error.name : "unknown error"
+              }`,
+            );
+          }
           return null;
         }
       }

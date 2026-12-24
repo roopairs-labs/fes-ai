@@ -58,7 +58,9 @@ export type McpToolDef = {
   description?: string;
   inputSchema?: Record<string, unknown>;
   /** True only when the server's own tools/list marks the tool
-   *  `annotations.readOnlyHint === true`. Never taken from the model. */
+   *  `annotations.readOnlyHint === true`. Never taken from the model, and
+   *  never trusted for approval or bindings (any server can claim it): those
+   *  use the audited lists in agentKit/policy.ts. */
   readOnlyHint?: boolean;
 };
 
@@ -275,8 +277,9 @@ function withTimeout(outer?: AbortSignal): { signal: AbortSignal; done: () => vo
 }
 
 /** A tools/call that left and has no answer: a transport error or deadline
- *  after dispatch, or a reply with no JSON-RPC response in it. The server
- *  may have acted, so an approved call records outcome "unknown". */
+ *  after dispatch, an HTTP 5xx reply, or a reply with no JSON-RPC response in
+ *  it. The server may have acted, so an approved call records outcome
+ *  "unknown". */
 export class McpDeliveryUnknownError extends McpFailureError {
   constructor(diagnostic: McpFailureDiagnostic) {
     super(diagnostic);
@@ -474,10 +477,13 @@ export async function mcpCallTool(
       onCallSent?.();
     });
     if (!res.ok) {
+      const diagnostic = await diagnosticFromHttpResponse(toolName, res);
+      // A 5xx (a gateway's 502/503/504 included) can come from a proxy after
+      // the server already ran the call, so it proves nothing about the
+      // outcome. Only a 4xx is the server's own refusal.
+      if (res.status >= 500) throw new McpDeliveryUnknownError(diagnostic);
       answered = true;
-      throw new McpFailureError(
-        await diagnosticFromHttpResponse(toolName, res),
-      );
+      throw new McpFailureError(diagnostic);
     }
     const msg = await readRpcMessage(res, 3);
     if (!msg || (msg.result === undefined && !msg.error)) {
@@ -515,6 +521,7 @@ export async function mcpCallTool(
   } catch (error) {
     if (error instanceof AccessEndedError) throw error;
     if (outer?.aborted) throw new McpAbortedError();
+    if (error instanceof McpDeliveryUnknownError) throw error;
     if (error instanceof McpFailureError && answered) throw error;
     const diagnostic = withMcpOperation(
       diagnosticFromThrownError(toolName, error),

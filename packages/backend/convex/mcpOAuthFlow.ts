@@ -18,7 +18,7 @@ import {
   randomToken,
 } from "./inference/mcpOAuth";
 import { siteUrl } from "./site";
-import { action, mutation } from "./membership/guard";
+import { action, isStillAllowed, mutation } from "./membership/guard";
 
 // The OAuth side of MCP servers: Dynamic Client Registration, the
 // authorization-code + PKCE flow, the redirect callback, and token refresh.
@@ -101,7 +101,12 @@ export const getFlowAndServer = internalQuery({
   },
 });
 
-/** Store the freshly exchanged tokens on the server and close the flow. */
+/**
+ * Store the freshly exchanged tokens on the server and close the flow. Only
+ * while the flow is still open for this server (a newer Connect deletes it)
+ * and the server's owner is still seated; otherwise nothing is stored, the
+ * flow is closed, and the answer says why.
+ */
 export const completeOAuth = internalMutation({
   args: {
     flowId: v.id("mcpOAuthFlows"),
@@ -110,51 +115,85 @@ export const completeOAuth = internalMutation({
     refreshTokenCipher: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
   },
+  returns: v.union(v.literal("stored"), v.literal("stale"), v.literal("access")),
   handler: async (
     ctx,
     { flowId, serverId, accessTokenCipher, refreshTokenCipher, expiresAt },
   ) => {
     const server = await ctx.db.get(serverId);
-    if (server?.oauth) {
-      await ctx.db.patch(serverId, {
-        oauth: {
-          ...server.oauth,
-          accessTokenCipher,
-          refreshTokenCipher,
-          expiresAt,
-          connected: true,
-        },
-        lastConnectedAt: Date.now(),
-        lastError: undefined,
-        // A fresh grant is exactly what the "sign-in expired" banner was
-        // asking for; retire it in the same write.
-        authExpiredAt: undefined,
-        // A new grant may be a different account: void agent approvals
-        // bound to the old one (agentKit/binding.ts).
-        authRevision: Date.now(),
-        updatedAt: Date.now(),
-      });
-    }
     const flow = await ctx.db.get(flowId);
-    if (flow) await ctx.db.delete(flowId);
-    return null;
+    if (!flow || flow.serverId !== serverId || !server?.oauth) {
+      if (flow) await ctx.db.delete(flowId);
+      return "stale" as const;
+    }
+    if (!(await isStillAllowed(ctx, server.userId))) {
+      await ctx.db.delete(flowId);
+      return "access" as const;
+    }
+    await ctx.db.patch(serverId, {
+      oauth: {
+        ...server.oauth,
+        accessTokenCipher,
+        refreshTokenCipher,
+        expiresAt,
+        connected: true,
+      },
+      lastConnectedAt: Date.now(),
+      lastError: undefined,
+      // A fresh grant is exactly what the "sign-in expired" banner was
+      // asking for; retire it in the same write.
+      authExpiredAt: undefined,
+      // A new grant may be a different account: void agent approvals
+      // bound to the old one (agentKit/binding.ts).
+      authRevision: Date.now(),
+      updatedAt: Date.now(),
+    });
+    await ctx.db.delete(flowId);
+    return "stored" as const;
   },
 });
 
-/** Replace just the tokens after a silent refresh (from the stream/test path). */
+/**
+ * Replace just the tokens after a silent refresh (the stream, a data binding
+ * or a connection test), with compare-and-set: only while the row still
+ * holds the grant that was refreshed and its owner is still seated.
+ *
+ * `expectedRefreshTokenCipher` is the stored refresh token cipher the
+ * refresh started from. Every grant write (a reconnect, a disconnect,
+ * another refresh) stores a fresh cipher (encryptSecret uses a random IV),
+ * so an equal cipher means nothing replaced the grant in between. Otherwise,
+ * or when the owner's seat has ended, nothing is written and the answer is
+ * "stale": the caller drops the new tokens and sits that use out. A call
+ * without `expectedRefreshTokenCipher` (an older caller) is always stale.
+ */
 export const updateOAuthTokens = internalMutation({
   args: {
     serverId: v.id("mcpServers"),
     accessTokenCipher: v.string(),
     refreshTokenCipher: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
+    expectedRefreshTokenCipher: v.optional(v.string()),
   },
+  returns: v.union(v.literal("updated"), v.literal("stale")),
   handler: async (
     ctx,
-    { serverId, accessTokenCipher, refreshTokenCipher, expiresAt },
+    {
+      serverId,
+      accessTokenCipher,
+      refreshTokenCipher,
+      expiresAt,
+      expectedRefreshTokenCipher,
+    },
   ) => {
     const server = await ctx.db.get(serverId);
-    if (!server?.oauth) return null;
+    if (!server?.oauth) return "stale" as const;
+    if (
+      !expectedRefreshTokenCipher ||
+      server.oauth.refreshTokenCipher !== expectedRefreshTokenCipher
+    ) {
+      return "stale" as const;
+    }
+    if (!(await isStillAllowed(ctx, server.userId))) return "stale" as const;
     await ctx.db.patch(serverId, {
       oauth: {
         ...server.oauth,
@@ -167,7 +206,7 @@ export const updateOAuthTokens = internalMutation({
       authExpiredAt: undefined,
       updatedAt: Date.now(),
     });
-    return null;
+    return "updated" as const;
   },
 });
 
@@ -366,13 +405,17 @@ export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
     const refreshTokenCipher = tokens.refreshToken
       ? await encryptSecret(tokens.refreshToken)
       : undefined;
-    await ctx.runMutation(internal.mcpOAuthFlow.completeOAuth, {
+    const stored = await ctx.runMutation(internal.mcpOAuthFlow.completeOAuth, {
       flowId: flow._id,
       serverId: server._id,
       accessTokenCipher,
       refreshTokenCipher,
       expiresAt: tokens.expiresAt,
     });
+    if (stored === "access") return fail("Your FES AI access has ended.");
+    if (stored === "stale") {
+      return fail("This sign-in link has expired. Try connecting again.");
+    }
     return new Response(callbackHtml({ ok: true, name: server.name }), {
       status: 200,
       headers: { "Content-Type": "text/html; charset=utf-8" },
