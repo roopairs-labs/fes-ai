@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import schema from "../schema";
 
-/* Installing a store skill is an action: the guarded builder checks the seat,
-   then the action waits on Autumn for the plan before the internal mutation
-   writes the install. A member removed during that wait must not get the
-   install row, so the write re-reads the seat in its own transaction. */
+/* Store installs (skills and integrations) are actions: the guarded builder
+   checks the seat, then the action waits on Autumn for the plan before an
+   internal mutation writes the install. A member removed during that wait
+   must not get the install row, so each write re-reads the seat in its own
+   transaction. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 
@@ -28,6 +29,7 @@ function setup() {
   return convexTest(schema, modules);
 }
 type T = ReturnType<typeof setup>;
+type Listings = Awaited<ReturnType<typeof seed>>;
 
 async function code(promise: Promise<unknown>): Promise<string | undefined> {
   try {
@@ -65,19 +67,51 @@ async function seed(t: T) {
       createdAt: now,
       updatedAt: now,
     });
-    return { seat, skillId };
+    // No auth and no Composio, so installing writes a row and connects nothing.
+    const integrationId = await ctx.db.insert("integrations", {
+      userId: "dev",
+      name: "Parts lookup",
+      mcpUrl: "https://mcp.parts.test/mcp",
+      authMode: "none",
+      enabled: true,
+      status: "approved",
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { seat, skillId, integrationId };
   });
-}
-
-async function installsFor(t: T, userId: string) {
-  return await t.run(async (ctx) =>
-    (await ctx.db.query("skillInstalls").collect()).filter((row) => row.userId === userId),
-  );
 }
 
 async function memberships(t: T) {
   return await t.run(async (ctx) => await ctx.db.query("memberships").collect());
 }
+
+const stores = [
+  {
+    store: "skillStore",
+    install: (t: T, subject: string, ids: Listings) =>
+      t.withIdentity({ subject }).action(api.skillStore.install, { id: ids.skillId }),
+    installedListings: (t: T, userId: string) =>
+      t.run(async (ctx) =>
+        (await ctx.db.query("skillInstalls").collect())
+          .filter((row) => row.userId === userId)
+          .map((row) => row.skillId as string),
+      ),
+    listing: (ids: Listings) => ids.skillId as string,
+  },
+  {
+    store: "integrationStore",
+    install: (t: T, subject: string, ids: Listings) =>
+      t.withIdentity({ subject }).action(api.integrationStore.install, { id: ids.integrationId }),
+    installedListings: (t: T, userId: string) =>
+      t.run(async (ctx) =>
+        (await ctx.db.query("mcpServers").collect())
+          .filter((row) => row.userId === userId)
+          .map((row) => row.integrationId as string),
+      ),
+    listing: (ids: Listings) => ids.integrationId as string,
+  },
+];
 
 beforeEach(() => {
   vi.stubEnv("FES_ACCESS_MODE", "invite_only");
@@ -91,51 +125,44 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("skillStore.install", () => {
+describe.each(stores)("$store install", ({ install, installedListings, listing }) => {
   test("a member removed while the plan check is in flight gets no install", async () => {
     const t = setup();
-    const { seat, skillId } = await seed(t);
+    const ids = await seed(t);
     plan.duringCheck = async () => {
       await t.run(async (ctx) => {
-        await ctx.db.patch(seat, { status: "removed", updatedAt: Date.now() });
+        await ctx.db.patch(ids.seat, { status: "removed", updatedAt: Date.now() });
       });
     };
-    const before = await t.run(async (ctx) => await ctx.db.get(seat));
+    const before = await t.run(async (ctx) => await ctx.db.get(ids.seat));
 
-    const denied = await code(
-      t.withIdentity({ subject: "bob" }).action(api.skillStore.install, { id: skillId }),
-    );
+    const denied = await code(install(t, "bob", ids));
 
     expect(denied).toBe("NOT_A_MEMBER");
-    expect(await installsFor(t, "bob")).toEqual([]);
+    expect(await installedListings(t, "bob")).toEqual([]);
     expect(await memberships(t)).toEqual([{ ...before, status: "removed", updatedAt: expect.any(Number) }]);
   });
 
   test("an active member installs, and no seat is written", async () => {
     const t = setup();
-    const { skillId } = await seed(t);
+    const ids = await seed(t);
     const seatsBefore = await memberships(t);
 
-    const { installId } = await t
-      .withIdentity({ subject: "bob" })
-      .action(api.skillStore.install, { id: skillId });
+    await install(t, "bob", ids);
 
-    const installs = await installsFor(t, "bob");
-    expect(installs.map((row) => [row._id, row.skillId, row.enabled])).toEqual([
-      [installId, skillId, true],
-    ]);
+    expect(await installedListings(t, "bob")).toEqual([listing(ids)]);
     expect(await memberships(t)).toEqual(seatsBefore);
   });
 
   test("public mode still lets any signed-in user install without a seat", async () => {
     vi.stubEnv("FES_ACCESS_MODE", "public");
     const t = setup();
-    const { skillId } = await seed(t);
+    const ids = await seed(t);
     const seatsBefore = await memberships(t);
 
-    await t.withIdentity({ subject: "carol" }).action(api.skillStore.install, { id: skillId });
+    await install(t, "carol", ids);
 
-    expect((await installsFor(t, "carol")).map((row) => row.skillId)).toEqual([skillId]);
+    expect(await installedListings(t, "carol")).toEqual([listing(ids)]);
     expect(await memberships(t)).toEqual(seatsBefore);
   });
 });
