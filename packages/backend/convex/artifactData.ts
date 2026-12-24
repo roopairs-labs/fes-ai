@@ -14,11 +14,13 @@ import {
   parseArgsObject,
   parseBindingPayload,
   readDeclaredSource,
+  BINDING_ACCESS_ENDED_ERROR,
   BINDING_MAX_RESULT_CHARS,
 } from "./inference/bindingRead";
 import { isComposioReady } from "./connectors/state";
 import { applyChartBinding } from "./inference/chartBinding";
 import { resolveMcpServerConfigs, type StoredMcpServer } from "./inference/mcpResolve";
+import { accessGateFor } from "./membership/accessGate";
 import { action, isStillAllowed } from "./membership/guard";
 import type { ArtifactBinding } from "./validators";
 
@@ -86,6 +88,9 @@ export const userServers = internalQuery({
       .filter((s) => s.enabled && isComposioReady(s))
       .map((s) => ({
         id: s._id as string,
+        ...(s.composio && "toolkit" in s.composio
+          ? { preset: s.composio.toolkit.toLowerCase() }
+          : {}),
         name: s.name,
         url: s.url,
         authMode: s.authMode ?? "headers",
@@ -471,6 +476,13 @@ async function runDeclaredBinding(
     };
   }
 
+  // The same gate as a chat turn's MCP dispatch (membership/accessGate):
+  // the seat is re-read before the OAuth refresh and before every request
+  // the read sends, so a member removed mid-read sends nothing more.
+  const access = accessGateFor(ctx, userId);
+  if (!(await access.allowed())) {
+    return { ok: false, error: BINDING_ACCESS_ENDED_ERROR };
+  }
   const stored = await ctx.runQuery(internal.artifactData.userServers, {
     userId,
   });
@@ -501,14 +513,16 @@ async function runDeclaredBinding(
     tool: binding.tool,
     args,
     maxChars: BINDING_MAX_RESULT_CHARS,
+    beforeRequest: () => access.allowed(),
   });
 
   if (!result.ok) {
-    // A missing integration is a state of the account, not of the data: it
-    // flips the instant the user reconnects, so remembering it would just
-    // make the fix look like it didn't work. Everything else gets the short
-    // failure TTL, which is enough to absorb a remount storm.
-    if (result.kind !== "not-connected") {
+    // A missing integration or ended access is a state of the account, not
+    // of the data: it flips the instant the user reconnects or is seated
+    // again, so remembering it would just make the fix look like it didn't
+    // work. Everything else gets the short failure TTL, which is enough to
+    // absorb a remount storm.
+    if (result.kind !== "not-connected" && result.kind !== "access-ended") {
       await ctx.runMutation(internal.artifactData.writeCachedBinding, {
         scope,
         bindingId,

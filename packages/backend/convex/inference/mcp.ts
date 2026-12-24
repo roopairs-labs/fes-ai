@@ -169,6 +169,8 @@ async function mcpFetch(
   let current = new URL(url);
   for (let hop = 0; ; hop += 1) {
     if (beforeRequest && !(await beforeRequest())) throw new AccessEndedError();
+    // An aborted signal means this hop never leaves, so it isn't dispatched.
+    if (init.signal?.aborted) throw new Error("The integration request was cancelled.");
     onDispatch?.();
     const res = await fetch(current, { ...init, redirect: "manual" });
     const location =
@@ -248,19 +250,50 @@ async function handshake(
   return sessionId;
 }
 
-function withTimeout(): { signal: AbortSignal; done: () => void } {
+/**
+ * The signal every request of one list or call carries: aborted by the
+ * per-request timeout, or by `outer` (the chat turn's abort signal, fired on
+ * a stop or when access ends), whichever comes first. fetch rejects a request
+ * in flight the moment its signal aborts, so a stopped turn stops waiting on
+ * the integration. Whether the server already acted is not knowable then.
+ */
+function withTimeout(outer?: AbortSignal): { signal: AbortSignal; done: () => void } {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  return { signal: controller.signal, done: () => clearTimeout(timer) };
+  const onOuterAbort = () => controller.abort(outer?.reason);
+  if (outer?.aborted) onOuterAbort();
+  else outer?.addEventListener("abort", onOuterAbort, { once: true });
+  return {
+    signal: controller.signal,
+    done: () => {
+      clearTimeout(timer);
+      outer?.removeEventListener("abort", onOuterAbort);
+    },
+  };
+}
+
+/** The error a list or call throws when its caller's signal aborted it. */
+export class McpAbortedError extends Error {
+  constructor() {
+    super("The integration request was cancelled.");
+    this.name = "McpAbortedError";
+  }
 }
 
 /** Connect to a server and list the tools it advertises. */
 export async function mcpListTools(
   url: string,
   headers: McpHeader[],
-  { beforeRequest }: { beforeRequest?: McpBeforeRequest } = {},
+  {
+    beforeRequest,
+    signal: outer,
+  }: {
+    beforeRequest?: McpBeforeRequest;
+    /** Cancels the listing, including a request already in flight. */
+    signal?: AbortSignal;
+  } = {},
 ): Promise<McpToolDef[]> {
-  const { signal, done } = withTimeout();
+  const { signal, done } = withTimeout(outer);
   try {
     const sessionId = await handshake(url, headers, signal, beforeRequest);
     const res = await mcpFetch(url, {
@@ -313,6 +346,7 @@ export async function mcpListTools(
     return defs;
   } catch (error) {
     if (error instanceof AccessEndedError) throw error;
+    if (outer?.aborted) throw new McpAbortedError();
     throw new McpFailureError(
       withMcpOperation(
         diagnosticFromThrownError("tools/list", error),
@@ -376,15 +410,18 @@ export async function mcpCallTool(
     maxChars = MAX_TOOL_RESULT_CHARS,
     beforeRequest,
     onCallSent,
+    signal: outer,
   }: {
     maxChars?: number;
     beforeRequest?: McpBeforeRequest;
+    /** Cancels the call, including a tools/call request already in flight. */
+    signal?: AbortSignal;
     /** Called when the tools/call request itself (not the handshake) is
      *  handed to fetch, so the server may act on it from then on. */
     onCallSent?: () => void;
   } = {},
 ): Promise<McpCallResult> {
-  const { signal, done } = withTimeout();
+  const { signal, done } = withTimeout(outer);
   try {
     const sessionId = await handshake(url, headers, signal, beforeRequest);
     const res = await mcpFetch(url, {
@@ -434,6 +471,7 @@ export async function mcpCallTool(
     };
   } catch (error) {
     if (error instanceof AccessEndedError) throw error;
+    if (outer?.aborted) throw new McpAbortedError();
     throw new McpFailureError(
       withMcpOperation(
         diagnosticFromThrownError(toolName, error),
@@ -503,6 +541,10 @@ function formatToolLine(def: McpToolDef): string {
   });
 }
 
+/** What the model reads when its integration request was cancelled. */
+export const MCP_CANCELLED_TOOL_RESULT =
+  "Cancelled: this reply was stopped while the integration request was in flight. If the request had already been sent, the integration may have acted on it; check before trying again.";
+
 /** The gateway tool that lists what an integration offers. */
 export const MCP_LIST_TOOLS_NAME = "mcp_list_tools";
 /** The gateway tool that runs one of those tools. */
@@ -534,6 +576,7 @@ export function createMcpGatewayTools({
   onServerResult,
   authorize,
   beforeDispatch,
+  signal,
 }: {
   /**
    * Resolves the user's enabled servers (decrypting headers / refreshing OAuth)
@@ -571,6 +614,9 @@ export function createMcpGatewayTools({
    *  server (tools/list, tools/call, the @mention preload). False sends
    *  nothing and touches no server row. */
   beforeDispatch?: () => Promise<boolean>;
+  /** The turn's abort signal (a stop, or access ending). Cancels every
+   *  request this gateway has in flight, tools/call included. */
+  signal?: AbortSignal;
 }): {
   tools: Record<string, Tool>;
   preloadTools: (
@@ -589,6 +635,7 @@ export function createMcpGatewayTools({
     if (existing) return existing;
     const listing = mcpListTools(server.url, server.headers, {
       beforeRequest: dispatchAllowed,
+      ...(signal ? { signal } : {}),
     });
     listings.set(key, listing);
     listing.catch(() => listings.delete(key));
@@ -691,6 +738,8 @@ export function createMcpGatewayTools({
       } catch (error) {
         // Access ended mid-handshake: not a server fault, so no error row.
         if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
+        // The turn was stopped: not a server fault either.
+        if (error instanceof McpAbortedError) return MCP_CANCELLED_TOOL_RESULT;
         const diagnostic = withMcpIntegration(
           diagnosticFromThrownError("tools/list", error),
           server.name,
@@ -816,6 +865,7 @@ export function createMcpGatewayTools({
         def = (await listServerTools(server)).find((d) => d.name === toolName);
       } catch (error) {
         if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
+        if (error instanceof McpAbortedError) return MCP_CANCELLED_TOOL_RESULT;
         return fail(
           server.name,
           createMcpFailureDiagnostic({
@@ -865,6 +915,12 @@ export function createMcpGatewayTools({
         await settle?.({ ok: false, delivery: callSent ? "unknown" : "not_sent" });
         return ACCESS_ENDED_TOOL_RESULT;
       };
+      // A stop (or access ending) aborted the call. Same delivery rule: if
+      // tools/call already left, what the server did is unknown.
+      const cancelled = async () => {
+        await settle?.({ ok: false, delivery: callSent ? "unknown" : "not_sent" });
+        return MCP_CANCELLED_TOOL_RESULT;
+      };
       if (!(await dispatchAllowed())) return endedForAccess();
       try {
         const result = await mcpCallTool(
@@ -877,6 +933,7 @@ export function createMcpGatewayTools({
             onCallSent: () => {
               callSent = true;
             },
+            ...(signal ? { signal } : {}),
           },
         );
         await settle?.({ ok: !result.isError });
@@ -897,6 +954,7 @@ export function createMcpGatewayTools({
         return result.text;
       } catch (error) {
         if (isAccessDenial(error)) return endedForAccess();
+        if (error instanceof McpAbortedError) return cancelled();
         const diagnostic = withMcpIntegration(
           diagnosticFromThrownError(toolName, error),
           server.name,
@@ -946,7 +1004,7 @@ export function createMcpGatewayTools({
         toolLines: defs.slice(0, MAX_MCP_TOOLS).map(formatToolLine),
       };
     } catch (error) {
-      if (isAccessDenial(error)) return null;
+      if (isAccessDenial(error) || error instanceof McpAbortedError) return null;
       const diagnostic = withMcpIntegration(
         diagnosticFromThrownError("tools/list", error),
         server.name,

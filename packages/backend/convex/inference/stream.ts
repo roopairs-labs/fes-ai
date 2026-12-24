@@ -122,7 +122,7 @@ import {
   ImageReferenceError,
   resolveImageReferences,
 } from "./image";
-import { readDeclaredSource } from "./bindingRead";
+import { BINDING_ACCESS_ENDED_ERROR, readDeclaredSource } from "./bindingRead";
 import {
   createMcpGatewayTools,
   isMcpToolName,
@@ -2107,11 +2107,17 @@ export async function runAssistantTurn(
             };
           }
         }
+        // The turn's gate and abort signal, like any gateway call.
+        if (!(await access.allowed())) {
+          return { ok: false as const, error: BINDING_ACCESS_ENDED_ERROR };
+        }
         return await readDeclaredSource({
           servers: await resolveMcpConfigs(),
           integration,
           tool: toolName,
           args: parsedArgs,
+          beforeRequest: () => access.allowed(),
+          signal: abortController.signal,
         });
       };
       // @mentioned integrations get their toolsets fetched ahead of the model
@@ -2163,6 +2169,8 @@ export async function runAssistantTurn(
           authorize: approvalGate,
           // Including the @mention preload, which runs outside any tool call.
           beforeDispatch: () => access.allowed(),
+          // A stop or ended access aborts requests already in flight.
+          signal: abortController.signal,
           onToolsListed: async ({ server, toolCount }) => {
             await captureServerEvent({
               event: "mcp_tools_listed",

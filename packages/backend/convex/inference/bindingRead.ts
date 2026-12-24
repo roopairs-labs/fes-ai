@@ -1,4 +1,11 @@
-import { mcpCallTool, type McpServerConfig } from "./mcp";
+import { isReadOnlyTool } from "../agentKit/policy";
+import { isAccessDenial } from "../membership/accessGate";
+import {
+  mcpCallTool,
+  mcpListTools,
+  type McpBeforeRequest,
+  type McpServerConfig,
+} from "./mcp";
 import { findMcpServer } from "./mcpResolve";
 
 /**
@@ -39,12 +46,14 @@ export type BindingReadResult =
       ok: false;
       error: string;
       /**
-       * Why it failed, for callers that treat the two differently.
-       * "not-connected" is a state of the account — it flips the instant the
-       * user reconnects, so it must never be remembered — where a failed read
-       * is a state of the data and can be cached briefly.
+       * Why it failed, for callers that treat them differently.
+       * "not-connected" and "access-ended" are states of the account: they
+       * flip the instant the user reconnects or gets a seat back, so they must
+       * never be remembered. A failed read is a state of the data and can be
+       * cached briefly. "refused" is the read-only policy saying no: nothing
+       * was sent to the tool.
        */
-      kind: "not-connected" | "read-failed";
+      kind: "not-connected" | "read-failed" | "access-ended" | "refused";
     };
 
 /* --- scopes + argument keys ------------------------------------------------ */
@@ -156,8 +165,26 @@ function keyList(value: Record<string, unknown>): string {
 
 /* --- the read --------------------------------------------------------------- */
 
+/** What a binding read says when the user's access has ended. */
+export const BINDING_ACCESS_ENDED_ERROR =
+  "Your FES AI access has ended, so this data source wasn't read.";
+
+/** What a binding read says when the declared tool isn't a read. */
+export function bindingNotReadOnlyError(server: string, tool: string): string {
+  return `"${tool}" on ${server} isn't marked read-only by the integration, so a data source can't run it. Data sources only read.`;
+}
+
 /**
  * Run one declared read against the user's already-resolved servers.
+ *
+ * The same rules as a chat tool call (inference/mcp.ts gateway), because a
+ * binding is a tool call the model wrote down to be replayed later:
+ *  - `beforeRequest` is the user's access gate (membership/accessGate). It is
+ *    asked before every request and redirect hop in the transport, so a seat
+ *    removed mid-read stops the read at the next hop.
+ *  - only a tool in the server's own tools/list that passes the read-only
+ *    policy (agentKit/policy isReadOnlyTool) runs. There is no approval path
+ *    for a binding: a write is refused before tools/call is sent.
  *
  * Never throws: every caller here is either building a page for someone or
  * handing a correction back to the model, and both want a sentence rather than
@@ -169,6 +196,8 @@ export async function readDeclaredSource({
   tool,
   args,
   maxChars = BINDING_MAX_RESULT_CHARS,
+  beforeRequest,
+  signal,
 }: {
   servers: McpServerConfig[];
   integration: string;
@@ -176,6 +205,10 @@ export async function readDeclaredSource({
   /** The declared arguments, already merged with any extras. */
   args: Record<string, unknown>;
   maxChars?: number;
+  /** The user's access, re-read before each request leaves. */
+  beforeRequest: McpBeforeRequest;
+  /** Cancels requests in flight (the chat turn's abort signal). */
+  signal?: AbortSignal;
 }): Promise<BindingReadResult> {
   const server = findMcpServer(servers, integration);
   if (!server) {
@@ -188,21 +221,49 @@ export async function readDeclaredSource({
           : `"${integration}" isn't connected right now.`,
     };
   }
+  const accessEnded = (): BindingReadResult => ({
+    ok: false,
+    kind: "access-ended",
+    error: BINDING_ACCESS_ENDED_ERROR,
+  });
+  const couldNotRead = (error: unknown): BindingReadResult => ({
+    ok: false,
+    kind: "read-failed",
+    error:
+      error instanceof Error
+        ? `${server.name} couldn't be read: ${error.message}`
+        : `${server.name} couldn't be read.`,
+  });
 
   let result;
   try {
+    const listed = await mcpListTools(server.url, server.headers, {
+      beforeRequest,
+      ...(signal ? { signal } : {}),
+    });
+    const def = listed.find((d) => d.name === tool);
+    if (!def) {
+      return {
+        ok: false,
+        kind: "refused",
+        error: `${server.name} doesn't offer a tool named "${tool}".`,
+      };
+    }
+    if (!isReadOnlyTool(def, server.preset)) {
+      return {
+        ok: false,
+        kind: "refused",
+        error: bindingNotReadOnlyError(server.name, tool),
+      };
+    }
     result = await mcpCallTool(server.url, server.headers, tool, args, {
       maxChars,
+      beforeRequest,
+      ...(signal ? { signal } : {}),
     });
   } catch (error) {
-    return {
-      ok: false,
-      kind: "read-failed",
-      error:
-        error instanceof Error
-          ? `${server.name} couldn't be read: ${error.message}`
-          : `${server.name} couldn't be read.`,
-    };
+    if (isAccessDenial(error)) return accessEnded();
+    return couldNotRead(error);
   }
   if (result.isError) {
     return { ok: false, kind: "read-failed", error: result.text };
