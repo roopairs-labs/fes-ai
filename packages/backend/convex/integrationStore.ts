@@ -14,7 +14,7 @@ import { requireComposioClient } from "./connectors/composioApi";
 import { composioStatus } from "./connectors/state";
 import { isPaidCustomer } from "./inference/billing";
 import { encryptSecret } from "./inference/crypto";
-import { action, query } from "./membership/guard";
+import { action, assertStillAllowed, query } from "./membership/guard";
 
 // The user-facing side of the integration store: browsing approved
 // integrations, installing one, and managing the installs. Registration and
@@ -362,6 +362,8 @@ export const installInternal = internalMutation({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
     const userId = identity.subject;
+    // The action's gate ran before the plan check; the seat may be gone now.
+    await assertStillAllowed(ctx, userId);
 
     const row = await ctx.db.get(args.id);
     if (!row || !isListable(row)) {
