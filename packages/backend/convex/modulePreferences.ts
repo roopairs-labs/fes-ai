@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
-import type { Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { appError, existingSeatMutation, membershipError, query, resolveIdentity } from "./membership/guard";
 import { modulePreferencesValidator } from "./modulePreferences/tables";
 
@@ -39,28 +39,66 @@ export const get = query({
   },
 });
 
-/** Idempotent: saving the stored choice again writes nothing. */
+type Choice = { orders: boolean; requests: boolean };
+
+async function saveChoice(
+  ctx: MutationCtx,
+  workspaceId: Id<"workspaces">,
+  userId: string,
+  row: Doc<"modulePreferences"> | null,
+  { orders, requests }: Choice,
+) {
+  if (!row) {
+    await ctx.db.insert("modulePreferences", { workspaceId, userId, orders, requests, updatedAt: Date.now() });
+  } else if (row.orders !== orders || row.requests !== requests) {
+    await ctx.db.patch(row._id, { orders, requests, updatedAt: Date.now() });
+  }
+  return null;
+}
+
+async function editTarget(ctx: MutationCtx, expectedWorkspaceId: Id<"workspaces">, expectedUserId?: string) {
+  const { workspaceId, userId, membershipId } = await caller(ctx);
+  if (!membershipId || !workspaceId) throw membershipError("NOT_A_MEMBER");
+  if (expectedUserId !== undefined && expectedUserId !== userId) {
+    throw appError("ACCOUNT_CHANGED", "Your account changed. Open Settings and try again.");
+  }
+  if (workspaceId !== expectedWorkspaceId) {
+    throw appError("WORKSPACE_CHANGED", "Your workspace changed. Open Settings and try again.");
+  }
+  return { workspaceId, userId, row: await findRow(ctx, workspaceId, userId) };
+}
+
+/** Previous tabs send the pair. Keep that contract until they have all refreshed. */
 export const save = existingSeatMutation({
   args: { ...modulePreferencesValidator.fields, expectedWorkspaceId: v.id("workspaces") },
   returns: v.null(),
-  handler: async (ctx, { orders, requests, expectedWorkspaceId }) => {
-    const { workspaceId, userId, membershipId } = await caller(ctx);
-    if (!membershipId || !workspaceId) throw membershipError("NOT_A_MEMBER");
-    if (workspaceId !== expectedWorkspaceId) {
-      throw appError("WORKSPACE_CHANGED", "Your workspace changed. Open Settings and try again.");
+  handler: async (ctx, args) => {
+    const { workspaceId, userId, row } = await editTarget(ctx, args.expectedWorkspaceId);
+    return await saveChoice(ctx, workspaceId, userId, row, args);
+  },
+});
+
+/** Setup chooses once. Settings edits a single switch against the latest saved row. */
+export const change = existingSeatMutation({
+  args: {
+    expectedWorkspaceId: v.id("workspaces"),
+    expectedUserId: v.string(),
+    change: v.union(
+      v.object({ kind: v.literal("setup"), ...modulePreferencesValidator.fields }),
+      v.object({ kind: v.literal("toggle"), module: v.union(v.literal("orders"), v.literal("requests")), visible: v.boolean() }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, { expectedWorkspaceId, expectedUserId, change }) => {
+    const { workspaceId, userId, row } = await editTarget(ctx, expectedWorkspaceId, expectedUserId);
+    if (change.kind === "setup") {
+      if (row && (change.orders !== row.orders || change.requests !== row.requests)) {
+        throw appError("ALREADY_CONFIGURED", "Your sidebar was already set up. Change it in Settings.");
+      }
+      return await saveChoice(ctx, workspaceId, userId, row, change);
     }
-    const row = await findRow(ctx, workspaceId, userId);
-    if (!row) {
-      await ctx.db.insert("modulePreferences", {
-        workspaceId,
-        userId,
-        orders,
-        requests,
-        updatedAt: Date.now(),
-      });
-    } else if (row.orders !== orders || row.requests !== requests) {
-      await ctx.db.patch(row._id, { orders, requests, updatedAt: Date.now() });
-    }
-    return null;
+    const next = { orders: row?.orders ?? true, requests: row?.requests ?? true };
+    next[change.module] = change.visible;
+    return await saveChoice(ctx, workspaceId, userId, row, next);
   },
 });

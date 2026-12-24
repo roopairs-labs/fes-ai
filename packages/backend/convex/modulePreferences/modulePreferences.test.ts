@@ -272,6 +272,57 @@ for (const mode of ["public", "invite_only"] as const) {
       expect(await seats(t)).toEqual(afterMove);
     });
 
+    test("two tabs hiding different modules do not undo one another", async () => {
+      const t = convexTest(schema, modules);
+      const { acme } = await seed(t);
+      const alice = t.withIdentity(who("alice"));
+      const hide = (module: "orders" | "requests") => ({
+        expectedWorkspaceId: acme, expectedUserId: "alice",
+        change: { kind: "toggle" as const, module, visible: false },
+      });
+      const tabA = hide("orders");
+      const tabB = hide("requests");
+      await alice.mutation(api.modulePreferences.change, tabA);
+      expect(await alice.query(api.modulePreferences.get, {})).toEqual({ orders: false, requests: true });
+      await alice.mutation(api.modulePreferences.change, tabB);
+      expect(await alice.query(api.modulePreferences.get, {})).toEqual(CHAT_ONLY);
+      const before = await rows(t);
+      await alice.mutation(api.modulePreferences.change, tabA);
+      expect(await rows(t)).toEqual(before);
+    });
+
+    test("a delayed first-time choice never replaces another tab's choice", async () => {
+      const t = convexTest(schema, modules);
+      const { acme } = await seed(t);
+      const alice = t.withIdentity(who("alice"));
+      const setup = { expectedWorkspaceId: acme, expectedUserId: "alice", change: { kind: "setup" as const, ...CHAT_ONLY } };
+      await alice.mutation(api.modulePreferences.change, setup);
+      const before = await rows(t);
+      await alice.mutation(api.modulePreferences.change, setup);
+      expect(await rows(t)).toEqual(before);
+      await alice.mutation(api.modulePreferences.save, { ...EVERYTHING, expectedWorkspaceId: acme });
+      expect(await code(alice.mutation(api.modulePreferences.change, setup))).toBe("ALREADY_CONFIGURED");
+      expect(await alice.query(api.modulePreferences.get, {})).toEqual(EVERYTHING);
+    });
+
+    test("a queued sidebar change cannot land on a teammate's account or the wrong workspace", async () => {
+      const t = convexTest(schema, modules);
+      const { acme, beta } = await seed(t);
+      const payload = { expectedWorkspaceId: acme, expectedUserId: "alice", change: { kind: "setup" as const, ...CHAT_ONLY } };
+      const before = await seats(t);
+      const bob = t.withIdentity(who("bob"));
+      expect(await code(bob.mutation(api.modulePreferences.change, payload))).toBe("ACCOUNT_CHANGED");
+      expect(await code(bob.mutation(api.modulePreferences.change, { ...payload, expectedUserId: "bob", expectedWorkspaceId: beta }))).toBe("WORKSPACE_CHANGED");
+      expect(await code(t.mutation(api.modulePreferences.change, payload))).toBe("NOT_SIGNED_IN");
+      vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "unseated");
+      for (const subject of ["rita", "pat", "unseated"]) {
+        const caller = t.withIdentity(who(subject));
+        expect(await code(caller.mutation(api.modulePreferences.change, { ...payload, expectedUserId: subject }))).toBe("NOT_A_MEMBER");
+      }
+      expect(await rows(t)).toEqual([]);
+      expect(await seats(t)).toEqual(before);
+    });
+
     test("saving changes navigation only, never access", async () => {
       const t = convexTest(schema, modules);
       const { acme } = await seed(t);
