@@ -24,6 +24,10 @@ export const connectAttemptValidator = v.object({
   connectedAccountId: v.string(),
   startedAt: v.number(),
   usedAt: v.optional(v.number()),
+  /** The row's committed account when this attempt started (set by
+   *  rows.setAttempt). A refusal only fails the row closed while the row is
+   *  still on that account, so a stale callback can't close a newer one. */
+  baselineAccountId: v.optional(v.string()),
   /** Set once, when cleanup of this attempt's provider account is queued. */
   cleanupQueuedAt: v.optional(v.number()),
 });

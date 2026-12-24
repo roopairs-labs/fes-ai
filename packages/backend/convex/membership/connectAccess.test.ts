@@ -69,6 +69,9 @@ function fakeComposio(onSession: () => Promise<void> = async () => {}) {
           connected_account_id: "ca_1",
         });
       }
+      if (method === "POST" && path === "/connected_accounts/complete_auth") {
+        return json({ connected_account_id: "ca_1", toolkit_slug: "gmail" });
+      }
       if (method === "GET" && path === "/connected_accounts") {
         const id = url.searchParams.get("connected_account_ids");
         return json({
@@ -96,6 +99,36 @@ async function cleanups(t: T): Promise<string[]> {
   return jobs
     .filter((job) => job.name.includes("deleteOrphanedAccount"))
     .map((job) => (job.args[0] as { connectedAccountId: string }).connectedAccountId);
+}
+
+/** Commit ca_0 on the row, then start a reconnect (setAttempt records ca_0
+ *  as the attempt's baseline; the fake link mints ca_1). */
+async function commitThenReconnect(t: T, serverId: Id<"mcpServers">) {
+  await t.run(async (ctx) => {
+    const row = await ctx.db.get(serverId);
+    const { attempt: _old, ...rest } = row!.composio as Record<string, unknown>;
+    await ctx.db.patch(serverId, {
+      composio: { ...rest, status: "connected", connectedAccountId: "ca_0" } as never,
+    });
+  });
+  await t.withIdentity(ALICE).action(api.connectors.flow.reconnect, { serverId });
+}
+
+/** Run `effect` once, right after the first request whose path ends with `suffix`. */
+function after(suffix: string, effect: () => Promise<void>) {
+  const base = globalThis.fetch;
+  let fired = false;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await base(input, init);
+      if (!fired && new URL(String(input)).pathname.endsWith(suffix)) {
+        fired = true;
+        await effect();
+      }
+      return res;
+    }),
+  );
 }
 
 async function connectorRows(t: T) {
@@ -239,12 +272,7 @@ describe("Composio connect and the seat", () => {
         .withIdentity(ALICE)
         .action(api.connectors.flow.connect, { toolkit: "gmail" });
       // A reconnect: the row already runs on ca_0; this attempt minted ca_1.
-      await t.run(async (ctx) => {
-        const row = await ctx.db.get(serverId);
-        await ctx.db.patch(serverId, {
-          composio: { ...row!.composio!, status: "connected", connectedAccountId: "ca_0" },
-        });
-      });
+      await commitThenReconnect(t, serverId);
       const pending = await t.run((ctx) => ctx.db.get(serverId));
       const attempt = (pending?.composio as { attempt?: { id: string } }).attempt!;
       await removeSeat(t, seatId);
@@ -379,9 +407,9 @@ describe("Composio connect and the seat", () => {
       .withIdentity(ALICE)
       .action(api.connectors.flow.connect, { toolkit: "gmail" });
     await removeSeat(t, seatId);
-    expect(await code(t.mutation(internal.connectors.rows.markConnected, { serverId }))).toBe(
-      "NOT_A_MEMBER",
-    );
+    expect(await t.mutation(internal.connectors.rows.markConnected, { serverId })).toEqual({
+      status: "access-ended",
+    });
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({ status: "pending" });
   });
@@ -395,12 +423,7 @@ describe("a refused reconnect fails closed", () => {
     const { serverId } = await t
       .withIdentity(ALICE)
       .action(api.connectors.flow.connect, { toolkit: "gmail" });
-    await t.run(async (ctx) => {
-      const row = await ctx.db.get(serverId);
-      await ctx.db.patch(serverId, {
-        composio: { ...row!.composio!, status: "connected", connectedAccountId: "ca_0" },
-      });
-    });
+    await commitThenReconnect(t, serverId);
     const pending = await t.run((ctx) => ctx.db.get(serverId));
     const attempt = (pending?.composio as { attempt?: { id: string } }).attempt!;
     return { seatId, calls, serverId, attemptId: attempt.id };
@@ -493,6 +516,119 @@ describe("a refused reconnect fails closed", () => {
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
     const deletes = calls.filter((c) => c.method === "DELETE").map((c) => c.path);
     expect(deletes).not.toContain("/connected_accounts/ca_1");
+  });
+});
+
+describe("baselines and access ending at markConnected", () => {
+  async function reconnectingRow(t: T) {
+    const seatId = await seat(t);
+    const calls = fakeComposio();
+    const { serverId } = await t
+      .withIdentity(ALICE)
+      .action(api.connectors.flow.connect, { toolkit: "gmail" });
+    await commitThenReconnect(t, serverId);
+    const pending = await t.run((ctx) => ctx.db.get(serverId));
+    const attempt = (pending?.composio as { attempt?: { id: string; baselineAccountId?: string } })
+      .attempt!;
+    return { seatId, calls, serverId, attempt };
+  }
+  type Attempt = { usedAt?: number; cleanupQueuedAt?: number };
+
+  test("the attempt records the committed account as its baseline", async () => {
+    const t = setup();
+    const { attempt } = await reconnectingRow(t);
+    expect(attempt.baselineAccountId).toBe("ca_0");
+  });
+
+  test("an older spent callback that finishes after a newer reconnect committed leaves the row connected", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const { serverId, attempt } = await reconnectingRow(t);
+    // While the old callback asks Composio about ca_1, a newer reconnect
+    // starts and commits ca_2.
+    after("/connected_accounts", async () => {
+      await t.run(async (ctx) => {
+        const row = await ctx.db.get(serverId);
+        await ctx.db.patch(serverId, {
+          composio: {
+            ...row!.composio!,
+            attempt: { id: "att_newer", connectedAccountId: "ca_2", startedAt: Date.now(), baselineAccountId: "ca_0" },
+          } as never,
+        });
+      });
+      await t.mutation(internal.connectors.rows.markConnected, {
+        serverId,
+        attemptId: "att_newer",
+        connectedAccountId: "ca_2",
+      });
+    });
+    const res = await t.fetch(
+      callbackUrl({ server: serverId, attempt: attempt.id, status: "success", connected_account_id: "ca_1" }),
+    );
+    expect(await res.text()).not.toContain('"ok":true');
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_2" });
+    expect(row?.authExpiredAt).toBeUndefined();
+  });
+
+  test("markConnected for a removed member closes the row and queues cleanup in its own write", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const { seatId, serverId, attempt } = await reconnectingRow(t);
+    await removeSeat(t, seatId);
+    expect(
+      await t.mutation(internal.connectors.rows.markConnected, {
+        serverId,
+        attemptId: attempt.id,
+        connectedAccountId: "ca_1",
+      }),
+    ).toEqual({ status: "access-ended" });
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "needs_reconnect", connectedAccountId: "ca_0" });
+    const spent = (row?.composio as { attempt?: Attempt }).attempt!;
+    expect(spent.usedAt).toBeDefined();
+    expect(spent.cleanupQueuedAt).toBeDefined();
+    expect(await cleanups(t)).toEqual(["ca_1"]);
+  });
+
+  test("callback route: access ending at markConnected is refused, closes the row, queues one cleanup", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const { seatId, serverId, attempt } = await reconnectingRow(t);
+    after("/connected_accounts", () => removeSeat(t, seatId).then(() => undefined));
+    const res = await t.fetch(
+      callbackUrl({ server: serverId, attempt: attempt.id, status: "success", connected_account_id: "ca_1" }),
+    );
+    expect(await res.text()).toContain("access has ended");
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "needs_reconnect", connectedAccountId: "ca_0" });
+    expect(await cleanups(t)).toEqual(["ca_1"]);
+  });
+
+  test("verifier route: access ending at markConnected is refused, closes the row, queues one cleanup", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const { seatId, serverId } = await reconnectingRow(t);
+    vi.stubEnv("COMPOSIO_CALLBACK_VERIFIER", "on");
+    after("/connected_accounts/complete_auth", () => removeSeat(t, seatId).then(() => undefined));
+    await expect(
+      t.withIdentity(ALICE).action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "su_1" }),
+    ).rejects.toThrow();
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "needs_reconnect", connectedAccountId: "ca_0" });
+    expect(await cleanups(t)).toEqual(["ca_1"]);
   });
 });
 

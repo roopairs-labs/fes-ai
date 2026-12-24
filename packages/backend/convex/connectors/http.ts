@@ -89,6 +89,7 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
         attemptId: check.attemptId,
         connectedAccountId: spend.connectedAccountId,
         userId: row.userId,
+        ...(spend.baselineAccountId ? { baselineAccountId: spend.baselineAccountId } : {}),
       });
     } catch (error) {
       console.warn("[connectors] couldn't queue cleanup for a refused sign-in", error);
@@ -136,6 +137,9 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
         connectedAccountId: check.connectedAccountId,
       },
     );
+    // Access ended at markConnected: it already spent the attempt, queued
+    // cleanup and failed the row closed in its own transaction.
+    if (marked.status === "access-ended") return respond({ ok: false, error: ACCESS_ENDED });
     if (marked.status !== "connected") {
       await queueCleanup();
       return respond({ ok: false, error: STALE });
