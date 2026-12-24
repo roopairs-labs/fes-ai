@@ -20,10 +20,13 @@ import { connectAttemptValidator, type ComposioInstall } from "./validators";
 //
 // Every write that starts or advances a connection (the row, the session,
 // the attempt and its spend, "connected") re-reads the row owner's seat in
-// its own transaction (assertStillAllowed) and throws NOT_A_MEMBER when it
-// has ended. A member removed mid-OAuth therefore never gets a session or a
-// live connection, whichever action or callback drives the step. Failure
-// and removal writes (markError, deleteRow) are not gated.
+// its own transaction and refuses once it has ended: most throw
+// NOT_A_MEMBER (assertStillAllowed); the attempt spend (useAttempt) and
+// markConnected return "access-ended" instead, so the refusal's own writes
+// (spend, cleanup queue, fail closed) commit. A member removed mid-OAuth
+// therefore never gets a session or a live connection, whichever action or
+// callback drives the step. Failure and removal writes (markError,
+// deleteRow) are not gated.
 
 /** Until a session exists the row has no MCP URL; runtime skips it anyway. */
 export const PENDING_URL = COMPOSIO_API_BASE;
@@ -181,7 +184,15 @@ export const setAttempt = internalMutation({
     const install = currentInstall(row);
     if (!row || !install) return null;
     await assertStillAllowed(ctx, row.userId);
-    await patchInstall(ctx, row, { ...install, attempt: args.attempt });
+    // The baseline is read here, server-side, never taken from the caller.
+    const { baselineAccountId: _ignored, ...attempt } = args.attempt;
+    await patchInstall(ctx, row, {
+      ...install,
+      attempt: {
+        ...attempt,
+        ...(install.connectedAccountId ? { baselineAccountId: install.connectedAccountId } : {}),
+      },
+    });
     return null;
   },
 });
@@ -264,9 +275,17 @@ function failClosed(
   row: Doc<"mcpServers">,
   install: ComposioInstall,
   rejectedAccountId: string,
+  /** The refused attempt's baseline: the row's committed account when it
+   *  started. Only a row still on that account is closed, so an older
+   *  callback finishing late never closes a connection made after it. */
+  baselineAccountId: string | undefined,
   now: number,
 ): { install: ComposioInstall; extra: Partial<Doc<"mcpServers">> } {
-  if (!install.connectedAccountId || install.connectedAccountId === rejectedAccountId) {
+  if (
+    !install.connectedAccountId ||
+    install.connectedAccountId === rejectedAccountId ||
+    install.connectedAccountId !== baselineAccountId
+  ) {
     return { install, extra: {} };
   }
   return {
@@ -297,7 +316,7 @@ export const useAttempt = internalMutation({
     ctx,
     args,
   ): Promise<
-    | { status: "fresh"; connectedAccountId: string }
+    | { status: "fresh"; connectedAccountId: string; baselineAccountId?: string }
     | { status: "spent" }
     | { status: "access-ended" }
   > => {
@@ -310,7 +329,11 @@ export const useAttempt = internalMutation({
     const now = Date.now();
     if (await isStillAllowed(ctx, row.userId)) {
       await patchInstall(ctx, row, { ...install, attempt: { ...attempt, usedAt: now } });
-      return { status: "fresh", connectedAccountId: attempt.connectedAccountId };
+      return {
+        status: "fresh",
+        connectedAccountId: attempt.connectedAccountId,
+        ...(attempt.baselineAccountId ? { baselineAccountId: attempt.baselineAccountId } : {}),
+      };
     }
     const queued = await queueOrphanCleanup(
       ctx,
@@ -319,7 +342,13 @@ export const useAttempt = internalMutation({
       attempt.id,
       row.userId,
     );
-    const closed = failClosed(row, install, attempt.connectedAccountId, now);
+    const closed = failClosed(
+      row,
+      install,
+      attempt.connectedAccountId,
+      attempt.baselineAccountId,
+      now,
+    );
     await patchInstall(
       ctx,
       row,
@@ -355,6 +384,8 @@ export const cleanupSpentAttempt = internalMutation({
     connectedAccountId: v.string(),
     /** The row owner, from the row the callback read (the row may be gone). */
     userId: v.string(),
+    /** The spent attempt's baseline, as useAttempt returned it. */
+    baselineAccountId: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<boolean> => {
     const row = await ctx.db.get(args.serverId);
@@ -370,7 +401,13 @@ export const cleanupSpentAttempt = internalMutation({
         attempt.id,
         row.userId,
       );
-      const closed = failClosed(row, install, attempt.connectedAccountId, now);
+      const closed = failClosed(
+        row,
+        install,
+        attempt.connectedAccountId,
+        attempt.baselineAccountId,
+        now,
+      );
       await patchInstall(
         ctx,
         row,
@@ -388,7 +425,13 @@ export const cleanupSpentAttempt = internalMutation({
       row?.userId ?? args.userId,
     );
     if (row && install) {
-      const closed = failClosed(row, install, args.connectedAccountId, now);
+      const closed = failClosed(
+        row,
+        install,
+        args.connectedAccountId,
+        args.baselineAccountId,
+        now,
+      );
       if (closed.install !== install) await patchInstall(ctx, row, closed.install, closed.extra);
     }
     return queued;
@@ -400,14 +443,19 @@ export const cleanupSpentAttempt = internalMutation({
  *  success. */
 export type MarkConnectedResult =
   | { status: "connected"; replaced: string | null }
-  | { status: "stale" };
+  | { status: "stale" }
+  | { status: "access-ended" };
 
 /**
  * Flip a row live. With an `attemptId`, only if that attempt is still the
  * current one, so a stale callback can't overwrite a newer connect. Returns
  * the account this replaced (for best-effort cleanup at Composio), or
- * `stale` when nothing was connected. Throws NOT_A_MEMBER once the owner's
- * seat has ended.
+ * `stale` when nothing was connected.
+ *
+ * Once the owner's seat has ended it returns `access-ended` instead of
+ * throwing, so its own writes commit: the attempt is spent, cleanup of its
+ * provider account is queued and the row fails closed (same baseline rule
+ * as failClosed), all in this transaction. Callers treat it as refused.
  */
 export const markConnected = internalMutation({
   args: {
@@ -422,9 +470,36 @@ export const markConnected = internalMutation({
     if (args.attemptId && install.attempt?.id !== args.attemptId) {
       return { status: "stale" };
     }
-    await assertStillAllowed(ctx, row.userId);
-    const previous = install.connectedAccountId;
     const now = Date.now();
+    if (!(await isStillAllowed(ctx, row.userId))) {
+      const attempt = args.attemptId ? install.attempt : undefined;
+      if (!attempt) return { status: "access-ended" };
+      const queued =
+        attempt.cleanupQueuedAt === undefined &&
+        (await queueOrphanCleanup(ctx, install, attempt.connectedAccountId, attempt.id, row.userId));
+      const closed = failClosed(
+        row,
+        install,
+        attempt.connectedAccountId,
+        attempt.baselineAccountId,
+        now,
+      );
+      await patchInstall(
+        ctx,
+        row,
+        {
+          ...closed.install,
+          attempt: {
+            ...attempt,
+            usedAt: attempt.usedAt ?? now,
+            ...(queued ? { cleanupQueuedAt: now } : {}),
+          },
+        },
+        closed.extra,
+      );
+      return { status: "access-ended" };
+    }
+    const previous = install.connectedAccountId;
     await patchInstall(
       ctx,
       row,

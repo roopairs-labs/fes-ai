@@ -148,6 +148,7 @@ export async function beginConnect(
     const marked = await ctx.runMutation(internal.connectors.rows.markConnected, {
       serverId,
     });
+    if (marked.status === "access-ended") throw membershipError("NOT_A_MEMBER");
     if (marked.status !== "connected") {
       throw new ConvexError("This connector changed while connecting. Try again.");
     }
@@ -257,14 +258,15 @@ export const completeVerifiedAuth = action({
       if (!match) {
         throw new ConvexError("This sign-in doesn't match a connection you started.");
       }
-      // Throws NOT_A_MEMBER if the seat ended during sign-in. No provider
-      // delete follows: any orphaned account is left to the owner or a later
-      // cleanup job, the same as the callback route.
+      // If the seat ended during sign-in, markConnected spends the attempt,
+      // queues cleanup of its account and fails the row closed in its own
+      // transaction, then says so; this route makes no provider call.
       const marked = await ctx.runMutation(internal.connectors.rows.markConnected, {
         serverId: match.serverId,
         attemptId: match.attemptId,
         connectedAccountId,
       });
+      if (marked.status === "access-ended") throw membershipError("NOT_A_MEMBER");
       if (marked.status !== "connected") {
         throw new ConvexError("This sign-in doesn't match a connection you started.");
       }
