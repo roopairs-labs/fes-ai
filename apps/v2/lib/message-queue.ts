@@ -7,6 +7,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import type { AttachmentUpload } from "./attachments";
+import { newClientSendId } from "./client-send-id";
 import { isCustomModelKey, type ThinkingLevel } from "./models";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 
@@ -121,6 +122,8 @@ export function useQueueActions() {
       const result = await enqueue({
         threadId: threadId as Id<"threads">,
         content: text,
+        // One id per enqueue: a repeat of this call can't queue twice.
+        clientSendId: newClientSendId(),
         ...(attachments.length > 0
           ? {
               attachments: attachments.map((file) => ({

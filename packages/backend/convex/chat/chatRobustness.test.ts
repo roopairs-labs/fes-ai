@@ -307,6 +307,67 @@ describe("a refused or no-op reset never voids an approval", () => {
   });
 });
 
+describe("updateAssistantMessage is Stop and nothing else", () => {
+  test("any status but stopped is refused by the validator, nothing written", async () => {
+    const t = setup();
+    const { threadId, assistantId } = await seedThread(t, { status: "streaming", content: "" });
+    const before = await t.run((ctx) => ctx.db.get(assistantId));
+    for (const status of ["complete", "error", "streaming"]) {
+      await expect(
+        t.withIdentity(BOB).mutation(api.messages.updateAssistantMessage, {
+          threadId,
+          messageId: assistantId,
+          content: "x",
+          status,
+        } as never),
+      ).rejects.toThrow(/Validator error/);
+    }
+    expect(await t.run((ctx) => ctx.db.get(assistantId))).toEqual(before);
+  });
+
+  test("phases are refused with a validator error naming them, nothing written", async () => {
+    const t = setup();
+    const { threadId, assistantId } = await seedThread(t, { status: "streaming", content: "" });
+    const before = await t.run((ctx) => ctx.db.get(assistantId));
+    await expect(
+      t.withIdentity(BOB).mutation(api.messages.updateAssistantMessage, {
+        threadId,
+        messageId: assistantId,
+        status: "stopped",
+        phases: [{ kind: "search", query: "vans", sources: 0 }],
+      } as never),
+    ).rejects.toThrow(/phases/);
+    expect(await t.run((ctx) => ctx.db.get(assistantId))).toEqual(before);
+  });
+
+  test("a stop with no content (the retired legacy shape) keeps what the row has", async () => {
+    const t = setup();
+    const { threadId, assistantId } = await seedThread(t, { status: "streaming", content: "partial" });
+    await t.withIdentity(BOB).mutation(api.messages.updateAssistantMessage, {
+      threadId,
+      messageId: assistantId,
+      status: "stopped",
+    });
+    const row = await t.run((ctx) => ctx.db.get(assistantId));
+    expect(row?.status).toBe("stopped");
+    expect(row?.content).toBe("partial");
+  });
+
+  test("frozen text over the message limit is refused, nothing written", async () => {
+    const t = setup();
+    const { threadId, assistantId } = await seedThread(t, { status: "streaming", content: "" });
+    await expect(
+      t.withIdentity(BOB).mutation(api.messages.updateAssistantMessage, {
+        threadId,
+        messageId: assistantId,
+        content: "x".repeat(1_000_001),
+        status: "stopped",
+      }),
+    ).rejects.toThrow(/too long/i);
+    expect((await t.run((ctx) => ctx.db.get(assistantId)))?.status).toBe("streaming");
+  });
+});
+
 describe("updateAssistantMessage on a locked chat", () => {
   test("is refused and writes nothing (locked replies use lockedThreads.ts)", async () => {
     const t = setup();
@@ -321,7 +382,7 @@ describe("updateAssistantMessage on a locked chat", () => {
         threadId,
         messageId: assistantId,
         content: "in the clear",
-        status: "complete",
+        status: "stopped",
       }),
     ).rejects.toThrow(/locked/i);
     expect(await t.run((ctx) => ctx.db.get(assistantId))).toEqual(before);

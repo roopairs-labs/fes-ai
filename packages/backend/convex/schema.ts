@@ -186,6 +186,13 @@ export default defineSchema({
     // without them, so a removed or changed agent never leaves an ungated
     // continuation behind.
     approvalContinuation: v.optional(v.id("agentApprovals")),
+    // The id the sending tab gave this send (turns.ts findSentTurn), so a
+    // repeat of the same send returns the first one's rows. No index: the
+    // lookup reads the sender's last few minutes of user rows.
+    clientSendId: v.optional(v.string()),
+    // The queued row this turn was sent from, kept with clientSendId so a
+    // repeated enqueue can name it after the drain deleted it.
+    queuedFrom: v.optional(v.id("queuedMessages")),
     // Retry keys of phases already added to this (assistant) message, so a
     // retried addAssistantPhase can't add the same phase twice. Capped.
     phaseKeys: v.optional(v.array(v.string())),
@@ -283,6 +290,8 @@ export default defineSchema({
     // The sender's display name, captured while there was an identity to
     // read it from — the send happens from a settle with no caller behind it.
     userName: v.optional(v.string()),
+    // The sending tab's id for this enqueue (turns.ts findSentTurn).
+    clientSendId: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_thread_created_at", ["threadId", "createdAt"])

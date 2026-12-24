@@ -66,7 +66,7 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   // read helper (decideThreadAccess "read") before activation (design doc,
   // section 4.2).
   "threads.ts": { tag: "OWNER", compare: 7, threadUserId: 5, threadsByUser: 6 },
-  "messageQueue.ts": { tag: "OWNER", compare: 1 },
+  "messageQueue.ts": { tag: "OWNER", compare: 2 }, // + a repeated enqueue matches only the caller's own queued row (clientSendId)
   "lockedThreads.ts": { tag: "OWNER", compare: 3, threadUserId: 3 }, // +1 turnStillAllowed: a locked turn re-checks its owner mid-stream
   "userMemory.ts": { tag: "OWNER", compare: 1, threadUserId: 1 },
   "memoryIndex.ts": { tag: "OWNER", compare: 1, threadUserId: 1, threadsByUser: 1 },

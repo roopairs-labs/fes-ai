@@ -31,6 +31,7 @@ import {
   type PagedStore,
 } from "./paged-lists";
 import { isCustomModelKey, type ThinkingLevel } from "./models";
+import { newClientSendId } from "./client-send-id";
 import { reportFrontendPerformance } from "./performance";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import type { QuestionAnswer, QuestionSpec } from "./questions";
@@ -648,7 +649,7 @@ export function useMessageActions() {
                   ...(args.content !== undefined
                     ? { content: args.content }
                     : {}),
-                  ...(args.status ? { status: args.status } : {}),
+                  status: args.status,
                 }
               : message,
           ),
@@ -697,11 +698,14 @@ export function useMessageActions() {
       agentId,
     }: SendMessageArgs): Promise<string> => {
       const startedAt = performance.now();
+      const clientSendId = newClientSendId();
       let result;
       try {
         result = await sendUserMessage({
           threadId: threadId ? (threadId as Id<"threads">) : undefined,
           content: text,
+          // One id per send: a repeat of this call can't send twice.
+          clientSendId,
           ...(incognito ? { incognito: true } : {}),
           ...(agentId && !threadId ? { agentId } : {}),
           ...(attachments.length > 0

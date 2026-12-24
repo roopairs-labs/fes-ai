@@ -185,6 +185,7 @@ export function userMessageRow({
   skillMentions,
   now,
   approvalId,
+  sentAs,
 }: {
   threadId: Id<"threads">;
   userId: string;
@@ -194,6 +195,8 @@ export function userMessageRow({
   skillMentions: SkillMention[] | undefined;
   now: number;
   approvalId?: Id<"agentApprovals">;
+  /** The sending tab's id for this send (findSentTurn). */
+  sentAs?: SentAs;
 }) {
   return {
     threadId,
@@ -206,7 +209,79 @@ export function userMessageRow({
     ...(mentions ? { integrations: mentions } : {}),
     ...(skillMentions ? { skills: skillMentions } : {}),
     ...(approvalId ? { approvalContinuation: approvalId } : {}),
+    ...sentAsFields(sentAs),
   };
+}
+
+/* ---- send idempotency ------------------------------------------------ */
+
+/** A send's own id from the tab (optional: older tabs send none), and the
+ *  queued row it came through, if any. */
+export type SentAs = {
+  clientSendId?: string;
+  queuedFrom?: Id<"queuedMessages">;
+};
+
+/** How long a repeated send id still finds the first send. */
+export const CLIENT_SEND_WINDOW_MS = 10 * 60_000;
+/** At most this many of the sender's recent user rows are read to find it:
+ *  a bounded read on an existing index, no new one. */
+export const CLIENT_SEND_SCAN = 50;
+const CLIENT_SEND_ID_MAX = 64;
+
+export function sentAsFields(sentAs: SentAs | undefined) {
+  if (!sentAs?.clientSendId) return {};
+  return {
+    clientSendId: sentAs.clientSendId,
+    ...(sentAs.queuedFrom ? { queuedFrom: sentAs.queuedFrom } : {}),
+  };
+}
+
+/** Refuse a malformed id up front (the tab makes a UUID). */
+export function assertClientSendId(clientSendId: string | undefined) {
+  if (
+    clientSendId !== undefined &&
+    (clientSendId.length === 0 || clientSendId.length > CLIENT_SEND_ID_MAX)
+  ) {
+    throw new ConvexError("This page is out of date. Reload FES AI and send again.");
+  }
+}
+
+/**
+ * The turn an earlier call with this send id already wrote, for this user,
+ * within the window: its user row and the reply that followed it. Reads at
+ * most CLIENT_SEND_SCAN of the user's recent rows (by_user_role_created_at)
+ * and a few rows after the hit (by_thread_created_at).
+ */
+export async function findSentTurn(
+  ctx: MutationCtx,
+  userId: string,
+  clientSendId: string,
+  now: number,
+): Promise<{
+  userRow: Doc<"messages">;
+  reply: Doc<"messages"> | null;
+} | null> {
+  const recent = await ctx.db
+    .query("messages")
+    .withIndex("by_user_role_created_at", (q) =>
+      q
+        .eq("userId", userId)
+        .eq("role", "user")
+        .gte("createdAt", now - CLIENT_SEND_WINDOW_MS),
+    )
+    .order("desc")
+    .take(CLIENT_SEND_SCAN);
+  const userRow = recent.find((row) => row.clientSendId === clientSendId);
+  if (!userRow) return null;
+  const after = await ctx.db
+    .query("messages")
+    .withIndex("by_thread_created_at", (q) =>
+      q.eq("threadId", userRow.threadId).gt("createdAt", userRow.createdAt),
+    )
+    .take(5);
+  const reply = after.find((row) => row.role === "assistant") ?? null;
+  return { userRow, reply };
 }
 
 /**
@@ -230,6 +305,7 @@ export async function appendUserTurn(
     now,
     approvalId,
     copied = false,
+    sentAs,
   }: {
     threadId: Id<"threads">;
     userId: string;
@@ -246,9 +322,11 @@ export async function appendUserTurn(
     /** True when the row comes from an existing one (a queued turn) whose
      *  size the caller already checked. */
     copied?: boolean;
+    /** The sending tab's id for this send (findSentTurn). */
+    sentAs?: SentAs;
   },
 ) {
-  const row = userMessageRow({ threadId, userId, content, attachments, mentions, skillMentions, now, approvalId });
+  const row = userMessageRow({ threadId, userId, content, attachments, mentions, skillMentions, now, approvalId, sentAs });
   // The whole row, before anything is written. A queued turn being sent
   // was checked by its drain instead (copiedRowFits): it was held to the
   // send limit when queued, so only the document limit applies now.

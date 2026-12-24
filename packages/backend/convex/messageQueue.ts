@@ -10,9 +10,12 @@ import { drainApprovalContinuation } from "./agentApprovals";
 import { resolveSendModel } from "./models";
 import {
   appendUserTurn,
+  assertClientSendId,
   assertSendableContent,
   displayNameFromIdentity,
+  findSentTurn,
   isThreadRunning,
+  sentAsFields,
   userMessageRow,
   verifyMentions,
 } from "./turns";
@@ -120,13 +123,32 @@ export const enqueue = mutation({
     integrations: v.optional(v.array(integrationMentionValidator)),
     skills: v.optional(v.array(skillMentionValidator)),
     options: v.optional(sendOptionsValidator),
+    /** The tab's own id for this enqueue. A repeat returns the first one's
+     *  queued id (or, once it was sent, that one with sentNow) and writes
+     *  nothing. Optional: older tabs send none. */
+    clientSendId: v.optional(v.string()),
   },
   handler: async (
     ctx,
-    { threadId, content, attachments, integrations, skills, options },
+    { threadId, content, attachments, integrations, skills, options, clientSendId },
   ) => {
-    assertSendableContent(content, attachments);
+    assertClientSendId(clientSendId);
     const { thread, userId } = await ownedThread(ctx, threadId);
+    if (clientSendId) {
+      // Still waiting: the thread's queue is small (MAX_QUEUED_PER_THREAD).
+      const waiting = await queuedFor(ctx, threadId).take(MAX_QUEUED_PER_THREAD);
+      const queuedBefore = waiting.find(
+        (row) => row.userId === userId && row.clientSendId === clientSendId,
+      );
+      if (queuedBefore) return { queuedId: queuedBefore._id, sentNow: false };
+      // Already sent by a drain: its user row carries the id and the queued
+      // row it came from.
+      const sent = await findSentTurn(ctx, userId, clientSendId, Date.now());
+      if (sent && sent.userRow.threadId === threadId && sent.userRow.queuedFrom) {
+        return { queuedId: sent.userRow.queuedFrom, sentNow: true };
+      }
+    }
+    assertSendableContent(content, attachments);
     // Every attached file must be the caller's own upload (uploads/ownership.ts).
     // Not marked attached yet: drain marks it when the turn really sends.
     // Held instead (below), so the sweep can't take it while it waits and
@@ -163,6 +185,7 @@ export const enqueue = mutation({
       // Captured now, while there's an identity to read it from: the drain
       // runs from a settle with no caller behind it.
       userName: await displayNameFromIdentity(ctx),
+      ...(clientSendId ? { clientSendId } : {}),
       createdAt: Date.now(),
     };
     // The whole row against the send limit, mentions and all, so the turn
@@ -277,6 +300,8 @@ export async function drainQueuedMessages(
     userName: next.userName,
     now,
     copied: true,
+    // A repeated enqueue still finds this turn once it is sent.
+    sentAs: { clientSendId: next.clientSendId, queuedFrom: next._id },
   });
   // After the message records this chat on the files, so it never frees them.
   await releaseQueueHold(ctx, next.userId, fileIds);
@@ -464,6 +489,9 @@ async function failQueuedTurn(
   await markAttached(ctx, next.userId, kept);
   await recordFileThreads(ctx, next.threadId, kept);
   await ctx.db.patch(next.threadId, { updatedAt: now, model });
-  await ctx.db.insert("messages", userRow);
+  await ctx.db.insert("messages", {
+    ...userRow,
+    ...sentAsFields({ clientSendId: next.clientSendId, queuedFrom: next._id }),
+  });
   await ctx.db.insert("messages", replyRow);
 }

@@ -2135,7 +2135,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     expect((await rowOf(t, storageId))?.threadIds).toEqual([second.threadId]);
   });
 
-  test("phase storage ids are server-only: a client's are dropped, so a lock can't delete another user's file", async () => {
+  test("phase storage ids are server-only: a client can't write phases at all, so a lock can't delete another user's file", async () => {
     const t = setup();
     await seats(t);
     // Gus's file from before upload records (no row), and a recorded one.
@@ -2143,11 +2143,15 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     const gusNew = await uploadAs(t, "gus");
     const reply = await paintedReply(t);
     const ann = t.withIdentity(as("ann"));
-    await ann.mutation(api.messages.updateAssistantMessage, {
-      threadId: reply.threadId,
-      messageId: reply.assistantId,
-      phases: [{ kind: "image", images: ["https://files.test/x.png"], storageIds: [gusOld, gusNew], ok: true }],
-    });
+    // updateAssistantMessage is Stop only: phases are refused by its validator.
+    await expect(
+      ann.mutation(api.messages.updateAssistantMessage, {
+        threadId: reply.threadId,
+        messageId: reply.assistantId,
+        status: "stopped",
+        phases: [{ kind: "image", images: ["https://files.test/x.png"], storageIds: [gusOld, gusNew], ok: true }],
+      } as never),
+    ).rejects.toThrow(/phases/);
     // Image phases are server-owned: the row keeps the one the server wrote.
     const saved = (await t.run(async (ctx) => ctx.db.get(reply.assistantId)))?.phases?.[0];
     expect(saved).toEqual({ kind: "image", prompt: "a van", images: ["https://files.test/old.png"], ok: true });
@@ -2166,14 +2170,16 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     });
     const gusFile = await uploadAs(t, "gus");
     const art = await paintedReply(t, painted);
-    await t.withIdentity(as("ann")).mutation(api.messages.updateAssistantMessage, {
-      threadId: art.threadId,
-      messageId: art.assistantId,
-      status: "complete",
-      phases: [
-        { kind: "image", prompt: "a van", images: ["https://files.test/van.png"], storageIds: [gusFile], ok: true },
-      ],
-    });
+    await expect(
+      t.withIdentity(as("ann")).mutation(api.messages.updateAssistantMessage, {
+        threadId: art.threadId,
+        messageId: art.assistantId,
+        status: "complete",
+        phases: [
+          { kind: "image", prompt: "a van", images: ["https://files.test/van.png"], storageIds: [gusFile], ok: true },
+        ],
+      } as never),
+    ).rejects.toThrow(/Validator error/);
     const saved = (await t.run(async (ctx) => ctx.db.get(art.assistantId)))?.phases?.[0];
     expect(saved).toEqual(expect.objectContaining({ storageIds: [painted] }));
   });
@@ -2222,14 +2228,17 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
       ],
     ];
     for (const phases of edits) {
-      await ann.mutation(api.messages.updateAssistantMessage, { threadId, messageId: assistantId, phases });
+      await expect(
+        ann.mutation(api.messages.updateAssistantMessage, {
+          threadId,
+          messageId: assistantId,
+          status: "stopped",
+          phases,
+        } as never),
+      ).rejects.toThrow(/phases/);
       const saved = (await t.run(async (ctx) => ctx.db.get(assistantId)))?.phases ?? [];
-      expect(saved.filter((phase) => phase.kind === "image")).toEqual([server]);
+      expect(saved).toEqual([server]);
     }
-    expect((await t.run(async (ctx) => ctx.db.get(assistantId)))?.phases?.map((p) => p.kind)).toEqual([
-      "image",
-      "search",
-    ]);
   });
 
   test("a chat listed on the row whose image phase names no files still keeps an image on lock elsewhere", async () => {

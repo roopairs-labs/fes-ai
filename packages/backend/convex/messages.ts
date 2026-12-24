@@ -10,12 +10,18 @@ import { components, internal } from "./_generated/api";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
 import { drainQueuedMessages } from "./messageQueue";
-import { editedRowProblem } from "./messageLimits";
+import {
+  editedRowProblem,
+  MAX_MESSAGE_BYTES,
+  messageByteLength,
+} from "./messageLimits";
 import { resolveSendModel } from "./models";
 import {
   appendUserTurn,
+  assertClientSendId,
   assertSendableContent,
   displayNameFromIdentity,
+  findSentTurn,
   LIVE_ASSISTANT_STATUSES,
   scheduleAssistantTurn as scheduleTurn,
   verifyMentions,
@@ -23,10 +29,7 @@ import {
 import {
   attachmentValidator,
   integrationMentionValidator,
-  messageStatusValidator,
-  phaseValidator,
   questionAnswerValidator,
-  type MessagePhase,
   sendOptionsValidator,
   skillMentionValidator,
 } from "./validators";
@@ -668,6 +671,10 @@ export const sendUserMessage = mutationGeneric({
     // Run a NEW chat as this agent (convex/agents.ts). Existing chats switch
     // agents through agents.setThreadAgent instead.
     agentId: v.optional(v.string()),
+    /** The tab's own id for this send. A repeat (a retry after a dropped
+     *  connection, a double press) returns the first send's ids and writes
+     *  nothing. Optional: older tabs send none and behave as before. */
+    clientSendId: v.optional(v.string()),
   },
   handler: async (
     ctx,
@@ -680,9 +687,25 @@ export const sendUserMessage = mutationGeneric({
       options,
       incognito,
       agentId,
+      clientSendId,
     },
   ) => {
     const userId = await getCurrentUserId(ctx);
+    assertClientSendId(clientSendId);
+    if (clientSendId) {
+      const sent = await findSentTurn(ctx, userId, clientSendId, Date.now());
+      if (sent && (!threadId || sent.userRow.threadId === threadId)) {
+        if (!sent.reply?.streamId) {
+          throw new ConvexError("This message was already sent.");
+        }
+        return {
+          threadId: sent.userRow.threadId,
+          userMessageId: sent.userRow._id,
+          assistantId: sent.reply._id,
+          streamId: sent.reply.streamId as StreamId,
+        };
+      }
+    }
     assertSendableContent(content, attachments);
     // Every attached file must be the caller's own upload (uploads/ownership.ts).
     await claimUploads(ctx, userId, (attachments ?? []).map((a) => a.storageId));
@@ -772,6 +795,7 @@ export const sendUserMessage = mutationGeneric({
         model,
         userName: await displayNameFromIdentity(ctx),
         now,
+        ...(clientSendId ? { sentAs: { clientSendId } } : {}),
       },
     );
 
@@ -1061,35 +1085,23 @@ export const answerQuestionPhase = mutationGeneric({
 });
 
 /**
- * Image phases are server-owned: their `storageIds` say which stored files
- * they show, and a lock or purge trusts them (uploads/ownership.ts
- * releaseThreadFiles). No client edits them (the web app sends no phases
- * through updateAssistantMessage today), so a client's phases keep their other kinds
- * but every image phase comes from the row as the server wrote it: the n-th
- * image phase the client sends is replaced by the row's n-th, extra ones
- * are dropped, and any the client left out are appended.
+ * Stop a running reply: the one thing a client writes to an assistant row.
+ * Every web bundle since the fork sends exactly {threadId, messageId,
+ * content, status: "stopped"} (stopAssistant in apps/v2/lib/messages.ts);
+ * the retired legacy app sent the same without content. Phases (image
+ * phases name stored files) and every other status are server-owned, so the
+ * validator refuses them outright rather than accepting and filtering.
  */
-function withServerImagePhases(phases: MessagePhase[], current: MessagePhase[] | undefined): MessagePhase[] {
-  const server = (current ?? []).filter((phase) => phase.kind === "image");
-  let next = 0;
-  const out: MessagePhase[] = [];
-  for (const phase of phases) {
-    if (phase.kind !== "image") out.push(phase);
-    else if (next < server.length) out.push(server[next++]);
-  }
-  return [...out, ...server.slice(next)];
-}
-
 export const updateAssistantMessage = mutationGeneric({
   args: {
     threadId: v.id("threads"),
     messageId: v.id("messages"),
+    /** The text the tab had painted when Stop was pressed. */
     content: v.optional(v.string()),
-    status: v.optional(messageStatusValidator),
-    phases: v.optional(v.array(phaseValidator)),
+    status: v.literal("stopped"),
   },
   handler: async (ctx, args) => {
-    const { threadId, messageId, content, status, phases } = args;
+    const { threadId, messageId, content, status } = args;
     const now = Date.now();
 
     // A locked reply is written only through lockedThreads.ts (sealed, and
@@ -1102,36 +1114,24 @@ export const updateAssistantMessage = mutationGeneric({
     // finish): the client's frozen text can be shorter than what the server
     // finished with, so applying it would cut the end off a complete reply.
     // Nothing is running to stop; leave the row alone.
-    if (
-      status === "stopped" &&
-      !(message.status && LIVE_ASSISTANT_STATUSES.has(message.status))
-    ) {
+    if (!(message.status && LIVE_ASSISTANT_STATUSES.has(message.status))) {
       return null;
     }
+    if (content !== undefined && messageByteLength(content) > MAX_MESSAGE_BYTES) {
+      throw new ConvexError("This reply is too long to save. Reload FES AI to see it.");
+    }
 
-    const patch: Record<string, unknown> = {
+    await ctx.db.patch(messageId, {
+      status,
       updatedAt: now,
-    };
-
-    if (content !== undefined) {
-      patch.content = content;
-    }
-    if (status !== undefined) {
-      patch.status = status;
-    }
-    if (phases !== undefined) {
-      patch.phases = withServerImagePhases(phases, message.phases);
-    }
-
-    await ctx.db.patch(messageId, patch);
+      ...(content !== undefined ? { content } : {}),
+    });
     await ctx.db.patch(threadId, {
       updatedAt: now,
     });
 
     // Stop is a settle too: whatever was queued behind this reply goes now.
-    if (status === "complete" || status === "stopped" || status === "error") {
-      await drainQueuedMessages(ctx, threadId);
-    }
+    await drainQueuedMessages(ctx, threadId);
 
     return null;
   },
