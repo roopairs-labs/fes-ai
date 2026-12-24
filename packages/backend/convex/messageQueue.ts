@@ -176,8 +176,8 @@ export const remove = mutation({
     if (row.userId !== userId) {
       throw new Error("Queued message not found");
     }
-    await releaseQueueHold(ctx, row.userId, storageIdsOf(row.attachments));
     await ctx.db.delete(queuedId);
+    await releaseQueueHold(ctx, row.userId, storageIdsOf(row.attachments));
     return null;
   },
 });
@@ -210,15 +210,14 @@ export async function drainQueuedMessages(
   // Locked since it was queued: the server can't start this reply, and
   // the row would only ever sit here. Let it go.
   if (!thread || thread.lock) {
-    await releaseQueueHold(ctx, next.userId, storageIdsOf(next.attachments));
     await ctx.db.delete(next._id);
+    await releaseQueueHold(ctx, next.userId, storageIdsOf(next.attachments));
     return false;
   }
   if (await isThreadRunning(ctx, threadId)) return false;
 
   await ctx.db.delete(next._id);
   const fileIds = storageIdsOf(next.attachments);
-  await releaseQueueHold(ctx, next.userId, fileIds);
   const now = Date.now();
   // Same resolution a fresh send gets: a catalog model removed while this
   // waited quietly rides as Auto rather than failing the turn.
@@ -229,6 +228,8 @@ export async function drainQueuedMessages(
   const missing = await missingStoredFiles(ctx, fileIds);
   if (missing.size > 0) {
     await failQueuedTurn(ctx, next, missing, model, now);
+    // After the message records this chat on the files, so it never frees them.
+    await releaseQueueHold(ctx, next.userId, fileIds);
     return await drainQueuedMessages(ctx, threadId);
   }
   // Sent now, so the files are kept from here on (uploads/ownership.ts).
@@ -246,6 +247,8 @@ export async function drainQueuedMessages(
     userName: next.userName,
     now,
   });
+  // After the message records this chat on the files, so it never frees them.
+  await releaseQueueHold(ctx, next.userId, fileIds);
   return true;
 }
 
@@ -256,8 +259,8 @@ export async function deleteQueuedForThread(
 ) {
   const rows = await queuedFor(ctx, threadId).take(MAX_QUEUED_PER_THREAD);
   for (const row of rows) {
-    await releaseQueueHold(ctx, row.userId, storageIdsOf(row.attachments));
     await ctx.db.delete(row._id);
+    await releaseQueueHold(ctx, row.userId, storageIdsOf(row.attachments));
   }
 }
 

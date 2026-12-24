@@ -77,6 +77,9 @@ export const REF_SCAN_READ_RESERVE = 4 * 1024 * 1024;
 export const REF_SCAN_BATCH = 4;
 const MAX_DOCUMENT_BYTES = 1024 * 1024;
 const REF_SCAN_DOCUMENTS_RESERVE = 1000;
+/** Queued turns of the owner's read before deleting a file. More than this
+ *  and the file is kept. */
+export const QUEUE_SCAN_MAX_ROWS = 500;
 /** Chats of the owner read to find the branches of a chat whose files
  *  predate tracking. More than this and those files are kept. */
 
@@ -259,19 +262,75 @@ export async function holdForQueue(
   }
 }
 
-/** Releases one queued turn's holds (sent, cancelled, dropped or its chat deleted). */
+/**
+ * Releases one queued turn's holds (sent, cancelled, dropped or its chat
+ * deleted). Call after the queued row is deleted, and after a sent turn's
+ * message is written. When the last hold goes on an attached, tracked file
+ * no chat shows any more (every chat it was in was locked or purged while
+ * the turn waited: threadIds empty), the file is deleted, bytes and row,
+ * unless it is a logo or banner or another queued turn of the owner's
+ * still names it (queuedFileIds). The sweep never takes attached files, so
+ * nothing else would.
+ */
 export async function releaseQueueHold(
   ctx: MutationCtx,
   userId: string,
   storageIds: ReadonlyArray<Id<"_storage"> | undefined>,
 ): Promise<void> {
+  let queued: Set<Id<"_storage">> | null | undefined;
   for (const storageId of new Set(storageIds)) {
     if (!storageId) continue;
     const row = await uploadRow(ctx, storageId);
     if (!row || row.userId !== userId || !row.queuedHolds) continue;
     const left = row.queuedHolds - 1;
+    const unshown =
+      left === 0 &&
+      row.attachedAt !== undefined &&
+      row.threadIds?.length === 0 &&
+      !row.threadsOverflow &&
+      !row.branding;
+    if (unshown) {
+      if (queued === undefined) queued = await queuedFileIds(ctx, userId);
+      if (queued && !queued.has(storageId)) {
+        await ctx.db.delete(row._id);
+        if (await ctx.db.system.get(storageId)) await ctx.storage.delete(storageId);
+        continue;
+      }
+    }
     await ctx.db.patch(row._id, { queuedHolds: left > 0 ? left : undefined });
   }
+}
+
+/**
+ * Every stored file `userId`'s queued turns name, read by owner
+ * (by_user_created_at) within the read budget. Holds already cover turns
+ * queued by this build; this also catches a turn queued by code that held
+ * only never-attached files (a rollback and redeploy). Claims accept only a
+ * caller's own upload, so a queued turn naming a recorded file is its
+ * owner's. Null when a bound stops the read (the caller keeps the file).
+ */
+async function queuedFileIds(ctx: MutationCtx, userId: string) {
+  const rows = await readRange(
+    ctx,
+    (from, count) =>
+      ctx.db
+        .query("queuedMessages")
+        .withIndex("by_user_created_at", (q) => {
+          const mine = q.eq("userId", userId);
+          return from === undefined ? mine : mine.gte("createdAt", from);
+        })
+        .take(count),
+    (row) => row.createdAt,
+    QUEUE_SCAN_MAX_ROWS,
+  );
+  if (!rows) return null;
+  const ids = new Set<Id<"_storage">>();
+  for (const row of rows) {
+    for (const attachment of row.attachments ?? []) {
+      if (attachment.storageId) ids.add(attachment.storageId);
+    }
+  }
+  return ids;
 }
 
 /** The ids whose stored bytes are gone (deleted or swept). */
@@ -499,7 +558,8 @@ async function scanThreadFiles(ctx: MutationCtx, threadIds: ReadonlyArray<Id<"th
  * (`files`: threadFilesOf its messages). A file is deleted, bytes and row,
  * only when its uploads row names one of those userIds, lists the chats it
  * was sent or shown in (threadIds, complete: no overflow), is not an
- * integration or skill logo or banner, no queued turn holds it, and none of
+ * integration or skill logo or banner, no queued turn holds or names it
+ * (queuedHolds, then the owner's queued turns: queuedFileIds), and none of
  * the other chats the row lists still shows it (an attachment or an image
  * phase, or for an image, a phase that names fewer files than it shows).
  * Otherwise it is kept and only the chats read to the end without it are
@@ -540,6 +600,7 @@ export async function releaseThreadFiles(
   }
   if (plans.length === 0) return;
   const scan = await scanThreadFiles(ctx, [...candidates]);
+  const queued = new Map<string, Set<Id<"_storage">> | null>();
 
   for (const { storageId, row, others } of plans) {
     const stored = await ctx.db.system.get(storageId);
@@ -547,7 +608,10 @@ export async function releaseThreadFiles(
     // A chat that still shows it, or may (an image phase naming fewer files).
     const mayShow = (id: Id<"threads">) =>
       Boolean(scan.found.get(id)?.has(storageId)) || (maybeImage && scan.unknownIn.has(id));
-    if (others.some((id) => !scan.scanned.has(id) || mayShow(id))) {
+    const shown = others.some((id) => !scan.scanned.has(id) || mayShow(id));
+    if (!shown && !queued.has(row.userId)) queued.set(row.userId, await queuedFileIds(ctx, row.userId));
+    const waiting = !shown && (queued.get(row.userId)?.has(storageId) ?? true);
+    if (shown || waiting) {
       // Keep it. Drop this chat, and chats read to the end without it.
       await ctx.db.patch(row._id, {
         threadIds: others.filter((id) => !scan.scanned.has(id) || mayShow(id)),

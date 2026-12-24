@@ -284,7 +284,11 @@ export default defineSchema({
     // read it from — the send happens from a settle with no caller behind it.
     userName: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_thread_created_at", ["threadId", "createdAt"]),
+  })
+    .index("by_thread_created_at", ["threadId", "createdAt"])
+    // A person's queued turns, so a lock or purge can see every one that
+    // names a file before deleting it (uploads/ownership.ts).
+    .index("by_user_created_at", ["userId", "createdAt"]),
 
   // Documents whirl authors and revises in a thread. Markdown documents render
   // as rich text; code documents render as editable source files and carry the

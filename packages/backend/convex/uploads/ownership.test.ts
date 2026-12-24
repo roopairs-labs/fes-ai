@@ -14,6 +14,7 @@ import {
   SWEEP_INTERVAL_MINUTES,
   MAX_UPLOAD_BYTES,
   UPLOAD_CLAIM_WINDOW_MS,
+  QUEUE_SCAN_MAX_ROWS,
   UPLOAD_PATH,
   UPLOAD_TICKET_TTL_MS,
   storeThenRegister,
@@ -1350,6 +1351,109 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     await t.withIdentity(as("ann")).mutation(api.threads.purgeIncognito, { threadId: b.threadId });
     expect(await exists(t, id)).toBe(false);
     expect(await rowOf(t, id)).toBeUndefined();
+  });
+
+  /** Runs the sweep three claim windows from now. */
+  async function sweepLater(t: T) {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3 * UPLOAD_CLAIM_WINDOW_MS);
+    try {
+      await t.mutation(internal.uploads.ownership.sweepOrphans, {});
+    } finally {
+      clock.mockRestore();
+    }
+  }
+
+  // Release owner's redeploy fixtures for 3191797: a queued turn written by
+  // code that held only never-attached files (a rollback, then this build).
+  test.each(["lock", "purge"])(
+    "%s keeps a tracked file an older queued turn names without a hold",
+    async (operation) => {
+      const t = setup();
+      const id = await uploadAs(t, "ann");
+      const source = await send(t, id, operation === "purge");
+      const pending = await busyChat(t);
+      await enqueue(t, pending.threadId, id);
+      const row = (await rowOf(t, id))!;
+      expect(row.threadIds).toContain(source.threadId);
+      await t.run(async (ctx) => ctx.db.patch(row._id, { queuedHolds: undefined }));
+      if (operation === "lock") await lock(t, source.threadId);
+      else await t.withIdentity(as("ann")).mutation(api.threads.purgeIncognito, { threadId: source.threadId });
+      await sweepLater(t);
+      expect(await exists(t, id)).toBe(true);
+      await settleAndDrain(t, pending);
+      expect(await shown(t, pending.threadId)).toEqual([id]);
+    },
+  );
+
+  test.each(["none", "other chat", "queued", "old queued", "branding"])(
+    "cancelling the last hold after the last chat was locked: deleted unless something still uses it (%s)",
+    async (keep) => {
+      const t = setup();
+      const id = await uploadAs(t, "ann");
+      const source = await send(t, id);
+      const pending = await busyChat(t);
+      const ann = t.withIdentity(as("ann"));
+      const cancelled = await enqueue(t, pending.threadId, id);
+      const last = await busyChat(t);
+      if (keep === "other chat") await send(t, id);
+      if (keep === "branding") await ann.mutation(api.skills.create, skillArgs(id));
+      if (keep === "queued" || keep === "old queued") await enqueue(t, last.threadId, id);
+      if (keep === "old queued") {
+        // Two queued turns, one of them from older code that held nothing.
+        const row = (await rowOf(t, id))!;
+        await t.run(async (ctx) => ctx.db.patch(row._id, { queuedHolds: 1 }));
+      }
+      await lock(t, source.threadId);
+      expect(await exists(t, id)).toBe(true);
+      await ann.mutation(api.messageQueue.remove, { queuedId: cancelled.queuedId });
+      await sweepLater(t);
+      expect(await exists(t, id)).toBe(keep !== "none");
+      if (keep === "queued" || keep === "old queued") {
+        await settleAndDrain(t, last);
+        expect(await shown(t, last.threadId)).toEqual([id]);
+      }
+    },
+  );
+
+  test("the last queued send drains without its file being freed, and the sweep keeps it", async () => {
+    const t = setup();
+    const id = await uploadAs(t, "ann");
+    const source = await send(t, id);
+    const pending = await busyChat(t);
+    await enqueue(t, pending.threadId, id);
+    await lock(t, source.threadId);
+    await settleAndDrain(t, pending);
+    await sweepLater(t);
+    expect(await exists(t, id)).toBe(true);
+    expect(await shown(t, pending.threadId)).toEqual([id]);
+  });
+
+  test("a dropped queued turn (its chat locked) frees a file no chat shows", async () => {
+    const t = setup();
+    const id = await uploadAs(t, "ann");
+    const source = await send(t, id);
+    const pending = await busyChat(t);
+    await enqueue(t, pending.threadId, id);
+    await lock(t, source.threadId);
+    // The queue's own chat is locked before it drains: the turn is dropped.
+    await t.run(async (ctx) => ctx.db.patch(pending.threadId, { lock: LOCK, lockedTitle: "sealed" }));
+    await settleAndDrain(t, pending);
+    expect(await exists(t, id)).toBe(false);
+    expect(await rowOf(t, id)).toBeUndefined();
+  });
+
+  test("more queued turns than the bound: a file with no hold is kept", async () => {
+    const t = setup();
+    const id = await uploadAs(t, "ann");
+    const source = await send(t, id);
+    await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Queue", createdAt: 3, updatedAt: 3 });
+      for (let i = 0; i <= QUEUE_SCAN_MAX_ROWS; i += 1) {
+        await ctx.db.insert("queuedMessages", { threadId, userId: "ann", content: `q${i}`, createdAt: 10 + i });
+      }
+    });
+    await lock(t, source.threadId);
+    expect(await exists(t, id)).toBe(true);
   });
 
   test("branch shares a file: locking one branch leaves it in the other; locking the last deletes it", async () => {
