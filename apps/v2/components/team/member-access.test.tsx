@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { AccessMe, TeamMemberRow } from "@/lib/team-access";
+import { WorkspaceModulesContext, workspaceModuleState } from "@/lib/workspace-modules";
 import { TeamAccessContext } from "@/lib/team-context";
 import {
   beginSave,
@@ -71,12 +72,22 @@ describe("who gets the Access button", () => {
 });
 
 describe("the members table mount", () => {
-  const table = (actor: { userId: string; role: "owner" | "admin" | "member" }, access: AccessMe | undefined) =>
+  const table = (actor: { userId: string; role: "owner" | "admin" | "member" }, access: AccessMe | undefined, subject = actor.userId) =>
     renderToStaticMarkup(
       <TeamAccessContext.Provider value={access}>
-        <MembersTable members={members} actor={actor} onSetRole={noop} onRemove={noop} />
+        <WorkspaceModulesContext.Provider value={subject ? workspaceModuleState(subject, "ws_1", {
+          workspaceId: "ws_1", userId: subject, role: actor.role, orders: true, requests: true,
+        }) : { kind: "ineligible" }}>
+          <MembersTable members={members} actor={actor} onSetRole={noop} onRemove={noop} />
+        </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
     );
+
+  test("the verified owner can edit a visible member even when no row is flagged isYou", () => {
+    const markup = table({ userId: "", role: "owner" }, me("owner"), "off-page-owner");
+    expect(markup).toContain('aria-label="Access for mem@acme.com"');
+    expect(table({ userId: "", role: "owner" }, me("owner", "other"), "off-page-owner")).not.toContain("Access for");
+  });
 
   test("an admin sees Access on ordinary members, closed and query free", () => {
     const markup = table({ userId: "a", role: "admin" }, me("admin"));

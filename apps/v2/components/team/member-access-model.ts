@@ -43,11 +43,8 @@ export type MemberAccessView =
 type Actor = { userId: string; role: TeamRole };
 
 /** The Access button shows only to an owner or admin with a verified seat,
- *  on someone else, who is an ordinary member. `actor.userId` is the row the
- *  server flagged as the caller (empty when it isn't loaded or there is no
- *  seat, as for a platform admin who only looks like an owner), so an
- *  unverified actor gets no button. The roster page is never searched: it
- *  may not hold the caller's row. */
+ *  on someone else, who is an ordinary member. The actor comes from the verified workspace
+ *  grant. A roster page may not hold the caller's row. */
 export function canEditMemberAccess({
   actor,
   row,

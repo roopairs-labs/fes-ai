@@ -49,7 +49,7 @@ describe("request service button", () => {
   test("membership alone does not grant access to Requests", () => {
     const html = renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", orders: true, requests: false }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", orders: true, requests: false }}>
           <RequestServiceButton company={company} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
@@ -60,7 +60,7 @@ describe("request service button", () => {
   test("visible with a Requests grant, and opening it is a click, not a render", () => {
     const markup = renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", orders: false, requests: true }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", orders: false, requests: true }}>
           <RequestServiceButton company={company} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,

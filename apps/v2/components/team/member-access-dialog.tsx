@@ -6,7 +6,8 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { MODULE_KEYS, type ModuleKey } from "@/lib/module-preferences";
-import { teamErrorText, type TeamMemberRow, type TeamRole } from "@/lib/team-access";
+import { teamErrorText, type TeamMemberRow } from "@/lib/team-access";
+import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { useTeamAccess } from "@/lib/team-context";
 import { showToast } from "@/lib/toasts";
 import { Button } from "../ui/button";
@@ -45,33 +46,32 @@ import { pendingSave, runSave, watchSave, type PendingSave } from "./member-acce
    when the dialog goes away stays quiet on success and says so in a toast
    if it failed, so closing early never hides an error. */
 
-export function MemberAccessAction({
-  row,
-  actor,
-}: {
-  row: TeamMemberRow;
-  actor: { userId: string; role: TeamRole };
-}) {
+export function MemberAccessAction({ row }: { row: TeamMemberRow }) {
   const workspace = useTeamAccess()?.member;
-  const workspaceId = workspace?.workspaceId ?? null;
-  const eligible = canEditMemberAccess({ actor, row, workspaceId });
-  const target: AccessTarget | null = workspaceId
-    ? { workspaceId, actorUserId: actor.userId, membershipId: row.membershipId, userId: row.userId }
-    : null;
-  const key = target ? accessKey(target) : null;
-  const [openFor, setOpenFor] = useState<string | null>(null);
-  const open = key !== null && openFor === key;
+  const actor = useWorkspaceModules();
+  if (actor.kind !== "ready" || !workspace || actor.workspaceId !== workspace.workspaceId ||
+      actor.role !== workspace.role || actor.role === "member") return null;
+  const workspaceId = actor.workspaceId;
+  const target = { workspaceId, actorUserId: actor.userId, membershipId: row.membershipId, userId: row.userId };
+  return <AccessDialog email={row.email} key={accessKey(target)} target={target} name={memberDisplayName(row)}
+    workspaceName={workspace.workspaceName ?? "this workspace"} eligible={canEditMemberAccess({ actor, row, workspaceId })} />;
+}
+
+function AccessDialog({ target, name, workspaceName, eligible, email }: {
+  email: string;
+  target: AccessTarget; name: string; workspaceName: string; eligible: boolean;
+}) {
+  const [open, setOpen] = useState(false);
 
   /* Losing the right to edit hides the button; an open dialog stays so the
      server's answer can say why, and closes as usual. */
-  if (!target || (!eligible && !open)) return null;
-  const name = memberDisplayName(row);
+  if (!eligible && !open) return null;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => setOpenFor(next ? key : null)}>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
         render={
-          <Button variant="ghost" size="sm" aria-label={`Access for ${row.email}`}>
+          <Button variant="ghost" size="sm" aria-label={`Access for ${email}`}>
             Access
           </Button>
         }
@@ -80,14 +80,14 @@ export function MemberAccessAction({
         <DialogHeader>
           <DialogTitle className="leading-5 [overflow-wrap:anywhere]">Access for {name}</DialogTitle>
           <DialogDescription className="text-[13px] [overflow-wrap:anywhere]">
-            Choose what {name} can use in {workspace?.workspaceName ?? "this workspace"}. This doesn&apos;t change their role.
+            Choose what {name} can use in {workspaceName}. This doesn&apos;t change their role.
           </DialogDescription>
         </DialogHeader>
         <div className="mt-3">
-          <MemberAccessBody key={key} target={target} name={name} />
+          <MemberAccessBody target={target} name={name} />
         </div>
         <DialogFooter className="pt-3">
-          <Button variant="ghost" onClick={() => setOpenFor(null)}>
+          <Button variant="ghost" onClick={() => setOpen(false)}>
             Done
           </Button>
         </DialogFooter>

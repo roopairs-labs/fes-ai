@@ -89,7 +89,7 @@ export function MembersTable({
                   </td>
                   {admin && (
                     <td className="px-4 py-2.5 text-right">
-                      <MemberAccessAction row={row} actor={actor} />
+                      <MemberAccessAction row={row} />
                       {removable ? (
                         <Button variant="ghost" size="sm" onClick={() => setConfirming(row)}>
                           Remove

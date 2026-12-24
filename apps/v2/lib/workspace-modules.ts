@@ -4,11 +4,11 @@ import { createContext, createElement, useContext, useMemo, type ReactNode } fro
 import { useAuth } from "@clerk/nextjs";
 import { useConvexAuth, useQueries, type RequestForQueries } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
-import type { AccessMe } from "./team-access";
+import type { AccessMe, TeamRole } from "./team-access";
 import { useTeamAccess } from "./team-context";
 
 export type WorkspaceModules =
-  | { kind: "ready"; orders: boolean; requests: boolean }
+  | { kind: "ready"; userId: string; workspaceId: string; role: TeamRole; orders: boolean; requests: boolean }
   | { kind: "loading" | "unavailable" | "ineligible" };
 
 // Outside the signed-in shell, cards may render without Clerk or Convex.
@@ -42,7 +42,7 @@ export function workspaceModuleState(userId: string, workspaceId: string, mine: 
   if (subject !== userId || workspace !== workspaceId || typeof orders !== "boolean" || typeof requests !== "boolean") {
     return { kind: "unavailable" };
   }
-  return { kind: "ready", orders, requests };
+  return { kind: "ready", userId, workspaceId, role, orders, requests };
 }
 
 export function WorkspaceModulesProvider({ children }: { children: ReactNode }) {

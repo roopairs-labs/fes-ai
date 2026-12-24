@@ -11,7 +11,7 @@ import { ReviewPurchase } from "./thread/purchase-request-review";
 import { StoreComparison } from "./thread/store-search-results";
 import { WorkspaceModulePage } from "./workspace-module-page";
 
-const grant = { userId: "user-a", workspaceId: "team-a", role: "member", orders: false, requests: true };
+const grant = { userId: "user-a", workspaceId: "team-a", role: "member" as const, orders: false, requests: true };
 
 describe("the current member's grant", () => {
   test("only an authenticated member with a workspace starts the grant query", () => {
@@ -30,7 +30,7 @@ describe("the current member's grant", () => {
   });
 
   test("only this account's grant for this workspace can enable either module", () => {
-    expect(workspaceModuleState("user-a", "team-a", grant)).toEqual({ kind: "ready", orders: false, requests: true });
+    expect(workspaceModuleState("user-a", "team-a", grant)).toEqual({ ...grant, kind: "ready", orders: false, requests: true });
     expect(workspaceModuleState("user-b", "team-a", grant)).toEqual({ kind: "unavailable" });
     expect(workspaceModuleState("user-a", "team-b", grant)).toEqual({ kind: "unavailable" });
   });
@@ -56,18 +56,18 @@ function render(path: string, value: WorkspaceModules, children: ReactNode) {
 // No Convex provider: the real protected panels would throw if either mount ran.
 for (const [name, view] of [["orders", <OrdersView key="o" />], ["requests", <RequestsView key="r" />]] as const) {
   test(`${name} direct link explains a denial without mounting protected queries`, () => {
-    const denied = { kind: "ready" as const, orders: name !== "orders", requests: name !== "requests" };
+    const denied = { ...grant, kind: "ready" as const, orders: name !== "orders", requests: name !== "requests" };
     expect(render(`/${name}`, denied, view)).toContain("Ask your workspace admin");
     expect(render(`/${name}`, { kind: "unavailable" }, view)).toContain("Refresh to try again");
     expect(render(`/${name}`, { kind: "loading" }, view)).toContain("Checking your workspace access");
   });
 
   test(`a latched ${name} page runs no protected query on a chat route, even with a grant`, () => {
-    expect(render("/thread/abc", { kind: "ready", orders: true, requests: true }, view)).toBe("");
+    expect(render("/thread/abc", { ...grant, kind: "ready", orders: true, requests: true }, view)).toBe("");
   });
 
   test(`${name} is reachable by direct link on a grant, without personal preferences`, () => {
-    const allowed = { kind: "ready" as const, orders: name === "orders", requests: name === "requests" };
+    const allowed = { ...grant, kind: "ready" as const, orders: name === "orders", requests: name === "requests" };
     expect(render(`/${name}`, allowed, <WorkspaceModulePage module={name}>Granted page</WorkspaceModulePage>)).toBe("Granted page");
   });
 }
@@ -75,13 +75,13 @@ for (const [name, view] of [["orders", <OrdersView key="o" />], ["requests", <Re
 test("a pending grant preserves a direct order link, but a settled denial activates its cleanup", () => {
   const page = <WorkspaceModulePage module="orders" blockedContent="Discard link">Order form</WorkspaceModulePage>;
   expect(render("/orders", { kind: "loading" }, page)).not.toContain("Discard link");
-  expect(render("/orders", { kind: "ready", orders: false, requests: true }, page)).toContain("Discard link");
-  expect(render("/orders", { kind: "ready", orders: true, requests: true }, page)).toBe("Order form");
+  expect(render("/orders", { ...grant, kind: "ready", orders: false, requests: true }, page)).toContain("Discard link");
+  expect(render("/orders", { ...grant, kind: "ready", orders: true, requests: true }, page)).toBe("Order form");
 });
 
 test("product links and comparison remain when Orders is off; only the purchase action changes", () => {
   const listing = { store: "homedepot" as const, url: "https://www.homedepot.com/p/317191212", title: "Drill", priceCents: 2497 };
-  const comparison = (orders: boolean) => render("/thread/abc", { kind: "ready", orders, requests: false },
+  const comparison = (orders: boolean) => render("/thread/abc", { ...grant, kind: "ready", orders, requests: false },
     <StoreComparison selected={[listing]} onRemove={() => {}} renderReview={(item) => (
       <ReviewPurchase url={item.url} title={item.title} qty={1}>Review request</ReviewPurchase>
     )} />,
