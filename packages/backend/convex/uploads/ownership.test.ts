@@ -1754,8 +1754,10 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
   test("untrackAfterRollback fixes its cutoff at the start and leaves rows written after it", async () => {
     const t = setup();
     const before = await uploadAs(t, "ann");
-    const cutoff = (await rowOf(t, before))!._creationTime + 0.5;
     const after = await uploadAs(t, "ann");
+    // Between the two rows: creation times can sit a fraction of a
+    // millisecond apart.
+    const cutoff = ((await rowOf(t, before))!._creationTime + (await rowOf(t, after))!._creationTime) / 2;
     expect((await rowOf(t, after))!._creationTime).toBeGreaterThan(cutoff);
     expect(await t.mutation(internal.uploads.migrate.untrackAfterRollback, { cutoff })).toEqual({
       untracked: 1,
