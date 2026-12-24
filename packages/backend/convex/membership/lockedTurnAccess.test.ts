@@ -346,7 +346,7 @@ describe("the tab's own seal checks the attempt", () => {
   test("the current attempt writes", async () => {
     const t = setup();
     const ids = await seed(t);
-    expect(await finish(t, ids, "attempt-1")).toEqual({ written: true });
+    expect(await finish(t, ids, "attempt-1")).toMatchObject({ written: true });
     expect((await t.run((ctx) => ctx.db.get(ids.assistantId)))?.content).toBe("wlk1.aXY.c3RhbGU");
   });
 
@@ -390,7 +390,7 @@ describe("the tab's own seal checks the attempt", () => {
   test("an older tab (no attempt id) on a legacy row writes only while the reply is still writing", async () => {
     const t = setup();
     const ids = await seed(t, { legacyRow: true });
-    expect(await finish(t, ids)).toEqual({ written: true });
+    expect(await finish(t, ids)).toMatchObject({ written: true });
     await t.run((ctx) =>
       ctx.db.patch(ids.assistantId, { status: "stopped", content: "wlk1.saved.reply" }),
     );
@@ -409,23 +409,22 @@ describe("the tab's own seal checks the attempt", () => {
       thinking: false,
       attempts: true,
     });
-    const promptUpdatedAt = await t.run(async (ctx) => {
-      const prompt = (await ctx.db.query("messages").collect()).find(
-        (row) => row.threadId === ids.threadId && row.role === "user",
-      );
-      return prompt?.updatedAt;
-    });
+    // Each write returns the revision it moved to; the tab carries that on.
     const first = await asBob.mutation(api.lockedThreads.resetLockedTurn, {
       threadId: ids.threadId,
       assistantId: sent.assistantId,
       attempts: true,
-      promptUpdatedAt,
+      transcriptRevision: sent.revision.after,
     });
     const second = await asBob.mutation(api.lockedThreads.resetLockedTurn, {
       threadId: ids.threadId,
       assistantId: sent.assistantId,
       attempts: true,
-      promptUpdatedAt,
+      transcriptRevision: first.revision.after,
+    });
+    expect(second.revision).toEqual({
+      before: sent.revision.after + 1,
+      after: sent.revision.after + 2,
     });
     expect(new Set([sent.attemptId, first.attemptId, second.attemptId]).size).toBe(3);
     const row = await t.run((ctx) => ctx.db.get(sent.assistantId));
@@ -456,7 +455,7 @@ describe("the tab's own seal checks the attempt", () => {
     // And that tab's own id-less seal lands on it.
     expect(
       await finish(t, { ...ids, assistantId: sent.assistantId }),
-    ).toEqual({ written: true });
+    ).toMatchObject({ written: true });
   });
 
   type Ids = { threadId: Id<"threads">; assistantId: Id<"messages"> };
@@ -480,26 +479,38 @@ describe("the tab's own seal checks the attempt", () => {
     );
   const rows = (t: T, promptId: Id<"messages">, ids: Ids) =>
     t.run(async (ctx) => [await ctx.db.get(promptId), await ctx.db.get(ids.assistantId)]);
-  /** A current tab's edit, naming what it saw (read fresh unless given). */
-  const edit = async (
-    t: T,
-    ids: Ids,
-    promptId: Id<"messages">,
-    seen: {
-      replyId?: Id<"messages"> | null;
-      promptUpdatedAt?: number;
-      replyUpdatedAt?: number;
-    } = {},
-  ) => {
+  const revisionOf = async (t: T, ids: Ids) =>
+    (await t.run((ctx) => ctx.db.get(ids.threadId)))?.transcriptRevision ?? 0;
+  type Seen = {
+    transcriptRevision?: number;
+    replyId?: Id<"messages"> | null;
+    promptUpdatedAt?: number;
+    replyUpdatedAt?: number;
+  };
+  /** What a tab sees right now (what its editor snapshots on opening). */
+  const snapshotSeen = async (t: T, ids: Ids, promptId: Id<"messages">): Promise<Seen> => {
     const [prompt, reply] = await rows(t, promptId, ids);
+    return {
+      transcriptRevision: await revisionOf(t, ids),
+      replyId: ids.assistantId,
+      promptUpdatedAt: prompt?.updatedAt,
+      replyUpdatedAt: reply?.updatedAt,
+    };
+  };
+  /** A current tab's edit, naming what it saw (read fresh unless given;
+   *  a key set to undefined in `seen` is left out). */
+  const edit = async (t: T, ids: Ids, promptId: Id<"messages">, seen: Seen = {}) => {
+    const fresh = await snapshotSeen(t, ids, promptId);
+    const pick = <K extends keyof Seen>(key: K) => (key in seen ? seen[key] : fresh[key]);
     return await t.withIdentity(BOB).mutation(api.lockedThreads.editLockedMessage, {
       threadId: ids.threadId,
       messageId: promptId,
       content: "wlk1.aXY.ZWRpdGVk",
       attempts: true,
-      replyId: seen.replyId !== undefined ? seen.replyId : ids.assistantId,
-      promptUpdatedAt: seen.promptUpdatedAt ?? prompt?.updatedAt,
-      replyUpdatedAt: seen.replyUpdatedAt ?? reply?.updatedAt,
+      transcriptRevision: pick("transcriptRevision"),
+      replyId: pick("replyId"),
+      promptUpdatedAt: pick("promptUpdatedAt"),
+      replyUpdatedAt: pick("replyUpdatedAt"),
     });
   };
   /** An older tab's edit: no attempt flag, no idea what it saw. */
@@ -509,13 +520,16 @@ describe("the tab's own seal checks the attempt", () => {
       messageId: promptId,
       content: "wlk1.aXY.ZWRpdGVk",
     });
-  /** A retry; a current tab (attempts) names the prompt version it saw. */
-  const reset = (t: T, ids: Ids, attempts?: boolean, promptUpdatedAt?: number) =>
+  /** A retry; a current tab (attempts) names the transcript revision it
+   *  saw (read fresh unless given). */
+  const reset = async (t: T, ids: Ids, attempts?: boolean, transcriptRevision?: number) =>
     t.withIdentity(BOB).mutation(api.lockedThreads.resetLockedTurn, {
       threadId: ids.threadId,
       assistantId: ids.assistantId,
       ...(attempts !== undefined ? { attempts } : {}),
-      ...(promptUpdatedAt !== undefined ? { promptUpdatedAt } : {}),
+      ...(attempts
+        ? { transcriptRevision: transcriptRevision ?? (await revisionOf(t, ids)) }
+        : {}),
     });
 
   for (const legacyRow of [false, true]) {
@@ -545,7 +559,7 @@ describe("the tab's own seal checks the attempt", () => {
     expect(reply?.content).toBe("");
     expect(reply?.lockedAttemptId).toBe(reopened?.attemptId);
     expect(await finish(t, ids, "attempt-1")).toEqual({ written: false });
-    expect(await finish(t, ids, reopened?.attemptId)).toEqual({ written: true });
+    expect(await finish(t, ids, reopened?.attemptId ?? undefined)).toMatchObject({ written: true });
   });
 
   test("a current tab's edit over a legacy reply it saw works too", async () => {
@@ -573,7 +587,10 @@ describe("the tab's own seal checks the attempt", () => {
         updatedAt: at,
       });
     });
-    expect(await edit(t, ids, promptId, { replyId: null })).toBeNull();
+    expect(await edit(t, ids, promptId, { replyId: null })).toMatchObject({
+      assistantId: null,
+      attemptId: null,
+    });
     expect((await t.run((ctx) => ctx.db.get(promptId)))?.content).toBe("wlk1.aXY.ZWRpdGVk");
     expect((await t.run((ctx) => ctx.db.get(ids.assistantId)))?.lockedAttemptId).toBe("attempt-1");
   });
@@ -617,13 +634,11 @@ describe("the tab's own seal checks the attempt", () => {
     const ids = await seed(t);
     const promptId = await addPrompt(t, ids);
     await settleReply(t, ids);
-    const [seenPrompt, seenReply] = await rows(t, promptId, ids);
+    const seen = await snapshotSeen(t, ids, promptId);
     // Another tab retries it.
-    await reset(t, ids, true, seenPrompt?.updatedAt);
+    await reset(t, ids, true);
     const before = await rows(t, promptId, ids);
-    await expect(
-      edit(t, ids, promptId, { replyUpdatedAt: seenReply?.updatedAt === 1 ? 2 : 1 }),
-    ).rejects.toThrow(/changed in another tab/i);
+    await expect(edit(t, ids, promptId, seen)).rejects.toThrow(/changed in another tab/i);
     expect(await rows(t, promptId, ids)).toEqual(before);
   });
 
@@ -648,31 +663,128 @@ describe("the tab's own seal checks the attempt", () => {
     const ids = await seed(t);
     const promptId = await addPrompt(t, ids);
     await settleReply(t, ids);
-    const [seenPrompt] = await rows(t, promptId, ids);
-    // Another tab edits the prompt (and so reopens the reply under its own
+    const seenRevision = await revisionOf(t, ids);
+    // Another tab edits the prompt (and reopens the reply under its own
     // attempt); this tab still shows the old prompt and its reply.
-    await t.run((ctx) =>
-      ctx.db.patch(promptId, { content: "wlk1.aXY.ZWxzZXdoZXJl", updatedAt: (seenPrompt?.updatedAt ?? 0) + 7 }),
-    );
+    await edit(t, ids, promptId);
     const before = await rows(t, promptId, ids);
-    await expect(reset(t, ids, true, seenPrompt?.updatedAt)).rejects.toThrow(
+    await expect(reset(t, ids, true, seenRevision)).rejects.toThrow(
       /changed in another tab\. Reload to continue/,
     );
-    await expect(reset(t, ids, true)).rejects.toThrow(/changed in another tab/);
     expect(await rows(t, promptId, ids)).toEqual(before);
   });
 
-  test("a retry naming the current prompt version goes ahead", async () => {
+  test("a stale retry after a write elsewhere in the transcript (a newer send) is refused", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    await settleReply(t, ids);
+    const seenRevision = await revisionOf(t, ids);
+    await t.withIdentity(BOB).mutation(api.lockedThreads.sendLockedMessage, {
+      threadId: ids.threadId,
+      content: "wlk1.aXY.bmV3ZXI",
+      model: "Fast",
+      thinking: false,
+      attempts: true,
+    });
+    const before = await t.run((ctx) => ctx.db.get(ids.assistantId));
+    await expect(reset(t, ids, true, seenRevision)).rejects.toThrow(/changed in another tab/);
+    expect(await t.run((ctx) => ctx.db.get(ids.assistantId))).toEqual(before);
+  });
+
+  test("a retry naming the current revision goes ahead", async () => {
     const t = setup();
     const ids = await seed(t);
     const promptId = await addPrompt(t, ids);
     await settleReply(t, ids);
-    const [prompt] = await rows(t, promptId, ids);
-    const result = await reset(t, ids, true, prompt?.updatedAt);
+    const result = await reset(t, ids, true);
     expect(result.attemptId).toEqual(expect.any(String));
     const [, reply] = await rows(t, promptId, ids);
     expect(reply?.lockedAttemptId).toBe(result.attemptId);
     expect(reply?.content).toBe("");
+  });
+
+  test("a tab's own finish hands back the new revision, so its next retry goes ahead", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const seenBefore = await revisionOf(t, ids);
+    const finished = await finish(t, ids, "attempt-1");
+    expect(finished).toEqual({
+      written: true,
+      revision: { before: seenBefore, after: seenBefore + 1 },
+    });
+    const retried = await reset(t, ids, true, finished.revision!.after);
+    expect(retried.revision.after).toBe(seenBefore + 2);
+    // The revision from before its own finish is stale now.
+    await expect(reset(t, ids, true, seenBefore)).rejects.toThrow(/changed in another tab/);
+  });
+
+  test("stale editor: opened, another tab edits the prompt, then submit is refused and nothing is overwritten", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await settleReply(t, ids);
+    // Editor A opens: it snapshots what it sees.
+    const openedWith = await snapshotSeen(t, ids, promptId);
+    // Tab B edits the same prompt.
+    await t.withIdentity(BOB).mutation(api.lockedThreads.editLockedMessage, {
+      threadId: ids.threadId,
+      messageId: promptId,
+      content: "wlk1.aXY.Qi1lZGl0",
+      attempts: true,
+      ...(await snapshotSeen(t, ids, promptId)),
+    });
+    const afterB = await rows(t, promptId, ids);
+    expect(afterB[0]?.content).toBe("wlk1.aXY.Qi1lZGl0");
+    // A submits with what it saw when it opened: refused, B's edit stays.
+    await expect(edit(t, ids, promptId, openedWith)).rejects.toThrow(
+      /changed in another tab\. Reload to continue/,
+    );
+    expect(await rows(t, promptId, ids)).toEqual(afterB);
+  });
+
+  test("an edit with a reply after it must name that reply's version", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await settleReply(t, ids);
+    const before = await rows(t, promptId, ids);
+    await expect(edit(t, ids, promptId, { replyUpdatedAt: undefined })).rejects.toThrow(
+      /changed in another tab/,
+    );
+    expect(await rows(t, promptId, ids)).toEqual(before);
+  });
+
+  test("a rollback in another tab moves the revision: a stale retry is refused", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await settleReply(t, ids);
+    // A later turn, then the other tab rolls back to the first reply.
+    await t.withIdentity(BOB).mutation(api.lockedThreads.sendLockedMessage, {
+      threadId: ids.threadId,
+      content: "wlk1.aXY.bGF0ZXI",
+      model: "Fast",
+      thinking: false,
+      attempts: true,
+    });
+    const seenRevision = await revisionOf(t, ids);
+    const rolled = await t.withIdentity(BOB).mutation(api.threads.rollbackToMessage, {
+      threadId: ids.threadId,
+      messageId: ids.assistantId,
+    });
+    expect(rolled.revision).toEqual({ before: seenRevision, after: seenRevision + 1 });
+    await expect(reset(t, ids, true, seenRevision)).rejects.toThrow(/changed in another tab/);
+    expect((await t.run((ctx) => ctx.db.get(promptId)))?.content).toBe("wlk1.aXY.b2xk");
+  });
+
+  test("an edit must name the transcript revision", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await settleReply(t, ids);
+    await expect(edit(t, ids, promptId, { transcriptRevision: undefined })).rejects.toThrow(
+      /changed in another tab/,
+    );
   });
 
   test("an edit that doesn't name the prompt version is refused", async () => {
@@ -714,7 +826,7 @@ describe("the tab's own seal checks the attempt", () => {
     expect(status).toBe(200);
     expect(events.map((event) => event.t)).toEqual(["delta", "done"]);
     expect(requests).toHaveLength(1);
-    expect(await finish(t, ids)).toEqual({ written: true });
+    expect(await finish(t, ids)).toMatchObject({ written: true });
   }, 60_000);
 
   test("an older tab's reset of a row with an id is refused: reload, nothing written, its stale seal still can't match", async () => {
@@ -734,7 +846,7 @@ describe("the tab's own seal checks the attempt", () => {
     // The old tab's id-less seal is refused, and the newer stream's own
     // seal still lands.
     expect(await finish(t, ids)).toEqual({ written: false });
-    expect(await finish(t, ids, "attempt-1")).toEqual({ written: true });
+    expect(await finish(t, ids, "attempt-1")).toMatchObject({ written: true });
   });
 
   test("a sealed body over the row limit is refused before storage", async () => {

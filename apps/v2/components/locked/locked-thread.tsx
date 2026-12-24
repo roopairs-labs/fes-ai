@@ -9,6 +9,12 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { ThreadView } from "@/components/thread/thread-view";
 import { useIsThreadOpen } from "@/lib/locked/keyring";
 import {
+  applyOwnWrite,
+  useTranscriptRevision,
+} from "@/lib/locked/transcript-revision";
+import {
+  type LockedEditSnapshot,
+  snapshotLockedEdit,
   useLockedMessageActions,
   useLockedTranscript,
 } from "@/lib/locked/use-locked-thread";
@@ -42,6 +48,9 @@ export const LockedThread = memo(function LockedThread({
 }) {
   const isOpen = useIsThreadOpen(threadId);
   const messages = useLockedTranscript(threadId);
+  /* Keeps this tab's copy of the transcript revision current, so an edit
+     or retry names the transcript it is acting on. */
+  useTranscriptRevision(isOpen ? threadId : null);
   const actions = useLockedMessageActions();
   /* Rollback only ever deletes rows, so it reads nothing and works on
      ciphertext exactly as it does on prose — a locked thread keeps its
@@ -71,25 +80,42 @@ export const LockedThread = memo(function LockedThread({
     [actions, threadId, messages],
   );
 
+  /* The editor snapshots what it is editing as it opens; the save names
+     that, so another tab's change while the editor was open is refused
+     instead of overwritten. */
+  const handleEditStart = useCallback(
+    (message: ChatMessage): LockedEditSnapshot =>
+      snapshotLockedEdit(threadId, message.id, messages ?? []),
+    [threadId, messages],
+  );
+
   const handleEdit = useCallback(
-    (message: ChatMessage, content: string) => {
+    async (message: ChatMessage, content: string, opened?: unknown) => {
       if (!messages) {
         showToast(LOCKED_HISTORY_LOADING);
-        return;
+        throw new Error("Locked transcript still loading");
       }
-      void actions
-        .edit(threadId, message.id, content, messages)
-        .catch((error: unknown) =>
-          showToast(
-            // A refusal (chat changed in another tab, page out of date)
-            // carries its own words.
-            error instanceof ConvexError && typeof error.data === "string"
-              ? error.data
-              : error instanceof Error
-                ? error.message
-                : "FES AI cannot save the change.",
-          ),
+      try {
+        await actions.edit(
+          threadId,
+          message.id,
+          content,
+          messages,
+          opened as LockedEditSnapshot | undefined,
         );
+      } catch (error) {
+        showToast(
+          // A refusal (chat changed in another tab, page out of date)
+          // carries its own words.
+          error instanceof ConvexError && typeof error.data === "string"
+            ? error.data
+            : error instanceof Error
+              ? error.message
+              : "FES AI cannot save the change.",
+        );
+        // Rejecting reopens the editor with the typed text (UserMessage).
+        throw error;
+      }
     },
     [actions, threadId, messages],
   );
@@ -99,7 +125,9 @@ export const LockedThread = memo(function LockedThread({
       void rollback({
         threadId: threadId as Id<"threads">,
         messageId: message.id as Id<"messages">,
-      }).catch(() =>
+      })
+        .then((result) => applyOwnWrite(threadId, result.revision))
+        .catch(() =>
         showToast("FES AI cannot delete the messages. Try again."),
       );
     },
@@ -118,6 +146,7 @@ export const LockedThread = memo(function LockedThread({
         contentClassName="pt-14"
         onRetryMessage={handleRetry}
         onEditMessage={handleEdit}
+        onEditStart={handleEditStart}
         onRollbackMessage={handleRollback}
       />
     </div>

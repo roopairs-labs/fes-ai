@@ -102,6 +102,10 @@ export default defineSchema({
     // The thread's real title, sealed. Rendered in place of `title` in any
     // tab that currently holds the key.
     lockedTitle: v.optional(v.string()),
+    // Locked threads: moves on every write to the transcript (send, edit,
+    // reset, finish, failure, reap, rollback). A tab's edit or retry names
+    // the revision it saw and is refused on a mismatch. Missing means 0.
+    transcriptRevision: v.optional(v.number()),
     // Set when this thread was branched off another thread at a checkpoint
     // (threads:branchThread). Purely informational — the sidebar shows a little
     // branch glyph — so a deleted source leaves a harmless dangling id.

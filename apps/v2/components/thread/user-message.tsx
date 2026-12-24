@@ -29,13 +29,22 @@ import { StoreSearchEntry } from "./store-search-panel";
 export function UserMessage({
   message,
   onEdit,
+  onEditStart,
 }: {
   message: ChatMessage;
   /** Save an edited prompt (and regenerate the reply that follows).
-   *  Absent — debug fixtures, signed-out views — hides the affordance. */
-  onEdit?: (content: string) => void;
+   *  Absent (debug fixtures, signed-out views) hides the affordance.
+   *  `opened` is what onEditStart returned when the editor opened. */
+  onEdit?: (content: string, opened?: unknown) => void | Promise<unknown>;
+  /** Snapshot what is being edited as the editor opens (a locked chat
+   *  names it on save, so a change from another tab can't slip under). */
+  onEditStart?: () => unknown;
 }) {
   const [editing, setEditing] = useState(false);
+  /* A save that was refused (the chat changed in another tab) reopens the
+     editor with what the user typed, so nothing is lost. */
+  const [keptText, setKeptText] = useState<string | null>(null);
+  const openedRef = useRef<unknown>(undefined);
   const canEdit = onEdit !== undefined && message.content.length > 0;
   /* "buy two of these <link>" earns a prefilled link to Orders — only for
      the prompt's owner (the edit affordance is the signal: shared views
@@ -63,10 +72,21 @@ export function UserMessage({
       {editing && onEdit ? (
         <EditCard
           initial={message.content}
-          onCancel={() => setEditing(false)}
+          startValue={keptText ?? message.content}
+          onCancel={() => {
+            setEditing(false);
+            setKeptText(null);
+          }}
           onSave={(content) => {
             setEditing(false);
-            onEdit(content);
+            setKeptText(null);
+            const saved = onEdit(content, openedRef.current);
+            if (onEditStart && saved instanceof Promise) {
+              saved.catch(() => {
+                setKeptText(content);
+                setEditing(true);
+              });
+            }
           }}
         />
       ) : (
@@ -87,7 +107,10 @@ export function UserMessage({
             {canEdit && (
               <MessageActionButton
                 label="Edit message"
-                onClick={() => setEditing(true)}
+                onClick={() => {
+                  openedRef.current = onEditStart?.();
+                  setEditing(true);
+                }}
               >
                 <IconPencil size={15} />
               </MessageActionButton>
@@ -106,14 +129,18 @@ export function UserMessage({
    new words. */
 function EditCard({
   initial,
+  startValue = initial,
   onCancel,
   onSave,
 }: {
+  /** The prompt as saved: what counts as "unchanged". */
   initial: string;
+  /** What the editor opens with (text kept from a refused save). */
+  startValue?: string;
   onCancel: () => void;
   onSave: (content: string) => void;
 }) {
-  const [value, setValue] = useState(initial);
+  const [value, setValue] = useState(startValue);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {

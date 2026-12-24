@@ -16,7 +16,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { closeArtifactPanel } from "@/lib/artifact-panel";
 import type { AttachmentUpload } from "@/lib/attachments";
 import {
+  clearSentPlainDraft,
+  composerInstanceKey,
   getComposerDraftScope,
+  plainDraftVersion,
   setComposerDraft,
   setComposerDraftScope,
   setLockedComposerDraft,
@@ -201,6 +204,13 @@ export function ChatView({
      never shows in another chat's composer. Set before paint. */
   const keySession = useKeySession(isLocked ? threadId : null);
   const lockedScopeThread = isLocked && threadId ? threadId : null;
+  const draftScope = lockedScopeThread
+    ? { userId: signedInUserId ?? "", threadId: lockedScopeThread, session: keySession }
+    : null;
+  /* The composer remounts per locked session, so a pending big paste or
+     picked attachments never cross between a locked chat and anywhere
+     else (composerInstanceKey). Ordinary chats share one instance. */
+  const composerKey = composerInstanceKey(draftScope);
   useLayoutEffect(() => {
     setComposerDraftScope(
       lockedScopeThread
@@ -504,6 +514,10 @@ export function ChatView({
       return;
     }
 
+    /* The draft clears only if it is still this send's (lib/composer-draft.ts):
+       a slow send must not wipe what the user typed since, or a locked
+       chat's draft they moved to. */
+    const draftVersion = plainDraftVersion();
     try {
       const targetThreadId = await actions.send({
         threadId: threadId ?? undefined,
@@ -519,7 +533,7 @@ export function ChatView({
           ? { agentId: chatAgent.agentKey }
           : {}),
       });
-      setComposerDraft("");
+      clearSentPlainDraft(draftVersion);
       /* The pick belonged to this new chat; the next one starts plain. */
       if (!threadId) setNextChatAgent(null);
       /* Incognito never navigates — the thread id latches into the store
@@ -554,6 +568,7 @@ export function ChatView({
     mentions: ComposerMentions,
   ) => {
     if (!threadId) return;
+    const draftVersion = plainDraftVersion();
     try {
       await queueActions.queue({
         threadId,
@@ -565,7 +580,7 @@ export function ChatView({
         integrations: mentions.integrations,
         skills: mentions.skills,
       });
-      setComposerDraft("");
+      clearSentPlainDraft(draftVersion);
     } catch (error) {
       showToast(
         uploadErrorMessage(error) ??
@@ -757,6 +772,7 @@ export function ChatView({
             >
               {showComposerFor(routeState) && (
                 <ChatComposer
+                  key={composerKey}
                   onSubmit={submit}
                   model={model}
                   onModelChange={setModel}

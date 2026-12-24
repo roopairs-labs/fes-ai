@@ -86,27 +86,6 @@ async function replyAfter(
   return null;
 }
 
-/** The prompt a reply answers: the last user row before it in the thread. */
-async function promptBefore(
-  ctx: any,
-  reply: { _id: string; threadId: string; createdAt: number; _creationTime: number },
-) {
-  const rows = ctx.db
-    .query("messages")
-    .withIndex("by_thread_created_at", (q: any) =>
-      q.eq("threadId", reply.threadId).lte("createdAt", reply.createdAt),
-    )
-    .order("desc");
-  for await (const row of rows) {
-    if (row._id === reply._id || row.role !== "user") continue;
-    if (row.createdAt === reply.createdAt && row._creationTime > reply._creationTime) {
-      continue;
-    }
-    return row;
-  }
-  return null;
-}
-
 /** Wipe a locked reply back to pending under a new attempt (or none, for a
  *  legacy row reopened by an older tab). Callers check the attempt rules. */
 async function reopenReply(
@@ -129,6 +108,28 @@ async function reopenReply(
     lockedAttemptId: attemptId,
   });
   await ctx.db.patch(threadId, { updatedAt: now });
+}
+
+/** One step of a locked thread's transcript revision: what it was and is. */
+export type RevisionStep = { before: number; after: number };
+
+/** Move a locked thread's transcript revision on by one (every write to
+ *  its transcript). `thread` is the row as this mutation read it. */
+export async function bumpTranscriptRevision(
+  ctx: any,
+  threadId: string,
+  thread: { transcriptRevision?: number },
+): Promise<RevisionStep> {
+  const before = thread.transcriptRevision ?? 0;
+  await ctx.db.patch(threadId, { transcriptRevision: before + 1 });
+  return { before, after: before + 1 };
+}
+
+/** The same, for writers that don't already hold the thread: only a
+ *  locked thread has a revision to move. */
+export async function bumpIfLocked(ctx: any, threadId: string) {
+  const thread = await ctx.db.get(threadId);
+  if (thread?.lock) await bumpTranscriptRevision(ctx, threadId, thread);
 }
 
 /** A locked edit or retry whose prompt or reply changed since the tab last saw them
@@ -369,6 +370,7 @@ export const lockThread = mutationGeneric({
     // Approval rows carry the tool and its arguments in the clear, and the
     // cards that pointed at them were just scrubbed with the phases.
     await deleteApprovalsForThread(ctx, threadId);
+    await bumpTranscriptRevision(ctx, threadId, thread);
 
     return null;
   },
@@ -549,8 +551,9 @@ export const sendLockedMessage = mutationGeneric({
       model,
       ...(lockedTitle && !thread.lockedTitle ? { lockedTitle } : {}),
     });
+    const revision = await bumpTranscriptRevision(ctx, threadId, thread);
 
-    return { userMessageId, assistantId, attemptId };
+    return { userMessageId, assistantId, attemptId, revision };
   },
 });
 
@@ -626,7 +629,8 @@ export const finishLockedTurn = mutationGeneric({
       ...(durationMs !== undefined ? { durationMs } : {}),
     });
     await ctx.db.patch(threadId, { updatedAt: now });
-    return { written: true };
+    const revision = await bumpTranscriptRevision(ctx, threadId, thread);
+    return { written: true, revision };
   },
 });
 
@@ -643,9 +647,11 @@ export const editLockedMessage = mutationGeneric({
     /** Sent by tabs that track attempts. A call without it comes from a tab
      *  from before attempt ids and is refused: reload. */
     attempts: v.optional(v.boolean()),
-    /** What the tab saw: the prompt row's `updatedAt`, and the reply after
-     *  it (id and `updatedAt`), or no reply. Any difference means another
-     *  tab changed the chat, and nothing is written. */
+    /** What the tab saw when its editor opened: the thread's transcript
+     *  revision, the prompt row's `updatedAt`, and the reply after it (id
+     *  and `updatedAt`), or no reply. Any difference means another tab
+     *  changed the chat, and nothing is written. */
+    transcriptRevision: v.optional(v.number()),
     promptUpdatedAt: v.optional(v.number()),
     replyId: v.optional(v.union(v.id("messages"), v.null())),
     replyUpdatedAt: v.optional(v.number()),
@@ -656,7 +662,16 @@ export const editLockedMessage = mutationGeneric({
      new attempt id, or null when no reply follows. */
   handler: async (
     ctx,
-    { threadId, messageId, content, attempts, promptUpdatedAt, replyId, replyUpdatedAt },
+    {
+      threadId,
+      messageId,
+      content,
+      attempts,
+      transcriptRevision,
+      promptUpdatedAt,
+      replyId,
+      replyUpdatedAt,
+    },
   ) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
@@ -667,14 +682,16 @@ export const editLockedMessage = mutationGeneric({
     // A tab from before attempt ids saves the edit and resets the reply in
     // two steps, and can't say which reply it saw. Always refused: reload.
     if (!attempts) throw new ConvexError(LOCKED_PAGE_OUT_OF_DATE);
-    // The chat must be as the tab saw it: same prompt version, and the same
-    // reply after it at the same version (or none).
+    // The chat must be as the tab saw it: the same transcript revision (no
+    // write anywhere in it since), the same prompt version, and the same
+    // reply after it at the same version (or none). All required.
     const reply = await replyAfter(ctx, message);
     if (
+      transcriptRevision !== (thread.transcriptRevision ?? 0) ||
       replyId === undefined ||
       (reply?._id ?? null) !== replyId ||
       message.updatedAt !== promptUpdatedAt ||
-      (reply !== null && replyUpdatedAt !== undefined && reply.updatedAt !== replyUpdatedAt)
+      (reply !== null && reply.updatedAt !== replyUpdatedAt)
     ) {
       throw new ConvexError(LOCKED_CHAT_CHANGED);
     }
@@ -683,11 +700,13 @@ export const editLockedMessage = mutationGeneric({
     await ctx.db.patch(messageId, { content, sealed: true, updatedAt: now });
     if (!reply) {
       await ctx.db.patch(threadId, { updatedAt: now });
-      return null;
+      const revision = await bumpTranscriptRevision(ctx, threadId, thread);
+      return { assistantId: null, attemptId: null, revision };
     }
     const attemptId = newAttemptId();
     await reopenReply(ctx, threadId, reply, attemptId, now);
-    return { assistantId: reply._id, attemptId };
+    const revision = await bumpTranscriptRevision(ctx, threadId, thread);
+    return { assistantId: reply._id, attemptId, revision };
   },
 });
 
@@ -704,12 +723,13 @@ export const resetLockedTurn = mutationGeneric({
      *  An older tab (no flag) may reset only a legacy row, which stays
      *  without an id; on a row with an id it is told to reload. */
     attempts: v.optional(v.boolean()),
-    /** With attempts: the `updatedAt` of the prompt before this reply as the
-     *  tab saw it. If another tab edited that prompt since, the retry would
-     *  answer the old text, so it is refused and nothing is written. */
-    promptUpdatedAt: v.optional(v.number()),
+    /** With attempts: the thread's transcript revision as the tab saw it.
+     *  If anything in the transcript changed since (another tab edited,
+     *  sent, retried or rolled back), the retry would answer text the tab
+     *  doesn't have, so it is refused and nothing is written. */
+    transcriptRevision: v.optional(v.number()),
   },
-  handler: async (ctx, { threadId, assistantId, attempts, promptUpdatedAt }) => {
+  handler: async (ctx, { threadId, assistantId, attempts, transcriptRevision }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
     const message = await ctx.db.get(assistantId);
@@ -728,16 +748,31 @@ export const resetLockedTurn = mutationGeneric({
     if (!attempts && message.lockedAttemptId !== undefined) {
       throw new ConvexError(LOCKED_PAGE_OUT_OF_DATE);
     }
-    if (attempts) {
-      const prompt = await promptBefore(ctx, message);
-      if (prompt && prompt.updatedAt !== promptUpdatedAt) {
-        throw new ConvexError(LOCKED_CHAT_CHANGED);
-      }
+    if (attempts && transcriptRevision !== (thread.transcriptRevision ?? 0)) {
+      throw new ConvexError(LOCKED_CHAT_CHANGED);
     }
 
     const attemptId = attempts ? newAttemptId() : undefined;
     await reopenReply(ctx, threadId, message, attemptId, Date.now());
-    return { assistantId, attemptId };
+    const revision = await bumpTranscriptRevision(ctx, threadId, thread);
+    return { assistantId, attemptId, revision };
+  },
+});
+
+/** A locked thread's transcript revision, for the owner's tabs (missing
+ *  counts as 0). Read in the same snapshot as the transcript, so a tab
+ *  never pairs a newer revision with older messages. */
+export const transcriptRevisionFor = queryGeneric({
+  args: { threadId: v.id("threads") },
+  handler: async (ctx, { threadId }) => {
+    let thread;
+    try {
+      ({ thread } = await getOwnedThread(ctx, threadId));
+    } catch {
+      return null;
+    }
+    if (!thread.lock) return null;
+    return thread.transcriptRevision ?? 0;
   },
 });
 
@@ -883,6 +918,7 @@ export const failTurn = internalMutation({
       heartbeatAt: undefined,
       updatedAt: Date.now(),
     });
+    await bumpTranscriptRevision(ctx, row.threadId, thread);
     return null;
   },
 });

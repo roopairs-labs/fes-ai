@@ -55,10 +55,18 @@ const OLDER_PREFETCH_PX = 800;
    settles are the scroller's own, not the reader heading for older turns. */
 const OLDER_ARM_DELAY_MS = 600;
 
+/** Save an edited prompt; may return a promise (see ThreadView). */
+export type EditHandler = (
+  message: ChatMessage,
+  content: string,
+  opened?: unknown,
+) => void | Promise<unknown>;
+
 export function ThreadView({
   messages,
   onRetryMessage,
   onEditMessage,
+  onEditStart,
   onBranchMessage,
   onRollbackMessage,
   defaultScrollPosition = "end",
@@ -68,8 +76,12 @@ export function ThreadView({
   /** `undefined` while the thread is still loading — draws the spinner. */
   messages: ChatMessage[] | undefined;
   onRetryMessage?: (message: ChatMessage) => void;
-  /** Save an edited user prompt (and regenerate the reply after it). */
-  onEditMessage?: (message: ChatMessage, content: string) => void;
+  /** Save an edited user prompt (and regenerate the reply after it).
+   *  `opened` is what onEditStart returned when the editor opened. A
+   *  returned promise that rejects reopens the editor with the typed text. */
+  onEditMessage?: EditHandler;
+  /** Snapshot what the editor is editing, at the moment it opens. */
+  onEditStart?: (message: ChatMessage) => unknown;
   /** Branch the thread at an assistant reply into a fresh thread. */
   onBranchMessage?: (message: ChatMessage) => void;
   /** Delete everything after an assistant reply. */
@@ -178,6 +190,7 @@ export function ThreadView({
                         }
                         onRetryMessage={onRetryMessage}
                         onEditMessage={onEditMessage}
+                        onEditStart={onEditStart}
                         onBranchMessage={onBranchMessage}
                         onRollbackMessage={onRollbackMessage}
                       />
@@ -278,6 +291,7 @@ const MessageRow = memo(function MessageRow({
   canRollback,
   onRetryMessage,
   onEditMessage,
+  onEditStart,
   onBranchMessage,
   onRollbackMessage,
 }: {
@@ -286,13 +300,18 @@ const MessageRow = memo(function MessageRow({
    *  off the table entirely while a reply is still writing itself. */
   canRollback: boolean;
   onRetryMessage?: (message: ChatMessage) => void;
-  onEditMessage?: (message: ChatMessage, content: string) => void;
+  onEditMessage?: EditHandler;
+  onEditStart?: (message: ChatMessage) => unknown;
   onBranchMessage?: (message: ChatMessage) => void;
   onRollbackMessage?: (message: ChatMessage) => void;
 }) {
   const handleEdit = useCallback(
-    (content: string) => onEditMessage?.(message, content),
+    (content: string, opened?: unknown) => onEditMessage?.(message, content, opened),
     [onEditMessage, message],
+  );
+  const handleEditStart = useCallback(
+    () => onEditStart?.(message),
+    [onEditStart, message],
   );
   const handleRetry = useCallback(
     () => onRetryMessage?.(message),
@@ -316,6 +335,7 @@ const MessageRow = memo(function MessageRow({
         <UserMessage
           message={message}
           onEdit={onEditMessage ? handleEdit : undefined}
+          onEditStart={onEditStart ? handleEditStart : undefined}
         />
       ) : (
         <AssistantMessage

@@ -28,6 +28,9 @@ export type LockedDraftScope = {
 };
 
 let plainDraft = "";
+/* Moves on every write to the ordinary draft, so a send that lands late can
+   tell whether the user has typed since. */
+let plainVersion = 0;
 let scope: LockedDraftScope | null = null;
 let lockedDraft = "";
 const listeners = new Set<() => void>();
@@ -48,8 +51,43 @@ export function setComposerDraft(
   const value = typeof next === "function" ? next(current) : next;
   if (value === current) return;
   if (scope) lockedDraft = value;
-  else plainDraft = value;
+  else {
+    plainDraft = value;
+    plainVersion += 1;
+  }
   notify();
+}
+
+/** The ordinary draft's version right now, or null while the composer is in
+ *  a locked chat (a plain send is never started from there). */
+export function plainDraftVersion(): number | null {
+  return scope ? null : plainVersion;
+}
+
+/**
+ * Clear the ordinary draft after its send landed, but only that slot and
+ * only if nothing was typed into it since the send started. A send that
+ * finishes after the user moved to a locked chat never touches the locked
+ * slot, and a newer ordinary draft is never erased.
+ */
+export function clearSentPlainDraft(versionAtSend: number | null): void {
+  if (versionAtSend === null || plainVersion !== versionAtSend) return;
+  if (plainDraft === "") return;
+  plainDraft = "";
+  plainVersion += 1;
+  if (!scope) notify();
+}
+
+/**
+ * The composer's identity: "plain" for every ordinary chat (its state
+ * carries between them as before), and one key per locked session, so the
+ * composer remounts on entering or leaving a locked chat, a relock, an
+ * unlock and a sign-out. Everything it holds that isn't the draft (a
+ * pending big paste, picked attachments) goes with the old instance.
+ */
+export function composerInstanceKey(next: LockedDraftScope | null): string {
+  if (!next) return "plain";
+  return `locked:${next.userId}:${next.threadId}:${next.session ?? "closed"}`;
 }
 
 function sameScope(a: LockedDraftScope | null, b: LockedDraftScope | null) {

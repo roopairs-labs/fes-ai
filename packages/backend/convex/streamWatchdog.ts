@@ -8,6 +8,7 @@ import { v } from "convex/values";
 import { components } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation } from "./_generated/server";
+import { bumpIfLocked } from "./lockedThreads";
 import { drainQueuedMessages } from "./messageQueue";
 import { settledPhases } from "./validators";
 
@@ -97,6 +98,9 @@ export const sweepStuckAssistantTurns = internalMutation({
           });
         }
         reaped += 1;
+        // A reaped locked reply is a transcript write: tabs holding the old
+        // revision must not edit or retry against it unseen.
+        await bumpIfLocked(ctx, message.threadId);
         // The corpse counted as a running reply until now — anything queued
         // behind it can finally go.
         await drainQueuedMessages(ctx, message.threadId);

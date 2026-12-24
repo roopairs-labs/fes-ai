@@ -3,7 +3,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
+  clearSentPlainDraft,
+  composerInstanceKey,
   getComposerDraft,
+  plainDraftVersion,
   setComposerDraft,
   setComposerDraftScope,
   setLockedComposerDraft,
@@ -108,5 +111,61 @@ describe("the ordinary draft is unchanged", () => {
     setComposerDraft("a");
     setComposerDraft((current) => `${current}b`);
     expect(getComposerDraft()).toBe("ab");
+  });
+});
+
+describe("a plain send or queue that lands late clears only its own, unchanged draft", () => {
+  for (const path of ["send", "queue"]) {
+    test(`${path}: slow, then the user moves to a locked chat and types: the locked draft stays, the plain one clears`, () => {
+      setComposerDraft("plain question");
+      const version = plainDraftVersion(); // taken as the send starts
+      setComposerDraftScope(lockedA()); // moved to a locked chat
+      setComposerDraft("locked secret");
+      clearSentPlainDraft(version); // the late success
+      expect(getComposerDraft()).toBe("locked secret");
+      setComposerDraftScope(null); // back to an ordinary chat
+      expect(getComposerDraft()).toBe("");
+    });
+
+    test(`${path}: slow, and the user typed something new meanwhile: kept`, () => {
+      setComposerDraft("plain question");
+      const version = plainDraftVersion();
+      setComposerDraft("next question");
+      clearSentPlainDraft(version);
+      expect(getComposerDraft()).toBe("next question");
+    });
+
+    test(`${path}: lands with nothing changed: cleared as before`, () => {
+      setComposerDraft("plain question");
+      clearSentPlainDraft(plainDraftVersion());
+      expect(getComposerDraft()).toBe("");
+    });
+  }
+
+  test("a send started from a locked scope never clears anything", () => {
+    setComposerDraft("plain draft");
+    setComposerDraftScope(lockedA());
+    expect(plainDraftVersion()).toBeNull();
+    clearSentPlainDraft(plainDraftVersion());
+    setComposerDraftScope(null);
+    expect(getComposerDraft()).toBe("plain draft");
+  });
+});
+
+describe("the composer instance (pending paste, attachments) follows the locked session", () => {
+  test("one instance for every ordinary chat", () => {
+    expect(composerInstanceKey(null)).toBe("plain");
+  });
+
+  test("a new instance on entering or leaving a locked chat, relock, unlock and sign-out", () => {
+    const keys = [
+      composerInstanceKey(null),
+      composerInstanceKey(lockedA(1)),
+      composerInstanceKey(lockedA(null)), // relocked
+      composerInstanceKey(lockedA(2)), // unlocked again
+      composerInstanceKey(lockedA(2, "")), // signed out
+      composerInstanceKey({ ...lockedA(2), threadId: "locked-c" }), // another locked chat
+    ];
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });

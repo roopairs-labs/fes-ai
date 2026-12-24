@@ -22,7 +22,7 @@ import { clearCompactionSummary } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
-import { LOCKED_THREAD_TITLE } from "./lockedThreads";
+import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
 import { mayDeleteStoredFile } from "./uploads/ownership";
 
@@ -1283,6 +1283,11 @@ export const rollbackToMessage = mutationGeneric({
       }
       await ctx.db.delete(message._id);
     }
+    // A locked transcript just changed: tabs holding the old revision
+    // must not edit or retry against it unseen.
+    const revision = thread.lock
+      ? await bumpTranscriptRevision(ctx, threadId, thread)
+      : undefined;
 
     // Artifacts authored by the deleted turns go with them — otherwise the
     // toolbar's artifact menu would list documents no message references.
@@ -1347,7 +1352,7 @@ export const rollbackToMessage = mutationGeneric({
     });
     if (boundaryDeleted) await clearCompactionSummary(ctx, threadId);
 
-    return { deleted: doomed.length };
+    return { deleted: doomed.length, ...(revision ? { revision } : {}) };
   },
 });
 

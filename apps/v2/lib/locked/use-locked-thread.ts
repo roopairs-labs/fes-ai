@@ -28,6 +28,36 @@ import {
 } from "./stream";
 import { lockedSendRejection, useLockedModelPolicy } from "./locked-models";
 import { titleFromPrompt } from "./thread-lock";
+import { applyOwnWrite, knownRevision } from "./transcript-revision";
+
+/** What a locked edit names as "the chat I edited": captured when the
+ *  editor opens, not at submit, so a refresh that lands while the editor is
+ *  open (another tab's edit) can't slip under it. */
+export type LockedEditSnapshot = {
+  transcriptRevision: number;
+  promptUpdatedAt?: number;
+  replyId: string | null;
+  replyUpdatedAt?: number;
+};
+
+export function snapshotLockedEdit(
+  threadId: string,
+  messageId: string,
+  history: ChatMessage[],
+): LockedEditSnapshot {
+  const index = history.findIndex((row) => row.id === messageId);
+  const prompt = index >= 0 ? history[index] : undefined;
+  const reply =
+    index >= 0
+      ? history.slice(index + 1).find((row) => row.role === "assistant")
+      : undefined;
+  return {
+    transcriptRevision: knownRevision(threadId),
+    ...(prompt?.updatedAt !== undefined ? { promptUpdatedAt: prompt.updatedAt } : {}),
+    replyId: reply?.id ?? null,
+    ...(reply?.updatedAt !== undefined ? { replyUpdatedAt: reply.updatedAt } : {}),
+  };
+}
 
 /* Reading and writing a locked thread from the tab that holds its key.
 
@@ -295,7 +325,7 @@ export function useLockedMessageActions() {
       }
 
       try {
-        await finishLockedTurn({
+        const finished = await finishLockedTurn({
           threadId: threadId as Id<"threads">,
           assistantId: assistantId as Id<"messages">,
           ...(attemptId ? { attemptId } : {}),
@@ -307,6 +337,9 @@ export function useLockedMessageActions() {
           ...(outputTokens !== undefined ? { outputTokens } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
         });
+        // Its own write: carry the revision on so the next retry or edit
+        // from this tab isn't refused as stale.
+        if (finished.written) applyOwnWrite(threadId, finished.revision);
       } catch {
         /* Even the settle failed — the watchdog is the backstop for exactly
            this, and it'll reap the row within a few minutes. */
@@ -334,7 +367,7 @@ export function useLockedMessageActions() {
       if (!key) throw new Error("This chat is locked. Unlock it first.");
 
       const isFirst = history.length === 0;
-      const { assistantId, attemptId } = await sendLockedMessage({
+      const { assistantId, attemptId, revision } = await sendLockedMessage({
         threadId: threadId as Id<"threads">,
         content: await seal(key, text),
         model,
@@ -345,6 +378,7 @@ export function useLockedMessageActions() {
           ? { lockedTitle: await seal(key, titleFromPrompt(text)) }
           : {}),
       });
+      applyOwnWrite(threadId, revision);
 
       captureEvent(ANALYTICS_EVENTS.lockedTurnSent, {
         model,
@@ -383,19 +417,15 @@ export function useLockedMessageActions() {
     async (threadId: string, message: ChatMessage, history: ChatMessage[]) => {
       const key = readKey(threadId);
       if (!key) throw new Error("This chat is locked. Unlock it first.");
-      /* The prompt this reply answers, as this tab has it: if another tab
-         edited it since, the server refuses rather than answer old text. */
-      const index = history.findIndex((row) => row.id === message.id);
-      const prompt = history
-        .slice(0, Math.max(index, 0))
-        .reverse()
-        .find((row) => row.role === "user");
-      const { attemptId } = await resetLockedTurn({
+      /* The transcript revision this tab is acting on: if another tab wrote
+         anything since, the server refuses rather than answer old text. */
+      const { attemptId, revision } = await resetLockedTurn({
         threadId: threadId as Id<"threads">,
         assistantId: message.id as Id<"messages">,
         attempts: true,
-        ...(prompt?.updatedAt !== undefined ? { promptUpdatedAt: prompt.updatedAt } : {}),
+        transcriptRevision: knownRevision(threadId),
       });
+      applyOwnWrite(threadId, revision);
       await drive({
         threadId,
         assistantId: message.id,
@@ -422,38 +452,43 @@ export function useLockedMessageActions() {
       messageId: string,
       content: string,
       history: ChatMessage[],
+      /** What the tab saw when the editor opened (snapshotLockedEdit). */
+      opened?: LockedEditSnapshot,
     ) => {
       const key = readKey(threadId);
       if (!key) throw new Error("This chat is locked. Unlock it first.");
       const index = history.findIndex((row) => row.id === messageId);
-      const prompt = history[index];
-      const seen =
-        index >= 0
-          ? history.slice(index + 1).find((row) => row.role === "assistant")
-          : undefined;
+      const seen = opened ?? snapshotLockedEdit(threadId, messageId, history);
       /* One server step saves the edit and reopens the reply after it under
          a fresh attempt, so another tab can't land between the two. It names
-         the prompt and reply as this tab saw them; if another tab changed
-         either, the server refuses and writes nothing. */
+         the transcript, prompt and reply as this tab saw them when the
+         editor opened; if anything changed since, the server refuses and
+         writes nothing. */
       const reopened = await editLockedMessage({
         threadId: threadId as Id<"threads">,
         messageId: messageId as Id<"messages">,
         content: await seal(key, content),
         attempts: true,
-        replyId: (seen?.id ?? null) as Id<"messages"> | null,
-        ...(prompt?.updatedAt !== undefined ? { promptUpdatedAt: prompt.updatedAt } : {}),
-        ...(seen?.updatedAt !== undefined ? { replyUpdatedAt: seen.updatedAt } : {}),
+        transcriptRevision: seen.transcriptRevision,
+        replyId: seen.replyId as Id<"messages"> | null,
+        ...(seen.promptUpdatedAt !== undefined
+          ? { promptUpdatedAt: seen.promptUpdatedAt }
+          : {}),
+        ...(seen.replyUpdatedAt !== undefined
+          ? { replyUpdatedAt: seen.replyUpdatedAt }
+          : {}),
       });
-      if (!reopened) return;
+      applyOwnWrite(threadId, reopened.revision);
+      if (!reopened.assistantId) return;
 
-      const reply = seen;
+      const reply = history.find((row) => row.id === reopened.assistantId);
       const rewritten = history.map((row) =>
         row.id === messageId ? { ...row, content } : row,
       );
       await drive({
         threadId,
         assistantId: reopened.assistantId,
-        attemptId: reopened.attemptId,
+        attemptId: reopened.attemptId ?? undefined,
         key,
         model: reply?.model ?? "",
         thinking: reply?.thinking ?? false,
