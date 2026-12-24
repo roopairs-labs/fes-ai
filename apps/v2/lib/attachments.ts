@@ -3,6 +3,9 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "@whirl/backend/convex/_generated/api";
 import {
   inlineImageTooLargeMessage,
+  LOCKED_IMAGE_TYPE_MESSAGE,
+  LOCKED_IMAGE_TYPES,
+  LOCKED_IMAGES_ONLY_MESSAGE,
   MAX_INLINE_IMAGE_BYTES,
   MAX_UPLOAD_BYTES,
   uploadTooLargeMessage,
@@ -347,16 +350,31 @@ export function directAttachmentRejection(
   type: string,
   name: string,
 ): string | null {
-  if (type.startsWith("image/")) return null;
-  if (isTextAttachment({ name, type })) return null;
-  return "A locked chat accepts images and text files only.";
+  if (!type.startsWith("image/")) return LOCKED_IMAGES_ONLY_MESSAGE;
+  /* The server takes these types only (convex/uploads/limits.ts). */
+  return (LOCKED_IMAGE_TYPES as readonly string[]).includes(type) ? null : LOCKED_IMAGE_TYPE_MESSAGE;
+}
+
+export { LOCKED_IMAGES_ONLY_MESSAGE };
+
+/**
+ * The data URLs a locked send carries, or a throw with
+ * LOCKED_IMAGES_ONLY_MESSAGE if any attachment isn't an image read in the
+ * tab. A locked turn sends only images, so a file that slipped past the
+ * composer is refused here rather than dropped from the send.
+ */
+export function lockedSendImages(attachments: readonly AttachmentUpload[]): string[] {
+  if (attachments.some((file) => !file.type.startsWith("image/") || !file.dataUrl)) {
+    throw new Error(LOCKED_IMAGES_ONLY_MESSAGE);
+  }
+  return attachments.map((file) => file.dataUrl as string);
 }
 
 /**
- * The same preparation, minus the upload: images come back as data URLs and
- * text files as their contents, and nothing touches Convex storage. This is
- * how a locked chat attaches a file — the bytes go from the tab to the model
- * and are kept by neither of us.
+ * The same preparation, minus the upload: an image comes back as a data URL
+ * and nothing touches Convex storage. This is how a locked chat attaches a
+ * file (images only); the bytes go from the tab to the model and are kept
+ * by neither of us.
  */
 export async function prepareDirectAttachment(
   raw: File,
@@ -381,9 +399,7 @@ export async function prepareDirectAttachment(
     size: file.size,
     type,
     storageId: "",
-    ...(type.startsWith("image/")
-      ? { dataUrl: await readAsDataUrl(file) }
-      : { text: await file.text() }),
+    dataUrl: await readAsDataUrl(file),
   };
 }
 

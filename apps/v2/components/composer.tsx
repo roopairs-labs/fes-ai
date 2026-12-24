@@ -1020,7 +1020,9 @@ export function Composer({
                         return;
                       }
                       const text = event.clipboardData?.getData("text") ?? "";
-                      if (text.length > PASTE_AS_FILE_THRESHOLD && askBeforeBigPaste) {
+                      /* A locked chat takes no text files, so a big paste
+                         there always goes in as text. */
+                      if (text.length > PASTE_AS_FILE_THRESHOLD && askBeforeBigPaste && !isLocked) {
                         event.preventDefault();
                         const el = event.currentTarget;
                         setPendingPaste({

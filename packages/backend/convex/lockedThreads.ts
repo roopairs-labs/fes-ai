@@ -8,6 +8,7 @@ import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
 import { threadLockValidator } from "./validators";
 import {
+  editedRowProblem,
   MAX_MESSAGE_BYTES,
   MESSAGE_TOO_LONG_ERROR,
   messageByteLength,
@@ -692,8 +693,10 @@ export const editLockedMessage = mutationGeneric({
     ) {
       throw new ConvexError(LOCKED_CHAT_CHANGED);
     }
-    assertSealedFits(content);
     const now = Date.now();
+    // The whole row as it will be saved, held to the send limit if it grows.
+    const tooBig = editedRowProblem(message, { ...message, content, sealed: true, updatedAt: now });
+    if (tooBig) throw new ConvexError(tooBig);
     await ctx.db.patch(messageId, { content, sealed: true, updatedAt: now });
     if (!reply) {
       await ctx.db.patch(threadId, { updatedAt: now });

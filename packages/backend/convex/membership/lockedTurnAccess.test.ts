@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR } from "../messageLimits";
-import { MAX_INLINE_IMAGE_BYTES } from "../uploads/limits";
+import {
+  LOCKED_IMAGES_ONLY_MESSAGE,
+  LOCKED_REQUEST_TOO_LARGE_MESSAGE,
+  MAX_INLINE_IMAGE_BYTES,
+  MAX_LOCKED_REQUEST_BYTES,
+} from "../uploads/limits";
+import { EDIT_TOO_LONG_ERROR } from "../messageLimits";
 import { encryptSecret } from "../inference/crypto";
 import { MODEL_IDS } from "../inference/billing";
 import schema from "../schema";
@@ -815,6 +821,27 @@ describe("the tab's own seal checks the attempt", () => {
     );
   });
 
+  test("an edit that grows the row past the limit is refused with the plain message, nothing saved", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await settleReply(t, ids);
+    const seen = await snapshotSeen(t, ids, promptId);
+    // The body alone fits the send limit; the row around it doesn't.
+    const content = `wlk1.aXY.${"A".repeat(MAX_MESSAGE_BYTES - 9 - 8)}`;
+    await expect(
+      t.withIdentity(BOB).mutation(api.lockedThreads.editLockedMessage, {
+        threadId: ids.threadId,
+        messageId: promptId,
+        content,
+        attempts: true,
+        ...seen,
+      }),
+    ).rejects.toThrow(EDIT_TOO_LONG_ERROR);
+    const [prompt] = await rows(t, promptId, ids);
+    expect(prompt?.updatedAt).toBe(seen.promptUpdatedAt);
+  });
+
   test("an edit that doesn't name the prompt version is refused", async () => {
     const t = setup();
     const ids = await seed(t);
@@ -980,7 +1007,13 @@ describe("inline images in a locked turn are capped before anything runs", () =>
   test.each([
     ["one image over 10 MB", [dataUrlOver(MAX_INLINE_IMAGE_BYTES)], /up to 10 MB each/],
     ["two that add up to over 12 MB", [dataUrlOver(7 * 1024 * 1024), dataUrlOver(6 * 1024 * 1024)], /up to 12 MB of images at once/],
-    ["something that isn't a data URL", [42], /can't be read/],
+    ["something that isn't a string", [42], /can't be read/],
+    ["a data URL with characters base64 doesn't use", ["data:image/png;base64,AA@A"], /can't be read/],
+    ["a data URL whose base64 is cut short", ["data:image/png;base64,AAAAA"], /can't be read/],
+    ["padding in the middle", ["data:image/png;base64,AA==AAAA"], /can't be read/],
+    ["a type locked chats don't send", ["data:image/svg+xml;base64,AAAA"], /can't be read/],
+    ["a data URL that isn't base64", ["data:image/png,AAAA"], /can't be read/],
+    ["a link instead of a data URL", ["https://example.com/cat.png"], /can't be read/],
   ])("%s: 413 with the reason, no model call", async (_label, images, reason) => {
     const t = setup();
     const ids = await seed(t);
@@ -1002,5 +1035,79 @@ describe("inline images in a locked turn are capped before anything runs", () =>
     expect(event.t).toBe("error");
     expect(event.message).toMatch(reason);
     expect(requests).toHaveLength(0);
+  }, 60_000);
+});
+
+describe("a locked turn's request is read with a cap and only carries text and images", () => {
+  const post = (t: T, init: RequestInit) =>
+    t.withIdentity(BOB).fetch("/locked-stream", { method: "POST", headers: { "content-type": "application/json" }, ...init });
+
+  test("a chunked body past the cap gets the NDJSON 413, is never parsed, and isn't read to the end", async () => {
+    const t = setup();
+    await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const chunk = new Uint8Array(1024 * 1024).fill(0x41); // "AAAA...", not JSON
+    const total = MAX_LOCKED_REQUEST_BYTES / chunk.byteLength + 20;
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled >= total) return controller.close();
+        pulled += 1;
+        controller.enqueue(chunk);
+      },
+    });
+    const res = await post(t, { body, duplex: "half" } as RequestInit);
+    // Parsed, it would be a 400 "not valid".
+    expect(res.status).toBe(413);
+    expect(JSON.parse((await res.text()).trim())).toEqual({ t: "error", message: LOCKED_REQUEST_TOO_LARGE_MESSAGE });
+    expect(pulled).toBeLessThan(total);
+    expect(requests).toHaveLength(0);
+  }, 60_000);
+
+  test("a declared Content-Length past the cap is refused before reading", async () => {
+    const t = setup();
+    await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const res = await post(t, {
+      headers: { "content-type": "application/json", "content-length": String(MAX_LOCKED_REQUEST_BYTES + 1) },
+      body: "{}",
+    });
+    expect(res.status).toBe(413);
+    expect(JSON.parse((await res.text()).trim()).message).toBe(LOCKED_REQUEST_TOO_LARGE_MESSAGE);
+    expect(requests).toHaveLength(0);
+  }, 60_000);
+
+  test("a message carrying a file's text is refused, not dropped", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const res = await post(t, {
+      body: JSON.stringify({
+        threadId: ids.threadId,
+        assistantId: ids.assistantId,
+        model: "Fast",
+        thinking: false,
+        messages: [{ role: "user", content: "read this", attachments: [{ name: "notes.txt", text: "compressor log" }] }],
+        attemptId: "attempt-1",
+      }),
+    });
+    expect(res.status).toBe(400);
+    expect(JSON.parse((await res.text()).trim())).toEqual({ t: "error", message: LOCKED_IMAGES_ONLY_MESSAGE });
+    expect(requests).toHaveLength(0);
+  }, 60_000);
+
+  test("sendLockedMessage has no field for attachments, so none can ride along", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    await expect(
+      t.withIdentity(BOB).mutation(api.lockedThreads.sendLockedMessage, {
+        threadId: ids.threadId,
+        content: "wlk1.aXY.c2VhbGVk",
+        model: "Fast",
+        thinking: false,
+        attempts: true,
+        attachments: [{ name: "notes.txt", text: "compressor log" }],
+      } as never),
+    ).rejects.toThrow(/attachments/);
   }, 60_000);
 });

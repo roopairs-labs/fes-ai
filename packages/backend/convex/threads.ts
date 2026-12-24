@@ -22,6 +22,7 @@ import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
+import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
@@ -1193,7 +1194,7 @@ export const branchThread = mutationGeneric({
       const hasText = Boolean(message.content && message.content.trim());
       const hasAttachments = (message.attachments?.length ?? 0) > 0;
       if (!hasText && phases.length === 0 && !hasAttachments) continue;
-      await ctx.db.insert("messages", {
+      const copy = {
         threadId: newThreadId,
         userId,
         role: message.role,
@@ -1227,7 +1228,11 @@ export const branchThread = mutationGeneric({
                 : {}),
             }
           : {}),
-      });
+      };
+      // Only a copy Convex would refuse outright is refused, and then no
+      // branch at all (this mutation writes nothing).
+      if (!copiedRowFits(copy)) throw new ConvexError(BRANCH_TOO_LARGE_ERROR);
+      await ctx.db.insert("messages", copy);
       copied += 1;
       // Attachments and copied image phases now show here too.
       await recordFileThreads(

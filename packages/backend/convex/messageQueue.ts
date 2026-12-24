@@ -13,8 +13,10 @@ import {
   assertSendableContent,
   displayNameFromIdentity,
   isThreadRunning,
+  userMessageRow,
   verifyMentions,
 } from "./turns";
+import { copiedRowFits, newMessageRowProblem, QUEUED_TOO_LARGE_MESSAGE } from "./messageLimits";
 import {
   attachmentValidator,
   integrationMentionValidator,
@@ -144,7 +146,7 @@ export const enqueue = mutation({
       integrations,
       skills,
     );
-    const queuedId = await ctx.db.insert("queuedMessages", {
+    const queued = {
       threadId,
       userId,
       content,
@@ -156,7 +158,12 @@ export const enqueue = mutation({
       // runs from a settle with no caller behind it.
       userName: await displayNameFromIdentity(ctx),
       createdAt: Date.now(),
-    });
+    };
+    // The whole row against the send limit, mentions and all, so the turn
+    // it becomes fits too.
+    const tooBig = newMessageRowProblem(queued);
+    if (tooBig) throw new ConvexError(tooBig);
+    const queuedId = await ctx.db.insert("queuedMessages", queued);
     await holdForQueue(ctx, userId, storageIdsOf(attachments));
 
     // The reply may have finished between the composer's check and this
@@ -227,8 +234,25 @@ export async function drainQueuedMessages(
   // next queued message gets its chance (nothing else will drain it).
   const missing = await missingStoredFiles(ctx, fileIds);
   if (missing.size > 0) {
-    await failQueuedTurn(ctx, next, missing, model, now);
+    await failQueuedTurn(ctx, next, missingFiles(next, missing), model, now);
     // After the message records this chat on the files, so it never frees them.
+    await releaseQueueHold(ctx, next.userId, fileIds);
+    return await drainQueuedMessages(ctx, threadId);
+  }
+  // Queued under the same limit, but by older code or with mentions that
+  // grew the row: a row Convex would refuse fails the turn with a plain
+  // message instead of throwing inside whatever settle is draining.
+  const row = userMessageRow({
+    threadId,
+    userId: next.userId,
+    content: next.content,
+    attachments: next.attachments,
+    mentions: next.integrations,
+    skillMentions: next.skills,
+    now,
+  });
+  if (!copiedRowFits(row)) {
+    await failQueuedTurn(ctx, next, tooLargeFiles(next), model, now);
     await releaseQueueHold(ctx, next.userId, fileIds);
     return await drainQueuedMessages(ctx, threadId);
   }
@@ -246,6 +270,7 @@ export async function drainQueuedMessages(
     model,
     userName: next.userName,
     now,
+    copied: true,
   });
   // After the message records this chat on the files, so it never frees them.
   await releaseQueueHold(ctx, next.userId, fileIds);
@@ -268,34 +293,68 @@ function storageIdsOf(attachments: ReadonlyArray<{ storageId?: Id<"_storage"> }>
   return (attachments ?? []).map((attachment) => attachment.storageId);
 }
 
+type QueuedFailure = {
+  code: string;
+  /** The person's message keeps these attachments. */
+  attachments: NonNullable<Doc<"queuedMessages">["attachments"]>;
+  /** The failed reply's text. */
+  reply: string;
+  files: number;
+};
+
+/** A file whose bytes are gone shows as skipped, with no dead link. */
+function missingFiles(next: Doc<"queuedMessages">, missing: ReadonlySet<Id<"_storage">>): QueuedFailure {
+  return {
+    code: "UPLOAD_NOT_AVAILABLE",
+    attachments: (next.attachments ?? []).map((attachment) =>
+      attachment.storageId && missing.has(attachment.storageId)
+        ? {
+            id: attachment.id,
+            name: attachment.name,
+            size: attachment.size,
+            type: attachment.type,
+            skippedReason: UPLOAD_UNAVAILABLE_MESSAGE,
+          }
+        : attachment,
+    ),
+    reply: UPLOAD_UNAVAILABLE_MESSAGE,
+    files: missing.size,
+  };
+}
+
+/** Too big to write whole: every file stays linked (its stored copy, if
+ *  any), without the text read from it, and shows why. */
+function tooLargeFiles(next: Doc<"queuedMessages">): QueuedFailure {
+  const attachments = (next.attachments ?? []).map(({ id, name, size, type, storageId, url }) => ({
+    id,
+    name,
+    size,
+    type,
+    ...(storageId ? { storageId } : {}),
+    ...(url ? { url } : {}),
+    skippedReason: QUEUED_TOO_LARGE_MESSAGE,
+  }));
+  return { code: "MESSAGE_TOO_LARGE", attachments, reply: QUEUED_TOO_LARGE_MESSAGE, files: attachments.length };
+}
+
 /**
- * Writes a queued turn that can't send because a file is gone: the person's
- * message (missing files shown as skipped, with no dead link) and a failed
- * reply carrying UPLOAD_UNAVAILABLE_MESSAGE. No reply is started.
+ * Writes a queued turn that can't send: the person's message (with the
+ * failure's attachments) and a failed reply carrying the failure's text.
+ * No reply is started.
  */
 async function failQueuedTurn(
   ctx: MutationCtx,
   next: Doc<"queuedMessages">,
-  missing: ReadonlySet<Id<"_storage">>,
+  failure: QueuedFailure,
   model: string,
   now: number,
 ) {
-  console.warn("queued_turn_upload_unavailable", {
-    code: "UPLOAD_NOT_AVAILABLE",
+  console.warn("queued_turn_failed", {
+    code: failure.code,
     threadId: next.threadId,
-    files: missing.size,
+    files: failure.files,
   });
-  const attachments = (next.attachments ?? []).map((attachment) =>
-    attachment.storageId && missing.has(attachment.storageId)
-      ? {
-          id: attachment.id,
-          name: attachment.name,
-          size: attachment.size,
-          type: attachment.type,
-          skippedReason: UPLOAD_UNAVAILABLE_MESSAGE,
-        }
-      : attachment,
-  );
+  const attachments = failure.attachments;
   await markAttached(
     ctx,
     next.userId,
@@ -320,7 +379,7 @@ async function failQueuedTurn(
     threadId: next.threadId,
     userId: next.userId,
     role: "assistant",
-    content: UPLOAD_UNAVAILABLE_MESSAGE,
+    content: failure.reply,
     status: "error",
     model,
     createdAt: now + 1,

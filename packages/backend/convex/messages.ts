@@ -10,6 +10,7 @@ import { components, internal } from "./_generated/api";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
 import { drainQueuedMessages } from "./messageQueue";
+import { editedRowProblem } from "./messageLimits";
 import { resolveSendModel } from "./models";
 import {
   appendUserTurn,
@@ -833,6 +834,9 @@ export const updateUserMessage = mutationGeneric({
     const { thread } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
     const edited = await getOwnedMessage(ctx, threadId, messageId, "user");
+    // The whole row as it will be saved, held to the send limit if it grows.
+    const tooBig = editedRowProblem(edited, { ...edited, content, updatedAt: now });
+    if (tooBig) throw new ConvexError(tooBig);
 
     await ctx.db.patch(messageId, {
       content,

@@ -12,6 +12,7 @@ import {
   MESSAGE_TOO_LONG_ERROR,
   messageByteLength,
   messageRowBytes,
+  newMessageRowProblem,
 } from "./messageLimits";
 import { recordFileThreads } from "./uploads/ownership";
 import type {
@@ -64,7 +65,8 @@ export function assertSendableContent(
     throw new ConvexError(MESSAGE_TOO_LONG_ERROR);
   }
   // The text read from text files and documents rides in the same row.
-  if (messageRowBytes(content, attachments) > MAX_MESSAGE_BYTES) {
+  // A quick check before any work; appendUserTurn checks the whole row.
+  if (messageRowBytes({ content, attachments }) > MAX_MESSAGE_BYTES) {
     throw new ConvexError(ATTACHMENTS_TOO_LONG_ERROR);
   }
 }
@@ -171,6 +173,42 @@ export async function scheduleAssistantTurn(
   });
 }
 
+/** The user message row appendUserTurn writes, built in one place so its
+ *  size can be checked (newMessageRowProblem, copiedRowFits) exactly as
+ *  it will be stored. */
+export function userMessageRow({
+  threadId,
+  userId,
+  content,
+  attachments,
+  mentions,
+  skillMentions,
+  now,
+  approvalId,
+}: {
+  threadId: Id<"threads">;
+  userId: string;
+  content: string;
+  attachments: SendAttachment[] | undefined;
+  mentions: IntegrationMention[] | undefined;
+  skillMentions: SkillMention[] | undefined;
+  now: number;
+  approvalId?: Id<"agentApprovals">;
+}) {
+  return {
+    threadId,
+    userId,
+    role: "user" as const,
+    content,
+    createdAt: now,
+    updatedAt: now,
+    attachments,
+    ...(mentions ? { integrations: mentions } : {}),
+    ...(skillMentions ? { skills: skillMentions } : {}),
+    ...(approvalId ? { approvalContinuation: approvalId } : {}),
+  };
+}
+
 /**
  * Write a user turn into a thread that already exists and start its reply:
  * the user row, an empty assistant row on a fresh stream, and the scheduled
@@ -191,6 +229,7 @@ export async function appendUserTurn(
     userName,
     now,
     approvalId,
+    copied = false,
   }: {
     threadId: Id<"threads">;
     userId: string;
@@ -204,23 +243,23 @@ export async function appendUserTurn(
     now: number;
     /** Set when this turn continues an approved agent action. */
     approvalId?: Id<"agentApprovals">;
+    /** True when the row comes from an existing one (a queued turn) whose
+     *  size the caller already checked. */
+    copied?: boolean;
   },
 ) {
+  const row = userMessageRow({ threadId, userId, content, attachments, mentions, skillMentions, now, approvalId });
+  // The whole row, before anything is written. A queued turn being sent
+  // was checked by its drain instead (copiedRowFits): it was held to the
+  // send limit when queued, so only the document limit applies now.
+  if (!copied) {
+    const problem = newMessageRowProblem(row);
+    if (problem) throw new ConvexError(problem);
+  }
   const status = options?.thinking ? "thinking" : "streaming";
   const streamId = await persistentTextStreaming.createStream(ctx);
 
-  const userMessageId = await ctx.db.insert("messages", {
-    threadId,
-    userId,
-    role: "user",
-    content,
-    createdAt: now,
-    updatedAt: now,
-    attachments,
-    ...(mentions ? { integrations: mentions } : {}),
-    ...(skillMentions ? { skills: skillMentions } : {}),
-    ...(approvalId ? { approvalContinuation: approvalId } : {}),
-  });
+  const userMessageId = await ctx.db.insert("messages", row);
   // A lock or purge elsewhere must see this chat holds these files.
   await recordFileThreads(
     ctx,

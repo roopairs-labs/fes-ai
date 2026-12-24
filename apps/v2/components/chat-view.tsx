@@ -14,7 +14,7 @@ import { ConvexError } from "convex/values";
 import { AnimatePresence, motion } from "motion/react";
 
 import { closeArtifactPanel } from "@/lib/artifact-panel";
-import type { AttachmentUpload } from "@/lib/attachments";
+import { lockedSendImages, type AttachmentUpload } from "@/lib/attachments";
 import {
   clearSentDraft,
   composerInstanceKey,
@@ -529,6 +529,8 @@ export function ChatView({
         throw new Error("Locked session changed");
       }
       try {
+        /* Images only: anything else is refused, never dropped. */
+        const images = lockedSendImages(attachments);
         await lockedActions.send({
           threadId,
           text,
@@ -536,9 +538,7 @@ export function ChatView({
           thinking: gates.thinking !== "none",
           history,
           session: sentScope.session,
-          ...(attachments.length > 0
-            ? { images: attachments.flatMap((file) => file.dataUrl ?? []) }
-            : {}),
+          ...(images.length > 0 ? { images } : {}),
         });
       } catch (error) {
         /* Nothing was cleared, so the text is still in the box. */

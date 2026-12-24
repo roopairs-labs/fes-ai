@@ -35,7 +35,13 @@ import {
   gatedFetch,
 } from "./membership/accessGate";
 import { retryTransient } from "./inference/transient";
-import { inlineImagesRejection } from "./uploads/limits";
+import {
+  inlineImagesRejection,
+  LOCKED_REQUEST_TOO_LARGE_MESSAGE,
+  lockedTurnFileRejection,
+  MAX_LOCKED_REQUEST_BYTES,
+} from "./uploads/limits";
+import { readBounded } from "./uploads/ownership";
 
 /* The turn handler for locked threads.
 
@@ -203,9 +209,19 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     );
   }
 
+  // Read with a cap, never whole: the declared length first, then counted
+  // chunk by chunk, so an oversized body is refused before it is buffered
+  // or parsed. Same NDJSON error line every tab already shows.
+  const tooLarge = () =>
+    withCors(new Response(line({ t: "error", message: LOCKED_REQUEST_TOO_LARGE_MESSAGE }), { status: 413 }));
+  const declared = request.headers.get("content-length");
+  if (declared !== null && !(Number(declared) <= MAX_LOCKED_REQUEST_BYTES)) return tooLarge();
+  const body = await readBounded(request, MAX_LOCKED_REQUEST_BYTES);
+  if (!body) return tooLarge();
+
   let parsed: ReturnType<typeof parseBody> = null;
   try {
-    parsed = parseBody(await request.json());
+    parsed = parseBody(JSON.parse(await body.text()));
   } catch {
     parsed = null;
   }
@@ -233,6 +249,12 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   );
   if (imageProblem) {
     return withCors(new Response(line({ t: "error", message: imageProblem }), { status: 413 }));
+  }
+  // Only text and images reach the model here; refuse anything else rather
+  // than drop it.
+  const fileProblem = lockedTurnFileRejection(messages);
+  if (fileProblem) {
+    return withCors(new Response(line({ t: "error", message: fileProblem }), { status: 400 }));
   }
 
   // Ownership, lock state and the assistant row are checked against the

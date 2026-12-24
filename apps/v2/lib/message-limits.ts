@@ -35,8 +35,10 @@ export function isOverMessageLimit(
 /**
  * Whether a normal chat's message is over the limit once the text read from
  * its files is counted: the body plus its attachments as the server stores
- * them (messageRowBytes). Locked chats store no attachments.
+ * them (messageRowBytes). The server also counts the row's other fields
+ * (mentions and the like), a few hundred bytes more, and has the final say.
+ * Locked chats store no attachments.
  */
 export function isOverRowLimit(text: string, attachments: readonly unknown[]): boolean {
-  return messageRowBytes(text.trim(), attachments) > MAX_MESSAGE_BYTES;
+  return messageRowBytes({ content: text.trim(), attachments }) > MAX_MESSAGE_BYTES;
 }

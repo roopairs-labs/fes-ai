@@ -4,6 +4,8 @@ import { describe, expect, test } from "bun:test";
 import {
   dataUrlBytes,
   inlineImagesRejection,
+  isInlineImageDataUrl,
+  LOCKED_IMAGE_TYPE_MESSAGE,
   MAX_INLINE_IMAGE_BYTES,
   MAX_INLINE_IMAGES_TOTAL_BYTES,
   MAX_UPLOAD_BYTES,
@@ -12,9 +14,13 @@ import {
 
 import {
   attachmentRejectionReason,
+  directAttachmentRejection,
+  LOCKED_IMAGES_ONLY_MESSAGE,
+  lockedSendImages,
   prepareAttachment,
   prepareDirectAttachment,
   uploadFailureMessage,
+  type AttachmentUpload,
 } from "./attachments";
 import type { ComposerModel } from "./models";
 
@@ -89,5 +95,86 @@ describe("inline images in a locked chat (shared with lockedInference.ts)", () =
     const file = new File([new Uint8Array(MAX_INLINE_IMAGE_BYTES + 1)], "big.gif", { type: "image/gif" });
     const error = await prepareDirectAttachment(file).catch((caught: Error) => caught.message);
     expect(error).toBe("This image is 10.1 MB. A locked chat sends images up to 10 MB each.");
+  });
+});
+
+describe("a locked chat takes images only, and says so", () => {
+  test("the shared wording", () => {
+    expect(LOCKED_IMAGES_ONLY_MESSAGE).toBe("Locked chats can only include images. Remove the file to send.");
+  });
+
+  test("text files and documents are refused on the chip; PNG, JPEG, WebP and GIF are not", () => {
+    expect(directAttachmentRejection("text/plain", "notes.txt")).toBe(LOCKED_IMAGES_ONLY_MESSAGE);
+    expect(directAttachmentRejection("text/markdown", "pasted-text.md")).toBe(LOCKED_IMAGES_ONLY_MESSAGE);
+    expect(directAttachmentRejection("application/pdf", "manual.pdf")).toBe(LOCKED_IMAGES_ONLY_MESSAGE);
+    for (const type of ["image/png", "image/jpeg", "image/webp", "image/gif"]) {
+      expect(directAttachmentRejection(type, "photo")).toBeNull();
+    }
+    expect(directAttachmentRejection("image/svg+xml", "logo.svg")).toBe(LOCKED_IMAGE_TYPE_MESSAGE);
+  });
+
+  test("attaching a text file to a locked chat throws the same message", async () => {
+    const file = new File(["compressor log"], "notes.txt", { type: "text/plain" });
+    const error = await prepareDirectAttachment(file).catch((caught: Error) => caught.message);
+    expect(error).toBe(LOCKED_IMAGES_ONLY_MESSAGE);
+  });
+
+  test("an attached PNG becomes a data URL the server's strict check accepts", async () => {
+    // Bun has no FileReader: a stand-in that reads the way browsers do.
+    const g = globalThis as { FileReader?: unknown };
+    const real = g.FileReader;
+    g.FileReader = class {
+      result: string | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsDataURL(blob: Blob) {
+        void blob.arrayBuffer().then((bytes) => {
+          this.result = `data:${blob.type};base64,${Buffer.from(bytes).toString("base64")}`;
+          this.onload?.();
+        });
+      }
+    };
+    try {
+      const file = new File([new Uint8Array([137, 80, 78, 71])], "part.png", { type: "image/png" });
+      const upload = await prepareDirectAttachment(file);
+      expect(upload.dataUrl).toBe("data:image/png;base64,iVBORw==");
+      expect(isInlineImageDataUrl(upload.dataUrl ?? "")).toBe(true);
+    } finally {
+      g.FileReader = real;
+    }
+  });
+
+  test("a send with anything but images is refused, never sent without the file", () => {
+    const image = { id: "1", name: "a.png", size: 4, type: "image/png", storageId: "", dataUrl: "data:image/png;base64,AAAA" };
+    const text = { id: "2", name: "notes.txt", size: 4, type: "text/plain", storageId: "", text: "log" };
+    expect(lockedSendImages([image] as AttachmentUpload[])).toEqual([image.dataUrl]);
+    expect(lockedSendImages([])).toEqual([]);
+    expect(() => lockedSendImages([image, text] as AttachmentUpload[])).toThrow(LOCKED_IMAGES_ONLY_MESSAGE);
+  });
+});
+
+describe("inline image data URLs are checked strictly", () => {
+  test.each([
+    ["data:image/png;base64,AAAA", true],
+    ["data:image/jpeg;base64,AAA=", true],
+    ["data:image/webp;base64,AA==", true],
+    ["data:image/gif;base64,+/+/", true],
+    ["data:image/png;base64,", false],
+    ["data:image/png;base64,AAA", false],
+    ["data:image/png;base64,AA@A", false],
+    ["data:image/png;base64,A===", false],
+    ["data:image/png;base64,AA==AAAA", false],
+    ["data:image/svg+xml;base64,AAAA", false],
+    ["data:image/png,AAAA", false],
+    ["DATA:image/png;base64,AAAA", false],
+    ["https://example.com/a.png", false],
+  ])("%s -> %p", (url: string, ok: boolean) => {
+    expect(isInlineImageDataUrl(url)).toBe(ok);
+  });
+
+  test("a 16 MB body checks quickly and without a stack error", () => {
+    const url = `data:image/png;base64,${"A".repeat(16 * MB)}`;
+    expect(isInlineImageDataUrl(url)).toBe(true);
+    expect(isInlineImageDataUrl(`${url.slice(0, -1)}!`)).toBe(false);
   });
 });
