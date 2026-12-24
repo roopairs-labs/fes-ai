@@ -18,6 +18,7 @@ import {
   type TeamRole,
 } from "@/lib/team-access";
 import type { AccessRequestRow, InviteRow, Placement, WorkspaceOption } from "@/lib/team-api";
+import { MemberAccessAction } from "./member-access-dialog";
 
 /* The Team page's pieces, presentational so tests render them directly.
    team-view.tsx wires them to Convex. Workspaces are per Service Company:
@@ -88,6 +89,7 @@ export function MembersTable({
                   </td>
                   {admin && (
                     <td className="px-4 py-2.5 text-right">
+                      <MemberAccessAction row={row} actor={actor} />
                       {removable ? (
                         <Button variant="ghost" size="sm" onClick={() => setConfirming(row)}>
                           Remove
