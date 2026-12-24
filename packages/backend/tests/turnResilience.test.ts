@@ -208,3 +208,19 @@ test("a provider's error text is shown at most MAX_PROVIDER_ERROR_CHARS long, ne
   expect(turnErrorMessage(providerStreamError({ message: "Insufficient credits" }))).toBe("AI provider error: Insufficient credits");
   expect(turnErrorMessage(providerStreamError({ message: "   " }))).toBe("AI provider error: The model provider returned an error.");
 });
+
+import { InvalidPromptError, UnsupportedFunctionalityError, UnsupportedModelVersionError } from "ai";
+
+test("the SDK refusing what the chosen model can't do shows its own words, clipped", () => {
+  expect(turnErrorMessage(new UnsupportedFunctionalityError({ functionality: "tool calls" }))).toBe(
+    "AI provider error: 'tool calls' functionality not supported.",
+  );
+  expect(turnErrorMessage(new InvalidPromptError({ prompt: {}, message: "messages must not be empty" }))).toMatch(
+    /^AI provider error: Invalid prompt: messages must not be empty/,
+  );
+  expect(
+    turnErrorMessage(new UnsupportedModelVersionError({ version: "v1", provider: "openrouter", modelId: "m" })),
+  ).toMatch(/^AI provider error: Unsupported model version v1/);
+  const long = turnErrorMessage(new UnsupportedFunctionalityError({ functionality: "x".repeat(2000) }));
+  expect(Array.from(long.slice("AI provider error: ".length)).length).toBeLessThanOrEqual(MAX_PROVIDER_ERROR_CHARS);
+});

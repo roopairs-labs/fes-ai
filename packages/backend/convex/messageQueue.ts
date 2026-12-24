@@ -126,9 +126,13 @@ export const enqueue = mutation({
     integrations: v.optional(v.array(integrationMentionValidator)),
     skills: v.optional(v.array(skillMentionValidator)),
     options: v.optional(sendOptionsValidator),
-    /** The tab's own id for this enqueue. A repeat returns the first one's
-     *  queued id (or, once it was sent, that one with sentNow) and writes
-     *  nothing. Optional: older tabs send none. */
+    /** The tab's own id for this enqueue, new on every call. A repeat of
+     *  the same call (the Convex client re-sending it after a dropped
+     *  connection) returns what the first one did and writes nothing: its
+     *  queued id, with sentNow once a drain started its reply, or false if
+     *  the drain failed it (failQueuedTurn). A second press is a second
+     *  call with its own id, so this doesn't cover it. Optional: older tabs
+     *  send none. */
     clientSendId: v.optional(v.string()),
   },
   handler: async (
@@ -146,11 +150,12 @@ export const enqueue = mutation({
         (row) => row.userId === userId && row.clientSendId === clientSendId,
       );
       if (queuedBefore) return { queuedId: queuedBefore._id, sentNow: false };
-      // Already sent by a drain: its user row carries the id and the queued
-      // row it came from.
+      // Already drained: its user row carries the id and the queued row it
+      // came from. sentNow only if a reply really started; a turn the drain
+      // failed (a gone file, a row too big) wrote a reply with no stream.
       const sent = await findSentTurn(ctx, userId, clientSendId, Date.now());
       if (sent && sent.userRow.threadId === threadId && sent.userRow.queuedFrom) {
-        return { queuedId: sent.userRow.queuedFrom, sentNow: true };
+        return { queuedId: sent.userRow.queuedFrom, sentNow: replyStarted(sent.reply) };
       }
     }
     assertSendableContent(content, attachments);
@@ -344,6 +349,13 @@ function storageIdsOf(attachments: ReadonlyArray<{ storageId?: Id<"_storage"> }>
   return (attachments ?? []).map((attachment) => attachment.storageId);
 }
 
+/** Whether a drained turn's reply was started (appendUserTurn opens a
+ *  stream for it) rather than written as failed by failQueuedTurn, which
+ *  starts none. */
+function replyStarted(reply: Doc<"messages"> | null): boolean {
+  return reply?.streamId !== undefined;
+}
+
 type QueuedFailure = {
   code: string;
   /** The person's message keeps these attachments. */
@@ -470,7 +482,7 @@ export function failedQueuedUserRow(
 /** The failed reply for a queued turn: always small, and if a reason were
  *  ever too long for a row, a plain fixed one instead. */
 export function failedQueuedReplyRow(
-  next: Pick<Doc<"queuedMessages">, "threadId" | "userId">,
+  next: Pick<Doc<"queuedMessages">, "threadId" | "userId"> & Partial<Pick<Doc<"queuedMessages">, "clientSendId">>,
   reply: string,
   model: string,
   now: number,
@@ -484,6 +496,9 @@ export function failedQueuedReplyRow(
     model,
     createdAt: now + 1,
     updatedAt: now + 1,
+    // Like appendUserTurn's reply, so a repeat of the enqueue finds this
+    // one (findSentTurn) and not another turn's in the same millisecond.
+    ...(next.clientSendId ? { clientSendId: next.clientSendId } : {}),
   };
   return copiedRowFits(row) ? row : { ...row, content: "This message could not be sent." };
 }

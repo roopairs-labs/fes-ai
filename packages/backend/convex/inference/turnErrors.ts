@@ -58,7 +58,10 @@ export function clipProviderText(text: string): string {
 /* The provider's own failures, by name: the AI SDK's call, retry and
    response errors (the provider answered with an error, nothing, or
    something unreadable), an empty model reply after repair, an error the
-   provider streamed, and the Images API's HTTP failure. */
+   provider streamed, and the Images API's HTTP failure. Also the SDK's
+   refusals of what we asked the chosen model for (a feature, prompt shape
+   or model version it doesn't take): the user picked that model, so its
+   words ("tool calls are not supported") say what to change. */
 const PROVIDER_ERROR_NAMES: ReadonlySet<string> = new Set([
   "AI_APICallError",
   "AI_RetryError",
@@ -69,6 +72,9 @@ const PROVIDER_ERROR_NAMES: ReadonlySet<string> = new Set([
   "AI_NoContentGeneratedError",
   "AI_NoOutputGeneratedError",
   "AI_NoSuchModelError",
+  "AI_UnsupportedFunctionalityError",
+  "AI_InvalidPromptError",
+  "AI_UnsupportedModelVersionError",
   "EmptyModelReplyError",
   "ProviderStreamError",
   "ImageGenerationHttpError",

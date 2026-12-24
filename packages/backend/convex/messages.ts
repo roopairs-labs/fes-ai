@@ -671,9 +671,12 @@ export const sendUserMessage = mutationGeneric({
     // Run a NEW chat as this agent (convex/agents.ts). Existing chats switch
     // agents through agents.setThreadAgent instead.
     agentId: v.optional(v.string()),
-    /** The tab's own id for this send. A repeat (a retry after a dropped
-     *  connection, a double press) returns the first send's ids and writes
-     *  nothing. Optional: older tabs send none and behave as before. */
+    /** The tab's own id for this send, new on every call. A repeat of the
+     *  same call (the Convex client re-sending it after a dropped
+     *  connection) returns the first send's ids and writes nothing. A
+     *  second press is a second call with its own id; the composer's
+     *  `sending` flag stops that one. Optional: older tabs send none and
+     *  behave as before. */
     clientSendId: v.optional(v.string()),
   },
   handler: async (

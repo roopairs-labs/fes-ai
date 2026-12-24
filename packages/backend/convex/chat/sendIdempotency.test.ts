@@ -9,9 +9,10 @@ import schema from "../schema";
 import { appendUserTurn, CLIENT_SEND_SCAN, CLIENT_SEND_WINDOW_MS } from "../turns";
 
 /* Send idempotency (docs/fes/convex-standard.md section 8): a send or an
-   enqueue repeated with the same clientSendId (a retry after a dropped
-   connection, a double press) returns the first call's ids and writes
-   nothing more. Per user, within CLIENT_SEND_WINDOW_MS, found with a
+   enqueue repeated with the same clientSendId (the same call re-sent
+   after a dropped connection; the tab makes a new id per call, so a
+   second press is not a repeat) returns the first call's result and
+   writes nothing more. Per user, within CLIENT_SEND_WINDOW_MS, found with a
    bounded read on existing indexes. Older tabs send no id: unchanged. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
@@ -283,6 +284,64 @@ describe("messageQueue.enqueue with a clientSendId", () => {
       .mutation(api.messageQueue.enqueue, { threadId, content: "then the gasket", clientSendId: "q-2" });
     expect(again).toEqual({ queuedId: first.queuedId, sentNow: true });
     expect(await counts(t)).toEqual(before);
+  });
+
+  async function failedQueuedTurn(t: T, clientSendId: string) {
+    const threadId = await runningThread(t);
+    const storageId = await t.run(async (ctx) => {
+      const id = await ctx.storage.store(new Blob(["png"], { type: "image/png" }));
+      await ctx.db.insert("uploads", { storageId: id, userId: "bob", claimedAt: Date.now() });
+      return id;
+    });
+    const args = {
+      threadId,
+      content: "and this photo",
+      attachments: [{ id: "a1", name: "part.png", size: 3, type: "image/png", storageId }],
+      clientSendId,
+    };
+    const first = await t.withIdentity(BOB).mutation(api.messageQueue.enqueue, args);
+    expect(first.sentNow).toBe(false);
+    // The file goes while the turn waits, so the drain fails it (no reply starts).
+    await t.run((ctx) => ctx.storage.delete(storageId));
+    const reply = await t.run(async (ctx) =>
+      (await ctx.db.query("messages").collect()).find((row) => row.role === "assistant" && row.threadId === threadId),
+    );
+    await t.withIdentity(BOB).mutation(api.messages.updateAssistantMessage, {
+      threadId,
+      messageId: reply!._id,
+      status: "stopped",
+    });
+    return { first, args };
+  }
+
+  test("repeated after the drain failed it: the original queued id, sentNow false, nothing written", async () => {
+    const t = setup();
+    const { first, args } = await failedQueuedTurn(t, "q-fail");
+    const rows = await t.run(async (ctx) =>
+      (await ctx.db.query("messages").collect()).filter((row) => row.clientSendId === "q-fail"),
+    );
+    // The failed turn: its user row and its failed reply, both stamped, no stream.
+    expect(rows.map((row) => [row.role, row.status, row.streamId])).toEqual([
+      ["user", undefined, undefined],
+      ["assistant", "error", undefined],
+    ]);
+    const before = await counts(t);
+    const again = await t.withIdentity(BOB).mutation(api.messageQueue.enqueue, args);
+    expect(again).toEqual({ queuedId: first.queuedId, sentNow: false });
+    expect(await counts(t)).toEqual(before);
+  });
+
+  test("a turn failed before failed replies carried the id still reads as not sent", async () => {
+    const t = setup();
+    const { first, args } = await failedQueuedTurn(t, "q-old");
+    await t.run(async (ctx) => {
+      const failed = (await ctx.db.query("messages").collect()).find(
+        (row) => row.role === "assistant" && row.clientSendId === "q-old",
+      );
+      await ctx.db.patch(failed!._id, { clientSendId: undefined });
+    });
+    const again = await t.withIdentity(BOB).mutation(api.messageQueue.enqueue, args);
+    expect(again).toEqual({ queuedId: first.queuedId, sentNow: false });
   });
 
   test("no id (an older tab) queues every time, as before", async () => {
