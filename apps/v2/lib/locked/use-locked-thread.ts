@@ -417,38 +417,32 @@ export function useLockedMessageActions() {
     ) => {
       const key = readKey(threadId);
       if (!key) throw new Error("This chat is locked. Unlock it first.");
-      await editLockedMessage({
+      /* One server step saves the edit and reopens the reply after it under
+         a fresh attempt, so another tab can't land between the two. */
+      const reopened = await editLockedMessage({
         threadId: threadId as Id<"threads">,
         messageId: messageId as Id<"messages">,
         content: await seal(key, content),
         attempts: true,
       });
+      if (!reopened) return;
 
       const index = history.findIndex((row) => row.id === messageId);
-      const reply = history
-        .slice(index + 1)
-        .find((row) => row.role === "assistant");
-      if (!reply) return;
-
+      const reply = history.find((row) => row.id === reopened.assistantId);
       const rewritten = history.map((row) =>
         row.id === messageId ? { ...row, content } : row,
       );
-      const { attemptId } = await resetLockedTurn({
-        threadId: threadId as Id<"threads">,
-        assistantId: reply.id as Id<"messages">,
-        attempts: true,
-      });
       await drive({
         threadId,
-        assistantId: reply.id,
-        attemptId,
+        assistantId: reopened.assistantId,
+        attemptId: reopened.attemptId,
         key,
-        model: reply.model ?? "",
-        thinking: reply.thinking ?? false,
+        model: reply?.model ?? "",
+        thinking: reply?.thinking ?? false,
         messages: rewritten.slice(0, index + 1),
       });
     },
-    [editLockedMessage, resetLockedTurn, drive],
+    [editLockedMessage, drive],
   );
 
   /** Cut the running reply off. The turn's own promise settles the row with

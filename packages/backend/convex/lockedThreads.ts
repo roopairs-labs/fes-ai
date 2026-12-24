@@ -86,6 +86,30 @@ async function replyAfter(
   return null;
 }
 
+/** Wipe a locked reply back to pending under a new attempt (or none, for a
+ *  legacy row reopened by an older tab). Callers check the attempt rules. */
+async function reopenReply(
+  ctx: any,
+  threadId: string,
+  reply: { _id: string; thinking?: boolean },
+  attemptId: string | undefined,
+  now: number,
+) {
+  await ctx.db.patch(reply._id, {
+    content: "",
+    sealed: undefined,
+    status: reply.thinking ? "thinking" : "streaming",
+    phases: [],
+    usageCost: 0,
+    heartbeatAt: now,
+    updatedAt: now,
+    // Always replaced: any earlier attempt is over. (Undefined only on a
+    // row that already had none.)
+    lockedAttemptId: attemptId,
+  });
+  await ctx.db.patch(threadId, { updatedAt: now });
+}
+
 function newAttemptId(): string {
   return crypto.randomUUID();
 }
@@ -593,6 +617,12 @@ export const editLockedMessage = mutationGeneric({
     /** Sent by tabs that track attempts (as sendLockedMessage). */
     attempts: v.optional(v.boolean()),
   },
+  /* Saving the edit and reopening the reply after it happen in this one
+     transaction, so no other tab can slip in between and leave the edited
+     prompt over a reply to the old text. Returns the reopened reply and its
+     attempt id (none for an older tab), or null when no reply follows. An
+     older tab still calls resetLockedTurn afterwards; that finds the legacy
+     row already pending and reopens it again, harmlessly. */
   handler: async (ctx, { threadId, messageId, content, attempts }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
@@ -600,23 +630,23 @@ export const editLockedMessage = mutationGeneric({
     if (!message || message.threadId !== threadId || message.role !== "user") {
       throw new Error("Message not found");
     }
-    // A tab from before attempt ids saves the edit, then resets the reply
-    // after it, and that reset is refused on a row with an attempt id. The
-    // edited prompt would then sit over the old reply. Refuse the edit up
-    // front in that case, writing nothing.
-    if (!attempts) {
-      const reply = await replyAfter(ctx, message);
-      if (reply?.lockedAttemptId !== undefined) {
-        throw new ConvexError(LOCKED_PAGE_OUT_OF_DATE);
-      }
+    // A tab from before attempt ids may only reopen a legacy reply (no
+    // id): a reply with an id belongs to a newer tab's attempt. Refuse the
+    // whole edit then, writing nothing.
+    const reply = await replyAfter(ctx, message);
+    if (!attempts && reply?.lockedAttemptId !== undefined) {
+      throw new ConvexError(LOCKED_PAGE_OUT_OF_DATE);
     }
     assertSealedFits(content);
-    await ctx.db.patch(messageId, {
-      content,
-      sealed: true,
-      updatedAt: Date.now(),
-    });
-    return null;
+    const now = Date.now();
+    await ctx.db.patch(messageId, { content, sealed: true, updatedAt: now });
+    if (!reply) {
+      await ctx.db.patch(threadId, { updatedAt: now });
+      return null;
+    }
+    const attemptId = attempts ? newAttemptId() : undefined;
+    await reopenReply(ctx, threadId, reply, attemptId, now);
+    return { assistantId: reply._id, attemptId };
   },
 });
 
@@ -654,21 +684,8 @@ export const resetLockedTurn = mutationGeneric({
       throw new ConvexError(LOCKED_PAGE_OUT_OF_DATE);
     }
 
-    const now = Date.now();
     const attemptId = attempts ? newAttemptId() : undefined;
-    await ctx.db.patch(assistantId, {
-      content: "",
-      sealed: undefined,
-      status: message.thinking ? "thinking" : "streaming",
-      phases: [],
-      usageCost: 0,
-      heartbeatAt: now,
-      updatedAt: now,
-      // Always replaced: any earlier attempt is over. (Undefined only on a
-      // row that already had none.)
-      lockedAttemptId: attemptId,
-    });
-    await ctx.db.patch(threadId, { updatedAt: now });
+    await reopenReply(ctx, threadId, message, attemptId, Date.now());
     return { assistantId, attemptId };
   },
 });
