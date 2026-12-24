@@ -279,6 +279,49 @@ describe("manual checkout reconciliation", () => {
     expect(order?.history.at(-1)).toMatchObject({ by: "alice", reconciled: true });
     expect(order?.recovery).toBeNull();
   });
+  test("only owners see abandoned checkouts flagged in the list, never another team's or an active buyer's", async () => {
+    const { t, alice, bob, chris, devon, workspaceId, elsewhere, args } = await fixture();
+    const erin = t.withIdentity(user("erin"));
+    await t.run((ctx) => ctx.db.insert("memberships", {
+      workspaceId, userId: "erin", email: user("erin").email, role: "admin",
+      status: "active", createdAt: Date.now(), updatedAt: Date.now(),
+    }));
+    const [first, second, mine, waiting] = await Promise.all(
+      ["devon-a-0001", "devon-b-0001", "alice-c-0001", "waiting-0001"].map((requestKey) =>
+        bob.mutation(request, { ...args, requestKey }),
+      ),
+    );
+    for (const id of [first, second]) await devon.mutation(transition, { workspaceId, id, event: "approve" });
+    await alice.mutation(transition, { workspaceId, id: mine, event: "approve" });
+    const flagged = async (client: typeof alice) =>
+      (await orders(client)).filter((row) => row.abandoned).map((row) => row._id).sort();
+    expect(await flagged(alice)).toEqual([]);
+
+    // Devon's only active seat moves to another company: his North approvals stall.
+    const seat = (await alice.query(api.membership.members.list, {})).find((row) => row.userId === "devon")!;
+    await alice.mutation(api.membership.members.remove, { membershipId: seat.membershipId });
+    await t.run((ctx) => ctx.db.insert("memberships", {
+      workspaceId: elsewhere, userId: "devon", email: user("devon").email, role: "admin",
+      status: "active", createdAt: Date.now(), updatedAt: Date.now(),
+    }));
+    expect(await flagged(alice)).toEqual([first, second].sort());
+    for (const id of [first, second]) {
+      expect((await alice.query(orderById, { workspaceId, id }))?.recovery).toBe("abandoned");
+    }
+    // An active buyer's order is only eligible for the overage exception; the list says nothing.
+    expect((await alice.query(orderById, { workspaceId, id: mine }))?.recovery).toBe("over_limit");
+    expect((await orders(alice)).find((row) => row._id === waiting)?.abandoned).toBe(false);
+
+    for (const other of [bob, erin]) expect(await flagged(other)).toEqual([]);
+    expect(await orders(chris)).toEqual([]);
+    expect(await orders(devon)).toEqual([]);
+    await expect(chris.query(listOrders, {
+      workspaceId, paginationOpts: { numItems: 25, cursor: null },
+    })).rejects.toThrow();
+
+    await alice.mutation(reconcile, { workspaceId, id: first, resolution: unpaid });
+    expect(await flagged(alice)).toEqual([second]);
+  });
   test("active buyer stays exclusive; only a confirmed overage can be logged as an exception", async () => {
     const { alice, bob, devon, workspaceId, args } = await fixture();
     const id = await bob.mutation(request, args);

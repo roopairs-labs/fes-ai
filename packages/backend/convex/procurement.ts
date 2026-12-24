@@ -39,14 +39,19 @@ export const listOrders = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const { workspaceId } = await requireMember(ctx);
+    const { workspaceId, role } = await requireMember(ctx);
     if (workspaceId !== args.workspaceId)
       throw new ConvexError("Workspace changed. Reopen Orders.");
-    return await ctx.db
+    const result = await ctx.db
       .query("purchaseOrders")
       .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
       .order("desc")
       .paginate(args.paginationOpts);
+    const abandoned = role === "owner" ? await abandonedOn(ctx, result.page) : new Set<string>();
+    return {
+      ...result,
+      page: result.page.map((order) => ({ ...order, abandoned: abandoned.has(order._id) })),
+    };
   },
 });
 
@@ -178,12 +183,36 @@ export const transition = mutation({
   },
 });
 
-async function recoveryFor(ctx: QueryCtx, order: Doc<"purchaseOrders">) {
+// An approved checkout whose buyer no longer holds an approver seat here is
+// abandoned. While the buyer still can, the owner only ever gets the
+// over-limit receipt exception; nothing says it was actually overpaid.
+function recoveryOf(order: Doc<"purchaseOrders">, buyer: Doc<"memberships"> | null) {
   if (order.status !== "approved") return null;
-  const buyer = order.buyerId ? await activeMembershipFor(ctx, order.buyerId) : null;
   return buyer?.workspaceId === order.workspaceId && canApprove(buyer.role)
     ? "over_limit" as const
     : "abandoned" as const;
+}
+
+async function recoveryFor(ctx: QueryCtx, order: Doc<"purchaseOrders">) {
+  const buyer = order.buyerId ? await activeMembershipFor(ctx, order.buyerId) : null;
+  return recoveryOf(order, buyer);
+}
+
+// The owner's list flags the same abandoned checkouts orderById reports.
+// One seat lookup per distinct buyer on the page, never per row, and never
+// a roster scan, so a large workspace reads the same few seats.
+async function abandonedOn(ctx: QueryCtx, page: Doc<"purchaseOrders">[]) {
+  const approved = page.filter((order) => order.status === "approved");
+  const buyerIds = [...new Set(approved.flatMap((order) => order.buyerId ?? []))];
+  const seats = new Map(
+    await Promise.all(
+      buyerIds.map(async (id) => [id, await activeMembershipFor(ctx, id)] as const),
+    ),
+  );
+  const ids = approved
+    .filter((order) => recoveryOf(order, seats.get(order.buyerId ?? "") ?? null) === "abandoned")
+    .map((order) => order._id as string);
+  return new Set(ids);
 }
 
 // Reconcile facts already confirmed with the store. Never authorize another
