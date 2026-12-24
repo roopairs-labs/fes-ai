@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
+import { mcpServerRevision } from "./agentKit/binding";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { isPaidCustomer } from "./inference/billing";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
@@ -316,7 +317,9 @@ export const recordConnectionResult = internalMutation({
  * `expectedRefreshTokenCipher` is the grant a provider just rejected. When
  * the row no longer holds that refresh token (a reconnect, or another turn's
  * refresh that rotated it, landed first), the rejection is about a grant
- * that is already gone and nothing is written.
+ * that is already gone and nothing is written. `expectedServerRevision`
+ * does the same for a reconnect that returned the same token value
+ * (authRevision is part of the revision).
  */
 export const markAuthExpired = internalMutation({
   args: {
@@ -324,13 +327,23 @@ export const markAuthExpired = internalMutation({
     reason: v.string(),
     at: v.number(),
     expectedRefreshTokenCipher: v.optional(v.string()),
+    expectedServerRevision: v.optional(v.string()),
   },
-  handler: async (ctx, { id, reason, at, expectedRefreshTokenCipher }) => {
+  handler: async (
+    ctx,
+    { id, reason, at, expectedRefreshTokenCipher, expectedServerRevision },
+  ) => {
     const row = await ctx.db.get(id);
     if (!row) return null;
     if (
       expectedRefreshTokenCipher !== undefined &&
       !(await sameStoredRefreshToken(row.oauth?.refreshTokenCipher, expectedRefreshTokenCipher))
+    ) {
+      return null;
+    }
+    if (
+      expectedServerRevision !== undefined &&
+      (await mcpServerRevision(row)) !== expectedServerRevision
     ) {
       return null;
     }
@@ -413,6 +426,8 @@ export const testConnection = action({
     if (row?.authMode === "oauth") {
       // OAuth server: test with the stored grant, refreshing if it's stale.
       const o = row.oauth;
+      // The grant generation this test starts from (folds in authRevision).
+      const startRevision = await mcpServerRevision(row);
       if (!o || (!o.accessTokenCipher && !o.refreshTokenCipher)) {
         return {
           ok: false,
@@ -448,6 +463,7 @@ export const testConnection = action({
                 : undefined,
               expiresAt: tokens.expiresAt,
               expectedRefreshTokenCipher: o.refreshTokenCipher,
+              expectedServerRevision: startRevision,
             });
             if (saved === "stale") throw new GrantChangedError();
           },

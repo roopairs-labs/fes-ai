@@ -537,16 +537,23 @@ async function runDeclaredBinding(
           refreshTokenCipher: tokens.refreshTokenCipher,
           expiresAt: tokens.expiresAt,
           expectedRefreshTokenCipher: tokens.expectedRefreshTokenCipher,
+          expectedServerRevision: tokens.expectedServerRevision,
         }),
       // A dashboard is often the first thing to notice a dead grant, hours
       // after the chat that built it. Record it so the user is told where
       // integrations live, instead of staring at an empty card.
-      onAuthExpired: async ({ serverId, reason, expectedRefreshTokenCipher }) => {
+      onAuthExpired: async ({
+        serverId,
+        reason,
+        expectedRefreshTokenCipher,
+        expectedServerRevision,
+      }) => {
         await ctx.runMutation(internal.mcpServers.markAuthExpired, {
           id: serverId as Id<"mcpServers">,
           reason,
           at: Date.now(),
           ...(expectedRefreshTokenCipher ? { expectedRefreshTokenCipher } : {}),
+          ...(expectedServerRevision ? { expectedServerRevision } : {}),
         });
       },
     });

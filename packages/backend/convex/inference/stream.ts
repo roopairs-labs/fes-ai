@@ -2199,17 +2199,24 @@ export async function runAssistantTurn(
                 refreshTokenCipher: tokens.refreshTokenCipher,
                 expiresAt: tokens.expiresAt,
                 expectedRefreshTokenCipher: tokens.expectedRefreshTokenCipher,
+                expectedServerRevision: tokens.expectedServerRevision,
               }),
             // A grant that won't refresh used to just vanish from the turn:
             // the model was told the integration wasn't connected, the user
             // was told nothing at all, and settings still said "Ready to
             // use". Record it so the app can ask for the reconnect.
-            onAuthExpired: async ({ serverId, reason, expectedRefreshTokenCipher }) => {
+            onAuthExpired: async ({
+              serverId,
+              reason,
+              expectedRefreshTokenCipher,
+              expectedServerRevision,
+            }) => {
               await runMutation(internal.mcpServers.markAuthExpired, {
                 id: serverId as Id<"mcpServers">,
                 reason,
                 at: Date.now(),
                 ...(expectedRefreshTokenCipher ? { expectedRefreshTokenCipher } : {}),
+                ...(expectedServerRevision ? { expectedServerRevision } : {}),
               });
             },
           });

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { mcpServerRevision } from "../agentKit/binding";
 import { decryptSecret, encryptSecret } from "../inference/crypto";
 import schema from "../schema";
 
@@ -63,6 +64,10 @@ async function seed(t: T, refreshTokenCipher: string) {
   });
 }
 
+/** The grant generation a refresh resolved (authRevision included). */
+const revisionOf = (t: T, serverId: Id<"mcpServers">) =>
+  t.run(async (ctx) => await mcpServerRevision((await ctx.db.get(serverId))!));
+
 const removeSeat = (t: T, membershipId: Id<"memberships">) =>
   t.run((ctx) => ctx.db.patch(membershipId, { status: "removed" }));
 
@@ -80,12 +85,14 @@ describe("updateOAuthTokens (silent refresh)", () => {
     const t = setup();
     const old = await encryptSecret("refresh-1");
     const { serverId } = await seed(t, old);
+    const rev = await revisionOf(t, serverId);
     const result = await t.mutation(internal.mcpOAuthFlow.updateOAuthTokens, {
       serverId,
       accessTokenCipher: "access-2-cipher",
       refreshTokenCipher: "refresh-2-cipher",
       expiresAt: 123,
       expectedRefreshTokenCipher: old,
+      expectedServerRevision: rev,
     });
     expect(result).toBe("updated");
     const row = await t.run((ctx) => ctx.db.get(serverId));
@@ -98,6 +105,7 @@ describe("updateOAuthTokens (silent refresh)", () => {
     const t = setup();
     const old = await encryptSecret("refresh-1");
     const { serverId } = await seed(t, old);
+    const rev = await revisionOf(t, serverId);
     // The user reconnects while a turn's refresh is in flight.
     const reconnected = await encryptSecret("refresh-new-account");
     await t.run(async (ctx) => {
@@ -112,6 +120,7 @@ describe("updateOAuthTokens (silent refresh)", () => {
       accessTokenCipher: "late-access",
       refreshTokenCipher: "late-refresh",
       expectedRefreshTokenCipher: old,
+      expectedServerRevision: rev,
     });
     expect(result).toBe("stale");
     expect(await t.run((ctx) => ctx.db.get(serverId))).toEqual(before);
@@ -121,12 +130,14 @@ describe("updateOAuthTokens (silent refresh)", () => {
     const t = setup();
     const old = await encryptSecret("refresh-1");
     const { serverId, membershipId } = await seed(t, old);
+    const rev = await revisionOf(t, serverId);
     await removeSeat(t, membershipId);
     const before = await t.run((ctx) => ctx.db.get(serverId));
     const result = await t.mutation(internal.mcpOAuthFlow.updateOAuthTokens, {
       serverId,
       accessTokenCipher: "late-access",
       expectedRefreshTokenCipher: old,
+      expectedServerRevision: rev,
     });
     expect(result).toBe("stale");
     expect(await t.run((ctx) => ctx.db.get(serverId))).toEqual(before);
@@ -148,6 +159,7 @@ describe("updateOAuthTokens (silent refresh)", () => {
     const t = setup();
     const old = await encryptSecret("refresh-1");
     const { serverId } = await seed(t, old);
+    const rev = await revisionOf(t, serverId);
     await t.run(async (ctx) => {
       const row = await ctx.db.get(serverId);
       await ctx.db.patch(serverId, {
@@ -158,6 +170,7 @@ describe("updateOAuthTokens (silent refresh)", () => {
       serverId,
       accessTokenCipher: "late-access",
       expectedRefreshTokenCipher: old,
+      expectedServerRevision: rev,
     });
     expect(result).toBe("stale");
     const row = await t.run((ctx) => ctx.db.get(serverId));
@@ -175,6 +188,7 @@ describe("overlapping refreshes from the same grant", () => {
     const t = setup();
     const started = await encryptSecret("refresh-R");
     const { serverId } = await seed(t, started);
+    const rev = await revisionOf(t, serverId);
     const saveA = () =>
       encryptSecret("refresh-R").then((refreshTokenCipher) =>
         t.mutation(internal.mcpOAuthFlow.updateOAuthTokens, {
@@ -182,6 +196,7 @@ describe("overlapping refreshes from the same grant", () => {
           accessTokenCipher: "access-A",
           refreshTokenCipher,
           expectedRefreshTokenCipher: started,
+          expectedServerRevision: rev,
         }),
       );
     const saveB = () =>
@@ -191,6 +206,7 @@ describe("overlapping refreshes from the same grant", () => {
           accessTokenCipher: "access-B",
           refreshTokenCipher,
           expectedRefreshTokenCipher: started,
+          expectedServerRevision: rev,
         }),
       );
     const results =
@@ -223,6 +239,7 @@ describe("markAuthExpired after a rejected refresh", () => {
     const t = setup();
     const old = await encryptSecret("refresh-1");
     const { serverId } = await seed(t, old);
+    const rev = await revisionOf(t, serverId);
     await t.run((ctx) => ctx.db.patch(serverId, { authExpiredAt: undefined }));
     const rotated = await encryptSecret("refresh-2");
     await t.run(async (ctx) => {
@@ -234,6 +251,7 @@ describe("markAuthExpired after a rejected refresh", () => {
       reason: "Sign-in expired: invalid_grant",
       at: 5,
       expectedRefreshTokenCipher: old,
+      expectedServerRevision: rev,
     });
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.authExpiredAt).toBeUndefined();
@@ -244,15 +262,103 @@ describe("markAuthExpired after a rejected refresh", () => {
     const t = setup();
     const old = await encryptSecret("refresh-1");
     const { serverId } = await seed(t, old);
+    const rev = await revisionOf(t, serverId);
     await t.run((ctx) => ctx.db.patch(serverId, { authExpiredAt: undefined }));
     await t.mutation(internal.mcpServers.markAuthExpired, {
       id: serverId,
       reason: "Sign-in expired: invalid_grant",
       at: 5,
       expectedRefreshTokenCipher: old,
+      expectedServerRevision: rev,
     });
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.authExpiredAt).toBe(5);
+  });
+});
+
+describe("a reconnect that returns the same refresh token value", () => {
+  async function reconnectSameToken(t: T, serverId: Id<"mcpServers">) {
+    // completeOAuth bumps authRevision; the provider reused the token value.
+    const again = await encryptSecret("refresh-1");
+    await t.run(async (ctx) => {
+      const row = await ctx.db.get(serverId);
+      await ctx.db.patch(serverId, {
+        oauth: { ...row!.oauth!, refreshTokenCipher: again, accessTokenCipher: "new-grant" },
+        authRevision: Date.now() + 1,
+      });
+    });
+  }
+
+  test("an old refresh does not overwrite the new grant", async () => {
+    const t = setup();
+    const old = await encryptSecret("refresh-1");
+    const { serverId } = await seed(t, old);
+    const rev = await revisionOf(t, serverId);
+    await reconnectSameToken(t, serverId);
+    const before = await t.run((ctx) => ctx.db.get(serverId));
+    const result = await t.mutation(internal.mcpOAuthFlow.updateOAuthTokens, {
+      serverId,
+      accessTokenCipher: "late-access",
+      expectedRefreshTokenCipher: old,
+      expectedServerRevision: rev,
+    });
+    expect(result).toBe("stale");
+    expect(await t.run((ctx) => ctx.db.get(serverId))).toEqual(before);
+  });
+
+  test("an old refresh's rejection does not mark the new grant expired", async () => {
+    const t = setup();
+    const old = await encryptSecret("refresh-1");
+    const { serverId } = await seed(t, old);
+    await t.run((ctx) => ctx.db.patch(serverId, { authExpiredAt: undefined }));
+    const rev = await revisionOf(t, serverId);
+    await reconnectSameToken(t, serverId);
+    await t.mutation(internal.mcpServers.markAuthExpired, {
+      id: serverId,
+      reason: "Sign-in expired: invalid_grant",
+      at: 5,
+      expectedRefreshTokenCipher: old,
+      expectedServerRevision: rev,
+    });
+    expect((await t.run((ctx) => ctx.db.get(serverId)))?.authExpiredAt).toBeUndefined();
+  });
+});
+
+describe("ciphers that won't decrypt never match", () => {
+  test("an identical malformed cipher on both sides is stale", async () => {
+    const t = setup();
+    const { serverId } = await seed(t, "not-a-cipher");
+    const rev = await revisionOf(t, serverId);
+    const result = await t.mutation(internal.mcpOAuthFlow.updateOAuthTokens, {
+      serverId,
+      accessTokenCipher: "late-access",
+      expectedRefreshTokenCipher: "not-a-cipher",
+      expectedServerRevision: rev,
+    });
+    expect(result).toBe("stale");
+  });
+
+  test("an identical cipher under another key is stale and marks nothing", async () => {
+    const t = setup();
+    const foreign = await encryptSecret("refresh-1");
+    const { serverId } = await seed(t, foreign);
+    await t.run((ctx) => ctx.db.patch(serverId, { authExpiredAt: undefined }));
+    const rev = await revisionOf(t, serverId);
+    vi.stubEnv("MCP_ENCRYPTION_KEY", btoa(String.fromCharCode(...new Uint8Array(32).fill(9))));
+    const result = await t.mutation(internal.mcpOAuthFlow.updateOAuthTokens, {
+      serverId,
+      accessTokenCipher: "late-access",
+      expectedRefreshTokenCipher: foreign,
+      expectedServerRevision: rev,
+    });
+    expect(result).toBe("stale");
+    await t.mutation(internal.mcpServers.markAuthExpired, {
+      id: serverId,
+      reason: "Sign-in expired: invalid_grant",
+      at: 5,
+      expectedRefreshTokenCipher: foreign,
+    });
+    expect((await t.run((ctx) => ctx.db.get(serverId)))?.authExpiredAt).toBeUndefined();
   });
 });
 

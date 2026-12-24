@@ -69,15 +69,18 @@ export async function resolveMcpServerConfigs(
     signal,
   }: {
     /** Saves a refreshed grant with compare-and-set (mcpOAuthFlow
-     *  updateOAuthTokens): only while the row still holds
-     *  `expectedRefreshTokenCipher` and its owner is seated. "stale" means
-     *  nothing was saved; the server then sits this use out. */
+     *  updateOAuthTokens): only while the row still holds the refresh token
+     *  in `expectedRefreshTokenCipher`, is still on `expectedServerRevision`
+     *  (the grant generation, authRevision included) and its owner is
+     *  seated. "stale" means nothing was saved; the server then sits this
+     *  use out. */
     persistRefreshedTokens: (args: {
       serverId: string;
       accessTokenCipher: string;
       refreshTokenCipher?: string;
       expiresAt?: number;
       expectedRefreshTokenCipher: string;
+      expectedServerRevision?: string;
     }) => Promise<"updated" | "stale" | void>;
     /** The stored grant stopped working; the row needs a reconnect. When the
      *  provider rejected a refresh, `expectedRefreshTokenCipher` is the grant
@@ -86,6 +89,7 @@ export async function resolveMcpServerConfigs(
       serverId: string;
       reason: string;
       expectedRefreshTokenCipher?: string;
+      expectedServerRevision?: string;
     }) => Promise<void>;
     /** Sends an OAuth refresh: the user's gated fetch (membership/accessGate
      *  gatedFetch), so a removed member's grant is never refreshed. A denial
@@ -136,6 +140,7 @@ export async function resolveMcpServerConfigs(
                   : undefined,
                 expiresAt: tokens.expiresAt,
                 expectedRefreshTokenCipher: o.refreshTokenCipher ?? "",
+                ...(server.revision ? { expectedServerRevision: server.revision } : {}),
               });
               if (saved === "stale") throw new GrantChangedError();
             },
@@ -169,6 +174,7 @@ export async function resolveMcpServerConfigs(
               ...(o.refreshTokenCipher
                 ? { expectedRefreshTokenCipher: o.refreshTokenCipher }
                 : {}),
+              ...(server.revision ? { expectedServerRevision: server.revision } : {}),
             });
             return null;
           }

@@ -18,6 +18,7 @@ import {
   randomToken,
   sameStoredRefreshToken,
 } from "./inference/mcpOAuth";
+import { mcpServerRevision } from "./agentKit/binding";
 import { siteUrl } from "./site";
 import { action, isStillAllowed, mutation } from "./membership/guard";
 
@@ -168,10 +169,15 @@ export const completeOAuth = internalMutation({
  * order, and the rotated token is never lost; once the rotated token is
  * stored, a later save from the old token is stale. A reconnect or a
  * disconnect changes the token, so a late refresh never overwrites them.
- * When the token changed, or the owner's seat has ended, nothing is written
- * and the answer is "stale": the caller drops the new tokens and sits that
- * use out. A call without `expectedRefreshTokenCipher` (an older caller) is
- * always stale.
+ * `expectedServerRevision` is the row's config revision (mcpServerRevision)
+ * the refresh resolved, and it must still match too: it folds in
+ * authRevision, which every reconnect and disconnect bumps, so a reconnect
+ * that happens to return the same refresh token value is still a new grant
+ * that an old refresh never overwrites.
+ * When the token or the revision changed, or the owner's seat has ended,
+ * nothing is written and the answer is "stale": the caller drops the new
+ * tokens and sits that use out. A call without both expected values (an
+ * older caller) is always stale.
  */
 export const updateOAuthTokens = internalMutation({
   args: {
@@ -180,6 +186,7 @@ export const updateOAuthTokens = internalMutation({
     refreshTokenCipher: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
     expectedRefreshTokenCipher: v.optional(v.string()),
+    expectedServerRevision: v.optional(v.string()),
   },
   returns: v.union(v.literal("updated"), v.literal("stale")),
   handler: async (
@@ -190,10 +197,17 @@ export const updateOAuthTokens = internalMutation({
       refreshTokenCipher,
       expiresAt,
       expectedRefreshTokenCipher,
+      expectedServerRevision,
     },
   ) => {
     const server = await ctx.db.get(serverId);
     if (!server?.oauth) return "stale" as const;
+    if (
+      !expectedServerRevision ||
+      (await mcpServerRevision(server)) !== expectedServerRevision
+    ) {
+      return "stale" as const;
+    }
     if (
       !(await sameStoredRefreshToken(
         server.oauth.refreshTokenCipher,

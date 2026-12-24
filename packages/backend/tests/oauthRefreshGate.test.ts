@@ -238,16 +238,18 @@ test("an OAuth error answer marks the grant expired, naming the grant that was r
    grant it refreshed; when the row moved on (or the seat ended) the save is
    "stale", and the new token is never used. */
 
-test("the save names the stored grant it refreshed", async () => {
+test("the save names the stored grant and generation it refreshed", async () => {
   tokenServer();
-  const saves: { expectedRefreshTokenCipher: string }[] = [];
-  await resolveMcpServerConfigs([row], {
-    persistRefreshedTokens: async ({ expectedRefreshTokenCipher }) => {
-      saves.push({ expectedRefreshTokenCipher });
+  const saves: { expectedRefreshTokenCipher: string; expectedServerRevision?: string }[] = [];
+  await resolveMcpServerConfigs([{ ...row, revision: "rev-1" }], {
+    persistRefreshedTokens: async ({ expectedRefreshTokenCipher, expectedServerRevision }) => {
+      saves.push({ expectedRefreshTokenCipher, expectedServerRevision });
       return "updated";
     },
   });
-  expect(saves).toEqual([{ expectedRefreshTokenCipher: row.oauth!.refreshTokenCipher! }]);
+  expect(saves).toEqual([
+    { expectedRefreshTokenCipher: row.oauth!.refreshTokenCipher!, expectedServerRevision: "rev-1" },
+  ]);
 });
 
 test("a stale save sits the server out, never uses the token and never marks it expired", async () => {

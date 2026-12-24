@@ -368,19 +368,24 @@ export class TokenRequestRejectedError extends Error {
 /**
  * Whether two stored ciphers hold the same refresh token. Every write
  * re-encrypts with a fresh IV, so equal plaintext, not equal cipher, is what
- * "the row still holds the grant this refresh started from" means: a refresh
+ * "the row still holds the token this refresh started from" means: a refresh
  * whose provider kept the same refresh token re-saves it under a new cipher,
  * and an overlapping refresh that did rotate must still be allowed to save
- * over it. A cipher that won't decrypt never matches.
+ * over it. Both sides are always decrypted: a cipher that won't decrypt
+ * (malformed, or under another key) never matches, even an identical one.
+ * Pair it with the grant generation (mcpServerRevision, which folds in
+ * authRevision): a reconnect can hand back the same token value.
  */
 export async function sameStoredRefreshToken(
   stored: string | undefined,
   expected: string | undefined,
 ): Promise<boolean> {
   if (!stored || !expected) return false;
-  if (stored === expected) return true;
   try {
-    return (await decryptSecret(stored)) === (await decryptSecret(expected));
+    const storedToken = await decryptSecret(stored);
+    const expectedToken =
+      stored === expected ? storedToken : await decryptSecret(expected);
+    return Boolean(storedToken) && storedToken === expectedToken;
   } catch {
     return false;
   }
