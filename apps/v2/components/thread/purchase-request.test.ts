@@ -161,7 +161,7 @@ test("two links for one retailer item keep the requested quantity and one review
 
 describe("parts specifications are not order quantities", () => {
   for (const phrase of [
-    "buy a 24-inch hose", "order 12 volt charger", "order 3/4 inch hose", "get a 45/5 capacitor",
+    "buy a 24-inch hose", "buy a 24-in. hose", "order 24 in. hose", "buy 24-in hose", "buy 24 in hose", "order 12 volt charger", "order 3/4 inch hose", "get a 45/5 capacitor",
     "buy 208V heater", "buy 20×30 filter", "buy 24 x 36 filters", "buy a 48\" hose", "order 1/2 HP motor",
     "buy 2.5 of these", "buy 1,200 of these", "order 10-12 of these", "order -3 of these",
     "order 3–5 of these", "qty: 2.5", "order 3 to 5 of these", "buy $25 of these",
@@ -178,13 +178,17 @@ describe("parts specifications are not order quantities", () => {
     expect(parseQuantity("order 3 of these 1/2 HP motors")).toBe(3);
     expect(parseQuantity("buy a 24-inch hose, qty: 4")).toBe(4);
     expect(parseQuantity("order 2 of these, $12.75 each")).toBe(2);
+    expect(parseQuantity("buy 2 V-belts")).toBe(2);
+    expect(parseQuantity("buy 2 w/ case")).toBe(2);
     expect(parseQuantity("order 12 gaskets")).toBe(12);
     expect(parseQuantity("qty: 8. Thanks!")).toBe(8);
     expect(parseQuantity("buy 2 of these, 12 x 24 x 1 inch filters")).toBe(2);
   });
 
   test("an explicit instruction not to buy does not suggest a purchase request", () => {
-    for (const phrase of ["do not buy 2 of these", "don't order these", "don’t purchase this", "never reorder this"]) {
+    for (const phrase of ["do not buy 2 of these", "don't order these", "don’t purchase this", "never reorder this",
+      "don’t get 2 of these", "do not grab two", "do not need 2 of these", "I don’t want 4 of those",
+      "not 3 of these", "don’t buy this, qty 2"]) {
       expect(findPurchaseRequests(`${phrase} ${HD}`)).toEqual([]);
     }
   });

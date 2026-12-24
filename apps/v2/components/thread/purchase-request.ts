@@ -53,8 +53,12 @@ const COUNT = `(\\d{1,4}|${WORD})`;
    bracket; trailing sentence punctuation is trimmed afterwards. */
 const LINK_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"'`()[\]{}]+/gi;
 
-const BUY_VERB =
-  /\b(?:buy|purchase|order|reorder|re-order|restock|procure)\b/i;
+const BUY = "buy|purchase|order|re-?order|restock|procure";
+const ASK = `${BUY}|get|grab|need|want`;
+const BUY_VERB = new RegExp(`\\b(?:${BUY})\\b`, "i");
+const NEGATED_PURCHASE = new RegExp(
+  `\\b(?:not|don['’]t|never)\\s+(?:${ASK}|${COUNT})\\b`, "i",
+);
 
 /* Quantity phrasings, checked in order; the first hit wins. */
 const QTY_PATTERNS: readonly RegExp[] = [
@@ -67,7 +71,7 @@ const QTY_PATTERNS: readonly RegExp[] = [
   new RegExp(`(?:^|\\s)[x×]\\s?(\\d{1,4})\\b`, "i"),
   new RegExp(`\\b(\\d{1,4})\\s?[x×](?=\\s|$)`, "i"),
   new RegExp(
-    `\\b(?:buy|purchase|order|reorder|restock|procure|get|grab|need|want)\\s+(?:me\\s+|us\\s+)?(?:a\\s+)?${COUNT}\\b`,
+    `\\b(?:${ASK})\\s+(?:me\\s+|us\\s+)?(?:a\\s+)?${COUNT}\\b`,
     "i",
   ),
 ];
@@ -87,7 +91,7 @@ type QuantityHit = { value: number; /** Just "a"/"an": a count, not intent. */ w
 // Keep a placeholder so removing a measurement cannot join a verb to a
 // different number. A partial match on "2.5 of these" would otherwise give 5.
 const COMPOUND_NUMBER = /\b\d+(?:(?:[.,]|\s*(?:[/×x\u2013\u2014-]|to)\s*)\d+)+/gi;
-const MEASUREMENT = /\b\d+\s*(?:-\s*)?(?:["'′″]|(?:inches|inch|feet|foot|ft|mm|cm|volts?|amps?|watts?|hp|hz|psi|btu|lbs?|oz|gal|µf|uf|v|w)\b)/gi;
+const MEASUREMENT = /\b\d+\s*(?:-\s*)?(?:["'′″]|(?:inches|inch|in|feet|foot|ft|mm|cm|volts?|amps?|watts?|hp|hz|psi|btu|lbs?|oz|gal|µf|uf|v(?!-)|w(?!\/))\b)/gi;
 const PRICE_OR_SIGNED = /[$+−-]\s*\d+/g;
 
 function findQuantity(text: string): QuantityHit | null {
@@ -119,7 +123,7 @@ function hasBuyIntent(text: string): boolean {
   const prose = text
     .replace(LINK_PATTERN, " ")
     .replace(/\bin order to\b/gi, " ");
-  if (/\b(?:do\s+not|don['’]t|never)\s+(?:buy|purchase|order|re-?order|restock|procure)\b/i.test(prose)) return false;
+  if (NEGATED_PURCHASE.test(prose)) return false;
   if (BUY_VERB.test(prose)) return true;
   const hit = findQuantity(text);
   return hit !== null && !hit.weak;
