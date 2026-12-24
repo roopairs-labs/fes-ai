@@ -27,6 +27,8 @@ import { assertSafeFetchUrl } from "./urlSafety";
 
 const PROTOCOL_VERSION = "2025-06-18";
 const REQUEST_TIMEOUT_MS = 8_000;
+/** Most tools/list pages read for one listing (MCP pagination). */
+const MAX_LIST_PAGES = 5;
 /** Hard cap on tools returned by one `mcp_list_tools` call. */
 export const MAX_MCP_TOOLS = 40;
 /** Per-call cap on how much tool output we hand back to the model. */
@@ -272,6 +274,16 @@ function withTimeout(outer?: AbortSignal): { signal: AbortSignal; done: () => vo
   };
 }
 
+/** A tools/call that left and has no answer: a transport error or deadline
+ *  after dispatch, or a reply with no JSON-RPC response in it. The server
+ *  may have acted, so an approved call records outcome "unknown". */
+export class McpDeliveryUnknownError extends McpFailureError {
+  constructor(diagnostic: McpFailureDiagnostic) {
+    super(diagnostic);
+    this.name = "McpDeliveryUnknownError";
+  }
+}
+
 /** The error a list or call throws when its caller's signal aborted it. */
 export class McpAbortedError extends Error {
   constructor() {
@@ -296,29 +308,48 @@ export async function mcpListTools(
   const { signal, done } = withTimeout(outer);
   try {
     const sessionId = await handshake(url, headers, signal, beforeRequest);
-    const res = await mcpFetch(url, {
-      method: "POST",
-      headers: baseHeaders(headers, sessionId),
-      signal,
-      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
-    }, beforeRequest);
-    if (!res.ok) {
-      throw new McpFailureError(
-        await diagnosticFromHttpResponse("tools/list", res),
-      );
+    // tools/list is paginated (nextCursor). Pages are read on the one
+    // session, up to MAX_LIST_PAGES; a server with more stops there.
+    const tools: unknown[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
+      const id = 2 + page * 1_000;
+      const res = await mcpFetch(url, {
+        method: "POST",
+        headers: baseHeaders(headers, sessionId),
+        signal,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/list",
+          ...(cursor ? { params: { cursor } } : {}),
+        }),
+      }, beforeRequest);
+      if (!res.ok) {
+        throw new McpFailureError(
+          await diagnosticFromHttpResponse("tools/list", res),
+        );
+      }
+      const msg = await readRpcMessage(res, id);
+      if (msg?.error) {
+        throw new McpFailureError(
+          diagnosticFromMcpPayload(
+            "tools/list",
+            msg.error,
+            msg.error.message ?? "The integration rejected tools/list.",
+          ),
+        );
+      }
+      const result = msg?.result as
+        | { tools?: unknown[]; nextCursor?: unknown }
+        | undefined;
+      if (Array.isArray(result?.tools)) tools.push(...result.tools);
+      cursor =
+        typeof result?.nextCursor === "string" && result.nextCursor
+          ? result.nextCursor
+          : undefined;
+      if (!cursor) break;
     }
-    const msg = await readRpcMessage(res, 2);
-    if (msg?.error) {
-      throw new McpFailureError(
-        diagnosticFromMcpPayload(
-          "tools/list",
-          msg.error,
-          msg.error.message ?? "The integration rejected tools/list.",
-        ),
-      );
-    }
-    const tools = (msg?.result as { tools?: unknown[] } | undefined)?.tools;
-    if (!Array.isArray(tools)) return [];
     const defs: McpToolDef[] = [];
     for (const raw of tools) {
       const t = raw as {
@@ -422,6 +453,10 @@ export async function mcpCallTool(
   } = {},
 ): Promise<McpCallResult> {
   const { signal, done } = withTimeout(outer);
+  // Set once tools/call is handed to fetch. From then until the server's
+  // answer is read, a failure leaves the outcome unknown.
+  let dispatched = false;
+  let answered = false;
   try {
     const sessionId = await handshake(url, headers, signal, beforeRequest);
     const res = await mcpFetch(url, {
@@ -434,13 +469,21 @@ export async function mcpCallTool(
         method: "tools/call",
         params: { name: toolName, arguments: args ?? {} },
       }),
-    }, beforeRequest, onCallSent);
+    }, beforeRequest, () => {
+      dispatched = true;
+      onCallSent?.();
+    });
     if (!res.ok) {
+      answered = true;
       throw new McpFailureError(
         await diagnosticFromHttpResponse(toolName, res),
       );
     }
     const msg = await readRpcMessage(res, 3);
+    if (!msg || (msg.result === undefined && !msg.error)) {
+      throw new Error(`${toolName} returned no JSON-RPC response.`);
+    }
+    answered = true;
     if (msg?.error) {
       throw new McpFailureError(
         diagnosticFromMcpPayload(
@@ -472,12 +515,14 @@ export async function mcpCallTool(
   } catch (error) {
     if (error instanceof AccessEndedError) throw error;
     if (outer?.aborted) throw new McpAbortedError();
-    throw new McpFailureError(
-      withMcpOperation(
-        diagnosticFromThrownError(toolName, error),
-        toolName,
-      ),
+    if (error instanceof McpFailureError && answered) throw error;
+    const diagnostic = withMcpOperation(
+      diagnosticFromThrownError(toolName, error),
+      toolName,
     );
+    throw dispatched && !answered
+      ? new McpDeliveryUnknownError(diagnostic)
+      : new McpFailureError(diagnostic);
   } finally {
     done();
   }
@@ -966,7 +1011,12 @@ export function createMcpGatewayTools({
           server.name,
         );
         const message = formatMcpFailureDiagnostic(diagnostic);
-        await settle?.({ ok: false });
+        // Sent with no answer: the server may have acted.
+        await settle?.(
+          error instanceof McpDeliveryUnknownError
+            ? { ok: false, delivery: "unknown" }
+            : { ok: false },
+        );
         await onServerResult?.({
           id: server.id,
           ok: false,
