@@ -423,14 +423,21 @@ export const sendLockedMessage = mutationGeneric({
     thinking: v.boolean(),
     /** First message only: the thread's name, sealed. */
     lockedTitle: v.optional(v.string()),
+    /** Sent by tabs that track attempts: the reply row gets an attempt id.
+     *  A tab from before attempt ids omits it, and its row stays a legacy
+     *  row (no id), so its turn and seal work exactly as they did. */
+    attempts: v.optional(v.boolean()),
   },
-  handler: async (ctx, { threadId, content, model, thinking, lockedTitle }) => {
+  handler: async (
+    ctx,
+    { threadId, content, model, thinking, lockedTitle, attempts },
+  ) => {
     const { thread, userId } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
     assertSealedFits(content);
 
     const now = Date.now();
-    const attemptId = newAttemptId();
+    const attemptId = attempts ? newAttemptId() : undefined;
     const userMessageId = await ctx.db.insert("messages", {
       threadId,
       userId,
@@ -458,7 +465,7 @@ export const sendLockedMessage = mutationGeneric({
       // handler here, and a closed tab has to be reaped like any other dead
       // turn rather than shimmering forever.
       heartbeatAt: now,
-      lockedAttemptId: attemptId,
+      ...(attemptId ? { lockedAttemptId: attemptId } : {}),
     });
 
     await ctx.db.patch(threadId, {
@@ -515,13 +522,14 @@ export const finishLockedTurn = mutationGeneric({
       throw new Error("Message not found");
     }
     // A stale tab must not overwrite a newer attempt (a retry from another
-    // tab) or a reply that already settled. With an attempt id: it must be
-    // the row's current one. Without (a tab from before attempt ids): only
-    // a reply that is still writing.
+    // tab) or a reply that already settled. Write only while the reply is
+    // still writing AND this is its current attempt: the row's id must
+    // match the one sent. A legacy row (no id, made by a tab from before
+    // attempt ids) accepts only a call without one, and a row with an id
+    // never accepts a call without it.
     const sameAttempt =
-      attemptId !== undefined
-        ? message.lockedAttemptId === attemptId
-        : LIVE_STATUSES.has(message.status ?? "");
+      LIVE_STATUSES.has(message.status ?? "") &&
+      (message.lockedAttemptId ?? null) === (attemptId ?? null);
     if (!sameAttempt) return { written: false };
     assertSealedFits(content);
 
@@ -580,8 +588,14 @@ export const editLockedMessage = mutationGeneric({
  * there's nothing to schedule — the tab takes it from the assistant row.
  */
 export const resetLockedTurn = mutationGeneric({
-  args: { threadId: v.id("threads"), assistantId: v.id("messages") },
-  handler: async (ctx, { threadId, assistantId }) => {
+  args: {
+    threadId: v.id("threads"),
+    assistantId: v.id("messages"),
+    /** As sendLockedMessage: a tab that tracks attempts gets a fresh id; an
+     *  older tab's reset leaves a legacy row (no id). */
+    attempts: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { threadId, assistantId, attempts }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
     const message = await ctx.db.get(assistantId);
@@ -594,7 +608,7 @@ export const resetLockedTurn = mutationGeneric({
     }
 
     const now = Date.now();
-    const attemptId = newAttemptId();
+    const attemptId = attempts ? newAttemptId() : undefined;
     await ctx.db.patch(assistantId, {
       content: "",
       sealed: undefined,
@@ -603,6 +617,7 @@ export const resetLockedTurn = mutationGeneric({
       usageCost: 0,
       heartbeatAt: now,
       updatedAt: now,
+      // Always replaced: any earlier attempt, from any tab, is over.
       lockedAttemptId: attemptId,
     });
     await ctx.db.patch(threadId, { updatedAt: now });

@@ -276,6 +276,30 @@ describe("a late producer never overwrites a settled reply", () => {
     expect(row?.status).toBe("streaming");
   }, 60_000);
 
+  test("an older tab without an id on a row with one: reload error, nothing runs or is written", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const { status, events, row } = await runLockedTurn(t, ids, null);
+    expect(status).toBe(409);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.t).toBe("error");
+    expect(events[0]?.message).toMatch(/reload/i);
+    expect(requests).toHaveLength(0);
+    expect(row?.status).toBe("streaming");
+    expect(row?.content).toBe("");
+  }, 60_000);
+
+  test("an older tab's own first turn (legacy row, no id) still runs to done", async () => {
+    const t = setup();
+    const ids = await seed(t, { legacyRow: true });
+    const requests = fakeOpenRouter(async () => {});
+    const { status, events } = await runLockedTurn(t, ids, null);
+    expect(status).toBe(200);
+    expect(events.map((event) => event.t)).toEqual(["delta", "done"]);
+    expect(requests).toHaveLength(1);
+  }, 60_000);
+
   test("a row from before attempt ids: ended access writes nothing (fail closed)", async () => {
     const t = setup();
     const ids = await seed(t, { legacyRow: true });
@@ -320,9 +344,36 @@ describe("the tab's own seal checks the attempt", () => {
     expect(row?.status).toBe("streaming");
   });
 
-  test("an older tab (no attempt id) writes only while the reply is still writing", async () => {
+  test("a matching id cannot rewrite a reply that already settled", async () => {
     const t = setup();
     const ids = await seed(t);
+    await t.run((ctx) =>
+      ctx.db.patch(ids.assistantId, { status: "error", content: "Reaped by the watchdog." }),
+    );
+    expect(await finish(t, ids, "attempt-1")).toEqual({ written: false });
+    expect((await t.run((ctx) => ctx.db.get(ids.assistantId)))?.content).toBe(
+      "Reaped by the watchdog.",
+    );
+  });
+
+  test("a row with an attempt id refuses a finish without one (old stale tab)", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    expect(await finish(t, ids)).toEqual({ written: false });
+    const row = await t.run((ctx) => ctx.db.get(ids.assistantId));
+    expect(row?.status).toBe("streaming");
+    expect(row?.content).toBe("");
+  });
+
+  test("a legacy row refuses a finish that names an id", async () => {
+    const t = setup();
+    const ids = await seed(t, { legacyRow: true });
+    expect(await finish(t, ids, "attempt-1")).toEqual({ written: false });
+  });
+
+  test("an older tab (no attempt id) on a legacy row writes only while the reply is still writing", async () => {
+    const t = setup();
+    const ids = await seed(t, { legacyRow: true });
     expect(await finish(t, ids)).toEqual({ written: true });
     await t.run((ctx) =>
       ctx.db.patch(ids.assistantId, { status: "stopped", content: "wlk1.saved.reply" }),
@@ -340,18 +391,44 @@ describe("the tab's own seal checks the attempt", () => {
       content: "wlk1.aXY.cHJvbXB0",
       model: "Fast",
       thinking: false,
+      attempts: true,
     });
     const first = await asBob.mutation(api.lockedThreads.resetLockedTurn, {
       threadId: ids.threadId,
       assistantId: sent.assistantId,
+      attempts: true,
     });
     const second = await asBob.mutation(api.lockedThreads.resetLockedTurn, {
       threadId: ids.threadId,
       assistantId: sent.assistantId,
+      attempts: true,
     });
     expect(new Set([sent.attemptId, first.attemptId, second.attemptId]).size).toBe(3);
     const row = await t.run((ctx) => ctx.db.get(sent.assistantId));
     expect(row?.lockedAttemptId).toBe(second.attemptId);
+  });
+
+  test("an older tab's send and reset leave a legacy row (no id), clearing any earlier one", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const asBob = t.withIdentity(BOB);
+    const sent = await asBob.mutation(api.lockedThreads.sendLockedMessage, {
+      threadId: ids.threadId,
+      content: "wlk1.aXY.cHJvbXB0",
+      model: "Fast",
+      thinking: false,
+    });
+    expect(sent.attemptId).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.get(sent.assistantId)))?.lockedAttemptId).toBeUndefined();
+    // The seeded row has an id from a newer tab; an older tab's reset ends it.
+    const reset = await asBob.mutation(api.lockedThreads.resetLockedTurn, {
+      threadId: ids.threadId,
+      assistantId: ids.assistantId,
+    });
+    expect(reset.attemptId).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.get(ids.assistantId)))?.lockedAttemptId).toBeUndefined();
+    // So the newer tab's seal for its old attempt is refused.
+    expect(await finish(t, ids, "attempt-1")).toEqual({ written: false });
   });
 
   test("a sealed body over the row limit is refused before storage", async () => {

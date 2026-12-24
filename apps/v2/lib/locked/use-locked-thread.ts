@@ -339,6 +339,8 @@ export function useLockedMessageActions() {
         content: await seal(key, text),
         model,
         thinking,
+        // Ask for an attempt id: the seal and the stream are tied to it.
+        attempts: true,
         ...(isFirst
           ? { lockedTitle: await seal(key, titleFromPrompt(text)) }
           : {}),
@@ -384,6 +386,7 @@ export function useLockedMessageActions() {
       const { attemptId } = await resetLockedTurn({
         threadId: threadId as Id<"threads">,
         assistantId: message.id as Id<"messages">,
+        attempts: true,
       });
       await drive({
         threadId,
@@ -432,6 +435,7 @@ export function useLockedMessageActions() {
       const { attemptId } = await resetLockedTurn({
         threadId: threadId as Id<"threads">,
         assistantId: reply.id as Id<"messages">,
+        attempts: true,
       });
       await drive({
         threadId,

@@ -91,6 +91,11 @@ function withCors(response: Response) {
  *  server-driven path's beat, so the shared watchdog reaps both at one rate. */
 const HEARTBEAT_INTERVAL_MS = 25_000;
 
+/** What an out-of-date tab is told when it asks to run a reply another,
+ *  newer tab now owns. */
+const LOCKED_PAGE_OUT_OF_DATE =
+  "This page is out of date. Reload FES AI to keep using this locked chat.";
+
 /** How often a streaming turn re-reads access between step boundaries.
  *  Matches the server-driven path's poll. */
 const ACCESS_POLL_INTERVAL_MS = 5_000;
@@ -241,10 +246,18 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     );
   }
 
-  // A tab running an attempt that is no longer the row's (another tab
-  // retried it): nothing to generate, and the tab writes nothing.
-  if (requestedAttempt !== undefined && requestedAttempt !== attemptId) {
-    return withCors(new Response(line({ t: "settled" }), { status: 409 }));
+  // The request must name the row's current attempt: a row with an id
+  // needs that id, a legacy row (no id) needs none. Otherwise it is a stale
+  // tab (another tab retried this reply) and nothing runs or is written.
+  if ((requestedAttempt ?? null) !== attemptId) {
+    // A tab from before attempt ids knows no "settled" line, so it gets an
+    // error it shows; its own seal is refused on this row, so the newer
+    // attempt is untouched.
+    const event: TurnEvent =
+      requestedAttempt === undefined
+        ? { t: "error", message: LOCKED_PAGE_OUT_OF_DATE }
+        : { t: "settled" };
+    return withCors(new Response(line(event), { status: 409 }));
   }
 
   // Anything that stops the turn before it starts settles the message row
