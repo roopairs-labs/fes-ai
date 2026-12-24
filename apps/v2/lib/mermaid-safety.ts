@@ -134,15 +134,21 @@ function shapeDataIsSafe(code: string, allowedOrigins: readonly string[]): boole
 }
 
 /* Sequence actor statements (`properties`, `details`, `links`, `link`),
-   which start a line or follow a `;` separator, any case. `properties` is
+   any case, wherever the lexer can take them. `properties` is
    JSON whose `icon` Mermaid draws as an <image> during render; it is run
    through Mermaid's sanitizer first, which decodes HTML entities, so only a
    plain `class`-style object passes. `details` copies a page element's text
    into those properties. `links`/`link` add a menu of links that skip the
    link-safety dialog. */
-// Mermaid's lexer skips any JavaScript whitespace (\s: NBSP, form feed,
-// vertical tab, CR, em space, BOM...) before a statement, so match all of it.
-const ACTOR_STATEMENT = /(?:^|[\n\r;])\s*(properties|details|links?)\b([^\n\r;]*)/gi;
+// Not anchored to a line start: Mermaid's lexer skips any whitespace and
+// accepts these keywords right after `sequenceDiagram`, after `end`, after a
+// directive it strips, or after an invalid character. So any
+// `keyword <actor>:` form anywhere counts. Message text that happens to read
+// "links x: ..." is refused too, an accepted false refusal.
+// Mermaid's only newline token is \n (CR is normalized to LF), so the gap
+// may hold any other whitespace but not a line break. Actor names may
+// contain spaces.
+const ACTOR_STATEMENT = /\b(properties|details|links?)[^\S\n\r]+[^\n\r:;]+?:([^\n\r;]*)/gi;
 const PLAIN_PROPERTIES = /^[^:]*:\s*\{[\w\s":,.-]*\}\s*$/;
 
 function actorStatementsAreSafe(code: string): boolean {
@@ -151,7 +157,7 @@ function actorStatementsAreSafe(code: string): boolean {
   if (!/sequenceDiagram/i.test(code)) return true;
   for (const [, keyword, rest] of code.matchAll(ACTOR_STATEMENT)) {
     if (keyword.toLowerCase() !== "properties") return false;
-    if (!PLAIN_PROPERTIES.test(rest) || /icon/i.test(rest)) return false;
+    if (!PLAIN_PROPERTIES.test(`:${rest}`) || /icon/i.test(rest)) return false;
   }
   return true;
 }

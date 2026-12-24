@@ -142,3 +142,23 @@ describe("sequence actor statements after any whitespace", () => {
     expect(safe("sequenceDiagram\n\u00a0 Alice->>Bob: check the properties link\n  Bob-->>Alice: ok")).toBe(true);
   });
 });
+
+describe("sequence actor statements without a line start", () => {
+  // Grok review of a322fad: the lexer takes these keywords after any token.
+  const cases: [string, string][] = [
+    ["after sequenceDiagram on one line", 'sequenceDiagram properties a: {"icon":"https://attacker.example/x.png"}'],
+    ["after sequenceDiagram and a form feed", 'sequenceDiagram\fproperties a: {"icon":"https://attacker.example/x.png"}'],
+    ["links after U+2028", 'sequenceDiagram\u2028links a: {"x":"https://attacker.example"}'],
+    ["after end", 'sequenceDiagram\nloop x\nA->>B: hi\nend properties a: {"icon":"https://attacker.example/x.png"}'],
+    ["after an invalid <", 'sequenceDiagram\n<properties a: {"icon":"https://attacker.example/x.png"}'],
+    ["after an invalid /", 'sequenceDiagram\n/properties a: {"icon":"https://attacker.example/x.png"}'],
+    ["after a stripped directive", '%%{init: {"theme":"base"}}%% properties a: {"icon":"https://attacker.example/x.png"}\nsequenceDiagram'],
+    ["details anywhere", "sequenceDiagram details a: someId"],
+    ["actor name with spaces", 'sequenceDiagram\nparticipant Alice Smith\nproperties Alice Smith: {"icon":"https://attacker.example/x.png"}'],
+    ["link anywhere", "sequenceDiagram link a: Docs @ https://attacker.example"],
+  ];
+  for (const [name, code] of cases) test(`${name} is refused`, () => expect(safe(code)).toBe(false));
+  test("plain properties still render", () => {
+    expect(safe('sequenceDiagram\nparticipant a as Alice\nproperties a: {"class":"internal"}\na->>a: ok')).toBe(true);
+  });
+});
