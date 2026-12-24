@@ -9,24 +9,83 @@ import { useSyncExternalStore } from "react";
    Held as React state on the chat face, every character reconciled the
    whole transcript behind the composer (and re-measured the dock's layout
    projection), so typing got slower the longer the conversation ran. The
-   writers — suggestion cards, the marketing prefill, quoted selections,
-   clearing on send — only ever push text in, so none of them subscribe. */
+   writers (suggestion cards, the marketing prefill, quoted selections,
+   clearing on send) only ever push text in, so none of them subscribe.
 
-let draft = "";
+   A locked chat's draft is plaintext the user meant only for that chat, so
+   it is held apart: while a locked scope is set (one user, one chat, one
+   unlock), reads and writes go to a separate slot, and that slot is wiped
+   whenever the scope changes (leaving the chat, a relock, signing out, the
+   chat face unmounting). The one carry-over is text typed in a locked chat
+   before it was unlocked, into that chat's first unlock. The ordinary
+   draft is untouched by all of this. */
+
+/** One locked session: who, which chat, which unlock (null: not unlocked). */
+export type LockedDraftScope = {
+  userId: string;
+  threadId: string;
+  session: number | null;
+};
+
+let plainDraft = "";
+let scope: LockedDraftScope | null = null;
+let lockedDraft = "";
 const listeners = new Set<() => void>();
 
-export function getComposerDraft(): string {
-  return draft;
+function notify() {
+  for (const listener of listeners) listener();
 }
 
-/** Replace the draft, or patch it — the quote writers append to it. */
+export function getComposerDraft(): string {
+  return scope ? lockedDraft : plainDraft;
+}
+
+/** Replace the draft, or patch it (the quote writers append to it). */
 export function setComposerDraft(
   next: string | ((current: string) => string),
 ): void {
-  const value = typeof next === "function" ? next(draft) : next;
-  if (value === draft) return;
-  draft = value;
-  for (const listener of listeners) listener();
+  const current = getComposerDraft();
+  const value = typeof next === "function" ? next(current) : next;
+  if (value === current) return;
+  if (scope) lockedDraft = value;
+  else plainDraft = value;
+  notify();
+}
+
+function sameScope(a: LockedDraftScope | null, b: LockedDraftScope | null) {
+  if (a === null || b === null) return a === b;
+  return a.userId === b.userId && a.threadId === b.threadId && a.session === b.session;
+}
+
+/** Which locked session the composer is in, or null for an ordinary chat. */
+export function setComposerDraftScope(next: LockedDraftScope | null): void {
+  if (sameScope(scope, next)) return;
+  const unlockingSameChat =
+    scope !== null &&
+    next !== null &&
+    scope.session === null &&
+    next.session !== null &&
+    scope.userId === next.userId &&
+    scope.threadId === next.threadId;
+  scope = next;
+  if (!unlockingSameChat) lockedDraft = "";
+  notify();
+}
+
+export function getComposerDraftScope(): LockedDraftScope | null {
+  return scope;
+}
+
+/**
+ * Write the locked draft only if the composer is still in that exact locked
+ * session (a send that fails after the user moved on writes nothing).
+ */
+export function setLockedComposerDraft(
+  expected: LockedDraftScope,
+  next: (current: string) => string,
+): void {
+  if (!sameScope(scope, expected)) return;
+  setComposerDraft(next);
 }
 
 function subscribe(onChange: () => void) {
@@ -36,7 +95,7 @@ function subscribe(onChange: () => void) {
   };
 }
 
-/** Subscribe to the draft — the composer face, and nothing above it. */
+/** Subscribe to the draft: the composer face, and nothing above it. */
 export function useComposerDraft(): string {
   return useSyncExternalStore(subscribe, getComposerDraft, getComposerDraft);
 }

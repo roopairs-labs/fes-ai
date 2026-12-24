@@ -1,6 +1,13 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useConvexAuth } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -8,7 +15,12 @@ import { AnimatePresence, motion } from "motion/react";
 
 import { closeArtifactPanel } from "@/lib/artifact-panel";
 import type { AttachmentUpload } from "@/lib/attachments";
-import { setComposerDraft } from "@/lib/composer-draft";
+import {
+  getComposerDraftScope,
+  setComposerDraft,
+  setComposerDraftScope,
+  setLockedComposerDraft,
+} from "@/lib/composer-draft";
 import { chatFaceOffersSetup } from "@/lib/module-preferences";
 import {
   finishComposerPrefill,
@@ -22,7 +34,12 @@ import {
   useIncognitoActions,
   useIncognitoState,
 } from "@/lib/incognito";
-import { forgetKey, readKey, useIsThreadOpen } from "@/lib/locked/keyring";
+import {
+  forgetKey,
+  readKey,
+  useIsThreadOpen,
+  useKeySession,
+} from "@/lib/locked/keyring";
 import { requestLock, requestUnlock } from "@/lib/locked/lock-dialogs";
 import { useKnownLocked } from "@/lib/locked/locked-ids";
 import { useSuppressReplay } from "@/lib/replay-guard";
@@ -178,6 +195,26 @@ export function ChatView({
   useEffect(() => {
     composerPlaceRef.current = { threadId, userId: signedInUserId };
   }, [threadId, signedInUserId]);
+  /* A locked chat's draft lives in its own slot, scoped to this user, this
+     chat and this unlock (lib/composer-draft.ts): leaving the chat, a
+     relock, signing out or this face unmounting wipes it, so locked text
+     never shows in another chat's composer. Set before paint. */
+  const keySession = useKeySession(isLocked ? threadId : null);
+  const lockedScopeThread = isLocked && threadId ? threadId : null;
+  useLayoutEffect(() => {
+    setComposerDraftScope(
+      lockedScopeThread
+        ? { userId: signedInUserId ?? "", threadId: lockedScopeThread, session: keySession }
+        : null,
+    );
+  }, [lockedScopeThread, signedInUserId, keySession]);
+  useLayoutEffect(
+    () => () => {
+      setComposerDraftScope(null);
+      composerPlaceRef.current = { threadId: null, userId: null };
+    },
+    [],
+  );
   /* Who answers: the chat's agent, or on home the pick for the next chat.
      Locked chats run in this tab with no server tools, so no agents there. */
   const chatAgent = useChatAgent(threadId, !isLocked && threadKnown);
@@ -426,6 +463,7 @@ export function ChatView({
         throw new Error("Locked transcript still loading");
       }
       const sentFrom: ComposerPlace = { threadId, userId: signedInUserId };
+      const sentScope = getComposerDraftScope();
       try {
         setComposerDraft("");
         await lockedActions.send({
@@ -443,16 +481,19 @@ export function ChatView({
            text comes back, but only into this same locked chat, still
            unlocked, for the same user. Never into another chat's composer
            (lib/send-errors.ts). */
-        setComposerDraft(
-          (current) =>
-            lockedDraftAfterFailedSend({
-              current,
-              sent: text,
-              from: sentFrom,
-              now: composerPlaceRef.current,
-              stillUnlocked: readKey(threadId) !== null,
-            }) ?? current,
-        );
+        if (sentScope) {
+          setLockedComposerDraft(
+            sentScope,
+            (current) =>
+              lockedDraftAfterFailedSend({
+                current,
+                sent: text,
+                from: sentFrom,
+                now: composerPlaceRef.current,
+                stillUnlocked: readKey(threadId) !== null,
+              }) ?? current,
+          );
+        }
         showToast(
           error instanceof Error
             ? error.message

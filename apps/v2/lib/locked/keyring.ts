@@ -15,7 +15,10 @@ import { useSyncExternalStore } from "react";
    deleted thread is forgotten on the spot. The sweep only runs while
    something is actually held. */
 
-type OpenThread = { key: CryptoKey; touchedAt: number };
+/* `session` numbers each unlock, so anything scoped to one unlock (the
+   composer's locked draft) can tell a relock and a fresh unlock apart. */
+type OpenThread = { key: CryptoKey; touchedAt: number; session: number };
+let nextSession = 1;
 
 /* Everything this tab has opened, keyed by the envelope that produced it.
    Ciphertext is unique per seal (a fresh IV every time), so an entry can
@@ -89,7 +92,7 @@ function startSweeping() {
 
 /** Hold a thread's content key for this session. */
 export function holdKey(threadId: string, key: CryptoKey) {
-  keyring.set(threadId, { key, touchedAt: Date.now() });
+  keyring.set(threadId, { key, touchedAt: Date.now(), session: nextSession++ });
   startSweeping();
   publish();
 }
@@ -133,6 +136,16 @@ export function useOpenThreadIds(): ReadonlySet<string> {
     subscribe,
     () => openIds,
     () => NONE,
+  );
+}
+
+/** Which unlock of a thread is current, or null while it is locked.
+ *  Re-renders on unlock, relock and auto-lock. */
+export function useKeySession(threadId: string | null | undefined): number | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => (threadId ? (keyring.get(threadId)?.session ?? null) : null),
+    () => null,
   );
 }
 
