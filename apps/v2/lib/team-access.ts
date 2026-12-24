@@ -34,14 +34,29 @@ export function isGateExempt(pathname: string): boolean {
   return GATE_EXEMPT.test(pathname);
 }
 
-/** What the shell shows. `undefined` means `me` has not loaded (or failed):
- *  a known invite only deployment waits behind a spinner, anything else
- *  keeps today's behavior. Public mode never gates. */
+/** What the shell shows. Public mode never gates once `me` is known. */
 export function accessGate(
   me: AccessMe | undefined,
-  { authLoading = false, lastMode = null }: { authLoading?: boolean; lastMode?: AccessMode | null } = {},
+  {
+    authLoading = false,
+    lastMode = null,
+    failed = false,
+    slow = false,
+  }: { authLoading?: boolean; lastMode?: AccessMode | null; failed?: boolean; slow?: boolean } = {},
 ): GateState {
-  if (me === undefined || authLoading) return lastMode === "invite_only" ? "loading" : "open";
+  /* `me` itself failed (a deployment without the membership module):
+     nothing to gate on, so the app behaves as it always has. */
+  if (failed && me === undefined) return "open";
+  /* `me` is taking long (a slow or unreachable backend): don't trade the
+     app for an endless spinner unless this browser knows the site is
+     invite only. Shell queries that refuse a non-member are swallowed by
+     the error boundaries (isAccessError) and the gate swaps in when `me`
+     arrives. */
+  if (slow && me === undefined && lastMode !== "invite_only") return "open";
+  /* Not loaded yet: wait, so no other query runs for a non-member (in
+     invite only mode every other function refuses them). A browser that
+     last saw this deployment public goes straight in. */
+  if (me === undefined || authLoading) return lastMode === "public" ? "open" : "loading";
   if (me.mode === "public") return "open";
   if (!me.signedIn) return "sign_in";
   return me.member ? "open" : "request_access";
@@ -66,13 +81,14 @@ export type TeamMemberRow = {
 };
 
 /** Roles the actor may give this member, or [] when the row is locked. Only
- *  owners and admins change roles; only an owner touches another owner or
- *  makes someone owner; nobody edits their own row here, so the last owner
- *  can't demote themself by accident. */
+ *  owners and admins change roles, and only to admin or member (the backend's
+ *  grantable roles; ownership isn't handed out from this table). Only an
+ *  owner touches another owner, and nobody edits their own row here, so the
+ *  last owner can't demote themself by accident. */
 export function assignableRoles(actor: { userId: string; role: TeamRole }, target: TeamMemberRow): TeamRole[] {
   if (!isTeamAdmin(actor.role) || actor.userId === target.userId) return [];
   if (target.role === "owner" && actor.role !== "owner") return [];
-  return actor.role === "owner" ? ["owner", "admin", "member"] : ["admin", "member"];
+  return ["admin", "member"];
 }
 
 export function canRemoveMember(actor: { userId: string; role: TeamRole }, target: TeamMemberRow): boolean {
@@ -113,7 +129,8 @@ export type InviteState =
   | "expired"
   | "used"
   | "revoked"
-  | "accepted";
+  | "accepted"
+  | "unavailable";
 
 /** Which face the invite page shows. */
 export function inviteState({
@@ -121,19 +138,23 @@ export function inviteState({
   signedIn,
   userEmails,
   accepted = false,
+  unavailable = false,
 }: {
   preview: InvitePreview | null | undefined;
   signedIn: boolean;
   userEmails: string[];
   accepted?: boolean;
+  /** The preview failed or is taking too long to load. */
+  unavailable?: boolean;
 }): InviteState {
   if (accepted) return "accepted";
-  if (preview === undefined) return "loading";
+  if (preview === undefined) return unavailable ? "unavailable" : "loading";
   if (preview === null) return "missing";
   if (preview.status === "expired") return "expired";
   if (preview.status === "accepted" || preview.status === "used") return "used";
   if (preview.status === "revoked") return "revoked";
-  if (preview.status !== "pending") return "missing";
+  // The backend says "valid"; "pending" is accepted too.
+  if (preview.status !== "valid" && preview.status !== "pending") return "missing";
   if (!signedIn) return "sign_in";
   const want = preview.email.trim().toLowerCase();
   return userEmails.some((email) => email.trim().toLowerCase() === want) ? "ready" : "wrong_email";
@@ -149,6 +170,7 @@ export const INVITE_COPY: Record<Exclude<InviteState, "loading" | "ready" | "sig
     body: "This invite is for a different email. Sign out and sign in with the invited email.",
   },
   accepted: { title: "You're in", body: "Welcome to the team." },
+  unavailable: { title: "Couldn't load this invite", body: "Check your connection and refresh to try again." },
 };
 
 /** The thread a request was made from, read off the current URL. */
@@ -158,3 +180,15 @@ export function threadIdFromPath(pathname: string): string | null {
 }
 
 export const ACCESS_MODE_KEY = "fes:access-mode";
+
+const ACCESS_CODES = new Set(["NOT_A_MEMBER", "NOT_SIGNED_IN"]);
+
+/** A Convex error that means "not on a team (any more)": the gate handles
+ *  it, so error boundaries stay quiet instead of drawing a crash. */
+export function isAccessError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const data = (error as { data?: unknown }).data;
+  if (data && typeof data === "object" && ACCESS_CODES.has(String((data as { code?: unknown }).code))) return true;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === "string" && /NOT_A_MEMBER|does not have access yet/.test(message);
+}

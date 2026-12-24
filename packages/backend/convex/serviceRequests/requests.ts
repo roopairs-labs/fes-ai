@@ -1,8 +1,8 @@
 import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
-import { requireMember } from "../membership/guard";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { mutation, query, requireMember } from "../membership/guard";
 import {
   LIMITS,
   normalizeServiceRequest,
@@ -48,17 +48,15 @@ export const create = mutation({
     const { threadId, ...input } = args;
     const checked = normalizeServiceRequest(input);
     if (!checked.ok) throw invalid(checked.message, checked.field);
-    if (threadId) {
-      // Only link a chat the caller owns; anything else is dropped, not stored.
-      const thread = await ctx.db.get(threadId);
-      if (!thread || thread.userId !== member.userId) throw invalid("That chat isn't yours.", "threadId");
-    }
+    // Only link a chat the caller owns; anything else is dropped, not stored.
+    const thread = threadId ? await ctx.db.get(threadId) : null;
+    const ownThread = thread && thread.userId === member.userId ? thread._id : null;
     const now = Date.now();
     return await ctx.db.insert("serviceRequests", {
       ...checked.value,
       workspaceId: member.workspaceId,
       createdBy: member.userId,
-      ...(threadId ? { threadId } : {}),
+      ...(ownThread ? { threadId: ownThread } : {}),
       status: "submitted",
       statusHistory: [{ status: "submitted", at: now, by: member.userId }],
       createdAt: now,

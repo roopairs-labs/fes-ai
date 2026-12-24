@@ -10,6 +10,7 @@ export default defineConfig({
       "convex/connectors/**/*.test.ts",
       "convex/fes/**/*.test.ts",
       "convex/agentKit/**/*.test.ts",
+      "convex/serviceRequests/**/*.test.ts",
     ],
   },
 });

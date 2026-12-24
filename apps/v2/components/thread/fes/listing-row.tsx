@@ -5,6 +5,8 @@ import { IconBuildingStore, IconMapPinOff, IconPhoneFilled, IconRefresh } from "
 import { otherBrandListings } from "@whirl/backend/convex/fes/provenance";
 import type { CompanyCard } from "@whirl/backend/convex/fes/schemas";
 
+import { RequestServiceButton } from "@/components/requests/request-service-button";
+import type { RequestPrefill } from "@/components/requests/request-service-form";
 import { cn } from "@/lib/utils";
 import { CoveragePill } from "./coverage-pill";
 import { evidenceText, formatMiles, hoursLine, telHref } from "./fes-format";
@@ -24,8 +26,11 @@ export function ListingRow({
   onRetry,
   onSelect,
   onOpenProfile,
+  requestPrefill,
 }: {
   card: CompanyCard;
+  /** What the search knew (brand), for the Request service form. */
+  requestPrefill?: RequestPrefill;
   /** The brand this search was for: a listing by another brand says so. */
   askedBrand?: string | null;
   index: number;
@@ -86,6 +91,16 @@ export function ListingRow({
       actions={
         <>
           <CallAction phone={card.phone} tel={tel} />
+          <RequestServiceButton
+            company={{
+              name: card.name,
+              slug: card.slug,
+              source: "fes",
+              ...(card.phone ? { phone: card.phone } : {}),
+              ...(card.listedBy.length > 0 ? { sourceLabel: `Listed by ${card.listedBy.join(", ")}` } : {}),
+            }}
+            {...(requestPrefill ? { prefill: requestPrefill } : {})}
+          />
           <button
             type="button"
             onClick={onOpenProfile}

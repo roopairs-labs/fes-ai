@@ -1,0 +1,269 @@
+"use client";
+
+import { useState } from "react";
+import {
+  SERVICE_REQUEST_STATUSES,
+  STATUS_LABELS,
+  statusChangeProblem,
+  URGENCY_LABELS,
+  type ServiceRequestCompany,
+  type ServiceRequestStatus,
+  type ServiceRequestUrgency,
+  type TeamRole,
+} from "@whirl/backend/convex/serviceRequests/validators";
+
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { NOT_SENT_LINE } from "./request-copy";
+import { CallCompany } from "./request-service-form";
+
+/* The Requests page's pieces, presentational so tests render them. */
+
+export type RequestRow = {
+  _id: string;
+  company: ServiceRequestCompany;
+  equipment: string;
+  brand?: string;
+  model?: string;
+  problem: string;
+  urgency: ServiceRequestUrgency;
+  siteName?: string;
+  zip: string;
+  contactName: string;
+  contactPhone: string;
+  status: ServiceRequestStatus;
+  statusHistory: { status: ServiceRequestStatus; at: number; by: string; note?: string }[];
+  createdAt: number;
+  updatedAt: number;
+  mine: boolean;
+};
+
+export type StatusFilter = ServiceRequestStatus | "all" | "open";
+
+export const FILTERS: { value: StatusFilter; label: string }[] = [
+  { value: "open", label: "Open" },
+  { value: "all", label: "All" },
+  ...SERVICE_REQUEST_STATUSES.filter((status) => status !== "draft").map((status) => ({
+    value: status,
+    label: STATUS_LABELS[status],
+  })),
+];
+
+export function filterRequests(rows: RequestRow[], filter: StatusFilter): RequestRow[] {
+  if (filter === "all") return rows;
+  if (filter === "open") return rows.filter((row) => row.status !== "completed" && row.status !== "cancelled");
+  return rows.filter((row) => row.status === filter);
+}
+
+/** Statuses this person may move the request to (same rule as the server). */
+export function nextStatuses(row: RequestRow, role: TeamRole): ServiceRequestStatus[] {
+  return SERVICE_REQUEST_STATUSES.filter(
+    (to) => statusChangeProblem({ role, isCreator: row.mine, from: row.status, to }) === null,
+  );
+}
+
+const CHIP_TONE: Record<ServiceRequestStatus, string> = {
+  draft: "bg-foreground/[0.06] text-muted-foreground",
+  submitted: "bg-foreground/[0.08] text-foreground",
+  contacted: "bg-foreground/[0.08] text-foreground",
+  scheduled: "bg-foreground/[0.12] text-foreground",
+  completed: "bg-foreground/[0.06] text-muted-foreground",
+  cancelled: "bg-foreground/[0.04] text-muted-foreground line-through",
+};
+
+export function StatusChip({ status }: { status: ServiceRequestStatus }) {
+  return (
+    <span data-status={status} className={cn("rounded-full px-2 py-0.5 text-[11.5px] font-medium", CHIP_TONE[status])}>
+      {STATUS_LABELS[status]}
+    </span>
+  );
+}
+
+const when = (at: number) =>
+  new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+export function RequestsList({
+  rows,
+  filter,
+  onFilter,
+  onOpen,
+}: {
+  rows: RequestRow[];
+  filter: StatusFilter;
+  onFilter: (filter: StatusFilter) => void;
+  onOpen: (row: RequestRow) => void;
+}) {
+  const shown = filterRequests(rows, filter);
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter by status">
+        {FILTERS.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            role="tab"
+            aria-selected={filter === option.value}
+            onClick={() => onFilter(option.value)}
+            className={cn(
+              "rounded-full px-2.5 py-1 text-[12.5px] ring-1 ring-border transition-colors",
+              filter === option.value ? "bg-foreground text-surface" : "hover:bg-foreground/[0.05]",
+            )}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      {shown.length === 0 ? (
+        <p className="rounded-lg border border-border p-6 text-center text-sm text-muted-foreground">
+          {rows.length === 0
+            ? "No service requests yet. Use Request service on a Service Company in a chat to record one."
+            : "Nothing with this status."}
+        </p>
+      ) : (
+        <ul className="divide-y divide-border rounded-lg border border-border">
+          {shown.map((row) => (
+            <li key={row._id}>
+              <button
+                type="button"
+                onClick={() => onOpen(row)}
+                className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">
+                    {row.equipment}
+                    {row.brand ? ` · ${row.brand}` : ""}
+                  </span>
+                  <span className="block truncate text-[12.5px] text-muted-foreground">
+                    {row.company.name} · {URGENCY_LABELS[row.urgency]} · {row.zip} · {when(row.updatedAt)}
+                  </span>
+                </span>
+                <StatusChip status={row.status} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function RequestDetail({
+  row,
+  role,
+  onUpdate,
+}: {
+  row: RequestRow;
+  role: TeamRole;
+  onUpdate: (status: ServiceRequestStatus, note?: string) => Promise<void>;
+}) {
+  const options = nextStatuses(row, role);
+  const [next, setNext] = useState<ServiceRequestStatus | "">("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const apply = async (status: ServiceRequestStatus) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onUpdate(status, note.trim() || undefined);
+      setNext("");
+      setNote("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't update. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4 text-sm">
+      <div className="flex items-center gap-2">
+        <StatusChip status={row.status} />
+        <span className="text-[12.5px] text-muted-foreground">{URGENCY_LABELS[row.urgency]}</span>
+      </div>
+      <section className="rounded-lg bg-foreground/[0.04] px-3 py-2">
+        <div className="font-medium">{row.company.name}</div>
+        {row.company.sourceLabel && <div className="text-[12px] text-muted-foreground">{row.company.sourceLabel}</div>}
+        <div className="mt-1">
+          <CallCompany company={row.company} />
+        </div>
+        <p className="mt-1 text-[12px] text-muted-foreground">{NOT_SENT_LINE}</p>
+      </section>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
+        <dt className="text-muted-foreground">Equipment</dt>
+        <dd>{[row.equipment, row.brand, row.model].filter(Boolean).join(" · ")}</dd>
+        <dt className="text-muted-foreground">Problem</dt>
+        <dd className="whitespace-pre-wrap">{row.problem}</dd>
+        {row.siteName && (
+          <>
+            <dt className="text-muted-foreground">Site</dt>
+            <dd>{row.siteName}</dd>
+          </>
+        )}
+        <dt className="text-muted-foreground">ZIP</dt>
+        <dd>{row.zip}</dd>
+        <dt className="text-muted-foreground">Contact</dt>
+        <dd>
+          {row.contactName} · {row.contactPhone}
+        </dd>
+      </dl>
+      <section>
+        <h3 className="mb-1.5 text-[13px] font-semibold">History</h3>
+        <ol className="flex flex-col gap-1.5" aria-label="Status history">
+          {row.statusHistory.map((entry, i) => (
+            <li key={`${entry.at}-${i}`} className="flex flex-wrap items-baseline gap-2 text-[12.5px]">
+              <StatusChip status={entry.status} />
+              <span className="text-muted-foreground">{when(entry.at)}</span>
+              {entry.note && <span className="basis-full pl-1">{entry.note}</span>}
+            </li>
+          ))}
+        </ol>
+      </section>
+      {options.length > 0 ? (
+        <section className="flex flex-col gap-2 border-t border-border pt-3" aria-label="Update status">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="New status"
+              value={next}
+              onChange={(event) => setNext(event.target.value as ServiceRequestStatus)}
+              className="h-9 rounded-lg bg-transparent px-2 text-[13px] ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">Change status</option>
+              {options.map((status) => (
+                <option key={status} value={status}>
+                  {STATUS_LABELS[status]}
+                </option>
+              ))}
+            </select>
+            <Button disabled={!next || busy} onClick={() => next && void apply(next)}>
+              Update
+            </Button>
+            {options.includes("cancelled") && (
+              <Button variant="ghost" disabled={busy} onClick={() => void apply("cancelled")}>
+                Cancel request
+              </Button>
+            )}
+          </div>
+          <input
+            aria-label="Note"
+            placeholder="Note (optional)"
+            maxLength={500}
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            className="h-9 rounded-lg bg-transparent px-3 text-[13px] ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          {error && (
+            <p role="alert" className="text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
+        </section>
+      ) : (
+        <p className="border-t border-border pt-3 text-[12.5px] text-muted-foreground">
+          Only the person who made this request or an admin can change it.
+        </p>
+      )}
+    </div>
+  );
+}

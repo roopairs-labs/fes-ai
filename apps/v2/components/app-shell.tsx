@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { usePathname } from "next/navigation";
 import { IconLoader2 } from "@tabler/icons-react";
 import { useConvexAuth } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
@@ -22,6 +23,7 @@ import { PageSlide } from "./page-slide";
 import { Sidebar } from "./sidebar";
 import { LockDialogs } from "./locked/lock-dialogs";
 import { Toaster } from "./toaster";
+import { AccessGate } from "./team/access-gate-connected";
 import {
   DeploymentWatcher,
   ResetNoticeDialog,
@@ -42,6 +44,8 @@ import {
 const importSettings = () => import("./settings/settings-view");
 const importIntegrations = () => import("./integrations/integrations-view");
 const importAgents = () => import("./agents/agents-view");
+const importTeam = () => import("./team/team-view");
+const importRequests = () => import("./requests/requests-view");
 
 /* Only ever seen by someone who opened a settings URL cold, before the warm
    below has had a chance to run — every in-app trip finds the chunk already
@@ -66,6 +70,14 @@ const AgentsView = dynamic(
   () => importAgents().then((module) => module.AgentsView),
   { loading: AwayFaceLoading },
 );
+const TeamView = dynamic(
+  () => importTeam().then((module) => module.TeamView),
+  { loading: AwayFaceLoading },
+);
+const RequestsView = dynamic(
+  () => importRequests().then((module) => module.RequestsView),
+  { loading: AwayFaceLoading },
+);
 
 function useWarmAwayFace() {
   useEffect(() => {
@@ -86,7 +98,16 @@ function useWarmAwayFace() {
 }
 
 /** Everything that isn't the chat: they share the page slide's second face. */
-type AwayFaceName = "settings" | "integrations" | "agents" | "history";
+type AwayFaceName = "settings" | "integrations" | "agents" | "history" | "team" | "requests";
+
+const AWAY_LABELS: Record<AwayFaceName, string> = {
+  settings: "Settings",
+  integrations: "Integrations",
+  agents: "Agents",
+  history: "Your chats",
+  team: "Team",
+  requests: "Requests",
+};
 
 /* Settings, the integrations store and the phone's chat list share the page
    slide's second face. Which one shows is latched: while none is open (the
@@ -137,15 +158,7 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
         {...paneFlip}
       >
         <SectionErrorBoundary
-          label={
-            face === "settings"
-              ? "Settings"
-              : face === "integrations"
-                ? "Integrations"
-                : face === "agents"
-                  ? "Agents"
-                  : "Your chats"
-          }
+          label={AWAY_LABELS[face]}
           resetKey={face}
         >
           {face === "settings" ? (
@@ -154,6 +167,10 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
             <IntegrationsView />
           ) : face === "agents" ? (
             <AgentsView />
+          ) : face === "team" ? (
+            <TeamView />
+          ) : face === "requests" ? (
+            <RequestsView />
           ) : (
             <HistoryView />
           )}
@@ -169,11 +186,24 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
    null — they exist to claim the URLs and carry per-route metadata, and
    arrive here as empty `children`. */
 export function AppShell({ children }: { children?: React.ReactNode }) {
+  /* The team beta gate sits outside everything: in invite only mode none of
+     the shell (and none of its queries) mounts until `me` says member. */
+  const pathname = usePathname() ?? "/";
+  return (
+    <AccessGate pathname={pathname}>
+      <ShellFrame>{children}</ShellFrame>
+    </AccessGate>
+  );
+}
+
+function ShellFrame({ children }: { children?: React.ReactNode }) {
   const {
     settingsOpen,
     integrationsOpen,
     historyOpen,
     agentsOpen,
+    teamOpen,
+    requestsOpen,
     section,
     threadId,
   } = useView();
@@ -187,7 +217,11 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
         ? "agents"
         : historyOpen
           ? "history"
-          : null;
+          : teamOpen
+            ? "team"
+            : requestsOpen
+              ? "requests"
+              : null;
   useWarmAwayFace();
   const { isAuthenticated } = useConvexAuth();
   /* Shares the sidebar's subscription — no extra wire traffic. */
@@ -220,6 +254,10 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
         ? "Integrations · FES AI"
         : agentsOpen
           ? "Agents · FES AI"
+          : teamOpen
+          ? "Team · FES AI"
+          : requestsOpen
+          ? "Requests · FES AI"
           : historyOpen
           ? "Chats · FES AI"
           : activeThread
@@ -231,6 +269,8 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
     settingsOpen,
     integrationsOpen,
     agentsOpen,
+    teamOpen,
+    requestsOpen,
     historyOpen,
     section,
     activeThread,

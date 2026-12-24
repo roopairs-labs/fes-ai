@@ -6,8 +6,10 @@ import {
   IconLayoutSidebarLeftExpandFilled,
   IconPlus,
   IconPuzzleFilled,
+  IconClipboardList,
   IconRobotFace,
   IconSearch,
+  IconUsersGroup,
 } from "@tabler/icons-react";
 
 import { useIncognitoState } from "@/lib/incognito";
@@ -17,6 +19,7 @@ import {
   SIDEBAR_MIN_WIDTH,
   useSidebar,
 } from "@/lib/sidebar";
+import { useTeamAccess } from "@/lib/team-context";
 import { useView } from "@/lib/view";
 import { DialogTrigger } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
@@ -87,10 +90,18 @@ export function Sidebar() {
     settingsOpen,
     integrationsOpen,
     agentsOpen,
+    teamOpen,
+    requestsOpen,
     openHome,
     openIntegrations,
     openAgents,
+    openTeam,
+    openRequests,
   } = useView();
+  /* Team beta rows: only for people on a team (or the platform admin, who
+     decides access requests from the Team page). */
+  const access = useTeamAccess();
+  const onTeam = access?.member != null || access?.platformAdmin === true;
   /* Incognito tucks the whole rail away: width glides to a slim gutter
      (so the main pane keeps its 8px inset) while the contents fade, and
      `invisible` lands at the curve's end to drop it from the tab order.
@@ -194,8 +205,26 @@ export function Sidebar() {
                 label="Agents"
                 active={agentsOpen}
                 onClick={openAgents}
-                className="before:-top-px before:-bottom-1"
+                className={onTeam ? "before:-top-px before:-bottom-px" : "before:-top-px before:-bottom-1"}
               />
+              {onTeam && (
+                <>
+                  <SidebarRow
+                    icon={IconClipboardList}
+                    label="Requests"
+                    active={requestsOpen}
+                    onClick={openRequests}
+                    className="before:-top-px before:-bottom-px"
+                  />
+                  <SidebarRow
+                    icon={IconUsersGroup}
+                    label="Team"
+                    active={teamOpen}
+                    onClick={openTeam}
+                    className="before:-top-px before:-bottom-1"
+                  />
+                </>
+              )}
             </nav>
             {/* w-auto: the base w-full ignores the mx inset and skews right. */}
             <Separator className="sidebar-glide mx-1.5 transition-[margin] data-horizontal:w-auto sidebar-collapsed:mx-0" />

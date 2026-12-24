@@ -1,0 +1,90 @@
+"use client";
+
+import { useMutation } from "convex/react";
+
+import { showToast } from "@/lib/toasts";
+import { isTeamAdmin, type TeamMemberRow } from "@/lib/team-access";
+import { teamApi, type MemberListRow } from "@/lib/team-api";
+import { useTeamAccess } from "@/lib/team-context";
+import { useOptionalQuery } from "@/lib/use-optional-query";
+import {
+  AccessRequestsPanel,
+  InviteForm,
+  MembersTable,
+  PendingInvites,
+  TeamPageFrame,
+} from "./team-parts";
+
+function toRow(row: MemberListRow): TeamMemberRow {
+  return {
+    membershipId: row.membershipId ?? row._id ?? row.userId,
+    userId: row.userId,
+    email: row.email,
+    name: row.name ?? null,
+    role: row.role,
+  };
+}
+
+function fail(err: unknown) {
+  showToast(err instanceof Error ? err.message : "That didn't work. Try again.");
+}
+
+/** /team: the caller's own workspace, plus access requests for the
+ *  platform admin. Every call is checked again on the server. */
+export function TeamView() {
+  const access = useTeamAccess();
+  const member = access?.member ?? null;
+  const platformAdmin = access?.platformAdmin === true;
+  const admin = isTeamAdmin(member?.role);
+
+  const members = useOptionalQuery(teamApi.listMembers, member ? {} : "skip", "team-members");
+  const invites = useOptionalQuery(teamApi.listInvites, admin ? {} : "skip", "team-invites");
+  const requests = useOptionalQuery(teamApi.listRequests, platformAdmin ? { status: "pending" } : "skip", "access-requests");
+  const workspaces = useOptionalQuery(teamApi.listWorkspaces, platformAdmin ? {} : "skip", "workspaces");
+
+  const setRole = useMutation(teamApi.setRole);
+  const removeMember = useMutation(teamApi.removeMember);
+  const createInvite = useMutation(teamApi.createInvite);
+  const revokeInvite = useMutation(teamApi.revokeInvite);
+  const decideRequest = useMutation(teamApi.decideRequest);
+
+  // Self-reference for role rules: the member row whose email matches ours.
+  const rows = (members ?? []).map(toRow);
+  const self = rows.find((row) => row.email.toLowerCase() === member?.email.toLowerCase());
+  const actor = { userId: self?.userId ?? "", role: member?.role ?? "member" };
+
+  return (
+    <TeamPageFrame
+      title={member ? member.workspaceName : "Team"}
+      description="Your Service Company's workspace: who's on it and what they can do."
+    >
+      {!member && !platformAdmin && (
+        <p className="text-sm text-muted-foreground">You&apos;re not on a team yet.</p>
+      )}
+      {member && members === undefined && <p className="text-sm text-muted-foreground">Loading members</p>}
+      {member && members && (
+        <MembersTable
+          members={rows}
+          actor={actor}
+          onSetRole={(row, role) => void setRole({ membershipId: row.membershipId, role }).catch(fail)}
+          onRemove={(row) => void removeMember({ membershipId: row.membershipId }).catch(fail)}
+        />
+      )}
+      {admin && <InviteForm onCreate={(args) => createInvite(args)} />}
+      {admin && invites && (
+        <PendingInvites invites={invites} onRevoke={(invite) => void revokeInvite({ inviteId: invite._id }).catch(fail)} />
+      )}
+      {platformAdmin && (
+        <AccessRequestsPanel
+          requests={requests ?? []}
+          workspaces={workspaces ?? []}
+          onDecide={(request, decision, placement) =>
+            void decideRequest({ requestId: request._id, decision, ...(placement ? { placement } : {}) })
+              .then(() => showToast(decision === "approve" ? `${request.email} approved` : `${request.email} denied`))
+              .catch(fail)
+          }
+        />
+      )}
+    </TeamPageFrame>
+  );
+}

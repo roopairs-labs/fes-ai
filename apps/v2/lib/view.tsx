@@ -46,6 +46,11 @@ export function useView() {
   /* Saved agents and the starters: another face on the same page slide. */
   const agentsOpen = pathname === "/agents";
 
+  /* The team beta's two pages: Team (members, invites, access requests)
+     and Requests (service requests the team recorded). */
+  const teamOpen = pathname === "/team";
+  const requestsOpen = pathname === "/requests";
+
   /* The chat face's current thread; null on home. Junk like
      /thread/a/b just reads as no thread — the route page canonicalizes. */
   const threadSegment = pathname.startsWith("/thread/")
@@ -68,6 +73,14 @@ export function useView() {
 
   const openAgents = useCallback(() => {
     window.history.pushState(null, "", "/agents");
+  }, []);
+
+  const openTeam = useCallback(() => {
+    window.history.pushState(null, "", "/team");
+  }, []);
+
+  const openRequests = useCallback(() => {
+    window.history.pushState(null, "", "/requests");
   }, []);
 
   const openHistory = useCallback(() => {
@@ -94,12 +107,16 @@ export function useView() {
     integrationsOpen,
     historyOpen,
     agentsOpen,
+    teamOpen,
+    requestsOpen,
     section,
     threadId,
     openSettings,
     closeSettings,
     openIntegrations,
     openAgents,
+    openTeam,
+    openRequests,
     openHistory,
     openThread,
     openHome,

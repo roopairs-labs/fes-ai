@@ -35,10 +35,10 @@ function gate(value: AccessMe | undefined) {
 }
 
 describe("access gate render", () => {
-  test("public mode renders the app unchanged, signed in or out", () => {
+  test("public mode renders the app unchanged, signed in or out (and nothing mounts before me loads)", () => {
     expect(gate(me({ mode: "public", signedIn: false }))).toContain("CHAT APP");
     expect(gate(me({ mode: "public" }))).toContain("CHAT APP");
-    expect(gate(undefined)).toContain("CHAT APP");
+    expect(gate(undefined)).not.toContain("CHAT APP");
   });
 
   test("invite only never shows the chat to a signed-out visitor or a non-member", () => {

@@ -7,6 +7,7 @@ import {
   assignableRoles,
   canRemoveMember,
   inviteState,
+  isAccessError,
   isGateExempt,
   lockedReason,
   maskEmail,
@@ -38,10 +39,13 @@ describe("access gate", () => {
     expect(accessGate(me({ member }))).toBe("open");
   });
 
-  test("not loaded keeps today's app unless this browser last saw invite only", () => {
-    expect(accessGate(undefined)).toBe("open");
+  test("not loaded waits, unless this browser last saw a public site or me itself failed", () => {
+    expect(accessGate(undefined)).toBe("loading");
     expect(accessGate(undefined, { lastMode: "public" })).toBe("open");
     expect(accessGate(undefined, { lastMode: "invite_only" })).toBe("loading");
+    expect(accessGate(undefined, { failed: true })).toBe("open");
+    expect(accessGate(undefined, { slow: true })).toBe("open");
+    expect(accessGate(undefined, { slow: true, lastMode: "invite_only" })).toBe("loading");
     expect(accessGate(me({ member }), { authLoading: true, lastMode: "invite_only" })).toBe("loading");
   });
 
@@ -71,7 +75,7 @@ describe("team role rules", () => {
     expect(canRemoveMember(plain, row("x", "member"))).toBe(false);
   });
 
-  test("admins manage members and admins but not owners, and can't make owners", () => {
+  test("admins manage members and admins but not owners", () => {
     expect(assignableRoles(admin, row("x", "member"))).toEqual(["admin", "member"]);
     expect(assignableRoles(admin, row("o", "owner"))).toEqual([]);
     expect(canRemoveMember(admin, row("o", "owner"))).toBe(false);
@@ -79,7 +83,7 @@ describe("team role rules", () => {
   });
 
   test("owners manage everyone but themself", () => {
-    expect(assignableRoles(owner, row("o2", "owner"))).toEqual(["owner", "admin", "member"]);
+    expect(assignableRoles(owner, row("o2", "owner"))).toEqual(["admin", "member"]);
     expect(canRemoveMember(owner, row("o2", "owner"))).toBe(true);
     expect(assignableRoles(owner, row("o", "owner"))).toEqual([]);
     expect(canRemoveMember(owner, row("o", "owner"))).toBe(false);
@@ -88,9 +92,10 @@ describe("team role rules", () => {
 });
 
 describe("invite states", () => {
-  const preview = { workspaceName: "Acme", email: "Jo@Acme.com", role: "member" as const, status: "pending" };
+  const preview = { workspaceName: "Acme", email: "Jo@Acme.com", role: "member" as const, status: "valid" };
   test("each server status has its own face", () => {
     expect(inviteState({ preview: undefined, signedIn: false, userEmails: [] })).toBe("loading");
+    expect(inviteState({ preview: undefined, signedIn: false, userEmails: [], unavailable: true })).toBe("unavailable");
     expect(inviteState({ preview: null, signedIn: false, userEmails: [] })).toBe("missing");
     for (const [status, face] of [["expired", "expired"], ["accepted", "used"], ["used", "used"], ["revoked", "revoked"]]) {
       expect(inviteState({ preview: { ...preview, status }, signedIn: true, userEmails: ["jo@acme.com"] })).toBe(face);
@@ -101,6 +106,12 @@ describe("invite states", () => {
     expect(inviteState({ preview, signedIn: true, userEmails: ["jo@acme.com"] })).toBe("ready");
     expect(inviteState({ preview, signedIn: true, userEmails: ["other@acme.com"] })).toBe("wrong_email");
     expect(inviteState({ preview, signedIn: true, userEmails: [], accepted: true })).toBe("accepted");
+  });
+  test("access errors are recognized by code or message", () => {
+    expect(isAccessError({ data: { code: "NOT_A_MEMBER" }, message: "x" })).toBe(true);
+    expect(isAccessError(new Error("[CONVEX Q] Your account does not have access yet."))).toBe(true);
+    expect(isAccessError({ data: { code: "FORBIDDEN" } })).toBe(false);
+    expect(isAccessError(new Error("timeout"))).toBe(false);
   });
   test("masks the invited email", () => {
     expect(maskEmail("jordan@acme.com")).toBe("jo***@acme.com");

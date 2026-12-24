@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useClerk, useUser } from "@clerk/nextjs";
-import { useConvexAuth, useMutation } from "convex/react";
-import { api } from "@whirl/backend/convex/_generated/api";
+import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { ACCESS_MODE_KEY, accessGate, type AccessMe, type AccessMode } from "@/lib/team-access";
-import { useOptionalQuery } from "@/lib/use-optional-query";
+import { teamApi } from "@/lib/team-api";
 import { TeamAccessContext } from "@/lib/team-context";
 import { AccessGateView, BetaLanding, RequestAccessScreen } from "./access-gate";
 
@@ -23,6 +22,10 @@ function readLastMode(): AccessMode | null {
     return null;
   }
 }
+
+/* How long `me` may take before a site not known to be invite only opens
+   the app anyway. */
+const SLOW_ME_MS = 4000;
 
 function LandingWithAuth() {
   const [authMode, setAuthMode] = useState<"sign-in" | "sign-up" | null>(null);
@@ -44,7 +47,7 @@ function LandingWithAuth() {
 }
 
 function RequestAccessConnected({ me }: { me: AccessMe }) {
-  const requestAccess = useMutation(api.membership.access.requestAccess);
+  const requestAccess = useMutation(teamApi.requestAccess);
   const { signOut } = useClerk();
   const { user } = useUser();
   return (
@@ -64,9 +67,19 @@ function RequestAccessConnected({ me }: { me: AccessMe }) {
  *  The server still refuses non-members on every call; this is the face. */
 export function AccessGate({ pathname, children }: { pathname: string; children: ReactNode }) {
   const { isLoading } = useConvexAuth();
-  const me = useOptionalQuery(api.membership.access.me, {}, "access") as AccessMe | undefined;
+  /* useQueries hands a failure back instead of throwing it into the render,
+     so a deployment without the membership module still opens the app. */
+  const requests = useMemo<RequestForQueries>(() => ({ me: { query: teamApi.me, args: {} } }), []);
+  const result = useQueries(requests).me as AccessMe | Error | undefined;
+  const failed = result instanceof Error;
+  const me = failed ? undefined : result;
   const [lastMode] = useState(readLastMode);
-  const state = accessGate(me, { authLoading: isLoading, lastMode });
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setSlow(true), SLOW_ME_MS);
+    return () => clearTimeout(id);
+  }, []);
+  const state = accessGate(me, { authLoading: isLoading, lastMode, failed, slow });
 
   useEffect(() => {
     if (!me) return;

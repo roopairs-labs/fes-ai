@@ -4,6 +4,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { IconAlertTriangleFilled, IconRefresh } from "@tabler/icons-react";
 
 import { cn } from "@/lib/utils";
+import { isAccessError } from "@/lib/team-access";
 import { isChunkLoadError, reportClientError } from "./client-errors";
 
 type Variant = "pane" | "inline" | "compact" | "silent";
@@ -44,6 +45,8 @@ export class SectionErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
+    // Lost team access: the shell's access gate takes over, not a crash.
+    if (isAccessError(error)) return;
     reportClientError(error, { region: this.props.label, componentStack: info.componentStack ?? undefined });
   }
 
@@ -58,6 +61,7 @@ export class SectionErrorBoundary extends Component<Props, State> {
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;
+    if (isAccessError(error)) return null;
     const variant = this.props.variant ?? "pane";
     if (variant === "silent") return null;
     if (variant === "compact") {
