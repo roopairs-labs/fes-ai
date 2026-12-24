@@ -134,6 +134,55 @@ afterEach(() => {
 });
 
 describe("revoked during a streamed turn", () => {
+  test("a text-only reply is aborted on the first access poll after removal", async () => {
+    const t = setup();
+    const seat = await seatBob(t);
+    let opened!: () => void;
+    const started = new Promise<void>((resolve) => {
+      opened = resolve;
+    });
+    let abortedAt: number | undefined;
+    let requests = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { stream } = JSON.parse(String(init?.body ?? "{}"));
+      if (String(input) !== CHAT_COMPLETIONS || !stream) return new Response(null, { status: 500 });
+      requests++;
+      const chunk = { ...chunkBase, choices: [{ index: 0, delta: { role: "assistant", content: "Checking" }, finish_reason: null }] };
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`));
+          init?.signal?.addEventListener("abort", () => {
+            abortedAt = Date.now();
+            controller.error(new DOMException("Cancelled", "AbortError"));
+          }, { once: true });
+          opened();
+        },
+      });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    });
+
+    // Do not drain all timers while the reply is open: that would also fire
+    // the model timeout and make it indistinguishable from an access stop.
+    await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "check the cooler" });
+    await vi.advanceTimersByTimeAsync(0);
+    await started;
+    await vi.advanceTimersByTimeAsync(400);
+    await t.run((ctx) => ctx.db.patch(seat, { status: "removed", updatedAt: Date.now() }));
+    const removedAt = Date.now();
+    await vi.advanceTimersByTimeAsync(4400);
+    expect(abortedAt).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(800);
+    expect(abortedAt).toBeDefined();
+    expect(abortedAt! - removedAt).toBeLessThanOrEqual(5400);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const reply = await t.run(async (ctx) =>
+      (await ctx.db.query("messages").collect()).find((m) => m.role === "assistant"),
+    );
+    expect(requests).toBe(1);
+    expect(reply?.status).toBe("complete");
+    expect(reply?.content).toContain(ACCESS_ENDED_NOTICE);
+  });
+
   test("a streamed document is never written and no second model step is sent", async () => {
     const t = setup();
     const seat = await seatBob(t);
