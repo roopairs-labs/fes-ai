@@ -162,12 +162,24 @@ function actorStatementsAreSafe(code: string): boolean {
   return true;
 }
 
-/** Whether a Mermaid source may be rendered at all. */
-export function mermaidSourceIsSafe(code: string, allowedOrigins: readonly string[]): boolean {
+/* Mermaid 11.16 removes `%%{...}%%` directives (this exact regex, from
+   src/diagram-api/regexes.ts) before it detects the diagram type and lexes
+   it, which can join the text around a directive into a new token, for
+   example `properties%%{wrap}%% a: ...` or `sequence%%{wrap}%%Diagram`. So
+   every check runs on that stripped form as well as the original. */
+const MERMAID_DIRECTIVE = /%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?/gi;
+
+function formIsSafe(code: string, allowedOrigins: readonly string[]): boolean {
   if (!backslashesAreSafe(code)) return false;
   if (!actorStatementsAreSafe(code)) return false;
   if (TAG_PATTERN.test(code) || ATTR_IN_TAG_PATTERN.test(code) || CSS_PATTERN.test(code)) return false;
   return shapeDataIsSafe(code, allowedOrigins);
+}
+
+/** Whether a Mermaid source may be rendered at all. */
+export function mermaidSourceIsSafe(code: string, allowedOrigins: readonly string[]): boolean {
+  const stripped = code.replace(/\r\n?/g, "\n").replace(MERMAID_DIRECTIVE, "");
+  return formIsSafe(code, allowedOrigins) && formIsSafe(stripped, allowedOrigins);
 }
 
 /** Mermaid's label sanitizer config (DOMPurify). */
