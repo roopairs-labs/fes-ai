@@ -38,15 +38,27 @@
       }
     },
     {
-      "name": "convex-test",
+      "name": "convex",
       "repo": "convex/agent-skills",
       "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
-      "path": "skills/convex-test",
+      "path": "skills/convex",
       "mode": "install",
       "license": "Apache-2.0",
-      "why": "convex-test withIdentity permutations for admission and tenant authorization",
+      "why": "Convex patterns for the existing Clerk backend",
       "files": {
-        "SKILL.md": "sha256:c8f1244d35c934cb04da3cde2502ab50d3641d84f4ad2b867e65c3c8207d9f94"
+        "SKILL.md": "sha256:34c522dc6c1cf5731af150c64aaa113f812b1723cb2eaf5aaf2e7ac6977addb4"
+      }
+    },
+    {
+      "name": "convex-design",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-design",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "Design indexes and reactive functions; do not push as a verification step",
+      "files": {
+        "SKILL.md": "sha256:d97e8a2750443e321fe5be475fc23234abdf29a1aa1653d884a4b84d287fefe5"
       }
     },
     {
@@ -56,9 +68,117 @@
       "path": "skills/convex-authz",
       "mode": "install",
       "license": "Apache-2.0",
-      "why": "deterministic scan for identity-from-arg, missing ownership, PII-by-id and parent-reference writes",
+      "why": "Inspect identity and workspace guards, leaving FES membership authoritative",
       "files": {
         "SKILL.md": "sha256:e5026d4f3b1367ef9444ae1fb08210367e230546367c5427db12feba603b10ed"
+      }
+    },
+    {
+      "name": "convex-reviewer",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-reviewer",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "Independent schema, permission, validator and performance review",
+      "files": {
+        "SKILL.md": "sha256:210fca59f179cc50cbb1ff03396f870076b6fbd8133238d217b60e6e3b8f55f5"
+      }
+    },
+    {
+      "name": "convex-test",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-test",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "Test the subject and seat matrix in memory",
+      "files": {
+        "SKILL.md": "sha256:c8f1244d35c934cb04da3cde2502ab50d3641d84f4ad2b867e65c3c8207d9f94"
+      }
+    },
+    {
+      "name": "convex-verify",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-verify",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "Verify positive and negative cases, including rejection after seat removal",
+      "files": {
+        "SKILL.md": "sha256:b7aff41a73c07d9a95d52ad4a5d76095c45247b1dfbcacd251dc60f423f0b9e6"
+      }
+    },
+    {
+      "name": "convex-migrate",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-migrate",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "Plan local data migrations; no production execution",
+      "files": {
+        "SKILL.md": "sha256:eda7bbcc590a5c6c1f2f23991f3be541139a6ec70235ec326d25337c902eeed0"
+      }
+    },
+    {
+      "name": "convex-crons",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-crons",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "Schedule jobs that recheck their authority when run",
+      "files": {
+        "SKILL.md": "sha256:b904a8220f2c7c102a05236e84845575de77650ec4cc260994e547624e0d0882"
+      }
+    },
+    {
+      "name": "convex-agent",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-agent",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "Evaluate the official agent component before adding a parallel implementation",
+      "files": {
+        "SKILL.md": "sha256:1dc0ccefc43c0f94db386a7546251b0608045afd48cc1709ee94685db7a7c111"
+      }
+    },
+    {
+      "name": "convex-suggest",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-suggest",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "Check official components before implementing a new one",
+      "files": {
+        "SKILL.md": "sha256:89e268a7955ad9d3f94cd340c81b94c3ef1aea5230ad415f6960faa58d2d83fe"
+      }
+    },
+    {
+      "name": "convex-docs",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-docs",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "Match documentation to the pinned CLI and runtime",
+      "files": {
+        "SKILL.md": "sha256:ce7773ba195dd2b4c247dbe98474c1d321e56ce55f47066346b84268a2992dbf"
+      }
+    },
+    {
+      "name": "convex-deploy-guard",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-deploy-guard",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "Confirm deployment scope before any operation; no automatic production access",
+      "files": {
+        "SKILL.md": "sha256:35acb5b1cd01f6787020f11a1d82f3de431454fca71974be8883ba55d997cb91"
       }
     },
     {

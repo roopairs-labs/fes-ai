@@ -4,7 +4,7 @@ Agent skills and tool decisions for the private beta work (admission gate, tenan
 
 ## TL;DR
 
-- Four third-party skills are installed as **local-only copies**: `clerk-nextjs-patterns`, `clerk-testing`, `convex-test`, `convex-authz`.
+- Fourteen skills install as **local-only copies**: two Clerk skills and twelve Convex skills listed below.
 - Four more are pinned as **reference-only**: `next-dev-loop`, `ai-sdk`, `composio`, `universal-checkout` (Zinc). Agents read them on purpose. They are not auto-discovered.
 - The repo tracks only the pin manifest and the fetch script. Fetched files are gitignored, so nothing third-party is redistributed.
 - No CLI, MCP server, global tool or executable is installed. No env file is written.
@@ -12,12 +12,12 @@ Agent skills and tool decisions for the private beta work (admission gate, tenan
 ## Install the local copies
 
 ```bash
-bun scripts/agent-skills/sync.ts install              # the four installed skills
+bun scripts/agent-skills/sync.ts install              # the 14 installed skills
 bun scripts/agent-skills/sync.ts install --reference  # also the reference-only skills
 bun scripts/agent-skills/sync.ts verify --reference   # exit 0 only if every file matches its pin
 ```
 
-The script reads `scripts/agent-skills/manifest.json`. For each skill it downloads each pinned file from `raw.githubusercontent.com/<repo>/<commit>/...`, checks its sha256 against the manifest, and stops on any mismatch. It writes installed skills to `.agents/skills/<name>/` with a `.claude/skills/<name>` symlink, the same layout as the six tracked Convex skills. It writes reference skills to `.agents/reference-skills/<name>/`, which no agent harness scans.
+The script reads `scripts/agent-skills/manifest.json`. For each skill it downloads each pinned file from `raw.githubusercontent.com/<repo>/<commit>/...`, checks its sha256 against the manifest, and stops on any mismatch. It writes installed skills to `.agents/skills/<name>/` with a `.claude/skills/<name>` symlink. It writes reference skills to `.agents/reference-skills/<name>/`, which no agent harness scans.
 
 The script downloads text and writes files. It runs nothing it downloads. It refuses a pin whose name is already in `skills-lock.json`, so it cannot overwrite a tracked skill.
 
@@ -38,11 +38,15 @@ To move a pin, change `commit` in the manifest, run `bun scripts/agent-skills/sy
 
 Not pinned: Zinc's eleven per-retailer skills (same lifecycle as `universal-checkout`), `clerk-orgs` (Organizations are out of scope for this beta), and Vercel's `vercel-cli` skill (deploys are human-gated).
 
-## The six tracked Convex skills
+## One Convex skill set
 
-`convex`, `convex-create-component`, `convex-migration-helper`, `convex-performance-audit`, `convex-quickstart` and `convex-setup-auth` came from upstream Whirl. `skills-lock.json` here is byte-identical to `whirlchat/whirl@d57a1437d9ed28192a69b42fd8af831ad230c6a0` (blob `bf33b96`). They stay as they are. The new pins do not duplicate them.
+The manifest pins 12 skills to [convex/agent-skills at d06f2e4](https://github.com/convex/agent-skills/tree/d06f2e4ec07e4db6369b23977b979fcbc16eba62/skills). Use the root install for both the app and backend. The root skills-lock.json is reserved for unrelated tracked skills. The two copies from upstream Whirl were removed from this branch. Do not run ai-files install/update: the 1.45 CLI would import the full upstream set and retain obsolete entries.
 
-At `convex/agent-skills@d06f2e4`, `convex` and `convex-create-component` have newer content and the other four no longer exist under those names. Refreshing or retiring them is a separate change.
+- Design: convex, convex-docs, convex-design, convex-suggest, convex-agent, convex-crons.
+- Review: convex-authz, convex-reviewer, convex-test, convex-verify.
+- Change planning: convex-migrate, convex-deploy-guard.
+
+Do not launch dev servers, push a deployment to prove a change, install dependencies, seed a cloud database, or change credentials because a skill suggests it. Use the project guard and the in-memory tests. Work from matching docs for the installed runtime. The skill pin is not a runtime upgrade. Do not run the 1.45.0 MCP: production target checks changed in 1.51.2. A future MCP needs a separate local deployment or dev-only credentials, 1.52.0 or later reviewed CLI, no production flags, and disabled data, run, runOneoffQuery, logs, envGet, envList, envSet and envRemove tools. Check the available tools and target before use. Flags alone are not an account boundary.
 
 ## MCP and CLI decisions
 
@@ -60,10 +64,12 @@ At `convex/agent-skills@d06f2e4`, `convex` and `convex-create-component` have ne
 
 ## Verification record
 
-Dec 23, 2026, on branch `fes/beta-procurement`:
+Original eight-pin check, Dec 23, 2026, on branch `fes/beta-procurement`:
 
 - Every pinned commit resolved through the GitHub API.
 - `install --reference` then `verify --reference`: 24 files, all sha256 matches, exit 0.
 - Each fetched file's `git hash-object` matched the blob sha in the GitHub tree at its pinned commit: 24 of 24.
 - `verify` exits 1 on a modified file and on an extra file. A re-run of `install` restores both.
 - A second `lock` run left `manifest.json` byte-identical.
+
+Dec 24, 2026, consolidated pins: 12 upstream Convex blobs matched their Git IDs. A fresh install with no existing skill directories verified all 34 files across 14 active and 4 reference skills. Missing installs, a changed file and an extra file all failed verification. No server or production credential was used by the installer.
