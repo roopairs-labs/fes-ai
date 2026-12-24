@@ -9,8 +9,11 @@ import {
   LOCKED_IMAGES_ONLY_MESSAGE,
   LOCKED_REQUEST_TOO_LARGE_MESSAGE,
   MAX_INLINE_IMAGE_BYTES,
+  jsonShapeProblem,
   MAX_INLINE_IMAGES_TOTAL_BYTES,
   MAX_LOCKED_REQUEST_BYTES,
+  MAX_LOCKED_REQUEST_CONTAINERS,
+  MAX_LOCKED_REQUEST_DEPTH,
 } from "../uploads/limits";
 import { EDIT_TOO_LONG_ERROR } from "../messageLimits";
 import { encryptSecret } from "../inference/crypto";
@@ -1163,4 +1166,41 @@ describe("the locked request caps (enforced, not measured)", () => {
     expect(requests).toHaveLength(1);
     await new Promise((resolve) => setTimeout(resolve, 50));
   }, 60_000);
+});
+
+describe("a locked request's shape is checked before it is parsed", () => {
+  const post = (t: T, body: string) =>
+    t.withIdentity(BOB).fetch("/locked-stream", { method: "POST", headers: { "content-type": "application/json" }, body });
+
+  test("a body of tiny objects under the byte cap is refused, not parsed", async () => {
+    const t = setup();
+    await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    // Valid JSON, about 12 MiB of `{}`: parsed, it would be a 400 "not valid".
+    const count = Math.floor((MAX_LOCKED_REQUEST_BYTES - 2) / 3);
+    const body = `[${"{},".repeat(count - 1)}{}]`;
+    expect(body.length).toBeLessThanOrEqual(MAX_LOCKED_REQUEST_BYTES);
+    const res = await post(t, body);
+    expect(res.status).toBe(413);
+    expect(JSON.parse((await res.text()).trim())).toEqual({ t: "error", message: LOCKED_REQUEST_TOO_LARGE_MESSAGE });
+    expect(requests).toHaveLength(0);
+  }, 60_000);
+
+  test("nesting past the depth limit is refused the same way", async () => {
+    const t = setup();
+    await seed(t);
+    const res = await post(t, `${"[".repeat(MAX_LOCKED_REQUEST_DEPTH + 1)}${"]".repeat(MAX_LOCKED_REQUEST_DEPTH + 1)}`);
+    expect(res.status).toBe(413);
+  }, 60_000);
+
+  test("counting: brackets inside strings and escaped quotes don't count; bytes and strings agree", () => {
+    expect(jsonShapeProblem('{"a":"[[[[{{{{","b":"\\"[{"}')).toBeNull();
+    expect(jsonShapeProblem(`[${"{},".repeat(MAX_LOCKED_REQUEST_CONTAINERS - 2)}{}]`)).toBeNull();
+    expect(jsonShapeProblem(`[${"{},".repeat(MAX_LOCKED_REQUEST_CONTAINERS - 1)}{}]`)).toBe("containers");
+    expect(jsonShapeProblem("[".repeat(MAX_LOCKED_REQUEST_DEPTH))).toBeNull();
+    expect(jsonShapeProblem("[".repeat(MAX_LOCKED_REQUEST_DEPTH + 1))).toBe("depth");
+    const tricky = `{"s":"\u00e9 \\" [ ${"\u{1F9CA}"}","m":[${"{},".repeat(MAX_LOCKED_REQUEST_CONTAINERS)}{}]}`;
+    expect(jsonShapeProblem(new TextEncoder().encode(tricky))).toBe(jsonShapeProblem(tricky));
+    expect(jsonShapeProblem(tricky)).toBe("containers");
+  });
 });

@@ -18,7 +18,7 @@ import {
   newMessageRowProblem,
   QUEUED_TOO_LARGE_MESSAGE,
 } from "../messageLimits";
-import { failedQueuedUserRow, SHORTENED_NOTE } from "../messageQueue";
+import { failedQueuedReplyRow, failedQueuedUserRow, SHORTENED_NOTE } from "../messageQueue";
 import { EMPTY_MESSAGE_ERROR, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR } from "../turns";
 
 /* Chat send path hardening (docs/fes/convex-standard.md section 8):
@@ -498,6 +498,10 @@ describe("a failed queued turn's row always fits, and the queue always moves on"
     expect(crowded.attachments).toHaveLength(0);
     expect(crowded.content.endsWith(SHORTENED_NOTE)).toBe(true);
     expect(fits(crowded)).toBe(true);
+
+    // The reply row is sized too, with a plain fallback.
+    expect(failedQueuedReplyRow(next("x"), reply, "Fast", 1).content).toBe(reply);
+    expect(fits(failedQueuedReplyRow(next("x"), "r".repeat(MAX_DOCUMENT_BYTES), "Fast", 1))).toBe(true);
 
     // A cut never splits a character.
     const emoji = failedQueuedUserRow(next("\u{1F9CA}".repeat(MAX_DOCUMENT_BYTES / 4)), { attachments: [], reply }, 1);

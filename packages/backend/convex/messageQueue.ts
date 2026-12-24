@@ -391,12 +391,34 @@ export function failedQueuedUserRow(
   return { ...row, attachments: [], content: SHORTENED_NOTE.trim() };
 }
 
+/** The failed reply for a queued turn: always small, and if a reason were
+ *  ever too long for a row, a plain fixed one instead. */
+export function failedQueuedReplyRow(
+  next: Pick<Doc<"queuedMessages">, "threadId" | "userId">,
+  reply: string,
+  model: string,
+  now: number,
+) {
+  const row = {
+    threadId: next.threadId,
+    userId: next.userId,
+    role: "assistant" as const,
+    content: reply,
+    status: "error" as const,
+    model,
+    createdAt: now + 1,
+    updatedAt: now + 1,
+  };
+  return copiedRowFits(row) ? row : { ...row, content: "This message could not be sent." };
+}
+
 /**
  * Writes a queued turn that can't send: the person's message (with the
  * failure's attachments, cut down until the row fits: failedQueuedUserRow)
  * and a failed reply carrying the failure's text. No reply is started.
- * Never throws: a write that still fails is logged and the turn dropped, so
- * the drain always moves on to the next queued message.
+ * Every row it writes is built and sized first, and nothing is written
+ * until all of them fit, so it can't fail halfway (a mutation can't undo
+ * part of itself): the drain always moves on to the next queued message.
  */
 async function failQueuedTurn(
   ctx: MutationCtx,
@@ -410,39 +432,14 @@ async function failQueuedTurn(
     threadId: next.threadId,
     files: failure.files,
   });
-  const row = failedQueuedUserRow(next, failure, now);
-  try {
-    // Only the files the saved row still links are kept from here on.
-    const kept = row.attachments.map((attachment) => ("storageId" in attachment ? attachment.storageId : undefined));
-    await markAttached(ctx, next.userId, kept);
-    await recordFileThreads(ctx, next.threadId, kept);
-    await ctx.db.patch(next.threadId, { updatedAt: now, model });
-    await ctx.db.insert("messages", row);
-    await writeFailedReply(ctx, next, failure, model, now);
-  } catch (error) {
-    console.error("queued_turn_fail_write_failed", {
-      code: failure.code,
-      threadId: next.threadId,
-      error: String(error),
-    });
-  }
-}
-
-async function writeFailedReply(
-  ctx: MutationCtx,
-  next: Doc<"queuedMessages">,
-  failure: QueuedFailure,
-  model: string,
-  now: number,
-) {
-  await ctx.db.insert("messages", {
-    threadId: next.threadId,
-    userId: next.userId,
-    role: "assistant",
-    content: failure.reply,
-    status: "error",
-    model,
-    createdAt: now + 1,
-    updatedAt: now + 1,
-  });
+  // Built and sized before any write (both always fit by construction).
+  const userRow = failedQueuedUserRow(next, failure, now);
+  const replyRow = failedQueuedReplyRow(next, failure.reply, model, now);
+  // Only the files the saved row still links are kept from here on.
+  const kept = userRow.attachments.map((attachment) => ("storageId" in attachment ? attachment.storageId : undefined));
+  await markAttached(ctx, next.userId, kept);
+  await recordFileThreads(ctx, next.threadId, kept);
+  await ctx.db.patch(next.threadId, { updatedAt: now, model });
+  await ctx.db.insert("messages", userRow);
+  await ctx.db.insert("messages", replyRow);
 }

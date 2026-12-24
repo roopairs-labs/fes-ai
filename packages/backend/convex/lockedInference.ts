@@ -37,6 +37,7 @@ import {
 import { retryTransient } from "./inference/transient";
 import {
   inlineImagesRejection,
+  jsonShapeProblem,
   LOCKED_REQUEST_TOO_LARGE_MESSAGE,
   lockedTurnFileRejection,
   MAX_LOCKED_REQUEST_BYTES,
@@ -176,8 +177,11 @@ const INVALID = Symbol("invalid");
  * The request body as JSON, read with one copy: a declared Content-Length
  * over `limit` is refused unread; otherwise the chunks go into a single
  * buffer sized up front (the declared length, or `limit` for a chunked
- * body), counted as they arrive, then decoded once and parsed. No Blob, no
- * second copy of the bytes. Memory budget: see MAX_LOCKED_REQUEST_BYTES.
+ * body), counted as they arrive, then shape-checked (jsonShapeProblem: a
+ * body of thousands of tiny objects is refused as too large, since parsing
+ * it would allocate far past the action's memory), then decoded once and
+ * parsed. No Blob, no second copy of the bytes. Memory budget: see
+ * MAX_LOCKED_REQUEST_BYTES.
  */
 export async function readJsonBounded(
   request: Request,
@@ -201,6 +205,7 @@ export async function readJsonBounded(
     buffer.set(value, total);
     total += value.byteLength;
   }
+  if (jsonShapeProblem(buffer, total)) return TOO_LARGE;
   try {
     const text = new TextDecoder().decode(buffer.subarray(0, total));
     buffer = null; // the bytes can go before parsing allocates

@@ -5,6 +5,9 @@ import {
   dataUrlBytes,
   inlineImagesRejection,
   isInlineImageDataUrl,
+  LOCKED_REQUEST_TOO_LARGE_MESSAGE,
+  lockedRequestRejection,
+  MAX_LOCKED_REQUEST_BYTES,
   LOCKED_IMAGE_TYPE_MESSAGE,
   MAX_INLINE_IMAGE_BYTES,
   MAX_INLINE_IMAGES_TOTAL_BYTES,
@@ -176,5 +179,21 @@ describe("inline image data URLs are checked strictly", () => {
     const url = `data:image/png;base64,${"A".repeat(16 * MB)}`;
     expect(isInlineImageDataUrl(url)).toBe(true);
     expect(isInlineImageDataUrl(`${url.slice(0, -1)}!`)).toBe(false);
+  });
+});
+
+describe("the tab checks a locked request before sealing it", () => {
+  test("the byte cap counts UTF-8, like the server", () => {
+    const frame = (content: string) => JSON.stringify({ threadId: "t", messages: [{ role: "user", content }] });
+    const overhead = frame("").length;
+    expect(lockedRequestRejection(frame("a".repeat(MAX_LOCKED_REQUEST_BYTES - overhead)))).toBeNull();
+    expect(lockedRequestRejection(frame("a".repeat(MAX_LOCKED_REQUEST_BYTES - overhead + 1)))).toBe(LOCKED_REQUEST_TOO_LARGE_MESSAGE);
+    // 3 bytes each in UTF-8: a third as many characters already go over.
+    expect(lockedRequestRejection(frame("\u20ac".repeat(Math.ceil(MAX_LOCKED_REQUEST_BYTES / 3))))).toBe(LOCKED_REQUEST_TOO_LARGE_MESSAGE);
+  });
+
+  test("a shape the server refuses is refused here too", () => {
+    expect(lockedRequestRejection(`[${"{},".repeat(25_000)}{}]`)).toBe(LOCKED_REQUEST_TOO_LARGE_MESSAGE);
+    expect(lockedRequestRejection(JSON.stringify({ messages: [{ role: "user", content: "[[[[" }] }))).toBeNull();
   });
 });

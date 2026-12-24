@@ -11,7 +11,7 @@ import {
   useThreadMessagePages,
   type ChatMessage,
 } from "../messages";
-import { inlineImagesRejection } from "@whirl/backend/convex/uploads/limits";
+import { inlineImagesRejection, lockedRequestRejection } from "@whirl/backend/convex/uploads/limits";
 import { ANALYTICS_EVENTS, captureEvent } from "../posthog";
 import { isSealed, open, seal } from "./crypto";
 import {
@@ -209,6 +209,40 @@ function toWireMessages(messages: ChatMessage[]): LockedTurnRequest["messages"] 
     }));
 }
 
+/** The wire messages for one turn: the opened history plus this turn's
+ *  images on its last message. The send's size check and the stream build
+ *  it the same way, so the check measures what actually goes out. */
+export function lockedWireMessages(messages: ChatMessage[], images?: string[]): LockedTurnRequest["messages"] {
+  const wire = toWireMessages(messages);
+  const last = wire[wire.length - 1];
+  if (last && images && images.length > 0) {
+    wire[wire.length - 1] = { ...last, images };
+  }
+  return wire;
+}
+
+/** Why this turn's request would be refused for its size or shape, or null.
+ *  Measured on the JSON the stream will post (lib/locked/stream.ts), with
+ *  placeholder ids of the real lengths (a Convex id, a UUID attempt). */
+export function lockedTurnRequestRejection(args: {
+  threadId: string;
+  model: string;
+  thinking: boolean;
+  messages: ChatMessage[];
+  images?: string[];
+}): string | null {
+  return lockedRequestRejection(
+    JSON.stringify({
+      threadId: args.threadId,
+      assistantId: "x".repeat(32),
+      model: args.model,
+      thinking: args.thinking,
+      messages: lockedWireMessages(args.messages, args.images),
+      attemptId: "x".repeat(36),
+    }),
+  );
+}
+
 export type LockedSendArgs = {
   threadId: string;
   text: string;
@@ -279,11 +313,7 @@ export function useLockedMessageActions() {
 
       try {
         if (rejection) throw new Error(rejection);
-        const wire = toWireMessages(messages);
-        const last = wire[wire.length - 1];
-        if (last && images && images.length > 0) {
-          wire[wire.length - 1] = { ...last, images };
-        }
+        const wire = lockedWireMessages(messages, images);
 
         const result = await runLockedTurnWhenReady({
           assistantId,
@@ -380,6 +410,17 @@ export function useLockedMessageActions() {
          nothing is sealed or sent for a turn that can't run. */
       const tooBig = inlineImagesRejection(images ?? []);
       if (tooBig) throw new Error(tooBig);
+      /* The whole request, opened transcript and framing included, the way
+         the server measures it: refused here with the same plain message
+         instead of a 413 after sealing. */
+      const requestProblem = lockedTurnRequestRejection({
+        threadId,
+        model,
+        thinking,
+        messages: [...history, { id: "pending:check", role: "user", content: text, createdAt: Date.now() }],
+        images,
+      });
+      if (requestProblem) throw new Error(requestProblem);
 
       const isFirst = history.length === 0;
       /* Rechecked after sealing, right before the mutation: a relock while

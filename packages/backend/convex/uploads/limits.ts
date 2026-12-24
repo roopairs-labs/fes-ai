@@ -27,6 +27,58 @@ export const MAX_LOCKED_REQUEST_BYTES = 12 * MB;
 export const LOCKED_REQUEST_TOO_LARGE_MESSAGE =
   "This chat and its images are too large to send in one turn. Remove an image or start a new chat.";
 
+/** Containers (`{` or `[`) and nesting a locked turn request may have before
+ *  it is parsed. A real request is an object holding one array of
+ *  messages, each an object with maybe an images array: two or three
+ *  containers a message and depth 4. 20,000 covers a chat of several
+ *  thousand messages; a body of tiny objects (`[{},{},...]`) would make
+ *  JSON.parse allocate far past the action's memory and is refused first. */
+export const MAX_LOCKED_REQUEST_CONTAINERS = 20_000;
+export const MAX_LOCKED_REQUEST_DEPTH = 32;
+
+/**
+ * One cheap pass over a JSON text (bytes or a string), tracking only
+ * whether it is inside a string and escapes: "containers" when it opens
+ * more than MAX_LOCKED_REQUEST_CONTAINERS objects and arrays outside
+ * strings, "depth" when they nest deeper than MAX_LOCKED_REQUEST_DEPTH,
+ * else null. Byte-safe for UTF-8: multi-byte sequences never contain the
+ * ASCII quote, backslash or brackets.
+ */
+export function jsonShapeProblem(text: Uint8Array | string, length = text.length): "containers" | "depth" | null {
+  const isString = typeof text === "string";
+  let inString = false;
+  let escaped = false;
+  let containers = 0;
+  let depth = 0;
+  for (let i = 0; i < length; i += 1) {
+    const code = isString ? text.charCodeAt(i) : text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (code === 92) escaped = true; // backslash
+      else if (code === 34) inString = false; // quote
+      continue;
+    }
+    if (code === 34) inString = true;
+    else if (code === 123 || code === 91) {
+      // { or [
+      containers += 1;
+      depth += 1;
+      if (containers > MAX_LOCKED_REQUEST_CONTAINERS) return "containers";
+      if (depth > MAX_LOCKED_REQUEST_DEPTH) return "depth";
+    } else if (code === 125 || code === 93) depth -= 1; // } or ]
+  }
+  return null;
+}
+
+/** Why the tab shouldn't send this serialized locked turn request (the
+ *  exact JSON it will post), or null: over MAX_LOCKED_REQUEST_BYTES in
+ *  UTF-8, or a shape the server refuses (jsonShapeProblem). Same plain
+ *  message as the server's 413, so a user never meets the 413 itself. */
+export function lockedRequestRejection(body: string): string | null {
+  if (new TextEncoder().encode(body).length > MAX_LOCKED_REQUEST_BYTES) return LOCKED_REQUEST_TOO_LARGE_MESSAGE;
+  return jsonShapeProblem(body) ? LOCKED_REQUEST_TOO_LARGE_MESSAGE : null;
+}
+
 /** The image types a locked turn sends: what models read and what the tab
  *  produces (compressImage writes JPEG or WebP; PNG and GIF pass as is). */
 export const LOCKED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
