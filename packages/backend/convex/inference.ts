@@ -1461,13 +1461,17 @@ export const finalizeLastPendingImage = internalMutation({
       ...(prompt !== undefined ? { prompt } : {}),
       ...(count !== undefined ? { count } : {}),
       ...(images !== undefined ? { images } : {}),
+      ...(images !== undefined && ok && storageIds?.length ? { storageIds } : {}),
       ...(ok !== undefined ? { ok } : {}),
       ...(error !== undefined ? { error } : {}),
       ...(offset !== undefined ? { contentOffset: offset } : {}),
     });
 
+    // Kept, and recorded on this chat so a lock or purge elsewhere keeps
+    // them while this phase shows them.
     const keepFiles = async () => {
       if (storageIds && ownerUserId) await markAttached(ctx, ownerUserId, storageIds);
+      if (storageIds) await recordFileThreads(ctx, assistant.threadId, storageIds);
     };
     const settle = async (index: number) => {
       phases[index] = buildPhase(phases[index].contentOffset);

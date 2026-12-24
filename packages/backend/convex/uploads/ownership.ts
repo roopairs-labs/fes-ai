@@ -66,16 +66,20 @@ export const INLINE_STORE_MAX_BYTES = 8 * 1024 * 1024;
 /** A file put in more chats than this stops being tracked per chat, and a
  *  lock or purge never deletes it. */
 export const MAX_TRACKED_THREADS = 50;
-/** Bounds on releaseThreadFiles' reference check (chats, messages, and the
- *  read budget it leaves the transaction). Past any of them it keeps the
- *  files it couldn't clear. */
+/** Bounds on releaseThreadFiles' reference check. Past any of them it keeps
+ *  the files it couldn't clear. */
 export const REF_SCAN_MAX_THREADS = 50;
 export const REF_SCAN_MAX_MESSAGES = 2000;
-const REF_SCAN_MIN_READ_LEFT = 4 * 1024 * 1024;
+/** Read budget the check always leaves the transaction: it reads in batches
+ *  of REF_SCAN_BATCH and starts a batch only while the reserve plus a whole
+ *  batch of largest-possible documents (1 MiB each) is still left. */
+export const REF_SCAN_READ_RESERVE = 4 * 1024 * 1024;
+export const REF_SCAN_BATCH = 4;
+const MAX_DOCUMENT_BYTES = 1024 * 1024;
+const REF_SCAN_DOCUMENTS_RESERVE = 1000;
 /** Chats of the owner read to find the branches of a chat whose files
- *  predate tracking, and how far up its branch sources are followed. */
+ *  predate tracking. More than this and those files are kept. */
 export const LINEAGE_SCAN_MAX_THREADS = 500;
-const LINEAGE_MAX_DEPTH = 20;
 
 /** The friendly text behind UPLOAD_NOT_AVAILABLE, also used when a queued turn fails. */
 export const UPLOAD_UNAVAILABLE_MESSAGE = "That file isn't available. Attach it again.";
@@ -305,9 +309,40 @@ export async function storeServerFileFromAction(
       contentType: file.type,
     });
   }
+  return await storeThenRegister(ctx, userId, file, async (storageId) => {
+    await ctx.runMutation(internal.uploads.ownership.registerServerFilesInternal, { userId, storageIds: [storageId] });
+    return storageId;
+  });
+}
+
+/**
+ * For a file too big to store in a mutation: stores it, then runs
+ * `register` (which writes its row). If `register` throws, does what the
+ * upload route does: writes an already-expired row for `userId`
+ * (recordOrphanUpload, so the sweep finds the file) and then deletes the
+ * bytes, both best effort, and rethrows.
+ */
+export async function storeThenRegister<R>(
+  ctx: Pick<ActionCtx, "storage" | "runMutation">,
+  userId: string,
+  file: Blob,
+  register: (storageId: Id<"_storage">) => Promise<R>,
+): Promise<R> {
   const storageId = await ctx.storage.store(file);
-  await ctx.runMutation(internal.uploads.ownership.registerServerFilesInternal, { userId, storageIds: [storageId] });
-  return storageId;
+  try {
+    return await register(storageId);
+  } catch (error) {
+    console.error("server_file_register_failed", { storageId, error: String(error) });
+    await ctx
+      .runMutation(internal.uploads.ownership.recordOrphanUpload, { storageId, userId })
+      .catch((orphanError: unknown) => {
+        console.error("server_file_orphan_record_failed", { storageId, error: String(orphanError) });
+      });
+    await ctx.storage.delete(storageId).catch((discardError: unknown) => {
+      console.error("server_file_discard_failed", { storageId, error: String(discardError) });
+    });
+    throw error;
+  }
 }
 
 /**
@@ -333,15 +368,89 @@ export async function recordFileThreads(
   }
 }
 
-/** The storage ids each chat's messages carry. `scanned` lists the chats
- *  read to the end (or gone); `complete` is false when a bound cut it short. */
+type FileRefMessage = {
+  userId: string;
+  attachments?: ReadonlyArray<{ storageId?: Id<"_storage"> }>;
+  phases?: ReadonlyArray<{ kind: string; images?: ReadonlyArray<string>; storageIds?: ReadonlyArray<Id<"_storage">> }>;
+};
+
+/** The stored files a message shows: its attachments and the generated
+ *  images in its image phases. `unknownImages`: an image phase written
+ *  before phases carried storage ids, so which files it shows is unknown. */
+export function messageFileRefs(message: FileRefMessage) {
+  const ids: Id<"_storage">[] = [];
+  let unknownImages = false;
+  for (const attachment of message.attachments ?? []) {
+    if (attachment.storageId) ids.push(attachment.storageId);
+  }
+  for (const phase of message.phases ?? []) {
+    if (phase.kind !== "image") continue;
+    if (phase.storageIds) ids.push(...phase.storageIds);
+    else if ((phase.images?.length ?? 0) > 0) unknownImages = true;
+  }
+  return { ids, unknownImages };
+}
+
+/** Every stored file a chat's messages show, with the userId of the message
+ *  showing it: the input releaseThreadFiles takes for a lock or purge. */
+export function threadFilesOf(messages: ReadonlyArray<FileRefMessage>) {
+  return messages.flatMap((message) =>
+    messageFileRefs(message).ids.map((storageId) => ({ userId: message.userId, storageId })),
+  );
+}
+
+/** Whether a batch of `documents` more can be read and still leave the
+ *  transaction REF_SCAN_READ_RESERVE bytes (and some documents) to read. */
+async function hasReadRoom(ctx: MutationCtx, documents: number): Promise<boolean> {
+  const { bytesRead, documentsRead } = await ctx.meta.getTransactionMetrics();
+  return (
+    bytesRead.remaining >= REF_SCAN_READ_RESERVE + documents * MAX_DOCUMENT_BYTES &&
+    documentsRead.remaining >= REF_SCAN_DOCUMENTS_RESERVE + documents
+  );
+}
+
+/**
+ * Reads one index range in key order, REF_SCAN_BATCH documents at a time,
+ * checking the read budget before each batch (hasReadRoom). `fetch(from, n)`
+ * returns the first n documents with key >= from (all of the range when
+ * from is undefined); documents sharing the last key are skipped by count,
+ * since the index orders them the same way each time. Null when the budget
+ * or `limit` stops it before the end.
+ */
+async function readRange<D>(
+  ctx: MutationCtx,
+  fetch: (from: number | undefined, count: number) => Promise<D[]>,
+  keyOf: (doc: D) => number,
+  limit: number,
+): Promise<D[] | null> {
+  const out: D[] = [];
+  let from: number | undefined;
+  let seenAtFrom = 0;
+  for (;;) {
+    const count = REF_SCAN_BATCH + seenAtFrom;
+    if (!(await hasReadRoom(ctx, count))) return null;
+    const batch = await fetch(from, count);
+    out.push(...batch.slice(seenAtFrom));
+    if (out.length > limit) return null;
+    if (batch.length < count) return out;
+    from = keyOf(batch[batch.length - 1]);
+    seenAtFrom = 0;
+    for (let i = out.length - 1; i >= 0 && keyOf(out[i]) === from; i -= 1) seenAtFrom += 1;
+  }
+}
+
+/** The stored files each chat's messages show. `scanned` lists the chats
+ *  read to the end (or gone); `complete` is false when a bound cut it short;
+ *  `unknownImages` is true when a scanned chat has an image phase from
+ *  before phases carried storage ids. */
 async function scanThreadFiles(ctx: MutationCtx, threadIds: ReadonlyArray<Id<"threads">>) {
   const found = new Map<Id<"threads">, Set<Id<"_storage">>>();
   const scanned = new Set<Id<"threads">>();
   let read = 0;
   let complete = true;
+  let unknownImages = false;
   for (const threadId of threadIds) {
-    if (scanned.size >= REF_SCAN_MAX_THREADS) {
+    if (scanned.size >= REF_SCAN_MAX_THREADS || !(await hasReadRoom(ctx, 1))) {
       complete = false;
       break;
     }
@@ -349,57 +458,69 @@ async function scanThreadFiles(ctx: MutationCtx, threadIds: ReadonlyArray<Id<"th
       scanned.add(threadId);
       continue;
     }
-    let finished = true;
-    const messages = ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId));
-    for await (const message of messages) {
-      read += 1;
-      const lowOnReads =
-        read % 50 === 0 && (await ctx.meta.getTransactionMetrics()).bytesRead.remaining < REF_SCAN_MIN_READ_LEFT;
-      if (read > REF_SCAN_MAX_MESSAGES || lowOnReads) {
-        finished = false;
-        break;
-      }
-      for (const attachment of message.attachments ?? []) {
-        if (!attachment.storageId) continue;
-        const ids = found.get(threadId) ?? new Set<Id<"_storage">>();
-        ids.add(attachment.storageId);
-        found.set(threadId, ids);
-      }
-    }
-    if (!finished) {
+    const messages = await readRange(
+      ctx,
+      (from, count) =>
+        ctx.db
+          .query("messages")
+          .withIndex("by_thread_created_at", (q) => {
+            const thread = q.eq("threadId", threadId);
+            return from === undefined ? thread : thread.gte("createdAt", from);
+          })
+          .take(count),
+      (message) => message.createdAt,
+      REF_SCAN_MAX_MESSAGES - read,
+    );
+    if (!messages) {
       complete = false;
       break;
     }
+    read += messages.length;
+    const ids = new Set<Id<"_storage">>();
+    for (const message of messages) {
+      const refs = messageFileRefs(message);
+      for (const id of refs.ids) ids.add(id);
+      if (refs.unknownImages) unknownImages = true;
+    }
+    found.set(threadId, ids);
     scanned.add(threadId);
   }
-  return { found, scanned, complete };
+  return { found, scanned, complete, unknownImages };
 }
 
-/** The other chats in `threadId`'s branch family (its branch sources, and
- *  every branch of them or of it), for files that predate tracking. */
+/**
+ * The other chats in `threadId`'s branch family (its branch sources, and
+ * every branch of them or of it), for files that predate tracking. Reads
+ * all of the owner's chats; `complete` only when that read finished and no
+ * chat names a branch source that is gone, since a deleted source could
+ * have linked a surviving branch to this family.
+ */
 async function branchFamily(ctx: MutationCtx, threadId: Id<"threads">) {
+  const incomplete = { threadIds: [] as Id<"threads">[], complete: false };
   const start = await ctx.db.get(threadId);
-  if (!start) return { threadIds: [] as Id<"threads">[], complete: true };
+  if (!start) return incomplete;
+  const owned = await readRange(
+    ctx,
+    (from, count) =>
+      ctx.db
+        .query("threads")
+        .withIndex("by_user_updated_at", (q) => {
+          const mine = q.eq("userId", start.userId);
+          return from === undefined ? mine : mine.gte("updatedAt", from);
+        })
+        .take(count),
+    (thread) => thread.updatedAt,
+    LINEAGE_SCAN_MAX_THREADS,
+  );
+  if (!owned) return incomplete;
+  const byId = new Map(owned.map((thread) => [thread._id, thread]));
+  if (!byId.has(threadId)) return incomplete;
+  const gap = owned.some((thread) => thread.branchedFromThreadId && !byId.has(thread.branchedFromThreadId));
   const family = new Set<Id<"threads">>([threadId]);
-  let complete = true;
-  let cursor: Doc<"threads"> = start;
-  for (let depth = 0; cursor.branchedFromThreadId; depth += 1) {
-    if (depth >= LINEAGE_MAX_DEPTH) {
-      complete = false;
-      break;
-    }
-    const source = await ctx.db.get(cursor.branchedFromThreadId);
-    if (!source) break;
-    family.add(source._id);
-    cursor = source;
+  for (let source = start.branchedFromThreadId; source && !family.has(source); ) {
+    family.add(source);
+    source = byId.get(source)?.branchedFromThreadId;
   }
-  const owned = await ctx.db
-    .query("threads")
-    .withIndex("by_user_updated_at", (q) => q.eq("userId", start.userId))
-    .take(LINEAGE_SCAN_MAX_THREADS + 1);
-  if (owned.length > LINEAGE_SCAN_MAX_THREADS) complete = false;
   for (let grew = true; grew; ) {
     grew = false;
     for (const thread of owned) {
@@ -410,18 +531,22 @@ async function branchFamily(ctx: MutationCtx, threadId: Id<"threads">) {
     }
   }
   family.delete(threadId);
-  return { threadIds: [...family], complete };
+  return { threadIds: [...family].filter((id) => byId.has(id)), complete: !gap };
 }
 
 /**
  * Lets go of the files a lock or incognito purge strips from `threadId`
- * (`files`: each attachment with its message's userId). A file is deleted,
- * bytes and row, only when mayDeleteStoredFile's rule allows it for one of
- * those userIds and no other chat still has a message carrying it.
- * Otherwise only this chat's reference is dropped. The check reads the chats
- * the row lists, or, for a file that predates tracking, the chat's branch
- * family. A file the check can't clear within its bounds is kept: keeping
- * bytes too long is the safe way to fail.
+ * (`files`: threadFilesOf its messages). A file is deleted, bytes and row,
+ * only when mayDeleteStoredFile's rule allows it for one of those userIds
+ * and no other chat still shows it (an attachment or an image phase).
+ * Otherwise only this chat's reference is dropped. A tracked file (row with
+ * threadIds) is checked against the chats its row lists. A file from before
+ * tracking is checked against the chat's branch family and kept unless that
+ * check is provably complete: every owner chat read, no branch gap, every
+ * family chat read, and (for an image) no family chat with an image phase
+ * from before phases carried storage ids. A legacy file re-sent into an
+ * unrelated chat is not seen (convex-standard section 8). Anything the
+ * check can't clear within its bounds is kept.
  */
 export async function releaseThreadFiles(
   ctx: MutationCtx,
@@ -446,6 +571,8 @@ export async function releaseThreadFiles(
       plans.push({ storageId, row, others });
     } else {
       lineage ??= await branchFamily(ctx, threadId);
+      // Unprovable: kept, and nothing more to read for it.
+      if (!lineage.complete) continue;
       for (const id of lineage.threadIds) candidates.add(id);
       plans.push({ storageId, row });
     }
@@ -457,6 +584,7 @@ export async function releaseThreadFiles(
     [...scan.found.values()].some((ids) => ids.has(storageId));
 
   for (const { storageId, row, others } of plans) {
+    const stored = await ctx.db.system.get(storageId);
     if (others) {
       const unchecked = others.some((id) => !scan.scanned.has(id));
       if (shownElsewhere(storageId) || unchecked) {
@@ -466,11 +594,12 @@ export async function releaseThreadFiles(
         });
         continue;
       }
-    } else if (shownElsewhere(storageId) || !lineage?.complete || !scan.complete) {
-      continue;
+    } else {
+      const maybeImage = !stored?.contentType || stored.contentType.startsWith("image/");
+      if (shownElsewhere(storageId) || !scan.complete || (maybeImage && scan.unknownImages)) continue;
     }
     if (row) await ctx.db.delete(row._id);
-    if (await ctx.db.system.get(storageId)) await ctx.storage.delete(storageId);
+    if (stored) await ctx.storage.delete(storageId);
   }
 }
 

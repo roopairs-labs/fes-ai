@@ -17,6 +17,7 @@ import {
   UPLOAD_PATH,
   UPLOAD_TICKET_TTL_MS,
   LINEAGE_SCAN_MAX_THREADS,
+  storeThenRegister,
 } from "./ownership";
 
 /* Storage provenance: every storage id a client names must be the caller's
@@ -1075,9 +1076,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
 
   /** Locks a chat the way the client does: every message re-sealed. */
   async function lock(t: T, threadId: Id<"threads">) {
-    const messages = await t.run(async (ctx) =>
-      (await ctx.db.query("messages").collect()).filter((m) => m.threadId === threadId),
-    );
+    const messages = await messagesIn(t, threadId);
     await t.withIdentity(as("ann")).mutation(api.lockedThreads.lockThread, {
       threadId,
       lock: LOCK,
@@ -1099,10 +1098,51 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
 
   /** The attachment ids a chat's messages still carry, as the chat renders them. */
   async function shown(t: T, threadId: Id<"threads">) {
-    const messages = await t.run(async (ctx) =>
-      (await ctx.db.query("messages").collect()).filter((m) => m.threadId === threadId),
-    );
+    const messages = await messagesIn(t, threadId);
     return messages.flatMap((m) => (m.attachments ?? []).map((a) => a.storageId));
+  }
+
+  async function messagesIn(t: T, threadId: Id<"threads">) {
+    return await t.run(async (ctx) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId))
+        .collect(),
+    );
+  }
+
+  const png = () => new TextEncoder().encode("png bytes").buffer as ArrayBuffer;
+
+  /** A finished reply in a new chat of Ann's: an image phase, legacy (URLs
+   *  only) unless `storageIds` is given via finalizeLastPendingImage. */
+  async function paintedReply(t: T, storageId?: Id<"_storage">) {
+    const { threadId, assistantId } = await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Art", createdAt: 1, updatedAt: 1 });
+      const assistantId = await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "",
+        status: "complete",
+        phases: storageId
+          ? [{ kind: "image" as const, pending: true, prompt: "a van" }]
+          : [{ kind: "image" as const, prompt: "a van", images: ["https://files.test/old.png"], ok: true }],
+        createdAt: 2,
+        updatedAt: 2,
+      });
+      return { threadId, assistantId };
+    });
+    if (storageId) {
+      await t.mutation(internal.inference.finalizeLastPendingImage, {
+        assistantId,
+        prompt: "a van",
+        images: ["https://files.test/van.png"],
+        ok: true,
+        storageIds: [storageId],
+        ownerUserId: "ann",
+      });
+    }
+    return { threadId, assistantId };
   }
 
   const rowOf = async (t: T, storageId: Id<"_storage">) =>
@@ -1238,6 +1278,104 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     expect(await exists(t, legacy)).toBe(true);
   });
 
+  test("a background paint shown in its chat's phase survives locking a chat it was re-sent in; branches count too", async () => {
+    const t = setup();
+    await seats(t);
+    const painted = await t.mutation(internal.uploads.ownership.storeServerFileInternal, {
+      userId: "ann",
+      bytes: png(),
+      contentType: "image/png",
+    });
+    const art = await paintedReply(t, painted);
+    const phase = (await t.run(async (ctx) => ctx.db.get(art.assistantId)))?.phases?.[0];
+    expect(phase).toEqual(expect.objectContaining({ kind: "image", storageIds: [painted] }));
+    expect((await rowOf(t, painted))?.threadIds).toEqual([art.threadId]);
+
+    const resent = await send(t, painted);
+    await lock(t, resent.threadId);
+    expect(await exists(t, painted)).toBe(true);
+    expect((await rowOf(t, painted))?.threadIds).toEqual([art.threadId]);
+
+    const branch = await t
+      .withIdentity(as("ann"))
+      .mutation(api.threads.branchThread, { threadId: art.threadId, messageId: art.assistantId });
+    expect((await rowOf(t, painted))?.threadIds).toEqual([art.threadId, branch.threadId]);
+    await lock(t, art.threadId);
+    expect(await exists(t, painted)).toBe(true);
+    // The last chat showing it: the lock clears its phases and deletes the bytes.
+    await lock(t, branch.threadId);
+    expect(await exists(t, painted)).toBe(false);
+  });
+
+  test("an old file is kept when its branch family has an image phase from before phases named their files", async () => {
+    const t = setup();
+    await seats(t);
+    const oldImage = await t.run(async (ctx) => ctx.storage.store(new Blob(["gif"], { type: "image/gif" })));
+    const oldPdf = await unrecorded(t);
+    const source = await paintedReply(t);
+    const branch = await t
+      .withIdentity(as("ann"))
+      .mutation(api.threads.branchThread, { threadId: source.threadId, messageId: source.assistantId });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("messages", {
+        threadId: branch.threadId,
+        userId: "ann",
+        role: "user",
+        content: "these",
+        createdAt: 10,
+        updatedAt: 10,
+        attachments: [attachment(oldImage), { ...attachment(oldPdf), id: "att_2" }],
+      });
+    });
+    await lock(t, branch.threadId);
+    // The old phase might be showing the image; a PDF can't be one.
+    expect(await exists(t, oldImage)).toBe(true);
+    expect(await exists(t, oldPdf)).toBe(false);
+  });
+
+  test("a deleted chat in the middle of a branch chain keeps an old file for the branch past it", async () => {
+    const t = setup();
+    const legacy = await unrecorded(t);
+    const { threadId: root, messageId } = await seededChat(t, legacy);
+    const ann = t.withIdentity(as("ann"));
+    const child = await ann.mutation(api.threads.branchThread, { threadId: root, messageId });
+    const grandchild = await ann.mutation(api.threads.branchThread, {
+      threadId: child.threadId,
+      messageId: await shownMessage(t, child.threadId),
+    });
+    await ann.mutation(api.threads.deleteThread, { threadId: child.threadId });
+    await lock(t, root);
+    expect(await shown(t, grandchild.threadId)).toEqual([legacy]);
+    expect(await exists(t, legacy)).toBe(true);
+  });
+
+  test("the check never runs a lock out of reads: it stops with the reserve left and keeps the file", async () => {
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    streaming.register(t);
+    const storageId = await uploadAs(t, "ann");
+    const first = await send(t, storageId);
+    const second = await send(t, storageId);
+    // 18 MB of earlier history in the second chat, read before its attachment.
+    for (let batch = 0; batch < 6; batch += 1) {
+      await t.run(async (ctx) => {
+        for (let i = 0; i < 5; i += 1) {
+          await ctx.db.insert("messages", {
+            threadId: second.threadId,
+            userId: "ann",
+            role: "user",
+            content: "x".repeat(600 * 1024),
+            createdAt: batch * 5 + i + 1,
+            updatedAt: 1,
+          });
+        }
+      });
+    }
+    await lock(t, first.threadId);
+    expect(await shown(t, first.threadId)).toEqual([]);
+    expect(await exists(t, storageId)).toBe(true);
+    expect((await rowOf(t, storageId))?.threadIds).toEqual([second.threadId]);
+  });
+
   test("someone else's file is still never deleted by a lock", async () => {
     const t = setup();
     const gusFile = await uploadAs(t, "gus");
@@ -1349,5 +1487,51 @@ describe("a generated image always has a row the sweep can see", () => {
     later();
     await t.mutation(internal.uploads.ownership.sweepOrphans, {});
     expect(await exists(t, storageId)).toBe(false);
+  });
+});
+
+describe("a big server-made file that can't be registered", () => {
+  function fakeCtx(steps: string[], orphanFails = false) {
+    return {
+      storage: {
+        store: async () => {
+          steps.push("store");
+          return "big_1" as Id<"_storage">;
+        },
+        delete: async (id: Id<"_storage">) => {
+          steps.push(`delete ${id}`);
+        },
+      },
+      runMutation: async (_ref: unknown, args: { storageId: string; userId: string }) => {
+        if (orphanFails) throw new Error("db down");
+        steps.push(`orphan ${args.storageId} ${args.userId}`);
+        return null;
+      },
+    } as unknown as Parameters<typeof storeThenRegister>[0];
+  }
+  const failing = async () => {
+    throw new Error("adopt failed");
+  };
+
+  test("gets an expired row, then its bytes are deleted, and the error still surfaces", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const steps: string[] = [];
+    await expect(storeThenRegister(fakeCtx(steps), "ann", new Blob(["big"]), failing)).rejects.toThrow("adopt failed");
+    expect(steps).toEqual(["store", "orphan big_1 ann", "delete big_1"]);
+  });
+
+  test("a failed expired row still tries the delete", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const steps: string[] = [];
+    await expect(storeThenRegister(fakeCtx(steps, true), "ann", new Blob(["big"]), failing)).rejects.toThrow(
+      "adopt failed",
+    );
+    expect(steps).toEqual(["store", "delete big_1"]);
+  });
+
+  test("registered normally: nothing extra", async () => {
+    const steps: string[] = [];
+    expect(await storeThenRegister(fakeCtx(steps), "ann", new Blob(["big"]), async (id) => id)).toBe("big_1");
+    expect(steps).toEqual(["store"]);
   });
 });

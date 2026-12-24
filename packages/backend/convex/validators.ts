@@ -392,6 +392,9 @@ export const phaseValidator = v.union(
     prompt: v.optional(v.string()),
     count: v.optional(v.number()),
     images: v.optional(v.array(v.string())),
+    // The stored files behind `images` (background paints), so a lock or
+    // purge elsewhere can see this chat still shows them (uploads/ownership.ts).
+    storageIds: v.optional(v.array(v.id("_storage"))),
     ok: v.optional(v.boolean()),
     error: v.optional(v.string()),
     contentOffset: v.optional(v.number()),

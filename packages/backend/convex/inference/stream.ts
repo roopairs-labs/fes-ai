@@ -80,7 +80,7 @@ import {
 } from "../freeTier/policy";
 import { APP_NAME } from "../site";
 import { streamFlushIntervalMs } from "../streamFlush";
-import { INLINE_STORE_MAX_BYTES } from "../uploads/ownership";
+import { INLINE_STORE_MAX_BYTES, storeThenRegister } from "../uploads/ownership";
 import {
   createBatchCalculatorTool,
   createCalculatorTool,
@@ -1839,6 +1839,7 @@ export async function runAssistantTurn(
             const storageId = await storeGeneratedImageFile(
               ctx,
               runMutation,
+              userId,
               requestInfo.assistantId,
               image.blob,
               image.mediaType,
@@ -3739,11 +3740,14 @@ export function streamAssistantOptionsResponse() {
  * Stores one painted image together with its pending uploads row
  * (inference:storeGeneratedImage), or, when it is too big for a mutation,
  * stores it and writes the row in the very next call
- * (inference:adoptGeneratedImage). Null when the reply is already gone.
+ * (inference:adoptGeneratedImage; if that fails, an expired row for
+ * `userId` and a delete, via storeThenRegister). Null when the reply is
+ * already gone.
  */
 async function storeGeneratedImageFile(
   ctx: ActionCtx,
   runMutation: ReturnType<typeof createMutationQueue>,
+  userId: string,
   assistantId: Id<"messages">,
   blob: Blob,
   mediaType: string,
@@ -3755,6 +3759,7 @@ async function storeGeneratedImageFile(
       contentType: blob.type || mediaType,
     });
   }
-  const storageId = await ctx.storage.store(blob);
-  return await runMutation(internal.inference.adoptGeneratedImage, { assistantId, storageId });
+  return await storeThenRegister(ctx, userId, blob, (storageId) =>
+    runMutation(internal.inference.adoptGeneratedImage, { assistantId, storageId }),
+  );
 }

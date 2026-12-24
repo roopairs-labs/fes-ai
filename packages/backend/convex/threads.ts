@@ -25,7 +25,7 @@ import { modelKeyValidator } from "./validators";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
-import { recordFileThreads, releaseThreadFiles } from "./uploads/ownership";
+import { messageFileRefs, recordFileThreads, releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -685,17 +685,13 @@ async function purgeThreadCompletely(ctx: any, threadId: string) {
       .collect(),
   ]);
 
-  // Attachment bytes go only when they are this person's and no other chat
-  // (a branch, a re-send) still shows them (uploads/ownership.ts).
+  // Attachment and generated-image bytes go only when they are this person's
+  // and no other chat (a branch, a re-send) still shows them
+  // (uploads/ownership.ts).
   await releaseThreadFiles(
     ctx,
     threadId as Id<"threads">,
-    messages.flatMap((message: any) =>
-      (message.attachments ?? []).map((attachment: any) => ({
-        userId: message.userId,
-        storageId: attachment.storageId,
-      })),
-    ),
+    threadFilesOf(messages),
   );
   for (const message of messages) {
     if (message.streamId) {
@@ -1231,13 +1227,12 @@ export const branchThread = mutationGeneric({
           : {}),
       });
       copied += 1;
-      if (hasAttachments) {
-        await recordFileThreads(
-          ctx,
-          newThreadId,
-          message.attachments.map((attachment: any) => attachment.storageId),
-        );
-      }
+      // Attachments and copied image phases now show here too.
+      await recordFileThreads(
+        ctx,
+        newThreadId,
+        messageFileRefs({ userId, attachments: message.attachments, phases }).ids,
+      );
     }
 
     return { threadId: newThreadId, messageCount: copied };

@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
-import { releaseThreadFiles } from "./uploads/ownership";
+import { releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
@@ -236,18 +236,14 @@ async function scrubUnsealable(ctx: any, threadId: string) {
       .collect(),
   ]);
 
-  // Deletes the bytes only when they are this person's and no other chat
-  // (a branch, a re-send) still shows them; otherwise just drops this chat's
-  // reference (uploads/ownership.ts).
+  // Attachments and generated images (phases are cleared below). Deletes the
+  // bytes only when they are this person's and no other chat (a branch, a
+  // re-send) still shows them; otherwise just drops this chat's reference
+  // (uploads/ownership.ts).
   await releaseThreadFiles(
     ctx,
     threadId as Id<"threads">,
-    messages.flatMap((message: any) =>
-      (message.attachments ?? []).map((attachment: any) => ({
-        userId: message.userId,
-        storageId: attachment.storageId,
-      })),
-    ),
+    threadFilesOf(messages),
   );
 
   await Promise.all([
