@@ -23,7 +23,7 @@ import {
 import {
   clearLockedTurn,
   beginLockedTurn,
-  runLockedTurn,
+  runLockedTurnWhenReady,
   stopLockedTurn,
   useLockedTurns,
   type LockedTurnRequest,
@@ -271,30 +271,33 @@ export function useLockedMessageActions() {
       let settledElsewhere = false;
       let outputTokens: number | undefined;
       let durationMs: number | undefined;
-      /* Running from here, before the token is fetched, so Stop pressed
-         while it is on its way aborts the turn before any request. */
+      /* Running from here, before the token is fetched: Stop pressed while
+         it is on its way settles the turn at once as stopped, sends nothing,
+         and the token's late answer is ignored (runLockedTurnWhenReady). */
       const controller = beginLockedTurn(assistantId);
 
       try {
         if (rejection) throw new Error(rejection);
-        const token = await getToken({ template: "convex" });
-        if (!token) throw new Error("Your session stopped. Sign in again.");
-
         const wire = toWireMessages(messages);
         const last = wire[wire.length - 1];
         if (last && images && images.length > 0) {
           wire[wire.length - 1] = { ...last, images };
         }
 
-        const result = await runLockedTurn({
-          threadId,
+        const result = await runLockedTurnWhenReady({
           assistantId,
-          model,
-          thinking,
-          messages: wire,
-          token,
-          ...(attemptId ? { attemptId } : {}),
-        }, controller);
+          controller,
+          acquire: () => getToken({ template: "convex" }),
+          request: (token) => ({
+            threadId,
+            assistantId,
+            model,
+            thinking,
+            messages: wire,
+            token,
+            ...(attemptId ? { attemptId } : {}),
+          }),
+        });
         settledElsewhere = result.settled === true;
         text = result.text;
         failure = result.error;
@@ -326,7 +329,7 @@ export function useLockedMessageActions() {
       /* Another tab retried this reply, or it already settled: the row is
          not this attempt's any more, so there is nothing to write. */
       if (settledElsewhere) {
-        clearLockedTurn(assistantId);
+        clearLockedTurn(assistantId, controller);
         return { text, error: undefined, stopped: false };
       }
 
@@ -350,7 +353,7 @@ export function useLockedMessageActions() {
         /* Even the settle failed — the watchdog is the backstop for exactly
            this, and it'll reap the row within a few minutes. */
       }
-      clearLockedTurn(assistantId);
+      clearLockedTurn(assistantId, controller);
 
       if (failure) {
         captureEvent(ANALYTICS_EVENTS.lockedTurnFailed, { had_text: hasText });

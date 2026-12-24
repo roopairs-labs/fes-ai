@@ -35,8 +35,15 @@ const SILENCE_TIMEOUT_MS = 90_000;
 
 let turns = new Map<string, LockedTurnState>();
 const listeners = new Set<() => void>();
-/** One controller per live turn, so Stop can actually cut the connection. */
+/** One controller per live turn, so Stop can actually cut the connection.
+ *  Removed on Stop or when the turn ends. */
 const controllers = new Map<string, AbortController>();
+/* Which attempt (its controller) owns each row's live buffer. A row id can
+   outlive an attempt: a retry after the watchdog reaped a stuck one starts
+   a new attempt on the same row while the old one may still be waiting on
+   its token. Cleanup and painting check this, so an old attempt only ever
+   touches what is its own. */
+const owners = new Map<string, AbortController>();
 
 function emit() {
   turns = new Map(turns);
@@ -76,11 +83,20 @@ function patch(assistantId: string, next: Partial<LockedTurnState>) {
   emit();
 }
 
-/** Drop a turn's live buffer. Called on every exit, including unmount. */
-export function clearLockedTurn(assistantId: string) {
+/** Drop a turn's live buffer. Called on every exit, including unmount.
+ *  Given the attempt's controller, it only clears that attempt's own state:
+ *  a newer attempt on the same row is left alone. */
+export function clearLockedTurn(assistantId: string, attempt?: AbortController) {
+  if (attempt && owners.get(assistantId) !== attempt) return;
+  owners.delete(assistantId);
   const hadTurn = turns.delete(assistantId);
   controllers.delete(assistantId);
   if (hadTurn) emit();
+}
+
+/** One row's live state, if a turn is painting it (tests and debugging). */
+export function readLockedTurn(assistantId: string): LockedTurnState | undefined {
+  return turns.get(assistantId);
 }
 
 /** Cut a running turn off at whatever it has painted, and hand that back so
@@ -98,10 +114,45 @@ export function stopLockedTurn(assistantId: string): string {
  * was already stopped.
  */
 export function beginLockedTurn(assistantId: string): AbortController {
+  /* A new attempt on this row supersedes whatever older one is still
+     around in this tab (say, stuck on its token): stop it. */
+  owners.get(assistantId)?.abort();
   const controller = new AbortController();
   controllers.set(assistantId, controller);
+  owners.set(assistantId, controller);
   patch(assistantId, { text: "", reasoning: "", started: false });
   return controller;
+}
+
+/** What raceStop resolves to when the turn was stopped first. */
+export const STOPPED: unique symbol = Symbol("stopped");
+
+/**
+ * The work's result, or STOPPED the moment the signal aborts, whichever
+ * comes first. A result (or failure) arriving after a stop is ignored.
+ */
+export function raceStop<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+): Promise<T | typeof STOPPED> {
+  if (signal.aborted) {
+    work.catch(() => {});
+    return Promise.resolve(STOPPED);
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => resolve(STOPPED);
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 export function isLockedTurnRunning(assistantId: string): boolean {
@@ -130,6 +181,33 @@ export type LockedTurnResult = {
   /** The server said this attempt is no longer the row's: write nothing. */
   settled?: boolean;
 };
+
+/**
+ * Get ready (fetch the token), then run the turn, with Stop honoured the
+ * whole way: Stop during the wait settles at once as stopped, sends
+ * nothing, and whatever the token wait yields later is ignored.
+ */
+export async function runLockedTurnWhenReady({
+  assistantId,
+  controller,
+  acquire,
+  request,
+}: {
+  assistantId: string;
+  /** From beginLockedTurn. */
+  controller: AbortController;
+  /** The token; null means the session is gone. */
+  acquire: () => Promise<string | null>;
+  request: (token: string) => LockedTurnRequest;
+}): Promise<LockedTurnResult> {
+  const token = await raceStop(acquire(), controller.signal);
+  if (token === STOPPED) {
+    if (controllers.get(assistantId) === controller) controllers.delete(assistantId);
+    return { text: "", stopped: true };
+  }
+  if (!token) throw new Error("Your session stopped. Sign in again.");
+  return runLockedTurn(request(token), controller);
+}
 
 /** Where Convex's HTTP actions live. `NEXT_PUBLIC_CONVEX_SITE_URL` is the
  *  deployment's own answer and is preferred; deriving it from the websocket
@@ -178,11 +256,20 @@ export async function runLockedTurn(
 ): Promise<LockedTurnResult> {
   const { assistantId } = request;
   const controller = begun ?? beginLockedTurn(assistantId);
+  const mine = () => owners.get(assistantId) === controller;
+  /* Paint only while this attempt still owns the row's buffer. */
+  const paint = (next: Partial<LockedTurnState>) => {
+    if (mine()) patch(assistantId, next);
+  };
+  const painted = () => (mine() ? (turns.get(assistantId)?.text ?? "") : "");
+  const release = () => {
+    if (controllers.get(assistantId) === controller) controllers.delete(assistantId);
+  };
   /* Stopped while the caller was still getting ready (a token on its way):
      nothing has been sent, and nothing will be. */
   if (controller.signal.aborted) {
-    controllers.delete(assistantId);
-    return { text: turns.get(assistantId)?.text ?? "", stopped: true };
+    release();
+    return { text: painted(), stopped: true };
   }
 
   let outputTokens: number | undefined;
@@ -261,14 +348,15 @@ export async function runLockedTurn(
         heard();
         switch (event.t) {
           case "delta":
-            patch(assistantId, {
-              text: (turns.get(assistantId)?.text ?? "") + event.v,
+            paint({
+              text: painted() + event.v,
               started: true,
             });
             break;
           case "reasoning":
-            patch(assistantId, {
-              reasoning: (turns.get(assistantId)?.reasoning ?? "") + event.v,
+            paint({
+              reasoning:
+                (mine() ? (turns.get(assistantId)?.reasoning ?? "") : "") + event.v,
             });
             break;
           case "done":
@@ -308,8 +396,8 @@ export async function runLockedTurn(
   }
 
   const stopped = controller.signal.aborted && !timedOut;
-  const text = turns.get(assistantId)?.text ?? "";
-  controllers.delete(assistantId);
+  const text = painted();
+  release();
   return {
     text,
     ...(outputTokens !== undefined ? { outputTokens } : {}),

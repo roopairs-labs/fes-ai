@@ -4,8 +4,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import {
   beginLockedTurn,
+  clearLockedTurn,
   isLockedTurnRunning,
+  readLockedTurn,
   runLockedTurn,
+  runLockedTurnWhenReady,
   stopLockedTurn,
 } from "./stream";
 
@@ -105,5 +108,91 @@ describe("Stop while the token is still on its way", () => {
     expect(result.text).toBe("hi");
     expect(result.stopped).toBeUndefined();
     expect(sentBodies).toHaveLength(1);
+  });
+});
+
+describe("a hung token never holds a stopped turn open", () => {
+  test("token never arrives, Stop: settles stopped right away, nothing sent", async () => {
+    let fetched = 0;
+    globalThis.fetch = (async () => {
+      fetched += 1;
+      return new Response("");
+    }) as unknown as typeof fetch;
+    const controller = beginLockedTurn("hung");
+    const settling = runLockedTurnWhenReady({
+      assistantId: "hung",
+      controller,
+      acquire: () => new Promise<string | null>(() => {}), // hangs forever
+      request: (token) => ({ ...request, assistantId: "hung", token }),
+    });
+    stopLockedTurn("hung");
+    const result = await settling; // resolves without the token
+    expect(result).toEqual({ text: "", stopped: true });
+    expect(fetched).toBe(0);
+    clearLockedTurn("hung", controller);
+  });
+
+  test("a token that arrives after Stop is ignored", async () => {
+    let fetched = 0;
+    globalThis.fetch = (async () => {
+      fetched += 1;
+      return new Response("");
+    }) as unknown as typeof fetch;
+    let deliver!: (token: string) => void;
+    const controller = beginLockedTurn("late-token");
+    const settling = runLockedTurnWhenReady({
+      assistantId: "late-token",
+      controller,
+      acquire: () => new Promise<string | null>((resolve) => (deliver = resolve)),
+      request: (token) => ({ ...request, assistantId: "late-token", token }),
+    });
+    stopLockedTurn("late-token");
+    expect(await settling).toMatchObject({ stopped: true });
+    deliver("token");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetched).toBe(0);
+    clearLockedTurn("late-token", controller);
+  });
+});
+
+describe("an old attempt only cleans up its own state", () => {
+  test("old waiter resolving after a retry leaves the new attempt's controller and buffer", async () => {
+    // Attempt 1 hangs on its token; the watchdog reaps the row; the user retries.
+    let deliverOld!: (token: string) => void;
+    const old = beginLockedTurn("row");
+    const oldTurn = runLockedTurnWhenReady({
+      assistantId: "row",
+      controller: old,
+      acquire: () => new Promise<string | null>((resolve) => (deliverOld = resolve)),
+      request: (token) => ({ ...request, assistantId: "row", token, attemptId: "attempt-1" }),
+    });
+    const fresh = beginLockedTurn("row"); // attempt 2 on the same row
+    expect(old.signal.aborted).toBe(true); // the newer attempt supersedes it
+    // Attempt 2 is painting.
+    serve([{ t: "delta", v: "new text" }]);
+    // The old waiter finally hears back and runs its cleanup.
+    deliverOld("token");
+    expect(await oldTurn).toMatchObject({ stopped: true });
+    clearLockedTurn("row", old);
+    expect(isLockedTurnRunning("row")).toBe(true);
+    expect(fresh.signal.aborted).toBe(false);
+    expect(readLockedTurn("row")).toBeDefined();
+    // Attempt 2 runs to its end untouched, then clears its own state.
+    const result = await runLockedTurn({ ...request, assistantId: "row", attemptId: "attempt-2" }, fresh);
+    expect(result.text).toBe("new text");
+    clearLockedTurn("row", fresh);
+    expect(readLockedTurn("row")).toBeUndefined();
+  });
+
+  test("an old stream still running can't paint into or release the new attempt", async () => {
+    const old = beginLockedTurn("row2");
+    const fresh = beginLockedTurn("row2");
+    serve([{ t: "delta", v: "stale" }, { t: "done", outputTokens: 1, durationMs: 1 }]);
+    // Simulate the old attempt's request still being processed.
+    const stale = await runLockedTurn({ ...request, assistantId: "row2" }, old);
+    expect(stale.text).toBe("");
+    expect(readLockedTurn("row2")?.text).toBe("");
+    expect(isLockedTurnRunning("row2")).toBe(true);
+    clearLockedTurn("row2", fresh);
   });
 });
