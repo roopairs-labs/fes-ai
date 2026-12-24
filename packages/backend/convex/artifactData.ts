@@ -152,6 +152,13 @@ export const readCachedBinding = internalQuery({
       .unique(),
 });
 
+/**
+ * Cache one binding result, only if, in this same transaction, the owner
+ * still holds access and the connector row is still the one the read went
+ * to (same owner, same config revision). Otherwise nothing is written and
+ * the caller is told why, so a read that finished after removal, a
+ * disconnect or a reconnect is never cached or served.
+ */
 export const writeCachedBinding = internalMutation({
   args: {
     scope: v.string(),
@@ -159,8 +166,22 @@ export const writeCachedBinding = internalMutation({
     argsKey: v.string(),
     value: v.string(),
     ok: v.boolean(),
+    userId: v.string(),
+    serverId: v.id("mcpServers"),
+    revision: v.string(),
   },
-  handler: async (ctx, { scope, bindingId, argsKey, value, ok }) => {
+  returns: v.union(
+    v.object({ written: v.literal(true), fetchedAt: v.number() }),
+    v.object({ written: v.literal(false), reason: v.union(v.literal("access"), v.literal("changed")) }),
+  ),
+  handler: async (ctx, { scope, bindingId, argsKey, value, ok, userId, serverId, revision }) => {
+    if (!(await isStillAllowed(ctx, userId))) {
+      return { written: false as const, reason: "access" as const };
+    }
+    const server = await ctx.db.get(serverId);
+    if (!server || server.userId !== userId || (await mcpServerRevision(server)) !== revision) {
+      return { written: false as const, reason: "changed" as const };
+    }
     const existing = await ctx.db
       .query("artifactBindingCache")
       .withIndex("by_binding", (q) =>
@@ -180,59 +201,7 @@ export const writeCachedBinding = internalMutation({
         fetchedAt,
       });
     }
-    return fetchedAt;
-  },
-});
-
-/**
- * Seed an artifact's cache with the reads its authoring pass already made.
- *
- * The tool runs every declared binding once before the artifact is finalized
- * (that's what keeps a wrong tool name from shipping), and throwing those
- * responses away would mean the very first paint refetches all of them. This
- * hands them straight to the frame instead: a dashboard with live data opens
- * showing it, rather than opening on five spinners.
- */
-export const seedArtifactBindings = internalMutation({
-  args: {
-    htmlId: v.id("htmlArtifacts"),
-    entries: v.array(
-      v.object({
-        bindingId: v.string(),
-        /** The binding's declared args, JSON-encoded, exactly as stored. */
-        args: v.optional(v.string()),
-        value: v.string(),
-      }),
-    ),
-  },
-  handler: async (ctx, { htmlId, entries }) => {
-    // Seeded off the stream; the owner's seat is re-read in this transaction.
-    const row = await ctx.db.get(htmlId);
-    if (!row || !(await isStillAllowed(ctx, row.userId))) return null;
-    const scope = artifactScope(htmlId);
-    const fetchedAt = Date.now();
-    for (const { bindingId, args, value } of entries) {
-      const argsKey = argsCacheKey(parseArgsObject(args));
-      const existing = await ctx.db
-        .query("artifactBindingCache")
-        .withIndex("by_binding", (q) =>
-          q.eq("scope", scope).eq("bindingId", bindingId).eq("argsKey", argsKey),
-        )
-        .unique();
-      if (existing) {
-        await ctx.db.patch(existing._id, { value, ok: true, fetchedAt });
-      } else {
-        await ctx.db.insert("artifactBindingCache", {
-          scope,
-          bindingId,
-          argsKey,
-          value,
-          ok: true,
-          fetchedAt,
-        });
-      }
-    }
-    return null;
+    return { written: true as const, fetchedAt };
   },
 });
 
@@ -491,6 +460,8 @@ async function runDeclaredBinding(
   const cacheAge = cached ? Date.now() - cached.fetchedAt : Infinity;
   const cacheTtl = cached?.ok ? CACHE_TTL_MS : FAILURE_CACHE_TTL_MS;
   if (!skipCache && cached && cacheAge < cacheTtl) {
+    // A fresh seat read right before cached data leaves.
+    if (!(await access.allowed())) return accessEnded;
     return cached.ok
       ? {
           ok: true,
@@ -508,6 +479,7 @@ async function runDeclaredBinding(
     // Out of budget. A stale result beats an error message, so serve it and
     // let the caller say when it came from; only an empty cache fails.
     if (cached?.ok) {
+      if (!(await access.allowed())) return accessEnded;
       return {
         ok: true,
         text: cached.value,
@@ -558,9 +530,18 @@ async function runDeclaredBinding(
     beforeRequest: () => access.allowed(),
   });
 
-  // The read may have finished after the seat went: cache nothing, return
-  // nothing.
-  if (!(await access.allowed())) return accessEnded;
+  const cacheTarget = {
+    scope,
+    bindingId,
+    argsKey,
+    userId,
+    serverId: row.id as Id<"mcpServers">,
+    revision: row.revision,
+  };
+  const changed = {
+    ok: false as const,
+    error: `${row.name} changed while it was being read. Try again.`,
+  };
 
   if (!result.ok) {
     // A missing integration or ended access is a state of the account, not
@@ -568,27 +549,31 @@ async function runDeclaredBinding(
     // again, so remembering it would just make the fix look like it didn't
     // work. Everything else gets the short failure TTL, which is enough to
     // absorb a remount storm.
-    if (result.kind !== "not-connected" && result.kind !== "access-ended") {
-      await ctx.runMutation(internal.artifactData.writeCachedBinding, {
-        scope,
-        bindingId,
-        argsKey,
+    if (result.kind === "access-ended") return accessEnded;
+    if (result.kind !== "not-connected") {
+      const write = await ctx.runMutation(internal.artifactData.writeCachedBinding, {
+        ...cacheTarget,
         value: result.error,
         ok: false,
       });
+      if (!write.written && write.reason === "access") return accessEnded;
     }
     return { ok: false, error: result.error };
   }
 
-  const fetchedAt = await ctx.runMutation(
-    internal.artifactData.writeCachedBinding,
-    { scope, bindingId, argsKey, value: result.text, ok: true },
-  );
+  // The write re-checks the seat and the connector revision in its own
+  // transaction; live data is returned only when it was cached.
+  const write = await ctx.runMutation(internal.artifactData.writeCachedBinding, {
+    ...cacheTarget,
+    value: result.text,
+    ok: true,
+  });
+  if (!write.written) return write.reason === "access" ? accessEnded : changed;
   return {
     ok: true,
     text: result.text,
     data: result.data,
-    fetchedAt,
+    fetchedAt: write.fetchedAt,
     cached: false,
   };
 }

@@ -2718,12 +2718,6 @@ export async function runAssistantTurn(
                     // tool name costs the model a retry instead of costing
                     // the user a page of empty states.
                     readBinding: readIntegrationSource,
-                    warmBindings: async (htmlId, entries) => {
-                      await runMutation(
-                        internal.artifactData.seedArtifactBindings,
-                        { htmlId, entries },
-                      );
-                    },
                     // A rejected call never reaches finalize, so the row and
                     // card opened on tool-input-start have to be settled here
                     // or they hang for the rest of the turn.

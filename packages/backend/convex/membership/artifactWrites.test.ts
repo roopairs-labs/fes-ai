@@ -175,10 +175,6 @@ describe("HTML and React artifacts", () => {
       edits: [{ find: "partial", replace: "x" }],
     });
     expect(edit.applied).toBe(0);
-    await t.mutation(internal.artifactData.seedArtifactBindings, {
-      htmlId,
-      entries: [{ bindingId: "temps", value: "[]" }],
-    });
 
     const rows = await t.run((ctx) => ctx.db.query("htmlArtifacts").collect());
     expect(rows).toHaveLength(1);
