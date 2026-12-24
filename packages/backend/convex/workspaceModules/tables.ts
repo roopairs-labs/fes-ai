@@ -1,0 +1,23 @@
+import { defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export const moduleNameValidator = v.union(v.literal("orders"), v.literal("requests"));
+
+/* What a workspace admin lets one ordinary member use, one row per member
+   per workspace, keyed by the Clerk subject. A missing row means the admin
+   never restricted them, so both modules are on. Rows outlive removal, so a
+   member who rejoins the same workspace gets their restriction back instead
+   of full access. Owners and admins always have both, whatever a row says.
+   Separate from modulePreferences, which only changes what a member sees. */
+export const workspaceModuleTables = {
+  workspaceModules: defineTable({
+    workspaceId: v.id("workspaces"),
+    // Clerk user id (identity.subject) of the member the controls apply to.
+    userId: v.string(),
+    orders: v.boolean(),
+    requests: v.boolean(),
+    // Clerk user id of the admin who last changed a switch.
+    updatedBy: v.string(),
+    updatedAt: v.number(),
+  }).index("by_workspaceId_and_userId", ["workspaceId", "userId"]),
+};

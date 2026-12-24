@@ -207,6 +207,8 @@ import type * as usageLedger from "../usageLedger.js";
 import type * as userContext from "../userContext.js";
 import type * as userMemory from "../userMemory.js";
 import type * as validators from "../validators.js";
+import type * as workspaceModules from "../workspaceModules.js";
+import type * as workspaceModules_tables from "../workspaceModules/tables.js";
 import type * as zeroRetention from "../zeroRetention.js";
 
 import type {
@@ -415,6 +417,8 @@ declare const fullApi: ApiFromModules<{
   userContext: typeof userContext;
   userMemory: typeof userMemory;
   validators: typeof validators;
+  workspaceModules: typeof workspaceModules;
+  "workspaceModules/tables": typeof workspaceModules_tables;
   zeroRetention: typeof zeroRetention;
 }>;
 

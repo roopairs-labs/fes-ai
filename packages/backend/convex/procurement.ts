@@ -11,6 +11,7 @@ import {
   transitionEvent,
 } from "./procurement/tables";
 import { displayNameFromIdentity } from "./turns";
+import { requireModule } from "./workspaceModules";
 
 function canApprove(role: string) {
   return role === "owner" || role === "admin";
@@ -28,7 +29,9 @@ async function actorName(ctx: MutationCtx, userId: string) {
 export const overview = query({
   args: {},
   handler: async (ctx) => {
-    const { workspaceId, userId, role } = await requireMember(ctx);
+    const member = await requireMember(ctx);
+    await requireModule(ctx, member, "orders");
+    const { workspaceId, userId, role } = member;
     return { workspaceId, userId, canApprove: canApprove(role) };
   },
 });
@@ -39,7 +42,9 @@ export const listOrders = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const { workspaceId, role } = await requireMember(ctx);
+    const member = await requireMember(ctx);
+    await requireModule(ctx, member, "orders");
+    const { workspaceId, role } = member;
     if (workspaceId !== args.workspaceId)
       throw new ConvexError("Workspace changed. Reopen Orders.");
     const result = await ctx.db
@@ -60,7 +65,9 @@ export const listOrders = query({
 export const orderById = query({
   args: { workspaceId: v.id("workspaces"), id: v.string() },
   handler: async (ctx, args) => {
-    const { workspaceId, role } = await requireMember(ctx);
+    const member = await requireMember(ctx);
+    await requireModule(ctx, member, "orders");
+    const { workspaceId, role } = member;
     if (workspaceId !== args.workspaceId || args.id.length > 128) return null;
     const id = ctx.db.normalizeId("purchaseOrders", args.id);
     if (!id) return null;
@@ -74,7 +81,9 @@ export const orderById = query({
 export const request = mutation({
   args: requestFields,
   handler: async (ctx, args) => {
-    const { workspaceId, userId } = await requireMember(ctx);
+    const member = await requireMember(ctx);
+    await requireModule(ctx, member, "orders");
+    const { workspaceId, userId } = member;
     if (workspaceId !== args.workspaceId)
       throw new ConvexError("Workspace changed. Reopen Orders.");
     if (!/^[a-zA-Z0-9_-]{8,72}$/.test(args.requestKey))
@@ -138,7 +147,9 @@ export const transition = mutation({
     ...receiptFields,
   },
   handler: async (ctx, args) => {
-    const { workspaceId, userId, role } = await requireMember(ctx);
+    const member = await requireMember(ctx);
+    await requireModule(ctx, member, "orders");
+    const { workspaceId, userId, role } = member;
     const order = await ctx.db.get(args.id);
     if (
       !order ||
@@ -225,6 +236,7 @@ export const reconcile = mutation({
   },
   handler: async (ctx, { workspaceId, id, resolution }) => {
     const actor = await requireMember(ctx, { minRole: "owner" });
+    await requireModule(ctx, actor, "orders");
     const order = await ctx.db.get(id);
     if (!order || actor.workspaceId !== workspaceId || order.workspaceId !== workspaceId)
       throw new ConvexError("Order not found in this workspace.");
