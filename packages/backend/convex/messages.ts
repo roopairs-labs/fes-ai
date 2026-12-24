@@ -26,6 +26,7 @@ import {
   skillMentionValidator,
 } from "./validators";
 import { mutationGeneric, queryGeneric } from "./membership/guard";
+import { canUseThread, type ThreadCapability } from "./sharing/threadAccess";
 
 const TITLE_INPUT_MAX_CHARS = 250;
 const TITLE_FALLBACK = "New thread";
@@ -268,11 +269,17 @@ async function scheduleAssistantTurn(
   });
 }
 
-async function getOwnedThread(ctx: any, threadId: string) {
+/* Defaults to "post": every caller but listForThread writes to the chat or
+   starts a turn. sharing/threadAccess.ts decides; today that is owner only. */
+async function getOwnedThread(
+  ctx: any,
+  threadId: string,
+  capability: ThreadCapability = "post",
+) {
   const userId = await getCurrentUserId(ctx);
   const thread = await ctx.db.get(threadId);
 
-  if (!thread || thread.userId !== userId) {
+  if (!thread || !(await canUseThread(ctx, thread, userId, capability))) {
     throw new Error("Thread not found");
   }
 
@@ -534,7 +541,7 @@ export const listForThread = queryGeneric({
     threadId: v.id("threads"),
   },
   handler: async (ctx, { threadId }) => {
-    await getOwnedThread(ctx, threadId);
+    await getOwnedThread(ctx, threadId, "read");
 
     const messages = await ctx.db
       .query("messages")

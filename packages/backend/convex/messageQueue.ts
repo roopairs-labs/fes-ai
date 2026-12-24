@@ -21,6 +21,7 @@ import {
   skillMentionValidator,
 } from "./validators";
 import { mutation, query } from "./membership/guard";
+import { canUseThread, type ThreadCapability } from "./sharing/threadAccess";
 
 /* Messages queued behind a reply that's still being written.
 
@@ -44,10 +45,17 @@ async function currentUserId(ctx: QueryCtx | MutationCtx) {
   return identity.subject;
 }
 
-async function ownedThread(ctx: QueryCtx | MutationCtx, threadId: Id<"threads">) {
+/* Queued messages are the poster's own pending turns, so every caller,
+   listing included, needs "post". sharing/threadAccess.ts decides; today
+   that is owner only. */
+async function ownedThread(
+  ctx: QueryCtx | MutationCtx,
+  threadId: Id<"threads">,
+  capability: ThreadCapability = "post",
+) {
   const userId = await currentUserId(ctx);
   const thread = await ctx.db.get(threadId);
-  if (!thread || thread.userId !== userId) {
+  if (!thread || !(await canUseThread(ctx, thread, userId, capability))) {
     throw new Error("Thread not found");
   }
   return { thread, userId };

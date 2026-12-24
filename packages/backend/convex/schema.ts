@@ -7,6 +7,8 @@ import { connectorTables } from "./connectors/tables";
 import { procurementTables } from "./procurement/tables";
 import { agentTables } from "./agentKit/tables";
 import { membershipTables } from "./membership/tables";
+import { sharingTables } from "./sharing/tables";
+import { threadAudienceValidator } from "./sharing/validators";
 import { serviceRequestTables } from "./serviceRequests/tables";
 import { modulePreferenceTables } from "./modulePreferences/tables";
 import { workspaceModuleTables } from "./workspaceModules/tables";
@@ -41,6 +43,7 @@ export default defineSchema({
   ...agentTables,
   ...procurementTables,
   ...membershipTables,
+  ...sharingTables,
   ...serviceRequestTables,
   ...modulePreferenceTables,
   ...workspaceModuleTables,
@@ -105,6 +108,12 @@ export default defineSchema({
     // ("starter:...") or the id of one of the user's agents. Absent means
     // the plain assistant.
     agentId: v.optional(v.string()),
+    // Chat sharing (docs/fes/workspaces-sharing-onboarding.md). Absent
+    // workspaceId means a personal chat, which is every chat written before
+    // this field existed; nothing backfills it. Absent audience reads as
+    // "private". Only sharing/threadAccess.ts interprets these.
+    workspaceId: v.optional(v.id("workspaces")),
+    audience: v.optional(threadAudienceValidator),
   })
     .index("by_user_updated_at", ["userId", "updatedAt"])
     .index("by_share_id", ["shareId"])
@@ -123,7 +132,9 @@ export default defineSchema({
     .index("by_folder_updated_at", ["folderId", "updatedAt"])
     // The search modal's title search across the whole history
     // (threads:searchTitles), filtered to the caller.
-    .searchIndex("search_title", { searchField: "title", filterFields: ["userId"] }),
+    .searchIndex("search_title", { searchField: "title", filterFields: ["userId"] })
+    // Workspace-audience chat list, newest first (paginated).
+    .index("by_workspace_audience_updated_at", ["workspaceId", "audience", "updatedAt"]),
 
   // A thread's compaction summary — see the note on threads.compactionSummary
   // for why it isn't on the thread itself. At most one row per thread.

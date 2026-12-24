@@ -22,6 +22,7 @@ import { clearCompactionSummary } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
+import { canUseThread } from "./sharing/threadAccess";
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -185,11 +186,13 @@ async function getCurrentUserId(ctx: any) {
   return identity.subject;
 }
 
+/* Every caller renames, deletes, shares, pins, files, branches or rolls back
+   the chat: "manage", which sharing/threadAccess.ts keeps owner only. */
 async function getOwnedThread(ctx: any, threadId: string) {
   const userId = await getCurrentUserId(ctx);
   const thread = await ctx.db.get(threadId);
 
-  if (!thread || thread.userId !== userId) {
+  if (!thread || !(await canUseThread(ctx, thread, userId, "manage"))) {
     throw new Error("Thread not found");
   }
 
@@ -1345,7 +1348,7 @@ export const getThreadArtifacts = queryGeneric({
   handler: async (ctx, { threadId }) => {
     const userId = await getCurrentUserId(ctx);
     const thread = await ctx.db.get(threadId);
-    if (!thread || thread.userId !== userId) {
+    if (!thread || !(await canUseThread(ctx, thread, userId, "read"))) {
       return { documents: [], visualizations: [] };
     }
 
