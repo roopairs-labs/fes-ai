@@ -48,7 +48,8 @@ export function guardToolsWithAccess<T extends Record<string, Tool>>(
     guarded[name] = {
       ...tool,
       execute: async (input: unknown, options: unknown) => {
-        if (!(await allowed())) return ACCESS_ENDED_TOOL_RESULT;
+        // A concurrent check may have ended the turn while this one was pending.
+        if (!(await allowed()) || denied) return ACCESS_ENDED_TOOL_RESULT;
         return await (execute as (input: unknown, options: unknown) => unknown)(input, options);
       },
     } as Tool;
