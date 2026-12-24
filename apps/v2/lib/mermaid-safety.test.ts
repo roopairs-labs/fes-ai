@@ -461,3 +461,102 @@ describe("false refusals from the release review", () => {
     expect(safe("flowchart LR\n  A --> B\n  style A fill:#f00; style B fill:#0f0")).toBe(false);
   });
 });
+
+describe("sanitizeMermaidSvg after the b8c54f6 reviews", () => {
+  // Grok 4.7 and Opus 5.6 reviews of b8c54f6.
+  const scrub = (svg: string) => sanitizeMermaidSvg(svg, ORIGINS);
+
+  test("<style/> is not closed: what follows up to </style> is still CSS", () => {
+    for (const svg of [
+      "<svg><foreignObject><style/>.a{background:url(https://attacker.example/p.png)}</style></foreignObject></svg>",
+      "<svg><p><style/>.a{background:url(https://attacker.example/q.png)}</style></svg>",
+      "<svg><desc><style/>.a{background:url(https://attacker.example/r.png)}</style></desc></svg>",
+      "<svg><style><desc><p></style></p></desc>.a{background:url(https://attacker.example/s.png)}</style></svg>",
+    ]) {
+      expect(scrub(svg)).not.toContain("attacker.example");
+    }
+  });
+
+  test("markup inside <style> can't split a fetching function", () => {
+    for (const svg of [
+      "<svg><style>.a{background:u<!---->rl(https://attacker.example/t.png)}</style></svg>",
+      "<svg><style>.a{background:u<g/>rl(https://attacker.example/t.png)}</style></svg>",
+      '<svg><style>@im<!---->port "https://attacker.example/u.css";</style></svg>',
+    ]) {
+      const out = scrub(svg);
+      expect(out).not.toMatch(/url\(https:\/\/attacker/);
+      expect(out).not.toContain("@import");
+    }
+  });
+
+  test("a <style> comes out as one element with only text", () => {
+    expect(scrub("<svg><style>.a{fill:red}<g>.b{fill:blue}</g></style><rect/></svg>")).toBe(
+      "<svg><style>.a{fill:red}.b{fill:blue}</style><rect/></svg>",
+    );
+  });
+
+  test("decisions are made on the value that is written out", () => {
+    expect(scrub('<svg><image href="https\\://attacker.example/x.png"/></svg>')).not.toContain("attacker.example");
+    expect(scrub('<svg><use href="#a"><set attributeName="hr\\ef" to="https://attacker.example/s.svg#b"/></use></svg>')).not.toContain(
+      "attacker.example",
+    );
+    expect(scrub('<svg><a href="java\\script:alert(1)"><text>x</text></a></svg>')).not.toMatch(/javascript:/i);
+  });
+
+  test("an unclosed url( runs to the end of the value, as in CSS", () => {
+    expect(scrub('<svg><rect style="background:url(https://attacker.example/p.png"/></svg>')).not.toContain("attacker.example");
+    expect(scrub("<svg><style>.a{background:url(https://attacker.example/p.png</style></svg>")).not.toContain("attacker.example");
+  });
+
+  test("many unclosed url( stay fast", () => {
+    const started = performance.now();
+    scrub(`<svg><rect style="${"url(".repeat(20_000)}"/><style>${"url(\"".repeat(20_000)}</style></svg>`);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test("a backslash in label text is kept", () => {
+    expect(scrub("<svg><text>C:\\logs</text></svg>")).toBe("<svg><text>C:\\logs</text></svg>");
+  });
+
+  test("a url( left anywhere in the output is neutralised", () => {
+    expect(scrub("<svg><text>url(https://attacker.example/l.png)</text></svg>")).not.toContain("attacker.example");
+  });
+
+  test("quoted #fragment url()s survive", () => {
+    const out = scrub(`<svg><path style="fill:url(&quot;#grad&quot;)" stroke="url('#g')" marker-end="url( #m )"/></svg>`);
+    expect(out).toContain("url(&quot;#grad&quot;)");
+    expect(out).toContain("url('#g')");
+    expect(out).toContain("url( #m )");
+  });
+
+  test("link and text attributes aren't read as CSS", () => {
+    const out = scrub('<svg><a href="/files/image(1).png"><text aria-label="image(2)">x</text></a></svg>');
+    expect(out).toContain('href="/files/image(1).png"');
+    expect(out).toContain('aria-label="image(2)"');
+  });
+
+  test("prefixed names are dropped: Open in new tab parses the SVG as XML", () => {
+    const out = scrub(
+      '<svg xmlns:s="http://www.w3.org/2000/svg"><s:script>alert(1)</s:script><s:style>.a{background:url(https://attacker.example/v.png)}</s:style><rect s:href="https://attacker.example/w"/><rect s:fill="red" xlink:title="ok"/></svg>',
+    );
+    expect(out).not.toContain("s:script");
+    expect(out).not.toContain("alert(1)");
+    expect(out).not.toContain("s:style");
+    expect(out).not.toContain("attacker.example");
+    expect(out).toContain('xlink:title="ok"');
+    expect(out).not.toContain("s:fill");
+    expect(out).toContain('xmlns:s="http://www.w3.org/2000/svg"');
+  });
+});
+
+describe("style statements after end and after a node", () => {
+  test("flowchart `end style` and state `[*] --> A style` are style lines", () => {
+    expect(safe("flowchart LR\nsubgraph S\nA\nend style A stroke:#333\\")).toBe(false);
+    expect(safe("stateDiagram-v2\n[*] --> A style A fill:#f00\\")).toBe(false);
+  });
+  test("the same words in labels, edge text and message text are not", () => {
+    expect(safe('flowchart LR\nA["First class mail\\nPriority"] -->|style\\n it| B(click\\n here)')).toBe(true);
+    expect(safe("sequenceDiagram\nA->>B: First class mail\\nPriority")).toBe(true);
+    expect(safe("stateDiagram-v2\nA --> B : class change\\n done")).toBe(true);
+  });
+});

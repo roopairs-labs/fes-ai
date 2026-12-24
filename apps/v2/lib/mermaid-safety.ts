@@ -82,6 +82,22 @@ const CSS_PATTERN = /(?<![\w-])url\s*\(|@import|image-set\s*\(|\bimage\s*\(|cros
 // mail`) are text. Mermaid's encodeEntities matches `style` anywhere, but only
 // to drop a `;`, and mermaidEncodeEntities mirrors that as is.
 const STYLE_LINE = /(?:^|;)\s*(?:style|classDef|linkStyle|class|cssClass|click)\b|Update\w*Style\s*\(/i;
+const STYLE_WORD = /\b(?:style|classDef|linkStyle|class|cssClass|click)\b/i;
+
+/* Also a style line: one of those words anywhere outside label text, so
+   flowchart `end style A ...` and state `[*] --> A style A ...` count.
+   Label text is quoted strings, bracketed and piped labels, and message or
+   transition text after an arrow and a `:`. */
+function isStyleLine(line: string): boolean {
+  if (STYLE_LINE.test(line)) return true;
+  const outsideLabels = line
+    .replace(/"[^"]*"/g, '""')
+    .replace(/\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|\|[^|]*\|/g, " ");
+  return outsideLabels.split(";").some((segment) => {
+    const message = /^(.*?(?:--|->|-\)|-x|==|-\.)[^:]*):/.exec(segment);
+    return STYLE_WORD.test(message ? message[1] : segment);
+  });
+}
 
 // Mermaid's entity placeholders (encodeEntities turns `#92;` into these and
 // decodes them back to `&#92;` after parsing, which a later HTML parse turns
@@ -139,7 +155,7 @@ function sensitiveText(code: string): string {
       continue;
     }
     const isSensitive =
-      inFrontmatter || shapeDepth > 0 || line.includes("%%{") || line.includes("@{") || STYLE_LINE.test(line);
+      inFrontmatter || shapeDepth > 0 || line.includes("%%{") || line.includes("@{") || isStyleLine(line);
     for (let at = 0; at < line.length; at += 1) {
       if (line.startsWith("@{", at)) shapeDepth += 1;
       else if (line[at] === "}" && shapeDepth > 0) shapeDepth -= 1;
@@ -343,10 +359,15 @@ const escapeAttr = (text: string) => escapeText(text).replace(/>/g, "&gt;").repl
 /** CSS with no way to fetch: no escapes (`\75 rl(` is `url(`), no url()
  *  other than a same-document #fragment, no image-set()/image()/
  *  cross-fade()/src()/@import. */
+/* A url() that isn't a same-document #fragment (quoted or not). CSS closes an
+   unclosed url( at the end of the input, so the match may run to the end;
+   nothing in it can fail and backtrack, so repeated `url(` stays linear. */
+const FOREIGN_URL = /url\s*\((?!\s*["']?\s*#)(?:\s*"[^"]*"|\s*'[^']*'|[^)]*)\s*(?:\)|$)/gi;
+
 function cleanCss(css: string): string {
   return css
     .replace(/\\/g, "")
-    .replace(/url\s*\(\s*(["']?)(?!#)[^)]*\)/gi, "none")
+    .replace(FOREIGN_URL, "none")
     .replace(/(?:-webkit-)?image-set\s*\(|\bimage\s*\(|cross-fade\s*\(|(?<![\w-])src\s*\(/gi, "none(")
     .replace(/@import/gi, "@x-import");
 }
@@ -367,7 +388,29 @@ const ANIMATION_ELEMENTS = new Set(["set", "animate", "animatetransform", "anima
 const VOID_ELEMENTS = new Set([
   "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
 ]);
-const SAFE_NAME = /^[a-zA-Z_:][\w:.-]*$/;
+const SAFE_NAME = /^[a-zA-Z_][\w.-]*(?::[a-zA-Z_][\w.-]*)?$/;
+/* Open in new tab parses the SVG as XML, where a prefix can bind any
+   namespace (`<s:script>`). Elements may have no prefix; attributes only
+   xlink:, xml: and xmlns. */
+const ALLOWED_PREFIX = /^(?:xlink|xml|xmlns):/i;
+/* Attributes that are never CSS: URLs (checked as URLs) and plain text. All
+   others (style, fill, stroke, filter, mask, clip-path, marker-*, cursor,
+   animation values, ...) are read as CSS. */
+const NOT_CSS = /^(?:(?:xlink:)?href|src|id|class|title|alt|role|lang|name|tabindex|attributename|attributetype|xml:lang|xml:space|xmlns(?::[\w.-]+)?|xlink:title|aria-[\w-]+|data-[\w-]+)$/i;
+
+/** An attribute value as it is written out: decoded once, with no CSS
+ *  escapes (backslashes), and cleaned as CSS unless the attribute is never
+ *  CSS. Every check runs on this value. */
+function attrValue(name: string, raw: string): string {
+  const value = decodeOnce(raw).replace(/\\/g, "");
+  return NOT_CSS.test(name) ? value : cleanCss(value);
+}
+
+/** The text of a <style> as CSS will see it: any markup inside removed
+ *  first, then decoded and cleaned once as a whole. */
+function styleText(body: string): string {
+  return escapeText(cleanCss(decodeOnce(body.replace(/<!--[\s\S]*?(?:-->|$)|<[^>]*(?:>|$)/g, ""))));
+}
 const isHref = (name: string) => /(?:^|:)href$/i.test(name);
 
 type Tag = { name: string; attrs: [string, string][]; selfClosing: boolean; end: number };
@@ -420,7 +463,7 @@ function readTag(svg: string, from: number): Tag | null {
 function tagIsAllowed(name: string, attrs: [string, string][], ours: (value: string) => boolean): boolean {
   const lower = name.toLowerCase();
   if (DROPPED_ELEMENTS.has(lower)) return false;
-  if (ANIMATION_ELEMENTS.has(lower) && attrs.some(([key, value]) => /^attributename$/i.test(key) && /href|src/i.test(value))) {
+  if (ANIMATION_ELEMENTS.has(lower) && attrs.some(([key, value]) => /^attributename$/i.test(key) && /href|src|^\s*on/i.test(value))) {
     return false;
   }
   const image = lower === "image" || lower === "img";
@@ -447,13 +490,12 @@ function tagIsAllowed(name: string, attrs: [string, string][], ours: (value: str
 export function sanitizeMermaidSvg(svg: string, allowedOrigins: readonly string[]): string {
   const ours = (value: string) => DATA_IMAGE.test(value) || imageDecision(value, allowedOrigins).allowed;
   let out = "";
-  let styleDepth = 0;
   let skip: { name: string; depth: number } | null = null;
   let i = 0;
   while (i < svg.length) {
     const lt = svg.indexOf("<", i);
     const text = svg.slice(i, lt < 0 ? svg.length : lt);
-    if (text && !skip) out += styleDepth > 0 ? escapeText(cleanCss(decodeOnce(text))) : text;
+    if (text && !skip) out += text;
     if (lt < 0) break;
     i = lt;
     if (svg.startsWith("<!--", i)) {
@@ -486,31 +528,60 @@ export function sanitizeMermaidSvg(svg: string, allowedOrigins: readonly string[
       if (skip.depth === 0) skip = null;
       continue;
     }
-    if (!SAFE_NAME.test(tag.name)) continue;
     if (isEnd) {
-      if (lower === "style" && styleDepth > 0) styleDepth -= 1;
-      out += `</${tag.name}>`;
+      // Every <style> is written out closed (below), so a stray </style> goes.
+      if (SAFE_NAME.test(tag.name) && !tag.name.includes(":") && lower !== "style") out += `</${tag.name}>`;
       continue;
     }
-    const decoded = tag.attrs.map(([key, value]): [string, string] => [key, decodeOnce(value)]);
-    if (!tagIsAllowed(tag.name, decoded, ours)) {
+    const prefixed = tag.name.includes(":");
+    const attrs = tag.attrs.map(([key, value]): [string, string] => [key, attrValue(key, value)]);
+    if (!SAFE_NAME.test(tag.name) || prefixed || !tagIsAllowed(tag.name, attrs, ours)) {
       if (!tag.selfClosing && !VOID_ELEMENTS.has(lower)) skip = { name: lower, depth: 1 };
       continue;
     }
     const seen = new Set<string>();
-    let attrs = "";
-    for (const [key, value] of decoded) {
+    let written = "";
+    for (const [key, value] of attrs) {
       const keyLower = key.toLowerCase();
       if (!SAFE_NAME.test(key) || seen.has(keyLower)) continue;
       seen.add(keyLower);
+      if (key.includes(":") && !ALLOWED_PREFIX.test(key)) continue;
       if (DROPPED_ATTRS.has(keyLower) || keyLower.startsWith("on")) continue;
       if (keyLower === "src" && lower !== "img" && lower !== "image") continue;
       // A link can't run script or open a data: document (images keep data:).
       if (lower !== "img" && lower !== "image" && isHref(key) && /^(?:javascript|vbscript|data):/i.test(value.replace(/[\s\x00-\x1f]/g, ""))) continue;
-      attrs += ` ${key}="${escapeAttr(cleanCss(value))}"`;
+      written += ` ${key}="${escapeAttr(value)}"`;
     }
-    out += `<${tag.name}${attrs}${tag.selfClosing ? "/" : ""}>`;
-    if (lower === "style" && !tag.selfClosing) styleDepth += 1;
+    if (lower === "style") {
+      /* An HTML <style> (in a label, desc or title, or after a breakout)
+         ignores a self-closing slash and is raw text up to `</style`. So any
+         <style>, self-closed or not, takes everything up to the next
+         `</style`, and is written out as one element holding only that
+         text, cleaned once. */
+      const close = svg.slice(i).search(/<\/style[\s/>]/i);
+      const body = close < 0 ? svg.slice(i) : svg.slice(i, i + close);
+      const end = close < 0 ? -1 : svg.indexOf(">", i + close);
+      i = end < 0 ? svg.length : end + 1;
+      out += `<${tag.name}${written}>${styleText(body)}</${tag.name}>`;
+      continue;
+    }
+    out += `<${tag.name}${written}${tag.selfClosing ? "/" : ""}>`;
   }
+  return finalPass(out);
+}
+
+/* Belt and braces over the finished output, as before the tokenizer: no
+   foreign url(), image-set() or @import anywhere, text included, and no
+   backslash left in any attribute value or <style> text (fail closed). */
+// The same over written-out markup, where a quote in a value is `&quot;`
+// (a literal `&` there is always `&amp;`).
+const FOREIGN_URL_WRITTEN = /url\s*\((?!\s*(?:["']|&quot;)?\s*#)(?:\s*"[^"]*"|\s*'[^']*'|[^)]*)\s*(?:\)|$)/gi;
+
+function finalPass(svg: string): string {
+  const out = svg
+    .replace(FOREIGN_URL_WRITTEN, "none")
+    .replace(/(?:-webkit-)?image-set\s*\(/gi, "none(")
+    .replace(/@import/gi, "@x-import");
+  if (/<[^>]*\\[^>]*>|<style\b[^>]*>[^<]*\\/i.test(out)) return "";
   return out;
 }
