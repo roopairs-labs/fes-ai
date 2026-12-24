@@ -14,6 +14,7 @@ import {
 import { ANALYTICS_EVENTS, captureEvent } from "../posthog";
 import { isSealed, open, seal } from "./crypto";
 import {
+  keySessionOf,
   readKey,
   readPlaintext,
   rememberPlaintext,
@@ -35,7 +36,7 @@ import {
   snapshotLockedEdit,
   useDeliveredRevision,
 } from "./transcript-revision";
-import { LOCKED_HISTORY_LOADING } from "./send-history";
+import { LOCKED_HISTORY_LOADING, sendIfSameUnlock } from "./send-history";
 
 export { snapshotLockedEdit, type LockedEditSnapshot, type LockedSnapshot };
 
@@ -215,6 +216,9 @@ export type LockedSendArgs = {
   images?: string[];
   /** The transcript as it stands, already opened. */
   history: ChatMessage[];
+  /** The unlock Send was pressed in (keyring session); the send is refused
+   *  if the chat is in a different one by the time it leaves. */
+  session?: number;
 };
 
 export function useLockedMessageActions() {
@@ -355,21 +359,32 @@ export function useLockedMessageActions() {
       thinking,
       images,
       history,
+      session,
     }: LockedSendArgs) => {
       const key = readKey(threadId);
       if (!key) throw new Error("This chat is locked. Unlock it first.");
 
       const isFirst = history.length === 0;
-      const { assistantId, attemptId } = await sendLockedMessage({
-        threadId: threadId as Id<"threads">,
-        content: await seal(key, text),
-        model,
-        thinking,
-        // Ask for an attempt id: the seal and the stream are tied to it.
-        attempts: true,
-        ...(isFirst
-          ? { lockedTitle: await seal(key, titleFromPrompt(text)) }
-          : {}),
+      /* Rechecked after sealing, right before the mutation: a relock while
+         sealing refuses (LOCKED_SESSION_CHANGED) and sends nothing. */
+      const { assistantId, attemptId } = await sendIfSameUnlock({
+        isSameUnlock: () =>
+          session === undefined || keySessionOf(threadId) === session,
+        prepare: async () => ({
+          content: await seal(key, text),
+          ...(isFirst
+            ? { lockedTitle: await seal(key, titleFromPrompt(text)) }
+            : {}),
+        }),
+        mutate: (sealed) =>
+          sendLockedMessage({
+            threadId: threadId as Id<"threads">,
+            ...sealed,
+            model,
+            thinking,
+            // Ask for an attempt id: the seal and the stream are tied to it.
+            attempts: true,
+          }),
       });
       // Its revision arrives with its rows in the next snapshot.
 

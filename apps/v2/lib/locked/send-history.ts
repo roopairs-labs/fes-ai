@@ -33,3 +33,23 @@ export const LOCKED_HISTORY_LOADING =
  *  being pressed and the message leaving. */
 export const LOCKED_SESSION_CHANGED =
   "This chat was locked again before your message went out. It was not sent.";
+
+/**
+ * Seal, then send, but only if the chat is still in the same unlock once
+ * sealing is done: a relock (or a new unlock) while sealing refuses with
+ * LOCKED_SESSION_CHANGED and nothing is sent.
+ */
+export async function sendIfSameUnlock<Sealed, Result>({
+  prepare,
+  isSameUnlock,
+  mutate,
+}: {
+  prepare: () => Promise<Sealed>;
+  isSameUnlock: () => boolean;
+  mutate: (sealed: Sealed) => Promise<Result>;
+}): Promise<Result> {
+  if (!isSameUnlock()) throw new Error(LOCKED_SESSION_CHANGED);
+  const sealed = await prepare();
+  if (!isSameUnlock()) throw new Error(LOCKED_SESSION_CHANGED);
+  return mutate(sealed);
+}

@@ -15,13 +15,12 @@ import { AnimatePresence, motion } from "motion/react";
 
 import { closeArtifactPanel } from "@/lib/artifact-panel";
 import type { AttachmentUpload } from "@/lib/attachments";
-import { usePathname } from "next/navigation";
 import {
   captureComposerDraft,
   clearSentDraft,
   composerInstanceKey,
+  currentPath,
   type DraftCapture,
-  getComposerDraftScope,
   isDraftCapture,
   setComposerDraft,
   setComposerDraftScope,
@@ -207,12 +206,6 @@ export function ChatView({
      the user moved on (lockedDraftAfterFailedSend). */
   const { userId: signedInUserId } = useAuth();
   const composerPlaceRef = useRef<ComposerPlace>({ threadId: null, userId: null });
-  /* Where the user is right now, for a new chat's send that lands late. */
-  const pathname = usePathname();
-  const pathnameRef = useRef(pathname);
-  useLayoutEffect(() => {
-    pathnameRef.current = pathname;
-  }, [pathname]);
   useEffect(() => {
     composerPlaceRef.current = { threadId, userId: signedInUserId };
   }, [threadId, signedInUserId]);
@@ -458,10 +451,10 @@ export function ChatView({
     /** The draft as Send was pressed (ChatComposer captureDraft). */
     draftAtDispatch?: unknown,
   ) => {
+    /* Taken with the text as Send was pressed, before any wait: the draft
+       slot and version, and the page (a new chat opens only if the user is
+       still there when it lands, mayOpenSentThread). */
     const capture = dispatchCapture(draftAtDispatch);
-    /* The page this send started from: a new chat opens only if the user is
-       still there when it lands (mayOpenSentThread). */
-    const sentFromPath = pathnameRef.current;
     if (!isAuthenticated) {
       showToast("Sign in to start chatting");
       throw new Error("Not signed in");
@@ -507,13 +500,14 @@ export function ChatView({
         sentScope.session === null ||
         keySessionOf(threadId) !== sentScope.session
       ) {
-        const sentFrom: ComposerPlace = { threadId, userId: signedInUserId };
-        const nowScope = getComposerDraftScope();
-        /* The old text comes back only into this same chat, unlocked, for
-           the same user, and only into an empty box. */
-        if (nowScope && nowScope.threadId === threadId && nowScope.session !== null) {
+        /* The old text comes back only into the exact unlock it was typed
+           in (same user, chat and unlock session), into an empty box. A
+           relock ended that session: its plaintext is dropped, never
+           restored into a newer unlock. */
+        if (sentScope) {
+          const sentFrom: ComposerPlace = { threadId, userId: signedInUserId };
           setLockedComposerDraft(
-            nowScope,
+            sentScope,
             (current) =>
               lockedDraftAfterFailedSend({
                 current,
@@ -534,6 +528,7 @@ export function ChatView({
           model,
           thinking: gates.thinking !== "none",
           history,
+          session: sentScope.session,
           ...(attachments.length > 0
             ? { images: attachments.flatMap((file) => file.dataUrl ?? []) }
             : {}),
@@ -577,7 +572,7 @@ export function ChatView({
       /* Incognito never navigates — the thread id latches into the store
          and the URL keeps pretending nothing happened. */
       if (incognito.enabled) latchIncognitoThread(targetThreadId);
-      else if (!threadId && mayOpenSentThread(sentFromPath, pathnameRef.current)) {
+      else if (!threadId && mayOpenSentThread(capture.path, currentPath())) {
         openThread(targetThreadId);
       }
     } catch (error) {

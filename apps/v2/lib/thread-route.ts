@@ -46,8 +46,11 @@ export function chatSubmitBlock(
  * while the user is still on the page the send started from. Anywhere else
  * (another chat, a locked chat, Settings) it just shows up in the sidebar.
  */
-export function mayOpenSentThread(sentFrom: string, now: string): boolean {
-  return sentFrom === now;
+export function mayOpenSentThread(
+  sentFrom: string | null,
+  now: string | null,
+): boolean {
+  return sentFrom !== null && sentFrom === now;
 }
 
 export function showComposerFor(state: ThreadRouteState): boolean {

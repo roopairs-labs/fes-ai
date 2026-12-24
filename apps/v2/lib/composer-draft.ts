@@ -137,7 +137,14 @@ export function setLockedComposerDraft(
 export type DraftCapture = Readonly<{
   scope: LockedDraftScope | null;
   version: number;
+  /** The page Send was pressed on (null outside a browser). */
+  path: string | null;
 }>;
+
+/** The page the user is on right now, or null outside a browser. */
+export function currentPath(): string | null {
+  return typeof window === "undefined" ? null : window.location.pathname;
+}
 
 /**
  * Taken synchronously as Send or Queue is pressed, together with the text,
@@ -145,10 +152,11 @@ export type DraftCapture = Readonly<{
  * tell whether the user typed since, or moved to another unlock.
  */
 export function captureComposerDraft(): DraftCapture {
+  const path = currentPath();
   return Object.freeze(
     scope
-      ? { scope: { ...scope }, version: lockedVersion }
-      : { scope: null, version: plainVersion },
+      ? { scope: { ...scope }, version: lockedVersion, path }
+      : { scope: null, version: plainVersion, path },
   );
 }
 
@@ -173,8 +181,12 @@ export function clearSentDraft(capture: DraftCapture): void {
 /** Whether a value handed back by the composer is a DraftCapture. */
 export function isDraftCapture(value: unknown): value is DraftCapture {
   if (typeof value !== "object" || value === null) return false;
-  const v = value as { scope?: unknown; version?: unknown };
-  return typeof v.version === "number" && (v.scope === null || typeof v.scope === "object");
+  const v = value as { scope?: unknown; version?: unknown; path?: unknown };
+  return (
+    typeof v.version === "number" &&
+    (v.scope === null || typeof v.scope === "object") &&
+    (v.path === null || typeof v.path === "string")
+  );
 }
 
 function subscribe(onChange: () => void) {

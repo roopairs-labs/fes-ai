@@ -3,7 +3,11 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ChatMessage } from "../messages";
-import { lockedSendHistory } from "./send-history";
+import {
+  LOCKED_SESSION_CHANGED,
+  lockedSendHistory,
+  sendIfSameUnlock,
+} from "./send-history";
 import {
   isTranscriptChanged,
   retryWhileTranscriptChanges,
@@ -64,5 +68,59 @@ describe("lock and unlock retry a stale read", () => {
     expect(calls).toBe(1);
     expect(isTranscriptChanged(changed)).toBe(true);
     expect(isTranscriptChanged(null)).toBe(false);
+  });
+});
+
+describe("a relock while the prompt is sealing refuses the send", () => {
+  test("relock during seal: refused, nothing sent", async () => {
+    let session: number | null = 1;
+    let release!: () => void;
+    const sealing = new Promise<void>((r) => {
+      release = r;
+    });
+    let sent = 0;
+    const sending = sendIfSameUnlock({
+      isSameUnlock: () => session === 1,
+      prepare: async () => {
+        await sealing;
+        return "sealed";
+      },
+      mutate: async () => {
+        sent += 1;
+      },
+    });
+    session = null; // relocked while sealing
+    release();
+    await expect(sending).rejects.toThrow(LOCKED_SESSION_CHANGED);
+    expect(sent).toBe(0);
+  });
+
+  test("a new unlock during seal is a different session: refused too", async () => {
+    let session = 1;
+    let sent = 0;
+    const sending = sendIfSameUnlock({
+      isSameUnlock: () => session === 1,
+      prepare: async () => {
+        session = 2;
+        return "sealed";
+      },
+      mutate: async () => {
+        sent += 1;
+      },
+    });
+    await expect(sending).rejects.toThrow(LOCKED_SESSION_CHANGED);
+    expect(sent).toBe(0);
+  });
+
+  test("same unlock throughout: sent once with the sealed body", async () => {
+    const bodies: string[] = [];
+    await sendIfSameUnlock({
+      isSameUnlock: () => true,
+      prepare: async () => "sealed",
+      mutate: async (body) => {
+        bodies.push(body);
+      },
+    });
+    expect(bodies).toEqual(["sealed"]);
   });
 });

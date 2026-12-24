@@ -16,4 +16,8 @@ describe("a late new-chat send opens the chat only where it started", () => {
   test("moved to Settings meanwhile: it stays in the sidebar", () => {
     expect(mayOpenSentThread("/", "/settings/general")).toBe(false);
   });
+
+  test("no captured page (outside a browser): never navigates", () => {
+    expect(mayOpenSentThread(null, null)).toBe(false);
+  });
 });

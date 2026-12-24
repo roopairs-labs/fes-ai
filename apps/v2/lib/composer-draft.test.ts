@@ -2,8 +2,10 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { mayOpenSentThread } from "./thread-route";
 import {
   captureComposerDraft,
+  currentPath,
   clearSentDraft,
   clearSentPlainDraft,
   composerInstanceKey,
@@ -233,5 +235,35 @@ describe("a locked send clears only its own, unchanged draft (image still readin
     expect(getComposerDraft()).toBe("locked text");
     setComposerDraftScope(null);
     expect(getComposerDraft()).toBe("");
+  });
+});
+
+describe("a refused locked send never restores into a newer unlock", () => {
+  test("relock, unlock again, refused: the new session's empty box stays empty", () => {
+    setComposerDraftScope(lockedA(1));
+    setComposerDraft("original");
+    const capture = captureComposerDraft(); // Send pressed in unlock 1
+    setComposerDraftScope(lockedA(null)); // relocked: unlock 1 is over
+    setComposerDraftScope(lockedA(2)); // unlocked again
+    // The refusal restores only into the exact captured session.
+    setLockedComposerDraft(capture.scope!, (current) => (current === "" ? "original" : current));
+    expect(getComposerDraft()).toBe("");
+  });
+});
+
+describe("the page a send started on is captured with the text", () => {
+  test("leaving home during the upload wait doesn't move the captured path", () => {
+    const g = globalThis as { window?: unknown };
+    const before = g.window;
+    const fakeWindow = { location: { pathname: "/" } };
+    g.window = fakeWindow;
+    try {
+      const capture = captureComposerDraft(); // Send pressed on home
+      fakeWindow.location.pathname = "/thread/locked-b"; // user moved on
+      expect(capture.path).toBe("/");
+      expect(mayOpenSentThread(capture.path, currentPath())).toBe(false);
+    } finally {
+      g.window = before;
+    }
   });
 });
