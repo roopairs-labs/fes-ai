@@ -8,7 +8,7 @@ import { mcpListTools, type McpHeader } from "./inference/mcp";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
 import { action, mutation, profileFor, query } from "./membership/guard";
 import { accessGateFor } from "./membership/accessGate";
-import { claimUploads, deleteStoredFileIfOwned, issueUploadUrl } from "./uploads/ownership";
+import { claimUploads, issueUploadUrl } from "./uploads/ownership";
 
 // Backend for the Whirl Console (apps/console). An integration is an MCP
 // server registered for the store: branding, endpoint, auth recipe, and
@@ -442,23 +442,22 @@ export const update = mutation({
     const auth = normalizeAuthConfig(args);
 
     // A new branding file must be the caller's own upload; the one already
-    // on the row needs no claim. Replaced files free their predecessors, but
-    // never a file recorded as someone else's (uploads/ownership.ts).
+    // on the row needs no claim. Replaced files keep their bytes (below).
     await claimUploads(ctx, identity.subject, [
       args.logoId !== row.logoId ? args.logoId : undefined,
       args.bannerId !== row.bannerId ? args.bannerId : undefined,
     ], { branding: true });
     let logoId = row.logoId;
+    // A replaced logo or banner keeps its bytes (uploads/ownership.ts,
+    // convex-standard section 8): the file may be another field's,
+    // listing's, chat's or queued turn's too.
     if (args.logoId && args.logoId !== row.logoId) {
-      if (row.logoId) await deleteStoredFileIfOwned(ctx, row.userId, row.logoId);
       logoId = args.logoId;
     }
     let bannerId = row.bannerId;
     if (args.bannerId && args.bannerId !== row.bannerId) {
-      if (row.bannerId) await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
       bannerId = args.bannerId;
     } else if (args.clearBanner && row.bannerId) {
-      await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
       bannerId = undefined;
     }
     const iconSvg =
@@ -526,9 +525,9 @@ export const remove = mutation({
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const row = await requireOwnedIntegration(ctx, userId, args.id);
-    // Never deletes a file recorded as someone else's (uploads/ownership.ts).
-    if (row.logoId) await deleteStoredFileIfOwned(ctx, row.userId, row.logoId);
-    if (row.bannerId) await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
+    // Its logo and banner keep their bytes (uploads/ownership.ts,
+    // convex-standard section 8): the files may be another listing's,
+    // field's, chat's or queued turn's too.
     await ctx.db.delete(args.id);
     return null;
   },

@@ -234,33 +234,6 @@ export async function markAttached(
 }
 
 /**
- * Whether a purge, lock, replacement or removal may delete this stored file
- * for `userId`: yes when it is theirs, or when it predates ownership records
- * (no row); no when the row names someone else. Drops the row on yes.
- */
-export async function mayDeleteStoredFile(
-  ctx: MutationCtx,
-  userId: string,
-  storageId: Id<"_storage">,
-): Promise<boolean> {
-  const row = await uploadRow(ctx, storageId);
-  if (!row) return true;
-  if (row.userId !== userId) return false;
-  await ctx.db.delete(row._id);
-  return true;
-}
-
-/** Deletes `storageId` when `userId` may (mayDeleteStoredFile) and it still exists. */
-export async function deleteStoredFileIfOwned(
-  ctx: MutationCtx,
-  userId: string,
-  storageId: Id<"_storage">,
-): Promise<void> {
-  if (!(await mayDeleteStoredFile(ctx, userId, storageId))) return;
-  if (await ctx.db.system.get(storageId)) await ctx.storage.delete(storageId);
-}
-
-/**
  * Holds every recorded file of `userId`'s that a queued turn names, attached
  * or not, until the turn is sent, cancelled or dropped (releaseQueueHold).
  * The sweep skips a held file that was never attached (an enqueue near the
@@ -679,8 +652,13 @@ export const registerServerFilesInternal = internalMutation({
 });
 
 /**
- * Internal: deletes a stored file only when the signed-in caller is its
- * recorded owner (transcription clips). Returns whether it deleted.
+ * Internal: deletes a transcription clip once it was read. Only when the
+ * signed-in caller is its recorded owner and the file was never used for
+ * anything else: not attached, not held by a queued turn, in no chat
+ * (threadIds empty or absent), not a logo or banner. Anything else keeps its
+ * bytes (a client can name any file of theirs as the clip). Never-attached
+ * files are ordinary orphans, so this is not gated by
+ * referenceDeletesEnabled. Returns whether it deleted.
  */
 export const deleteOwnedFile = internalMutation({
   args: { storageId: v.id("_storage") },
@@ -690,6 +668,13 @@ export const deleteOwnedFile = internalMutation({
     if (!identity) return false;
     const row = await uploadRow(ctx, storageId);
     if (!row || row.userId !== identity.subject) return false;
+    const used =
+      row.attachedAt !== undefined ||
+      Boolean(row.queuedHolds) ||
+      (row.threadIds?.length ?? 0) > 0 ||
+      Boolean(row.threadsOverflow) ||
+      Boolean(row.branding);
+    if (used) return false;
     await ctx.db.delete(row._id);
     if (await ctx.db.system.get(storageId)) await ctx.storage.delete(storageId);
     return true;

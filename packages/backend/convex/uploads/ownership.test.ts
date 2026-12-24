@@ -21,6 +21,7 @@ import {
   UPLOAD_TICKET_TTL_MS,
   storeThenRegister,
 } from "./ownership";
+import { TRACKING_HEALTH_PAGE } from "./migrate";
 
 /* Storage provenance: every storage id a client names must be the caller's
    own upload, recorded server side by the upload route that
@@ -646,7 +647,8 @@ describe("deletes never remove someone else's file", () => {
     await gus.mutation(api.skills.remove, { id: skillId });
     expect(await exists(t, annFile)).toBe(true);
     expect(await exists(t, annBanner)).toBe(true);
-    expect(await exists(t, replacement)).toBe(false);
+    // A replaced or removed logo keeps its bytes (convex-standard section 8).
+    expect(await exists(t, replacement)).toBe(true);
   });
 
   test("an admin removing a store listing keeps a file recorded as someone else's", async () => {
@@ -658,7 +660,7 @@ describe("deletes never remove someone else's file", () => {
     const admin = t.withIdentity({ ...as("root"), role: "admin" });
     await admin.mutation(internal.composio.removeListing, { id });
     expect(await t.run(async (ctx) => ctx.db.get(id))).toBeNull();
-    expect(await exists(t, gusLogo)).toBe(false);
+    expect(await exists(t, gusLogo)).toBe(true);
     expect(await exists(t, annFile)).toBe(true);
   });
 });
@@ -1476,7 +1478,9 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
       truncated: false,
       cursor: null,
     });
-    expect(await t.mutation(internal.uploads.migrate.untrackAfterRollback, {})).toEqual({ untracked: 1, done: true });
+    expect(await t.mutation(internal.uploads.migrate.untrackAfterRollback, {})).toEqual(
+      expect.objectContaining({ untracked: 1, done: true }),
+    );
     expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual(
       expect.objectContaining({ tracked: 0, legacy: 2, truncated: false }),
     );
@@ -1638,6 +1642,248 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     expect((await rowOf(t, tracked))?.attachedAt).toBeDefined();
     // Ordinary orphan cleanup is not gated by the switch.
     expect(await exists(t, orphan)).toBe(false);
+  });
+
+  test.each(["chat", "held", "unheld queued", "legacy attached", "switch off"])(
+    "replacing or removing a logo keeps a file something else may use (%s), flag and all",
+    async (kind) => {
+      const t = setup();
+      await seats(t);
+      const ann = t.withIdentity(as("ann"));
+      const id = kind === "legacy attached" ? await recordedLegacy(t, "image/png") : await uploadAs(t, "ann");
+      if (kind === "chat") await send(t, id);
+      const { id: skillId } = (await ann.mutation(api.skills.create, skillArgs(id))) as { id: Id<"skills"> };
+      expect((await rowOf(t, id))?.branding).toBe(true);
+      if (kind === "held" || kind === "unheld queued") {
+        await enqueue(t, (await busyChat(t)).threadId, id);
+        if (kind === "unheld queued") {
+          const row = (await rowOf(t, id))!;
+          await t.run(async (ctx) => ctx.db.patch(row._id, { queuedHolds: undefined }));
+        }
+      }
+      if (kind === "switch off") vi.stubEnv("FES_UPLOAD_REFERENCE_DELETES", "off");
+      await ann.mutation(api.skills.update, { id: skillId, ...skillArgs(await uploadAs(t, "ann", "branding")) });
+      expect(await exists(t, id)).toBe(true);
+      expect((await rowOf(t, id))?.branding).toBe(true);
+      // Removing the skill (now on the replacement) still leaves this file alone.
+      await ann.mutation(api.skills.remove, { id: skillId });
+      expect(await exists(t, id)).toBe(true);
+    },
+  );
+
+  test("a replaced, cleared or removed logo is never deleted, even when nothing else uses it", async () => {
+    const t = setup();
+    const ann = t.withIdentity(as("ann"));
+    const logo = await uploadAs(t, "ann", "branding");
+    const banner = await uploadAs(t, "ann", "branding");
+    const { id: skillId } = (await ann.mutation(api.skills.create, skillArgs(logo, banner))) as { id: Id<"skills"> };
+    const next = await uploadAs(t, "ann", "branding");
+    await ann.mutation(api.skills.update, { id: skillId, ...skillArgs(next), clearBanner: true });
+    await ann.mutation(api.skills.remove, { id: skillId });
+    await sweepLater(t);
+    for (const id of [logo, banner, next]) {
+      expect(await exists(t, id)).toBe(true);
+      expect((await rowOf(t, id))?.branding).toBe(true);
+    }
+  });
+
+  test.each(["attached", "held", "in a chat", "logo"])(
+    "transcription cleanup keeps a file of the caller's that is %s; a fresh clip is deleted",
+    async (kind) => {
+      const t = setup();
+      const ann = t.withIdentity(as("ann"));
+      const id = await uploadAs(t, "ann");
+      const chat = await busyChat(t);
+      await t.run(async (ctx) => {
+        const row = (await ctx.db.query("uploads").collect()).find((r) => r.storageId === id)!;
+        const patch =
+          kind === "attached"
+            ? { attachedAt: 1 }
+            : kind === "held"
+              ? { queuedHolds: 1 }
+              : kind === "in a chat"
+                ? { threadIds: [chat.threadId] }
+                : { branding: true };
+        await ctx.db.patch(row._id, patch);
+      });
+      expect(await ann.mutation(internal.uploads.ownership.deleteOwnedFile, { storageId: id })).toBe(false);
+      expect(await exists(t, id)).toBe(true);
+      const clip = await uploadAs(t, "ann");
+      expect(await ann.mutation(internal.uploads.ownership.deleteOwnedFile, { storageId: clip })).toBe(true);
+      expect(await exists(t, clip)).toBe(false);
+    },
+  );
+
+  test("untrackAfterRollback fixes its cutoff at the start and leaves rows written after it", async () => {
+    const t = setup();
+    const before = await uploadAs(t, "ann");
+    const cutoff = (await rowOf(t, before))!._creationTime + 0.5;
+    const after = await uploadAs(t, "ann");
+    expect((await rowOf(t, after))!._creationTime).toBeGreaterThan(cutoff);
+    expect(await t.mutation(internal.uploads.migrate.untrackAfterRollback, { cutoff })).toEqual({
+      untracked: 1,
+      done: true,
+      cutoff,
+    });
+    expect((await rowOf(t, before))?.threadIds).toBeUndefined();
+    expect((await rowOf(t, after))?.threadIds).toEqual([]);
+    expect(await t.query(internal.uploads.migrate.trackingHealth, { before: cutoff })).toEqual({
+      tracked: 0,
+      legacy: 1,
+      truncated: false,
+      cursor: null,
+    });
+    expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual(
+      expect.objectContaining({ tracked: 1, legacy: 1 }),
+    );
+  });
+
+  // Release owner's cleanup fixtures for 1341995 and 969f14f: no branding
+  // replace, clear or remove, and no transcription cleanup, deletes bytes
+  // that a chat, a queued turn or another branding field still uses.
+  const OPS = [
+    "skills.remove",
+    "skills.replace",
+    "skills.clear",
+    "integrations.remove",
+    "integrations.replace",
+    "integrations.clear",
+    "composio.remove",
+    "clip.cleanup",
+  ] as const;
+  describe.each(["shown", "held", "oldQueue"])("a %s file", (state) => {
+    test.each(OPS)("%s keeps its bytes, and the chat or queued turn still has it", async (op) => {
+      const t = setup();
+      await seats(t);
+      const ann = t.withIdentity(as("ann"));
+      const file = await t.mutation(internal.uploads.ownership.storeServerFileInternal, {
+        userId: "ann",
+        bytes: png(),
+        contentType: "image/png",
+      });
+      const art = state === "shown" ? await paintedReply(t, file) : null;
+      const [kind, action] = op.split(".");
+      // Skills and integrations take different args; each pair matches at run time.
+      const target = (kind === "skills" ? api.skills : api.integrations) as typeof api.skills;
+      const args = (kind === "skills" ? skillArgs : integrationArgs) as (logo: Id<"_storage">, banner?: Id<"_storage">) => ReturnType<typeof skillArgs>;
+      const item =
+        kind === "clip"
+          ? null
+          : await ann.mutation(
+              target.create,
+              action === "clear" ? args(await uploadAs(t, "ann", "branding"), file) : args(file),
+            );
+      if (state === "oldQueue" && kind === "clip") {
+        const sent = await send(t, file);
+        await t.run(async (ctx) => ctx.db.delete(sent.threadId));
+        const row = (await rowOf(t, file))!;
+        await t.run(async (ctx) => ctx.db.patch(row._id, { threadIds: [] }));
+      }
+      const busy = art ? null : await busyChat(t);
+      const queued = busy ? await enqueue(t, busy.threadId, file) : null;
+      if (queued) {
+        const row = (await rowOf(t, file))!;
+        expect(row.queuedHolds).toBe(1);
+        if (state === "oldQueue") await t.run(async (ctx) => ctx.db.patch(row._id, { queuedHolds: undefined }));
+      }
+      if (kind === "clip") {
+        await ann.mutation(internal.uploads.ownership.claimForCaller, { storageIds: [file] });
+        await ann.mutation(internal.uploads.ownership.deleteOwnedFile, { storageId: file });
+      } else if (kind === "composio") {
+        await t
+          .withIdentity({ ...as("root"), role: "admin" })
+          .mutation(internal.composio.removeListing, { id: item!.id as unknown as Id<"integrations"> });
+      } else if (action === "remove") {
+        await ann.mutation(target.remove, { id: item!.id as never });
+      } else if (action === "replace") {
+        await ann.mutation(target.update, { id: item!.id as never, ...args(await uploadAs(t, "ann", "branding")) });
+      } else {
+        const before = (await t.run(async (ctx) => ctx.db.get(item!.id as Id<"skills">)))!;
+        await ann.mutation(target.update, { id: item!.id as never, ...args(before.logoId!), clearBanner: true });
+      }
+      if (art) {
+        const phase = (await t.run(async (ctx) => ctx.db.get(art.assistantId)))?.phases?.[0];
+        expect(phase).toEqual(expect.objectContaining({ storageIds: [file] }));
+      }
+      expect(await exists(t, file)).toBe(true);
+      expect(await rowOf(t, file)).toBeTruthy();
+      await sweepLater(t);
+      expect(await exists(t, file)).toBe(true);
+      if (busy) {
+        await settleAndDrain(t, busy);
+        expect(await shown(t, busy.threadId)).toContain(file);
+        expect(await exists(t, file)).toBe(true);
+      }
+    });
+  });
+
+  test.each(["clear-same-banner", "swap", "cross-listing", "remove-integration", "remove-composio", "clip-with-logo"])(
+    "a file only branding uses keeps its bytes for the field still naming it (%s)",
+    async (op) => {
+      const t = setup();
+      const ann = t.withIdentity(as("ann"));
+      const file = await uploadAs(t, "ann", "branding");
+      const other = await uploadAs(t, "ann", "branding");
+      const skill = (await ann.mutation(
+        api.skills.create,
+        skillArgs(file, op === "clear-same-banner" ? file : other),
+      )) as { id: Id<"skills"> };
+      let survivor: Id<"skills"> | Id<"integrations"> = skill.id;
+      if (op === "clear-same-banner") {
+        await ann.mutation(api.skills.update, { id: skill.id, ...skillArgs(file), clearBanner: true });
+      } else if (op === "swap") {
+        await ann.mutation(api.skills.update, { id: skill.id, ...skillArgs(other, file) });
+      } else if (op === "clip-with-logo") {
+        await ann.mutation(internal.uploads.ownership.deleteOwnedFile, { storageId: file });
+      } else {
+        const { id } = await ann.mutation(api.integrations.create, integrationArgs(file));
+        if (op === "cross-listing") {
+          await ann.mutation(api.skills.remove, { id: skill.id });
+          survivor = id;
+        } else if (op === "remove-integration") {
+          await ann.mutation(api.integrations.remove, { id });
+        } else {
+          await t.withIdentity({ ...as("root"), role: "admin" }).mutation(internal.composio.removeListing, { id });
+        }
+      }
+      const live = await t.run(async (ctx) => ctx.db.get(survivor));
+      expect(op === "swap" ? live?.bannerId : live?.logoId).toBe(file);
+      expect(await exists(t, file)).toBe(true);
+      expect(await rowOf(t, file)).toBeTruthy();
+      if (op === "swap") expect(await exists(t, other)).toBe(true);
+    },
+  );
+
+  describe.each(["skills", "integrations"] as const)("%s", (kind) => {
+    test.each(["move-banner-to-logo", "move-logo-to-banner", "replace-both"])(
+      "%s keeps the bytes of every file the row still names",
+      async (op) => {
+        const t = setup();
+        const ann = t.withIdentity(as("ann"));
+        const logo = await uploadAs(t, "ann", "branding");
+        const banner = await uploadAs(t, "ann", "branding");
+        const replacement = await uploadAs(t, "ann", "branding");
+        const target = (kind === "skills" ? api.skills : api.integrations) as typeof api.skills;
+        const make = (kind === "skills" ? skillArgs : integrationArgs) as (logo: Id<"_storage">, banner?: Id<"_storage">) => ReturnType<typeof skillArgs>;
+        const { id } = (await ann.mutation(target.create, make(logo, banner))) as { id: Id<"skills"> };
+        const finalLogo = op === "move-banner-to-logo" ? banner : replacement;
+        const finalBanner =
+          op === "move-banner-to-logo"
+            ? undefined
+            : op === "move-logo-to-banner"
+              ? logo
+              : await uploadAs(t, "ann", "branding");
+        await ann.mutation(target.update, { id: id as never, ...make(finalLogo, finalBanner), clearBanner: !finalBanner });
+        const row = await t.run(async (ctx) => ctx.db.get(id));
+        expect(row?.logoId).toEqual(finalLogo);
+        expect(row?.bannerId).toEqual(finalBanner);
+        for (const sid of [finalLogo, finalBanner]) {
+          if (!sid) continue;
+          expect(await exists(t, sid)).toBe(true);
+          expect((await rowOf(t, sid))?.branding).toBe(true);
+        }
+      },
+    );
   });
 
   test("branch shares a file: locking one branch leaves it in the other; locking the last deletes it", async () => {
@@ -2195,5 +2441,25 @@ describe("rollback reconcile runs in batches", () => {
       expect.objectContaining({ tracked: 0, legacy: 450, truncated: false }),
     );
     expect((await uploadRows(t)).some((row) => row.threadsOverflow !== undefined)).toBe(false);
+  });
+
+  test("trackingHealth reads bounded pages and continues from its cursor", async () => {
+    const t = setup();
+    const total = 10 * TRACKING_HEALTH_PAGE + 300;
+    for (let start = 0; start < total; start += 2000) {
+      await t.run(async (ctx) => {
+        const storageId = await ctx.storage.store(new Blob(["f"]));
+        for (let i = start; i < Math.min(start + 2000, total); i += 1) {
+          await ctx.db.insert("uploads", { storageId, userId: "ann", claimedAt: 1, ...(i % 2 ? { threadIds: [] } : {}) });
+        }
+      });
+    }
+    const first = await t.query(internal.uploads.migrate.trackingHealth, {});
+    expect(first.truncated).toBe(true);
+    expect(first.tracked + first.legacy).toBe(10 * TRACKING_HEALTH_PAGE);
+    const rest = await t.query(internal.uploads.migrate.trackingHealth, { after: first.cursor! });
+    expect(rest).toEqual(expect.objectContaining({ truncated: false, cursor: null }));
+    expect(first.tracked + rest.tracked).toBe(total / 2);
+    expect(first.legacy + rest.legacy).toBe(total / 2);
   });
 });
