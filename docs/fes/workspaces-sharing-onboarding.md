@@ -116,38 +116,51 @@ Admin read is a separate function, `adminReadThread`, never a branch of `decideT
 
 Deferred work (R5): every scheduled turn, title job, approval and tool call that acts for a poster re-checks `decideThreadAccess(…, "post")` for that poster at run time, next to `isStillAllowed`.
 
-### 4.1 Call sites it must cover
+### 4.1 Wired on this branch (owner-only result while the flag is off)
 
-Capability in brackets. "Slice 1" means wired in this branch; the rest move in slice 2 with a lint test that fails on a new hand-written `thread.userId !==`.
+- threads.ts `getOwnedThread` [manage]: `updateThread`, `regenerateTitle`, `setPinned`, `setFolder`, `setModel`, `deleteThread`, `shareThread`, `unshareThread`, `branchThread`, `rollbackToMessage`. `getThreadArtifacts` [read], without the legacy `/visual` token for readers.
+- messages.ts `listForThread` [read] (reader payload, 4.4); `getOwnedThread` [post] for `sendUserMessage`, `updateUserMessage`, `prepareAssistantRetryFromUser`, `resetAssistantMessage`, `answerQuestionPhase`, `updateAssistantMessage`, `getOwnedMessage`. Post is granted to no one but the owner until the roles decision.
+- messageQueue.ts `ownedThread` [manage]: owner only on purpose (4.3).
+- agents.ts `setThreadAgent` [manage], `threadAgent` [read].
+- `tests/threadAccessCoverage.test.ts` lists every remaining hand-written ownership decision (owner comparisons on either side, `thread.userId` aliases, by_user thread reads), tags each MIGRATE, OWNER or RESOURCE, and fails on anything new.
 
-threads.ts:
-- `getOwnedThread` [manage] (slice 1): `updateThread`, `regenerateTitle`, `setPinned`, `setFolder`, `setModel`, `deleteThread`, `shareThread`, `unshareThread`, `branchThread`, `rollbackToMessage`.
-- `getThreadArtifacts` [read] (slice 1).
-- `listForCurrentUser`, `runningThreadIds`: owner index listing, unchanged; shared chats get their own paginated "Shared with me" query (slice 4).
-- `purgeIncognito`: owner only, unchanged (incognito is never shared).
-- `getSharedThread`, `forkSharedThread`: share-link path, separate and unchanged (section 5).
+### 4.2 Must migrate before `FES_THREAD_AUDIENCES` can go on
 
-messages.ts:
-- `getOwnedThread` (slice 1) feeds `listForThread` [read], `sendUserMessage` [post], `updateUserMessage` [post plus author], `prepareAssistantRetryFromUser` [post], `resetAssistantMessage` [post], `answerQuestionPhase` [post], `updateAssistantMessage` [post], `getOwnedMessage`. Slice 1 keeps one capability per helper call site and the owner-only result.
-- `getStreamBody` [read]: today checks `message.userId`; a reader of someone else's live reply needs the thread check (slice 2).
-- `recentUsage`: the caller's own usage, not thread access.
+Each moves to `decideThreadAccess` (or a viewer-specific variant) with an owner/reader/outsider test:
+- `messages.ts` `getStreamBody`: checks `message.userId`; a reader of a live reply needs [read] on its thread.
+- `inference.ts` stream HTTP (`assistant.userId`, around line 107) and the title re-check (around line 1831).
+- `membership/turnAccess.ts` `threadOwnerStillAllowed` and `endTurnIfAccessLost`: re-check the poster per R5.
+- `messageQueue.ts` `drainQueuedMessages`: drains as the queued row's author (always the owner, since the queue is owner only); must re-check that author's thread access at drain time, not only their seat.
+- `agentApprovals.ts` (thread checks around lines 63, 174, 362, 441): an approval belongs to the poster; re-check at consume time.
+- `compaction.ts` (`getOwnedThread`, `getCompactionPayload`, `getThreadForCustomer`, `compactThread`): billing and compaction stay with the owner; decide whether a reader's view triggers nothing (proposal: yes, nothing).
+- `documents.ts` `getDocument` and `html.ts` `getHtmlArtifact`: owner by `row.userId`; readers need [read] through the artifact's thread, with the same stripping as 4.4.
 
-messageQueue.ts `ownedThread` (slice 1): `listForThread` [read], `enqueue` [post], `remove` [post plus own item].
-compaction.ts `getOwnedThread` (`compactThread`) [manage]; internal `getCompactionPayload`, `getThreadForCustomer` stay owner and billing scoped.
-lockedThreads.ts (`getOwnedThread`, `turnPreflight`): owner only forever.
-agents.ts `setThreadAgent` [manage], `threadAgent` [read] (slice 1).
-agentApprovals.ts lines 63 and 174: approval belongs to the poster who triggered it; add the thread check at consume time.
-inference.ts line 107 (stream HTTP, `assistant.userId`) and line 1831 / `membership/turnAccess.threadOwnerStillAllowed`: turn runs as the poster; re-check per R5.
-documents.ts `getDocument`, `ensureDocumentShareId`, `updateDocumentContent`; html.ts `getHtmlArtifact`; artifactData.ts lines 107 and 121: artifacts are owned by `userId` today; readers of a shared chat need `read` through the artifact's thread.
-Owner-only by design, never widened: userMemory.ts line 110, memoryIndex.ts line 216, historySearch.ts line 133, suggestions/generate.ts, folders.ts line 109, artifactBackfill.ts (system).
-serviceRequests/requests.ts line 76 belongs to the service requests module; it keeps its own record permission.
+### 4.3 Owner only on purpose (never widened)
+
+- Live bindings (`artifactData.ts` `artifactBindings`, `chartBinding`): they run the owner's connectors. A reader sees a locked card, as on share links.
+- The message queue: queued rows are the owner's typed-ahead turns.
+- Locked chats (`lockedThreads.ts`): never shared.
+- Usage (`messages.ts` `recentUsage`), memory (`userMemory.ts`, `memoryIndex.ts`), chat search (`historySearch.ts`), suggestions (`suggestions/generate.ts`), folders (`folders.ts`), sidebar listing (`threads.ts` `listForCurrentUser`, `runningThreadIds`), `purgeIncognito`, `artifactBackfill.ts` (system).
+- `serviceRequests/requests.ts` links a request to its creator's own chat; module records keep their own permission.
+
+### 4.4 Reader payload and attachment downloads
+
+- Anyone but the owner gets `sharing/viewer.ts` `formatMessageForViewer`: id, role, text, time, status and attachment names, sizes and types. No phases (reasoning, tools, search, artifact internals), no model, cost, token, memory or stream metadata, no mention chips, no storage URL, inline data or extracted text.
+- Attachments download through `GET /sharing/attachment?messageId&attachmentId` with the Clerk bearer token. Every request re-runs the membership gate and `decideThreadAccess`, and the file streams as a download with `Cache-Control: no-store`, `nosniff` and no referrer. No reusable Convex storage URL reaches a reader. The route answers 404 while the flag is off, owner included.
 
 ## 5. Existing share links
 
-[decided] Current links stay exactly as they are in slice 1 (`shareId`, any member in invite-only mode, anyone in public mode).
+[decided] Current links stay exactly as they are (`shareId`, any member in invite-only mode, anyone in public mode).
 [decided] Guest invites replace the broad link for sending a chat to one outside person.
 [OPEN] Public snapshot links: not decided; nothing builds them.
 [proposal] Once guests ship, narrow `getSharedThread` in invite-only mode to members of the sharer's workspace, and say so in the share popover. Needs David.
+
+How legacy links are revoked today, and the gap:
+- `unshareThread` clears only the thread's `shareId`. The per-artifact tokens `shareThread` minted (`documents.shortId` for `/doc`, `htmlArtifacts.shortId` for `/visual`) stay live, and `documents:getSharedDocument` / `html:getSharedArtifact` redeem them for any member with no workspace check.
+- There is no per-artifact revoke: only deleting the artifact or the chat kills its token.
+- Mitigation on this branch: audience responses never include these tokens (readers get `shortId: null`).
+- [proposal] Make `unshareThread` also clear the artifact tokens `shareThread` minted, and add a per-artifact "stop sharing". This changes owner behavior, so it needs David.
+- Fixed here (pre-existing bug): `shareThread` checked `lock` but not `incognito`; it now refuses incognito chats.
 
 ## 6. Announcement before admin read turns on
 
@@ -178,8 +191,8 @@ Owned by the purchasing chat (landed on main in bb2ed6c). Contract this branch p
 
 Every slice: flags default off, backend bun suite, vitest twice in parallel mode, tsc for backend and apps/v2, apps/v2 bun test, gitleaks on the range.
 
-1. **Schema and access function (this branch).** Optional `threads.workspaceId`, `threads.audience`, index; `adminReadAudit`; `sharing/threadAccess.ts`; `teams`, `teamMembers` and `sharing/teams.ts` (teamIdsFor, isTeamMember, addTeamMember, removeTeamMember) with the Team read grant; wire threads.ts, messages.ts, messageQueue.ts and agents.ts; `tests/threadAccessCoverage.test.ts` fails on any new hand-written owner check. Tests: existing threads (no new fields) behave identically for owner and stranger on every wired function; share links unchanged; decision function denies cross-workspace, personal, locked, incognito, platform admin; flag off denies everything but owner; admin read constant is false.
-2. **Wire every call site.** Remaining list in 4.1 through the function. Tests: lint test that fails on `thread.userId !==` outside an allowlist; owner and stranger matrix per function.
+1. **Schema and access function (this branch).** Optional `threads.workspaceId`, `threads.audience`, index; `adminReadAudit`; `sharing/threadAccess.ts`; `teams`, `teamMembers` and `sharing/teams.ts` (teamIdsFor, isTeamMember, addTeamMember, removeTeamMember) with the Team read grant; wire threads.ts, messages.ts, messageQueue.ts and agents.ts; reader payload and `/sharing/attachment`; team rows end with the seat; `tests/threadAccessCoverage.test.ts` fails on any new hand-written ownership decision. Tests: existing threads (no new fields) behave identically for owner and stranger on every wired function; share links unchanged; decision function denies cross-workspace, personal, locked, incognito, platform admin; flag off denies everything but owner; admin read constant is false.
+2. **Wire every call site in 4.2.** Each lowers its count in the coverage test. Tests: owner, reader and outsider matrix per function, plus the R5 re-check for deferred work.
 3. **Audience writes and picker UI** behind `FES_THREAD_AUDIENCES`. New chats get `workspaceId` only after section 6 ships (stamping it is what makes a chat admin readable). Tests: workspace member of A reads a Workspace chat, member of B denied, removed member denied, personal chat never changes audience without an explicit move.
 4. **Selected people** (`threadParticipants`, "Shared with me" paginated list, full-history disclosure). Tests: participant reads and posts, turn runs as the poster with the poster's connectors, removal cuts access mid-turn (R5).
 5. **Team admin screens and writers** (tables, helpers and the Team read grant are already in slice 1). Tests: only admins create, add, remove or archive; removal and archive revoke at once; chat tool and screen call the same internal mutations.
@@ -190,7 +203,9 @@ Every slice: flags default off, backend bun suite, vitest twice in parallel mode
 ## 10. Open decisions for David
 
 Before slice 2 and 3:
-1. Who leaves with a chat when its owner leaves the workspace: the chat stays in the workspace (company record) or follows the person? This design assumes it stays, readable by admins, and the departed person loses access.
+1. Who leaves with a chat when its owner leaves the workspace: the chat stays in the workspace (company record) or follows the person? This design assumes it stays, readable by admins, and the departed person loses access. Cases to decide:
+   - Today the owner rule comes first, so a departed owner keeps full access to a workspace chat, including when they now hold an active seat in another workspace. If the chat stays with the company, ownership must transfer (to whom: an admin, the workspace owner?) or the owner rule must also require an active seat in `thread.workspaceId`.
+   - Personal chats (no `workspaceId`) always stay with the person.
 2. Do new chats of a workspace member land in the workspace by default (admin readable after the notice), or start personal? The decided label suggests workspace; confirm, because this is what makes chats admin readable.
 3. Do Team and Workspace audiences let members post, or only read? Owner/Participant/Viewer roles are not decided.
 
@@ -207,7 +222,7 @@ Before later slices:
 ## 11. Risks
 
 - **Silent exposure through stamping.** Writing `workspaceId` on a chat is what makes it admin readable. Mitigation: no backfill, no stamping until section 6, a test that existing rows never gain the field.
-- **Missed call site.** One hand-written owner check left behind either blocks a participant or, worse, a widened copy leaks. Mitigation: slice 2 lint test plus the owner/stranger matrix.
+- **Missed call site.** One hand-written owner check left behind either blocks a participant or, worse, a widened copy leaks. Mitigation: the coverage test (explicit list, fails on anything new), the 4.2 list as a flag-on gate, and the owner/reader/outsider matrix.
 - **Whose tools run.** A participant's message must run the turn with the poster's identity, agent permissions, connectors and quota, never the owner's. Mitigation: slice 4 tests assert the actor on every tool call and approval.
 - **Memory and search leakage.** Owner memory, history search and suggestions read the owner's threads; once others post there, their words could flow into the owner's memory. Mitigation: memory indexes only the owner's own messages in shared chats [proposal].
 - **Reactive cost (R1).** Shared lists must be indexed and paginated; participant changes must not invalidate the owner's sidebar query.
