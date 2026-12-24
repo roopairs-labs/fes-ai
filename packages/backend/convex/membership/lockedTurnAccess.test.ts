@@ -21,6 +21,7 @@ import { encryptSecret } from "../inference/crypto";
 import { MODEL_IDS } from "../inference/billing";
 import schema from "../schema";
 import { ACCESS_ENDED_NOTICE } from "./guard";
+import { LOCKED_EMPTY_PROMPT_MESSAGE } from "../lockedInference";
 
 /* Locked-thread turns (/locked-stream, convex/lockedInference.ts) re-check
    access for the life of the turn, not only at entry. A fake OpenRouter
@@ -1299,5 +1300,68 @@ describe("a photo sent with no words reaches the model on the user's turn", () =
     ]);
     expect(res.status).toBe(400);
     expect(sent).toHaveLength(0);
+  }, 60_000);
+});
+
+describe("a locked turn with nothing to answer is refused before anything runs", () => {
+  const photo = "data:image/png;base64,AAAA";
+  const prior = [{ role: "user", content: "identify a part" }, { role: "assistant", content: "please send a photo" }];
+  const post = (t: T, body: unknown) =>
+    t.withIdentity(BOB).fetch("/locked-stream", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  test.each([
+    ["blank text, no images (first turn)", [{ role: "user", content: "" }]],
+    ["whitespace only, no images, after earlier turns", [...prior, { role: "user", content: "  \n\t" }]],
+    ["blank text with an empty images list", [{ role: "user", content: "", images: [] }]],
+    ["no content at all", [{ role: "user" }]],
+    ["ends on the reply (an older tab retrying a photo-only prompt)", prior],
+    ["a last message that isn't an object", [...prior, null]],
+  ])("%s: plain 400, no read, no model call, nothing written", async (_label, messages) => {
+    const t = setup();
+    const ids = await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const before = await t.run((ctx) => ctx.db.get(ids.assistantId));
+    const res = await post(t, { threadId: ids.threadId, assistantId: ids.assistantId, model: "Fast", thinking: false, messages, attemptId: "attempt-1" });
+    expect(res.status).toBe(400);
+    expect(JSON.parse((await res.text()).trim())).toEqual({ t: "error", message: LOCKED_EMPTY_PROMPT_MESSAGE });
+    expect(requests).toHaveLength(0);
+    expect(await t.run((ctx) => ctx.db.get(ids.assistantId))).toEqual(before);
+  }, 60_000);
+
+  test("refused before any read: a thread that doesn't exist still gets the prompt message", async () => {
+    const t = setup();
+    await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const res = await post(t, { threadId: "not-a-thread", assistantId: "not-a-reply", model: "Fast", thinking: false, messages: [{ role: "user", content: " " }] });
+    expect(res.status).toBe(400);
+    expect(JSON.parse((await res.text()).trim()).message).toBe(LOCKED_EMPTY_PROMPT_MESSAGE);
+    expect(requests).toHaveLength(0);
+  }, 60_000);
+
+  test.each([
+    ["a photo with no words", [{ role: "user", content: "", images: [photo] }]],
+    ["a photo with no words after earlier turns", [...prior, { role: "user", content: "", images: [photo] }]],
+    ["text (an older tab, no attempt id, legacy row)", [{ role: "user", content: "check the walk-in" }]],
+  ])("still runs: %s", async (label, messages) => {
+    const t = setup();
+    const legacy = label.startsWith("text");
+    const ids = await seed(t, { legacyRow: legacy });
+    const requests = fakeOpenRouter(async () => {});
+    const res = await post(t, {
+      threadId: ids.threadId,
+      assistantId: ids.assistantId,
+      model: "Fast",
+      thinking: false,
+      messages,
+      ...(legacy ? {} : { attemptId: "attempt-1" }),
+    });
+    expect(res.status).toBe(200);
+    await res.text();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(requests).toHaveLength(1);
   }, 60_000);
 });

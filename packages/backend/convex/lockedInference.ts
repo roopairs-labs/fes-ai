@@ -218,6 +218,29 @@ export async function readJsonBounded(
   }
 }
 
+/** A locked turn has to end on something to answer. */
+export const LOCKED_EMPTY_PROMPT_MESSAGE = "Type a message or add a photo to send.";
+
+/**
+ * Why this turn has nothing to answer, or null. The last message must be
+ * the user's, with text or with images (a photo sent on its own is a
+ * prompt); anything else would run the model on no input, so it is refused
+ * before any read, preflight or model call. Every tab ends a turn on the
+ * user's prompt (blank rows are dropped before sending); the one shape that
+ * doesn't is an older tab retrying a photo-only prompt whose photo it never
+ * kept, which must not rerun without it.
+ */
+export function lockedPromptProblem(messages: readonly WireMessage[]): string | null {
+  const last: unknown = messages[messages.length - 1];
+  if (last === null || typeof last !== "object") return LOCKED_EMPTY_PROMPT_MESSAGE;
+  const { role, content, images } = last as Partial<WireMessage>;
+  if (role !== "user") return LOCKED_EMPTY_PROMPT_MESSAGE;
+  const hasText = typeof content === "string" && content.trim().length > 0;
+  // A non-array `images` is checked (and refused) by the image caps.
+  const hasImages = images !== undefined && !(Array.isArray(images) && images.length === 0);
+  return hasText || hasImages ? null : LOCKED_EMPTY_PROMPT_MESSAGE;
+}
+
 /* ---- the handler ----------------------------------------------------- */
 
 function parseBody(raw: unknown) {
@@ -279,6 +302,10 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         status: 400,
       }),
     );
+  }
+  const promptProblem = lockedPromptProblem(parsed.messages);
+  if (promptProblem) {
+    return withCors(new Response(line({ t: "error", message: promptProblem }), { status: 400 }));
   }
   const {
     threadId,
