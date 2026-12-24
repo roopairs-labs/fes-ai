@@ -38,6 +38,7 @@ import { mergeThreadRows } from "@/lib/paged-lists";
 import { usePendingDeleteIds } from "@/lib/toasts";
 
 const MAX_RESULTS = 50;
+const NO_HITS: readonly never[] = [];
 
 /* How much of the library the first render mounts. The scroller folds at
    max-h-80 (~9 rows), so this covers the fold with headroom — the rest
@@ -254,7 +255,7 @@ export function SearchModal({
   const titleHits = !deepQuery
     ? undefined
     : !remoteQuery.text || titleResult.failed
-      ? []
+      ? NO_HITS
       : titleResult.data;
   const freshTitleHits =
     Boolean(query) && deepQuery === query ? titleHits : undefined;
@@ -322,7 +323,7 @@ export function SearchModal({
   const deepHits = !deepQuery
     ? undefined
     : !remoteQuery.text || deepResult.failed
-      ? []
+      ? NO_HITS
       : deepResult.data;
   const deepFresh = Boolean(query) && deepQuery === query && deepHits !== undefined;
 
@@ -340,7 +341,7 @@ export function SearchModal({
     unresolvedIds.length > 0 ? { threadIds: unresolvedIds } : "skip",
     "Search results",
   );
-  const extraThreads = extraResult.failed ? [] : extraResult.data;
+  const extraThreads = extraResult.failed ? NO_HITS : extraResult.data;
   const remoteFailed =
     titleResult.failed || deepResult.failed || extraResult.failed;
   /* Settled once every server pass for this query has answered: until then
