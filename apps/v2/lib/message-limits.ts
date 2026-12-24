@@ -2,13 +2,22 @@
    wording come from the server's own module (convex/messageLimits.ts), so
    the composer refuses exactly what the server would. */
 import {
+  ATTACHMENTS_TOO_LONG_ERROR,
   MAX_MESSAGE_BYTES,
   MESSAGE_TOO_LONG_ERROR,
   messageByteLength,
+  messageRowBytes,
   sealedMessageBytes,
 } from "@whirl/backend/convex/messageLimits";
 
-export { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR, messageByteLength, sealedMessageBytes };
+export {
+  ATTACHMENTS_TOO_LONG_ERROR,
+  MAX_MESSAGE_BYTES,
+  MESSAGE_TOO_LONG_ERROR,
+  messageByteLength,
+  messageRowBytes,
+  sealedMessageBytes,
+};
 
 /**
  * Whether a draft is over the limit as it would be stored: the trimmed text
@@ -21,4 +30,13 @@ export function isOverMessageLimit(
 ): boolean {
   const bytes = messageByteLength(text.trim());
   return (sealed ? sealedMessageBytes(bytes) : bytes) > MAX_MESSAGE_BYTES;
+}
+
+/**
+ * Whether a normal chat's message is over the limit once the text read from
+ * its files is counted: the body plus its attachments as the server stores
+ * them (messageRowBytes). Locked chats store no attachments.
+ */
+export function isOverRowLimit(text: string, attachments: readonly unknown[]): boolean {
+  return messageRowBytes(text.trim(), attachments) > MAX_MESSAGE_BYTES;
 }

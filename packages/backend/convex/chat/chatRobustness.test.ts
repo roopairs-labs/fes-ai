@@ -7,6 +7,7 @@ import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { LOCKED_THREAD_TITLE } from "../lockedThreads";
+import { ATTACHMENTS_TOO_LONG_ERROR } from "../messageLimits";
 import { EMPTY_MESSAGE_ERROR, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR } from "../turns";
 
 /* Chat send path hardening (docs/fes/convex-standard.md section 8):
@@ -116,6 +117,33 @@ describe("send: empty and oversize bodies", () => {
     await expect(
       t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content }),
     ).rejects.toThrow(MESSAGE_TOO_LONG_ERROR);
+  });
+
+  test("text read from attachments counts toward the row limit, on send and on the queue", async () => {
+    const t = setup();
+    const before = await counts(t);
+    // Each file's text is within its own cap; together with the body they
+    // can't fit in one row.
+    const attachments = [0, 1].map((i) => ({
+      id: `att_${i}`,
+      name: `notes-${i}.txt`,
+      size: 600_000,
+      type: "text/plain",
+      text: "b".repeat(600_000),
+    }));
+    await expect(
+      t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "summarize these", attachments }),
+    ).rejects.toThrow(ATTACHMENTS_TOO_LONG_ERROR);
+    const { threadId } = await seedThread(t, { status: "streaming", content: "" });
+    await expect(
+      t.withIdentity(BOB).mutation(api.messageQueue.enqueue, { threadId, content: "summarize these", attachments }),
+    ).rejects.toThrow(ATTACHMENTS_TOO_LONG_ERROR);
+    expect((await counts(t)).queued).toBe(before.queued);
+    // One of them fits.
+    const res = await t
+      .withIdentity(BOB)
+      .mutation(api.messages.sendUserMessage, { content: "summarize this", attachments: attachments.slice(0, 1) });
+    expect(res.threadId).toBeTruthy();
   });
 
   test("a normal message still sends", async () => {

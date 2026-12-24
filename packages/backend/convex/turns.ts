@@ -6,10 +6,12 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { profileFor } from "./membership/guard";
 import {
+  ATTACHMENTS_TOO_LONG_ERROR,
   EMPTY_MESSAGE_ERROR,
   MAX_MESSAGE_BYTES,
   MESSAGE_TOO_LONG_ERROR,
   messageByteLength,
+  messageRowBytes,
 } from "./messageLimits";
 import { recordFileThreads } from "./uploads/ownership";
 import type {
@@ -43,7 +45,7 @@ export const LIVE_ASSISTANT_STATUSES: ReadonlySet<string> = RUNNING_STATUSES;
 /* The body limits live in messageLimits.ts, shared with the composer. Over
    the byte limit a send used to fail with an opaque storage error the user
    could retry forever. */
-export { EMPTY_MESSAGE_ERROR, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR };
+export { ATTACHMENTS_TOO_LONG_ERROR, EMPTY_MESSAGE_ERROR, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR };
 
 /**
  * Refuse a send that has nothing in it, or more than a message row can
@@ -60,6 +62,10 @@ export function assertSendableContent(
   }
   if (messageByteLength(content) > MAX_MESSAGE_BYTES) {
     throw new ConvexError(MESSAGE_TOO_LONG_ERROR);
+  }
+  // The text read from text files and documents rides in the same row.
+  if (messageRowBytes(content, attachments) > MAX_MESSAGE_BYTES) {
+    throw new ConvexError(ATTACHMENTS_TOO_LONG_ERROR);
   }
 }
 

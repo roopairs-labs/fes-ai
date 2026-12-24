@@ -9,6 +9,8 @@ export const MAX_MESSAGE_BYTES = 1_000_000;
 export const EMPTY_MESSAGE_ERROR = "Type a message or attach a file to send.";
 export const MESSAGE_TOO_LONG_ERROR =
   "This message is too long to send. Attach it as a file instead.";
+export const ATTACHMENTS_TOO_LONG_ERROR =
+  "This message and the text read from its files are too long to send together. Send fewer or shorter files.";
 
 /** A body's size as the limit counts it: UTF-8 bytes, not characters. */
 export function messageByteLength(text: string): number {
@@ -24,4 +26,16 @@ export function messageByteLength(text: string): number {
  */
 export function sealedMessageBytes(plainBytes: number): number {
   return 5 + 16 + 1 + Math.ceil((4 * (plainBytes + 16)) / 3);
+}
+
+/**
+ * What a sent message adds to its row, as the limit counts it: the body
+ * plus its attachments as stored (JSON), which carries the text read from
+ * text files and converted documents. The row also holds a few small
+ * fields, which the 48 KiB between MAX_MESSAGE_BYTES and Convex's 1 MiB
+ * document limit covers.
+ */
+export function messageRowBytes(content: string, attachments?: readonly unknown[]): number {
+  const files = attachments && attachments.length > 0 ? messageByteLength(JSON.stringify(attachments)) : 0;
+  return messageByteLength(content) + files;
 }

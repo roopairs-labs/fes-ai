@@ -11,6 +11,7 @@ import {
   useThreadMessagePages,
   type ChatMessage,
 } from "../messages";
+import { inlineImagesRejection } from "@whirl/backend/convex/uploads/limits";
 import { ANALYTICS_EVENTS, captureEvent } from "../posthog";
 import { isSealed, open, seal } from "./crypto";
 import {
@@ -375,6 +376,10 @@ export function useLockedMessageActions() {
     }: LockedSendArgs) => {
       const key = readKey(threadId);
       if (!key) throw new Error("This chat is locked. Unlock it first.");
+      /* The server refuses the same (lockedInference.ts); checked here so
+         nothing is sealed or sent for a turn that can't run. */
+      const tooBig = inlineImagesRejection(images ?? []);
+      if (tooBig) throw new Error(tooBig);
 
       const isFirst = history.length === 0;
       /* Rechecked after sealing, right before the mutation: a relock while

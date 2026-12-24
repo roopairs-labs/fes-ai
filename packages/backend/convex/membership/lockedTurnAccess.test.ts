@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR } from "../messageLimits";
+import { MAX_INLINE_IMAGE_BYTES } from "../uploads/limits";
 import { encryptSecret } from "../inference/crypto";
 import { MODEL_IDS } from "../inference/billing";
 import schema from "../schema";
@@ -969,5 +970,37 @@ describe("each re-check works on its own", () => {
     } finally {
       clock.mockRestore();
     }
+  }, 60_000);
+});
+
+describe("inline images in a locked turn are capped before anything runs", () => {
+  /** A data URL decoding to just over `bytes`. */
+  const dataUrlOver = (bytes: number) => `data:image/gif;base64,${"A".repeat(Math.ceil(((bytes + 3) * 4) / 3 / 4) * 4)}`;
+
+  test.each([
+    ["one image over 10 MB", [dataUrlOver(MAX_INLINE_IMAGE_BYTES)], /up to 10 MB each/],
+    ["two that add up to over 12 MB", [dataUrlOver(7 * 1024 * 1024), dataUrlOver(6 * 1024 * 1024)], /up to 12 MB of images at once/],
+    ["something that isn't a data URL", [42], /can't be read/],
+  ])("%s: 413 with the reason, no model call", async (_label, images, reason) => {
+    const t = setup();
+    const ids = await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const res = await t.withIdentity(BOB).fetch("/locked-stream", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        threadId: ids.threadId,
+        assistantId: ids.assistantId,
+        model: "Fast",
+        thinking: false,
+        messages: [{ role: "user", content: "what is this part", images }],
+        attemptId: "attempt-1",
+      }),
+    });
+    expect(res.status).toBe(413);
+    const event = JSON.parse((await res.text()).trim()) as { t: string; message: string };
+    expect(event.t).toBe("error");
+    expect(event.message).toMatch(reason);
+    expect(requests).toHaveLength(0);
   }, 60_000);
 });

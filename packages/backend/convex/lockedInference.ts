@@ -35,6 +35,7 @@ import {
   gatedFetch,
 } from "./membership/accessGate";
 import { retryTransient } from "./inference/transient";
+import { inlineImagesRejection } from "./uploads/limits";
 
 /* The turn handler for locked threads.
 
@@ -223,6 +224,16 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     messages,
     attemptId: requestedAttempt,
   } = parsed;
+  // Inline images have no upload route in front of them: the same caps the
+  // tab checks (uploads/limits.ts), before anything is read or spent.
+  const imageProblem = inlineImagesRejection(
+    messages.flatMap((message): unknown[] =>
+      message.images === undefined ? [] : Array.isArray(message.images) ? message.images : [message.images],
+    ),
+  );
+  if (imageProblem) {
+    return withCors(new Response(line({ t: "error", message: imageProblem }), { status: 413 }));
+  }
 
   // Ownership, lock state and the assistant row are checked against the
   // database before a single token is spent — never against the request.

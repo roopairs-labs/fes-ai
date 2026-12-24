@@ -1,7 +1,12 @@
 import type { FunctionReturnType } from "convex/server";
 
 import type { api } from "@whirl/backend/convex/_generated/api";
-import { MAX_UPLOAD_BYTES, uploadTooLargeMessage } from "@whirl/backend/convex/uploads/limits";
+import {
+  inlineImageTooLargeMessage,
+  MAX_INLINE_IMAGE_BYTES,
+  MAX_UPLOAD_BYTES,
+  uploadTooLargeMessage,
+} from "@whirl/backend/convex/uploads/limits";
 import {
   DOCUMENT_MIME_TYPES_BY_EXTENSION,
   isExtractableDocument,
@@ -362,6 +367,13 @@ export async function prepareDirectAttachment(
 
   const rejection = directAttachmentRejection(type, file.name);
   if (rejection) throw new Error(rejection);
+  /* Checked on what actually sends (after compression): an image that
+     can't shrink, like a big GIF, rides whole inside the turn's request,
+     which has its own cap (convex/uploads/limits.ts). */
+  if (type.startsWith("image/") && file.size > MAX_INLINE_IMAGE_BYTES) {
+    throw new Error(inlineImageTooLargeMessage(file.size));
+  }
+  if (file.size > MAX_UPLOAD_BYTES) throw new Error(uploadTooLargeMessage(file.size));
 
   return {
     id: makeAttachmentId(),

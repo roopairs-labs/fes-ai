@@ -73,7 +73,12 @@ import { ModelSelect } from "./model-select";
 import { ComposerQueue, type QueuedTurn } from "./composer-queue";
 import { PasteChoiceDialog, type PasteChoice } from "./paste-choice-dialog";
 import { shouldSendOnEnter } from "@/lib/composer-keys";
-import { isOverMessageLimit, MESSAGE_TOO_LONG_ERROR } from "@/lib/message-limits";
+import {
+  ATTACHMENTS_TOO_LONG_ERROR,
+  isOverMessageLimit,
+  isOverRowLimit,
+  MESSAGE_TOO_LONG_ERROR,
+} from "@/lib/message-limits";
 import { showToast } from "@/lib/toasts";
 import { SendButton } from "./send-button";
 import { VoiceFace } from "./voice-face";
@@ -483,6 +488,13 @@ export function Composer({
          The gates go out through effectiveGates — the exact state the
          picker chip shows, never a raw level the model can't run. */
       const files = await attachments.resolve();
+      /* The text read from its files rides in the same row as the body
+         (convex/messageLimits.ts messageRowBytes); the server refuses an
+         oversized pair, so say why here and keep the draft and tray. */
+      if (!isLocked && isOverRowLimit(text, files)) {
+        showToast(ATTACHMENTS_TOO_LONG_ERROR);
+        return;
+      }
       /* Mentions leave as structured payload — the server only trusts ids
          it can verify, never the "@Name" text. */
       const mentions: ComposerMentions = {

@@ -4,12 +4,17 @@ import { describe, expect, test } from "bun:test";
 
 import { seal } from "./locked/crypto";
 import {
+  ATTACHMENTS_TOO_LONG_ERROR,
   isOverMessageLimit,
+  isOverRowLimit,
   MAX_MESSAGE_BYTES,
   MESSAGE_TOO_LONG_ERROR,
   sealedMessageBytes,
 } from "./message-limits";
-import { MAX_MESSAGE_BYTES as SERVER_MAX } from "@whirl/backend/convex/turns";
+import {
+  ATTACHMENTS_TOO_LONG_ERROR as SERVER_ATTACHMENTS_ERROR,
+  MAX_MESSAGE_BYTES as SERVER_MAX,
+} from "@whirl/backend/convex/turns";
 
 const newKey = () =>
   crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
@@ -50,5 +55,20 @@ describe("the composer's message size limit", () => {
     while (sealedMessageBytes(n) > MAX_MESSAGE_BYTES) n -= 1;
     expect(isOverMessageLimit("a".repeat(n), { sealed: true })).toBe(false);
     expect(isOverMessageLimit("a".repeat(n + 1), { sealed: true })).toBe(true);
+  });
+});
+
+describe("text read from attachments counts toward the same row", () => {
+  const file = (chars: number) => ({ id: "a", name: "notes.txt", size: chars, type: "text/plain", storageId: "s", text: "b".repeat(chars) });
+
+  test("same wording as the server", () => {
+    expect(ATTACHMENTS_TOO_LONG_ERROR).toBe(SERVER_ATTACHMENTS_ERROR);
+  });
+
+  test("body plus attachment text over the limit is refused; each alone fits", () => {
+    expect(isOverRowLimit("summarize", [file(600_000)])).toBe(false);
+    expect(isOverRowLimit("summarize", [file(600_000), file(600_000)])).toBe(true);
+    expect(isOverRowLimit("a".repeat(600_000), [file(600_000)])).toBe(true);
+    expect(isOverRowLimit("a".repeat(600_000), [])).toBe(false);
   });
 });
