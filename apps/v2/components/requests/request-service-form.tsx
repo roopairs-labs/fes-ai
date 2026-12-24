@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { ConvexError } from "convex/values";
 import { IconCircleCheckFilled, IconPhoneFilled } from "@tabler/icons-react";
 import {
   LIMITS,
@@ -87,13 +88,17 @@ export function CallCompany({ company }: { company: ServiceRequestCompany }) {
   );
 }
 
-export function RequestRecorded({ company, onDone }: { company: ServiceRequestCompany; onDone: () => void }) {
+export function RequestRecorded({ company, onDone, onAnother }: {
+  company: ServiceRequestCompany; onDone: () => void; onAnother?: () => void;
+}) {
   return (
     <div className="flex flex-col items-start gap-2" role="status">
       <IconCircleCheckFilled size={24} />
       <p className="text-sm font-medium">{RECORDED_LINE}</p>
       <p className="text-[13px] text-muted-foreground">{NOT_SENT_LINE}</p>
       <CallCompany company={company} />
+      <a href="/requests" className="text-[13px] underline">View team requests</a>
+      {onAnother && <Button variant="outline" onClick={onAnother}>Start another job</Button>}
       <Button onClick={onDone} className="mt-2 self-end">
         Done
       </Button>
@@ -107,129 +112,135 @@ export function RequestServiceForm({
   company,
   prefill,
   defaultContactName = "",
+  saving = false,
   onSubmit,
   onCancel,
 }: {
   company: ServiceRequestCompany;
   prefill?: RequestPrefill;
   defaultContactName?: string;
+  saving?: boolean;
   onSubmit: (value: ServiceRequestInput) => Promise<void>;
   onCancel: () => void;
 }) {
   const [fields, setFields] = useState<RequestFields>(() => initialFields(prefill, defaultContactName));
-  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const set = (key: keyof RequestFields) => (event: { target: { value: string } }) =>
     setFields((prev) => ({ ...prev, [key]: event.target.value }));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving || inFlight.current) return;
     const built = buildRequest(fields, company);
     if (!built.ok) {
       setError(built.message);
       return;
     }
-    setBusy(true);
+    inFlight.current = true;
     setError(null);
     try {
       await onSubmit(built.value);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't save that. Try again.");
+      const message = err instanceof ConvexError && typeof err.data === "object" && err.data?.message;
+      setError(typeof message === "string" ? message : err instanceof Error ? err.message : "Couldn't save that. Try again.");
     } finally {
-      setBusy(false);
+      inFlight.current = false;
     }
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3" aria-label={`Request service from ${company.name}`}>
-      <div className="rounded-lg bg-foreground/[0.04] px-3 py-2">
-        <div className="text-sm font-medium">{company.name}</div>
-        {company.sourceLabel && <div className="text-[12px] text-muted-foreground">{company.sourceLabel}</div>}
-        <div className="mt-1">
-          <CallCompany company={company} />
+    <form onSubmit={submit} aria-label={`Request service from ${company.name}`}>
+      <fieldset disabled={saving} className="flex min-w-0 flex-col gap-3">
+        <div className="rounded-lg bg-foreground/[0.04] px-3 py-2">
+          <div className="text-sm font-medium">{company.name}</div>
+          {company.sourceLabel && <div className="text-[12px] text-muted-foreground">{company.sourceLabel}</div>}
+          <div className="mt-1">
+            <CallCompany company={company} />
+          </div>
         </div>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <label className={FIELD + " col-span-2"}>
-          Equipment
-          <Input name="equipment" required maxLength={LIMITS.equipment} value={fields.equipment} onChange={set("equipment")} placeholder="Walk-in cooler" />
-        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className={FIELD + " col-span-2"}>
+            Equipment
+            <Input name="equipment" required maxLength={LIMITS.equipment} value={fields.equipment} onChange={set("equipment")} placeholder="Walk-in cooler" />
+          </label>
+          <label className={FIELD}>
+            Brand
+            <Input name="brand" maxLength={LIMITS.brand} value={fields.brand} onChange={set("brand")} />
+          </label>
+          <label className={FIELD}>
+            Model
+            <Input name="model" maxLength={LIMITS.model} value={fields.model} onChange={set("model")} />
+          </label>
+        </div>
         <label className={FIELD}>
-          Brand
-          <Input name="brand" maxLength={LIMITS.brand} value={fields.brand} onChange={set("brand")} />
+          What&apos;s wrong?
+          <textarea
+            name="problem"
+            required
+            rows={3}
+            maxLength={LIMITS.problem}
+            value={fields.problem}
+            onChange={set("problem")}
+            className="w-full rounded-lg bg-transparent px-3 py-2 text-sm ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
         </label>
-        <label className={FIELD}>
-          Model
-          <Input name="model" maxLength={LIMITS.model} value={fields.model} onChange={set("model")} />
-        </label>
-      </div>
-      <label className={FIELD}>
-        What&apos;s wrong?
-        <textarea
-          name="problem"
-          required
-          rows={3}
-          maxLength={LIMITS.problem}
-          value={fields.problem}
-          onChange={set("problem")}
-          className="w-full rounded-lg bg-transparent px-3 py-2 text-sm ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
-      </label>
-      <fieldset className="flex flex-col gap-1 text-[13px]">
-        <legend className="mb-1">How urgent?</legend>
-        <div className="flex flex-wrap gap-1.5">
-          {SERVICE_REQUEST_URGENCIES.map((urgency) => (
-            <label
-              key={urgency}
-              className="flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ring-border has-checked:bg-foreground has-checked:text-surface"
-            >
-              <input
-                type="radio"
-                name="urgency"
-                value={urgency}
-                checked={fields.urgency === urgency}
-                onChange={set("urgency")}
-                className="sr-only"
-              />
-              {URGENCY_LABELS[urgency]}
-            </label>
-          ))}
+        <fieldset className="flex flex-col gap-1 text-[13px]">
+          <legend className="mb-1">How urgent?</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {SERVICE_REQUEST_URGENCIES.map((urgency) => (
+              <label
+                key={urgency}
+                className="flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ring-border has-checked:bg-foreground has-checked:text-surface"
+              >
+                <input
+                  type="radio"
+                  name="urgency"
+                  value={urgency}
+                  checked={fields.urgency === urgency}
+                  onChange={set("urgency")}
+                  className="sr-only"
+                />
+                {URGENCY_LABELS[urgency]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="grid grid-cols-2 gap-2">
+          <label className={FIELD}>
+            Site name
+            <Input name="siteName" maxLength={LIMITS.siteName} value={fields.siteName} onChange={set("siteName")} />
+          </label>
+          <label className={FIELD}>
+            ZIP
+            <Input name="zip" required inputMode="numeric" maxLength={10} value={fields.zip} onChange={set("zip")} />
+          </label>
+          <label className={FIELD}>
+            Contact name
+            <Input name="contactName" required maxLength={LIMITS.contactName} value={fields.contactName} onChange={set("contactName")} />
+          </label>
+          <label className={FIELD}>
+            Contact phone
+            <Input name="contactPhone" required type="tel" maxLength={LIMITS.contactPhone} value={fields.contactPhone} onChange={set("contactPhone")} />
+          </label>
+        </div>
+        <p className="text-[12.5px] text-muted-foreground">
+          Submitting records this request for your team. {NOT_SENT_LINE}
+        </p>
+        {error && (
+          <p role="alert" className="text-[13px] text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="submit">
+            {saving ? "Saving" : "Submit request"}
+          </Button>
         </div>
       </fieldset>
-      <div className="grid grid-cols-2 gap-2">
-        <label className={FIELD}>
-          Site name
-          <Input name="siteName" maxLength={LIMITS.siteName} value={fields.siteName} onChange={set("siteName")} />
-        </label>
-        <label className={FIELD}>
-          ZIP
-          <Input name="zip" required inputMode="numeric" maxLength={10} value={fields.zip} onChange={set("zip")} />
-        </label>
-        <label className={FIELD}>
-          Contact name
-          <Input name="contactName" required maxLength={LIMITS.contactName} value={fields.contactName} onChange={set("contactName")} />
-        </label>
-        <label className={FIELD}>
-          Contact phone
-          <Input name="contactPhone" required type="tel" maxLength={LIMITS.contactPhone} value={fields.contactPhone} onChange={set("contactPhone")} />
-        </label>
-      </div>
-      <p className="text-[12.5px] text-muted-foreground">
-        Submitting records this request for your team. {NOT_SENT_LINE}
-      </p>
-      {error && (
-        <p role="alert" className="text-[13px] text-destructive">
-          {error}
-        </p>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={busy}>
-          {busy ? "Saving" : "Submit request"}
-        </Button>
-      </div>
     </form>
   );
 }

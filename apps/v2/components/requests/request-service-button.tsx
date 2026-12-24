@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useAuth } from "@clerk/nextjs";
+import { usePathname } from "next/navigation";
 import { IconTool } from "@tabler/icons-react";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
-import type { ServiceRequestCompany } from "@whirl/backend/convex/serviceRequests/validators";
-import { useMutation } from "convex/react";
+import { nextServiceJobKey, type ServiceRequestCompany } from "@whirl/backend/convex/serviceRequests/validators";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { ICON_ACTION } from "@/components/thread/fes/listing-row";
@@ -21,30 +23,28 @@ export function boundWorkspace(openedIn: string | null, member: { workspaceId: s
   return openedIn !== null && member?.workspaceId === openedIn ? openedIn : null;
 }
 
-/** One per opened form: the server returns the first row for a retried key. */
+/** A card without a saved address must never share a key with another opened form. */
 export function newRequestKey(): string {
   return crypto.randomUUID();
 }
 
-type RequestServiceProps = { company: ServiceRequestCompany; prefill?: RequestPrefill };
+type Card = { company: ServiceRequestCompany; prefill?: RequestPrefill; savedPhase?: string; companyId?: string };
+type Opened = { workspaceId: string; path: string; card: string };
 
-/* "Request service" on a Service Company row. Only team members see it
-   (no provider or no workspace, no button: shared transcripts and tests
-   stay as they were). The dialog and its mutation mount only once it's opened, bound to
-   the workspace it opened in; a workspace change closes it, and the server
-   refuses a submission that arrives after one. */
-export function RequestServiceButton(props: RequestServiceProps) {
+export function RequestServiceButton(props: Card) {
   const access = useWorkspaceModules();
   if (access.kind !== "ready" || !access.requests) return null;
   return <GrantedRequestServiceButton {...props} />;
 }
 
-function GrantedRequestServiceButton({ company, prefill }: RequestServiceProps) {
+function GrantedRequestServiceButton({ company, prefill, savedPhase, companyId }: Card) {
   const member = useTeamMember();
-  const [openedIn, setOpenedIn] = useState<string | null>(null);
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const card = JSON.stringify([savedPhase, company.source, companyId]);
+  const openedIn = opened?.workspaceId ?? null;
   const workspaceId = boundWorkspace(openedIn, member);
   // Forget a dialog whose workspace went away, so switching back never revives it.
-  if (openedIn !== null && workspaceId === null) setOpenedIn(null);
+  if (opened && (workspaceId === null || opened.card !== card)) setOpened(null);
   // No workspace yet means nothing to bind a request to.
   const current = member?.workspaceId ?? null;
   if (current === null) return null;
@@ -52,7 +52,7 @@ function GrantedRequestServiceButton({ company, prefill }: RequestServiceProps) 
     <>
       <button
         type="button"
-        onClick={() => setOpenedIn(current)}
+        onClick={() => setOpened({ workspaceId: current, path: window.location.pathname, card })}
         aria-label={`Request service from ${company.name}`}
         title="Request service"
         className={ICON_ACTION}
@@ -60,39 +60,70 @@ function GrantedRequestServiceButton({ company, prefill }: RequestServiceProps) 
         <IconTool size={16} />
         <span className="sr-only">Request service</span>
       </button>
-      {workspaceId !== null && (
+      {opened && workspaceId !== null && opened.card === card && (
         <RequestServiceDialog
           key={workspaceId}
           workspaceId={workspaceId}
           company={company}
           prefill={prefill}
-          onClose={() => setOpenedIn(null)}
+          path={opened.path}
+          savedPhase={savedPhase}
+          companyId={companyId}
+          onClose={() => setOpened(null)}
         />
       )}
     </>
   );
 }
 
-function RequestServiceDialog({
-  workspaceId,
-  company,
-  prefill,
-  onClose,
-}: {
-  workspaceId: string;
-  company: ServiceRequestCompany;
-  prefill?: RequestPrefill;
-  onClose: () => void;
-}) {
-  const create = useMutation(api.serviceRequests.requests.create);
-  const [requestKey] = useState(newRequestKey);
+type DialogProps = Card & { workspaceId: string; path: string; onClose: () => void };
+
+export function sameRequestContext(
+  creator: string | null | undefined,
+  userId: string | null | undefined,
+  openedPath: string,
+  path: string | null,
+) {
+  return !!creator && creator === userId && openedPath === path;
+}
+
+function RequestServiceDialog(props: DialogProps) {
+  const { userId } = useAuth();
+  const path = usePathname();
+  const [creator] = useState(userId);
+  const stale = !sameRequestContext(creator, userId, props.path, path);
+  const { onClose } = props;
+  useEffect(() => {
+    if (stale) onClose();
+  }, [stale, onClose]);
+  if (stale || !creator) return null;
+  return <CardDialog {...props} creator={creator} />;
+}
+
+type Attempt = { receipt: boolean; key: string };
+
+function CardDialog(props: DialogProps & { creator: string }) {
+  const { company, creator, workspaceId, savedPhase, companyId, path, onClose } = props;
+  const threadId = threadIdFromPath(path) as Id<"threads"> | null;
+  const savedCard = threadId && savedPhase && companyId ? { threadId, savedPhase, companyId } : null;
+  const recovered = useQuery(
+    api.serviceRequests.requests.cardAttempt,
+    savedCard
+      ? {
+          ...savedCard,
+          source: company.source,
+          expectedCreator: creator,
+          workspaceId: workspaceId as Id<"workspaces">,
+        }
+      : "skip",
+  );
+  const [ephemeral] = useState(() => ({ key: newRequestKey(), receipt: false }));
+  const attempt = savedCard ? recovered : ephemeral;
   const [saving, setSaving] = useState(false);
-  const [done, setDone] = useState(false);
   return (
     <Dialog
       open
       onOpenChange={(next) => {
-        // Closing mid-save would hide whether it was recorded.
         if (!next && !saving) onClose();
       }}
     >
@@ -101,31 +132,84 @@ function RequestServiceDialog({
           <DialogTitle>Request service</DialogTitle>
           <DialogDescription>Record a service request for your team.</DialogDescription>
         </DialogHeader>
-        {done ? (
-          <RequestRecorded company={company} onDone={onClose} />
+        {attempt === undefined ? (
+          <p role="status">Checking for a recorded request…</p>
+        ) : attempt === null ? (
+          <p role="alert">This chat or account changed. Close this request and start again.</p>
         ) : (
-          <RequestServiceForm
-            company={company}
-            {...(prefill ? { prefill } : {})}
-            onCancel={onClose}
-            onSubmit={async (value) => {
-              const threadId = threadIdFromPath(window.location.pathname);
-              setSaving(true);
-              try {
-                await create({
-                  ...value,
-                  workspaceId: workspaceId as Id<"workspaces">,
-                  requestKey,
-                  ...(threadId ? { threadId: threadId as Id<"threads"> } : {}),
-                });
-              } finally {
-                setSaving(false);
-              }
-              setDone(true);
-            }}
+          <CardJob
+            {...props}
+            attempt={attempt}
+            threadId={threadId}
+            saved={!!savedCard}
+            saving={saving}
+            setSaving={setSaving}
           />
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function CardJob({
+  company,
+  prefill,
+  creator,
+  workspaceId,
+  path,
+  onClose,
+  attempt,
+  saved,
+  threadId,
+  saving,
+  setSaving,
+}: DialogProps & {
+  creator: string;
+  attempt: Attempt;
+  saved: boolean;
+  threadId: Id<"threads"> | null;
+  saving: boolean;
+  setSaving: (value: boolean) => void;
+}) {
+  const create = useMutation(api.serviceRequests.requests.createBound);
+  // Pin this draft to the job it opened on, even if another tab submits first.
+  const [job, setJob] = useState(attempt);
+  if (job.receipt) {
+    const nextKey = saved ? nextServiceJobKey(job.key) : null;
+    return (
+      <RequestRecorded
+        company={company}
+        onDone={onClose}
+        onAnother={nextKey || !saved ? () => setJob({ receipt: false, key: nextKey ?? newRequestKey() }) : undefined}
+      />
+    );
+  }
+  return (
+    <RequestServiceForm
+      key={job.key}
+      company={company}
+      prefill={prefill}
+      saving={saving}
+      onCancel={onClose}
+      onSubmit={async (value) => {
+        if (window.location.pathname !== path) {
+          onClose();
+          return;
+        }
+        setSaving(true);
+        try {
+          await create({
+            ...value,
+            workspaceId: workspaceId as Id<"workspaces">,
+            expectedCreator: creator,
+            requestKey: job.key,
+            ...(threadId ? { threadId } : {}),
+          });
+          setJob({ receipt: true, key: job.key });
+        } finally {
+          setSaving(false);
+        }
+      }}
+    />
   );
 }

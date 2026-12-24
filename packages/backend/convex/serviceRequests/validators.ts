@@ -81,6 +81,13 @@ export type ServiceRequestInput = {
   contactPhone: string;
 };
 
+/** Two tabs choosing another job from the same receipt must open the same next job. */
+export function nextServiceJobKey(receiptKey: string): string | null {
+  const match = /^(svc_[0-9a-f]{48}_)([0-9]{8})$/.exec(receiptKey);
+  if (!match || match[2] === "99999999") return null;
+  return match[1] + String(Number(match[2]) + 1).padStart(8, "0");
+}
+
 export const LIMITS = {
   companyName: 120,
   companyPhone: 40,

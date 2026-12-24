@@ -233,6 +233,23 @@ describe("workspace module access", () => {
     expect(await as("bob").query(api.serviceRequests.requests.list, {})).toHaveLength(1);
   });
 
+  test("revoking Requests also blocks checking a saved card or submitting its draft", async () => {
+    const threadId = await t.run((ctx) => ctx.db.insert("threads", {
+      userId: "alice", title: "Cooler", createdAt: 1, updatedAt: 1,
+    }));
+    const apiCalls = api.serviceRequests.requests;
+    const args = { workspaceId: s.acme, expectedCreator: "alice", threadId };
+    const card = { ...args, source: "fes" as const, savedPhase: "phase-1", companyId: "bay-cold" };
+    const attempt = await as("alice").query(apiCalls.cardAttempt, card);
+    expect(attempt?.receipt).toBe(false);
+    await as("owner").mutation(api.workspaceModules.setMember, setArgs(s, "owner", "alice", "requests", false));
+    expect(await code(as("alice").query(apiCalls.cardAttempt, card))).toBe("MODULE_DISABLED");
+    expect(await code(as("alice").mutation(apiCalls.createBound, {
+      ...requestArgs(s.acme), ...args, requestKey: attempt!.key,
+    }))).toBe("MODULE_DISABLED");
+    expect(await as("bob").query(apiCalls.list, {})).toHaveLength(0);
+  });
+
   test("re-enabling restores access and each switch only touches its module", async () => {
     const { orderId, requestId } = await aliceRecords();
     await as("admin").mutation(api.workspaceModules.setMember, setArgs(s, "admin", "alice", "orders", false));

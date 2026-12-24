@@ -1,4 +1,4 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type ObjectType } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -51,43 +51,112 @@ function cleanNote(note: string | undefined): string | undefined {
 
 const REQUEST_KEY = /^[a-zA-Z0-9_-]{8,72}$/;
 
-export const create = mutation({
-  args: serviceRequestInputFields,
-  handler: async (ctx, args) => {
-    const member = await requireMember(ctx);
-    await requireModule(ctx, member, "requests");
-    const { workspaceId, requestKey, threadId, ...input } = args;
-    if (workspaceId !== member.workspaceId) {
+type CreateArgs = ObjectType<typeof serviceRequestInputFields>;
+
+async function record(ctx: MutationCtx, args: CreateArgs, expectedCreator?: string) {
+  const member = await requireMember(ctx);
+  await requireModule(ctx, member, "requests");
+  const { workspaceId, requestKey, threadId, ...input } = args;
+  if (workspaceId !== member.workspaceId) {
+    throw new ConvexError({
+      code: "WORKSPACE_CHANGED",
+      message: "Your workspace changed. Close this and start again.",
+    });
+  }
+  if (expectedCreator !== undefined && expectedCreator !== member.userId) {
+    throw invalid("Your account changed. Close this request and start again.");
+  }
+  if (!REQUEST_KEY.test(requestKey)) throw invalid("Invalid request identifier.");
+  const earlier = await ctx.db
+    .query("serviceRequests")
+    .withIndex("by_workspace_creator_key", (q) =>
+      q.eq("workspaceId", workspaceId).eq("createdBy", member.userId).eq("requestKey", requestKey),
+    )
+    .unique();
+  const checked = normalizeServiceRequest(input);
+  if (!checked.ok) throw invalid(checked.message, checked.field);
+  // Only link a chat the caller owns; anything else is dropped, not stored.
+  const thread = threadId ? await ctx.db.get(threadId) : null;
+  const ownThread = thread && thread.userId === member.userId ? thread._id : null;
+  if (expectedCreator !== undefined && threadId && !ownThread) {
+    throw invalid("This chat is no longer available. Close this request and start again.");
+  }
+  if (earlier) {
+    // Both normalized values have the same field order and omit empty optional fields.
+    const saved = normalizeServiceRequest(earlier);
+    if (
+      !saved.ok ||
+      earlier.threadId !== (ownThread ?? undefined) ||
+      JSON.stringify(saved.value) !== JSON.stringify(checked.value)
+    ) {
       throw new ConvexError({
-        code: "WORKSPACE_CHANGED",
-        message: "Your workspace changed. Close this and start again.",
+        code: "REQUEST_CHANGED",
+        message:
+          "This request was already recorded with different details. Your changes were not saved. Check Requests before starting another job.",
       });
     }
-    if (!REQUEST_KEY.test(requestKey)) throw invalid("Invalid request identifier.");
-    const earlier = await ctx.db
+    return earlier._id;
+  }
+  const now = Date.now();
+  return await ctx.db.insert("serviceRequests", {
+    ...checked.value,
+    workspaceId,
+    createdBy: member.userId,
+    requestKey,
+    ...(ownThread ? { threadId: ownThread } : {}),
+    status: "submitted",
+    statusHistory: [{ status: "submitted", at: now, by: member.userId }],
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+// Keep the original contract for already-open tabs.
+export const create = mutation({ args: serviceRequestInputFields, handler: (ctx, args) => record(ctx, args) });
+
+export const createBound = mutation({
+  args: { ...serviceRequestInputFields, expectedCreator: v.string() },
+  handler: (ctx, { expectedCreator, ...args }) => record(ctx, args, expectedCreator),
+});
+
+/** Reopening a saved card finds its latest receipt without reserving another job.
+ * The existing index sorts fixed-width job numbers in the order they were recorded. */
+export const cardAttempt = query({
+  args: {
+    workspaceId: v.id("workspaces"),
+    expectedCreator: v.string(),
+    threadId: v.id("threads"),
+    savedPhase: v.string(),
+    source: v.union(v.literal("fes"), v.literal("locator")),
+    companyId: v.string(),
+  },
+  handler: async (ctx, { workspaceId, expectedCreator, threadId, savedPhase, source, companyId }) => {
+    const member = await requireMember(ctx);
+    await requireModule(ctx, member, "requests");
+    if (
+      member.workspaceId !== workspaceId ||
+      member.userId !== expectedCreator ||
+      (await ctx.db.get(threadId))?.userId !== member.userId
+    )
+      return null;
+    if (!savedPhase || !companyId || savedPhase.length > 512 || companyId.length > 1024)
+      throw invalid("Invalid service card.");
+    const scope = JSON.stringify([workspaceId, member.userId, threadId, savedPhase, source, companyId]);
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scope));
+    const prefix =
+      "svc_" + Array.from(new Uint8Array(hash, 0, 24), (byte) => byte.toString(16).padStart(2, "0")).join("") + "_";
+    const latest = await ctx.db
       .query("serviceRequests")
       .withIndex("by_workspace_creator_key", (q) =>
-        q.eq("workspaceId", workspaceId).eq("createdBy", member.userId).eq("requestKey", requestKey),
+        q
+          .eq("workspaceId", workspaceId)
+          .eq("createdBy", member.userId)
+          .gte("requestKey", prefix + "00000000")
+          .lte("requestKey", prefix + "99999999"),
       )
+      .order("desc")
       .first();
-    if (earlier) return earlier._id;
-    const checked = normalizeServiceRequest(input);
-    if (!checked.ok) throw invalid(checked.message, checked.field);
-    // Only link a chat the caller owns; anything else is dropped, not stored.
-    const thread = threadId ? await ctx.db.get(threadId) : null;
-    const ownThread = thread && thread.userId === member.userId ? thread._id : null;
-    const now = Date.now();
-    return await ctx.db.insert("serviceRequests", {
-      ...checked.value,
-      workspaceId,
-      createdBy: member.userId,
-      requestKey,
-      ...(ownThread ? { threadId: ownThread } : {}),
-      status: "submitted",
-      statusHistory: [{ status: "submitted", at: now, by: member.userId }],
-      createdAt: now,
-      updatedAt: now,
-    });
+    return { receipt: !!latest, key: latest?.requestKey ?? prefix + "00000001" };
   },
 });
 

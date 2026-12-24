@@ -36,11 +36,13 @@ export function ListingResults({
   animate,
   mapId = "fes-map",
   live = false,
+  savedPhase,
 }: {
   result: FesResultFor<"fes_listings">;
   animate: boolean;
   /** Stable id for this saved result's map. */
   mapId?: string;
+  savedPhase?: string;
   /** The reply is still streaming, so this result just arrived. */
   live?: boolean;
 }) {
@@ -84,6 +86,7 @@ export function ListingResults({
           {shown.map((card, i) => (
             <ListingRow
               key={card.slug}
+              savedPhase={savedPhase}
               card={card}
               index={i + 1}
               selected={selected === card.slug}

@@ -2,13 +2,17 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { isValidElement } from "react";
+import { FES_RENDERERS } from "../thread/fes/renderers";
+import { FES_FIXTURES } from "@/test/fixtures/fes";
+import { LOCATOR_FIXTURES } from "@/test/fixtures/fes-locator";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { TeamAccessContext } from "@/lib/team-context";
 import { WorkspaceModulesContext } from "@/lib/workspace-modules";
 import type { AccessMe } from "@/lib/team-access";
 import { NOT_SENT_LINE } from "./request-copy";
-import { boundWorkspace, newRequestKey, RequestServiceButton } from "./request-service-button";
+import { boundWorkspace, newRequestKey, sameRequestContext, RequestServiceButton } from "./request-service-button";
 import { buildRequest, initialFields, RequestRecorded, RequestServiceForm } from "./request-service-form";
 
 const text = (markup: string) =>
@@ -75,7 +79,42 @@ describe("request service binding", () => {
     expect(boundWorkspace("w", { workspaceId: null })).toBeNull();
   });
 
-  test("each opened form gets its own key in the shape the server accepts", () => {
+  test("a different user, sign-out, or a different route abandons the open form", () => {
+    expect(sameRequestContext("alice", "alice", "/thread/A", "/thread/A")).toBe(true);
+    expect(sameRequestContext("alice", "bob", "/thread/A", "/thread/A")).toBe(false);
+    expect(sameRequestContext("alice", null, "/thread/A", "/thread/A")).toBe(false);
+    expect(sameRequestContext("alice", "alice", "/thread/A", "/thread/B")).toBe(false);
+    expect(sameRequestContext("alice", "alice", "/thread/A", "/orders")).toBe(false);
+  });
+
+  test("directory and locator renderers use the saved message and phase, never a position-only fallback", () => {
+    const listing = FES_FIXTURES.find((f) => f.id === "listings-one")!.phase;
+    const locator = LOCATOR_FIXTURES.find((f) => f.id === "locator-mixed")!.phase;
+    for (const [renderer, phase] of [
+      [FES_RENDERERS.fes_listings, listing],
+      [FES_RENDERERS.fes_locator, locator],
+    ] as const) {
+      const id = (messageId?: string, phaseIndex?: number) => {
+        const element = renderer({
+          phase,
+          messageId,
+          phaseIndex,
+          order: 7,
+          key: 0,
+          animate: false,
+          messageTerminal: true,
+        });
+        if (!isValidElement<{ savedPhase?: string }>(element)) throw new Error("Missing result card");
+        return element.props.savedPhase;
+      };
+      expect(id("message", 0)).toBe(JSON.stringify(["message", 0]));
+      expect(id("message", 1)).not.toBe(id("message", 0));
+      expect(id(undefined, 0)).toBeUndefined();
+      expect(id("message", undefined)).toBeUndefined();
+    }
+  });
+
+  test("unidentified cards get separate fallback keys in the shape the server accepts", () => {
     const a = newRequestKey();
     const b = newRequestKey();
     expect(a).not.toBe(b);
@@ -107,6 +146,48 @@ describe("request service dialog", () => {
     expect(out).toContain("Submit request");
     expect(out).not.toMatch(/dispatch|booked|scheduled for you|sent to the company\b(?! automatically)/i);
     expect(out).not.toContain("\u2014");
+  });
+
+  test("saving locks all editable fields, cancel and submit inside the same native fieldset", () => {
+    const render = (saving: boolean) =>
+      renderToStaticMarkup(
+        <RequestServiceForm company={company} saving={saving} onSubmit={async () => {}} onCancel={() => {}} />,
+      );
+    const locked = render(true);
+    const fields = locked.match(/<fieldset[^>]* disabled=""[^>]*>([\s\S]*)<\/fieldset>/)?.[1];
+    expect(fields).toBeDefined();
+    for (const name of [
+      "equipment",
+      "brand",
+      "model",
+      "problem",
+      "urgency",
+      "siteName",
+      "zip",
+      "contactName",
+      "contactPhone",
+    ]) {
+      expect(fields).toContain('name="' + name + '"');
+    }
+    expect(fields).toContain('type="submit"');
+    expect(text(locked)).toContain("Saving");
+    expect(render(false)).not.toMatch(/<fieldset[^>]* disabled/);
+  });
+
+  test("a recovered receipt offers a separate job without submitting one", () => {
+    let starts = 0;
+    const markup = renderToStaticMarkup(
+      <RequestRecorded
+        company={company}
+        onDone={() => {}}
+        onAnother={() => {
+          starts++;
+        }}
+      />,
+    );
+    expect(text(markup)).toContain("Start another job");
+    expect(markup).toContain('href="/requests"');
+    expect(starts).toBe(0);
   });
 
   test("the form source has no effect that could submit on its own", () => {
