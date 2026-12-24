@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { action, internalMutation, query } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
@@ -11,6 +11,7 @@ import {
 import { readSlotCustomer, slotBillingClient } from "./slots/billing";
 import { slotPlan } from "./slots/tables";
 import { guestOwner, normalizeRedemptionCode } from "./slots/guest";
+import { action, query } from "./membership/guard";
 
 /** Available even after sign-in so the browser's guest codes are not hidden. */
 export const guestPrizes = query({

@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
+import { mutation, query } from "./membership/guard";
 
-import { mutation, query } from "./_generated/server";
 
 // The composer's search + thinking gate choices, synced so the toggles
 // follow the user across devices — same shape as modelFavorites: one row

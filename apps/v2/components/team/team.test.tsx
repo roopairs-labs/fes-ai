@@ -110,8 +110,27 @@ describe("invites and access requests", () => {
   test("an access request offers new company (prefilled), existing workspace and deny", () => {
     const markup = renderToStaticMarkup(
       <AccessRequestCard
-        request={{ _id: "r1", email: "new@bayco.com", name: "Nia", company: "Bay Co", status: "pending", createdAt: 1 }}
-        workspaces={[{ _id: "w1", name: "Acme Kitchens" }]}
+        request={{
+          requestId: "r1" as never,
+          email: "new@bayco.com",
+          name: "Nia",
+          company: "Bay Co",
+          role: null,
+          note: null,
+          status: "pending",
+          decidedAt: null,
+          createdAt: 1,
+        }}
+        workspaces={[
+          {
+            workspaceId: "w1" as never,
+            name: "Acme Kitchens",
+            kind: "company",
+            ownerEmail: null,
+            memberCount: 1,
+            createdAt: 1,
+          },
+        ]}
         onDecide={noop}
       />,
     );

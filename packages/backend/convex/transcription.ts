@@ -1,13 +1,14 @@
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import { action, type ActionCtx } from "./_generated/server";
+import { type ActionCtx } from "./_generated/server";
 import { AI_COST_FEATURE_ID } from "./inference/billing";
 import { chargeUsage } from "./usageLedger";
 import {
   modelKeyProblemMessage,
   resolveOpenRouterKey,
 } from "./modelKeys/resolve";
+import { action } from "./membership/guard";
 
 /* Dictation. The composer records a clip, drops it in storage, and hands the
    id here; this turns it into text and throws the bytes away. One request to

@@ -3,15 +3,13 @@ import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import {
-  action,
   internalMutation,
   internalQuery,
-  mutation,
-  query,
   type ActionCtx,
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { action, mutation, query } from "./membership/guard";
 
 // Paid product ids in Autumn. Mirrors PAID_PRODUCT_IDS in inference.ts — kept
 // in sync so the admin "by plan" filter matches how the app meters users.

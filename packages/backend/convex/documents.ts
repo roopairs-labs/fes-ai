@@ -1,11 +1,6 @@
 import { ConvexError, v } from "convex/values";
 
-import {
-  internalMutation,
-  mutation,
-  query,
-  type MutationCtx,
-} from "./_generated/server";
+import { internalMutation, type MutationCtx } from "./_generated/server";
 import {
   applyFindReplaceEdits,
   findReplaceEditValidator,
@@ -15,6 +10,7 @@ import {
   readDocumentBody,
   setDocumentBody,
 } from "./artifactContent";
+import { mutation, query } from "./membership/guard";
 
 /** A single targeted edit: replace one exact, unique snippet with another. */
 export const documentEditValidator = findReplaceEditValidator;

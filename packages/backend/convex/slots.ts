@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { internalMutation, internalQuery, query } from "./_generated/server";
+import { internalMutation, internalQuery } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import {
   choosePerk,
@@ -14,6 +14,7 @@ import {
 import type { Perk } from "./slots/catalog";
 import { guestOwner } from "./slots/guest";
 import { slotPlan } from "./slots/tables";
+import { query } from "./membership/guard";
 
 async function walletFor(ctx: MutationCtx, owner: string, customerId: string) {
   const existing = await ctx.db

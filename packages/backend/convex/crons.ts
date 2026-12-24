@@ -102,4 +102,13 @@ crons.interval(
   {},
 );
 
+// Processed Clerk webhook ids are only needed to drop redeliveries; Svix
+// retries for about three days, so a week is plenty.
+crons.interval(
+  "prune clerk webhook events",
+  { hours: 1 },
+  internal.membership.emailVerification.pruneWebhookEvents,
+  {},
+);
+
 export default crons;

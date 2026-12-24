@@ -4,11 +4,9 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
-  action,
-  httpAction,
+  httpAction as publicHttpAction,
   internalMutation,
   internalQuery,
-  mutation,
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { isPaidCustomer } from "./inference/billing";
@@ -20,6 +18,7 @@ import {
   randomToken,
 } from "./inference/mcpOAuth";
 import { siteUrl } from "./site";
+import { action, mutation } from "./membership/guard";
 
 // The OAuth side of MCP servers: Dynamic Client Registration, the
 // authorization-code + PKCE flow, the redirect callback, and token refresh.
@@ -324,7 +323,7 @@ export function callbackHtml(payload: {
  * page that tells the opener and closes itself. Not Clerk-authenticated — the
  * unguessable `state` binds the callback to the user/server that started it.
  */
-export const mcpOAuthCallback = httpAction(async (ctx, request) => {
+export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");

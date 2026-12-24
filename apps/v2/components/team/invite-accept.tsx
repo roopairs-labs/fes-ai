@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useClerk, useUser } from "@clerk/nextjs";
+import { useClerk } from "@clerk/nextjs";
 import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
-import { inviteState, type InvitePreview } from "@/lib/team-access";
+import { inviteState, inviteStateForAcceptError, type InvitePreview, type InviteState } from "@/lib/team-access";
 import { teamApi } from "@/lib/team-api";
 import { InviteCard } from "./invite-card";
 
@@ -14,7 +14,6 @@ import { InviteCard } from "./invite-card";
  *  The server checks the token, expiry and the verified email again. */
 export function InviteAccept({ token }: { token: string }) {
   const { isAuthenticated, isLoading } = useConvexAuth();
-  const { user } = useUser();
   const { signOut } = useClerk();
   const router = useRouter();
   const requests = useMemo<RequestForQueries>(
@@ -33,15 +32,13 @@ export function InviteAccept({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [acceptFailure, setAcceptFailure] = useState<InviteState | null>(null);
 
-  const emails = (user?.emailAddresses ?? [])
-    .filter((address) => address.verification?.status === "verified")
-    .map((address) => address.emailAddress);
   const unavailable = result instanceof Error || slow;
   const state =
     isLoading && !unavailable
       ? "loading"
-      : inviteState({ preview, signedIn: isAuthenticated, userEmails: emails, accepted, unavailable });
+      : inviteState({ preview, signedIn: isAuthenticated, accepted, unavailable, acceptFailure });
 
   return (
     <>
@@ -55,7 +52,11 @@ export function InviteAccept({ token }: { token: string }) {
           setError(null);
           accept({ token })
             .then(() => setAccepted(true))
-            .catch((err: unknown) => setError(err instanceof Error ? err.message : "Couldn't accept. Try again."))
+            .catch((err: unknown) => {
+              const face = inviteStateForAcceptError(err);
+              if (face) setAcceptFailure(face);
+              else setError(err instanceof Error ? err.message : "Couldn't accept. Try again.");
+            })
             .finally(() => setBusy(false));
         }}
         onSignIn={() => setSigningIn(true)}

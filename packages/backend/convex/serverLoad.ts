@@ -12,13 +12,13 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
-  query,
 } from "./_generated/server";
 import {
   resolveOverloadCap,
   resolveOverloadLevel,
 } from "./inference/billing";
 import { fetchFreeUserDailyCost } from "./posthog";
+import { query } from "./membership/guard";
 
 // Read the cached free-user daily cost (USD), plus freshness metadata.
 export const getFreeCostSnapshotInternal = internalQuery({

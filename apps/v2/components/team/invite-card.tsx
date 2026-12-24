@@ -4,7 +4,7 @@ import { IconLoader2 } from "@tabler/icons-react";
 
 import { FesLogo } from "@/components/fes-logo";
 import { Button } from "@/components/ui/button";
-import { INVITE_COPY, maskEmail, ROLE_LABELS, type InvitePreview, type InviteState } from "@/lib/team-access";
+import { displayInviteEmail, INVITE_COPY, ROLE_LABELS, type InvitePreview, type InviteState } from "@/lib/team-access";
 
 /* The invite page's face for each state, presentational so tests render
    every one. invite-accept.tsx supplies the state and the handlers. */
@@ -41,7 +41,7 @@ export function InviteCard({
                 <dl className="mt-4 w-full divide-y divide-border rounded-lg border border-border text-left text-sm">
                   <div className="flex justify-between gap-3 px-4 py-2.5">
                     <dt className="text-muted-foreground">Invited email</dt>
-                    <dd data-invite-email>{maskEmail(preview.email)}</dd>
+                    <dd data-invite-email>{displayInviteEmail(preview.email)}</dd>
                   </div>
                   <div className="flex justify-between gap-3 px-4 py-2.5">
                     <dt className="text-muted-foreground">Role</dt>

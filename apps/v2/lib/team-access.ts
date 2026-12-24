@@ -13,7 +13,7 @@ export type AccessMe = {
   mode: AccessMode;
   platformAdmin?: boolean;
   member: null | {
-    workspaceId: string;
+    workspaceId: string | null;
     workspaceName: string;
     role: TeamRole;
     email: string;
@@ -124,20 +124,36 @@ export type InviteState =
   | "accepted"
   | "unavailable";
 
-/** Which face the invite page shows. */
+const ACCEPT_ERROR_STATES: Record<string, InviteState> = {
+  INVITE_EMAIL_MISMATCH: "wrong_email",
+  INVITE_USED: "used",
+  INVITE_REVOKED: "revoked",
+  INVITE_EXPIRED: "expired",
+  INVITE_INVALID: "missing",
+};
+
+/** The face for an accept failure, by the backend's error code; null
+ *  means show the error message on the ready face. */
+export function inviteStateForAcceptError(error: unknown): InviteState | null {
+  const code = (error as { data?: { code?: unknown } } | null)?.data?.code;
+  return typeof code === "string" ? (ACCEPT_ERROR_STATES[code] ?? null) : null;
+}
+
+/** Which face the invite page shows. The preview's email comes masked, so
+ *  a wrong account is only known when accept refuses it (acceptFailure). */
 export function inviteState({
   preview,
   signedIn,
-  userEmails,
   accepted = false,
   unavailable = false,
+  acceptFailure = null,
 }: {
   preview: InvitePreview | null | undefined;
   signedIn: boolean;
-  userEmails: string[];
   accepted?: boolean;
   /** The preview failed or is taking too long to load. */
   unavailable?: boolean;
+  acceptFailure?: InviteState | null;
 }): InviteState {
   if (accepted) return "accepted";
   if (preview === undefined) return unavailable ? "unavailable" : "loading";
@@ -145,11 +161,14 @@ export function inviteState({
   if (preview.status === "expired") return "expired";
   if (preview.status === "accepted" || preview.status === "used") return "used";
   if (preview.status === "revoked") return "revoked";
-  // The backend says "valid"; "pending" is accepted too.
   if (preview.status !== "valid" && preview.status !== "pending") return "missing";
   if (!signedIn) return "sign_in";
-  const want = preview.email.trim().toLowerCase();
-  return userEmails.some((email) => email.trim().toLowerCase() === want) ? "ready" : "wrong_email";
+  return acceptFailure ?? "ready";
+}
+
+/** The backend sends the invite email masked; mask it here only if not. */
+export function displayInviteEmail(email: string): string {
+  return email.includes("*") ? email : maskEmail(email);
 }
 
 export const INVITE_COPY: Record<Exclude<InviteState, "loading" | "ready" | "sign_in">, { title: string; body: string }> = {

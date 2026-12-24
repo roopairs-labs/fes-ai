@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
+import { mutation, query } from "./membership/guard";
 
-import { mutation, query } from "./_generated/server";
 
 /** Hard cap so a runaway paste can't bloat every system prompt. */
 export const MAX_PREFERENCES_LENGTH = 2000;

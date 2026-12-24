@@ -4,15 +4,14 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
-  action,
+  query as publicQuery,
   internalMutation,
   internalQuery,
-  mutation,
-  query,
   type QueryCtx,
 } from "./_generated/server";
 import { findRuntimeCustomSkill } from "./customSkills";
 import { isPaidCustomer } from "./inference/billing";
+import { action, mutation, query } from "./membership/guard";
 
 // The user-facing side of the store's Skills tab: browsing approved skills,
 // installing one, and managing the installs. Registration and review live in
@@ -71,7 +70,7 @@ async function installsBySkill(ctx: QueryCtx, userId: string) {
  * The storefront: every approved + enabled skill, alphabetical, plus (when
  * signed in) whether the caller already has it installed.
  */
-export const listStore = query({
+export const listStore = publicQuery({
   args: {},
   handler: async (ctx) => {
     const rows = await ctx.db

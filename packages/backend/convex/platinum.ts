@@ -19,11 +19,8 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
-  action,
   internalMutation,
   internalQuery,
-  mutation,
-  query,
   type QueryCtx,
 } from "./_generated/server";
 import { requireAdmin } from "./admin";
@@ -35,6 +32,7 @@ import {
 } from "./emails/platinumInvite";
 import { PLATINUM_PRODUCT_IDS } from "./inference/billing";
 import { siteUrl } from "./site";
+import { action, mutation, query } from "./membership/guard";
 
 // The Autumn product ids, as a validator. Kept literal rather than derived from
 // PLATINUM_PRODUCT_IDS because Convex validators need the shape at build time.

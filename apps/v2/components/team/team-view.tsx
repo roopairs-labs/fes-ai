@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { useMutation } from "convex/react";
+import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { showToast } from "@/lib/toasts";
 import { isTeamAdmin, type TeamMemberRow } from "@/lib/team-access";
@@ -10,6 +12,7 @@ import { useOptionalQuery } from "@/lib/use-optional-query";
 import {
   AccessRequestsPanel,
   InviteForm,
+  InviteLinkResult,
   MembersTable,
   PendingInvites,
   TeamPageFrame,
@@ -17,7 +20,7 @@ import {
 
 function toRow(row: MemberListRow): TeamMemberRow {
   return {
-    membershipId: row.membershipId ?? row._id ?? row.userId,
+    membershipId: row.membershipId,
     userId: row.userId,
     email: row.email,
     name: row.name ?? null,
@@ -47,10 +50,13 @@ export function TeamView() {
   const createInvite = useMutation(teamApi.createInvite);
   const revokeInvite = useMutation(teamApi.revokeInvite);
   const decideRequest = useMutation(teamApi.decideRequest);
+  /* Approving someone who never signed in returns an invite link instead
+     of seating them; the admin copies it to them (no email is sent). */
+  const [approvedLink, setApprovedLink] = useState<{ email: string; url: string } | null>(null);
 
-  // Self-reference for role rules: the member row whose email matches ours.
   const rows = (members ?? []).map(toRow);
-  const self = rows.find((row) => row.email.toLowerCase() === member?.email.toLowerCase());
+  // Role rules need to know which row is the caller: the server flags it.
+  const self = members?.find((row) => row.isYou);
   const actor = { userId: self?.userId ?? "", role: member?.role ?? "member" };
 
   return (
@@ -66,21 +72,34 @@ export function TeamView() {
         <MembersTable
           members={rows}
           actor={actor}
-          onSetRole={(row, role) => void setRole({ membershipId: row.membershipId, role }).catch(fail)}
-          onRemove={(row) => void removeMember({ membershipId: row.membershipId }).catch(fail)}
+          onSetRole={(row, role) => void setRole({ membershipId: row.membershipId as Id<"memberships">, role }).catch(fail)}
+          onRemove={(row) => void removeMember({ membershipId: row.membershipId as Id<"memberships"> }).catch(fail)}
         />
       )}
       {admin && <InviteForm onCreate={(args) => createInvite(args)} />}
       {admin && invites && (
-        <PendingInvites invites={invites} onRevoke={(invite) => void revokeInvite({ inviteId: invite._id }).catch(fail)} />
+        <PendingInvites invites={invites} onRevoke={(invite) => void revokeInvite({ inviteId: invite.inviteId }).catch(fail)} />
+      )}
+      {platformAdmin && approvedLink && (
+        <section aria-label="Invite link for the approved request">
+          <p className="mb-2 px-1 text-[13px] text-muted-foreground">
+            {approvedLink.email} hasn&apos;t signed in yet. Send them this link to join:
+          </p>
+          <div className="rounded-lg border border-border">
+            <InviteLinkResult url={approvedLink.url} />
+          </div>
+        </section>
       )}
       {platformAdmin && (
         <AccessRequestsPanel
           requests={requests ?? []}
           workspaces={workspaces ?? []}
           onDecide={(request, decision, placement) =>
-            void decideRequest({ requestId: request._id, decision, ...(placement ? { placement } : {}) })
-              .then(() => showToast(decision === "approve" ? `${request.email} approved` : `${request.email} denied`))
+            void decideRequest({ requestId: request.requestId, decision, ...(placement ? { placement } : {}) })
+              .then((result) => {
+                showToast(decision === "approve" ? `${request.email} approved` : `${request.email} denied`);
+                setApprovedLink(result.inviteUrl ? { email: request.email, url: result.inviteUrl } : null);
+              })
               .catch(fail)
           }
         />

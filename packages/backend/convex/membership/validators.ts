@@ -45,3 +45,8 @@ export const inviteStatusValidator = v.union(
   v.literal("used"),
   v.literal("revoked"),
 );
+
+export const workspaceKindValidator = v.union(
+  v.literal("platform"),
+  v.literal("company"),
+);

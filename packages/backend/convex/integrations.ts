@@ -1,17 +1,12 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import {
-  action,
-  mutation,
-  query,
-  type MutationCtx,
-  type QueryCtx,
-} from "./_generated/server";
+import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { isAdminIdentity, requireAdmin } from "./admin";
 import { decryptSecret } from "./inference/crypto";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
+import { action, mutation, query } from "./membership/guard";
 
 // Backend for the Whirl Console (apps/console). An integration is an MCP
 // server registered for the store: branding, endpoint, auth recipe, and

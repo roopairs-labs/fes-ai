@@ -1,4 +1,4 @@
-import { query } from "./_generated/server";
+import { query as publicQuery } from "./_generated/server";
 import { isSupermemoryConfigured } from "./supermemory";
 
 /* The optional services this deployment has configured, so the web app can
@@ -9,7 +9,7 @@ import { isSupermemoryConfigured } from "./supermemory";
 
    Booleans only, never the keys. It reads nothing from the database, so it
    costs nothing and answers the same for everyone. */
-export const get = query({
+export const get = publicQuery({
   args: {},
   handler: async () => ({
     billing: Boolean(process.env.AUTUMN_SECRET_KEY),

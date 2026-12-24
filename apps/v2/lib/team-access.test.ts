@@ -7,7 +7,9 @@ import {
   accessGate,
   assignableRoles,
   canRemoveMember,
+  displayInviteEmail,
   inviteState,
+  inviteStateForAcceptError,
   isAccessError,
   isGateExempt,
   lockedReason,
@@ -114,18 +116,28 @@ describe("team role rules", () => {
 describe("invite states", () => {
   const preview = { workspaceName: "Acme", email: "Jo@Acme.com", role: "member" as const, status: "valid" };
   test("each server status has its own face", () => {
-    expect(inviteState({ preview: undefined, signedIn: false, userEmails: [] })).toBe("loading");
-    expect(inviteState({ preview: undefined, signedIn: false, userEmails: [], unavailable: true })).toBe("unavailable");
-    expect(inviteState({ preview: null, signedIn: false, userEmails: [] })).toBe("missing");
+    expect(inviteState({ preview: undefined, signedIn: false })).toBe("loading");
+    expect(inviteState({ preview: undefined, signedIn: false, unavailable: true })).toBe("unavailable");
+    expect(inviteState({ preview: null, signedIn: false })).toBe("missing");
     for (const [status, face] of [["expired", "expired"], ["accepted", "used"], ["used", "used"], ["revoked", "revoked"]]) {
-      expect(inviteState({ preview: { ...preview, status }, signedIn: true, userEmails: ["jo@acme.com"] })).toBe(face);
+      expect(inviteState({ preview: { ...preview, status }, signedIn: true })).toBe(face);
     }
   });
-  test("pending: sign in first, then the email must match (case-insensitive)", () => {
-    expect(inviteState({ preview, signedIn: false, userEmails: [] })).toBe("sign_in");
-    expect(inviteState({ preview, signedIn: true, userEmails: ["jo@acme.com"] })).toBe("ready");
-    expect(inviteState({ preview, signedIn: true, userEmails: ["other@acme.com"] })).toBe("wrong_email");
-    expect(inviteState({ preview, signedIn: true, userEmails: [], accepted: true })).toBe("accepted");
+  test("valid: sign in first, then Accept; a refused accept picks the right face", () => {
+    expect(inviteState({ preview, signedIn: false })).toBe("sign_in");
+    expect(inviteState({ preview, signedIn: true })).toBe("ready");
+    const mismatch = inviteStateForAcceptError({ data: { code: "INVITE_EMAIL_MISMATCH" } });
+    expect(mismatch).toBe("wrong_email");
+    expect(inviteState({ preview, signedIn: true, acceptFailure: mismatch })).toBe("wrong_email");
+    expect(inviteStateForAcceptError({ data: { code: "INVITE_EXPIRED" } })).toBe("expired");
+    expect(inviteStateForAcceptError({ data: { code: "INVITE_USED" } })).toBe("used");
+    expect(inviteStateForAcceptError({ data: { code: "INVITE_REVOKED" } })).toBe("revoked");
+    expect(inviteStateForAcceptError(new Error("network"))).toBeNull();
+    expect(inviteState({ preview, signedIn: true, accepted: true })).toBe("accepted");
+  });
+  test("an already masked email is shown as sent", () => {
+    expect(displayInviteEmail("jo***@acme.com")).toBe("jo***@acme.com");
+    expect(displayInviteEmail("jordan@acme.com")).toBe("jo***@acme.com");
   });
   test("access errors are recognized by code or message", () => {
     expect(isAccessError({ data: { code: "NOT_A_MEMBER" }, message: "x" })).toBe(true);

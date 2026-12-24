@@ -1,5 +1,8 @@
-import { httpAction } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { httpAction as publicHttpAction } from "./_generated/server";
 import { FUNNEL_EVENTS } from "./funnel";
+import { primaryEmailState, type ClerkWebhookUser } from "./membership/emailVerification";
+import { accessMode } from "./membership/guard";
 import { captureServerEvent } from "./posthog";
 
 // Constant-time comparison so signature checks don't leak via timing.
@@ -65,19 +68,26 @@ async function verifySvixSignature(
     .some((sig) => sig && timingSafeEqual(sig, expected));
 }
 
+/** Svix rejects deliveries whose timestamp is more than 5 minutes off. */
+const SVIX_TOLERANCE_MS = 5 * 60 * 1000;
+
+export function svixTimestampFresh(header: string | null, now: number): boolean {
+  const seconds = Number(header);
+  if (!header || !Number.isFinite(seconds)) return false;
+  return Math.abs(now - seconds * 1000) <= SVIX_TOLERANCE_MS;
+}
+
 type ClerkUserEvent = {
   type: string;
-  data: {
-    id: string;
+  timestamp?: number;
+  data: ClerkWebhookUser & {
     first_name?: string | null;
     last_name?: string | null;
-    email_addresses?: Array<{
-      id: string;
-      email_address: string;
-    }>;
-    primary_email_address_id?: string | null;
+    deleted?: boolean;
   };
 };
+
+const USER_EVENTS = new Set(["user.created", "user.updated", "user.deleted"]);
 
 function primaryEmail(data: ClerkUserEvent["data"]): string | null {
   const emails = data.email_addresses ?? [];
@@ -118,16 +128,20 @@ async function createResendContact(input: {
 }
 
 /**
- * Clerk webhook → Resend contact sync. On a `user.created` event we add the new
- * user to the configured Resend audience. Mounted at `/api/clerk-webhook` in
- * http.ts. Returns 200 for events we intentionally ignore so Clerk doesn't
- * retry them.
+ * Clerk webhook. Mounted at `/api/clerk-webhook` in http.ts.
+ * - user.created / user.updated / user.deleted: mirrors the primary email and
+ *   its verification state into `clerkUsers` (membership/emailVerification),
+ *   ignoring events older than the stored one.
+ * - user.created: adds the user to the Resend audience, only when the
+ *   product is open (FES_ACCESS_MODE "public"), so unapproved beta
+ *   sign-ups are never mailed.
+ * Signed with Svix: signature and a 5-minute timestamp window are checked,
+ * and each svix-id is processed once. Returns 200 for events we
+ * intentionally ignore so Clerk doesn't retry them.
  */
-export const clerkWebhook = httpAction(async (_ctx, req) => {
+export const clerkWebhook = publicHttpAction(async (ctx, req) => {
   const secret = process.env.CLERK_WEBHOOK_SECRET;
-  const resendApiKey = process.env.RESEND_API_KEY;
-  const audienceId = process.env.RESEND_AUDIENCE_ID;
-  if (!secret || !resendApiKey || !audienceId) {
+  if (!secret) {
     return new Response("Webhook not configured", { status: 500 });
   }
 
@@ -135,6 +149,13 @@ export const clerkWebhook = httpAction(async (_ctx, req) => {
   const valid = await verifySvixSignature(raw, req.headers, secret);
   if (!valid) {
     return new Response("Invalid signature", { status: 401 });
+  }
+  if (!svixTimestampFresh(req.headers.get("svix-timestamp"), Date.now())) {
+    return new Response("Stale timestamp", { status: 401 });
+  }
+  const svixId = req.headers.get("svix-id")!;
+  if (await ctx.runQuery(internal.membership.emailVerification.webhookEventSeen, { svixId })) {
+    return new Response("duplicate", { status: 200 });
   }
 
   let event: ClerkUserEvent;
@@ -144,9 +165,33 @@ export const clerkWebhook = httpAction(async (_ctx, req) => {
     return new Response("Invalid JSON", { status: 400 });
   }
 
-  // Only react to new sign-ups; ack everything else without acting on it.
-  if (event.type !== "user.created") {
-    return new Response("ignored", { status: 200 });
+  if (USER_EVENTS.has(event.type) && typeof event.data?.id === "string") {
+    const deleted = event.type === "user.deleted" || event.data.deleted === true;
+    const state = deleted
+      ? { primaryEmail: null, primaryEmailVerified: false }
+      : primaryEmailState(event.data);
+    const eventAt =
+      (typeof event.data.updated_at === "number" ? event.data.updated_at : null) ??
+      (typeof event.timestamp === "number" ? event.timestamp : null) ??
+      Number(req.headers.get("svix-timestamp")) * 1000;
+    await ctx.runMutation(internal.membership.emailVerification.recordClerkUser, {
+      subject: event.data.id,
+      ...state,
+      deleted,
+      eventAt,
+    });
+  }
+
+  // Only new sign-ups go on to the Resend audience, and only while the
+  // product is open; ack everything else without acting on it.
+  if (event.type !== "user.created" || accessMode() !== "public") {
+    await ctx.runMutation(internal.membership.emailVerification.markWebhookEvent, { svixId });
+    return new Response("ok", { status: 200 });
+  }
+  const resendApiKey = process.env.RESEND_API_KEY;
+  const audienceId = process.env.RESEND_AUDIENCE_ID;
+  if (!resendApiKey || !audienceId) {
+    return new Response("Webhook not configured", { status: 500 });
   }
 
   // Funnel step 2 (W-155). Clerk tells us about every new account, however it
@@ -161,6 +206,7 @@ export const clerkWebhook = httpAction(async (_ctx, req) => {
 
   const email = primaryEmail(event.data);
   if (!email) {
+    await ctx.runMutation(internal.membership.emailVerification.markWebhookEvent, { svixId });
     return new Response("No email on user", { status: 200 });
   }
 
@@ -185,5 +231,6 @@ export const clerkWebhook = httpAction(async (_ctx, req) => {
   if (!result.ok) {
     return new Response("Failed to create Resend contact", { status: 502 });
   }
+  await ctx.runMutation(internal.membership.emailVerification.markWebhookEvent, { svixId });
   return new Response("ok", { status: 200 });
 });

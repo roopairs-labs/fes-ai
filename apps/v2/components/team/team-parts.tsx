@@ -223,14 +223,14 @@ export function InviteLinkResult({ url }: { url: string }) {
 }
 
 export function PendingInvites({ invites, onRevoke }: { invites: InviteRow[]; onRevoke: (invite: InviteRow) => void }) {
-  const open = invites.filter((invite) => invite.status === "valid" || invite.status === "pending");
+  const open = invites.filter((invite) => invite.status === "valid");
   if (open.length === 0) return null;
   return (
     <section>
       <SettingsGroupHeader title="Open invites" />
       <SettingsCard>
         {open.map((invite) => (
-          <div key={invite._id} className="flex items-center gap-3 px-4 py-2.5 text-[13px]">
+          <div key={invite.inviteId} className="flex items-center gap-3 px-4 py-2.5 text-[13px]">
             <span className="min-w-0 flex-1 break-all">{invite.email}</span>
             <span className="text-muted-foreground">{ROLE_LABELS[invite.role]}</span>
             <Button variant="ghost" size="sm" onClick={() => onRevoke(invite)}>
@@ -255,7 +255,9 @@ export function AccessRequestCard({
 }) {
   const [mode, setMode] = useState<"new" | "existing">("new");
   const [name, setName] = useState(request.company ?? "");
-  const [workspaceId, setWorkspaceId] = useState(workspaces[0]?._id ?? "");
+  /* The platform workspace seats platform admins only; people join companies. */
+  const companies = workspaces.filter((workspace) => workspace.kind !== "platform");
+  const [workspaceId, setWorkspaceId] = useState<string>(companies[0]?.workspaceId ?? "");
   const [role, setRole] = useState<"admin" | "member">("member");
   const canApprove = mode === "new" ? name.trim().length > 0 : workspaceId !== "";
 
@@ -270,16 +272,16 @@ export function AccessRequestCard({
       {request.note && <p className="mt-1 text-[13px]">{request.note}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">
         <label className="flex items-center gap-1.5">
-          <input type="radio" name={`place-${request._id}`} checked={mode === "new"} onChange={() => setMode("new")} />
+          <input type="radio" name={`place-${request.requestId}`} checked={mode === "new"} onChange={() => setMode("new")} />
           New company
         </label>
         <label className="flex items-center gap-1.5">
           <input
             type="radio"
-            name={`place-${request._id}`}
+            name={`place-${request.requestId}`}
             checked={mode === "existing"}
             onChange={() => setMode("existing")}
-            disabled={workspaces.length === 0}
+            disabled={companies.length === 0}
           />
           Existing workspace
         </label>
@@ -301,8 +303,8 @@ export function AccessRequestCard({
               value={workspaceId}
               onChange={(event) => setWorkspaceId(event.target.value)}
             >
-              {workspaces.map((workspace) => (
-                <option key={workspace._id} value={workspace._id}>
+              {companies.map((workspace) => (
+                <option key={workspace.workspaceId} value={workspace.workspaceId}>
                   {workspace.name}
                 </option>
               ))}
@@ -325,7 +327,7 @@ export function AccessRequestCard({
               "approve",
               mode === "new"
                 ? { kind: "new_workspace", name: name.trim() }
-                : { kind: "existing_workspace", workspaceId, role },
+                : { kind: "existing_workspace", workspaceId: workspaceId as WorkspaceOption["workspaceId"], role },
             )
           }
         >
@@ -360,7 +362,7 @@ export function AccessRequestsPanel({
         ) : (
           requests.map((request) => (
             <AccessRequestCard
-              key={request._id}
+              key={request.requestId}
               request={request}
               workspaces={workspaces}
               onDecide={(decision, placement) => onDecide(request, decision, placement)}

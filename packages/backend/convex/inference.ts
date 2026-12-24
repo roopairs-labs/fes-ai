@@ -7,7 +7,7 @@ import type { Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
 import { readCompactionSummary } from "./threadCompaction";
 import {
-  httpAction,
+  httpAction as publicHttpAction,
   internalAction,
   internalMutation,
   internalQuery,
@@ -64,6 +64,7 @@ import {
   weatherDayValidator,
   weatherHourValidator,
 } from "./validators";
+import { httpAction } from "./membership/guard";
 
 const SUPERMEMORY_ATTACHMENT_TEXT_BUDGET = 12_000;
 
@@ -1837,6 +1838,6 @@ export const regenerateThreadTitle = internalAction({
   },
 });
 
-export const streamAssistantOptions = httpAction(async () => {
+export const streamAssistantOptions = publicHttpAction(async () => {
   return streamAssistantOptionsResponse();
 });

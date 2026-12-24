@@ -2,7 +2,6 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
-import { query } from "./_generated/server";
 import {
   internalAction,
   internalMutation,
@@ -11,6 +10,7 @@ import {
 import type { GenericDatabaseReader } from "convex/server";
 import { MODEL_IDS, type ModelKey } from "./inference/billing";
 import { readTierOverride } from "./models";
+import { query } from "./membership/guard";
 
 /* Which models can serve a locked chat.
  *

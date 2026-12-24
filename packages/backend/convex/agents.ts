@@ -1,12 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
-import {
-  mutation,
-  query,
-  type MutationCtx,
-  type QueryCtx,
-} from "./_generated/server";
+import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
   AGENT_LIMITS,
   AgentSpecError,
@@ -18,6 +13,7 @@ import {
 import { agentRevision } from "./agentKit/binding";
 import { STARTER_AGENTS, findStarterAgent } from "./agentKit/starters";
 import { agentInputFields } from "./agentKit/validators";
+import { mutation, query } from "./membership/guard";
 
 /* Agents: saved recipes a chat can run "as" (agentKit/spec.ts). Starter
    agents are code constants everyone shares; a user's own agents are rows

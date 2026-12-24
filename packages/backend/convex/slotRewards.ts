@@ -4,7 +4,7 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import { eligible, PERKS, perkExpiry } from "./slots/catalog";
 import { prizeStatus, slotPlan } from "./slots/tables";
 import { requireAdmin } from "./admin";
-import { mutation } from "./_generated/server";
+import { mutation } from "./membership/guard";
 
 export const getInternal = internalQuery({
   args: { prizeId: v.id("slotPrizes") },

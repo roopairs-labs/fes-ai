@@ -1,7 +1,11 @@
 import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import { httpAction, internalMutation, query } from "./_generated/server";
+import {
+  query as publicQuery,
+  httpAction as publicHttpAction,
+  internalMutation,
+} from "./_generated/server";
 
 /**
  * The version (git SHA) of the currently live production deployment. Clients
@@ -9,7 +13,7 @@ import { httpAction, internalMutation, query } from "./_generated/server";
  * a newer client has shipped and they're prompted to refresh. Returns null
  * until the first deploy webhook has populated the singleton.
  */
-export const current = query({
+export const current = publicQuery({
   args: {},
   handler: async (ctx) => {
     const doc = await ctx.db.query("deployment").first();
@@ -80,7 +84,7 @@ async function verifySignature(
  * records the new git SHA, which Convex then pushes to every connected client
  * over their existing WebSocket. Mounted at `/api/deploy-hook` in http.ts.
  */
-export const vercelDeployHook = httpAction(async (ctx, req) => {
+export const vercelDeployHook = publicHttpAction(async (ctx, req) => {
   const secret = process.env.VERCEL_WEBHOOK_SECRET;
   if (!secret) {
     return new Response("Webhook secret not configured", { status: 500 });
