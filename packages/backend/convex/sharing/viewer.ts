@@ -7,7 +7,7 @@ import {
   internalMutation,
   internalQuery,
 } from "../_generated/server";
-import { httpAction } from "../membership/guard";
+import { activeMembershipFor } from "../membership/guard";
 import { decideThreadAccess, threadAudiencesEnabled } from "./threadAccess";
 
 /* What a chat looks like to someone who is not its owner (an audience
@@ -223,16 +223,33 @@ function plain(status: number, text: string, extra: Record<string, string> = {})
   });
 }
 
+/** Internal, read-only: who is asking, without ever creating a seat. */
+export const downloadCaller = internalQuery({
+  args: {},
+  returns: v.union(v.literal("signed_out"), v.literal("no_seat"), v.literal("ok")),
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return "signed_out";
+    return (await activeMembershipFor(ctx, identity.subject)) ? "ok" : "no_seat";
+  },
+});
+
 /**
  * GET (and HEAD) /sharing/attachment?messageId=...&attachmentId=... with the
- * Clerk bearer token. Each request passes the membership gate, a per-person
- * rate limit (GET spends; HEAD only checks) and the thread access decision, then streams the file as a
- * download with no-store, so nothing reusable is handed out. HEAD answers
- * from metadata without loading the file.
+ * Clerk bearer token. Built raw (membership/publicAllowlist.ts) so that,
+ * unlike the guarded httpAction, nothing here can bootstrap a seat: the flag
+ * is checked first (404 while off), then the caller must already hold an
+ * active seat (existingSeatMutation's rule; platform admins included). Then
+ * a per-person rate limit (GET spends; HEAD only checks) and the thread
+ * access decision, then the file streams as a no-store download. HEAD
+ * answers from metadata without loading the file.
  */
-export const attachmentDownload = httpAction(async (ctx, request) => {
+export const attachmentDownload = publicHttpAction(async (ctx, request) => {
   // Readers only exist when audiences are on; until then the route is closed.
   if (!threadAudiencesEnabled()) return plain(404, "Not found");
+  const caller = await ctx.runQuery(internal.sharing.viewer.downloadCaller, {});
+  if (caller === "signed_out") return plain(401, "Sign in to continue.");
+  if (caller === "no_seat") return plain(403, "You don't have access to this workspace.");
   const url = new URL(request.url);
   const messageId = url.searchParams.get("messageId");
   const attachmentId = url.searchParams.get("attachmentId");

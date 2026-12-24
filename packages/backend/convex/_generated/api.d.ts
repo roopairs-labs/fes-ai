@@ -208,8 +208,6 @@ import type * as threadCompaction from "../threadCompaction.js";
 import type * as threads from "../threads.js";
 import type * as transcription from "../transcription.js";
 import type * as turns from "../turns.js";
-import type * as uploads_ownership from "../uploads/ownership.js";
-import type * as uploads_tables from "../uploads/tables.js";
 import type * as usageLedger from "../usageLedger.js";
 import type * as userContext from "../userContext.js";
 import type * as userMemory from "../userMemory.js";
@@ -425,8 +423,6 @@ declare const fullApi: ApiFromModules<{
   threads: typeof threads;
   transcription: typeof transcription;
   turns: typeof turns;
-  "uploads/ownership": typeof uploads_ownership;
-  "uploads/tables": typeof uploads_tables;
   usageLedger: typeof usageLedger;
   userContext: typeof userContext;
   userMemory: typeof userMemory;

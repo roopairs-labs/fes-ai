@@ -46,7 +46,6 @@ export function useAttachments({
     api.messages.generateAttachmentUploadUrl,
   );
   const convertDocument = useAction(api.attachmentMarkdown.convert);
-  const registerUpload = useMutation(api.uploads.ownership.register);
   const [drafts, setDrafts] = useState<AttachmentDraft[]>([]);
   /* Write-through mirror so resolve() reads the post-settle truth without
      waiting for a render, plus the in-flight jobs it awaits. */
@@ -103,8 +102,6 @@ export function useAttachments({
               : await prepareAttachment({
                   file,
                   getUploadUrl: () => generateUploadUrl(),
-                  registerUpload: (storageId) =>
-                    registerUpload({ storageId: storageId as Id<"_storage"> }),
                   /* The converter is also the stage boundary: it only ever
                      runs once the bytes have landed, so flipping the chip
                      here saves threading a second callback through
@@ -141,7 +138,7 @@ export function useAttachments({
         pendingRef.current.set(id, job);
       }
     },
-    [commit, patch, direct, generateUploadUrl, registerUpload, convertDocument],
+    [commit, patch, direct, generateUploadUrl, convertDocument],
   );
 
   const remove = useCallback(
