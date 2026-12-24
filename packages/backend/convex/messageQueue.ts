@@ -21,7 +21,14 @@ import {
   skillMentionValidator,
 } from "./validators";
 import { mutation, query } from "./membership/guard";
-import { claimUploads, markAttached } from "./uploads/ownership";
+import {
+  claimUploads,
+  holdForQueue,
+  markAttached,
+  missingStoredFiles,
+  releaseQueueHold,
+  UPLOAD_UNAVAILABLE_MESSAGE,
+} from "./uploads/ownership";
 import { canUseThread, type ThreadCapability } from "./sharing/threadAccess";
 
 /* Messages queued behind a reply that's still being written.
@@ -110,8 +117,8 @@ export const enqueue = mutation({
   ) => {
     const { thread, userId } = await ownedThread(ctx, threadId);
     // Every attached file must be the caller's own upload (uploads/ownership.ts).
-    // Not marked attached yet: a cancelled or dropped queue row keeps nothing,
-    // so the file stays sweepable until drain actually sends it.
+    // Not marked attached yet: drain marks it when the turn really sends.
+    // Held instead (below), so the sweep can't take it while it waits.
     await claimUploads(ctx, userId, (attachments ?? []).map((a) => a.storageId), { attach: false });
     // A locked chat's replies are written by the tab holding the key, and
     // nothing server-side can start one — so nothing server-side can wait
@@ -146,6 +153,7 @@ export const enqueue = mutation({
       userName: await displayNameFromIdentity(ctx),
       createdAt: Date.now(),
     });
+    await holdForQueue(ctx, userId, storageIdsOf(attachments));
 
     // The reply may have finished between the composer's check and this
     // write — then there's nothing to wait for, and the message goes now.
@@ -164,6 +172,7 @@ export const remove = mutation({
     if (row.userId !== userId) {
       throw new Error("Queued message not found");
     }
+    await releaseQueueHold(ctx, row.userId, storageIdsOf(row.attachments));
     await ctx.db.delete(queuedId);
     return null;
   },
@@ -197,18 +206,29 @@ export async function drainQueuedMessages(
   // Locked since it was queued: the server can't start this reply, and
   // the row would only ever sit here. Let it go.
   if (!thread || thread.lock) {
+    await releaseQueueHold(ctx, next.userId, storageIdsOf(next.attachments));
     await ctx.db.delete(next._id);
     return false;
   }
   if (await isThreadRunning(ctx, threadId)) return false;
 
   await ctx.db.delete(next._id);
-  // Sent now, so the files are kept from here on (uploads/ownership.ts).
-  await markAttached(ctx, next.userId, (next.attachments ?? []).map((a) => a.storageId));
+  const fileIds = storageIdsOf(next.attachments);
+  await releaseQueueHold(ctx, next.userId, fileIds);
   const now = Date.now();
   // Same resolution a fresh send gets: a catalog model removed while this
   // waited quietly rides as Auto rather than failing the turn.
   const model = await resolveSendModel(ctx.db, next.options?.model);
+  // A file whose bytes are gone never rides silently: the turn fails with
+  // the friendly UPLOAD_NOT_AVAILABLE text and no reply starts. Then the
+  // next queued message gets its chance (nothing else will drain it).
+  const missing = await missingStoredFiles(ctx, fileIds);
+  if (missing.size > 0) {
+    await failQueuedTurn(ctx, next, missing, model, now);
+    return await drainQueuedMessages(ctx, threadId);
+  }
+  // Sent now, so the files are kept from here on (uploads/ownership.ts).
+  await markAttached(ctx, next.userId, fileIds);
   await ctx.db.patch(threadId, { updatedAt: now, model });
   await appendUserTurn(ctx, {
     threadId,
@@ -232,6 +252,66 @@ export async function deleteQueuedForThread(
 ) {
   const rows = await queuedFor(ctx, threadId).take(MAX_QUEUED_PER_THREAD);
   for (const row of rows) {
+    await releaseQueueHold(ctx, row.userId, storageIdsOf(row.attachments));
     await ctx.db.delete(row._id);
   }
+}
+
+function storageIdsOf(attachments: ReadonlyArray<{ storageId?: Id<"_storage"> }> | undefined) {
+  return (attachments ?? []).map((attachment) => attachment.storageId);
+}
+
+/**
+ * Writes a queued turn that can't send because a file is gone: the person's
+ * message (missing files shown as skipped, with no dead link) and a failed
+ * reply carrying UPLOAD_UNAVAILABLE_MESSAGE. No reply is started.
+ */
+async function failQueuedTurn(
+  ctx: MutationCtx,
+  next: Doc<"queuedMessages">,
+  missing: ReadonlySet<Id<"_storage">>,
+  model: string,
+  now: number,
+) {
+  console.warn("queued_turn_upload_unavailable", {
+    code: "UPLOAD_NOT_AVAILABLE",
+    threadId: next.threadId,
+    files: missing.size,
+  });
+  const attachments = (next.attachments ?? []).map((attachment) =>
+    attachment.storageId && missing.has(attachment.storageId)
+      ? {
+          id: attachment.id,
+          name: attachment.name,
+          size: attachment.size,
+          type: attachment.type,
+          skippedReason: UPLOAD_UNAVAILABLE_MESSAGE,
+        }
+      : attachment,
+  );
+  await markAttached(
+    ctx,
+    next.userId,
+    attachments.map((attachment) => attachment.storageId),
+  );
+  await ctx.db.patch(next.threadId, { updatedAt: now, model });
+  await ctx.db.insert("messages", {
+    threadId: next.threadId,
+    userId: next.userId,
+    role: "user",
+    content: next.content,
+    attachments,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await ctx.db.insert("messages", {
+    threadId: next.threadId,
+    userId: next.userId,
+    role: "assistant",
+    content: UPLOAD_UNAVAILABLE_MESSAGE,
+    status: "error",
+    model,
+    createdAt: now + 1,
+    updatedAt: now + 1,
+  });
 }

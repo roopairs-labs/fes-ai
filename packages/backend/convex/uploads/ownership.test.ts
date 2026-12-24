@@ -886,3 +886,146 @@ describe("attached only when something keeps the file", () => {
     expect(await attachedAt(t, storageId)).toBeUndefined();
   });
 });
+
+describe("queued files are held against the sweep", () => {
+  const sweep = (t: T) => t.mutation(internal.uploads.ownership.sweepOrphans, {});
+  const rowFor = async (t: T, storageId: Id<"_storage">) =>
+    (await uploadRows(t)).find((row) => row.storageId === storageId);
+
+  async function busyThread(t: T) {
+    return await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Busy", createdAt: 1, updatedAt: 1 });
+      const assistantId = await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "",
+        status: "streaming",
+        createdAt: 2,
+        updatedAt: 2,
+      });
+      return { threadId, assistantId };
+    });
+  }
+
+  /** Upload, then enqueue one minute before the claim window closes. */
+  async function enqueueNearExpiry(t: T) {
+    const start = Date.now();
+    const storageId = await uploadAs(t, "ann");
+    const { threadId, assistantId } = await busyThread(t);
+    vi.spyOn(Date, "now").mockReturnValue(start + UPLOAD_CLAIM_WINDOW_MS - 60_000);
+    const { queuedId, sentNow } = await t.withIdentity(as("ann")).mutation(api.messageQueue.enqueue, {
+      threadId,
+      content: "queued at 23h59m",
+      attachments: [attachment(storageId)],
+    });
+    expect(sentNow).toBe(false);
+    expect((await rowFor(t, storageId))?.queuedHolds).toBe(1);
+    // An hour past the window: without the hold, the sweep would take it.
+    vi.spyOn(Date, "now").mockReturnValue(start + UPLOAD_CLAIM_WINDOW_MS + 60 * 60 * 1000);
+    return { storageId, threadId, assistantId, queuedId };
+  }
+
+  test("enqueue near expiry, sweep, then drain still sends the file", async () => {
+    const t = setup();
+    const { storageId, threadId, assistantId } = await enqueueNearExpiry(t);
+    await sweep(t);
+    expect(await exists(t, storageId)).toBe(true);
+    await t.run(async (ctx) => ctx.db.patch(assistantId, { status: "complete" }));
+    expect(await t.mutation(internal.messageQueue.drain, { threadId })).toBe(true);
+    const sent = (await userMessages(t, "ann")).find((m) => m.content === "queued at 23h59m");
+    expect(sent?.attachments?.[0]?.storageId).toBe(storageId);
+    const row = await rowFor(t, storageId);
+    expect(row?.attachedAt).toEqual(expect.any(Number));
+    expect(row?.queuedHolds).toBeUndefined();
+    await sweep(t);
+    expect(await exists(t, storageId)).toBe(true);
+  });
+
+  test("cancel releases the hold, and the sweep then reclaims the file", async () => {
+    const t = setup();
+    const { storageId, queuedId } = await enqueueNearExpiry(t);
+    await t.withIdentity(as("ann")).mutation(api.messageQueue.remove, { queuedId });
+    expect((await rowFor(t, storageId))?.queuedHolds).toBeUndefined();
+    await sweep(t);
+    expect(await exists(t, storageId)).toBe(false);
+  });
+
+  test("two queued turns naming one file: the file is held until both are gone", async () => {
+    const t = setup();
+    const start = Date.now();
+    const storageId = await uploadAs(t, "ann");
+    const { threadId } = await busyThread(t);
+    const ann = t.withIdentity(as("ann"));
+    const ids = [];
+    for (const content of ["one", "two"]) {
+      ids.push((await ann.mutation(api.messageQueue.enqueue, { threadId, content, attachments: [attachment(storageId)] })).queuedId);
+    }
+    expect((await rowFor(t, storageId))?.queuedHolds).toBe(2);
+    vi.spyOn(Date, "now").mockReturnValue(start + UPLOAD_CLAIM_WINDOW_MS + 60 * 60 * 1000);
+    await ann.mutation(api.messageQueue.remove, { queuedId: ids[0]! });
+    expect((await rowFor(t, storageId))?.queuedHolds).toBe(1);
+    await sweep(t);
+    expect(await exists(t, storageId)).toBe(true);
+    await ann.mutation(api.messageQueue.remove, { queuedId: ids[1]! });
+    await sweep(t);
+    expect(await exists(t, storageId)).toBe(false);
+  });
+
+  test("deleting the chat drops its queue and releases the holds", async () => {
+    const t = setup();
+    const { storageId, threadId } = await enqueueNearExpiry(t);
+    await t.run(async (ctx) => {
+      const { deleteQueuedForThread } = await import("../messageQueue");
+      await deleteQueuedForThread(ctx, threadId);
+    });
+    expect((await rowFor(t, storageId))?.queuedHolds).toBeUndefined();
+  });
+
+  test("a queued file whose bytes vanished fails the turn with the friendly text, then the next one sends", async () => {
+    const t = setup();
+    const { storageId, threadId, assistantId } = await enqueueNearExpiry(t);
+    await t.withIdentity(as("ann")).mutation(api.messageQueue.enqueue, { threadId, content: "plain follow-up" });
+    await t.run(async (ctx) => {
+      await ctx.storage.delete(storageId);
+      await ctx.db.patch(assistantId, { status: "complete" });
+    });
+    expect(await t.mutation(internal.messageQueue.drain, { threadId })).toBe(true);
+    const messages = await t.run(async (ctx) =>
+      (await ctx.db.query("messages").collect()).filter((m) => m.threadId === threadId),
+    );
+    const failedUser = messages.find((m) => m.content === "queued at 23h59m");
+    expect(failedUser?.attachments?.[0]).toEqual(
+      expect.objectContaining({ name: "quote.pdf", skippedReason: "That file isn't available. Attach it again." }),
+    );
+    expect(failedUser?.attachments?.[0]?.storageId).toBeUndefined();
+    const failedReply = messages.find((m) => m.role === "assistant" && m.createdAt === (failedUser?.createdAt ?? 0) + 1);
+    expect(failedReply).toEqual(
+      expect.objectContaining({ status: "error", content: "That file isn't available. Attach it again." }),
+    );
+    expect(failedReply?.streamId).toBeUndefined();
+    // The plain follow-up went out as a normal turn.
+    expect(messages.some((m) => m.role === "user" && m.content === "plain follow-up")).toBe(true);
+    expect(await t.run(async (ctx) => ctx.db.query("queuedMessages").collect())).toHaveLength(0);
+  });
+
+  test("a pre-ship queued file (no upload row) still sends, untouched by holds", async () => {
+    const t = setup();
+    const legacy = await unrecorded(t);
+    const { threadId, assistantId } = await busyThread(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("queuedMessages", {
+        threadId,
+        userId: "ann",
+        content: "queued before deploy",
+        attachments: [attachment(legacy)],
+        createdAt: 3,
+      });
+      await ctx.db.patch(assistantId, { status: "complete" });
+    });
+    expect(await t.mutation(internal.messageQueue.drain, { threadId })).toBe(true);
+    const sent = (await userMessages(t, "ann")).find((m) => m.content === "queued before deploy");
+    expect(sent?.attachments?.[0]?.storageId).toBe(legacy);
+    expect(await uploadRows(t)).toHaveLength(0);
+  });
+});

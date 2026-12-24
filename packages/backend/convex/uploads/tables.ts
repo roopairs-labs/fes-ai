@@ -14,9 +14,13 @@ export const uploadTables = {
      *  queued turn, a logo or banner, a generated image). Unset rows older
      *  than the claim window are orphans and the sweep deletes them. */
     attachedAt: v.optional(v.number()),
+    /** Live queued turns naming this never-attached file. While set, the
+     *  sweep skips it; released on send, cancel, drop or chat delete. Unset
+     *  (not 0) when the last hold goes, so the sweep index sees it again. */
+    queuedHolds: v.optional(v.number()),
   })
     .index("by_storage", ["storageId"])
-    .index("by_attached_claimed", ["attachedAt", "claimedAt"]),
+    .index("by_sweepable", ["attachedAt", "queuedHolds", "claimedAt"]),
 
   /** One-use upload tickets behind the URL that generateUploadUrl returns.
    *  Only a SHA-256 of the secret is stored. */

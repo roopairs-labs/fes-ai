@@ -52,7 +52,9 @@ export const UPLOAD_PATH = "/uploads/file";
 export const SWEEP_BATCH = 200;
 export const SWEEP_INTERVAL_MINUTES = 15;
 
-const UNAVAILABLE = "That file isn't available. Attach it again.";
+/** The friendly text behind UPLOAD_NOT_AVAILABLE, also used when a queued turn fails. */
+export const UPLOAD_UNAVAILABLE_MESSAGE = "That file isn't available. Attach it again.";
+const UNAVAILABLE = UPLOAD_UNAVAILABLE_MESSAGE;
 
 function base64url(bytes: Uint8Array): string {
   let binary = "";
@@ -196,6 +198,53 @@ export async function deleteStoredFileIfOwned(
   if (await ctx.db.system.get(storageId)) await ctx.storage.delete(storageId);
 }
 
+/**
+ * Reserves never-attached files for a queued turn so the sweep can't take
+ * them while it waits (an enqueue near the end of the claim window). Call in
+ * the enqueue write, after claimUploads. Attached and pre-ship (no row)
+ * files need no hold.
+ */
+export async function holdForQueue(
+  ctx: MutationCtx,
+  userId: string,
+  storageIds: ReadonlyArray<Id<"_storage"> | undefined>,
+): Promise<void> {
+  for (const storageId of new Set(storageIds)) {
+    if (!storageId) continue;
+    const row = await uploadRow(ctx, storageId);
+    if (row && row.userId === userId && row.attachedAt === undefined) {
+      await ctx.db.patch(row._id, { queuedHolds: (row.queuedHolds ?? 0) + 1 });
+    }
+  }
+}
+
+/** Releases one queued turn's holds (sent, cancelled, dropped or its chat deleted). */
+export async function releaseQueueHold(
+  ctx: MutationCtx,
+  userId: string,
+  storageIds: ReadonlyArray<Id<"_storage"> | undefined>,
+): Promise<void> {
+  for (const storageId of new Set(storageIds)) {
+    if (!storageId) continue;
+    const row = await uploadRow(ctx, storageId);
+    if (!row || row.userId !== userId || !row.queuedHolds) continue;
+    const left = row.queuedHolds - 1;
+    await ctx.db.patch(row._id, { queuedHolds: left > 0 ? left : undefined });
+  }
+}
+
+/** The ids whose stored bytes are gone (deleted or swept). */
+export async function missingStoredFiles(
+  ctx: MutationCtx,
+  storageIds: ReadonlyArray<Id<"_storage"> | undefined>,
+): Promise<Set<Id<"_storage">>> {
+  const missing = new Set<Id<"_storage">>();
+  for (const storageId of new Set(storageIds)) {
+    if (storageId && !(await ctx.db.system.get(storageId))) missing.add(storageId);
+  }
+  return missing;
+}
+
 /** Internal: read check for actions (document conversion, voice clips). Doesn't mark attached. */
 export const claimForCaller = internalMutation({
   args: { storageIds: v.array(v.id("_storage")) },
@@ -273,7 +322,8 @@ export const recordUpload = internalMutation({
 });
 
 /**
- * Cron: deletes uploads never attached within the claim window (file and
+ * Cron: deletes uploads never attached within the claim window and not held
+ * by a queued turn (file and
  * row), and tickets that expired over an hour ago. At most SWEEP_BATCH of
  * each per run.
  */
@@ -284,8 +334,11 @@ export const sweepOrphans = internalMutation({
     const now = Date.now();
     const orphans = await ctx.db
       .query("uploads")
-      .withIndex("by_attached_claimed", (q) =>
-        q.eq("attachedAt", undefined).lt("claimedAt", now - UPLOAD_CLAIM_WINDOW_MS),
+      .withIndex("by_sweepable", (q) =>
+        q
+          .eq("attachedAt", undefined)
+          .eq("queuedHolds", undefined)
+          .lt("claimedAt", now - UPLOAD_CLAIM_WINDOW_MS),
       )
       .take(SWEEP_BATCH);
     for (const row of orphans) {
