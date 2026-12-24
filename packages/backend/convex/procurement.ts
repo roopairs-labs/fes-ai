@@ -4,7 +4,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { activeMembershipFor, mutation, query, requireMember } from "./membership/guard";
 import { cents, nextStatus, text } from "./procurement/policy";
-import { parseProductUrl } from "./procurement/productUrl";
+import { parseProductItem } from "./procurement/productUrl";
 import {
   receiptFields,
   requestFields,
@@ -79,7 +79,7 @@ export const request = mutation({
       throw new ConvexError("Workspace changed. Reopen Orders.");
     if (!/^[a-zA-Z0-9_-]{8,72}$/.test(args.requestKey))
       throw new ConvexError("Invalid request identifier.");
-    const product = parseProductUrl(text(args.url, "product link", 2048));
+    const product = parseProductItem(text(args.url, "product link", 2048));
     if (!product)
       throw new ConvexError(
         "Use a US product link from Home Depot, Lowe's, Amazon or Grainger.",
@@ -108,18 +108,12 @@ export const request = mutation({
       )
       .unique();
     if (previous) {
-      for (const key of [
-        "title",
-        "url",
-        "quantity",
-        "maxCents",
-        "shipTo",
-        "po",
-      ] as const) {
-        if (previous[key] !== fields[key])
-          throw new ConvexError(
-            "This request already exists with different details. Start a new request.",
-          );
+      const fieldsMatch = (["title", "quantity", "maxCents", "shipTo", "po"] as const)
+        .every((key) => previous[key] === fields[key]);
+      if (!fieldsMatch || parseProductItem(previous.url)?.itemKey !== product.itemKey) {
+        throw new ConvexError(
+          "This request already exists with different details. Check Orders before starting a new request.",
+        );
       }
       return previous._id;
     }

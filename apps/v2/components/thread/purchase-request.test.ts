@@ -151,3 +151,9 @@ test("ordersHref escapes through URLSearchParams", () => {
     "/orders#url=https%3A%2F%2Fwww.amazon.com%2Fdp%2FB07ZPKBL9V&qty=1",
   );
 });
+
+test("two links for one retailer item keep the requested quantity and one review", () => {
+  const requests = findPurchaseRequests("buy 3 https://homedepot.com/p/Drill/123456789 https://homedepot.com/p/123456789");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.qty).toBe(3);
+});

@@ -105,6 +105,18 @@ describe("team procurement", () => {
     const { bob, args } = await fixture();
     const id = await bob.mutation(request, args);
     expect(await bob.mutation(request, args)).toEqual(id);
+    const alias = { ...args, url: "https://homedepot.com/p/123456789" };
+    expect(await bob.mutation(request, alias)).toEqual(id);
+    for (const change of [
+      { url: "https://lowes.com/pd/123456789" },
+      { url: "https://homedepot.com/p/123456780" },
+      { shipTo: "Other warehouse" },
+      { maxCents: 50000 },
+      { title: "Another item" },
+      { po: "another-po" },
+    ]) {
+      await expect(bob.mutation(request, { ...alias, ...change })).rejects.toThrow(/different details/);
+    }
     await expect(
       bob.mutation(request, { ...args, quantity: 3 }),
     ).rejects.toThrow();

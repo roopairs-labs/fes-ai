@@ -84,3 +84,21 @@ test("losing the acknowledgement or clearing the receipt does not change a saved
   }
   expect(saved.size).toBe(5);
 });
+
+test("the same retailer item uses one approval across alternate product links", async () => {
+  const member = { workspaceId: "north", userId: "sam" };
+  const scope = (url: string) => reviewScope(member, "/thread/a", url, "message");
+  const key = async (url: string) => {
+    const id = await sendOnce(scope(url), async (value) => value);
+    dismissReceipt(scope(url));
+    return id;
+  };
+  for (const [a, b] of [
+    ["www.homedepot.com/p/Drill/123456789", "https://homedepot.com/p/123456789"],
+    ["www.lowes.com/pd/Drill/123456789", "https://lowes.com/pd/123456789"],
+    ["www.grainger.com/product/Motor-4M206", "https://grainger.com/product/4m206"],
+    ["www.amazon.com/gp/product/b07zpkbl9v", "https://amazon.com/dp/B07ZPKBL9V"],
+  ]) expect(await key(a)).toBe(await key(b));
+  expect(await key("www.lowes.com/pd/123456789")).not.toBe(await key("www.homedepot.com/p/123456789"));
+  expect(await key("www.lowes.com/pd/123456789")).not.toBe(await key("www.lowes.com/pd/123456780"));
+});

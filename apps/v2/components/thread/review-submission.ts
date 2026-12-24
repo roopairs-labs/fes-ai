@@ -1,3 +1,5 @@
+import { parseProductItem } from "@whirl/backend/convex/procurement/productUrl";
+
 /* Closing a search, comparison or chat unmounts its review. Hold only the
    pending operation and a short-lived receipt, not the draft or address. */
 type Entry = { promise: Promise<string>; id?: string };
@@ -6,7 +8,8 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 
 export function reviewScope(member: { workspaceId: string; userId: string }, path: string | null, product: string, messageId: string) {
-  return JSON.stringify([member.workspaceId, member.userId, path, messageId, product]);
+  const itemKey = parseProductItem(product)?.itemKey ?? product;
+  return JSON.stringify([member.workspaceId, member.userId, path, messageId, itemKey]);
 }
 
 export function subscribeToReviews(listener: () => void) {

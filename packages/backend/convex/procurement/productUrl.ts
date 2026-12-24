@@ -37,7 +37,7 @@ const SLUG = "[A-Za-z0-9][A-Za-z0-9._~-]{0,199}";
 type Rule = {
   vendor: ProductVendor;
   hosts: readonly string[];
-  match: (path: string) => { path: string; slug?: string } | null;
+  match: (path: string) => { path: string; itemId: string; slug?: string } | null;
 };
 
 const RULES: readonly Rule[] = [
@@ -48,7 +48,7 @@ const RULES: readonly Rule[] = [
       const m = new RegExp(`^/p/(?:(${SLUG})/)?(\\d{6,12})/?$`).exec(path);
       if (!m) return null;
       const [, slug, id] = m;
-      return { path: slug ? `/p/${slug}/${id}` : `/p/${id}`, slug };
+      return { itemId: id, path: slug ? `/p/${slug}/${id}` : `/p/${id}`, slug };
     },
   },
   {
@@ -58,7 +58,7 @@ const RULES: readonly Rule[] = [
       const m = new RegExp(`^/pd/(?:(${SLUG})/)?(\\d{4,12})/?$`).exec(path);
       if (!m) return null;
       const [, slug, id] = m;
-      return { path: slug ? `/pd/${slug}/${id}` : `/pd/${id}`, slug };
+      return { itemId: id, path: slug ? `/pd/${slug}/${id}` : `/pd/${id}`, slug };
     },
   },
   {
@@ -72,7 +72,7 @@ const RULES: readonly Rule[] = [
       ).exec(path);
       if (!m) return null;
       const [, slug, asin] = m;
-      return { path: `/dp/${asin.toUpperCase()}`, slug };
+      return { itemId: asin.toUpperCase(), path: `/dp/${asin.toUpperCase()}`, slug };
     },
   },
   {
@@ -87,7 +87,7 @@ const RULES: readonly Rule[] = [
       const item = segment.slice(segment.lastIndexOf("-") + 1);
       if (!/^[A-Za-z0-9]{4,12}$/.test(item) || !/\d/.test(item)) return null;
       const slug = segment.length > item.length ? segment.slice(0, -item.length - 1) : undefined;
-      return { path: `/product/${segment}`, slug };
+      return { itemId: item.toUpperCase(), path: `/product/${segment}`, slug };
     },
   },
 ];
@@ -103,7 +103,7 @@ function titleFromSlug(slug: string | undefined): string | undefined {
 
 /** Which vendor a canonical (or raw) product link belongs to, if any. */
 export function productVendor(raw: string): ProductVendor | null {
-  return parse(raw)?.vendor ?? null;
+  return parseProductItem(raw)?.vendor ?? null;
 }
 
 /**
@@ -112,16 +112,17 @@ export function productVendor(raw: string): ProductVendor | null {
  * or a bare `www.` address; always returns https on the vendor's www host.
  */
 export function parseProductUrl(raw: string): ProductLink | null {
-  const result = parse(raw);
+  const result = parseProductItem(raw);
   if (!result) return null;
   return result.title === undefined
     ? { url: result.url }
     : { url: result.url, title: result.title };
 }
 
-function parse(
+/** Stable identity across optional URL slugs and tracking parameters. */
+export function parseProductItem(
   raw: string,
-): (ProductLink & { vendor: ProductVendor }) | null {
+): (ProductLink & { vendor: ProductVendor; itemKey: string }) | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (trimmed.length === 0 || trimmed.length > MAX_RAW_LENGTH) return null;
@@ -156,6 +157,7 @@ function parse(
   const title = titleFromSlug(match.slug);
   return {
     vendor: rule.vendor,
+    itemKey: `${rule.vendor}:${match.itemId}`,
     url: `https://${canonicalHost}${match.path}`,
     ...(title === undefined ? {} : { title }),
   };

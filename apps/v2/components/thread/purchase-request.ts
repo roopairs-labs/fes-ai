@@ -1,6 +1,5 @@
 import {
-  parseProductUrl,
-  productVendor,
+  parseProductItem,
   PRODUCT_VENDOR_LABELS,
 } from "@whirl/backend/convex/procurement/productUrl";
 
@@ -137,12 +136,11 @@ export function findPurchaseRequests(text: string): PurchaseRequest[] {
   const seen = new Set<string>();
   const links: { url: string; title?: string; vendorLabel: string }[] = [];
   for (const match of text.matchAll(LINK_PATTERN)) {
-    const parsed = parseProductUrl(trimLink(match[0]));
-    if (!parsed || seen.has(parsed.url)) continue;
-    const vendor = productVendor(parsed.url);
-    if (!vendor) continue;
-    seen.add(parsed.url);
-    links.push({ ...parsed, vendorLabel: PRODUCT_VENDOR_LABELS[vendor] });
+    const parsed = parseProductItem(trimLink(match[0]));
+    if (!parsed || seen.has(parsed.itemKey)) continue;
+    const { itemKey, vendor, ...link } = parsed;
+    seen.add(itemKey);
+    links.push({ ...link, vendorLabel: PRODUCT_VENDOR_LABELS[vendor] });
     if (links.length === MAX_LINKS) break;
   }
   if (links.length === 0) return [];
