@@ -23,6 +23,7 @@ import {
   applyAgentToolPolicy,
   withAgentPrompt,
   createApprovalGate,
+  isAuditedBindingRead,
 } from "../agentKit/policy";
 import {
   checkAutumnGate,
@@ -122,7 +123,11 @@ import {
   ImageReferenceError,
   resolveImageReferences,
 } from "./image";
-import { BINDING_ACCESS_ENDED_ERROR, readDeclaredSource } from "./bindingRead";
+import {
+  BINDING_ACCESS_ENDED_ERROR,
+  bindingNotReadOnlyError,
+  readDeclaredSource,
+} from "./bindingRead";
 import {
   createMcpGatewayTools,
   isMcpToolName,
@@ -132,7 +137,7 @@ import {
   type McpServerConfig,
 } from "./mcp";
 import { resolveMcpLifecycleMetadata } from "./mcpMetadata";
-import { resolveMcpServerConfigs } from "./mcpResolve";
+import { findMcpServer, resolveMcpServerConfigs } from "./mcpResolve";
 import { createExaAnswerTool } from "./search";
 import { findBuiltinSkill, withBuiltinSkills } from "../builtinSkills";
 import { createLoadSkillTool, LOAD_SKILL_NAME } from "./skills";
@@ -2121,6 +2126,23 @@ export async function runAssistantTurn(
               error: "`args` isn't a JSON-encoded object.",
             };
           }
+        }
+        // Refused before anything is resolved: an unaudited binding (every
+        // one, while BINDING_READ_ALLOWLIST is empty) never decrypts a grant,
+        // refreshes an OAuth token or opens a session. The same check runs
+        // again on the resolved server in readDeclaredSource.
+        const stored = findMcpServer(requestInfo.mcpServers, integration);
+        if (!stored) {
+          return {
+            ok: false as const,
+            error: `"${integration}" isn't connected right now.`,
+          };
+        }
+        if (!isAuditedBindingRead(stored.preset, toolName)) {
+          return {
+            ok: false as const,
+            error: bindingNotReadOnlyError(stored.name, toolName),
+          };
         }
         // The turn's gate and abort signal, like any gateway call.
         if (!(await access.allowed())) {
