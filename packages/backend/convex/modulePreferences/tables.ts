@@ -1,0 +1,22 @@
+import { defineTable } from "convex/server";
+import { v } from "convex/values";
+
+/** The modules a member chose to show next to chat. Both false is chat-only. */
+export const modulePreferencesValidator = v.object({
+  orders: v.boolean(),
+  requests: v.boolean(),
+});
+
+/* Personal navigation, one row per member per workspace. A missing row means
+   the member has not chosen yet. These rows never grant or deny anything:
+   access still comes from memberships alone (membership/guard.ts). */
+export const modulePreferenceTables = {
+  modulePreferences: defineTable({
+    workspaceId: v.id("workspaces"),
+    // Clerk user id (identity.subject) of the member who chose.
+    userId: v.string(),
+    orders: v.boolean(),
+    requests: v.boolean(),
+    updatedAt: v.number(),
+  }).index("by_workspaceId_and_userId", ["workspaceId", "userId"]),
+};

@@ -152,6 +152,8 @@ import type * as modelKeys_openrouter from "../modelKeys/openrouter.js";
 import type * as modelKeys_resolve from "../modelKeys/resolve.js";
 import type * as modelKeys_tables from "../modelKeys/tables.js";
 import type * as models from "../models.js";
+import type * as modulePreferences from "../modulePreferences.js";
+import type * as modulePreferences_tables from "../modulePreferences/tables.js";
 import type * as performance from "../performance.js";
 import type * as platinum from "../platinum.js";
 import type * as posthog from "../posthog.js";
@@ -358,6 +360,8 @@ declare const fullApi: ApiFromModules<{
   "modelKeys/resolve": typeof modelKeys_resolve;
   "modelKeys/tables": typeof modelKeys_tables;
   models: typeof models;
+  modulePreferences: typeof modulePreferences;
+  "modulePreferences/tables": typeof modulePreferences_tables;
   performance: typeof performance;
   platinum: typeof platinum;
   posthog: typeof posthog;
