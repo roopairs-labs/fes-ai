@@ -160,12 +160,18 @@ export class ResponseTooLargeError extends Error {
  * throws ResponseTooLargeError.
  */
 export async function readTextCapped(response: Response, maxBytes: number): Promise<string> {
+  return new TextDecoder().decode(await readBytesCapped(response, maxBytes));
+}
+
+/** The same cap for a binary body (an image): the bytes, never more than
+ *  `maxBytes` buffered. Throws ResponseTooLargeError like readTextCapped. */
+export async function readBytesCapped(response: Response, maxBytes: number): Promise<Uint8Array> {
   const declared = Number(response.headers.get("content-length") ?? NaN);
   if (Number.isFinite(declared) && declared > maxBytes) {
     await response.body?.cancel().catch(() => {});
     throw new ResponseTooLargeError(maxBytes);
   }
-  if (!response.body) return "";
+  if (!response.body) return new Uint8Array(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -185,7 +191,7 @@ export async function readTextCapped(response: Response, maxBytes: number): Prom
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(bytes);
+  return bytes;
 }
 
 /** Parse a capped body as JSON; null when it isn't JSON. Throws

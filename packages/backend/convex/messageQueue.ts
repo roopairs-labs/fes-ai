@@ -35,6 +35,7 @@ import {
 import { mutation, query } from "./membership/guard";
 import {
   claimUploads,
+  clientAttachments,
   holdForQueue,
   markAttached,
   missingStoredFiles,
@@ -130,9 +131,11 @@ export const enqueue = mutation({
   },
   handler: async (
     ctx,
-    { threadId, content, attachments, integrations, skills, options, clientSendId },
+    { threadId, content, attachments: sentAttachments, integrations, skills, options, clientSendId },
   ) => {
     assertClientSendId(clientSendId);
+    // A file is its storage id only; a client url or data is never kept.
+    const attachments = clientAttachments(sentAttachments);
     const { thread, userId } = await ownedThread(ctx, threadId);
     if (clientSendId) {
       // Still waiting: the thread's queue is small (MAX_QUEUED_PER_THREAD).

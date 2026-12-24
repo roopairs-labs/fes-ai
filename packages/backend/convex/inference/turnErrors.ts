@@ -3,13 +3,65 @@ import { isTransientConvexError } from "./transient";
 /* What the user reads when a turn fails. A busy deployment is not the
    model's fault and "Function execution timed out" means nothing to an
    operator, so that case gets a plain sentence that keeps the cards above
-   it in play. Provider failures keep their own message. */
+   it in play. A real provider failure (the model API refused or broke)
+   keeps its own message, which tells a user with their own key what to fix
+   ("insufficient credits"). Anything else (a Convex call, a validator, our
+   own code) gets TURN_FAILED_MESSAGE: its text can carry internal ids and
+   function names, so it goes to the server log only. */
 export const BUSY_TURN_MESSAGE =
   "I couldn't finish this reply because the server was busy for a moment. Anything I already found is still above. Try again and I'll pick it back up.";
 
 /** The model or a tool went silent past the stall bound. */
 export const STALLED_TURN_MESSAGE =
   "The model stopped responding, so I ended this reply instead of leaving you waiting. Anything I already found is still above. Try again.";
+
+/** Any failure that isn't the provider's own. */
+export const TURN_FAILED_MESSAGE = "FES AI hit a problem answering. Try again.";
+
+/** An error part the provider streamed as plain data (OpenRouter sends
+ *  `{ code, message }` mid-stream), not an Error of its own. */
+export class ProviderStreamError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProviderStreamError";
+  }
+}
+
+/** What an `error` stream part throws: an Error as it came (judged by its
+ *  name below), the provider's own data as a ProviderStreamError. */
+export function providerStreamError(raw: unknown): Error {
+  if (raw instanceof Error) return raw;
+  const message =
+    raw !== null && typeof raw === "object" && typeof (raw as { message?: unknown }).message === "string"
+      ? (raw as { message: string }).message
+      : typeof raw === "string"
+        ? raw
+        : "The model provider returned an error.";
+  return new ProviderStreamError(message);
+}
+
+/* The provider's own failures, by name: the AI SDK's call, retry and
+   response errors (the provider answered with an error, nothing, or
+   something unreadable), an empty model reply after repair, an error the
+   provider streamed, and the Images API's HTTP failure. */
+const PROVIDER_ERROR_NAMES: ReadonlySet<string> = new Set([
+  "AI_APICallError",
+  "AI_RetryError",
+  "AI_EmptyResponseBodyError",
+  "AI_InvalidResponseDataError",
+  "AI_JSONParseError",
+  "AI_TypeValidationError",
+  "AI_NoContentGeneratedError",
+  "AI_NoOutputGeneratedError",
+  "AI_NoSuchModelError",
+  "EmptyModelReplyError",
+  "ProviderStreamError",
+  "ImageGenerationHttpError",
+]);
+
+export function isProviderError(error: unknown): error is Error {
+  return error instanceof Error && PROVIDER_ERROR_NAMES.has(error.name);
+}
 
 function isStallTimeout(error: unknown): boolean {
   return (
@@ -22,9 +74,10 @@ function isStallTimeout(error: unknown): boolean {
 export function turnErrorMessage(error: unknown): string {
   if (isTransientConvexError(error)) return BUSY_TURN_MESSAGE;
   if (isStallTimeout(error)) return STALLED_TURN_MESSAGE;
-  return error instanceof Error
-    ? `AI provider error: ${error.message}`
-    : "AI provider request failed.";
+  if (isProviderError(error)) return `AI provider error: ${error.message}`;
+  // Full detail for us, a plain sentence for the user.
+  console.error("assistant_turn_failed", error);
+  return TURN_FAILED_MESSAGE;
 }
 
 /** A turn that failed before the model ever started. */

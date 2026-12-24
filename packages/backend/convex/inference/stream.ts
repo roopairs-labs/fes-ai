@@ -150,7 +150,7 @@ import { FES_TOOLS, isFesToolName } from "../fes/schemas";
 import { createFesTools } from "../fes/tools";
 import { withToolDeadline, withToolDeadlines } from "./toolDeadline";
 import { retryTransient } from "./transient";
-import { turnErrorMessage } from "./turnErrors";
+import { providerStreamError, turnErrorMessage } from "./turnErrors";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
@@ -3417,9 +3417,9 @@ export async function runAssistantTurn(
               break;
             }
             case "error":
-              throw part.error instanceof Error
-                ? part.error
-                : new Error(String(part.error));
+              // The provider's own failure; its message is shown only when
+              // it really is one (turnErrors.ts).
+              throw providerStreamError(part.error);
             default:
               break;
           }

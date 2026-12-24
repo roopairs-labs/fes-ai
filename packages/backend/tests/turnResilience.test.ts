@@ -5,8 +5,13 @@ import {
   isTransientConvexError,
   retryTransient,
 } from "../convex/inference/transient";
+import { APICallError, RetryError } from "ai";
+import { ImageEmptyResponseError, ImageGenerationHttpError } from "../convex/inference/image";
+import { EmptyModelReplyError } from "../convex/inference/replyRepair";
 import {
   BUSY_TURN_MESSAGE,
+  providerStreamError,
+  TURN_FAILED_MESSAGE,
   turnErrorMessage,
 } from "../convex/inference/turnErrors";
 import {
@@ -83,10 +88,45 @@ test("a busy-server failure reads as a retryable sentence, not a provider error"
   expect(turnErrorMessage(TIMEOUT)).toBe(BUSY_TURN_MESSAGE);
   expect(BUSY_TURN_MESSAGE).not.toMatch(/AI provider error|Function execution/);
   expect(BUSY_TURN_MESSAGE).not.toContain("\u2014");
-  expect(turnErrorMessage(new Error("rate limited"))).toBe(
-    "AI provider error: rate limited",
+});
+
+test("only the provider's own failures show their text; anything else is a plain sentence", () => {
+  const apiCall = new APICallError({
+    message: "Insufficient credits",
+    url: "https://openrouter.ai/api/v1/chat/completions",
+    requestBodyValues: {},
+    statusCode: 402,
+  });
+  expect(turnErrorMessage(apiCall)).toBe("AI provider error: Insufficient credits");
+  expect(
+    turnErrorMessage(new RetryError({ message: "Failed after 3 attempts. Last error: Overloaded", reason: "maxRetriesExceeded", errors: [apiCall] })),
+  ).toBe("AI provider error: Failed after 3 attempts. Last error: Overloaded");
+  // OpenRouter's mid-stream error arrives as plain data.
+  expect(turnErrorMessage(providerStreamError({ code: 429, message: "Rate limited upstream" }))).toBe(
+    "AI provider error: Rate limited upstream",
   );
-  expect(turnErrorMessage("x")).toBe("AI provider request failed.");
+  expect(turnErrorMessage(providerStreamError({ code: 500 }))).toBe(
+    "AI provider error: The model provider returned an error.",
+  );
+  expect(turnErrorMessage(new ImageGenerationHttpError(400, "bad prompt"))).toBe(
+    "AI provider error: image generation failed (400): bad prompt",
+  );
+  expect(turnErrorMessage(new ImageEmptyResponseError())).toMatch(/^AI provider error: /);
+  expect(turnErrorMessage(new EmptyModelReplyError({ usage: {} as never }))).toMatch(/^AI provider error: Model returned an empty reply/);
+
+  // Our own failures can carry internal ids and function names: never shown.
+  const internal = new Error(
+    "[Request ID: 3f2a] Server Error\nArgumentValidationError: Value does not match validator. Path: .assistantId Value: \"k17abc123\" in inference:setAssistantStatus",
+  );
+  const shown = turnErrorMessage(internal);
+  expect(shown).toBe(TURN_FAILED_MESSAGE);
+  expect(shown).not.toMatch(/k17abc123|inference:|Request ID/);
+  expect(turnErrorMessage(new Error("rate limited"))).toBe(TURN_FAILED_MESSAGE);
+  expect(turnErrorMessage(new TypeError("Cannot read properties of undefined"))).toBe(TURN_FAILED_MESSAGE);
+  expect(turnErrorMessage("x")).toBe(TURN_FAILED_MESSAGE);
+  // An Error a provider part carried is judged by its own name, not trusted for coming from the stream.
+  expect(turnErrorMessage(providerStreamError(new Error("internal detail")))).toBe(TURN_FAILED_MESSAGE);
+  expect(TURN_FAILED_MESSAGE).not.toContain("\u2014");
 });
 
 test("a tool past its deadline hands the model a partial-answer note instead of hanging", async () => {
