@@ -3,15 +3,11 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { code } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";
-import {
-  defaultRehypePlugins,
-  Streamdown,
-  type PluginConfig,
-  type StreamdownProps,
-} from "streamdown";
+import { Streamdown, type PluginConfig, type StreamdownProps } from "streamdown";
 import "katex/dist/katex.min.css";
 
-import { firstPartyImageOrigins, rehypeImageGate } from "@/lib/image-safety";
+import { firstPartyImageOrigins } from "@/lib/image-safety";
+import { gatedMath, gatedRehypePlugins } from "@/lib/markdown-gate";
 import { cn } from "@/lib/utils";
 import { LinkSafetyDialog } from "./link-safety-dialog";
 import { TABLE_COMPONENTS } from "./markdown-table";
@@ -23,11 +19,19 @@ import { MermaidDiagram } from "./mermaid-diagram";
    on freshly streamed text. Memoized because the thread re-renders on every
    streamed chunk and only the tail message changes. */
 
+/* An image loads on render with no click, so only our own origins may load;
+   any other image becomes an "Image from host" link through link safety
+   (lib/image-safety.ts). The gate runs after Streamdown's own raw, sanitize
+   and harden steps and again after KaTeX (lib/markdown-gate.ts). */
+const IMAGE_ORIGINS = firstPartyImageOrigins();
+const REHYPE_PLUGINS: NonNullable<StreamdownProps["rehypePlugins"]> =
+  gatedRehypePlugins(IMAGE_ORIGINS);
+
 const PLUGINS: PluginConfig = {
   code,
   /* Single-dollar stays off: `$5 and $10` is money, not math. LaTeX-style
      `\(...\)` / `\[...\]` are normalized to `$$` before parsing instead. */
-  math: createMathPlugin({ singleDollarTextMath: false }),
+  math: gatedMath(createMathPlugin({ singleDollarTextMath: false }), IMAGE_ORIGINS),
   renderers: [{ language: "mermaid", component: MermaidDiagram }],
 };
 
@@ -45,17 +49,6 @@ const CONTROLS: NonNullable<StreamdownProps["controls"]> = {
   table: false,
   mermaid: false,
 };
-
-/* Streamdown's own raw/sanitize/harden chain, then the image gate: an image
-   loads on render with no click, so only our own origins may load; any
-   other image becomes a "Image from host" link through link safety
-   (lib/image-safety.ts). */
-const REHYPE_PLUGINS: NonNullable<StreamdownProps["rehypePlugins"]> = [
-  defaultRehypePlugins.raw,
-  defaultRehypePlugins.sanitize,
-  defaultRehypePlugins.harden,
-  [rehypeImageGate, { allowedOrigins: firstPartyImageOrigins() }],
-];
 
 /* Link safety is on by Streamdown default — we only swap its built-in
    modal (broken backdrop, invalid DOM nesting) for the app's Dialog. */
