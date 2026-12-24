@@ -381,11 +381,15 @@ function readAsDataUrl(file: File): Promise<string> {
 export async function prepareAttachment({
   file: raw,
   getUploadUrl,
+  registerUpload,
   convertDocument,
   onProgress,
 }: {
   file: File;
   getUploadUrl: () => Promise<string>;
+  /** Binds the stored file to the signed-in user right after it lands
+   *  (`api.uploads.ownership.register`), before its id is used anywhere. */
+  registerUpload?: (storageId: string) => Promise<unknown>;
   convertDocument: DocumentConverter;
   onProgress?: (fraction: number) => void;
 }): Promise<AttachmentUpload> {
@@ -401,6 +405,7 @@ export async function prepareAttachment({
     uploadToStorage(uploadUrl, type, file, onProgress),
     textPromise,
   ]);
+  await registerUpload?.(storageId);
 
   /* Documents convert where their bytes already are — the backend reads them
      straight back out of storage, so a 20 MB deck is never uploaded twice.

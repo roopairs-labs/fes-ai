@@ -17,12 +17,17 @@ import { roleValidator } from "./validators";
 /* Workspace roster. Owners can change anything; admins manage members and
    admins but never touch owners; a workspace always keeps one owner. */
 
+/* Active owners, capped at 2: callers only ask whether this is the last
+   one. Reads active owner seats directly, so removed rows can't hide an
+   owner behind a read limit. */
 async function activeOwnerCount(ctx: MutationCtx, membership: Doc<"memberships">) {
   const rows = await ctx.db
     .query("memberships")
-    .withIndex("by_workspace", (q) => q.eq("workspaceId", membership.workspaceId))
-    .take(1000);
-  return rows.filter((row) => row.status === "active" && row.role === "owner").length;
+    .withIndex("by_workspace_status_role", (q) =>
+      q.eq("workspaceId", membership.workspaceId).eq("status", "active").eq("role", "owner"),
+    )
+    .take(2);
+  return rows.length;
 }
 
 // A link issued before removal or a downgrade must not restore the old role.

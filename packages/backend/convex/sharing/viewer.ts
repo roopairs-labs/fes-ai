@@ -99,7 +99,32 @@ export const attachmentGrant = internalQuery({
 export const DOWNLOADS_PER_WINDOW = 60;
 export const DOWNLOAD_WINDOW_MS = 60 * 1000;
 
-/** Internal: true when the caller has a download left in this window (and spends it). */
+function windowStartFor(now: number): number {
+  return now - (now % DOWNLOAD_WINDOW_MS);
+}
+
+/** Internal, read-only: true when the caller has a download left in this window. HEAD uses it. */
+export const hasDownloadSlot = internalQuery({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return false;
+    const current = await ctx.db
+      .query("sharingDownloadWindows")
+      .withIndex("by_user_window", (q) =>
+        q.eq("userId", identity.subject).eq("windowStart", windowStartFor(Date.now())),
+      )
+      .first();
+    return (current?.count ?? 0) < DOWNLOADS_PER_WINDOW;
+  },
+});
+
+/**
+ * Internal: spends one download in this window when one is left (GET).
+ * Checks the quota first; only a request that passes prunes old windows
+ * (at most 20 rows) and writes the counter.
+ */
 export const takeDownloadSlot = internalMutation({
   args: {},
   returns: v.boolean(),
@@ -107,23 +132,19 @@ export const takeDownloadSlot = internalMutation({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return false;
     const userId = identity.subject;
-    const now = Date.now();
-    const windowStart = now - (now % DOWNLOAD_WINDOW_MS);
+    const windowStart = windowStartFor(Date.now());
+    const current = await ctx.db
+      .query("sharingDownloadWindows")
+      .withIndex("by_user_window", (q) => q.eq("userId", userId).eq("windowStart", windowStart))
+      .first();
+    if (current && current.count >= DOWNLOADS_PER_WINDOW) return false;
     const stale = await ctx.db
       .query("sharingDownloadWindows")
       .withIndex("by_user_window", (q) => q.eq("userId", userId).lt("windowStart", windowStart))
       .take(20);
     for (const row of stale) await ctx.db.delete(row._id);
-    const current = await ctx.db
-      .query("sharingDownloadWindows")
-      .withIndex("by_user_window", (q) => q.eq("userId", userId).eq("windowStart", windowStart))
-      .first();
-    if (!current) {
-      await ctx.db.insert("sharingDownloadWindows", { userId, windowStart, count: 1 });
-      return true;
-    }
-    if (current.count >= DOWNLOADS_PER_WINDOW) return false;
-    await ctx.db.patch(current._id, { count: current.count + 1 });
+    if (current) await ctx.db.patch(current._id, { count: current.count + 1 });
+    else await ctx.db.insert("sharingDownloadWindows", { userId, windowStart, count: 1 });
     return true;
   },
 });
@@ -205,7 +226,7 @@ function plain(status: number, text: string, extra: Record<string, string> = {})
 /**
  * GET (and HEAD) /sharing/attachment?messageId=...&attachmentId=... with the
  * Clerk bearer token. Each request passes the membership gate, a per-person
- * rate limit and the thread access decision, then streams the file as a
+ * rate limit (GET spends; HEAD only checks) and the thread access decision, then streams the file as a
  * download with no-store, so nothing reusable is handed out. HEAD answers
  * from metadata without loading the file.
  */
@@ -216,7 +237,12 @@ export const attachmentDownload = httpAction(async (ctx, request) => {
   const messageId = url.searchParams.get("messageId");
   const attachmentId = url.searchParams.get("attachmentId");
   if (!messageId || !attachmentId) return plain(404, "Not found");
-  if (!(await ctx.runMutation(internal.sharing.viewer.takeDownloadSlot, {}))) {
+  // HEAD checks the quota without spending it or writing anything.
+  const isHead = request.method === "HEAD";
+  const allowed = isHead
+    ? await ctx.runQuery(internal.sharing.viewer.hasDownloadSlot, {})
+    : await ctx.runMutation(internal.sharing.viewer.takeDownloadSlot, {});
+  if (!allowed) {
     return plain(429, "Too many downloads. Try again in a minute.", {
       "Retry-After": String(Math.ceil(DOWNLOAD_WINDOW_MS / 1000)),
     });
@@ -236,7 +262,7 @@ export const attachmentDownload = httpAction(async (ctx, request) => {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
   };
-  if (request.method === "HEAD") return new Response(null, { status: 200, headers });
+  if (isHead) return new Response(null, { status: 200, headers });
   const blob = await ctx.storage.get(grant.storageId);
   if (!blob) return plain(404, "Not found");
   return new Response(blob, { status: 200, headers });

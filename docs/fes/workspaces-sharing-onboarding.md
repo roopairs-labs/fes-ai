@@ -234,17 +234,21 @@ Before later slices:
 ## 12. Storage provenance (pre-existing gap, fixed on this branch)
 
 Convex upload URLs carry no owner, and `sendUserMessage`, `messageQueue.enqueue`, `attachmentMarkdown.convert` and `transcription.transcribe` accepted any storage id. Storage URLs embed the id and share pages hand some out, so a caller could attach, read back as markdown, or (through transcription, which deletes the clip) delete another person's file.
-- New table `uploads` (storageId, userId, claimedAt; index `by_storage`) in `uploads/tables.ts`; `uploads/ownership.ts` `claimUploads` runs in all four entry points before any read or write.
-- A file with a row must belong to the caller. A file with no row is claimed by the first caller only while it is fresh (created within 24 hours, from `_storage` metadata). Older unclaimed files are refused (`ATTACHMENT_EXPIRED`), so ids learned from old links can't be claimed.
-- Grace path: no client change. The composer uploads, converts and sends in one session, so current and old clients keep working; a draft older than 24 hours has to attach its file again. Server-generated images are never sent back by clients; one learned from a share page could be claimed within its first day, which exposes nothing that page didn't.
+- New table `uploads` (storageId, userId, claimedAt; index `by_storage`) in `uploads/tables.ts`. `uploads/ownership.ts` `claimUploads` runs in all four entry points before any read or write: a file with a row must belong to the caller.
+- Client uploads: the composer calls `api.uploads.ownership.register` right after the bytes land (`apps/v2/lib/attachments.ts`), before the id is used anywhere. Uploading through an authenticated HTTP action was rejected: Convex caps HTTP action request bodies at 20 MB, the same as our per-file ceiling, leaving no room for multipart overhead, and old clients would break.
+- Old-client grace: a file with no row is claimed by the first caller only while fresh (created within 1 hour, from `_storage` metadata). Older unclaimed files are refused with `ATTACHMENT_EXPIRED` ("uploaded more than an hour ago... attach the file again"). Edit, retry and branch don't re-claim, so chats with older files keep working.
+- Server-made files are registered to their owner when created, before any id is published: `inference:attachGeneratedImage` (chat owner, same mutation that publishes it) and `imageWorker` (right after `ctx.storage.store`). These are the only `ctx.storage.store` sites. Generated files are never exposed unclaimed.
+- Deletes: transcription deletes its clip only through `deleteOwnedFile` (caller is the recorded owner). Incognito purge and chat lock skip files recorded as someone else's.
+- Residual race: within the first hour, someone holding another person's fresh, random, not-yet-registered storage id could claim it first. A client upload id reaches only the uploader's browser before `register` runs, so this needs the id leaked within seconds of upload.
 - Attachments with no storage id (inline data, external URLs) are untouched.
+- Not fixed here (same class, outside chats): integration, Composio and skill branding images (`logoId`/`bannerId`) accept any storage id and delete the old one on replace or removal. Fix: `claimUploads` on new ids and `mayDeleteStoredFile` before each delete.
 
 ## 13. Intentional behavior changes that ship with the flag off
 
-Everything else on this branch is inert until `FES_THREAD_AUDIENCES` is on. These five change live behavior on purpose:
+Everything else on this branch is inert until `FES_THREAD_AUDIENCES` is on. These change live behavior on purpose:
 1. `threads:shareThread` refuses incognito chats, and old tokens on incognito chats stop redeeming and forking (section 5).
 2. `membership/members:remove` deactivates the person's team rows in the same mutation (no teams exist in production yet, so nothing changes until teams ship).
-3. Storage provenance checks in send, enqueue, document conversion and transcription (section 12).
-4. `GET`/`HEAD`/`OPTIONS /sharing/attachment` exist but answer 404 (preflight 204) while the flag is off.
+3. Storage provenance (section 12): checks in send, enqueue, document conversion and transcription; the composer registers each upload; unclaimed files older than 1 hour are refused; generated images are owned at creation; transcription, purge and lock never delete another person's file.
+4. `GET`/`HEAD`/`OPTIONS /sharing/attachment` exist but answer 404 (preflight 204) while the flag is off. Non-members get 401/403 from the membership gate before the flag check, which is fine: it says nothing about any chat. `HEAD` checks the rate limit without writing; only `GET` spends it. Artifact tokens (`/doc`, `/visual` short ids) are unchanged.
 5. The message queue asks for `manage` instead of `post`; both are owner only today, so this is a label, not a change in who can use it.
-
+6. `membership/members` last-owner check reads the new `memberships.by_workspace_status_role` index (active owners, `take(2)`) instead of the first 1,000 seats, so removed rows can no longer hide an owner and wrongly refuse a removal or downgrade. The index definition is identical to the one on `fes/paginate-lists`.
