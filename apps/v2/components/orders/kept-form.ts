@@ -1,6 +1,6 @@
 import type { WorkspaceModules } from "@/lib/workspace-modules";
 import type { RequestDraft } from "./order-model";
-import { resumeSend, type RequestSession } from "./request-session";
+import { afterConfirmation, resumeSend, type RequestSession } from "./request-session";
 
 /* The open request form (or its recovery check) when the Orders panel falls
    over. A failed overview read throws into the Orders error screen, which
@@ -71,10 +71,13 @@ export function keptForm(keeper: FormKeeper, owner: string): RequestSession | nu
   return { ...session, draft, droppedUrl: session.droppedUrl && !edited };
 }
 
-/** A send of this form landed: there is nothing left to restore. */
+/** Confirm only the sent form. A consumed product link waiting behind it
+ *  still needs its own review, just as it would on the mounted panel. */
 export function forgetForm(keeper: FormKeeper, owner: string, requestKey: string): void {
   const kept = keeper.kept;
-  if (kept?.owner === owner && kept.session.requestKey === requestKey) keeper.kept = null;
+  if (!kept || kept.owner !== owner || kept.session.requestKey !== requestKey) return;
+  const next = afterConfirmation(kept.session, requestKey);
+  keeper.kept = next ? { owner, session: next, draft: next.draft } : null;
 }
 
 export function clearKept(keeper: FormKeeper): void {

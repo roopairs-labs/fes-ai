@@ -16,7 +16,7 @@ import {
   type FormKeeper,
 } from "./kept-form";
 import { EMPTY_DRAFT, type RequestDraft } from "./order-model";
-import { forgetSends, newSession, trackSend, type RequestSession } from "./request-session";
+import { forgetSends, newSession, openRequest, trackSend, type RequestSession } from "./request-session";
 
 /* A failed overview read throws into the Orders error screen and unmounts
    the panel. OrdersView, above that screen, keeps the half-typed request
@@ -203,6 +203,34 @@ describe("no second copy of a send", () => {
     send.resolve("order_1");
     await send.promise;
     forgetForm(keeper, ANN, open.requestKey);
+    expect(mountPanel(keeper, [ann]).session).toBeNull();
+  });
+
+  test("A landing while Orders is down preserves the linked product waiting behind it", async () => {
+    const a = newSession();
+    const sendA = deferred();
+    trackSend(ANN, a.requestKey, TYPED, sendA.promise);
+    const linked = openRequest(ANN, {
+      title: "Replacement fan B", url: "https://www.grainger.com/product/123", quantity: "3", rejectedUrl: false,
+    });
+    expect(linked.requestKey).toBe(a.requestKey);
+    expect(linked.another?.handoff).toBe(true);
+    erroredWith(linked, null);
+    sendA.resolve("order_a");
+    await sendA.promise;
+    forgetForm(keeper, ANN, a.requestKey);
+    forgetForm(keeper, ANN, a.requestKey);
+    expect(keptForm(keeper, formOwner(ben)!)).toBeNull();
+    const back = mountPanel(keeper, [undefined, ann]).session;
+    expect(back).toEqual(linked.another);
+    expect(back?.draft.shipTo).toBe(EMPTY_DRAFT.shipTo);
+    expect(back?.pending).toBeUndefined();
+  });
+
+  test("a blank Start another fallback is not a linked product", () => {
+    const a = { ...newSession(), another: newSession() };
+    erroredWith(a);
+    forgetForm(keeper, ANN, a.requestKey);
     expect(mountPanel(keeper, [ann]).session).toBeNull();
   });
 
