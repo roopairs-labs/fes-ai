@@ -1,4 +1,3 @@
-import { mutationGeneric, queryGeneric } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import {
   PersistentTextStreaming,
@@ -25,6 +24,7 @@ import {
   sendOptionsValidator,
   skillMentionValidator,
 } from "./validators";
+import { mutationGeneric, queryGeneric } from "./membership/guard";
 
 const TITLE_INPUT_MAX_CHARS = 250;
 const TITLE_FALLBACK = "New thread";

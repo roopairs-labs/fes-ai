@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
+import { mutation, query } from "./membership/guard";
 
-import { mutation, query } from "./_generated/server";
 
 // The composer picker's starred models, synced so favorites follow the user
 // across devices. The list is opaque view state to the backend — tier keys

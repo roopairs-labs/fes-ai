@@ -3,7 +3,6 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalMutation,
-  mutation,
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
@@ -20,6 +19,7 @@ import {
   displayNameFromIdentity,
   isThreadRunning,
 } from "./turns";
+import { mutation } from "./membership/guard";
 
 /* The approval gate's ledger (see agentKit/policy.ts). When an agent that
    may take actions reaches for an integration call its server does not mark

@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { action, internalAction } from "./_generated/server";
+import { internalAction } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { currentSlotPlan, eligible, PERKS } from "./slots/catalog";
 import {
@@ -10,6 +10,7 @@ import {
   UnconfirmedPlanGrant,
 } from "./slots/billing";
 import { guestOwner, newRedemptionCode } from "./slots/guest";
+import { action } from "./membership/guard";
 
 export const play = action({
   args: {

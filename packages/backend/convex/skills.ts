@@ -1,13 +1,9 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import {
-  mutation,
-  query,
-  type MutationCtx,
-  type QueryCtx,
-} from "./_generated/server";
+import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { isAdminIdentity, requireAdmin } from "./admin";
+import { mutation, query } from "./membership/guard";
 
 // Backend for the Whirl Console (apps/console). A skill is a pasted block of
 // instructions destined for the store's Skills tab: branding plus the text

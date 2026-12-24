@@ -3,15 +3,13 @@ import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
-  action,
   internalMutation,
   internalQuery,
-  mutation,
-  query,
   type DatabaseReader,
 } from "./_generated/server";
 import { isAdminIdentity, requireAdmin } from "./admin";
 import { modelCapabilitiesValidator } from "./validators";
+import { action, mutation, query } from "./membership/guard";
 
 // Admin-curated AI models for the console's Models tab. Custom rows join
 // v2's composer search list; tier rows swap the OpenRouter model behind a

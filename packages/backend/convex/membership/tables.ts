@@ -5,6 +5,7 @@ import {
   accessRequestStatusValidator,
   membershipStatusValidator,
   roleValidator,
+  workspaceKindValidator,
 } from "./validators";
 
 /* Team beta membership. All four tables are new, so existing production
@@ -15,7 +16,11 @@ export const membershipTables = {
     name: v.string(),
     ownerUserId: v.string(),
     createdAt: v.number(),
-  }).index("by_name", ["name"]),
+    // "platform" marks the single workspace platform admins sit in. The
+    // display name is never used to find it. Optional so a row without it
+    // reads as a company workspace.
+    kind: v.optional(workspaceKindValidator),
+  }).index("by_kind", ["kind"]),
 
   memberships: defineTable({
     workspaceId: v.id("workspaces"),
@@ -28,6 +33,7 @@ export const membershipTables = {
     updatedAt: v.number(),
   })
     .index("by_user", ["userId"])
+    .index("by_user_status", ["userId", "status"])
     .index("by_workspace", ["workspaceId"])
     .index("by_workspace_email", ["workspaceId", "email"]),
 
@@ -63,4 +69,24 @@ export const membershipTables = {
     .index("by_token_hash", ["tokenHash"])
     .index("by_workspace", ["workspaceId"])
     .index("by_email", ["email"]),
+
+  // Mirror of Clerk users from the Svix-verified webhook (convex/clerk.ts),
+  // so email checks never trust an unverifiable JWT claim.
+  clerkUsers: defineTable({
+    subject: v.string(),
+    primaryEmail: v.optional(v.string()),
+    primaryEmailVerified: v.boolean(),
+    deleted: v.optional(v.boolean()),
+    eventAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_subject", ["subject"]),
+
+  // Svix message ids already processed, so a redelivery is a no-op.
+  // Pruned after 7 days by the hourly cron.
+  clerkWebhookEvents: defineTable({
+    svixId: v.string(),
+    receivedAt: v.number(),
+  })
+    .index("by_svix_id", ["svixId"])
+    .index("by_received_at", ["receivedAt"]),
 };

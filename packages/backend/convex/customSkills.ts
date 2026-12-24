@@ -1,12 +1,8 @@
 import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
-import {
-  mutation,
-  query,
-  type MutationCtx,
-  type QueryCtx,
-} from "./_generated/server";
+import { type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation, query } from "./membership/guard";
 
 // Bring-your-own skills, written by hand in Settings → Integrations. A custom
 // skill is the same thing a store skill is at runtime — a named block of

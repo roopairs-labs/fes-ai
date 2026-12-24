@@ -2,7 +2,7 @@ import type { ModelMessage } from "ai";
 
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { httpAction } from "./_generated/server";
+import { httpAction as publicHttpAction } from "./_generated/server";
 import { tracedStreamText } from "./braintrust";
 import {
   AI_COST_FEATURE_ID,
@@ -27,6 +27,7 @@ import {
   modelKeyProblemMessage,
   resolveOpenRouterKey,
 } from "./modelKeys/resolve";
+import { httpAction } from "./membership/guard";
 
 /* The turn handler for locked threads.
 
@@ -476,6 +477,6 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   return withCors(new Response(readable, { status: 200 }));
 });
 
-export const streamLockedTurnOptions = httpAction(async () =>
+export const streamLockedTurnOptions = publicHttpAction(async () =>
   withCors(new Response(null, { status: 204 })),
 );

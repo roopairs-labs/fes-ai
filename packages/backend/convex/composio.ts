@@ -3,13 +3,12 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
-  action,
   internalMutation,
   internalQuery,
-  query,
   type QueryCtx,
 } from "./_generated/server";
 import { isAdminIdentity, requireAdmin } from "./admin";
+import { action, query } from "./membership/guard";
 
 // Admin-curated Composio extensions. Rather than exposing Composio's entire
 // catalog to users, an admin hand-picks toolkits from the console's

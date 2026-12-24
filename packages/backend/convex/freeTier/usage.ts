@@ -1,11 +1,7 @@
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
-import {
-  internalMutation,
-  query,
-  type DatabaseReader,
-} from "../_generated/server";
+import { internalMutation, type DatabaseReader } from "../_generated/server";
 import { MODEL_IDS } from "../inference/billing";
 import { readTierOverride } from "../models";
 import {
@@ -14,6 +10,7 @@ import {
   utcDay,
   type FreeModelKey,
 } from "./policy";
+import { query } from "../membership/guard";
 
 /* The free tier's counters (rules in ./policy.ts). One mutation checks and
    bumps both the user's and the global count, so two tabs racing can't both

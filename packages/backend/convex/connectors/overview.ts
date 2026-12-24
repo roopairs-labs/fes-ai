@@ -1,7 +1,6 @@
 import { ConvexError, v } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
-import { action, query } from "../_generated/server";
 import { CURATED_TOOLKITS } from "./catalog";
 import {
   ComposioApiError,
@@ -9,6 +8,7 @@ import {
   createComposioClient,
 } from "./composioApi";
 import { currentInstall } from "./rows";
+import { action, query } from "../membership/guard";
 import type { ConnectorStatus } from "./validators";
 
 // What Settings > Connectors reads: the curated list with cached branding,

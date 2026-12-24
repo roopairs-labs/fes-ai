@@ -8,8 +8,8 @@ import {
   type ConvertErrorCode,
   type Format,
 } from "@firecrawl/anydoc";
+import { action } from "./membership/guard";
 
-import { action } from "./_generated/server";
 
 /* Attached documents, turned into Markdown.
  *

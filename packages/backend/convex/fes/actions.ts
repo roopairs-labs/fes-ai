@@ -1,9 +1,9 @@
 import { ConvexError, v } from "convex/values";
 
-import { action } from "../_generated/server";
 import { createFesClient, FesDirectoryError, fesConfigFromEnv } from "./client";
 import type { FesToolOutput } from "./schemas";
 import { SLUG_MAX_LENGTH } from "./tools";
+import { action } from "../membership/guard";
 
 export type CompanyProfileResult =
   | { ok: true; profile: FesToolOutput<"get_company"> }

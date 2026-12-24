@@ -1,4 +1,3 @@
-import { mutationGeneric, queryGeneric } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import {
   PersistentTextStreaming,
@@ -20,6 +19,7 @@ import { deleteApprovalsForThread } from "./agentApprovals";
 import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary } from "./threadCompaction";
 import { modelKeyValidator } from "./validators";
+import { mutationGeneric, queryGeneric } from "./membership/guard";
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,

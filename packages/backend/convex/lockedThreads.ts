@@ -1,4 +1,3 @@
-import { mutationGeneric, queryGeneric } from "convex/server";
 import { ConvexError, v } from "convex/values";
 
 import { internalMutation, internalQuery } from "./_generated/server";
@@ -6,6 +5,7 @@ import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
 import { threadLockValidator } from "./validators";
+import { mutationGeneric, queryGeneric } from "./membership/guard";
 
 /* Locked threads: end-to-end encrypted chats.
 

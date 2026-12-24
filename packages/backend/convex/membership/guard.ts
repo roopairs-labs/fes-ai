@@ -10,6 +10,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
   action as baseAction,
+  httpAction as baseHttpAction,
   internalMutation,
   internalQuery,
   mutation as baseMutation,
@@ -21,14 +22,27 @@ import {
 
 /* Team beta access control.
 
-   FES_ACCESS_MODE decides who may use the product:
-   - unset or "public": anyone signed in (production today, unchanged).
-   - "invite_only": only active workspace members and platform admins.
-   - anything else: treated as invite_only, so a typo fails closed.
+   FES_ACCESS_MODE decides who may use the product. It fails closed:
+   - exactly "public": anyone signed in (the open product).
+   - anything else, including unset, blank, a typo or "Public": invite_only,
+     where only active workspace members and platform admins get in.
+   The release sets the variable together with the deploy; a backend that
+   should stay open must set "public" explicitly.
 
-   Platform admins are the verified Clerk emails listed in FES_OWNER_EMAILS.
-   They decide access requests and hold an owner seat in the "Roopairs"
-   workspace, created lazily on their first mutation (or by
+   Platform admins are the Clerk user ids (user_...) listed in
+   FES_PLATFORM_ADMIN_USER_IDS. That list is the only source of truth.
+   FES_OWNER_EMAILS is a hint used to keep those people's addresses out of
+   company invites; it never grants anything by itself. Platform admins
+   decide access requests and hold an owner seat in the platform workspace
+   (kind "platform", shown as "Roopairs"; never found by name). Removing a
+   subject from the list ends their platform-admin powers on the next call;
+   the owner seat they already hold stays an ordinary owner seat in the
+   platform workspace until another owner removes it.
+
+   Seats are pinned to the Clerk subject. The same email under a different
+   subject is a different person and needs a new invite or request. Each
+   user holds at most one active seat; activateSeat is the only writer.
+   Seats are created lazily on their first mutation (or by
    membership/members:bootstrapOwner).
 
    The guarded builders at the bottom (query, mutation, action and the
@@ -64,9 +78,7 @@ export function roleAtLeast(role: Role, min: Role): boolean {
 }
 
 export function accessMode(): AccessMode {
-  const raw = process.env.FES_ACCESS_MODE?.trim();
-  if (!raw || raw === "public") return "public";
-  return "invite_only";
+  return process.env.FES_ACCESS_MODE === "public" ? "public" : "invite_only";
 }
 
 export function normalizeEmail(email: string): string {
@@ -95,9 +107,26 @@ export function verifiedEmail(identity: UserIdentity): string | null {
   return normalizeEmail(identity.email);
 }
 
+export function platformAdminUserIds(): Set<string> {
+  return new Set(
+    (process.env.FES_PLATFORM_ADMIN_USER_IDS ?? "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => id !== ""),
+  );
+}
+
+export function isPlatformAdminUserId(userId: string): boolean {
+  return platformAdminUserIds().has(userId);
+}
+
 export function isPlatformAdmin(identity: UserIdentity): boolean {
-  const email = verifiedEmail(identity);
-  return email !== null && ownerEmails().has(email);
+  return isPlatformAdminUserId(identity.subject);
+}
+
+/** Addresses that must never be invited into a company workspace. */
+export function isReservedEmail(email: string): boolean {
+  return ownerEmails().has(normalizeEmail(email));
 }
 
 export function membershipError(code: MembershipErrorCode): ConvexError<{
@@ -110,6 +139,11 @@ export function membershipError(code: MembershipErrorCode): ConvexError<{
       : code === "NOT_A_MEMBER"
         ? "Your account does not have access yet."
         : "You do not have permission to do that.";
+  return new ConvexError({ code, message });
+}
+
+/** Coded error for the membership API. `code` is stable; `message` is user-facing. */
+export function appError(code: string, message: string) {
   return new ConvexError({ code, message });
 }
 
@@ -145,11 +179,69 @@ export async function activeMembershipFor(
   ctx: DbCtx,
   userId: string,
 ): Promise<Doc<"memberships"> | null> {
-  const rows = await ctx.db
+  // Deterministic: the oldest active seat. activateSeat keeps it to one.
+  return await ctx.db
     .query("memberships")
-    .withIndex("by_user", (q) => q.eq("userId", userId))
-    .take(50);
-  return rows.find((row) => row.status === "active") ?? null;
+    .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "active"))
+    .first();
+}
+
+/**
+ * The single writer for active seats. Runs inside the caller's mutation, so
+ * the check and the write commit together (Convex mutations are
+ * serializable). Reuses only a seat with the same subject in the same
+ * workspace; a same-email seat under another subject is never rebound.
+ */
+export async function activateSeat(
+  ctx: MutationCtx,
+  seat: {
+    workspaceId: Id<"workspaces">;
+    userId: string;
+    email: string;
+    name?: string;
+    role: Role;
+  },
+): Promise<Doc<"memberships">> {
+  const now = Date.now();
+  const email = normalizeEmail(seat.email);
+  const current = await activeMembershipFor(ctx, seat.userId);
+  if (current) {
+    if (current.workspaceId !== seat.workspaceId) {
+      throw appError(
+        "ALREADY_IN_WORKSPACE",
+        "You already belong to another Service Company workspace. Leave it before joining this one.",
+      );
+    }
+    return current;
+  }
+  const sameEmail = await ctx.db
+    .query("memberships")
+    .withIndex("by_workspace_email", (q) =>
+      q.eq("workspaceId", seat.workspaceId).eq("email", email),
+    )
+    .take(100);
+  if (sameEmail.some((row) => row.status === "active" && row.userId !== seat.userId)) {
+    throw appError(
+      "EMAIL_SEAT_TAKEN",
+      "Another account with this email already has a seat in this workspace.",
+    );
+  }
+  const prior = sameEmail.find((row) => row.userId === seat.userId);
+  if (prior) {
+    await ctx.db.patch(prior._id, { role: seat.role, status: "active", updatedAt: now });
+    return (await ctx.db.get(prior._id))!;
+  }
+  const membershipId = await ctx.db.insert("memberships", {
+    workspaceId: seat.workspaceId,
+    userId: seat.userId,
+    email,
+    ...(seat.name ? { name: seat.name } : {}),
+    role: seat.role,
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+  });
+  return (await ctx.db.get(membershipId))!;
 }
 
 export async function platformWorkspace(
@@ -157,7 +249,7 @@ export async function platformWorkspace(
 ): Promise<Doc<"workspaces"> | null> {
   return await ctx.db
     .query("workspaces")
-    .withIndex("by_name", (q) => q.eq("name", PLATFORM_WORKSPACE_NAME))
+    .withIndex("by_kind", (q) => q.eq("kind", "platform"))
     .first();
 }
 
@@ -212,45 +304,26 @@ export async function ensureOwnerSeat(
   ctx: MutationCtx,
   user: { userId: string; email: string; name?: string },
 ): Promise<Doc<"memberships">> {
+  if (!isPlatformAdminUserId(user.userId)) throw membershipError("FORBIDDEN");
   const existing = await activeMembershipFor(ctx, user.userId);
   if (existing) return existing;
-  const now = Date.now();
   let workspace = await platformWorkspace(ctx);
   if (!workspace) {
     const workspaceId = await ctx.db.insert("workspaces", {
       name: PLATFORM_WORKSPACE_NAME,
       ownerUserId: user.userId,
-      createdAt: now,
+      createdAt: Date.now(),
+      kind: "platform",
     });
     workspace = (await ctx.db.get(workspaceId))!;
   }
-  const email = normalizeEmail(user.email);
-  const prior = await ctx.db
-    .query("memberships")
-    .withIndex("by_workspace_email", (q) =>
-      q.eq("workspaceId", workspace._id).eq("email", email),
-    )
-    .first();
-  if (prior) {
-    await ctx.db.patch(prior._id, {
-      userId: user.userId,
-      role: "owner",
-      status: "active",
-      updatedAt: now,
-    });
-    return (await ctx.db.get(prior._id))!;
-  }
-  const membershipId = await ctx.db.insert("memberships", {
+  return await activateSeat(ctx, {
     workspaceId: workspace._id,
     userId: user.userId,
-    email,
-    ...(user.name ? { name: user.name } : {}),
+    email: user.email,
+    name: user.name,
     role: "owner",
-    status: "active",
-    createdAt: now,
-    updatedAt: now,
   });
-  return (await ctx.db.get(membershipId))!;
 }
 
 function displayName(identity: UserIdentity): string | undefined {
@@ -264,8 +337,10 @@ async function bootstrapFromIdentity(
   ctx: MutationCtx,
   identity: UserIdentity,
 ): Promise<Doc<"memberships">> {
-  const email = verifiedEmail(identity);
-  if (!email || !isPlatformAdmin(identity)) throw membershipError("NOT_A_MEMBER");
+  if (!isPlatformAdmin(identity)) throw membershipError("NOT_A_MEMBER");
+  const email =
+    verifiedEmail(identity) ??
+    (typeof identity.email === "string" ? normalizeEmail(identity.email) : "");
   return await ensureOwnerSeat(ctx, {
     userId: identity.subject,
     email,
@@ -363,7 +438,7 @@ export async function requirePlatformAdmin(
 ): Promise<{ userId: string; email: string }> {
   const identity = await requireIdentity(ctx);
   if (!isPlatformAdmin(identity)) throw membershipError("FORBIDDEN");
-  return { userId: identity.subject, email: verifiedEmail(identity)! };
+  return { userId: identity.subject, email: verifiedEmail(identity) ?? "" };
 }
 
 /**
@@ -411,6 +486,51 @@ export async function enforceAccess(ctx: AnyCtx): Promise<void> {
   }
 }
 
+/** Marks a function built by a guarded builder; the coverage test reads it. */
+export const GUARD_MARKER = "__membershipGuarded";
+
+function markGuarded<T extends object>(registered: T): T {
+  Object.defineProperty(registered, GUARD_MARKER, { value: true });
+  return registered;
+}
+
+export function isGuarded(registered: unknown): boolean {
+  return (
+    (typeof registered === "object" || typeof registered === "function") &&
+    registered !== null &&
+    (registered as unknown as Record<string, unknown>)[GUARD_MARKER] === true
+  );
+}
+
+const HTTP_DENIED_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Cache-Control": "no-cache, no-transform",
+  "Content-Type": "application/x-ndjson; charset=utf-8",
+  Vary: "Origin",
+} as const;
+
+/** The gate for HTTP actions: null to proceed, or the refusal to send. */
+export async function httpAccessDenied(ctx: ActionCtx): Promise<Response | null> {
+  try {
+    await enforceAccess(ctx);
+    return null;
+  } catch (error) {
+    const data = error instanceof ConvexError ? error.data : null;
+    const code =
+      data && typeof data === "object" && "code" in data ? String(data.code) : null;
+    if (code !== "NOT_SIGNED_IN" && code !== "NOT_A_MEMBER" && code !== "FORBIDDEN") {
+      throw error;
+    }
+    const message = (data as { message: string }).message;
+    return new Response(`${JSON.stringify({ t: "error", code, message })}\n`, {
+      status: code === "NOT_SIGNED_IN" ? 401 : 403,
+      headers: HTTP_DENIED_HEADERS,
+    });
+  }
+}
+
 // --- Guarded builders --------------------------------------------------------
 
 /* Drop-in replacements for the builders in _generated/server and
@@ -436,20 +556,34 @@ function guardDefinition(definition: AnyDefinition) {
 }
 
 export const query = ((definition: AnyDefinition) =>
-  baseQuery(guardDefinition(definition) as never)) as typeof baseQuery;
+  markGuarded(baseQuery(guardDefinition(definition) as never))) as typeof baseQuery;
 export const mutation = ((definition: AnyDefinition) =>
-  baseMutation(guardDefinition(definition) as never)) as typeof baseMutation;
+  markGuarded(
+    baseMutation(guardDefinition(definition) as never),
+  )) as typeof baseMutation;
 export const action = ((definition: AnyDefinition) =>
-  baseAction(guardDefinition(definition) as never)) as typeof baseAction;
+  markGuarded(baseAction(guardDefinition(definition) as never))) as typeof baseAction;
 export const queryGeneric = ((definition: AnyDefinition) =>
-  baseQueryGeneric(
-    guardDefinition(definition) as never,
+  markGuarded(
+    baseQueryGeneric(guardDefinition(definition) as never),
   )) as typeof baseQueryGeneric;
 export const mutationGeneric = ((definition: AnyDefinition) =>
-  baseMutationGeneric(
-    guardDefinition(definition) as never,
+  markGuarded(
+    baseMutationGeneric(guardDefinition(definition) as never),
   )) as typeof baseMutationGeneric;
 export const actionGeneric = ((definition: AnyDefinition) =>
-  baseActionGeneric(
-    guardDefinition(definition) as never,
+  markGuarded(
+    baseActionGeneric(guardDefinition(definition) as never),
   )) as typeof baseActionGeneric;
+
+type HttpHandler = (ctx: ActionCtx, request: Request) => Promise<Response>;
+
+function guardHttp(handler: HttpHandler): HttpHandler {
+  return async (ctx, request) => {
+    const denied = await httpAccessDenied(ctx);
+    return denied ?? (await handler(ctx, request));
+  };
+}
+
+export const httpAction = ((handler: HttpHandler) =>
+  markGuarded(baseHttpAction(guardHttp(handler)))) as typeof baseHttpAction;

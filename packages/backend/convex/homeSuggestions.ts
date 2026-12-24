@@ -2,16 +2,11 @@ import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import {
-  action,
-  internalMutation,
-  mutation,
-  query,
-  type MutationCtx,
-} from "./_generated/server";
+import { internalMutation, type MutationCtx } from "./_generated/server";
 import { generateSuggestionBatch } from "./suggestions/generate";
 import { compactText } from "./suggestions/text";
 import { homeSuggestionValidator } from "./validators";
+import { action, mutation, query } from "./membership/guard";
 
 /** Cards on the home screen. */
 const VISIBLE_COUNT = 2;
