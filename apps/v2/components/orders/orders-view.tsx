@@ -44,6 +44,7 @@ import { InterruptedRequest } from "./interrupted-request";
 import { markReceipt } from "./receipt-journal";
 import { RequestForm } from "./request-form";
 import {
+  afterConfirmation,
   forgetSends,
   newSession,
   openRequest,
@@ -180,7 +181,7 @@ function OrdersPanel() {
 
   const closeSession = (requestKey: string) => {
     stopSending(requestKey);
-    setSession((current) => (current?.requestKey === requestKey ? null : current));
+    setSession((current) => afterConfirmation(current, requestKey));
   };
 
   const submit = async (input: RequestInput, draft: RequestDraft) => {

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { EMPTY_DRAFT, type RequestDraft } from "./order-model";
 import { RequestForm } from "./request-form";
-import { forgetSends, newSession, openRequest, pickUp, trackSend } from "./request-session";
+import { afterConfirmation, forgetSends, newSession, openRequest, pickUp, trackSend } from "./request-session";
 
 /* An uncertain send: Convex holds the mutation while offline and delivers
    it once later, but the form can close first. New request must pick that
@@ -112,6 +112,23 @@ describe("a send still waiting for an answer", () => {
 
 describe("a chat handoff while a send is waiting", () => {
   const HANDOFF = { url: "https://www.lowes.com/pd/thing/1000123456", title: "Gasket", quantity: "1", rejectedUrl: false };
+
+  test("confirming the first send keeps the second product editable, never sent or dismissed", async () => {
+    const send = deferred();
+    const key = "po_lateconfirm";
+    trackSend(ANN, key, DRILL, send.promise);
+    const form = openRequest(ANN, HANDOFF);
+    const blank = openRequest(ANN);
+    send.resolve("order_a");
+    await form.pending;
+    const next = afterConfirmation(form, key);
+    expect(next?.draft.title).toBe("Gasket");
+    expect(next?.pending).toBeUndefined();
+    expect(next?.requestKey).not.toBe(key);
+    expect(afterConfirmation(next, key)).toBe(next);
+    expect(afterConfirmation(blank, key)).toBeNull();
+    expect(afterConfirmation(null, key)).toBeNull();
+  });
 
   test("shows the waiting send first and keeps the handoff, with its own key, behind Start another", () => {
     trackSend(ANN, "po_handoff0001", DRILL, deferred().promise);

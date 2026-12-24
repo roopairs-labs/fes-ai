@@ -22,6 +22,7 @@ export type RequestSession = {
   pending?: Promise<void>;
   interruptedKey?: string;
   retrying?: boolean;
+  handoff?: boolean;
   /** What Start another opens instead: a blank form, or the handoff that
    *  arrived while the send was waiting, with its own new key. */
   another?: RequestSession;
@@ -40,6 +41,7 @@ const pendingByOwner = new Map<string, PendingRequest[]>();
 
 export function newSession(prefill?: RequestPrefill & { rejectedUrl: boolean }): RequestSession {
   return {
+    handoff: !!prefill,
     draft: prefill
       ? {
           ...EMPTY_DRAFT,
@@ -96,4 +98,10 @@ export function trackSend(owner: string, requestKey: string, draft: RequestDraft
 /** Drops everything remembered for an owner who is no longer signed in. */
 export function forgetSends(owner: string): void {
   pendingByOwner.delete(owner);
+}
+
+export function afterConfirmation(current: RequestSession | null, requestKey: string) {
+  if (current?.requestKey !== requestKey) return current;
+  // The product link has already been consumed. Keep its unsent review.
+  return current.another?.handoff ? current.another : null;
 }
