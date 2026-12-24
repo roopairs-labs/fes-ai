@@ -212,8 +212,9 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   // Ownership, lock state and the assistant row are checked against the
   // database before a single token is spent — never against the request.
   let userName: string | undefined;
+  let attempt: number;
   try {
-    ({ userName } = await ctx.runQuery(internal.lockedThreads.turnPreflight, {
+    ({ userName, attempt } = await ctx.runQuery(internal.lockedThreads.turnPreflight, {
       userId: identity.subject,
       threadId,
       assistantId,
@@ -229,9 +230,11 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   // Anything that stops the turn before it starts settles the message row
   // too, so the thread never sits shimmering at a reply that will never come.
   const fail = async (message: string, status: number) => {
+    // Conditional on this attempt still being live (failTurn).
     await ctx.runMutation(internal.lockedThreads.failTurn, {
       assistantId,
       message,
+      attempt,
     });
     return withCors(new Response(line({ t: "error", message }), { status }));
   };
@@ -302,20 +305,27 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   const modelSlug = modelOverride?.slug ?? MODEL_IDS[modelKey];
   const isCatalogModel = modelConfig.custom !== null;
 
-  /* One access gate for the rest of the turn. Entry checks alone would let a
-     member removed mid-reply keep spending on a seat they no longer hold.
-     The first denial is final: onDenied aborts the stream (wired once the
-     turn starts) and the reply settles with the access notice. */
+  /* One gate for the rest of the turn. Entry checks alone would let a
+     member removed mid-reply keep spending on a seat they no longer hold,
+     and a producer whose reply the tab already stopped and saved keep
+     running for nothing. The first "no" is final: onDenied aborts the
+     stream (wired once the turn starts). Ended access settles the live row
+     with the access notice; a settled attempt just stops. */
   let onTurnAccessEnded: () => void = () => {};
+  let turnSettled = false;
   const access = createAccessGate(
-    () =>
-      retryTransient(() =>
-        ctx.runQuery(internal.lockedThreads.turnStillAllowed, {
+    async () => {
+      const state = await retryTransient(() =>
+        ctx.runQuery(internal.lockedThreads.turnState, {
           userId: identity.subject,
           threadId,
           assistantId,
+          attempt,
         }),
-      ),
+      );
+      if (state === "settled") turnSettled = true;
+      return state === "ok";
+    },
     { onDenied: () => onTurnAccessEnded() },
   );
 
@@ -355,12 +365,15 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
 
   /** Write one event, and stop writing for good once the far end is gone —
    *  a closed tab must not take the billing below down with it. */
+  let onClientGone: () => void = () => {};
   const emit = async (event: TurnEvent) => {
     if (!writer) return;
     try {
       await writer.write(chunk(event));
     } catch {
       writer = null;
+      // Nobody is left to seal what comes next: stop generating it.
+      onClientGone();
     }
   };
 
@@ -373,10 +386,17 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   const runTurn = async () => {
     const abort = new AbortController();
     let accessEnded = false;
+    let clientGone = false;
     onTurnAccessEnded = () => {
       accessEnded = true;
-      log("access_ended");
+      log(turnSettled ? "turn_settled" : "access_ended");
       abort.abort(new AccessEndedError());
+    };
+    onClientGone = () => {
+      if (clientGone) return;
+      clientGone = true;
+      log("client_gone");
+      abort.abort();
     };
     if (access.denied) onTurnAccessEnded();
     const deadline = setTimeout(() => abort.abort(), TURN_TIMEOUT_MS);
@@ -457,15 +477,23 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         durationMs: Date.now() - startedAt,
       });
     } catch (error) {
+      if (turnSettled || clientGone) {
+        // The tab stopped or finished this reply (and saved it), the
+        // watchdog reaped it, a retry replaced it, or the tab went away.
+        // Nothing to write and nobody to tell.
+        return;
+      }
       if (accessEnded || access.denied || error instanceof AccessEndedError) {
         // The seat or the thread went mid-turn. Settle the row here: the
         // tab's own seal is a guarded write and is refused now, so without
-        // this the reply would sit shimmering until the watchdog. Then tell
-        // the tab, which stops on the error line.
+        // this the reply would sit shimmering until the watchdog. failTurn
+        // writes only onto this same live attempt in a still-locked chat.
+        // Then tell the tab, which stops on the error line.
         await ctx
           .runMutation(internal.lockedThreads.failTurn, {
             assistantId,
             message: ACCESS_ENDED_NOTICE,
+            attempt,
           })
           .catch(() => {});
         await emit({ t: "error", message: ACCESS_ENDED_NOTICE });

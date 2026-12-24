@@ -601,6 +601,8 @@ export const turnPreflight = internalQuery({
       model: message.model ?? "Auto",
       thinking: message.thinking ?? false,
       status: message.status ?? "complete",
+      // Identifies this attempt for turnState and failTurn (isLiveAttempt).
+      attempt: message.updatedAt,
       // For the system prompt. The plain Clerk session token has no name
       // claim, so the name comes from the webhook mirror.
       userName: await mirroredName(ctx, userId),
@@ -609,29 +611,50 @@ export const turnPreflight = internalQuery({
 });
 
 /**
- * The re-check /locked-stream runs between steps of a turn that is already
- * going: the caller still holds a seat (or the mode is public, or they are a
- * platform admin), the thread is still theirs and still locked, and the
- * assistant row is still a reply in it. False on any miss, so the turn ends
- * (convex/lockedInference.ts). Read only: the handler settles the row.
+ * Whether one attempt at a locked reply is still live: the row is still a
+ * reply in this thread, still writing, and still the same attempt. The
+ * attempt is the row's `updatedAt` as turnPreflight read it: every settle
+ * (finishLockedTurn, failTurn, the watchdog) and every reset bumps it, and
+ * the heartbeat does not.
  */
-export const turnStillAllowed = internalQuery({
+function isLiveAttempt(
+  message: { threadId: string; role: string; status?: string; updatedAt: number } | null,
+  threadId: string,
+  attempt: number,
+): boolean {
+  return (
+    message !== null &&
+    message.threadId === threadId &&
+    message.role === "assistant" &&
+    LIVE_STATUSES.has(message.status ?? "") &&
+    message.updatedAt === attempt
+  );
+}
+
+/**
+ * The re-check /locked-stream runs while a turn is going:
+ *  - "settled": this attempt is over (the tab stopped or finished it, the
+ *    watchdog reaped it, or a retry replaced it). The producer just stops.
+ *  - "denied": the caller no longer holds a seat (in invite_only), or the
+ *    thread is gone, not theirs, or no longer locked.
+ *  - "ok": keep going.
+ * Read only: the handler settles the row (failTurn, conditionally).
+ */
+export const turnState = internalQuery({
   args: {
     userId: v.string(),
     threadId: v.id("threads"),
     assistantId: v.id("messages"),
+    attempt: v.number(),
   },
-  returns: v.boolean(),
-  handler: async (ctx, { userId, threadId, assistantId }) => {
-    if (!(await isStillAllowed(ctx, userId))) return false;
-    const thread = await ctx.db.get(threadId);
-    if (!thread || thread.userId !== userId || !thread.lock) return false;
+  returns: v.union(v.literal("ok"), v.literal("settled"), v.literal("denied")),
+  handler: async (ctx, { userId, threadId, assistantId, attempt }) => {
     const message = await ctx.db.get(assistantId);
-    return (
-      message !== null &&
-      message.threadId === threadId &&
-      message.role === "assistant"
-    );
+    if (!isLiveAttempt(message, threadId, attempt)) return "settled";
+    if (!(await isStillAllowed(ctx, userId))) return "denied";
+    const thread = await ctx.db.get(threadId);
+    if (!thread || thread.userId !== userId || !thread.lock) return "denied";
+    return "ok";
   },
 });
 
@@ -648,14 +671,25 @@ export const beat = internalMutation({
 
 /**
  * Settle a locked turn that failed before the tab could seal anything —
- * a gate rejection, a provider error, a missing key. Written in the clear
- * because it's our copy, not the conversation.
+ * a gate rejection, a provider error, a missing key, ended access. Written
+ * in the clear because it's our copy, not the conversation.
+ *
+ * Only onto the same live attempt in a thread that is still locked. A row
+ * the tab already settled (a stopped reply it sealed and saved), one a retry
+ * replaced, or one in a chat that was unlocked since, is left exactly as it
+ * is: a late producer must never overwrite a saved reply.
  */
 export const failTurn = internalMutation({
-  args: { assistantId: v.id("messages"), message: v.string() },
-  handler: async (ctx, { assistantId, message }) => {
+  args: {
+    assistantId: v.id("messages"),
+    message: v.string(),
+    attempt: v.number(),
+  },
+  handler: async (ctx, { assistantId, message, attempt }) => {
     const row = await ctx.db.get(assistantId);
-    if (!row) return null;
+    if (!row || !isLiveAttempt(row, row.threadId, attempt)) return null;
+    const thread = await ctx.db.get(row.threadId);
+    if (!thread || !thread.lock) return null;
     await ctx.db.patch(assistantId, {
       status: "error",
       content: message,

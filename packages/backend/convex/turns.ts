@@ -5,6 +5,12 @@ import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { profileFor } from "./membership/guard";
+import {
+  EMPTY_MESSAGE_ERROR,
+  MAX_MESSAGE_BYTES,
+  MESSAGE_TOO_LONG_ERROR,
+  messageByteLength,
+} from "./messageLimits";
 import type {
   attachmentValidator,
   integrationMentionValidator,
@@ -33,14 +39,10 @@ const RUNNING_STATUSES = new Set(["thinking", "searching", "streaming"]);
 /** Assistant statuses that mean a reply is still being written. */
 export const LIVE_ASSISTANT_STATUSES: ReadonlySet<string> = RUNNING_STATUSES;
 
-/** Largest message body, in UTF-8 bytes, a send accepts. Just under the
- *  1 MiB document limit: anything bigger could never be stored, and used
- *  to fail with an opaque storage error the user could retry forever. */
-export const MAX_MESSAGE_BYTES = 1_000_000;
-
-export const EMPTY_MESSAGE_ERROR = "Type a message or attach a file to send.";
-export const MESSAGE_TOO_LONG_ERROR =
-  "This message is too long to send. Attach it as a file instead.";
+/* The body limits live in messageLimits.ts, shared with the composer. Over
+   the byte limit a send used to fail with an opaque storage error the user
+   could retry forever. */
+export { EMPTY_MESSAGE_ERROR, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR };
 
 /**
  * Refuse a send that has nothing in it, or more than a message row can
@@ -55,7 +57,7 @@ export function assertSendableContent(
   if (content.trim().length === 0 && (attachments?.length ?? 0) === 0) {
     throw new ConvexError(EMPTY_MESSAGE_ERROR);
   }
-  if (new TextEncoder().encode(content).length > MAX_MESSAGE_BYTES) {
+  if (messageByteLength(content) > MAX_MESSAGE_BYTES) {
     throw new ConvexError(MESSAGE_TOO_LONG_ERROR);
   }
 }

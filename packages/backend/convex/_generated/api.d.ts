@@ -146,6 +146,7 @@ import type * as membership_turnAccess from "../membership/turnAccess.js";
 import type * as membership_validators from "../membership/validators.js";
 import type * as memory from "../memory.js";
 import type * as memoryIndex from "../memoryIndex.js";
+import type * as messageLimits from "../messageLimits.js";
 import type * as messageQueue from "../messageQueue.js";
 import type * as messages from "../messages.js";
 import type * as modelFavorites from "../modelFavorites.js";
@@ -367,6 +368,7 @@ declare const fullApi: ApiFromModules<{
   "membership/validators": typeof membership_validators;
   memory: typeof memory;
   memoryIndex: typeof memoryIndex;
+  messageLimits: typeof messageLimits;
   messageQueue: typeof messageQueue;
   messages: typeof messages;
   modelFavorites: typeof modelFavorites;

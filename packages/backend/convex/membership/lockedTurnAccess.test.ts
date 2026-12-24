@@ -194,15 +194,145 @@ describe("locked turn access, for the life of the turn", () => {
     expect(requests).toHaveLength(1);
   }, 60_000);
 
-  test("thread unlocked mid-turn: same stop, nothing more sent", async () => {
+  test("thread unlocked mid-turn: same stop, nothing more sent, nothing written in the clear", async () => {
     const t = setup();
     const ids = await seed(t);
     const requests = fakeOpenRouter(async () => {
       await t.run((ctx) => ctx.db.patch(ids.threadId, { lock: undefined }));
     });
-    const { events } = await runLockedTurn(t, ids);
+    const { events, row } = await runLockedTurn(t, ids);
     expect(events.some((event) => event.t === "done")).toBe(false);
     expect(events.at(-1)).toEqual({ t: "error", message: ACCESS_ENDED_NOTICE });
     expect(requests).toHaveLength(1);
+    // failTurn writes only into a chat that is still locked.
+    expect(row?.content).toBe("");
+    expect(row?.status).toBe("streaming");
+  }, 60_000);
+});
+
+describe("a late producer never overwrites a settled reply", () => {
+  test("stop (reply saved), then unlock, then the producer's denial: saved text stays", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const requests = fakeOpenRouter(async () => {
+      await t.run(async (ctx) => {
+        // The tab stops and seals what it has (finishLockedTurn)...
+        await ctx.db.patch(ids.assistantId, {
+          status: "stopped",
+          content: "wlk1.saved.reply",
+          sealed: true,
+          heartbeatAt: undefined,
+          updatedAt: Date.now() + 5,
+        });
+        // ...then the user removes the lock, and loses the seat too.
+        await ctx.db.patch(ids.threadId, { lock: undefined });
+        await ctx.db.patch(ids.seat, { status: "removed", updatedAt: Date.now() });
+      });
+    });
+    const { events, row } = await runLockedTurn(t, ids);
+    expect(row?.status).toBe("stopped");
+    expect(row?.content).toBe("wlk1.saved.reply");
+    expect(row?.sealed).toBe(true);
+    expect(events.some((event) => event.t === "done")).toBe(false);
+    expect(events.some((event) => event.message === ACCESS_ENDED_NOTICE)).toBe(false);
+    expect(requests).toHaveLength(1);
+  }, 60_000);
+
+  test("a retry replaced the attempt: the old producer stops and writes nothing", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    fakeOpenRouter(async () => {
+      await t.run(async (ctx) => {
+        // resetLockedTurn: same row, live again, a new attempt.
+        await ctx.db.patch(ids.assistantId, { status: "streaming", content: "", updatedAt: Date.now() + 5 });
+        await ctx.db.patch(ids.seat, { status: "removed", updatedAt: Date.now() });
+      });
+    });
+    const { events, row } = await runLockedTurn(t, ids);
+    expect(row?.status).toBe("streaming");
+    expect(row?.content).toBe("");
+    expect(events.some((event) => event.t === "done")).toBe(false);
+  }, 60_000);
+});
+
+describe("each re-check works on its own", () => {
+  test("dispatch gate: an SDK retry after the seat went is refused before it leaves", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const chatRequests: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) !== CHAT_COMPLETIONS) return new Response("not expected", { status: 400 });
+        chatRequests.push(String(input));
+        // The seat goes, then the provider fails in a way the SDK retries.
+        await t.run((ctx) => ctx.db.patch(ids.seat, { status: "removed", updatedAt: Date.now() }));
+        return new Response(JSON.stringify({ error: { message: "upstream" } }), {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        });
+      }),
+    );
+    const { events, row } = await runLockedTurn(t, ids);
+    expect(chatRequests).toHaveLength(1);
+    expect(events.at(-1)).toEqual({ t: "error", message: ACCESS_ENDED_NOTICE });
+    expect(row?.content).toBe(ACCESS_ENDED_NOTICE);
+  }, 60_000);
+
+  test("timer re-read: a long step is cut off mid-stream, before its finish", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const realNow = Date.now.bind(Date);
+    let offset = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + offset);
+    const encoder = new TextEncoder();
+    const TOTAL = 200;
+    const chatRequests: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) !== CHAT_COMPLETIONS) return new Response("not expected", { status: 400 });
+        chatRequests.push(String(input));
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            const send = (payload: unknown) =>
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+            for (let i = 0; i < TOTAL; i++) {
+              if (init?.signal?.aborted) {
+                controller.error(new DOMException("Cancelled", "AbortError"));
+                return;
+              }
+              if (i === 3) {
+                await t.run((ctx) => ctx.db.patch(ids.seat, { status: "removed", updatedAt: Date.now() }));
+                // Past the 5 s poll interval, with no step boundary in sight.
+                offset += 6_000;
+              }
+              send({ ...chunkBase, choices: [{ index: 0, delta: { content: `w${i} ` }, finish_reason: null }] });
+              await new Promise((resolve) => setTimeout(resolve, 5));
+            }
+            send({
+              ...chunkBase,
+              choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+              usage: { prompt_tokens: 10, completion_tokens: TOTAL, total_tokens: 10 + TOTAL },
+            });
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            controller.close();
+          },
+        });
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      }),
+    );
+    try {
+      const { events, row } = await runLockedTurn(t, ids);
+      const deltas = events.filter((event) => event.t === "delta").length;
+      expect(deltas).toBeGreaterThan(0);
+      expect(deltas).toBeLessThan(TOTAL);
+      expect(events.some((event) => event.t === "done")).toBe(false);
+      expect(events.at(-1)).toEqual({ t: "error", message: ACCESS_ENDED_NOTICE });
+      expect(row?.content).toBe(ACCESS_ENDED_NOTICE);
+      expect(chatRequests).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
   }, 60_000);
 });
