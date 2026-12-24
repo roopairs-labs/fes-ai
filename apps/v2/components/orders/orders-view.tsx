@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconPlus, IconSearch, IconShoppingCartFilled } from "@tabler/icons-react";
 
+import { ConvexError } from "convex/values";
 import { useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
@@ -39,6 +40,8 @@ import {
 } from "./order-model";
 import { OrderRow } from "./order-row";
 import { OrdersBoundary } from "./orders-boundary";
+import { InterruptedRequest } from "./interrupted-request";
+import { markReceipt } from "./receipt-journal";
 import { RequestForm } from "./request-form";
 import {
   forgetSends,
@@ -184,16 +187,19 @@ function OrdersPanel() {
     if (!session || !overview || !owner) throw new Error("Orders are still loading. Try again in a moment.");
     const { requestKey } = session;
     setSendingKey(requestKey);
-    const sent = request({ workspaceId: overview.workspaceId, expectedActorUserId: overview.userId, requestKey, ...input });
-    trackSend(owner, requestKey, draft, sent);
+    markReceipt(owner, requestKey, true);
     try {
+      const sent = request({ workspaceId: overview.workspaceId, expectedActorUserId: overview.userId, requestKey, ...input });
+      trackSend(owner, requestKey, draft, sent);
       await sent;
     } catch (error) {
+      if (error instanceof ConvexError && !session.retrying) markReceipt(owner, requestKey, false);
       stopSending(requestKey);
       throw error;
     }
     closeSession(requestKey);
     if (liveOwner.current !== owner) return;
+    markReceipt(owner, requestKey, false);
     setFilter("all");
     showToast("Sent for approval.");
   };
@@ -340,12 +346,31 @@ function OrdersPanel() {
       <Dialog open={ordersOpen && session !== null && overview !== undefined} onOpenChange={(open) => !open && sendingKey !== session?.requestKey && setSession(null)}>
         <DialogContent className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>New purchase request</DialogTitle>
+            <DialogTitle>{session?.interruptedKey ? "Check your last request" : "New purchase request"}</DialogTitle>
             <DialogDescription>
-              Sends this to your team&apos;s approvers. Nothing is bought yet.
+              {session?.interruptedKey ? "Nothing is sent by checking." : "Sends this to your team’s approvers. Nothing is bought yet."}
             </DialogDescription>
           </DialogHeader>
-          {session && (
+          {session?.interruptedKey && overview && owner ? (
+            <div className="mt-4">
+              <InterruptedRequest
+                workspaceId={overview.workspaceId}
+                userId={overview.userId}
+                requestKey={session.interruptedKey}
+                onClose={() => setSession(null)}
+                onRetry={() => setSession({ ...newSession(), requestKey: session.interruptedKey!, retrying: true })}
+                onView={(id) => {
+                  markReceipt(owner, session.interruptedKey!, false);
+                  setSession(null);
+                  setSelectedId(id);
+                }}
+                onSeparate={() => {
+                  markReceipt(owner, session.interruptedKey!, false);
+                  setSession({ ...session, interruptedKey: undefined });
+                }}
+              />
+            </div>
+          ) : session && (
             <div className="mt-4">
               <RequestForm
                 key={session.requestKey}
@@ -354,7 +379,11 @@ function OrdersPanel() {
                 pending={session.pending}
                 onSubmit={submit}
                 onCancel={() => setSession(null)}
-                onSent={() => closeSession(session.requestKey)}
+                onSent={() => {
+                  if (owner) markReceipt(owner, session.requestKey, false);
+                  closeSession(session.requestKey);
+                  showToast("Sent for approval.");
+                }}
                 onStartAnother={() => setSession(session.another ?? newSession())}
               />
             </div>

@@ -1,3 +1,4 @@
+import { unconfirmed } from "./receipt-journal";
 import { EMPTY_DRAFT, newRequestKey, type RequestDraft, type RequestPrefill } from "./order-model";
 
 /* One open "New purchase request" form, and the sends still waiting for an
@@ -8,8 +9,8 @@ import { EMPTY_DRAFT, newRequestKey, type RequestDraft, type RequestPrefill } fr
    twice. So each send is remembered here, in memory only and per person,
    until it settles, and New request reopens it instead of starting over.
 
-   Memory only on purpose: nothing (no ship-to address, no draft) goes into
-   browser storage, and a reload forgets it. No React and no Convex
+   The form only lives in memory. After a reload an opaque key can find
+   the receipt, never the draft or the ship-to address. No React and no Convex
    imports, so bun tests run it directly. */
 
 export type RequestSession = {
@@ -19,6 +20,8 @@ export type RequestSession = {
   requestKey: string;
   /** Set when this form reopened a send that is still waiting. */
   pending?: Promise<void>;
+  interruptedKey?: string;
+  retrying?: boolean;
   /** What Start another opens instead: a blank form, or the handoff that
    *  arrived while the send was waiting, with its own new key. */
   another?: RequestSession;
@@ -63,7 +66,10 @@ export function openRequest(owner: string | null, prefill?: RequestPrefill & { r
 export function pickUp(session: RequestSession, owner: string | null): RequestSession {
   if (session.pending || owner === null) return session;
   const waiting = pendingByOwner.get(owner)?.at(-1);
-  if (!waiting) return session;
+  if (!waiting) {
+    const interruptedKey = unconfirmed(owner).at(-1);
+    return interruptedKey ? { ...session, interruptedKey } : session;
+  }
   return {
     draft: waiting.draft,
     droppedUrl: false,
