@@ -222,15 +222,24 @@ describe("home chat setup", () => {
 });
 
 describe("Settings sidebar card", () => {
-  const card = (value: ModulePrefs, isConfigured: boolean) =>
+  const card = (value: ModulePrefs, isConfigured: boolean, busy = false) =>
     renderToStaticMarkup(
-      <SidebarModulesCardView value={value} configured={isConfigured} error={null} onChange={noop} />,
+      <SidebarModulesCardView value={value} configured={isConfigured} busy={busy} error={null} onChange={noop} />,
     );
 
   test("before a choice, both switches are on and it says why", () => {
     const out = card(ALL_MODULES, false);
     expect(out.match(/aria-checked="true"/g)?.length).toBe(2);
     expect(text(out)).toContain("You haven't picked yet, so both show.");
+  });
+
+  test("both switches are disabled only while a save is pending", () => {
+    const switches = (busy: boolean) => card(ONLY_REQUESTS, true, busy).match(/<button\b[^>]+>/g) ?? [];
+    for (const busy of [false, true]) {
+      const buttons = switches(busy);
+      expect(buttons).toHaveLength(2);
+      for (const button of buttons) expect(/\sdisabled(?:=|\s|>)/.test(button)).toBe(busy);
+    }
   });
 
   test("chat only shows both off and keeps links working", () => {

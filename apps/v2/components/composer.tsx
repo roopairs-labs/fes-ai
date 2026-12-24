@@ -825,6 +825,7 @@ export function Composer({
      pill and must never be clipped by the morph's overflow-hidden. */
   return (
     <div
+      data-has-draft-files={attachments.drafts.length > 0 || undefined}
       className={`relative rounded-[26px] border border-[var(--well-outline)] ${
         floating
           ? "bg-(--well-translucent) backdrop-blur-xl"

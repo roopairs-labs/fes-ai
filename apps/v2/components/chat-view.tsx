@@ -532,11 +532,14 @@ export function ChatView({
       <QuoteSelectionPopover />
       <div
         ref={columnRef}
-        className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        className={cn(
+          "relative flex min-h-0 min-w-0 flex-1 flex-col",
+          !inThread && !incognito.enabled && "home-setup-column",
+        )}
       >
         {/* The transcript lives behind the dock; keyed by thread so hopping
           between chats swaps cleanly (and the error boundary resets). */}
-        <div className="min-h-0 flex-1">
+        <div className="chat-transcript min-h-0 flex-1">
           <AnimatePresence mode="popLayout" initial={false}>
             {inThread && (
               <motion.div
@@ -604,7 +607,7 @@ export function ChatView({
           pointers, so the transcript remains scrollable around it. */}
         <div
           className={cn(
-            "pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col justify-end px-3 md:px-6",
+            "chat-dock pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col justify-end px-3 md:px-6",
             !inThread && "top-0 justify-center pb-16",
           )}
         >
@@ -719,7 +722,7 @@ export function ChatView({
           </div>
         </div>
         {!inThread && (
-          <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-10 hidden md:block">
+          <div className="chat-home-footer pointer-events-auto absolute inset-x-0 bottom-0 z-10 hidden md:block">
             <HomeFooter />
           </div>
         )}
