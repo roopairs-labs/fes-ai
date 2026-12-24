@@ -134,53 +134,68 @@ afterEach(() => {
 });
 
 describe("revoked during a streamed turn", () => {
-  test("a text-only reply is aborted on the first access poll after removal", async () => {
+  test.each(["active", "removed"] as const)("text-only stream: seat is %s at the first poll", async (status) => {
     const t = setup();
     const seat = await seatBob(t);
-    let opened!: () => void;
-    const started = new Promise<void>((resolve) => {
-      opened = resolve;
-    });
-    let abortedAt: number | undefined;
+    const encoder = new TextEncoder();
+    let openedAt: number | undefined;
+    let abortedAfter: number | undefined;
     let requests = 0;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const { stream } = JSON.parse(String(init?.body ?? "{}"));
       if (String(input) !== CHAT_COMPLETIONS || !stream) return new Response(null, { status: 500 });
       requests++;
-      const chunk = { ...chunkBase, choices: [{ index: 0, delta: { role: "assistant", content: "Checking" }, finish_reason: null }] };
+      // Identical timing in both cases. Change the seat only after dispatch.
+      await t.run((ctx) => ctx.db.patch(seat, { status, updatedAt: Date.now() }));
+      const start = Date.now();
+      openedAt = start;
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
-          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`));
+          const send = (content: string, finish: string | null) => {
+            const chunk = {
+              ...chunkBase,
+              choices: [{ index: 0, delta: { content }, finish_reason: finish }],
+            };
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+          };
+          send("Checking", null);
+          const finish = setTimeout(() => {
+            send(" complete.", null);
+            send("", "stop");
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            controller.close();
+          }, 6_500);
           init?.signal?.addEventListener("abort", () => {
-            abortedAt = Date.now();
+            abortedAfter = Date.now() - start;
+            clearTimeout(finish);
             controller.error(new DOMException("Cancelled", "AbortError"));
           }, { once: true });
-          opened();
         },
       });
       return new Response(body, { headers: { "content-type": "text/event-stream" } });
     });
 
-    // Do not drain all timers while the reply is open: that would also fire
-    // the model timeout and make it indistinguishable from an access stop.
     await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "check the cooler" });
-    await vi.advanceTimersByTimeAsync(0);
-    await started;
-    await vi.advanceTimersByTimeAsync(400);
-    await t.run((ctx) => ctx.db.patch(seat, { status: "removed", updatedAt: Date.now() }));
-    const removedAt = Date.now();
-    await vi.advanceTimersByTimeAsync(4400);
-    expect(abortedAt).toBeUndefined();
-    await vi.advanceTimersByTimeAsync(800);
-    expect(abortedAt).toBeDefined();
-    expect(abortedAt! - removedAt).toBeLessThanOrEqual(5400);
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    // The poll must run inside convex-test's context. Advancing the clock
+    // outside the pump makes even an active seat look like a failed read.
+    await t.finishAllScheduledFunctions(() => {
+      vi.advanceTimersByTime(openedAt === undefined ? 0 : 20);
+    });
     const reply = await t.run(async (ctx) =>
       (await ctx.db.query("messages").collect()).find((m) => m.role === "assistant"),
     );
     expect(requests).toBe(1);
     expect(reply?.status).toBe("complete");
-    expect(reply?.content).toContain(ACCESS_ENDED_NOTICE);
+    if (status === "active") {
+      expect(abortedAfter).toBeUndefined();
+      expect(reply?.content).toBe("Checking complete.");
+    } else {
+      // Five-second access check on the 400 ms status timer.
+      expect(abortedAfter).toBeGreaterThanOrEqual(5_000);
+      expect(abortedAfter).toBeLessThanOrEqual(5_400);
+      expect(reply?.content).toContain(ACCESS_ENDED_NOTICE);
+      expect(reply?.content).not.toContain("complete.");
+    }
   });
 
   test("a streamed document is never written and no second model step is sent", async () => {
