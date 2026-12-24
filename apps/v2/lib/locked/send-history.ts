@@ -28,3 +28,8 @@ export function lockedSendHistory(
 
 export const LOCKED_HISTORY_LOADING =
   "This chat is still loading. Try again in a moment.";
+
+/** A locked send whose chat was relocked or unlocked again between Send
+ *  being pressed and the message leaving. */
+export const LOCKED_SESSION_CHANGED =
+  "This chat was locked again before your message went out. It was not sent.";

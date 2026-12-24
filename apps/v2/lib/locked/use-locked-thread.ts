@@ -29,40 +29,15 @@ import {
 import { lockedSendRejection, useLockedModelPolicy } from "./locked-models";
 import { titleFromPrompt } from "./thread-lock";
 import {
-  applyOwnWrite,
-  knownRevision,
+  type LockedEditSnapshot,
+  type LockedSnapshot,
   openTranscriptSnapshot,
+  snapshotLockedEdit,
   useDeliveredRevision,
 } from "./transcript-revision";
+import { LOCKED_HISTORY_LOADING } from "./send-history";
 
-/** What a locked edit names as "the chat I edited": captured when the
- *  editor opens, not at submit, so a refresh that lands while the editor is
- *  open (another tab's edit) can't slip under it. */
-export type LockedEditSnapshot = {
-  transcriptRevision: number;
-  promptUpdatedAt?: number;
-  replyId: string | null;
-  replyUpdatedAt?: number;
-};
-
-export function snapshotLockedEdit(
-  threadId: string,
-  messageId: string,
-  history: ChatMessage[],
-): LockedEditSnapshot {
-  const index = history.findIndex((row) => row.id === messageId);
-  const prompt = index >= 0 ? history[index] : undefined;
-  const reply =
-    index >= 0
-      ? history.slice(index + 1).find((row) => row.role === "assistant")
-      : undefined;
-  return {
-    transcriptRevision: knownRevision(threadId),
-    ...(prompt?.updatedAt !== undefined ? { promptUpdatedAt: prompt.updatedAt } : {}),
-    replyId: reply?.id ?? null,
-    ...(reply?.updatedAt !== undefined ? { replyUpdatedAt: reply.updatedAt } : {}),
-  };
-}
+export { snapshotLockedEdit, type LockedEditSnapshot, type LockedSnapshot };
 
 /* Reading and writing a locked thread from the tab that holds its key.
 
@@ -88,7 +63,7 @@ const UNREADABLE = "_Whirl cannot decrypt this message._";
 export function useOpenedMessages(
   threadId: string | null,
   enabled: boolean,
-): ChatMessage[] | undefined {
+): LockedSnapshot | undefined {
   const { raw: loaded, older } = useThreadMessagePages(threadId, enabled);
   /* A locked turn sends its own history to the model (the server can't
      read it), so this view needs the whole transcript, as before the query
@@ -100,37 +75,38 @@ export function useOpenedMessages(
     if (hasOlder && !loadingOlder) loadOlder();
   }, [hasOlder, loadingOlder, loadOlder]);
   const raw = hasOlder ? undefined : loaded;
-  /* Same client snapshot as `raw`; recorded as seen only once these rows
-     are all open (transcript-revision.ts). */
+  /* Delivered in the same client snapshot as `raw`; it joins those rows in
+     one snapshot object once they are all open (transcript-revision.ts). */
   const deliveredRevision = useDeliveredRevision(enabled ? threadId : null);
 
-  const [messages, setMessages] = useState<ChatMessage[] | undefined>(undefined);
+  /* Rows and revision as ONE immutable object, replaced whole by a single
+     setState, so nothing can render (or send) one without the other. */
+  const [snapshot, setSnapshot] = useState<LockedSnapshot | undefined>(undefined);
   /* The last committed result, so an unchanged row can be handed back by
      reference instead of rebuilt. Written on commit, read in the async pass. */
-  const previous = useRef<ChatMessage[] | undefined>(undefined);
+  const previous = useRef<LockedSnapshot | undefined>(undefined);
   useEffect(() => {
-    previous.current = messages;
-  }, [messages]);
+    previous.current = snapshot;
+  }, [snapshot]);
+
+  /* Nothing to show (no thread, rows still loading, or the chat is locked):
+     drop the opened snapshot right away, during render, so no plaintext is
+     held past a relock and no effect has to reset state synchronously. */
+  const inactive = !threadId || !raw || !enabled;
+  if (inactive && snapshot !== undefined) setSnapshot(undefined);
 
   useEffect(() => {
-    if (!threadId || !raw) {
-      setMessages(undefined);
-      return;
-    }
+    if (!threadId || !raw || !enabled) return;
     const key = readKey(threadId);
-    if (!key) {
-      setMessages(undefined);
-      return;
-    }
+    if (!key) return;
 
     let live = true;
     const revision = deliveredRevision;
     void (async () => {
       const byId = new Map(
-        (previous.current ?? []).map((message) => [message.id, message]),
+        (previous.current?.messages ?? []).map((message) => [message.id, message]),
       );
       const next = await openTranscriptSnapshot({
-        threadId,
         rows: raw,
         revision,
         isCurrent: () => live,
@@ -155,15 +131,15 @@ export function useOpenedMessages(
           return { ...message, content };
         },
       });
-      if (next) setMessages(next);
+      if (next) setSnapshot(next);
     })();
 
     return () => {
       live = false;
     };
-  }, [threadId, raw, deliveredRevision]);
+  }, [threadId, raw, enabled, deliveredRevision]);
 
-  return messages;
+  return inactive ? undefined : snapshot;
 }
 
 /**
@@ -177,15 +153,17 @@ export function useOpenedMessages(
  */
 export function useLockedTranscript(
   threadId: string | null,
-): ChatMessage[] | undefined {
+): LockedSnapshot | undefined {
   const isOpen = useIsThreadOpen(threadId);
   const stored = useOpenedMessages(threadId, isOpen);
   const turns = useLockedTurns();
 
+  /* The in-flight text is painted onto the rows; the revision is the one
+     those rows came with. Still one object per snapshot. */
   return useMemo(() => {
     if (!stored || turns.size === 0) return stored;
     let touched = false;
-    const merged = stored.map((message) => {
+    const merged = stored.messages.map((message) => {
       const turn = turns.get(message.id);
       if (!turn || isTerminal(message.status)) return message;
       touched = true;
@@ -208,7 +186,9 @@ export function useLockedTranscript(
           : {}),
       };
     });
-    return touched ? merged : stored;
+    return touched
+      ? Object.freeze({ messages: merged, revision: stored.revision })
+      : stored;
   }, [stored, turns]);
 }
 
@@ -338,7 +318,7 @@ export function useLockedMessageActions() {
       }
 
       try {
-        const finished = await finishLockedTurn({
+        await finishLockedTurn({
           threadId: threadId as Id<"threads">,
           assistantId: assistantId as Id<"messages">,
           ...(attemptId ? { attemptId } : {}),
@@ -350,9 +330,9 @@ export function useLockedMessageActions() {
           ...(outputTokens !== undefined ? { outputTokens } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
         });
-        // Its own write: carry the revision on so the next retry or edit
-        // from this tab isn't refused as stale.
-        if (finished.written) applyOwnWrite(threadId, finished.revision);
+        // Its returned revision is not applied locally: the next
+        // subscription snapshot carries the settled row and the new
+        // revision together (transcript-revision.ts).
       } catch {
         /* Even the settle failed — the watchdog is the backstop for exactly
            this, and it'll reap the row within a few minutes. */
@@ -380,7 +360,7 @@ export function useLockedMessageActions() {
       if (!key) throw new Error("This chat is locked. Unlock it first.");
 
       const isFirst = history.length === 0;
-      const { assistantId, attemptId, revision } = await sendLockedMessage({
+      const { assistantId, attemptId } = await sendLockedMessage({
         threadId: threadId as Id<"threads">,
         content: await seal(key, text),
         model,
@@ -391,7 +371,7 @@ export function useLockedMessageActions() {
           ? { lockedTitle: await seal(key, titleFromPrompt(text)) }
           : {}),
       });
-      applyOwnWrite(threadId, revision);
+      // Its revision arrives with its rows in the next snapshot.
 
       captureEvent(ANALYTICS_EVENTS.lockedTurnSent, {
         model,
@@ -427,18 +407,24 @@ export function useLockedMessageActions() {
 
   /** Run a settled reply again on the same row. */
   const retry = useCallback(
-    async (threadId: string, message: ChatMessage, history: ChatMessage[]) => {
+    async (
+      threadId: string,
+      message: ChatMessage,
+      /** The snapshot the Retry button was rendered from. */
+      snapshot: LockedSnapshot,
+    ) => {
       const key = readKey(threadId);
       if (!key) throw new Error("This chat is locked. Unlock it first.");
-      /* The transcript revision this tab is acting on: if another tab wrote
-         anything since, the server refuses rather than answer old text. */
-      const { attemptId, revision } = await resetLockedTurn({
+      if (snapshot.revision === undefined) throw new Error(LOCKED_HISTORY_LOADING);
+      const history = snapshot.messages;
+      /* The revision of the very transcript on screen: if anything was
+         written since, the server refuses rather than answer old text. */
+      const { attemptId } = await resetLockedTurn({
         threadId: threadId as Id<"threads">,
         assistantId: message.id as Id<"messages">,
         attempts: true,
-        transcriptRevision: knownRevision(threadId),
+        transcriptRevision: snapshot.revision,
       });
-      applyOwnWrite(threadId, revision);
       await drive({
         threadId,
         assistantId: message.id,
@@ -464,14 +450,19 @@ export function useLockedMessageActions() {
       threadId: string,
       messageId: string,
       content: string,
-      history: ChatMessage[],
-      /** What the tab saw when the editor opened (snapshotLockedEdit). */
+      /** The snapshot the save was rendered from. */
+      snapshot: LockedSnapshot,
+      /** What the tab rendered when the editor opened (snapshotLockedEdit). */
       opened?: LockedEditSnapshot,
     ) => {
       const key = readKey(threadId);
       if (!key) throw new Error("This chat is locked. Unlock it first.");
+      const history = snapshot.messages;
       const index = history.findIndex((row) => row.id === messageId);
-      const seen = opened ?? snapshotLockedEdit(threadId, messageId, history);
+      const seen = opened ?? snapshotLockedEdit(snapshot, messageId);
+      if (seen.transcriptRevision === undefined) {
+        throw new Error(LOCKED_HISTORY_LOADING);
+      }
       /* One server step saves the edit and reopens the reply after it under
          a fresh attempt, so another tab can't land between the two. It names
          the transcript, prompt and reply as this tab saw them when the
@@ -491,7 +482,6 @@ export function useLockedMessageActions() {
           ? { replyUpdatedAt: seen.replyUpdatedAt }
           : {}),
       });
-      applyOwnWrite(threadId, reopened.revision);
       if (!reopened.assistantId) return;
 
       const reply = history.find((row) => row.id === reopened.assistantId);

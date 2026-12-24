@@ -106,6 +106,12 @@ export function readKey(threadId: string): CryptoKey | null {
   return entry.key;
 }
 
+/** Which unlock of a thread is current (null while locked), read without
+ *  counting as activity. */
+export function keySessionOf(threadId: string): number | null {
+  return keyring.get(threadId)?.session ?? null;
+}
+
 /** Lock one thread back up, and forget what its key had opened. */
 export function forgetKey(threadId: string) {
   if (!keyring.delete(threadId)) return;

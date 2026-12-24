@@ -1,88 +1,109 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+
+import type { ChatMessage } from "@/lib/messages";
 
 import {
-  applyOwnWrite,
-  knownRevision,
-  observeRevision,
+  type LockedSnapshot,
   openTranscriptSnapshot,
-  resetKnownRevisions,
+  snapshotLockedEdit,
 } from "./transcript-revision";
 
-beforeEach(() => resetKnownRevisions());
+const row = (id: string, role: ChatMessage["role"], content: string, updatedAt?: number): ChatMessage =>
+  ({ id, role, content, createdAt: 1, ...(updatedAt !== undefined ? { updatedAt } : {}) }) as ChatMessage;
 
-describe("this tab's copy of a locked thread's transcript revision", () => {
-  test("starts at 0 and follows the subscription, never backwards", () => {
-    expect(knownRevision("t")).toBe(0);
-    observeRevision("t", 3);
-    observeRevision("t", 2);
-    expect(knownRevision("t")).toBe(3);
+const deferred = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
   });
+  return { promise, resolve };
+};
 
-  test("its own write carries it on, so its next retry isn't stale", () => {
-    observeRevision("t", 3);
-    applyOwnWrite("t", { before: 3, after: 4 });
-    expect(knownRevision("t")).toBe(4);
-  });
-
-  test("an own write that skipped another tab's write is not taken", () => {
-    observeRevision("t", 3);
-    // Another tab wrote 3 -> 4 unseen; this tab's write went 4 -> 5.
-    applyOwnWrite("t", { before: 4, after: 5 });
-    expect(knownRevision("t")).toBe(3);
-    // The subscription brings it once the tab has the transcript.
-    observeRevision("t", 5);
-    expect(knownRevision("t")).toBe(5);
-  });
-
-  test("threads are kept apart", () => {
-    observeRevision("a", 7);
-    expect(knownRevision("b")).toBe(0);
-  });
-});
-
-describe("the revision is taken only with a fully opened transcript", () => {
-  const deferred = () => {
-    let resolve!: () => void;
-    const promise = new Promise<void>((r) => {
-      resolve = r;
+describe("rows and revision always come from the same snapshot object", () => {
+  test("one frozen object carries the opened rows and the revision delivered with them", async () => {
+    const snapshot = await openTranscriptSnapshot({
+      rows: [row("u1", "user", "sealed-hi"), row("a1", "assistant", "sealed-yo")],
+      revision: 5,
+      isCurrent: () => true,
+      openRow: async (r) => ({ ...r, content: r.content.replace("sealed-", "") }),
     });
-    return { promise, resolve };
-  };
+    expect(snapshot).not.toBeNull();
+    expect(Object.isFrozen(snapshot)).toBe(true);
+    expect(snapshot!.messages.map((r) => r.content)).toEqual(["hi", "yo"]);
+    expect(snapshot!.revision).toBe(5);
+  });
 
-  test("revision advanced, decryption pending: a retry now names the old revision", async () => {
-    observeRevision("t", 4); // the transcript on screen is at 4
+  test("while a newer delivery decrypts, the rendered snapshot keeps its own rows and revision", async () => {
+    // What is on screen: revision 4 with its rows.
+    let rendered: LockedSnapshot = Object.freeze({
+      messages: [row("u1", "user", "old")],
+      revision: 4,
+    });
     const gate = deferred();
     const opening = openTranscriptSnapshot({
-      threadId: "t",
-      rows: ["sealed-a", "sealed-b"],
-      revision: 5, // delivered with the newer rows
+      rows: [row("u1", "user", "sealed-new"), row("a1", "assistant", "sealed-reply")],
+      revision: 5,
       isCurrent: () => true,
-      openRow: async (row) => {
+      openRow: async (r) => {
         await gate.promise;
-        return row.replace("sealed", "open");
+        return { ...r, content: r.content.replace("sealed-", "") };
       },
     });
-    // Still decrypting: what a retry or edit would send.
-    expect(knownRevision("t")).toBe(4);
+    // A retry or edit taken now names revision 4 with the history it showed.
+    expect(rendered.revision).toBe(4);
+    expect(rendered.messages.map((r) => r.content)).toEqual(["old"]);
     gate.resolve();
-    expect(await opening).toEqual(["open-a", "open-b"]);
-    expect(knownRevision("t")).toBe(5);
+    const next = await opening;
+    rendered = next!; // one setState swaps both at once
+    expect(rendered.revision).toBe(5);
+    expect(rendered.messages.map((r) => r.content)).toEqual(["new", "reply"]);
   });
 
-  test("a snapshot superseded before it finished opening records nothing", async () => {
-    observeRevision("t", 4);
+  test("a delivery superseded before it finished opening produces nothing", async () => {
     let current = true;
     const opening = openTranscriptSnapshot({
-      threadId: "t",
-      rows: ["sealed"],
+      rows: [row("u1", "user", "x")],
       revision: 6,
       isCurrent: () => current,
-      openRow: async (row) => row,
+      openRow: async (r) => r,
     });
     current = false;
     expect(await opening).toBeNull();
-    expect(knownRevision("t")).toBe(4);
+  });
+
+  test("a revision still loading is undefined, never a guessed number", async () => {
+    const snapshot = await openTranscriptSnapshot({
+      rows: [],
+      revision: undefined,
+      isCurrent: () => true,
+      openRow: async (r) => r,
+    });
+    expect(snapshot!.revision).toBeUndefined();
+  });
+});
+
+describe("snapshotLockedEdit reads everything from the snapshot it is given", () => {
+  test("revision, prompt and reply stamps come from that one snapshot", () => {
+    const snapshot: LockedSnapshot = Object.freeze({
+      messages: [
+        row("u1", "user", "hi", 10),
+        row("a1", "assistant", "yo", 11),
+        row("u2", "user", "next", 12),
+      ],
+      revision: 7,
+    });
+    expect(snapshotLockedEdit(snapshot, "u1")).toEqual({
+      transcriptRevision: 7,
+      promptUpdatedAt: 10,
+      replyId: "a1",
+      replyUpdatedAt: 11,
+    });
+    expect(snapshotLockedEdit(snapshot, "u2")).toEqual({
+      transcriptRevision: 7,
+      promptUpdatedAt: 12,
+      replyId: null,
+    });
   });
 });

@@ -3,6 +3,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
+  captureComposerDraft,
+  clearSentDraft,
   clearSentPlainDraft,
   composerInstanceKey,
   getComposerDraft,
@@ -180,5 +182,56 @@ describe("Send captures the draft's version with its text, before the upload wai
     // Uploads land, the send goes out and succeeds.
     clearSentPlainDraft(versionAtDispatch);
     expect(getComposerDraft()).toBe("message with a file, and more");
+  });
+});
+
+describe("a locked send clears only its own, unchanged draft (image still reading at Send)", () => {
+  test("untouched: the send clears the box", () => {
+    setComposerDraftScope(lockedA(1));
+    setComposerDraft("original");
+    const capture = captureComposerDraft(); // Send pressed
+    clearSentDraft(capture); // image read, message left
+    expect(getComposerDraft()).toBe("");
+  });
+
+  test("an edit typed before the image resolved is kept", () => {
+    setComposerDraftScope(lockedA(1));
+    setComposerDraft("original");
+    const capture = captureComposerDraft();
+    setComposerDraft("new text");
+    clearSentDraft(capture);
+    expect(getComposerDraft()).toBe("new text");
+  });
+
+  test("relock and unlock again: the new session's text is never cleared by the old send", () => {
+    setComposerDraftScope(lockedA(1));
+    setComposerDraft("original");
+    const capture = captureComposerDraft();
+    setComposerDraftScope(lockedA(null));
+    setComposerDraftScope(lockedA(2));
+    setComposerDraft("new text");
+    clearSentDraft(capture);
+    expect(getComposerDraft()).toBe("new text");
+    expect(capture.scope).toEqual(lockedA(1)); // the session the text was typed in
+  });
+
+  test("the capture is a copy: later scope changes don't rewrite it", () => {
+    const scope = lockedA(1);
+    setComposerDraftScope(scope);
+    const capture = captureComposerDraft();
+    scope.session = 9;
+    expect(capture.scope?.session).toBe(1);
+  });
+
+  test("an ordinary send's capture never touches a locked chat's draft", () => {
+    setComposerDraft("plain");
+    const capture = captureComposerDraft();
+    expect(capture.scope).toBeNull();
+    setComposerDraftScope(lockedA(1));
+    setComposerDraft("locked text");
+    clearSentDraft(capture);
+    expect(getComposerDraft()).toBe("locked text");
+    setComposerDraftScope(null);
+    expect(getComposerDraft()).toBe("");
   });
 });

@@ -3,7 +3,7 @@
 import type { ComponentProps } from "react";
 
 import {
-  plainDraftVersion,
+  captureComposerDraft,
   setComposerDraft,
   useComposerDraft,
 } from "@/lib/composer-draft";
@@ -24,7 +24,7 @@ export function ChatComposer(
       {...props}
       value={value}
       onValueChange={setComposerDraft}
-      captureDraft={plainDraftVersion}
+      captureDraft={captureComposerDraft}
     />
   );
 }

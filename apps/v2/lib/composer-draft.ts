@@ -33,6 +33,9 @@ let plainDraft = "";
 let plainVersion = 0;
 let scope: LockedDraftScope | null = null;
 let lockedDraft = "";
+/* The locked slot's counterpart: moves on every write to it and on every
+   scope change (leaving, relocking, a new unlock). */
+let lockedVersion = 0;
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -50,8 +53,10 @@ export function setComposerDraft(
   const current = getComposerDraft();
   const value = typeof next === "function" ? next(current) : next;
   if (value === current) return;
-  if (scope) lockedDraft = value;
-  else {
+  if (scope) {
+    lockedDraft = value;
+    lockedVersion += 1;
+  } else {
     plainDraft = value;
     plainVersion += 1;
   }
@@ -106,6 +111,7 @@ export function setComposerDraftScope(next: LockedDraftScope | null): void {
     scope.userId === next.userId &&
     scope.threadId === next.threadId;
   scope = next;
+  lockedVersion += 1;
   if (!unlockingSameChat) lockedDraft = "";
   notify();
 }
@@ -124,6 +130,51 @@ export function setLockedComposerDraft(
 ): void {
   if (!sameScope(scope, expected)) return;
   setComposerDraft(next);
+}
+
+/** Which draft a send came from and its version at that moment: the
+ *  locked session (null for the ordinary draft) and that slot's version. */
+export type DraftCapture = Readonly<{
+  scope: LockedDraftScope | null;
+  version: number;
+}>;
+
+/**
+ * Taken synchronously as Send or Queue is pressed, together with the text,
+ * before anything is awaited (Composer captureDraft). Later, a send can
+ * tell whether the user typed since, or moved to another unlock.
+ */
+export function captureComposerDraft(): DraftCapture {
+  return Object.freeze(
+    scope
+      ? { scope: { ...scope }, version: lockedVersion }
+      : { scope: null, version: plainVersion },
+  );
+}
+
+/**
+ * Clear the draft a send came from, once it landed: only that slot, only
+ * while the composer is still in that exact locked session (for a locked
+ * send), and only if nothing was typed into it since Send was pressed. A
+ * newer edit is never erased.
+ */
+export function clearSentDraft(capture: DraftCapture): void {
+  if (capture.scope === null) {
+    clearSentPlainDraft(capture.version);
+    return;
+  }
+  if (!sameScope(scope, capture.scope) || lockedVersion !== capture.version) return;
+  if (lockedDraft === "") return;
+  lockedDraft = "";
+  lockedVersion += 1;
+  notify();
+}
+
+/** Whether a value handed back by the composer is a DraftCapture. */
+export function isDraftCapture(value: unknown): value is DraftCapture {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as { scope?: unknown; version?: unknown };
+  return typeof v.version === "number" && (v.scope === null || typeof v.scope === "object");
 }
 
 function subscribe(onChange: () => void) {

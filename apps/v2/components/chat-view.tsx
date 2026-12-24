@@ -15,11 +15,14 @@ import { AnimatePresence, motion } from "motion/react";
 
 import { closeArtifactPanel } from "@/lib/artifact-panel";
 import type { AttachmentUpload } from "@/lib/attachments";
+import { usePathname } from "next/navigation";
 import {
-  clearSentPlainDraft,
+  captureComposerDraft,
+  clearSentDraft,
   composerInstanceKey,
+  type DraftCapture,
   getComposerDraftScope,
-  plainDraftVersion,
+  isDraftCapture,
   setComposerDraft,
   setComposerDraftScope,
   setLockedComposerDraft,
@@ -39,6 +42,7 @@ import {
 } from "@/lib/incognito";
 import {
   forgetKey,
+  keySessionOf,
   readKey,
   useIsThreadOpen,
   useKeySession,
@@ -89,12 +93,14 @@ import { setNextChatAgent, useChatAgent } from "@/lib/agents";
 import { ThreadErrorBoundary, ThreadNotFound, ThreadView } from "./thread/thread-view";
 import {
   chatSubmitBlock,
+  mayOpenSentThread,
   showComposerFor,
   threadRouteState,
 } from "@/lib/thread-route";
 import { ComposerStatusPills } from "./system-status";
 import {
   LOCKED_HISTORY_LOADING,
+  LOCKED_SESSION_CHANGED,
   lockedSendHistory,
   type ReportedTranscript,
 } from "@/lib/locked/send-history";
@@ -145,11 +151,10 @@ const THREAD_SWAP = {
   transition: { duration: 0.2, ease: EASE_OUT },
 } as const;
 
-/** The plain draft version Send or Queue captured when pressed (before any
- *  upload wait), or now as a fallback for callers that don't capture. */
-function dispatchVersion(captured: unknown): number | null {
-  if (typeof captured === "number" || captured === null) return captured;
-  return plainDraftVersion();
+/** The draft Send or Queue captured when pressed (before any upload wait),
+ *  or now as a fallback for callers that don't capture. */
+function dispatchCapture(captured: unknown): DraftCapture {
+  return isDraftCapture(captured) ? captured : captureComposerDraft();
 }
 
 export function ChatView({
@@ -202,6 +207,12 @@ export function ChatView({
      the user moved on (lockedDraftAfterFailedSend). */
   const { userId: signedInUserId } = useAuth();
   const composerPlaceRef = useRef<ComposerPlace>({ threadId: null, userId: null });
+  /* Where the user is right now, for a new chat's send that lands late. */
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  useLayoutEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
   useEffect(() => {
     composerPlaceRef.current = { threadId, userId: signedInUserId };
   }, [threadId, signedInUserId]);
@@ -444,9 +455,13 @@ export function ChatView({
     attachments: AttachmentUpload[],
     gates: ComposerGates,
     mentions: ComposerMentions,
-    /** The draft's version as Send was pressed (ChatComposer captureDraft). */
+    /** The draft as Send was pressed (ChatComposer captureDraft). */
     draftAtDispatch?: unknown,
   ) => {
+    const capture = dispatchCapture(draftAtDispatch);
+    /* The page this send started from: a new chat opens only if the user is
+       still there when it lands (mayOpenSentThread). */
+    const sentFromPath = pathnameRef.current;
     if (!isAuthenticated) {
       showToast("Sign in to start chatting");
       throw new Error("Not signed in");
@@ -481,10 +496,38 @@ export function ChatView({
         showToast(LOCKED_HISTORY_LOADING);
         throw new Error("Locked transcript still loading");
       }
-      const sentFrom: ComposerPlace = { threadId, userId: signedInUserId };
-      const sentScope = getComposerDraftScope();
+      /* The unlock the text was typed in, taken as Send was pressed. If the
+         chat was relocked or unlocked again since (an image still reading
+         meanwhile), this is a stale send: refuse it honestly, and keep
+         whatever is in the box now. */
+      const sentScope = capture.scope;
+      if (
+        !sentScope ||
+        sentScope.threadId !== threadId ||
+        sentScope.session === null ||
+        keySessionOf(threadId) !== sentScope.session
+      ) {
+        const sentFrom: ComposerPlace = { threadId, userId: signedInUserId };
+        const nowScope = getComposerDraftScope();
+        /* The old text comes back only into this same chat, unlocked, for
+           the same user, and only into an empty box. */
+        if (nowScope && nowScope.threadId === threadId && nowScope.session !== null) {
+          setLockedComposerDraft(
+            nowScope,
+            (current) =>
+              lockedDraftAfterFailedSend({
+                current,
+                sent: text,
+                from: sentFrom,
+                now: composerPlaceRef.current,
+                stillUnlocked: readKey(threadId) !== null,
+              }) ?? current,
+          );
+        }
+        showToast(LOCKED_SESSION_CHANGED);
+        throw new Error("Locked session changed");
+      }
       try {
-        setComposerDraft("");
         await lockedActions.send({
           threadId,
           text,
@@ -496,23 +539,7 @@ export function ChatView({
             : {}),
         });
       } catch (error) {
-        /* The box was cleared before the send left; it didn't land, so the
-           text comes back, but only into this same locked chat, still
-           unlocked, for the same user. Never into another chat's composer
-           (lib/send-errors.ts). */
-        if (sentScope) {
-          setLockedComposerDraft(
-            sentScope,
-            (current) =>
-              lockedDraftAfterFailedSend({
-                current,
-                sent: text,
-                from: sentFrom,
-                now: composerPlaceRef.current,
-                stillUnlocked: readKey(threadId) !== null,
-              }) ?? current,
-          );
-        }
+        /* Nothing was cleared, so the text is still in the box. */
         showToast(
           error instanceof Error
             ? error.message
@@ -520,13 +547,15 @@ export function ChatView({
         );
         throw error;
       }
+      /* Cleared only if it is still this unlock and nothing was typed since
+         Send was pressed (lib/composer-draft.ts). */
+      clearSentDraft(capture);
       return;
     }
 
     /* The draft clears only if it is still this send's (lib/composer-draft.ts):
        a slow send must not wipe what the user typed since, or a locked
        chat's draft they moved to. */
-    const draftVersion = dispatchVersion(draftAtDispatch);
     try {
       const targetThreadId = await actions.send({
         threadId: threadId ?? undefined,
@@ -542,13 +571,15 @@ export function ChatView({
           ? { agentId: chatAgent.agentKey }
           : {}),
       });
-      clearSentPlainDraft(draftVersion);
+      clearSentDraft(capture);
       /* The pick belonged to this new chat; the next one starts plain. */
       if (!threadId) setNextChatAgent(null);
       /* Incognito never navigates — the thread id latches into the store
          and the URL keeps pretending nothing happened. */
       if (incognito.enabled) latchIncognitoThread(targetThreadId);
-      else if (!threadId) openThread(targetThreadId);
+      else if (!threadId && mayOpenSentThread(sentFromPath, pathnameRef.current)) {
+        openThread(targetThreadId);
+      }
     } catch (error) {
       // An upload or deliberate refusal (too long, empty) says why; retrying
       // won't help.
@@ -578,7 +609,7 @@ export function ChatView({
     draftAtDispatch?: unknown,
   ) => {
     if (!threadId) return;
-    const draftVersion = dispatchVersion(draftAtDispatch);
+    const capture = dispatchCapture(draftAtDispatch);
     try {
       await queueActions.queue({
         threadId,
@@ -590,7 +621,7 @@ export function ChatView({
         integrations: mentions.integrations,
         skills: mentions.skills,
       });
-      clearSentPlainDraft(draftVersion);
+      clearSentDraft(capture);
     } catch (error) {
       showToast(
         uploadErrorMessage(error) ??

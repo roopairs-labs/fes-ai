@@ -4,71 +4,82 @@ import { useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
-/* This tab's copy of each locked thread's transcript revision
-   (threads.transcriptRevision): what it has seen, so an edit or retry can
-   tell the server "this is the transcript I am acting on". The server moves
-   the revision on every transcript write and refuses a mismatch.
+import type { ChatMessage } from "@/lib/messages";
 
-   Two sources, both safe to take:
-   - A transcript snapshot the tab has finished opening (decrypting): the
-     revision is read in the same Convex snapshot as those rows, and is
-     taken only once every row in it is open on screen
-     (openTranscriptSnapshot). While a newer snapshot is still decrypting,
-     the tab keeps acting on the previous one's revision, so a retry or
-     edit made then names the older revision and is refused if anything
-     changed. The revision only grows, so the larger value wins.
-   - This tab's own writes, which hand back { before, after }. That is
-     taken only when `before` is the revision this tab already had: if
-     another tab wrote in between, the tab hasn't seen that write, and it
-     waits for the subscription instead. */
+/* A locked thread's transcript revision (threads.transcriptRevision) as this
+   tab knows it. The server moves the revision on every transcript write; an
+   edit or retry names the revision of the transcript it is acting on and is
+   refused on a mismatch.
 
-export type RevisionStep = { before: number; after: number };
+   There is no shared store of "the revision": the revision lives inside
+   the one immutable snapshot object that also holds the rows it describes.
+   That object is built only once every row of a delivered snapshot is
+   decrypted, and set in a single state update, so whatever is rendered and
+   whatever an edit or retry sends always come from the same snapshot. The
+   tab's own writes don't move it either: the next subscription snapshot
+   carries their rows and revision together. (A retry or edit button only
+   appears once a reply is shown settled, which arrives in that same
+   snapshot, so the tab's own finish never makes its next retry stale.) */
 
-const known = new Map<string, number>();
-
-export function knownRevision(threadId: string): number {
-  return known.get(threadId) ?? 0;
-}
-
-/** The subscription delivered a revision (with the transcript it goes with). */
-export function observeRevision(threadId: string, revision: number): void {
-  if (revision > knownRevision(threadId)) known.set(threadId, revision);
-}
-
-/** One of this tab's own writes moved the revision. */
-export function applyOwnWrite(threadId: string, step: RevisionStep | null | undefined): void {
-  if (!step) return;
-  if (knownRevision(threadId) === step.before) known.set(threadId, step.after);
-}
+/** One opened transcript: the rows and the revision they were delivered
+ *  with. Never mutated; replaced whole. */
+export type LockedSnapshot = Readonly<{
+  messages: ChatMessage[];
+  /** Undefined while the revision query is still loading. */
+  revision: number | undefined;
+}>;
 
 /**
- * Open one transcript snapshot (the rows and the revision delivered with
- * them) and only then record that revision as seen. Returns null when the
- * caller moved on to a newer snapshot meanwhile (nothing recorded).
+ * Open one delivered snapshot (rows plus the revision delivered with them)
+ * into a single snapshot object. Returns null when the caller moved on to a
+ * newer delivery meanwhile.
  */
-export async function openTranscriptSnapshot<Row>({
-  threadId,
+export async function openTranscriptSnapshot({
   rows,
   revision,
   openRow,
   isCurrent,
 }: {
-  threadId: string;
-  rows: Row[];
-  /** Delivered with `rows`; undefined while the revision query loads. */
+  rows: ChatMessage[];
   revision: number | null | undefined;
-  openRow: (row: Row) => Promise<Row>;
+  openRow: (row: ChatMessage) => Promise<ChatMessage>;
   isCurrent: () => boolean;
-}): Promise<Row[] | null> {
-  const opened = await Promise.all(rows.map(openRow));
+}): Promise<LockedSnapshot | null> {
+  const messages = await Promise.all(rows.map(openRow));
   if (!isCurrent()) return null;
-  if (typeof revision === "number") observeRevision(threadId, revision);
-  return opened;
+  return Object.freeze({
+    messages,
+    revision: typeof revision === "number" ? revision : undefined,
+  });
 }
 
-/** Test seam. */
-export function resetKnownRevisions(): void {
-  known.clear();
+/** What a locked edit names as "the chat I edited", taken from the rendered
+ *  snapshot when the editor opens, not at submit, so a refresh that lands
+ *  while the editor is open (another tab's edit) can't slip under it. */
+export type LockedEditSnapshot = {
+  transcriptRevision: number | undefined;
+  promptUpdatedAt?: number;
+  replyId: string | null;
+  replyUpdatedAt?: number;
+};
+
+export function snapshotLockedEdit(
+  snapshot: { messages: ChatMessage[]; revision: number | undefined },
+  messageId: string,
+): LockedEditSnapshot {
+  const history = snapshot.messages;
+  const index = history.findIndex((row) => row.id === messageId);
+  const prompt = index >= 0 ? history[index] : undefined;
+  const reply =
+    index >= 0
+      ? history.slice(index + 1).find((row) => row.role === "assistant")
+      : undefined;
+  return {
+    transcriptRevision: snapshot.revision,
+    ...(prompt?.updatedAt !== undefined ? { promptUpdatedAt: prompt.updatedAt } : {}),
+    replyId: reply?.id ?? null,
+    ...(reply?.updatedAt !== undefined ? { replyUpdatedAt: reply.updatedAt } : {}),
+  };
 }
 
 /** The revision delivered alongside a locked thread's messages (the same

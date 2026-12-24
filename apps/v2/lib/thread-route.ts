@@ -41,6 +41,15 @@ export function chatSubmitBlock(
 }
 
 /** The composer dock is hidden on a confirmed missing chat. */
+/**
+ * Whether a new chat's send, landing late, may still open that chat: only
+ * while the user is still on the page the send started from. Anywhere else
+ * (another chat, a locked chat, Settings) it just shows up in the sidebar.
+ */
+export function mayOpenSentThread(sentFrom: string, now: string): boolean {
+  return sentFrom === now;
+}
+
 export function showComposerFor(state: ThreadRouteState): boolean {
   return state !== "missing";
 }

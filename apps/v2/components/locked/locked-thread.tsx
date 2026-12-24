@@ -8,7 +8,6 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { ThreadView } from "@/components/thread/thread-view";
 import { useIsThreadOpen } from "@/lib/locked/keyring";
-import { applyOwnWrite } from "@/lib/locked/transcript-revision";
 import {
   type LockedEditSnapshot,
   snapshotLockedEdit,
@@ -44,7 +43,10 @@ export const LockedThread = memo(function LockedThread({
   onMessages: (threadId: string, messages: ChatMessage[] | undefined) => void;
 }) {
   const isOpen = useIsThreadOpen(threadId);
-  const messages = useLockedTranscript(threadId);
+  /* Rows and their revision, one object: whatever is drawn below and
+     whatever an edit or retry names come from the same snapshot. */
+  const snapshot = useLockedTranscript(threadId);
+  const messages = snapshot?.messages;
   const actions = useLockedMessageActions();
   /* Rollback only ever deletes rows, so it reads nothing and works on
      ciphertext exactly as it does on prose — a locked thread keeps its
@@ -59,19 +61,19 @@ export const LockedThread = memo(function LockedThread({
      like a send does (lib/locked/send-history.ts). */
   const handleRetry = useCallback(
     (message: ChatMessage) => {
-      if (!messages) {
+      if (!snapshot) {
         showToast(LOCKED_HISTORY_LOADING);
         return;
       }
       void actions
-        .retry(threadId, message, messages)
+        .retry(threadId, message, snapshot)
         .catch((error: unknown) =>
           showToast(
             error instanceof Error ? error.message : "FES AI cannot retry.",
           ),
         );
     },
-    [actions, threadId, messages],
+    [actions, threadId, snapshot],
   );
 
   /* The editor snapshots what it is editing as it opens; the save names
@@ -79,13 +81,13 @@ export const LockedThread = memo(function LockedThread({
      instead of overwritten. */
   const handleEditStart = useCallback(
     (message: ChatMessage): LockedEditSnapshot =>
-      snapshotLockedEdit(threadId, message.id, messages ?? []),
-    [threadId, messages],
+      snapshotLockedEdit(snapshot ?? { messages: [], revision: undefined }, message.id),
+    [snapshot],
   );
 
   const handleEdit = useCallback(
     async (message: ChatMessage, content: string, opened?: unknown) => {
-      if (!messages) {
+      if (!snapshot) {
         showToast(LOCKED_HISTORY_LOADING);
         throw new Error("Locked transcript still loading");
       }
@@ -94,7 +96,7 @@ export const LockedThread = memo(function LockedThread({
           threadId,
           message.id,
           content,
-          messages,
+          snapshot,
           opened as LockedEditSnapshot | undefined,
         );
       } catch (error) {
@@ -111,7 +113,7 @@ export const LockedThread = memo(function LockedThread({
         throw error;
       }
     },
-    [actions, threadId, messages],
+    [actions, threadId, snapshot],
   );
 
   const handleRollback = useCallback(
@@ -120,7 +122,6 @@ export const LockedThread = memo(function LockedThread({
         threadId: threadId as Id<"threads">,
         messageId: message.id as Id<"messages">,
       })
-        .then((result) => applyOwnWrite(threadId, result.revision))
         .catch(() =>
         showToast("FES AI cannot delete the messages. Try again."),
       );
