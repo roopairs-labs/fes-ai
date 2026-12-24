@@ -1,0 +1,93 @@
+import { EMPTY_DRAFT, newRequestKey, type RequestDraft, type RequestPrefill } from "./order-model";
+
+/* One open "New purchase request" form, and the sends still waiting for an
+   answer. Convex keeps a mutation queued while the connection is down and
+   delivers it once when it comes back, but the form that sent it can close
+   first (leaving Orders closes it). Without a memory of that send, a
+   fresh form would get a fresh key and a resend would file the request
+   twice. So each send is remembered here, in memory only and per person,
+   until it settles, and New request reopens it instead of starting over.
+
+   Memory only on purpose: nothing (no ship-to address, no draft) goes into
+   browser storage, and a reload forgets it. No React and no Convex
+   imports, so bun tests run it directly. */
+
+export type RequestSession = {
+  draft: RequestDraft;
+  droppedUrl: boolean;
+  /** One per form session, so a retry can't file the request twice. */
+  requestKey: string;
+  /** Set when this form reopened a send that is still waiting. */
+  pending?: Promise<void>;
+  /** What Start another opens instead: a blank form, or the handoff that
+   *  arrived while the send was waiting, with its own new key. */
+  another?: RequestSession;
+};
+
+type PendingRequest = {
+  requestKey: string;
+  draft: RequestDraft;
+  /** Settles with the send. Rejection means the server filed nothing. */
+  settled: Promise<void>;
+};
+
+/* Keyed by form owner (workspace and person, see form-owner.ts). Entries
+   leave when their send settles or when their owner signs out. */
+const pendingByOwner = new Map<string, PendingRequest[]>();
+
+export function newSession(prefill?: RequestPrefill & { rejectedUrl: boolean }): RequestSession {
+  return {
+    draft: prefill
+      ? {
+          ...EMPTY_DRAFT,
+          url: prefill.url,
+          title: prefill.title,
+          quantity: prefill.quantity || EMPTY_DRAFT.quantity,
+        }
+      : EMPTY_DRAFT,
+    droppedUrl: prefill?.rejectedUrl ?? false,
+    requestKey: newRequestKey(),
+  };
+}
+
+/** A fresh form for New request or a chat handoff, unless this person
+ *  still has a send waiting: then that send, same key and same details, so
+ *  a resend gets the request the server already has instead of a second
+ *  one. The fresh form waits behind Start another. */
+export function openRequest(owner: string | null, prefill?: RequestPrefill & { rejectedUrl: boolean }): RequestSession {
+  return pickUp(newSession(prefill), owner);
+}
+
+/** Same check for a form opened before anyone was known (a handoff that
+ *  lands while Orders loads), once its owner shows up. */
+export function pickUp(session: RequestSession, owner: string | null): RequestSession {
+  if (session.pending || owner === null) return session;
+  const waiting = pendingByOwner.get(owner)?.at(-1);
+  if (!waiting) return session;
+  return {
+    draft: waiting.draft,
+    droppedUrl: false,
+    requestKey: waiting.requestKey,
+    pending: waiting.settled,
+    another: session,
+  };
+}
+
+/** Remembers a send until it settles. */
+export function trackSend(owner: string, requestKey: string, draft: RequestDraft, send: Promise<unknown>): void {
+  const entry: PendingRequest = { requestKey, draft, settled: send.then(() => undefined) };
+  // Whoever reopens the form reports the failure; nobody waiting is fine.
+  entry.settled.catch(() => undefined);
+  pendingByOwner.set(owner, [...(pendingByOwner.get(owner) ?? []), entry]);
+  const evict = () => {
+    const rest = (pendingByOwner.get(owner) ?? []).filter((item) => item !== entry);
+    if (rest.length > 0) pendingByOwner.set(owner, rest);
+    else pendingByOwner.delete(owner);
+  };
+  send.then(evict, evict);
+}
+
+/** Drops everything remembered for an owner who is no longer signed in. */
+export function forgetSends(owner: string): void {
+  pendingByOwner.delete(owner);
+}

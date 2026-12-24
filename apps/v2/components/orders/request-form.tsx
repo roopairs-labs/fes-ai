@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconInfoCircleFilled } from "@tabler/icons-react";
 
 import { Button } from "@/components/ui/button";
@@ -33,24 +33,63 @@ export function editDraft<K extends keyof RequestDraft>(
   return locked ? draft : { ...draft, [key]: value };
 }
 
+const SEND_FALLBACK = "Couldn't send that request. Try again.";
+
 export function RequestForm({
   initial,
   droppedUrl,
+  pending,
   onSubmit,
   onCancel,
+  onSent,
+  onStartAnother,
 }: {
   initial: RequestDraft;
   /** A prefilled link was refused, so the field starts empty on purpose. */
   droppedUrl?: boolean;
-  onSubmit: (input: RequestInput) => Promise<void>;
+  /** An earlier send of exactly this form that is still waiting. */
+  pending?: Promise<void>;
+  onSubmit: (input: RequestInput, draft: RequestDraft) => Promise<void>;
   onCancel: () => void;
+  /** The reopened send landed. */
+  onSent?: () => void;
+  /** Leaves the waiting send alone and opens a fresh form with a new key. */
+  onStartAnother?: () => void;
 }) {
   const [draft, setDraft] = useState<RequestDraft>(initial);
   const [errors, setErrors] = useState<DraftErrors>(
     droppedUrl ? { url: `That link isn't from ${storeList()}. Paste a US product link from one of them.` } : {},
   );
   const [failure, setFailure] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(pending !== undefined);
+  /** The reopened send hasn't answered yet. Closing is safe meanwhile: it
+   *  keeps going, and New request picks it back up. */
+  const [waiting, setWaiting] = useState(pending !== undefined);
+
+  /* A reopened send stays locked until it settles. Success closes the form;
+     a failure filed nothing, so the fields open up again. */
+  const sent = useRef(onSent);
+  useEffect(() => {
+    sent.current = onSent;
+  });
+  useEffect(() => {
+    if (!pending) return;
+    let live = true;
+    pending.then(
+      () => {
+        if (live) sent.current?.();
+      },
+      (error: unknown) => {
+        if (!live) return;
+        setFailure(orderErrorText(error, SEND_FALLBACK));
+        setWaiting(false);
+        setSaving(false);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [pending]);
 
   /* Once sent, the fields hold still until the answer comes back, so what's
      on screen is exactly what was filed, even after a quick Enter. */
@@ -69,9 +108,9 @@ export function RequestForm({
     setSaving(true);
     setFailure(null);
     try {
-      await onSubmit(result.input);
+      await onSubmit(result.input, draft);
     } catch (error) {
-      setFailure(orderErrorText(error, "Couldn't send that request. Try again."));
+      setFailure(orderErrorText(error, SEND_FALLBACK));
       setSaving(false);
     }
   };
@@ -166,6 +205,13 @@ export function RequestForm({
 
       <ManualCheckoutNote />
 
+      {waiting && (
+        <p role="status" className="rounded-lg bg-well px-3 py-2 text-[12.5px]/5 text-muted-foreground shadow-[inset_0_0_0_1px_var(--well-outline)]">
+          Your last request is still sending. It finishes on its own once the connection is back,
+          so there&apos;s no need to send it again.
+        </p>
+      )}
+
       {failure && (
         <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
           {failure}
@@ -173,7 +219,12 @@ export function RequestForm({
       )}
 
       <div className="flex items-center justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" disabled={saving} className={TOUCH_BUTTON} onClick={onCancel}>
+        {waiting && onStartAnother && (
+          <Button type="button" variant="outline" size="sm" className={`mr-auto ${TOUCH_BUTTON}`} onClick={onStartAnother}>
+            Start another request
+          </Button>
+        )}
+        <Button type="button" variant="ghost" size="sm" disabled={saving && !waiting} className={TOUCH_BUTTON} onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" size="sm" disabled={saving} className={`min-w-[120px] ${TOUCH_BUTTON}`}>

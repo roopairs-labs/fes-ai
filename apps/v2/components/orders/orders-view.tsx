@@ -27,10 +27,8 @@ import type { EventExtras } from "./order-actions";
 import { OrderDetail } from "./order-detail";
 import { OrderFilters } from "./order-filters";
 import {
-  EMPTY_DRAFT,
   freshRecovery,
   matchesFilter,
-  newRequestKey,
   ORDER_FILTERS,
   type BusyAction,
   type OrderEvent,
@@ -42,20 +40,21 @@ import {
 import { OrderRow } from "./order-row";
 import { OrdersBoundary } from "./orders-boundary";
 import { RequestForm } from "./request-form";
+import {
+  forgetSends,
+  newSession,
+  openRequest,
+  pickUp,
+  trackSend,
+  type RequestSession,
+} from "./request-session";
 import { ORDERS_PAGE_SIZE, useProcurement, type PurchaseOrder } from "./use-orders";
-import { useRequestPrefill, type Prefill } from "./use-request-prefill";
+import { useRequestPrefill } from "./use-request-prefill";
 
 /* The Orders face: the team's purchase requests, newest first. Anyone in
    the workspace can ask for something; approvers approve, buy it by hand on
    the store's site, then record the order, tracking and delivery. FES AI
    never checks out on its own. */
-
-type RequestSession = {
-  draft: RequestDraft;
-  droppedUrl: boolean;
-  /** One per form session, so a retry can't file the request twice. */
-  requestKey: string;
-};
 
 const EVENT_TOASTS: Record<OrderEvent, string> = {
   approve: "Approved. You're the buyer.",
@@ -67,21 +66,6 @@ const EVENT_TOASTS: Record<OrderEvent, string> = {
 };
 
 const ACTION_FALLBACK = "Couldn't update that order. Try again.";
-
-function newSession(prefill?: Prefill): RequestSession {
-  return {
-    draft: prefill
-      ? {
-          ...EMPTY_DRAFT,
-          url: prefill.url,
-          title: prefill.title,
-          quantity: prefill.quantity || EMPTY_DRAFT.quantity,
-        }
-      : EMPTY_DRAFT,
-    droppedUrl: prefill?.rejectedUrl ?? false,
-    requestKey: newRequestKey(),
-  };
-}
 
 function useMinuteClock(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
@@ -106,8 +90,9 @@ function OrdersPanel() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [session, setSession] = useState<RequestSession | null>(null);
   /* While a request is sending its dialog can't be dismissed, and a late
-     answer only closes the session that sent it, never a newer one. */
-  const [submitting, setSubmitting] = useState(false);
+     answer only closes the session that sent it, never a newer one. Keyed
+     by request so Start another isn't held by the send it left behind. */
+  const [sendingKey, setSendingKey] = useState<string | null>(null);
   const [busy, setBusy] = useState<Record<string, BusyAction>>({});
   const inFlight = useRef(new Set<string>());
   /* An order opens with focus on its body, not the first link, so Enter
@@ -115,8 +100,19 @@ function OrdersPanel() {
   const detailRef = useRef<HTMLDivElement>(null);
   const [authOpen, setAuthOpen] = useState(false);
 
+  const owner = formOwner(overview);
+  /* Which owner this panel sees right now, or null once it unmounts. A send
+     that lands later only toasts if that same person is still here. */
+  const liveOwner = useRef<string | null>(owner);
+  useEffect(() => {
+    liveOwner.current = owner;
+    return () => {
+      liveOwner.current = null;
+    };
+  }, [owner]);
+
   const ordersOpen = useRequestPrefill(
-    (prefill) => { setSelectedId(null); setSession(newSession(prefill)); },
+    (prefill) => { setSelectedId(null); setSession(openRequest(owner, prefill)); },
     (id) => { setSession(null); setSelectedId(id); },
   );
   const now = useMinuteClock(ordersOpen);
@@ -139,11 +135,15 @@ function OrdersPanel() {
   const workspaceId = overview?.workspaceId ?? null;
   const signedOut = !authLoading && !isAuthenticated;
   const [bound, setBound] = useState<string | null>(null);
-  const binding = rebindForm(bound, formOwner(overview), signedOut);
+  const binding = rebindForm(bound, owner, signedOut);
   if (binding.bound !== bound) {
     if (binding.close) {
       setSelectedId(null);
       setSession(null);
+      if (bound !== null) forgetSends(bound);
+    } else if (session !== null) {
+      // A form opened before its owner was known (it wasn't on screen yet).
+      setSession(pickUp(session, binding.bound));
     }
     setBound(binding.bound);
   }
@@ -172,19 +172,33 @@ function OrdersPanel() {
   const showDetail = ordersOpen && selectedId !== null && overview !== undefined;
   const viewer = overview ? { userId: overview.userId, canApprove: overview.canApprove } : null;
 
-  const submit = async (input: RequestInput) => {
-    if (!session || !overview) throw new Error("Orders are still loading. Try again in a moment.");
-    const { requestKey } = session;
-    setSubmitting(true);
-    try {
-      await request({ workspaceId: overview.workspaceId, expectedActorUserId: overview.userId, requestKey, ...input });
-    } finally {
-      setSubmitting(false);
-    }
+  const stopSending = (requestKey: string) =>
+    setSendingKey((current) => (current === requestKey ? null : current));
+
+  const closeSession = (requestKey: string) => {
+    stopSending(requestKey);
     setSession((current) => (current?.requestKey === requestKey ? null : current));
+  };
+
+  const submit = async (input: RequestInput, draft: RequestDraft) => {
+    if (!session || !overview || !owner) throw new Error("Orders are still loading. Try again in a moment.");
+    const { requestKey } = session;
+    setSendingKey(requestKey);
+    const sent = request({ workspaceId: overview.workspaceId, expectedActorUserId: overview.userId, requestKey, ...input });
+    trackSend(owner, requestKey, draft, sent);
+    try {
+      await sent;
+    } catch (error) {
+      stopSending(requestKey);
+      throw error;
+    }
+    closeSession(requestKey);
+    if (liveOwner.current !== owner) return;
     setFilter("all");
     showToast("Sent for approval.");
   };
+
+  const openNew = () => setSession(openRequest(owner));
 
   const send = async (order: PurchaseOrder, event: OrderEvent, extras?: EventExtras) => {
     if (!overview || inFlight.current.has(order._id) || order.workspaceId !== workspaceId) return false;
@@ -253,7 +267,7 @@ function OrdersPanel() {
               Find products
             </Button>
             {!signedOut && (
-              <Button disabled={!overview} onClick={() => setSession(newSession())}>
+              <Button disabled={!overview} onClick={openNew}>
                 <IconPlus data-icon="inline-start" />
                 New request
               </Button>
@@ -281,7 +295,7 @@ function OrdersPanel() {
             title="No orders yet"
             body="Paste a product link to ask for something. Nothing is bought until an approver says yes and checks out on the store's site."
             action={
-              <Button size="sm" onClick={() => setSession(newSession())}>
+              <Button size="sm" onClick={openNew}>
                 <IconPlus data-icon="inline-start" />
                 New request
               </Button>
@@ -323,7 +337,7 @@ function OrdersPanel() {
 
       {/* A prefill that lands before sign-in waits here and opens once the
           team's workspace is known. */}
-      <Dialog open={ordersOpen && session !== null && overview !== undefined} onOpenChange={(open) => !open && !submitting && setSession(null)}>
+      <Dialog open={ordersOpen && session !== null && overview !== undefined} onOpenChange={(open) => !open && sendingKey !== session?.requestKey && setSession(null)}>
         <DialogContent className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle>New purchase request</DialogTitle>
@@ -337,8 +351,11 @@ function OrdersPanel() {
                 key={session.requestKey}
                 initial={session.draft}
                 droppedUrl={session.droppedUrl}
+                pending={session.pending}
                 onSubmit={submit}
                 onCancel={() => setSession(null)}
+                onSent={() => closeSession(session.requestKey)}
+                onStartAnother={() => setSession(session.another ?? newSession())}
               />
             </div>
           )}
