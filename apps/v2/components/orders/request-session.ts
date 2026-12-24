@@ -97,6 +97,14 @@ export function retryInterrupted(session: RequestSession): RequestSession {
   };
 }
 
+/** Cancelling a retry discards only its edits. If a separate product was
+ *  waiting, go back to the receipt check without deciding it for the user. */
+export function dismissRequest(current: RequestSession | null, requestKey: string): RequestSession | null {
+  if (!current || current.requestKey !== requestKey) return current;
+  if (!current.retrying || current.pending || !current.another?.handoff) return null;
+  return { ...current.another, interruptedKey: current.requestKey };
+}
+
 /** Remembers a send until it settles. */
 export function trackSend(owner: string, requestKey: string, draft: RequestDraft, send: Promise<unknown>): void {
   const entry: PendingRequest = { requestKey, draft, settled: send.then(() => undefined) };
