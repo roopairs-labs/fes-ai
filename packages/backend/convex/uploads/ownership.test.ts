@@ -1546,7 +1546,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
   });
 
   test("this build's reference-delete setting (false only in the prepared rollback build)", async () => {
-    expect(REFERENCE_DELETES_IN_THIS_BUILD).toBe(true);
+    expect(REFERENCE_DELETES_IN_THIS_BUILD).toBe(false);
   });
 
   test.skipIf(DELETES)("the prepared rollback build keeps bytes on lock, purge and last cancel with the env unset", async () => {

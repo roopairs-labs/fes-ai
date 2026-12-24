@@ -86,11 +86,12 @@ export const QUEUE_SCAN_MAX_ROWS = 500;
 /**
  * Whether this build deletes files by reference at all: a lock or purge
  * (releaseThreadFiles) and the last released queue hold (releaseQueueHold).
- * False only in the prepared rollback build (fes/upload-lifecycle-rollback),
- * which keeps every tracking write. Raw reverts to older code are not a
- * supported rollback (convex-standard section 8).
+ * This is the prepared rollback build (fes/upload-lifecycle-rollback): off,
+ * so every such path keeps the bytes, while every tracking write, hold,
+ * queued-turn read, validator and index stays, and tracking is never lost.
+ * Raw reverts to older code are prohibited (convex-standard section 8).
  */
-export const REFERENCE_DELETES_IN_THIS_BUILD = true;
+export const REFERENCE_DELETES_IN_THIS_BUILD = false;
 
 /**
  * Whether reference deletes may run now: this build allows them and the
