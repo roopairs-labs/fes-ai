@@ -33,7 +33,7 @@ export type ViewerMessage = {
   role: "user" | "assistant";
   content: string;
   createdAt: number;
-  status: string | null;
+  status?: Doc<"messages">["status"];
   attachments: ViewerAttachment[];
   viewer: true;
 };
@@ -44,7 +44,7 @@ export function formatMessageForViewer(message: Doc<"messages">): ViewerMessage 
     role: message.role,
     content: message.content,
     createdAt: message.createdAt,
-    status: message.status ?? null,
+    ...(message.status ? { status: message.status } : {}),
     attachments: (message.attachments ?? []).map((attachment) => ({
       id: attachment.id,
       name: attachment.name,

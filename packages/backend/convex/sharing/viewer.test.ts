@@ -154,7 +154,6 @@ describe("reader payload", () => {
         role: "user",
         content: "Price these out",
         createdAt: expect.any(Number),
-        status: null,
         attachments: [
           { id: "att_1", name: "parts.csv", size: 22, type: "text/csv", downloadable: true },
           { id: "att_2", name: "inline.png", size: 3, type: "image/png", downloadable: false },
@@ -171,6 +170,7 @@ describe("reader payload", () => {
         viewer: true,
       },
     ]);
+    expect("status" in messages[0]!).toBe(false);
     const wire = JSON.stringify(messages);
     for (const leak of ["http", storageId, "AAAA", "chain of thought", "secret-tier", "fan motor,2"]) {
       expect(wire).not.toContain(leak);
