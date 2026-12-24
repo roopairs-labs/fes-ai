@@ -30,6 +30,7 @@ import {
 } from "@/lib/locked/lock-dialogs";
 import { forgetKey, useIsThreadOpen } from "@/lib/locked/keyring";
 import { useLockActions, useOpenedTitle } from "@/lib/locked/thread-lock";
+import { threadDisplayTitle } from "@/lib/locked/locked-title";
 import { pinRasterPath } from "@/lib/motion";
 import {
   DropdownMenu,
@@ -101,7 +102,7 @@ export const ThreadRow = memo(function ThreadRow({
      has the key — then it quietly becomes the real name. */
   const isUnlocked = useIsThreadOpen(thread.locked ? thread.id : null);
   const openedTitle = useOpenedTitle(thread.id, thread.lockedTitle, isUnlocked);
-  const title = openedTitle ?? thread.title;
+  const title = threadDisplayTitle(thread, openedTitle);
 
   return (
     /* group/row lives on the wrapper so hovering the ⋯ trigger (an overlay

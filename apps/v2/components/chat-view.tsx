@@ -77,6 +77,7 @@ import {
   lockedSendHistory,
   type ReportedTranscript,
 } from "@/lib/locked/send-history";
+import { draftAfterFailedSend, sendFailureMessage } from "@/lib/send-errors";
 
 /* The chat face: home and thread share it, and the composer is the one
    element that never remounts between them — a dock overlay holds it
@@ -425,6 +426,9 @@ export function ChatView({
             : {}),
         });
       } catch (error) {
+        /* The box was cleared before the send left; it didn't land, so the
+           text comes back rather than being lost (lib/send-errors.ts). */
+        setComposerDraft((current) => draftAfterFailedSend(current, text));
         showToast(
           error instanceof Error
             ? error.message
@@ -458,7 +462,9 @@ export function ChatView({
       if (incognito.enabled) latchIncognitoThread(targetThreadId);
       else if (!threadId) openThread(targetThreadId);
     } catch (error) {
-      showToast(uploadErrorMessage(error) ?? "That message didn't send. Try again?");
+      // An upload or deliberate refusal (too long, empty) says why; retrying
+      // won't help.
+      showToast(uploadErrorMessage(error) ?? sendFailureMessage(error));
       throw error;
     }
   };

@@ -72,6 +72,7 @@ import { MentionHighlight } from "./composer-mentions";
 import { ModelSelect } from "./model-select";
 import { ComposerQueue, type QueuedTurn } from "./composer-queue";
 import { PasteChoiceDialog, type PasteChoice } from "./paste-choice-dialog";
+import { shouldSendOnEnter } from "@/lib/composer-keys";
 import { SendButton } from "./send-button";
 import { VoiceFace } from "./voice-face";
 
@@ -947,8 +948,20 @@ export function Composer({
                       if (commandMenu.onKeyDown(event)) return;
                       if (handleMentionKeys(event)) return;
                       /* Touch keyboards have no Shift+Enter — there, Enter falls
-                         through to a newline and sending stays on the button. */
-                      if (event.key === "Enter" && !event.shiftKey && !coarsePointer) {
+                         through to a newline and sending stays on the button.
+                         An Enter that commits an IME composition is the
+                         IME's, not a send (lib/composer-keys.ts). */
+                      if (
+                        shouldSendOnEnter(
+                          {
+                            key: event.key,
+                            shiftKey: event.shiftKey,
+                            isComposing: event.nativeEvent.isComposing,
+                            keyCode: event.keyCode,
+                          },
+                          coarsePointer,
+                        )
+                      ) {
                         event.preventDefault();
                         void (canQueue ? queue() : submit());
                       }

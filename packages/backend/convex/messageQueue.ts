@@ -10,6 +10,7 @@ import { drainApprovalContinuation } from "./agentApprovals";
 import { resolveSendModel } from "./models";
 import {
   appendUserTurn,
+  assertSendableContent,
   displayNameFromIdentity,
   isThreadRunning,
   verifyMentions,
@@ -115,6 +116,7 @@ export const enqueue = mutation({
     ctx,
     { threadId, content, attachments, integrations, skills, options },
   ) => {
+    assertSendableContent(content, attachments);
     const { thread, userId } = await ownedThread(ctx, threadId);
     // Every attached file must be the caller's own upload (uploads/ownership.ts).
     // Not marked attached yet: drain marks it when the turn really sends.

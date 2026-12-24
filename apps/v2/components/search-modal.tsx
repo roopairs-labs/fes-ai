@@ -24,6 +24,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useFolders } from "@/lib/folders";
 import { pinRasterPath } from "@/lib/motion";
 import { useOpenedTitles } from "@/lib/locked/thread-lock";
+import { threadDisplayTitle } from "@/lib/locked/locked-title";
 import { MASK_TEXT } from "@/lib/replay-guard";
 import { cn } from "@/lib/utils";
 import {
@@ -276,7 +277,7 @@ export function SearchModal({
          its placeholder, which is the honest answer — without the key
          there's nothing to match against. */
       .filter((thread) =>
-        (openedTitles.get(thread.id) ?? thread.title)
+        threadDisplayTitle(thread, openedTitles.get(thread.id))
           .toLowerCase()
           .includes(query),
       );
@@ -534,7 +535,7 @@ export function SearchModal({
                       <ResultRow
                         key={thread.id}
                         thread={thread}
-                        title={openedTitles.get(thread.id) ?? thread.title}
+                        title={threadDisplayTitle(thread, openedTitles.get(thread.id))}
                         index={index}
                         active={index === activeIndex}
                         folderName={
@@ -564,7 +565,7 @@ export function SearchModal({
                       <ResultRow
                         key={thread.id}
                         thread={thread}
-                        title={openedTitles.get(thread.id) ?? thread.title}
+                        title={threadDisplayTitle(thread, openedTitles.get(thread.id))}
                         index={index}
                         active={index === activeIndex}
                         excerpt={excerpt}

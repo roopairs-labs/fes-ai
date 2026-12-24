@@ -22,6 +22,7 @@ import { clearCompactionSummary } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
+import { LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
 import { mayDeleteStoredFile } from "./uploads/ownership";
 
@@ -67,6 +68,9 @@ async function fallbackTitleForThread(ctx: any, thread: any) {
   if (thread.title.trim()) {
     return thread.title;
   }
+  // A locked thread's messages are ciphertext, so the prompt fallback below
+  // would put an envelope in the sidebar. Its name is the placeholder.
+  if (thread.lock) return LOCKED_THREAD_TITLE;
 
   // A thread always opens with the user's message, so the first few rows are
   // plenty — and this runs on every sidebar load for as long as the thread
@@ -79,6 +83,7 @@ async function fallbackTitleForThread(ctx: any, thread: any) {
   const firstUserMessage = firstMessages.find(
     (message: any) => message.role === "user",
   );
+  if (firstUserMessage?.sealed) return LOCKED_THREAD_TITLE;
   return fallbackTitleFromPrompt(firstUserMessage?.content ?? "");
 }
 
@@ -497,7 +502,12 @@ export const updateThread = mutationGeneric({
     title: v.string(),
   },
   handler: async (ctx, { threadId, title }) => {
-    await getOwnedThread(ctx, threadId);
+    const { thread } = await getOwnedThread(ctx, threadId);
+    // A locked thread's name is sealed (lockedThreads.setLockedTitle). A
+    // plain rename would write the real name here in the clear.
+    if (thread.lock) {
+      throw new ConvexError("This chat is locked. Rename it from the lock menu.");
+    }
     const trimmed = title.trim();
     if (!trimmed) {
       throw new Error("Title cannot be empty");

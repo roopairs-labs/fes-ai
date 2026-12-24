@@ -130,7 +130,7 @@ export function ConnectorsSection() {
             ))}
             <section>
               <SettingsGroupHeader
-                title="Popular with service companies"
+                title="Popular apps"
                 description="Sign in once and every chat can use it."
                 control={
                   <Button

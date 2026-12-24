@@ -8,6 +8,9 @@ import {
   IconPlaylistAdd,
 } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
+import { useLayoutEffect, useState } from "react";
+
+import { createStopToVoiceGuard } from "@/lib/composer-keys";
 
 import { pinRasterPath } from "@/lib/motion";
 import { SquishButton } from "./squish-button";
@@ -68,6 +71,18 @@ export function SendButton({
   /** Only reached in the "voice" state — see the composer for when it's worn. */
   onVoice?: () => void;
 }) {
+  /* Stop and the microphone share this spot. A click aimed at Stop that
+     lands just as the reply finishes must not start voice input, so voice
+     presses are held briefly after Stop gives way (lib/composer-keys.ts).
+     Observed in a layout effect: it runs before the new face paints, so no
+     click can reach the mic before the guard has seen the change. */
+  const [voiceGuard] = useState(() => createStopToVoiceGuard());
+  useLayoutEffect(() => {
+    voiceGuard.observe(state);
+  }, [voiceGuard, state]);
+  const pressVoice = () => {
+    if (voiceGuard.allowsVoice()) onVoice?.();
+  };
   return (
     <SquishButton
       aria-label={LABELS[state]}
@@ -83,7 +98,7 @@ export function SendButton({
           : state === "queue"
             ? onQueue
             : state === "voice"
-              ? onVoice
+              ? pressVoice
               : onSend
       }
       className={`relative size-9 shrink-0 justify-center rounded-full p-0 transition-[background-color,scale,opacity] disabled:pointer-events-none ${

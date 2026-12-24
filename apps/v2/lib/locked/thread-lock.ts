@@ -22,6 +22,7 @@ import {
   type LockEnvelope,
 } from "./crypto";
 import { forgetLocked, rememberLocked } from "./locked-ids";
+import { LOCKED_THREAD_TITLE, openTitleOrNull } from "./locked-title";
 import {
   forgetKey,
   holdKey,
@@ -37,10 +38,10 @@ import {
    Everything that touches plaintext happens here, in the tab. The mutations
    below only ever hand the server ciphertext. */
 
-/** What a locked thread is called anywhere without its key. Matches the
- *  server's own placeholder (convex/lockedThreads.ts) — the sidebar draws
- *  this over a cached title from before the lock. */
-export const LOCKED_THREAD_TITLE = "Locked chat";
+/* What a locked thread is called anywhere without its key, and the one
+   rule for drawing its title (locked-title.ts). Re-exported so existing
+   imports keep working. */
+export { LOCKED_THREAD_TITLE };
 
 /** What the server holds for a thread, once the dialog asks for it. */
 export type ThreadLock = { lock: LockEnvelope; lockedTitle: string | null };
@@ -114,12 +115,13 @@ export function useOpenedTitle(
     const key = readKey(threadId);
     if (!key) return;
     let live = true;
-    void openEnvelope(key, lockedTitle)
-      .then((name) => {
-        rememberPlaintext(lockedTitle, name);
-        if (live) setTitle(name);
-      })
-      .catch(() => {});
+    // A title that won't open (wrong key, damaged envelope) stays null, so
+    // the row keeps the placeholder rather than showing ciphertext.
+    void openTitleOrNull(key, lockedTitle).then((name) => {
+      if (name === null) return;
+      rememberPlaintext(lockedTitle, name);
+      if (live) setTitle(name);
+    });
     return () => {
       live = false;
     };
@@ -185,13 +187,11 @@ export function useOpenedTitles(
         }
         const key = readKey(thread.id);
         if (!key) continue;
-        try {
-          const name = await openEnvelope(key, envelope);
-          rememberPlaintext(envelope, name);
-          next.set(thread.id, name);
-        } catch {
-          // A title that won't open just keeps its placeholder.
-        }
+        // A title that won't open just keeps its placeholder.
+        const name = await openTitleOrNull(key, envelope);
+        if (name === null) continue;
+        rememberPlaintext(envelope, name);
+        next.set(thread.id, name);
       }
       if (live) setTitles(next);
     })();
@@ -331,11 +331,10 @@ export function useLockActions() {
           const lockRow = await convex.query(api.lockedThreads.lockFor, {
             threadId: threadId as Id<"threads">,
           });
-          return lockRow?.lockedTitle
-            ? await openEnvelope(key, lockRow.lockedTitle).catch(
-                () => "Unlocked chat",
-              )
-            : "Unlocked chat";
+          return (
+            (await openTitleOrNull(key, lockRow?.lockedTitle)) ??
+            "Unlocked chat"
+          );
         },
         removeLock: ({ title, bodies }) =>
           removeLock({ threadId: threadId as Id<"threads">, title, bodies }),

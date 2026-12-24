@@ -13,7 +13,9 @@ import { drainQueuedMessages } from "./messageQueue";
 import { resolveSendModel } from "./models";
 import {
   appendUserTurn,
+  assertSendableContent,
   displayNameFromIdentity,
+  LIVE_ASSISTANT_STATUSES,
   scheduleAssistantTurn as scheduleTurn,
   verifyMentions,
 } from "./turns";
@@ -679,6 +681,7 @@ export const sendUserMessage = mutationGeneric({
     },
   ) => {
     const userId = await getCurrentUserId(ctx);
+    assertSendableContent(content, attachments);
     // Every attached file must be the caller's own upload (uploads/ownership.ts).
     await claimUploads(ctx, userId, (attachments ?? []).map((a) => a.storageId));
     const now = Date.now();
@@ -983,6 +986,13 @@ export const resetAssistantMessage = mutationGeneric({
     const { thread } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
     const message = await getOwnedMessage(ctx, threadId, messageId, "assistant");
+    // Already running (a second click on Retry before the first one's
+    // status reached the screen, or another tab): hand back the live turn.
+    // A second reset would mint another stream and schedule a second,
+    // separately billed turn over the same row.
+    if (message.status && LIVE_ASSISTANT_STATUSES.has(message.status)) {
+      return { assistantId: messageId, streamId: message.streamId };
+    }
     // Redoing a continuation reply voids the approval it didn't use yet.
     if (message.streamId) {
       await voidUnusedContinuation(ctx, threadId, { streamId: message.streamId });
@@ -1057,7 +1067,18 @@ export const updateAssistantMessage = mutationGeneric({
     const { threadId, messageId, content, status, phases } = args;
     const now = Date.now();
 
-    await getOwnedMessage(ctx, threadId, messageId, "assistant");
+    const message = await getOwnedMessage(ctx, threadId, messageId, "assistant");
+
+    // Stop that lands after the reply already settled (the click raced the
+    // finish): the client's frozen text can be shorter than what the server
+    // finished with, so applying it would cut the end off a complete reply.
+    // Nothing is running to stop; leave the row alone.
+    if (
+      status === "stopped" &&
+      !(message.status && LIVE_ASSISTANT_STATUSES.has(message.status))
+    ) {
+      return null;
+    }
 
     const patch: Record<string, unknown> = {
       updatedAt: now,

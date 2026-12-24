@@ -65,7 +65,7 @@ export function TeamView() {
   return (
     <TeamPageFrame
       title={member ? member.workspaceName : "Team"}
-      description="Your Service Company's workspace: who's on it and what they can do."
+      description="Your team's workspace: who's on it and what they can do."
     >
       {!member && !platformAdmin && (
         <p className="text-sm text-muted-foreground">You&apos;re not on a team yet.</p>

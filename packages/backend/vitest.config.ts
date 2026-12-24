@@ -21,6 +21,7 @@ export default defineConfig({
       "convex/workspaceModules/**/*.test.ts",
       "convex/sharing/**/*.test.ts",
       "convex/uploads/**/*.test.ts",
+      "convex/chat/**/*.test.ts",
     ],
   },
 });

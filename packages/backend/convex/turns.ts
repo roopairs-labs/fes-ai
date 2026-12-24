@@ -1,4 +1,4 @@
-import type { Infer } from "convex/values";
+import { ConvexError, type Infer } from "convex/values";
 import { PersistentTextStreaming } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
@@ -29,6 +29,36 @@ export type SendOptions = Infer<typeof sendOptionsValidator>;
 export type SendAttachment = Infer<typeof attachmentValidator>;
 
 const RUNNING_STATUSES = new Set(["thinking", "searching", "streaming"]);
+
+/** Assistant statuses that mean a reply is still being written. */
+export const LIVE_ASSISTANT_STATUSES: ReadonlySet<string> = RUNNING_STATUSES;
+
+/** Largest message body, in UTF-8 bytes, a send accepts. Just under the
+ *  1 MiB document limit: anything bigger could never be stored, and used
+ *  to fail with an opaque storage error the user could retry forever. */
+export const MAX_MESSAGE_BYTES = 1_000_000;
+
+export const EMPTY_MESSAGE_ERROR = "Type a message or attach a file to send.";
+export const MESSAGE_TOO_LONG_ERROR =
+  "This message is too long to send. Attach it as a file instead.";
+
+/**
+ * Refuse a send that has nothing in it, or more than a message row can
+ * hold. The composer already blocks both; this is the server's own check
+ * for a hand-made or stale request. Errors are plain strings the client
+ * shows as is.
+ */
+export function assertSendableContent(
+  content: string,
+  attachments: readonly unknown[] | undefined,
+): void {
+  if (content.trim().length === 0 && (attachments?.length ?? 0) === 0) {
+    throw new ConvexError(EMPTY_MESSAGE_ERROR);
+  }
+  if (new TextEncoder().encode(content).length > MAX_MESSAGE_BYTES) {
+    throw new ConvexError(MESSAGE_TOO_LONG_ERROR);
+  }
+}
 
 /** True while the thread's newest assistant turn is still being written. */
 export async function isThreadRunning(

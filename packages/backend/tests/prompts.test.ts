@@ -46,3 +46,9 @@ test("the persona is an AI FM for restaurant operators: short, safe, honest", ()
   expect(persona).toMatch(/never guess hours, coverage areas or prices/i);
   expect(persona).toMatch(/data gaps/i);
 });
+
+/* Replies wrote "service companies" in lowercase. The persona names the
+   term with its capitals so the model copies them. */
+test("the persona says to capitalize Service Companies", () => {
+  expect(PERSONALITY_SYSTEM_INSTRUCTION).toMatch(/Service Companies, always capitalized/);
+});

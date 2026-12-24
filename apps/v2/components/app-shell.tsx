@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from "motion/react";
 
 import { useIncognitoState } from "@/lib/incognito";
 import { syncLockedIds } from "@/lib/locked/locked-ids";
+import { threadDisplayTitle } from "@/lib/locked/locked-title";
 import { clearThreadMessageCache } from "@/lib/message-cache";
 import { paneFlip } from "@/lib/motion";
 import { SECTION_TITLES } from "@/lib/settings-sections";
@@ -270,7 +271,11 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
         ? "Chats"
         : awayFace
           ? AWAY_LABELS[awayFace]
-          : activeThread?.title ?? (incognito ? "Incognito" : null);
+          : activeThread
+            ? threadDisplayTitle(activeThread, null)
+            : incognito
+              ? "Incognito"
+              : null;
     document.title = title ? `${title} · FES AI` : "FES AI";
   }, [awayFace, section, activeThread, incognito]);
 
