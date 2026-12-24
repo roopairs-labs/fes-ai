@@ -685,6 +685,20 @@ export async function runAssistantTurn(
         globalDailyLimit: freeTier.globalDailyLimit,
       },
     );
+    if (!claim.ok && claim.reason === "access") {
+      // The seat went between the turn's first check and this claim. The
+      // claim counted nothing; settle the reply with the access notice the
+      // same way the turn's opening check does, and send no model request.
+      access.deny();
+      console.warn("assistant_turn_access_ended", { streamId });
+      await retryTransient(() =>
+        ctx.runMutation(internal.membership.turnAccess.endTurnIfAccessLost, {
+          streamId,
+          userId,
+        }),
+      );
+      return;
+    }
     if (!claim.ok) {
       console.warn("free_tier_cap_reached", { streamId, reason: claim.reason });
       await captureServerEvent({
