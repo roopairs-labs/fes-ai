@@ -338,6 +338,79 @@ export async function callOpenRouterImageGeneration({
   }
 }
 
+/** A generated image read from a link is held to this. Larger than the
+ *  reference cap: a 4K PNG can pass 8 MiB, and inline (`b64_json`) outputs
+ *  of that size already come through. */
+export const MAX_GENERATED_IMAGE_BYTES = 16 * 1024 * 1024;
+
+/**
+ * One `data[].url` from the Images API. We never ask for links (no
+ * `response_format`, so the default inline `b64_json` comes back), but
+ * OpenRouter answers with a signed https storage link when a request does,
+ * and a data URL is accepted too. The link is still a URL in a provider's
+ * reply, so it is fetched like any other outside address: https to a public
+ * host only, no redirect followed (a signed storage link doesn't redirect),
+ * the body read under MAX_GENERATED_IMAGE_BYTES. An item that fails any of
+ * that is skipped (none left reads as an empty response), and the far host's
+ * status never reaches the user. A cancelled turn still throws.
+ */
+async function readGeneratedImageUrl(
+  raw: string,
+  fallbackType: string,
+  abortSignal: AbortSignal | undefined,
+): Promise<GeneratedImage | null> {
+  if (raw.startsWith("data:")) {
+    const match = /^data:(image\/[\w.+-]+)?(?:;[^,]*)?;base64,([\s\S]*)$/.exec(raw);
+    if (!match || dataUrlBytes(raw) > MAX_GENERATED_IMAGE_BYTES) {
+      console.warn("generated_image_data_url_refused");
+      return null;
+    }
+    const mediaType = match[1] ?? fallbackType;
+    let bytes: Uint8Array;
+    try {
+      bytes = decodeBase64(match[2]!);
+    } catch {
+      console.warn("generated_image_data_url_refused");
+      return null;
+    }
+    return { blob: new Blob([bytes as BlobPart], { type: mediaType }), mediaType };
+  }
+  let url: URL;
+  try {
+    url = assertSafeFetchUrl(raw);
+  } catch {
+    console.warn("generated_image_url_refused");
+    return null;
+  }
+  let response: Response;
+  try {
+    response = await fetch(url, { redirect: "manual", signal: abortSignal });
+  } catch (error) {
+    if (abortSignal?.aborted) throw error;
+    console.warn("generated_image_fetch_failed", { host: url.hostname });
+    return null;
+  }
+  if (!response.ok) {
+    console.warn("generated_image_fetch_status", { host: url.hostname, status: response.status });
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = await readBytesCapped(response, MAX_GENERATED_IMAGE_BYTES);
+  } catch (error) {
+    if (abortSignal?.aborted) throw error;
+    console.warn(
+      error instanceof ResponseTooLargeError ? "generated_image_too_large" : "generated_image_read_failed",
+      { host: url.hostname },
+    );
+    return null;
+  }
+  const declared = response.headers.get("content-type") ?? "";
+  const mediaType = declared.startsWith("image/") ? declared : fallbackType;
+  return { blob: new Blob([bytes as BlobPart], { type: mediaType }), mediaType };
+}
+
 async function requestImageGeneration({
   apiKey,
   model,
@@ -410,16 +483,8 @@ async function requestImageGeneration({
         mediaType,
       });
     } else if (item.url) {
-      // Some providers hand back a hosted URL instead of inline bytes.
-      const fetched = await fetch(item.url, { signal: abortSignal });
-      if (!fetched.ok) continue;
-      const buffer = await fetched.arrayBuffer();
-      images.push({
-        blob: new Blob([buffer], {
-          type: fetched.headers.get("content-type") || mediaType,
-        }),
-        mediaType: fetched.headers.get("content-type") || mediaType,
-      });
+      const image = await readGeneratedImageUrl(item.url, mediaType, abortSignal);
+      if (image) images.push(image);
     }
   }
 

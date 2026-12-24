@@ -36,12 +36,14 @@ import { mutation, query } from "./membership/guard";
 import {
   claimUploads,
   clientAttachments,
+  hasUncheckedSource,
   holdForQueue,
   markAttached,
   missingStoredFiles,
   recordFileThreads,
   releaseQueueHold,
   UPLOAD_UNAVAILABLE_MESSAGE,
+  withoutClientSource,
 } from "./uploads/ownership";
 import { canUseThread, type ThreadCapability } from "./sharing/threadAccess";
 
@@ -242,20 +244,32 @@ export async function drainQueuedMessages(
   // An approved agent action goes ahead of typed-ahead messages: the user
   // approved it while this reply was still being written.
   if (await drainApprovalContinuation(ctx, threadId)) return true;
-  const next = await queuedFor(ctx, threadId).order("asc").first();
-  if (!next) return false;
+  const queuedRow = await queuedFor(ctx, threadId).order("asc").first();
+  if (!queuedRow) return false;
 
   const thread = await ctx.db.get(threadId);
   // Locked since it was queued: the server can't start this reply, and
   // the row would only ever sit here. Let it go.
   if (!thread || thread.lock) {
-    await ctx.db.delete(next._id);
-    await releaseQueueHold(ctx, next.userId, storageIdsOf(next.attachments));
+    await ctx.db.delete(queuedRow._id);
+    await releaseQueueHold(ctx, queuedRow.userId, storageIdsOf(queuedRow.attachments));
     return false;
   }
   if (await isThreadRunning(ctx, threadId)) return false;
 
-  await ctx.db.delete(next._id);
+  await ctx.db.delete(queuedRow._id);
+  // Queued before sends kept only storage ids (clientAttachments), a row
+  // may still carry a client's `url` or `data`. Beside a storage id they
+  // are dropped (the URL comes from storage when read); a file that is only
+  // a link or inline bytes fails the turn below like a missing file, and is
+  // never fetched.
+  const next = {
+    ...queuedRow,
+    attachments: queuedRow.attachments?.map((attachment) =>
+      attachment.storageId ? withoutClientSource(attachment) : attachment,
+    ),
+  };
+  const unchecked = (next.attachments ?? []).filter(hasUncheckedSource).length;
   const fileIds = storageIdsOf(next.attachments);
   const now = Date.now();
   // Same resolution a fresh send gets: a catalog model removed while this
@@ -265,7 +279,7 @@ export async function drainQueuedMessages(
   // the friendly UPLOAD_NOT_AVAILABLE text and no reply starts. Then the
   // next queued message gets its chance (nothing else will drain it).
   const missing = await missingStoredFiles(ctx, fileIds);
-  if (missing.size > 0) {
+  if (missing.size > 0 || unchecked > 0) {
     await failQueuedTurn(ctx, next, missingFiles(next, missing), model, now);
     // After the message records this chat on the files, so it never frees them.
     await releaseQueueHold(ctx, next.userId, fileIds);
@@ -339,12 +353,15 @@ type QueuedFailure = {
   files: number;
 };
 
-/** A file whose bytes are gone shows as skipped, with no dead link. */
+/** A file whose bytes are gone, or that only ever named a link or inline
+ *  bytes (hasUncheckedSource), shows as skipped, with no link. */
 function missingFiles(next: Doc<"queuedMessages">, missing: ReadonlySet<Id<"_storage">>): QueuedFailure {
+  const gone = (attachment: NonNullable<Doc<"queuedMessages">["attachments"]>[number]) =>
+    hasUncheckedSource(attachment) || (attachment.storageId !== undefined && missing.has(attachment.storageId));
   return {
     code: "UPLOAD_NOT_AVAILABLE",
     attachments: (next.attachments ?? []).map((attachment) =>
-      attachment.storageId && missing.has(attachment.storageId)
+      gone(attachment)
         ? {
             id: attachment.id,
             name: attachment.name,
@@ -355,7 +372,7 @@ function missingFiles(next: Doc<"queuedMessages">, missing: ReadonlySet<Id<"_sto
         : attachment,
     ),
     reply: UPLOAD_UNAVAILABLE_MESSAGE,
-    files: missing.size,
+    files: (next.attachments ?? []).filter(gone).length,
   };
 }
 

@@ -147,6 +147,29 @@ function isTextMime(type: string, name: string) {
   return TEXT_STORAGE_EXTENSIONS.has(ext);
 }
 
+/** Bytes carried inline (a data URL or bare base64), or undefined for
+ *  anything that names a place to fetch from. The AI SDK downloads a
+ *  string part that parses as an http(s) URL its provider can't take
+ *  (files) inside this action, so only inline bytes may pass. */
+function inlineOnly(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  if (value.startsWith("data:")) return value;
+  try {
+    new URL(value);
+  } catch {
+    return value; // bare base64
+  }
+  return undefined;
+}
+
+/**
+ * The attachments as the model sees them. A stored file's URL is always the
+ * one storage gives now, never a URL the row carries (a row written before
+ * sends kept only storage ids may hold a client's); a file with no storage
+ * row keeps only inline bytes. So every URL in a prompt is our own storage
+ * origin, and a file with nothing usable reads as unavailable
+ * (toContentParts) instead of being fetched from wherever it pointed.
+ */
 export async function hydrateAttachmentUrls(
   storage: AttachmentStorage,
   attachments: AttachmentForPrompt[] | undefined,
@@ -156,20 +179,24 @@ export async function hydrateAttachmentUrls(
   }
 
   return await Promise.all(
-    attachments.map(async (attachment) => {
-      if (!attachment.storageId) {
-        return attachment;
+    attachments.map(async (stored) => {
+      const { url: rowUrl, data: rowData, ...rest } = stored;
+      const data = inlineOnly(rowData);
+      if (!stored.storageId) {
+        const url = inlineOnly(rowUrl);
+        return { ...rest, ...(url !== undefined ? { url } : {}), ...(data !== undefined ? { data } : {}) };
       }
+      const attachment = { ...rest, ...(data !== undefined ? { data } : {}) };
 
-      const url = await storage.getUrl(attachment.storageId);
-      const hydrated = { ...attachment, ...(url ? { url } : {}) };
+      const url = await storage.getUrl(stored.storageId);
+      const hydrated: AttachmentForPrompt = { ...attachment, ...(url ? { url } : {}) };
 
       if (
         attachment.text === undefined &&
         isTextMime(attachment.type ?? "", attachment.name ?? "")
       ) {
         try {
-          const blob = await storage.get(attachment.storageId);
+          const blob = await storage.get(stored.storageId);
           if (blob) {
             hydrated.text = await blob.text();
           }

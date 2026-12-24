@@ -36,8 +36,23 @@ export function providerStreamError(raw: unknown): Error {
       ? (raw as { message: string }).message
       : typeof raw === "string"
         ? raw
-        : "The model provider returned an error.";
-  return new ProviderStreamError(message);
+        : "";
+  return new ProviderStreamError(clipProviderText(message) || PROVIDER_ERROR_FALLBACK);
+}
+
+const PROVIDER_ERROR_FALLBACK = "The model provider returned an error.";
+
+/** The most of a provider's own error text a user is shown. It is the
+ *  provider's words, kept so "insufficient credits" reads as such, but
+ *  never a whole echoed body. */
+export const MAX_PROVIDER_ERROR_CHARS = 500;
+
+/** Trimmed and cut to MAX_PROVIDER_ERROR_CHARS characters (whole code
+ *  points, so an emoji is never split), with an ellipsis when cut. */
+export function clipProviderText(text: string): string {
+  const chars = Array.from(text.trim());
+  if (chars.length <= MAX_PROVIDER_ERROR_CHARS) return chars.join("");
+  return `${chars.slice(0, MAX_PROVIDER_ERROR_CHARS - 1).join("").trimEnd()}\u2026`;
 }
 
 /* The provider's own failures, by name: the AI SDK's call, retry and
@@ -74,7 +89,9 @@ function isStallTimeout(error: unknown): boolean {
 export function turnErrorMessage(error: unknown): string {
   if (isTransientConvexError(error)) return BUSY_TURN_MESSAGE;
   if (isStallTimeout(error)) return STALLED_TURN_MESSAGE;
-  if (isProviderError(error)) return `AI provider error: ${error.message}`;
+  if (isProviderError(error)) {
+    return `AI provider error: ${clipProviderText(error.message) || PROVIDER_ERROR_FALLBACK}`;
+  }
   // Full detail for us, a plain sentence for the user.
   console.error("assistant_turn_failed", error);
   return TURN_FAILED_MESSAGE;
