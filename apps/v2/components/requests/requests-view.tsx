@@ -10,8 +10,8 @@ import { WorkspaceModulePage } from "@/components/workspace-module-page";
 import { TeamPageFrame } from "@/components/team/team-parts";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useTeamMember } from "@/lib/team-context";
-import { useOptionalQuery } from "@/lib/use-optional-query";
-import { ownedId, RequestDetail, RequestsList, type RequestRow, type StatusFilter } from "./requests-parts";
+import { useServiceQuery } from "./use-service-query";
+import { ownedId, RequestDetail, RequestsList, type StatusFilter } from "./requests-parts";
 
 /** /requests: the team's service requests, newest activity first. */
 export function RequestsView() {
@@ -24,9 +24,8 @@ export function RequestsView() {
 
 function RequestsPanel() {
   const member = useTeamMember();
-  const rows = useOptionalQuery(api.serviceRequests.requests.list, member ? {} : "skip", "service-requests") as
-    | RequestRow[]
-    | undefined;
+  const result = useServiceQuery(api.serviceRequests.requests.list, member ? {} : "skip");
+  const rows = result instanceof Error ? undefined : result;
   const updateStatus = useMutation(api.serviceRequests.requests.updateStatus);
   const [filter, setFilter] = useState<StatusFilter>("open");
   /* An opened request belongs to the person and workspace that opened it.
@@ -44,7 +43,9 @@ function RequestsPanel() {
       title="Requests"
       description="Your team’s service log. Recording a request does not contact the Service Company."
     >
-      {rows === undefined ? (
+      {result instanceof Error ? (
+        <p role="alert" className="text-sm">Couldn’t load requests. Refresh to try again.</p>
+      ) : rows === undefined ? (
         <p className="text-sm text-muted-foreground">Loading requests</p>
       ) : (
         <RequestsList rows={rows} filter={filter} onFilter={setFilter} onOpen={(row) => owner && setOpened({ id: row._id, owner })} />

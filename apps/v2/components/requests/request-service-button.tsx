@@ -6,7 +6,8 @@ import { usePathname } from "next/navigation";
 import { IconTool } from "@tabler/icons-react";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { nextServiceJobKey, type ServiceRequestCompany } from "@whirl/backend/convex/serviceRequests/validators";
-import { useMutation, useQuery } from "convex/react";
+import { useServiceQuery } from "./use-service-query";
+import { useMutation } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { ICON_ACTION } from "@/components/thread/fes/listing-row";
@@ -106,7 +107,7 @@ function CardDialog(props: DialogProps & { creator: string }) {
   const { company, creator, workspaceId, savedPhase, companyId, path, onClose } = props;
   const threadId = threadIdFromPath(path) as Id<"threads"> | null;
   const savedCard = threadId && savedPhase && companyId ? { threadId, savedPhase, companyId } : null;
-  const recovered = useQuery(
+  const recovered = useServiceQuery(
     api.serviceRequests.requests.cardAttempt,
     savedCard
       ? {
@@ -132,7 +133,12 @@ function CardDialog(props: DialogProps & { creator: string }) {
           <DialogTitle>Request service</DialogTitle>
           <DialogDescription>Record a service request for your team.</DialogDescription>
         </DialogHeader>
-        {attempt === undefined ? (
+        {attempt instanceof Error ? (
+          <div className="flex flex-col gap-3">
+            <p role="alert">Couldn’t check for a recorded request. Check Requests before trying again.</p>
+            <button type="button" className="self-end text-sm underline" onClick={onClose}>Close</button>
+          </div>
+        ) : attempt === undefined ? (
           <p role="status">Checking for a recorded request…</p>
         ) : attempt === null ? (
           <p role="alert">This chat or account changed. Close this request and start again.</p>
