@@ -93,6 +93,12 @@ const NAMED_ENTITIES: Record<string, string> = {
   semi: ";", quot: '"', apos: "'", amp: "&", lt: "<", gt: ">", nbsp: " ", newline: "\n", tab: "\t",
 };
 
+/** A code point as text, or U+FFFD for 0, surrogates and out of range, as
+ *  CSS and HTML do (String.fromCodePoint would throw on some of these). */
+function codePointText(code: number): string {
+  return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : "\uFFFD";
+}
+
 function cssView(text: string): string {
   const entities = text
     .replace(/\uFB02\xB0\xB0/g, "&#")
@@ -100,12 +106,12 @@ function cssView(text: string): string {
     .replace(/\xB6\xDF/g, ";")
     .replace(/[&#](#?x[0-9a-f]+|#?\d+|\w+);/gi, (whole, ref: string) => {
       const bare = ref.replace(/^#/, "");
-      if (/^x[0-9a-f]+$/i.test(bare)) return String.fromCodePoint(Math.min(Number.parseInt(bare.slice(1), 16), 0x10ffff));
-      if (/^\d+$/.test(bare)) return String.fromCodePoint(Math.min(Number(bare), 0x10ffff));
+      if (/^x[0-9a-f]+$/i.test(bare)) return codePointText(Number.parseInt(bare.slice(1), 16));
+      if (/^\d+$/.test(bare)) return codePointText(Number(bare));
       return NAMED_ENTITIES[bare.toLowerCase()] ?? whole;
     });
   return entities.replace(/\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([^\n0-9a-f]))/gi, (_m, hex?: string, char?: string) =>
-    hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff) || 0xfffd) : (char ?? ""),
+    hex ? codePointText(Number.parseInt(hex, 16)) : (char ?? ""),
   );
 }
 
@@ -318,7 +324,7 @@ function decodeOnce(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|\w+);?/gi, (whole, ref: string) => {
     if (ref[0] === "#") {
       const code = ref[1] === "x" || ref[1] === "X" ? Number.parseInt(ref.slice(2), 16) : Number(ref.slice(1));
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+      return codePointText(code);
     }
     const named = XML_ENTITIES[ref.toLowerCase()];
     if (named !== undefined && whole.endsWith(";")) return named;

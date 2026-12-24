@@ -314,3 +314,10 @@ describe("CSS values from ordinary lines", () => {
     expect(safe("sequenceDiagram\nbox rgb(33,66,99) Team\nparticipant A\nend\nrect rgb(200, 255, 200)\nA->>A: hi\nend")).toBe(true);
   });
 });
+
+describe("odd code points don't throw", () => {
+  test("a surrogate escape or entity is handled", () => {
+    expect(() => safe("sequenceDiagram\nrect \\d800 x #55296; &#xDFFF;\nA->>B: hi\nend")).not.toThrow();
+    expect(() => sanitizeMermaidSvg('<svg><g style="a:&#xD800;"></g><style>&#55296;</style></svg>', ORIGINS)).not.toThrow();
+  });
+});
