@@ -25,10 +25,17 @@ export function dismissReceipt(scope: string) {
   }
 }
 
-export function sendOnce(scope: string, send: () => Promise<string>) {
+// The same saved turn and product must replay even after the tab closes.
+// Keep edited form fields out of the key so the server rejects conflicting retries.
+async function requestKeyFor(scope: string) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scope));
+  return "chat_" + Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function sendOnce(scope: string, send: (requestKey: string) => Promise<string>) {
   const existing = entries.get(scope);
   if (existing) return existing.promise;
-  const promise = Promise.resolve().then(send);
+  const promise = requestKeyFor(scope).then(send);
   entries.set(scope, { promise });
   notify();
   void promise.then((id) => {

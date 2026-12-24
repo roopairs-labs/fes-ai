@@ -11,7 +11,6 @@ import { parseProductUrl } from "@whirl/backend/convex/procurement/productUrl";
 import { OrdersBoundary } from "@/components/orders/orders-boundary";
 import {
   EMPTY_DRAFT,
-  newRequestKey,
   ORDER_LIMITS,
   type RequestDraft,
   type RequestInput,
@@ -30,7 +29,7 @@ import { dismissReceipt, reviewScope, sendOnce, submissionFor, subscribeToReview
    approval. Nothing is written before that press, and nothing is ever
    bought here: an approver checks out on the store's site by hand.
 
-   One open form is one request key, so retries can't file it twice. The
+   One message and product share a request key across reloads. The
    form binds to the workspace and member the overview names when it opens,
    and closes itself if the route, the user or the workspace changes. */
 
@@ -199,8 +198,6 @@ export function reviewIsStale(state: {
   return state.bound !== null && state.member !== null && !sameMember(state.bound, state.member);
 }
 
-/* The form against the server: one request key for this form, bound to
-   the member the overview names at open. */
 function LiveReview({
   item,
   onClose,
@@ -211,7 +208,7 @@ function LiveReview({
   const overview = useQuery(api.procurement.overview, {});
   const request = useMutation(api.procurement.request);
   const pathname = usePathname();
-  const [opened] = useState(() => ({ pathname, requestKey: newRequestKey(), ...reviewDraft(item) }));
+  const [opened] = useState(() => ({ pathname, ...reviewDraft(item) }));
   const [bound, setBound] = useState<Member | null>(null);
   const [sentId, setSentId] = useState<string | null>(null);
   const turn = useContext(PurchaseTurn);
@@ -246,8 +243,8 @@ function LiveReview({
     }
     setSending(true);
     try {
-      const id = await sendOnce(scope, () =>
-        request({ workspaceId: overview.workspaceId, requestKey: opened.requestKey, ...input }),
+      const id = await sendOnce(scope, (requestKey) =>
+        request({ workspaceId: overview.workspaceId, requestKey, ...input }),
       );
       setSentId(id);
     } finally {
@@ -257,7 +254,7 @@ function LiveReview({
 
   return (
     <RequestForm
-      key={opened.requestKey}
+      key={scope}
       initial={opened.draft}
       droppedUrl={opened.droppedUrl}
       onSubmit={submit}
@@ -272,7 +269,7 @@ export function SentReceipt({ orderId, onDone }: { orderId: string; onDone: () =
     <div role="status" className="flex flex-col gap-3">
       <p className="flex items-start gap-2 text-[13px]/5">
         <IconCircleCheckFilled size={16} className="mt-0.5 shrink-0 text-fes-green-text dark:text-emerald-300" />
-        <span>Sent for approval. An approver reviews it and buys it on the store&apos;s site by hand.</span>
+        <span>Sent for approval. Check Orders for the current status or start a new request there.</span>
       </p>
       <div className="flex items-center justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onDone}>
