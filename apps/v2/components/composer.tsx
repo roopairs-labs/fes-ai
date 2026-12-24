@@ -441,7 +441,7 @@ export function Composer({
        take has to be readable in the tab, because there's no server-side
        stage to convert it on. */
     (isLocked
-      ? directAttachmentRejection(getAttachmentType(file), file.name)
+      ? directAttachmentRejection(getAttachmentType(file))
       : null) ?? attachmentRejectionReason(file, currentModel, isPaid === false);
   const hasInvalidFiles = attachments.drafts.some(
     (draft) => draft.status === "error" || rejectionFor(draft) !== null,

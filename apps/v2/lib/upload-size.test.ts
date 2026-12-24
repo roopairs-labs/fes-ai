@@ -104,13 +104,13 @@ describe("a locked chat takes images only, and says so", () => {
   });
 
   test("text files and documents are refused on the chip; PNG, JPEG, WebP and GIF are not", () => {
-    expect(directAttachmentRejection("text/plain", "notes.txt")).toBe(LOCKED_IMAGES_ONLY_MESSAGE);
-    expect(directAttachmentRejection("text/markdown", "pasted-text.md")).toBe(LOCKED_IMAGES_ONLY_MESSAGE);
-    expect(directAttachmentRejection("application/pdf", "manual.pdf")).toBe(LOCKED_IMAGES_ONLY_MESSAGE);
+    expect(directAttachmentRejection("text/plain")).toBe(LOCKED_IMAGES_ONLY_MESSAGE);
+    expect(directAttachmentRejection("text/markdown")).toBe(LOCKED_IMAGES_ONLY_MESSAGE);
+    expect(directAttachmentRejection("application/pdf")).toBe(LOCKED_IMAGES_ONLY_MESSAGE);
     for (const type of ["image/png", "image/jpeg", "image/webp", "image/gif"]) {
-      expect(directAttachmentRejection(type, "photo")).toBeNull();
+      expect(directAttachmentRejection(type)).toBeNull();
     }
-    expect(directAttachmentRejection("image/svg+xml", "logo.svg")).toBe(LOCKED_IMAGE_TYPE_MESSAGE);
+    expect(directAttachmentRejection("image/svg+xml")).toBe(LOCKED_IMAGE_TYPE_MESSAGE);
   });
 
   test("attaching a text file to a locked chat throws the same message", async () => {

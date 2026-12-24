@@ -342,14 +342,10 @@ export type DocumentConverter = (args: {
   name: string;
 }) => Promise<DocumentMarkdown>;
 
-/** Why a file can't ride a locked chat, or null when it can. Locked chats
- *  have no server-side stage: an image can be inlined and a text file can be
- *  read here, but a PDF or a deck is turned into Markdown by the backend,
- *  which is exactly the trip a locked chat doesn't make. */
-export function directAttachmentRejection(
-  type: string,
-  name: string,
-): string | null {
+/** Why a file can't ride a locked chat, or null when it can. A locked turn
+ *  sends its text and inline images only: no server stage reads a file and
+ *  its rows store no attachments, so anything but an image would be lost. */
+export function directAttachmentRejection(type: string): string | null {
   if (!type.startsWith("image/")) return LOCKED_IMAGES_ONLY_MESSAGE;
   /* The server takes these types only (convex/uploads/limits.ts). */
   return (LOCKED_IMAGE_TYPES as readonly string[]).includes(type) ? null : LOCKED_IMAGE_TYPE_MESSAGE;
@@ -383,7 +379,7 @@ export async function prepareDirectAttachment(
   const file = rawType.startsWith("image/") ? await compressImage(raw) : raw;
   const type = getAttachmentType(file);
 
-  const rejection = directAttachmentRejection(type, file.name);
+  const rejection = directAttachmentRejection(type);
   if (rejection) throw new Error(rejection);
   /* Checked on what actually sends (after compression): an image that
      can't shrink, like a big GIF, rides whole inside the turn's request,
