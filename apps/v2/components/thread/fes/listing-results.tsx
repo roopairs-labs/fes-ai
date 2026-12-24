@@ -14,6 +14,7 @@ import {
 import { cachedCompanyProfile, retryCompanyLocation } from "@/lib/fes-locations";
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
+import { listingRequestPrefill } from "@/components/requests/request-prefill";
 import { EMPTY_LISTINGS } from "./empty-copy";
 import { cn } from "@/lib/utils";
 import { WELL } from "./fes-ui";
@@ -58,6 +59,7 @@ export function ListingResults({
   const showAll = expanded || selectedIndex >= COLLAPSED_COUNT;
   const shown = showAll ? cards : cards.slice(0, COLLAPSED_COUNT);
   const brand = askedBrand(result);
+  const requestPrefill = useMemo(() => listingRequestPrefill(result), [result]);
 
   useEffect(() => {
     if (!live || view.companies.length === 0) return;
@@ -94,7 +96,7 @@ export function ListingResults({
               unmapped={points.get(card.slug) === null}
               lookupFailed={points.get(card.slug) === "failed"}
               askedBrand={brand}
-              {...(brand ? { requestPrefill: { brand } } : {})}
+              {...(requestPrefill ? { requestPrefill } : {})}
               onRetry={() => retryCompanyLocation(card.slug)}
               onSelect={() => {
                 selectMapCompany({ viewId: view.id, slug: card.slug, from: "list" });

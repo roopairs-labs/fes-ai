@@ -14,6 +14,7 @@ import { autoOpenMapPanel, openMapPanel, useArtifactPanel } from "@/lib/artifact
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
 import { RequestServiceButton } from "@/components/requests/request-service-button";
+import { locatorRequestPrefill } from "@/components/requests/request-prefill";
 import type { RequestPrefill } from "@/components/requests/request-service-form";
 import { cn } from "@/lib/utils";
 import { formatMiles, plural, safeHref, telHref } from "./fes-format";
@@ -61,6 +62,7 @@ export function LocatorResults({
   const showAll = expanded || selectedIndex >= COLLAPSED_COUNT;
   const shown = showAll ? rows : rows.slice(0, COLLAPSED_COUNT);
   const heading = view.heading;
+  const requestPrefill = useMemo(() => locatorRequestPrefill(result), [result]);
 
   useEffect(() => {
     if (!live || !mappable) return;
@@ -98,7 +100,7 @@ export function LocatorResults({
               selected={selected === row.id}
               scrollIntoView={selection?.from === "map"}
               unmapped={!view.companies[i]?.point}
-              requestPrefill={{ brand: output.brand, zip: output.origin.zip }}
+              {...(requestPrefill ? { requestPrefill } : {})}
               onSelect={() => {
                 selectMapCompany({ viewId: view.id, slug: row.id, from: "list" });
                 if (mappable && !mapOpen) openMapPanel(view);
