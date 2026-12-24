@@ -323,14 +323,18 @@ export type RecordDraft = { orderNumber: string; total: string };
 /** What to do about a total over the limit. The buyer may have paid
  *  already, and cancelling or ordering again then makes it worse, so the
  *  copy splits "not bought yet" from "already paid". */
-export function overLimitText(maxCents: number): string {
-  return `That's over the ${formatCents(maxCents)} limit, so it can't be recorded. Not bought yet? Cancel and ask again with a higher limit. Already paid? Don't cancel or reorder. Ask your team's owner to reconcile it.`;
+export function overLimitText(maxCents: number, canReconcile = false): string {
+  const next = canReconcile
+    ? 'Open "Already paid over the limit?" below to record the receipt.'
+    : "Ask your team's owner to reconcile it.";
+  return `That's over the ${formatCents(maxCents)} limit, so it can't be recorded here. Not bought yet? Cancel and ask again with a higher limit. Already paid? Don't cancel or reorder. ${next}`;
 }
 
 /** The total can't pass the request's limit; the server holds that line. */
 export function validateRecord(
   draft: RecordDraft,
   maxCents: number,
+  canReconcile = false,
 ): { ok: true; orderNumber: string; totalCents: number } | { ok: false; error: string } {
   const orderNumber = draft.orderNumber.trim();
   if (!orderNumber) return { ok: false, error: "Add the order number from the store's receipt." };
@@ -342,7 +346,7 @@ export function validateRecord(
   if (totalCents > maxCents)
     return {
       ok: false,
-      error: overLimitText(maxCents),
+      error: overLimitText(maxCents, canReconcile),
     };
   return { ok: true, orderNumber, totalCents };
 }

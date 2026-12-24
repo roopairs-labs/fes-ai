@@ -354,6 +354,11 @@ describe("validation", () => {
     expect(error).toContain("Not bought yet? Cancel and ask again");
     expect(error).toContain("Already paid? Don't cancel or reorder.");
     expect(error).toContain("reconcile");
+    const owner = validateRecord({ orderNumber: "A1", total: "450.01" }, 45_000, true);
+    const message = owner.ok ? "" : owner.error;
+    expect(message).toContain('Open "Already paid over the limit?"');
+    expect(message).toContain("Don't cancel or reorder");
+    expect(message).not.toContain("Ask your team's owner");
   });
 
   test("shipping needs a carrier and a tracking number", () => {

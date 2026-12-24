@@ -140,7 +140,13 @@ export function OrderDetail({
         reconcile
       ) : (
         <>
-          <OrderActions order={order} viewer={viewer} busy={busy} onEvent={onEvent} />
+          <OrderActions
+            order={order}
+            viewer={viewer}
+            busy={busy}
+            onEvent={onEvent}
+            canReconcile={recovery === "over_limit" && !!onReconcile}
+          />
           {reconcile}
         </>
       )}

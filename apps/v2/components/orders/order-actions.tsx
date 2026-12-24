@@ -73,11 +73,13 @@ export function InlineError({ message }: { message: string | null }) {
 export function OrderActions({
   order,
   viewer,
+  canReconcile = false,
   busy,
   onEvent,
 }: {
   order: PurchaseOrder;
   viewer: Viewer;
+  canReconcile?: boolean;
   busy: BusyAction | null;
   onEvent: SendEvent;
 }) {
@@ -133,7 +135,15 @@ export function OrderActions({
 
     case "approved": {
       if (can("record")) {
-        return <CheckoutPanel order={order} busy={busy} onEvent={onEvent} canCancel={can("cancel")} />;
+        return (
+          <CheckoutPanel
+            order={order}
+            busy={busy}
+            onEvent={onEvent}
+            canCancel={can("cancel")}
+            canReconcile={canReconcile}
+          />
+        );
       }
       const buyer = approverName(order.history) ?? "The approver";
       return (
@@ -180,11 +190,13 @@ function CheckoutPanel({
   busy,
   onEvent,
   canCancel,
+  canReconcile,
 }: {
   order: PurchaseOrder;
   busy: BusyAction | null;
   onEvent: SendEvent;
   canCancel: boolean;
+  canReconcile: boolean;
 }) {
   const [orderNumber, setOrderNumber] = useState("");
   const [nothingPlaced, setNothingPlaced] = useState(false);
@@ -196,7 +208,7 @@ function CheckoutPanel({
   const overLimit = typedTotal !== null && typedTotal > order.maxCents && !error;
 
   const record = async () => {
-    const result = validateRecord({ orderNumber, total }, order.maxCents);
+    const result = validateRecord({ orderNumber, total }, order.maxCents, canReconcile);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -264,7 +276,7 @@ function CheckoutPanel({
         </div>
         {overLimit && (
           <p className="text-[12px] text-amber-700 dark:text-amber-300">
-            {overLimitText(order.maxCents)}
+            {overLimitText(order.maxCents, canReconcile)}
           </p>
         )}
         <InlineError message={error} />
