@@ -162,6 +162,7 @@ export function Composer({
   isGenerating = false,
   onStop,
   onQueue,
+  captureDraft,
   queued = NO_QUEUED,
   onDequeue,
   compactionStatus = "idle",
@@ -188,7 +189,13 @@ export function Composer({
     attachments: AttachmentUpload[],
     gates: ComposerGates,
     mentions: ComposerMentions,
+    /** What captureDraft returned the moment Send or Queue was pressed,
+     *  before waiting on uploads. */
+    draftAtDispatch?: unknown,
   ) => void | Promise<void>;
+  /** Called synchronously as Send or Queue is pressed, with the text, so
+   *  the owner of the draft can tell later whether it changed meanwhile. */
+  captureDraft?: () => unknown;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
   /** Thread mode: the pill floats over the transcript, so its well goes
    *  translucent and picks up a backdrop blur. */
@@ -205,6 +212,7 @@ export function Composer({
     attachments: AttachmentUpload[],
     gates: ComposerGates,
     mentions: ComposerMentions,
+    draftAtDispatch?: unknown,
   ) => void | Promise<void>;
   /** What's already waiting, oldest first — stacked above the text. */
   queued?: QueuedTurn[];
@@ -457,6 +465,9 @@ export function Composer({
       showToast(MESSAGE_TOO_LONG_ERROR);
       return;
     }
+    /* Taken with the text, before any wait: typing during the upload wait
+       must not count as part of this send. */
+    const draftAtDispatch = captureDraft?.();
     setSending(true);
     try {
       /* Waits out any upload still in flight — send during an upload just
@@ -482,6 +493,7 @@ export function Composer({
         files,
         effectiveGates(currentModel, { search: searchOn, thinking }, isPaid),
         mentions,
+        draftAtDispatch,
       );
       attachments.clear();
     } catch {

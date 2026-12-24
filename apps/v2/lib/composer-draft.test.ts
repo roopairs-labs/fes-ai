@@ -169,3 +169,16 @@ describe("the composer instance (pending paste, attachments) follows the locked 
     expect(new Set(keys).size).toBe(keys.length);
   });
 });
+
+describe("Send captures the draft's version with its text, before the upload wait", () => {
+  test("typing during the attachment wait survives the send's success", () => {
+    setComposerDraft("message with a file");
+    // Send pressed: text and version taken together, synchronously.
+    const versionAtDispatch = plainDraftVersion();
+    // Uploads still in flight; the user keeps typing.
+    setComposerDraft("message with a file, and more");
+    // Uploads land, the send goes out and succeeds.
+    clearSentPlainDraft(versionAtDispatch);
+    expect(getComposerDraft()).toBe("message with a file, and more");
+  });
+});

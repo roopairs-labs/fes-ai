@@ -8,10 +8,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { ThreadView } from "@/components/thread/thread-view";
 import { useIsThreadOpen } from "@/lib/locked/keyring";
-import {
-  applyOwnWrite,
-  useTranscriptRevision,
-} from "@/lib/locked/transcript-revision";
+import { applyOwnWrite } from "@/lib/locked/transcript-revision";
 import {
   type LockedEditSnapshot,
   snapshotLockedEdit,
@@ -48,9 +45,6 @@ export const LockedThread = memo(function LockedThread({
 }) {
   const isOpen = useIsThreadOpen(threadId);
   const messages = useLockedTranscript(threadId);
-  /* Keeps this tab's copy of the transcript revision current, so an edit
-     or retry names the transcript it is acting on. */
-  useTranscriptRevision(isOpen ? threadId : null);
   const actions = useLockedMessageActions();
   /* Rollback only ever deletes rows, so it reads nothing and works on
      ciphertext exactly as it does on prose — a locked thread keeps its

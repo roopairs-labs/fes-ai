@@ -2,7 +2,11 @@
 
 import type { ComponentProps } from "react";
 
-import { setComposerDraft, useComposerDraft } from "@/lib/composer-draft";
+import {
+  plainDraftVersion,
+  setComposerDraft,
+  useComposerDraft,
+} from "@/lib/composer-draft";
 import { Composer } from "./composer";
 
 /* The chat face's message bar: the same Composer everyone else renders,
@@ -16,6 +20,11 @@ export function ChatComposer(
 ) {
   const value = useComposerDraft();
   return (
-    <Composer {...props} value={value} onValueChange={setComposerDraft} />
+    <Composer
+      {...props}
+      value={value}
+      onValueChange={setComposerDraft}
+      captureDraft={plainDraftVersion}
+    />
   );
 }

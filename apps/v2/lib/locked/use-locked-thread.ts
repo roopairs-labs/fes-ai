@@ -28,7 +28,12 @@ import {
 } from "./stream";
 import { lockedSendRejection, useLockedModelPolicy } from "./locked-models";
 import { titleFromPrompt } from "./thread-lock";
-import { applyOwnWrite, knownRevision } from "./transcript-revision";
+import {
+  applyOwnWrite,
+  knownRevision,
+  openTranscriptSnapshot,
+  useDeliveredRevision,
+} from "./transcript-revision";
 
 /** What a locked edit names as "the chat I edited": captured when the
  *  editor opens, not at submit, so a refresh that lands while the editor is
@@ -95,6 +100,9 @@ export function useOpenedMessages(
     if (hasOlder && !loadingOlder) loadOlder();
   }, [hasOlder, loadingOlder, loadOlder]);
   const raw = hasOlder ? undefined : loaded;
+  /* Same client snapshot as `raw`; recorded as seen only once these rows
+     are all open (transcript-revision.ts). */
+  const deliveredRevision = useDeliveredRevision(enabled ? threadId : null);
 
   const [messages, setMessages] = useState<ChatMessage[] | undefined>(undefined);
   /* The last committed result, so an unchanged row can be handed back by
@@ -116,12 +124,17 @@ export function useOpenedMessages(
     }
 
     let live = true;
+    const revision = deliveredRevision;
     void (async () => {
       const byId = new Map(
         (previous.current ?? []).map((message) => [message.id, message]),
       );
-      const next = await Promise.all(
-        raw.map(async (message) => {
+      const next = await openTranscriptSnapshot({
+        threadId,
+        rows: raw,
+        revision,
+        isCurrent: () => live,
+        openRow: async (message) => {
           let content = message.content;
           if (isSealed(content)) {
             const cached = readPlaintext(content);
@@ -140,15 +153,15 @@ export function useOpenedMessages(
           const before = byId.get(message.id);
           if (before && before.content === content) return before;
           return { ...message, content };
-        }),
-      );
-      if (live) setMessages(next);
+        },
+      });
+      if (next) setMessages(next);
     })();
 
     return () => {
       live = false;
     };
-  }, [threadId, raw]);
+  }, [threadId, raw, deliveredRevision]);
 
   return messages;
 }

@@ -145,6 +145,13 @@ const THREAD_SWAP = {
   transition: { duration: 0.2, ease: EASE_OUT },
 } as const;
 
+/** The plain draft version Send or Queue captured when pressed (before any
+ *  upload wait), or now as a fallback for callers that don't capture. */
+function dispatchVersion(captured: unknown): number | null {
+  if (typeof captured === "number" || captured === null) return captured;
+  return plainDraftVersion();
+}
+
 export function ChatView({
   activeThread,
 }: {
@@ -437,6 +444,8 @@ export function ChatView({
     attachments: AttachmentUpload[],
     gates: ComposerGates,
     mentions: ComposerMentions,
+    /** The draft's version as Send was pressed (ChatComposer captureDraft). */
+    draftAtDispatch?: unknown,
   ) => {
     if (!isAuthenticated) {
       showToast("Sign in to start chatting");
@@ -517,7 +526,7 @@ export function ChatView({
     /* The draft clears only if it is still this send's (lib/composer-draft.ts):
        a slow send must not wipe what the user typed since, or a locked
        chat's draft they moved to. */
-    const draftVersion = plainDraftVersion();
+    const draftVersion = dispatchVersion(draftAtDispatch);
     try {
       const targetThreadId = await actions.send({
         threadId: threadId ?? undefined,
@@ -566,9 +575,10 @@ export function ChatView({
     attachments: AttachmentUpload[],
     gates: ComposerGates,
     mentions: ComposerMentions,
+    draftAtDispatch?: unknown,
   ) => {
     if (!threadId) return;
-    const draftVersion = plainDraftVersion();
+    const draftVersion = dispatchVersion(draftAtDispatch);
     try {
       await queueActions.queue({
         threadId,
