@@ -27,10 +27,12 @@ export function ListingRow({
   onSelect,
   onOpenProfile,
   requestPrefill,
+  savedPhase,
 }: {
   card: CompanyCard;
   /** What the search knew (brand), for the Request service form. */
   requestPrefill?: RequestPrefill;
+  savedPhase?: string;
   /** The brand this search was for: a listing by another brand says so. */
   askedBrand?: string | null;
   index: number;
@@ -92,6 +94,8 @@ export function ListingRow({
         <>
           <CallAction phone={card.phone} tel={tel} />
           <RequestServiceButton
+            savedPhase={savedPhase}
+            companyId={card.slug}
             company={{
               name: card.name,
               slug: card.slug,

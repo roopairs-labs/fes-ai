@@ -17,9 +17,14 @@ type FesCard<K extends FesPhaseKind> = ComponentType<{
   animate: boolean;
   /** Stable per saved phase: names this result's map in the side panel. */
   mapId: string;
+  savedPhase?: string;
   /** The reply is still streaming, so the result just arrived. */
   live: boolean;
 }>;
+
+function savedPhaseId(messageId?: string, phaseIndex?: number) {
+  return messageId && phaseIndex !== undefined ? JSON.stringify([messageId, phaseIndex]) : undefined;
+}
 
 /* One renderer per FES phase kind. Streaming shows a skeleton, a failed call
    shows its readable error, and a result goes to the kind's card. The
@@ -40,6 +45,7 @@ function fesRenderer<K extends FesPhaseKind>(
         result={phase.fes as FesResultFor<K>}
         animate={animate}
         mapId={`fes:${messageId ?? "thread"}:${phaseIndex ?? order}`}
+        savedPhase={savedPhaseId(messageId, phaseIndex)}
         live={!messageTerminal}
       />
     );
@@ -58,6 +64,7 @@ const renderLocatorPhase: PhaseRenderer = ({ phase, key, animate, order, message
       result={phase.fes as LocatorResult}
       animate={animate}
       mapId={`fes:${messageId ?? "thread"}:${phaseIndex ?? order}`}
+      savedPhase={savedPhaseId(messageId, phaseIndex)}
       live={!messageTerminal}
     />
   );

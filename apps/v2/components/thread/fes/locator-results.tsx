@@ -37,11 +37,13 @@ export function LocatorResults({
   animate,
   mapId = "fes-locator-map",
   live = false,
+  savedPhase,
 }: {
   result: LocatorResult;
   animate: boolean;
   /** Stable id for this saved result's map. */
   mapId?: string;
+  savedPhase?: string;
   /** The reply is still streaming, so this result just arrived. */
   live?: boolean;
 }) {
@@ -90,6 +92,7 @@ export function LocatorResults({
           {shown.map((row, i) => (
             <LocatorRow
               key={row.id}
+              savedPhase={savedPhase}
               row={row}
               index={i + 1}
               selected={selected === row.id}
@@ -140,10 +143,12 @@ export function LocatorRow({
   unmapped,
   onSelect,
   requestPrefill,
+  savedPhase,
 }: {
   row: LocatorListing;
   /** What the search knew (brand, ZIP), for the Request service form. */
   requestPrefill?: RequestPrefill;
+  savedPhase?: string;
   index: number;
   selected: boolean;
   scrollIntoView: boolean;
@@ -179,6 +184,8 @@ export function LocatorRow({
         <>
           <CallAction phone={row.phone} tel={tel} />
           <RequestServiceButton
+            savedPhase={savedPhase}
+            companyId={row.id}
             company={{
               name: plainDashes(row.name),
               source: "locator",

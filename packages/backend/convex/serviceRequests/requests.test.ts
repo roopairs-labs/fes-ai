@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { nextServiceJobKey } from "./validators";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 
@@ -214,6 +215,120 @@ for (const mode of ["public", "invite_only"] as const) {
       await expect(alice.mutation(api.serviceRequests.requests.create, form(acme, "short"))).rejects.toThrow(
         /request identifier/,
       );
+    });
+
+    test("retries compare every normalized request field and the source chat", async () => {
+      const t = convexTest(schema, modules);
+      const { acme } = await seed(t);
+      const alice = t.withIdentity(who("alice"));
+      const { create } = api.serviceRequests.requests;
+      const threadId = await t.run((ctx) =>
+        ctx.db.insert("threads", { userId: "alice", title: "Cooler", createdAt: 1, updatedAt: 1 }),
+      );
+      const base = { ...form(acme), threadId };
+      const first = await alice.mutation(create, base);
+      expect(
+        await alice.mutation(create, {
+          ...base,
+          brand: " True ",
+          model: " ",
+          siteName: " ",
+          company: { ...base.company, sourceLabel: "  ", name: " Bay Cold Service " },
+        }),
+      ).toBe(first);
+      const companyChanges = [
+        { name: "Other Co" },
+        { slug: "other" },
+        { source: "locator" as const },
+        { phone: "4155550123" },
+        { sourceLabel: "Other source" },
+      ].map((change) => ({ company: { ...base.company, ...change } }));
+      for (const change of [
+        ...companyChanges,
+        { equipment: "Oven" },
+        { brand: "Blodgett" },
+        { model: "42" },
+        { problem: "Oven does not heat" },
+        { urgency: "emergency" as const },
+        { siteName: "North" },
+        { zip: "94123" },
+        { contactName: "Other contact" },
+        { contactPhone: "4155550123" },
+        { threadId: undefined },
+      ]) {
+        await expect(alice.mutation(create, { ...base, ...change })).rejects.toThrow(
+          /already recorded with different details/,
+        );
+      }
+      expect(await alice.query(api.serviceRequests.requests.list, {})).toHaveLength(1);
+      expect(await alice.query(api.serviceRequests.requests.get, { id: first })).toMatchObject({
+        urgency: "today",
+        threadId,
+      });
+    });
+
+    test("saved card replay survives new tabs and repeated jobs without merging unrelated cards", async () => {
+      const t = convexTest(schema, modules);
+      const { acme, other } = await seed(t);
+      const alice = t.withIdentity(who("alice"));
+      const bob = t.withIdentity(who("bob"));
+      const { cardAttempt, createBound, list } = api.serviceRequests.requests;
+      const newThread = () =>
+        t.run((ctx) => ctx.db.insert("threads", { userId: "alice", title: "Cooler", createdAt: 1, updatedAt: 1 }));
+      const card = {
+        workspaceId: acme,
+        expectedCreator: "alice",
+        threadId: await newThread(),
+        savedPhase: '["message",0]',
+        source: "fes" as const,
+        companyId: "bay-cold",
+      };
+      const latest = () => alice.query(cardAttempt, card);
+      const openA = (await latest())!,
+        openB = (await latest())!;
+      expect(openB).toEqual(openA);
+      expect(openA.receipt).toBe(false);
+      const submit = (requestKey: string) => ({
+        ...form(acme, requestKey),
+        expectedCreator: "alice",
+        threadId: card.threadId,
+      });
+      const [first, replay] = await Promise.all([
+        alice.mutation(createBound, submit(openA.key)),
+        alice.mutation(createBound, submit(openB.key)),
+      ]);
+      expect(replay).toBe(first);
+      const reopened = (await latest())!;
+      expect(reopened).toEqual({ receipt: true, key: openA.key });
+      const repeatKey = nextServiceJobKey(reopened.key)!;
+      expect(repeatKey).not.toBe(openA.key);
+      await expect(alice.mutation(createBound, { ...submit(openB.key), urgency: "emergency" })).rejects.toThrow(
+        /different details/,
+      );
+      const second = await alice.mutation(createBound, submit(repeatKey));
+      expect(second).not.toBe(first);
+      expect(await alice.mutation(createBound, submit(repeatKey))).toBe(second);
+      expect(await latest()).toEqual({ receipt: true, key: repeatKey });
+      // A late click from an older receipt replays job two, not a third job.
+      expect(await alice.mutation(createBound, submit(nextServiceJobKey(openA.key)!))).toBe(second);
+      for (const change of [
+        { threadId: await newThread() },
+        { savedPhase: '["other-message",0]' },
+        { savedPhase: '["message",1]' },
+        { companyId: "different" },
+        { source: "locator" as const },
+      ]) {
+        const independent = await alice.query(cardAttempt, { ...card, ...change });
+        expect(independent?.receipt).toBe(false);
+        expect(independent?.key).not.toBe(openA.key);
+      }
+      expect(await bob.query(cardAttempt, card)).toBeNull();
+      expect(await alice.query(cardAttempt, { ...card, workspaceId: other })).toBeNull();
+      await expect(bob.mutation(createBound, submit(openA.key))).rejects.toThrow(/account changed/);
+      await expect(bob.mutation(createBound, { ...submit(openA.key), expectedCreator: "bob" })).rejects.toThrow(
+        /chat is no longer available/,
+      );
+      expect(await alice.query(list, {})).toHaveLength(2);
     });
 
     test("a rejected Submit can be fixed and resent with the same key", async () => {
