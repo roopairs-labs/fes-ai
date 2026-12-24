@@ -22,6 +22,15 @@ import {
  * Because it is unauthenticated, this route never makes a destructive
  * provider call for an ended seat: it connects nothing, spends the attempt
  * and leaves any orphaned Composio account to the owner or a later job.
+ *
+ * A superseded callback (its attempt id no longer matches the row, or the
+ * attempt was already spent) is refused without touching the row. Its
+ * account may be ACTIVE at Composio, but the row's execution session is
+ * pinned to the committed account (flow.pinSession) and "never falls back to
+ * another one" (https://docs.composio.dev/docs/authentication/session-cant-find-account),
+ * and an unpinned row isn't used at all (state.isComposioReady). So the
+ * refused account can't reach the row, and letting an unverified caller
+ * close the row would only hand out a denial of service.
  */
 export const composioCallback = publicHttpAction(async (ctx, request) => {
   const respond = (payload: { ok: boolean; error?: string; name?: string }) =>
@@ -144,13 +153,8 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
       await queueCleanup();
       return respond({ ok: false, error: STALE });
     }
-    // A reconnect made a fresh account; the old one is dead weight. This
-    // delete runs only after this callback's attempt was spent and the row
-    // was flipped to the new account for its seated owner, in one
-    // transaction, so it only ever drops that owner's superseded account.
-    if (marked.replaced) {
-      await client.deleteConnectedAccount(marked.replaced, false).catch(() => {});
-    }
+    // A reconnect's superseded account was queued for deletion by
+    // markConnected, in the transaction that flipped the row.
     return respond({ ok: true, name: row.name });
   } catch (error) {
     // Seat ended between spending the attempt and connecting: connect

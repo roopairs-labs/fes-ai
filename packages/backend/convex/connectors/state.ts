@@ -28,9 +28,57 @@ export function composioStatus(value: StoredComposio): ConnectorStatus {
   return value.connected ? "connected" : "pending";
 }
 
-/** Whether the model may call this row: non-Composio rows always pass. */
+/**
+ * Whether a connected row's execution session is pinned to its committed
+ * account. A session without `connected_accounts` uses the user's newest
+ * ACTIVE account for the toolkit, including one a refused or abandoned
+ * sign-in activated, so a row with a committed account counts only once
+ * rows.setPinnedSession recorded a session pinned to exactly that account.
+ * No-auth rows have no account to pin. Pre-session rows can't be pinned
+ * until connectors/migrate:legacyRows has moved them.
+ */
+export function isPinnedToCommittedAccount(value: StoredComposio): boolean {
+  if (!value.connectedAccountId) return true;
+  if (isLegacyComposio(value)) return false;
+  return value.pinnedAccountId === value.connectedAccountId && value.sessionId !== undefined;
+}
+
+/** A connected row whose session still needs pinning (flow.pinSession). */
+export function needsPin(value: StoredComposio): boolean {
+  return (
+    !isLegacyComposio(value) &&
+    value.status === "connected" &&
+    !isPinnedToCommittedAccount(value)
+  );
+}
+
+/**
+ * Whether the model may call this row: non-Composio rows always pass. A
+ * Composio row must be connected and, when it has an account, run on a
+ * session pinned to it (fail closed: an unpinned row waits for pinSession).
+ */
 export function isComposioReady(row: { composio?: StoredComposio }): boolean {
-  return !row.composio || composioStatus(row.composio) === "connected";
+  return (
+    !row.composio ||
+    (composioStatus(row.composio) === "connected" &&
+      isPinnedToCommittedAccount(row.composio))
+  );
+}
+
+/**
+ * Whether a confirmed revoke reports every grant subject killed. Composio's
+ * revoke is best effort per provider: "Always read `revoked_tokens` to
+ * confirm which subjects were affected; do not assume both `access_token`
+ * and `refresh_token` were revoked on every call" (changelog 2026-05-12,
+ * "Revoke Is Best-Effort"). Full means a `credential`, or both OAuth
+ * tokens; an empty list (already revoked, by a call we can't see) or one
+ * token is not proof, so Settings asks the user to check the app.
+ */
+export function isFullRevoke(tokens: readonly string[]): boolean {
+  return (
+    tokens.includes("credential") ||
+    (tokens.includes("access_token") && tokens.includes("refresh_token"))
+  );
 }
 
 /** Map Composio's account status onto the three states Settings shows. */

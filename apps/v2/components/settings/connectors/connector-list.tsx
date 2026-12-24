@@ -7,7 +7,9 @@ import {
   useConnectorActions,
   type Connection,
   type ConnectorCard,
+  type Revocation,
 } from "@/lib/connectors-data";
+import { disconnectToast } from "@/lib/connector-status";
 import { errorText } from "@/lib/integrations-data";
 import { showToast } from "@/lib/toasts";
 import { ConnectorRow } from "./connector-row";
@@ -21,9 +23,11 @@ type PendingDisconnect = { connection: Connection; revoke: boolean };
 export function ConnectorList({
   cards,
   connections,
+  revocations = [],
 }: {
   cards: ConnectorCard[];
   connections: Connection[];
+  revocations?: Revocation[];
 }) {
   const actions = useConnectorActions();
   const [busy, setBusy] = useState<string | null>(null);
@@ -32,6 +36,11 @@ export function ConnectorList({
   );
 
   const bySlug = new Map(connections.map((c) => [c.toolkit, c]));
+  // Newest first, as overview returns them.
+  const remindersBySlug = new Map<string, Revocation[]>();
+  for (const r of revocations) {
+    remindersBySlug.set(r.toolkit, [...(remindersBySlug.get(r.toolkit) ?? []), r]);
+  }
 
   const run = async (key: string, start: () => Promise<"popup" | "connected">) => {
     setBusy(key);
@@ -47,7 +56,7 @@ export function ConnectorList({
   const disconnect = ({ connection, revoke }: PendingDisconnect) => {
     actions
       .disconnect(connection.serverId, revoke)
-      .then(() => showToast(`${connection.name} disconnected.`))
+      .then((result) => showToast(disconnectToast(connection.name, result)))
       .catch((error: unknown) =>
         showToast(errorText(error, "Couldn't disconnect that. Try again.")),
       );
@@ -58,11 +67,13 @@ export function ConnectorList({
       <ul className="flex flex-col divide-y divide-border">
         {cards.map((card) => {
           const connection = bySlug.get(card.slug);
+          const reminders = remindersBySlug.get(card.slug) ?? [];
           return (
             <ConnectorRow
               key={card.slug}
               card={card}
               connection={connection}
+              reminders={reminders}
               busy={busy === card.slug}
               onConnect={() =>
                 run(card.slug, () => actions.connect(card.slug))
@@ -74,6 +85,7 @@ export function ConnectorList({
               onDisconnect={(revoke) =>
                 connection && setConfirming({ connection, revoke })
               }
+              onDismiss={(cleanupId) => void actions.dismissRevocation(cleanupId)}
             />
           );
         })}
@@ -87,7 +99,7 @@ export function ConnectorList({
         title={`Disconnect ${confirming?.connection.name ?? "this connector"}?`}
         message={
           confirming?.revoke
-            ? "Chats lose access, and the sign-in is revoked at the provider too. You can connect again any time."
+            ? "Chats lose access, and FES AI asks the provider to revoke the sign-in too. You can connect again any time."
             : "Chats lose access to its tools. You can connect again any time."
         }
         confirmLabel="Disconnect"

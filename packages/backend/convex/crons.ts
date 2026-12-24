@@ -68,6 +68,15 @@ crons.interval(
   {},
 );
 
+// Re-kick Composio cleanup runs that died before settling (connectors/rows.ts
+// sweepCleanup). Bounded and lease-guarded.
+crons.interval(
+  "sweep composio cleanup",
+  { minutes: 10 },
+  internal.connectors.rows.sweepCleanup,
+  {},
+);
+
 // Forget applied Composio webhook ids after a day (see connectors/webhooks.ts).
 crons.interval(
   "sweep composio webhook ids",

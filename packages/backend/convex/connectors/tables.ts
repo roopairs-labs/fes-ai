@@ -19,4 +19,57 @@ export const connectorTables = {
   })
     .index("by_webhookId", ["webhookId"])
     .index("by_receivedAt", ["receivedAt"]),
+  // Composio accounts and sessions waiting to be deleted (disconnect, store
+  // uninstall, replaced or refused sessions and accounts). Written in the
+  // same transaction as the change that orphaned them; run and retried by
+  // connectors/flow.ts runProviderCleanup. An entry leaves only once its
+  // delete succeeds, 404s or finds the id in use again; one that outlasted
+  // the retries keeps `failedAt` and `lastError`.
+  composioCleanup: defineTable({
+    kind: v.union(v.literal("account"), v.literal("session")),
+    providerId: v.string(),
+    userId: v.string(),
+    // The connector row it came from (gone by now), so a later
+    // disconnect({ revoke: true }) can upgrade the committed account's entry,
+    // and the toolkit and name Settings shows the revoke status under.
+    serverId: v.optional(v.id("mcpServers")),
+    committed: v.optional(v.boolean()),
+    toolkit: v.optional(v.string()),
+    name: v.optional(v.string()),
+    // Revoke the grant at the provider (POST .../revoke) before deleting.
+    revoke: v.optional(v.boolean()),
+    // Revoke entries only, kept in step wherever the entry changes, so
+    // Settings reads unresolved revokes apart from confirmed ones: pending
+    // (queued or in flight), partial or removed (Composio confirmed; see
+    // state.isFullRevoke), failed (never confirmed).
+    revokeState: v.optional(
+      v.union(v.literal("pending"), v.literal("partial"), v.literal("failed"), v.literal("removed")),
+    ),
+    // Set only when Composio answered 200 to the revoke request itself.
+    revokeConfirmedAt: v.optional(v.number()),
+    revokedTokens: v.optional(v.array(v.string())),
+    // The account is deleted at Composio (or answered 404). Without
+    // revokeConfirmedAt it can no longer be revoked through Composio.
+    deletedAt: v.optional(v.number()),
+    attempts: v.number(),
+    createdAt: v.number(),
+    // When the next run is due; cleared once settled for good. The sweeper
+    // re-kicks entries overdue with no live lease.
+    nextAttemptAt: v.optional(v.number()),
+    leaseUntil: v.optional(v.number()),
+    // Bumped by every claim; a run may settle only while it still matches.
+    leaseSeq: v.optional(v.number()),
+    failedAt: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    // The user hid a settled revoke status in Settings (record kept).
+    dismissedAt: v.optional(v.number()),
+    // A confirmed revoke is kept this long so Settings can say so, then purged.
+    purgeAfter: v.optional(v.number()),
+  })
+    .index("by_providerId", ["providerId"])
+    .index("by_serverId", ["serverId"])
+    // Settings: a user's undismissed revokes by state, newest first.
+    .index("by_user_revoke_state", ["userId", "dismissedAt", "revokeState"])
+    .index("by_nextAttemptAt", ["nextAttemptAt"])
+    .index("by_purgeAfter", ["purgeAfter"]),
 };

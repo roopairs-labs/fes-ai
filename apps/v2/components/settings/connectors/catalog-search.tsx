@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   useCatalogSearch,
   type Connection,
+  type Revocation,
 } from "@/lib/connectors-data";
 import { errorText } from "@/lib/integrations-data";
 import { SettingsCard, SettingsSearchRow } from "../settings-rows";
@@ -14,7 +15,13 @@ import { ConnectorList } from "./connector-list";
 /* The "More" view: everything in Composio's catalog, searched live. An
    empty query shows the most-used toolkits. */
 
-export function CatalogSearch({ connections }: { connections: Connection[] }) {
+export function CatalogSearch({
+  connections,
+  revocations,
+}: {
+  connections: Connection[];
+  revocations: Revocation[];
+}) {
   const [query, setQuery] = useState("");
   const { results, error } = useCatalogSearch(query.trim(), true);
 
@@ -36,7 +43,11 @@ export function CatalogSearch({ connections }: { connections: Connection[] }) {
           Nothing matches &ldquo;{query.trim()}&rdquo;. Try a shorter name.
         </p>
       ) : (
-        <ConnectorList cards={results} connections={connections} />
+        <ConnectorList
+          cards={results}
+          connections={connections}
+          revocations={revocations}
+        />
       )}
     </SettingsCard>
   );

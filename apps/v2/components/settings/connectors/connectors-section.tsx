@@ -47,15 +47,23 @@ export function ConnectorsSection() {
   });
 
   const curatedSlugs = new Set(overview?.curated.map((c) => c.slug));
-  const others: ConnectorCard[] = (overview?.connections ?? [])
-    .filter((c) => !curatedSlugs.has(c.toolkit))
-    .map((c) => ({
+  // Connections outside the curated list, plus revokes still being followed
+  // for apps no longer connected.
+  const otherBySlug = new Map<string, ConnectorCard>();
+  for (const c of [
+    ...(overview?.connections ?? []),
+    ...(overview?.revocations ?? []),
+  ]) {
+    if (curatedSlugs.has(c.toolkit) || otherBySlug.has(c.toolkit)) continue;
+    otherBySlug.set(c.toolkit, {
       slug: c.toolkit,
       name: c.name,
       description: "",
       logoUrl: null,
       categories: [],
-    }));
+    });
+  }
+  const others = [...otherBySlug.values()];
 
   return (
     <>
@@ -106,7 +114,10 @@ export function ConnectorsSection() {
                 </Button>
               }
             />
-            <CatalogSearch connections={overview.connections} />
+            <CatalogSearch
+              connections={overview.connections}
+              revocations={overview.revocations}
+            />
           </section>
         ) : (
           <>
@@ -129,6 +140,7 @@ export function ConnectorsSection() {
                 <ConnectorList
                   cards={overview.curated}
                   connections={overview.connections}
+                  revocations={overview.revocations}
                 />
               </SettingsCard>
             </section>
@@ -139,6 +151,7 @@ export function ConnectorsSection() {
                   <ConnectorList
                     cards={others}
                     connections={overview.connections}
+                    revocations={overview.revocations}
                   />
                 </SettingsCard>
               </section>

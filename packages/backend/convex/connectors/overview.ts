@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
 import { CURATED_TOOLKITS } from "./catalog";
 import {
   ComposioApiError,
@@ -8,7 +9,8 @@ import {
   createComposioClient,
 } from "./composioApi";
 import { currentInstall } from "./rows";
-import { action, query } from "../membership/guard";
+import { needsPin } from "./state";
+import { action, mutation, query } from "../membership/guard";
 import type { ConnectorStatus } from "./validators";
 
 // What Settings > Connectors reads: the curated list with cached branding,
@@ -24,24 +26,101 @@ export type ConnectorCard = {
   categories: string[];
 };
 
+/** "finishing": connected at Composio, but its session isn't pinned to the
+ * account yet, so chats can't use it (flow.pinSession still running). */
+export type DisplayStatus = ConnectorStatus | "finishing";
+
 export type ConnectionView = {
   serverId: Doc<"mcpServers">["_id"];
   toolkit: string;
   name: string;
-  status: ConnectorStatus;
+  status: DisplayStatus;
   error: string | null;
   connectedAt: number | null;
+  /** A committed account exists at Composio, so "Disconnect and revoke
+   *  access" applies whatever the status (connected, finishing, or a row
+   *  that needs a reconnect). */
+  canRevoke: boolean;
+};
+
+/** A "Disconnect and revoke access" Settings still reports on after the row
+ * is gone: "removing" until Composio confirmed the revoke request itself;
+ * then "removed" when it reported every grant subject revoked, or
+ * "partial" when it reported less (best effort, see state.isFullRevoke);
+ * "failed" when it never confirmed (Composio can't revoke the app, its
+ * answer wasn't the documented REVOKED shape, or the account was deleted
+ * first). */
+export type RevocationView = {
+  cleanupId: Doc<"composioCleanup">["_id"];
+  toolkit: string;
+  name: string;
+  state: "removing" | "removed" | "partial" | "failed";
+  /** When the disconnect was asked for, to tell reminders apart. */
+  at: number;
 };
 
 /** The status Settings shows: a credential the gateway saw rejected (401)
- * reads as "Needs reconnect" even before Composio's webhook arrives. */
-function displayStatus(row: Doc<"mcpServers">): ConnectorStatus {
+ * reads as "Needs reconnect" even before Composio's webhook arrives, and a
+ * connected row reads "Finishing setup" until its session is pinned. */
+function displayStatus(row: Doc<"mcpServers">): DisplayStatus {
   const install = currentInstall(row);
   if (!install) return "needs_reconnect";
   if (install.status === "connected" && row.authExpiredAt !== undefined) {
     return "needs_reconnect";
   }
+  if (needsPin(install)) return "finishing";
   return install.status;
+}
+
+/** Most entries Settings reads per revoke state (newest first). */
+const REVOCATION_SCAN_LIMIT = 50;
+
+const VIEW_STATE = {
+  pending: "removing",
+  partial: "partial",
+  failed: "failed",
+  removed: "removed",
+} as const satisfies Record<NonNullable<Doc<"composioCleanup">["revokeState"]>, RevocationView["state"]>;
+
+/**
+ * A user's revoke reminders, newest first. Each unresolved state (pending,
+ * partial, failed) is its own bounded read, so no number of newer
+ * successes can crowd an older unconfirmed revoke out; every such entry
+ * shows. Confirmed full revokes come from a separate bounded read, newest
+ * per toolkit only.
+ */
+async function revocationsFor(
+  ctx: { db: QueryCtx["db"] },
+  userId: string,
+): Promise<RevocationView[]> {
+  const read = (revokeState: keyof typeof VIEW_STATE) =>
+    ctx.db
+      .query("composioCleanup")
+      .withIndex("by_user_revoke_state", (q) =>
+        q.eq("userId", userId).eq("dismissedAt", undefined).eq("revokeState", revokeState),
+      )
+      .order("desc")
+      .take(REVOCATION_SCAN_LIMIT);
+  const [pending, partial, failed, removed] = await Promise.all([
+    read("pending"),
+    read("partial"),
+    read("failed"),
+    read("removed"),
+  ]);
+  const newestRemoved = new Map<string, Doc<"composioCleanup">>();
+  for (const entry of removed) {
+    if (entry.toolkit && !newestRemoved.has(entry.toolkit)) newestRemoved.set(entry.toolkit, entry);
+  }
+  return [...pending, ...partial, ...failed, ...newestRemoved.values()]
+    .filter((entry) => entry.kind === "account" && entry.toolkit && entry.revokeState)
+    .sort((a, b) => b._creationTime - a._creationTime)
+    .map((entry) => ({
+      cleanupId: entry._id,
+      toolkit: entry.toolkit!,
+      name: entry.name ?? entry.toolkit!,
+      state: VIEW_STATE[entry.revokeState!],
+      at: entry.createdAt,
+    }));
 }
 
 export const overview = query({
@@ -82,9 +161,26 @@ export const overview = query({
         status: displayStatus(row),
         error: install.error ?? row.lastError ?? null,
         connectedAt: row.lastConnectedAt ?? null,
+        canRevoke: install.connectedAccountId !== undefined,
       });
     }
-    return { configured, signedIn: identity !== null, curated, connections };
+    const revocations = identity ? await revocationsFor(ctx, identity.subject) : [];
+    return { configured, signedIn: identity !== null, curated, connections, revocations };
+  },
+});
+
+/** Hide a settled revoke status ("removed" or "failed") in Settings. The
+ * record stays for follow-up; a pending one can't be hidden. */
+export const dismissRevocation = mutation({
+  args: { cleanupId: v.id("composioCleanup") },
+  handler: async (ctx, { cleanupId }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new ConvexError("Sign in first.");
+    const entry = await ctx.db.get(cleanupId);
+    if (!entry || entry.userId !== identity.subject) return null;
+    if (entry.revokeState === undefined || entry.revokeState === "pending") return null;
+    await ctx.db.patch(cleanupId, { dismissedAt: Date.now() });
+    return null;
   },
 });
 

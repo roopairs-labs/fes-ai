@@ -17,6 +17,7 @@ import {
 import { assertSafeFetchUrl } from "./inference/urlSafety";
 import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, isStillAllowed, mutation, query } from "./membership/guard";
+import { removeRowWithProviderCleanup } from "./connectors/rows";
 
 // Caps so a user can't bloat a single row. Headers are small pairs (e.g.
 // `Authorization: Bearer …`), so 10 is plenty. Server count is uncapped.
@@ -251,14 +252,16 @@ export const setServerEnabled = mutation({
   },
 });
 
-/** Delete a server. */
+/** Delete a server. A Composio install (store uninstall) also queues
+ * deletion of its Composio accounts and sessions, the same cleanup as
+ * Settings disconnect (connectors/rows.ts removeRowWithProviderCleanup). */
 export const removeServer = mutation({
   args: { id: v.id("mcpServers") },
   handler: async (ctx, { id }) => {
     const userId = await requireUserId(ctx);
     const row = await ctx.db.get(id);
     if (!row || row.userId !== userId) throw new Error("Server not found");
-    await ctx.db.delete(id);
+    await removeRowWithProviderCleanup(ctx, row, false);
     return null;
   },
 });

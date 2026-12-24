@@ -37,9 +37,19 @@ export type ConnectAttempt = Infer<typeof connectAttemptValidator>;
 export const composioInstallValidator = v.object({
   toolkit: v.string(),
   status: connectorStatusValidator,
-  // The user's v3.1 session for this toolkit; its MCP URL is the row's `url`.
+  // The user's v3.1 execution session for this toolkit; its MCP URL is the
+  // row's `url`. Sign-in links come from a separate link session that is
+  // never stored (flow.beginConnect).
   sessionId: v.optional(v.string()),
   connectedAccountId: v.optional(v.string()),
+  /** The account `sessionId` is pinned to (`connected_accounts`), set by
+   *  rows.setPinnedSession. A row with a committed account is usable only
+   *  while this equals `connectedAccountId` (state.isComposioReady). */
+  pinnedAccountId: v.optional(v.string()),
+  /** The unpinned session sign-in links are minted from (flow.beginConnect).
+   *  One per row, reused for every attempt, its MCP URL never stored;
+   *  queued for deletion with the row (rows.removeRowWithProviderCleanup). */
+  linkSessionId: v.optional(v.string()),
   attempt: v.optional(connectAttemptValidator),
   lastCheckedAt: v.optional(v.number()),
   error: v.optional(v.string()),

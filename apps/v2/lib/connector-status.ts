@@ -1,0 +1,131 @@
+/* What one Settings > Connectors row shows: the connection's status line,
+   and separately one reminder per revoke still being followed
+   (overview.revocations, newest first). Reminders don't depend on the
+   connection: a new connection, or a newer account's success, never hides
+   an older account's unconfirmed revoke. "Access removed" only once
+   Composio confirmed the revoke request itself and reported every grant
+   subject revoked; its revoke is best effort per provider, so a partial
+   answer asks the user to check the app (backend state.isFullRevoke). */
+
+export type ConnectorStatusKind =
+  | "connected"
+  | "finishing"
+  | "needs_reconnect"
+  | "error"
+  | "pending"
+  | "removing"
+  | "removed"
+  | "revoke_partial"
+  | "revoke_failed"
+  | "idle";
+
+export type StatusLineInput = {
+  name: string;
+  fallback: string;
+  connection?: { status: string; error: string | null };
+};
+
+export type ReminderState = "removing" | "removed" | "partial" | "failed";
+
+export function connectorStatusLine({
+  fallback,
+  connection,
+}: StatusLineInput): { kind: ConnectorStatusKind; text: string } {
+  switch (connection?.status) {
+    case "connected":
+      return { kind: "connected", text: "Connected" };
+    case "finishing":
+      return { kind: "finishing", text: "Finishing setup…" };
+    case "needs_reconnect":
+      return { kind: "needs_reconnect", text: "Needs reconnect" };
+    case "error":
+      return {
+        kind: "error",
+        text: connection.error ? `Error: ${connection.error}` : "Error",
+      };
+    case "pending":
+      return { kind: "pending", text: "Sign-in not finished" };
+  }
+  return { kind: "idle", text: fallback };
+}
+
+/**
+ * One revoke reminder. `previous` (the app is connected again, or more than
+ * one reminder shows) names it as an earlier account's, with when it was
+ * disconnected (`when`, already formatted), so it can't be read as the
+ * current connection's and reminders can be told apart.
+ */
+export function reminderLine(
+  name: string,
+  state: ReminderState,
+  previous: boolean,
+  when = "",
+): { kind: ConnectorStatusKind; text: string } {
+  const lead = previous
+    ? `Previous ${name} account${when ? ` (disconnected ${when})` : ""}: `
+    : "";
+  switch (state) {
+    case "removing":
+      return {
+        kind: "removing",
+        text: previous
+          ? `${lead}we're still removing access at ${name}.`
+          : `Disconnected from FES AI. We're still removing access at ${name}.`,
+      };
+    case "removed":
+      return { kind: "removed", text: previous ? `${lead}access removed.` : "Access removed" };
+    case "partial":
+      return {
+        kind: "revoke_partial",
+        text: `${lead}${previous ? "we" : "We"} asked ${name} to revoke access. Check ${name}'s settings to be sure.`,
+      };
+    case "failed":
+      return {
+        kind: "revoke_failed",
+        text: `${lead}${previous ? "we" : "We"} couldn't confirm access was removed. Revoke it in ${name}'s settings.`,
+      };
+  }
+}
+
+/** "Dec 24, 3:05 PM" in the viewer's locale and time zone. */
+export function reminderWhen(at: number, locale?: string, timeZone?: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    ...(timeZone ? { timeZone } : {}),
+  }).format(at);
+}
+
+/** A reminder can be dismissed once settled; a pending one can't. */
+export function reminderDismissable(state: ReminderState): boolean {
+  return state !== "removing";
+}
+
+/** Status lines long enough to need their own full-width row on phones
+ *  (under the name and buttons) instead of the narrow text column. */
+export function isWideStatus(kind: ConnectorStatusKind): boolean {
+  return (
+    kind === "removing" ||
+    kind === "removed" ||
+    kind === "revoke_partial" ||
+    kind === "revoke_failed" ||
+    kind === "error"
+  );
+}
+
+/** Whether the row offers "Disconnect and revoke access": any connection
+ *  with a committed account at Composio, live or not. A plain disconnect
+ *  deletes the account without revoking the grant upstream, so a row stuck
+ *  in "Needs reconnect" or "Finishing setup" must still be revocable. */
+export function offersRevoke(connection?: { canRevoke: boolean }): boolean {
+  return connection?.canRevoke === true;
+}
+
+/** The toast after a disconnect: a revoke is never announced as done. */
+export function disconnectToast(name: string, result: "removed" | "revoking"): string {
+  return result === "revoking"
+    ? `Disconnected from FES AI. We're still removing access at ${name}.`
+    : `${name} disconnected.`;
+}

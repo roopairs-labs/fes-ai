@@ -97,11 +97,20 @@ export const syncCatalog = internalAction({
   handler: async (ctx): Promise<{ synced: number }> => runSync(ctx),
 });
 
-/** Settings calls this on open; it only reaches Composio when stale. */
+/**
+ * Settings calls this on open; it only reaches Composio when stale. It also
+ * queues pinning for the caller's connected rows whose session isn't pinned
+ * to their committed account yet (rows connected before pinning existed, or
+ * a pin that ran out of retries), so those come back on the next visit.
+ */
 export const refreshIfStale = action({
   args: {},
   handler: async (ctx): Promise<null> => {
-    if (!(await ctx.auth.getUserIdentity()) || !composioApiKey()) return null;
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity || !composioApiKey()) return null;
+    await ctx.runMutation(internal.connectors.rows.queueUnpinnedForUser, {
+      userId: identity.subject,
+    });
     const oldest: number = await ctx.runQuery(
       internal.connectors.sync.oldestSync,
       {},

@@ -101,14 +101,22 @@ async function cleanups(t: T): Promise<string[]> {
     .map((job) => (job.args[0] as { connectedAccountId: string }).connectedAccountId);
 }
 
-/** Commit ca_0 on the row, then start a reconnect (setAttempt records ca_0
- *  as the attempt's baseline; the fake link mints ca_1). */
+/** Commit ca_0 on the row with its session pinned to it, then start a
+ *  reconnect (setAttempt records ca_0 as the attempt's baseline; the fake
+ *  link mints ca_1). */
 async function commitThenReconnect(t: T, serverId: Id<"mcpServers">) {
   await t.run(async (ctx) => {
     const row = await ctx.db.get(serverId);
     const { attempt: _old, ...rest } = row!.composio as Record<string, unknown>;
     await ctx.db.patch(serverId, {
-      composio: { ...rest, status: "connected", connectedAccountId: "ca_0" } as never,
+      url: MCP_URL,
+      composio: {
+        ...rest,
+        status: "connected",
+        connectedAccountId: "ca_0",
+        sessionId: "trs_1",
+        pinnedAccountId: "ca_0",
+      } as never,
     });
   });
   await t.withIdentity(ALICE).action(api.connectors.flow.reconnect, { serverId });
@@ -217,7 +225,11 @@ describe("Composio connect and the seat", () => {
     expect(calls.some((c) => c.path.endsWith("/link"))).toBe(false);
     const [row] = await connectorRows(t);
     expect((row?.composio as { sessionId?: string } | undefined)?.sessionId).toBeUndefined();
+    expect((row?.composio as { linkSessionId?: string } | undefined)?.linkSessionId).toBeUndefined();
     expect(row?.url).not.toBe(MCP_URL);
+    // The session Composio already made is queued for deletion, not leaked.
+    const queued = await t.run((ctx) => ctx.db.query("composioCleanup").collect());
+    expect(queued).toMatchObject([{ kind: "session", providerId: "trs_1", userId: "alice" }]);
   });
 
   test("removed between createSession and markConnected: the callback connects nothing", async () => {
@@ -510,10 +522,13 @@ describe("a refused reconnect fails closed", () => {
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_1" });
     expect(row?.authExpiredAt).toBeUndefined();
-    expect(await usable(t)).toEqual(["Gmail"]);
+    // Not usable until its session is pinned to ca_1 (flow.pinSession).
+    expect(await usable(t)).toEqual([]);
 
-    // The queued cleanup for ca_1 now finds it committed and keeps it.
+    // The queued pin runs; the queued cleanup for ca_1 finds it committed
+    // and keeps it.
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(await usable(t)).toEqual(["Gmail"]);
     const deletes = calls.filter((c) => c.method === "DELETE").map((c) => c.path);
     expect(deletes).not.toContain("/connected_accounts/ca_1");
   });
@@ -629,6 +644,42 @@ describe("baselines and access ending at markConnected", () => {
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({ status: "needs_reconnect", connectedAccountId: "ca_0" });
     expect(await cleanups(t)).toEqual(["ca_1"]);
+  });
+
+  test("verifier route: a member removed before the redeem is never redeemed at Composio", async () => {
+    const t = setup();
+    const { seatId, calls, serverId } = await reconnectingRow(t);
+    vi.stubEnv("COMPOSIO_CALLBACK_VERIFIER", "on");
+    // The default access mode doesn't stop a removed member at the action's
+    // entry, so only the check right before the redeem can.
+    await removeSeat(t, seatId);
+    await expect(
+      t.withIdentity(ALICE).action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "su_1" }),
+    ).rejects.toThrow();
+    expect(calls.some((c) => c.path.endsWith("/complete_auth"))).toBe(false);
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_0" });
+  });
+
+  test("a pin queued for a member removed before it runs creates and records nothing", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const { seatId, calls, serverId, attempt } = await reconnectingRow(t);
+    const res = await t.fetch(
+      callbackUrl({ server: serverId, attempt: attempt.id, status: "success", connected_account_id: "ca_1" }),
+    );
+    expect(await res.text()).toContain('"ok":true');
+    const sessionsBefore = calls.filter((c) => c.method === "POST" && c.path === "/tool_router/session").length;
+    await removeSeat(t, seatId);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_1" });
+    expect((row?.composio as { pinnedAccountId?: string }).pinnedAccountId).toBeUndefined();
+    expect(await t.query(internal.artifactData.userServers, { userId: "alice" })).toEqual([]);
+    expect(calls.filter((c) => c.method === "POST" && c.path === "/tool_router/session").length).toBe(sessionsBefore);
   });
 });
 

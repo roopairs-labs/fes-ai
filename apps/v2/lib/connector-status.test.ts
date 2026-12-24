@@ -1,0 +1,103 @@
+// @ts-expect-error Bun provides this module to its test runner; the Next app
+// intentionally does not include Bun's ambient types in its client tsconfig.
+import { describe, expect, test } from "bun:test";
+
+import {
+  connectorStatusLine,
+  disconnectToast,
+  isWideStatus,
+  offersRevoke,
+  reminderDismissable,
+  reminderLine,
+  reminderWhen,
+} from "./connector-status";
+
+const base = { name: "Gmail", fallback: "Email" };
+
+describe("connector status line", () => {
+  test("an unpinned connection reads Finishing setup, not Connected", () => {
+    expect(
+      connectorStatusLine({ ...base, connection: { status: "finishing", error: null } }),
+    ).toEqual({ kind: "finishing", text: "Finishing setup…" });
+  });
+
+  test("a pin that ran out of retries reads Needs reconnect", () => {
+    expect(
+      connectorStatusLine({ ...base, connection: { status: "needs_reconnect", error: null } }).kind,
+    ).toBe("needs_reconnect");
+  });
+
+  test("a revoke reads as still removing until confirmed, then removed", () => {
+    expect(reminderLine("Gmail", "removing", false)).toEqual({
+      kind: "removing",
+      text: "Disconnected from FES AI. We're still removing access at Gmail.",
+    });
+    expect(reminderLine("Gmail", "removed", false)).toEqual({ kind: "removed", text: "Access removed" });
+  });
+
+  test("a partial revoke asks the user to check the app", () => {
+    expect(reminderLine("Gmail", "partial", false)).toEqual({
+      kind: "revoke_partial",
+      text: "We asked Gmail to revoke access. Check Gmail's settings to be sure.",
+    });
+  });
+
+  test("an unconfirmed revoke points to the app's own settings", () => {
+    expect(reminderLine("Gmail", "failed", false)).toEqual({
+      kind: "revoke_failed",
+      text: "We couldn't confirm access was removed. Revoke it in Gmail's settings.",
+    });
+  });
+
+  test("beside a new connection or another reminder, it names the previous account", () => {
+    expect(reminderLine("Gmail", "failed", true).text).toBe(
+      "Previous Gmail account: we couldn't confirm access was removed. Revoke it in Gmail's settings.",
+    );
+    expect(reminderLine("Gmail", "removed", true).text).toBe("Previous Gmail account: access removed.");
+  });
+
+  test("previous-account reminders carry when they were disconnected", () => {
+    // ICU versions join date and time differently ("Dec 24, 3:05 PM" or
+    // "Dec 24 at 3:05 PM"), so check the parts.
+    const when = reminderWhen(Date.UTC(2026, 11, 24, 23, 5), "en-US", "America/Los_Angeles");
+    expect(when).toContain("Dec 24");
+    expect(when).toContain("3:05 PM");
+    expect(reminderLine("Gmail", "failed", true, "Dec 24, 3:05 PM").text).toBe(
+      "Previous Gmail account (disconnected Dec 24, 3:05 PM): we couldn't confirm access was removed. Revoke it in Gmail's settings.",
+    );
+  });
+
+  test("only settled reminders can be dismissed", () => {
+    expect(reminderDismissable("removing")).toBe(false);
+    for (const state of ["removed", "partial", "failed"] as const) expect(reminderDismissable(state)).toBe(true);
+  });
+
+  test("the status line is the connection's alone", () => {
+    expect(
+      connectorStatusLine({ ...base, connection: { status: "connected", error: null } }).kind,
+    ).toBe("connected");
+    expect(connectorStatusLine(base)).toEqual({ kind: "idle", text: "Email" });
+  });
+
+  test("revoke and error warnings get their own row on phones; short states stay inline", () => {
+    for (const kind of ["removing", "removed", "revoke_partial", "revoke_failed", "error"] as const) {
+      expect(isWideStatus(kind)).toBe(true);
+    }
+    for (const kind of ["connected", "finishing", "needs_reconnect", "pending", "idle"] as const) {
+      expect(isWideStatus(kind)).toBe(false);
+    }
+  });
+
+  test("revoke is offered on any row with a committed account, live or not", () => {
+    expect(offersRevoke({ canRevoke: true })).toBe(true);
+    expect(offersRevoke({ canRevoke: false })).toBe(false);
+    expect(offersRevoke(undefined)).toBe(false);
+  });
+
+  test("the disconnect toast never claims a revoke is done", () => {
+    expect(disconnectToast("Gmail", "revoking")).toBe(
+      "Disconnected from FES AI. We're still removing access at Gmail.",
+    );
+    expect(disconnectToast("Gmail", "removed")).toBe("Gmail disconnected.");
+  });
+});

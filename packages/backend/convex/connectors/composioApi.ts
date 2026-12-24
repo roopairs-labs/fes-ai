@@ -55,6 +55,11 @@ export class ComposioNotConfiguredError extends Error {
   }
 }
 
+/** Token subjects Composio's revoke can report as killed. */
+export const REVOKED_TOKENS = ["access_token", "refresh_token", "credential"] as const;
+export type RevokedToken = (typeof REVOKED_TOKENS)[number];
+export type RevokeResult = { confirmed: true; revokedTokens: RevokedToken[] } | { confirmed: false };
+
 export class ComposioApiError extends Error {
   constructor(
     message: string,
@@ -152,12 +157,32 @@ export type SessionConfig = {
   toolkit: string;
   authConfigId?: string;
   tools?: string[];
+  /**
+   * Pin the session to exactly this connected account. Without it, Composio
+   * picks the user's newest ACTIVE account for the toolkit at execution time.
+   */
+  connectedAccountId?: string;
 };
 
 /**
  * The direct-tools preset from https://docs.composio.dev/docs/sessions-via-mcp.md:
  * one MCP URL serving exactly one toolkit, no search or meta tools in front,
  * since Whirl's own mcp_list_tools gateway does discovery.
+ *
+ * Account pinning (`connected_accounts`, REST v3.1 field on
+ * POST /tool_router/session; see
+ * https://docs.composio.dev/docs/sessions/connections#account-selection and
+ * https://docs.composio.dev/reference/api-reference/tool-router/postToolRouterSession):
+ * a session that names an account for a toolkit "uses exactly that account
+ * and never falls back to another one"
+ * (https://docs.composio.dev/docs/authentication/session-cant-find-account).
+ * A pinned session can't mint sign-in links for that toolkit: POST
+ * /tool_router/session/{id}/link answers 400 when "a connected account is
+ * already defined for this toolkit in the session configuration"
+ * (https://docs.composio.dev/reference/api-reference/tool-router/postToolRouterSessionBySessionIdLink).
+ * So links come from a separate, unpinned link session (flow.beginConnect)
+ * whose MCP URL is never stored, and the row's execution session is always
+ * created pinned (flow.pinSession).
  */
 export function sessionBody(config: SessionConfig): Json {
   return {
@@ -165,6 +190,9 @@ export function sessionBody(config: SessionConfig): Json {
     toolkits: { enable: [config.toolkit] },
     ...(config.authConfigId
       ? { auth_configs: { [config.toolkit]: config.authConfigId } }
+      : {}),
+    ...(config.connectedAccountId
+      ? { connected_accounts: { [config.toolkit]: [config.connectedAccountId] } }
       : {}),
     ...(config.tools && config.tools.length > 0
       ? { tools: { [config.toolkit]: { enable: config.tools } } }
@@ -181,10 +209,12 @@ export function createComposioClient(
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
 ) {
-  async function call(
+  /** One request; throws ComposioApiError on a non-2xx, else returns the
+   *  HTTP status and the parsed body ({} when empty or not JSON). */
+  async function request(
     path: string,
     init?: { method?: string; body?: unknown },
-  ): Promise<Json> {
+  ): Promise<{ status: number; json: Json }> {
     const res = await fetchImpl(`${COMPOSIO_API_BASE}${path}`, {
       method: init?.method ?? "GET",
       headers: {
@@ -208,7 +238,14 @@ export function createComposioClient(
         str(error.message) ?? str(json.message) ?? `HTTP ${res.status}`;
       throw new ComposioApiError(`Composio said no: ${detail}`, res.status);
     }
-    return json;
+    return { status: res.status, json };
+  }
+
+  async function call(
+    path: string,
+    init?: { method?: string; body?: unknown },
+  ): Promise<Json> {
+    return (await request(path, init)).json;
   }
 
   return {
@@ -223,6 +260,17 @@ export function createComposioClient(
         throw new ComposioApiError("Composio didn't return a session.", 502);
       }
       return { sessionId, mcpUrl };
+    },
+
+    /**
+     * Delete a session (DELETE /tool_router/session/{id},
+     * https://docs.composio.dev/reference/api-reference/tool-router/deleteToolRouterSessionBySessionId),
+     * so a superseded execution session's MCP URL stops working.
+     */
+    async deleteSession(sessionId: string): Promise<void> {
+      await call(`/tool_router/session/${encodeURIComponent(sessionId)}`, {
+        method: "DELETE",
+      });
     },
 
     async createLink(
@@ -301,12 +349,46 @@ export function createComposioClient(
       return { connectedAccountId, toolkit };
     },
 
-    /** Delete the account at Composio; `revoke` also revokes it upstream. */
-    async deleteConnectedAccount(id: string, revoke: boolean): Promise<void> {
-      const query = revoke ? "?revoke_on_delete=true" : "";
-      await call(`/connected_accounts/${encodeURIComponent(id)}${query}`, {
-        method: "DELETE",
-      });
+    /**
+     * Revoke the account's grant at the provider:
+     * POST /api/v3.1/connected_accounts/{id}/revoke
+     * (https://docs.composio.dev/reference/api-reference/connected-accounts/postConnectedAccountsByNanoidRevoke).
+     * The documented 200 body is `{ revoked_tokens: ("access_token" |
+     * "refresh_token" | "credential")[], connected_account: { id, status:
+     * "REVOKED" } }`; `revoked_tokens` lists what the provider killed on this
+     * call and is empty when the account already was revoked. 400 when the
+     * toolkit can't be revoked programmatically, 409 when the account isn't
+     * in a revokable state. Composio's 2026-05-12 changelog: deleting an
+     * account does NOT revoke it upstream, so revoke first, then delete.
+     *
+     * Only that exact answer confirms: HTTP 200 (not another 2xx), the
+     * account echoed back is the one asked for, status REVOKED, and known
+     * token names. Anything else (empty, not JSON, another or no account
+     * id, no REVOKED status, unknown tokens) returns `confirmed: false`.
+     */
+    async revokeConnectedAccount(id: string): Promise<RevokeResult> {
+      const { status: httpStatus, json } = await request(
+        `/connected_accounts/${encodeURIComponent(id)}/revoke`,
+        { method: "POST" },
+      );
+      const tokens = json.revoked_tokens;
+      const account = obj(json.connected_account);
+      if (
+        httpStatus !== 200 ||
+        str(account.id) !== id ||
+        str(account.status) !== "REVOKED" ||
+        !Array.isArray(tokens) ||
+        !tokens.every((t): t is RevokedToken => REVOKED_TOKENS.includes(t as RevokedToken))
+      ) {
+        return { confirmed: false };
+      }
+      return { confirmed: true, revokedTokens: tokens };
+    },
+
+    /** Delete the account at Composio. It stops working through Composio
+     * but is not revoked at the provider (see revokeConnectedAccount). */
+    async deleteConnectedAccount(id: string): Promise<void> {
+      await call(`/connected_accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
     },
 
     async getToolkit(slug: string): Promise<ComposioToolkit | null> {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useAction, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 
 import { api } from "@whirl/backend/convex/_generated/api";
@@ -18,6 +18,7 @@ export type ConnectorsOverview = FunctionReturnType<
 export type ConnectorCard = ConnectorsOverview["curated"][number];
 export type Connection = ConnectorsOverview["connections"][number];
 export type ConnectorStatus = Connection["status"];
+export type Revocation = ConnectorsOverview["revocations"][number];
 
 export function useConnectorsOverview(): ConnectorsOverview | undefined {
   return useQuery(api.connectors.overview.overview, {});
@@ -42,6 +43,7 @@ export function useConnectorActions() {
   const connectAction = useAction(api.connectors.flow.connect);
   const reconnectAction = useAction(api.connectors.flow.reconnect);
   const disconnectAction = useAction(api.connectors.flow.disconnect);
+  const dismissMutation = useMutation(api.connectors.overview.dismissRevocation);
 
   const viaPopup = async (
     start: () => Promise<{ redirectUrl: string | null }>,
@@ -63,8 +65,11 @@ export function useConnectorActions() {
     connect: (toolkit: string) => viaPopup(() => connectAction({ toolkit })),
     reconnect: (serverId: Id<"mcpServers">) =>
       viaPopup(() => reconnectAction({ serverId })),
+    /** "revoking": removed from FES AI, revoke still being confirmed. */
     disconnect: (serverId: Id<"mcpServers">, revoke: boolean) =>
       disconnectAction({ serverId, revoke }),
+    dismissRevocation: (cleanupId: Revocation["cleanupId"]) =>
+      dismissMutation({ cleanupId }),
   };
 }
 

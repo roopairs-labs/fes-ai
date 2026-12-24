@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "../_generated/api";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Id } from "../_generated/dataModel";
 import { internalAction, type ActionCtx } from "../_generated/server";
 import { curatedToolkit, normalizeToolkitSlug } from "./catalog";
 import {
@@ -11,7 +11,7 @@ import {
   requireComposioClient,
   type ComposioClient,
 } from "./composioApi";
-import { currentInstall, type ConnectConfig } from "./rows";
+import { type CleanupItem, type ConnectConfig, type PinConfig } from "./rows";
 import { accessGateFor } from "../membership/accessGate";
 import { action, membershipError } from "../membership/guard";
 
@@ -23,6 +23,98 @@ export const CALLBACK_PATH = "/composio/oauth/callback";
 
 /** Waits before each retry of a transient cleanup failure. */
 export const ORPHAN_CLEANUP_RETRY_DELAYS_MS = [30_000, 2 * 60_000, 10 * 60_000];
+
+/** Waits before each retry of a transient pinning failure. */
+export const PIN_RETRY_DELAYS_MS = [10_000, 60_000, 5 * 60_000];
+
+function isTransient(error: unknown): boolean {
+  if (error instanceof ComposioNotConfiguredError) return false;
+  const status = error instanceof ComposioApiError ? error.status : undefined;
+  return status === undefined || status === 408 || status === 409 || status === 429 || status >= 500;
+}
+
+/**
+ * Give a connected row an execution session pinned to its committed account
+ * (queued by rows.markConnected and rows.queueUnpinnedForUser, never called
+ * from a public route).
+ *
+ * Creates a new session with `connected_accounts: { <toolkit>: [account] }`
+ * (see composioApi.sessionBody for the docs), then records it with
+ * rows.setPinnedSession, which compares and sets: only while the row is
+ * still connected on that account, unpinned, and its owner still holds a
+ * seat. A session that lost that race is queued for deletion; so is the
+ * session the pin replaced, so its MCP URL stops working. A new session
+ * rather than PATCH /tool_router/session/{id} with `connected_accounts`:
+ * first connects and pre-session rows have no session to patch, and a fresh
+ * one leaves the row's current session untouched if the write is refused.
+ *
+ * Transient failures (network, 408, 409, 429, 5xx) retry after 10s, 1m and
+ * 5m, then wait for the next Settings visit to re-queue. Any other Composio
+ * refusal puts the row in "needs_reconnect".
+ */
+export const pinSession = internalAction({
+  args: {
+    serverId: v.id("mcpServers"),
+    connectedAccountId: v.string(),
+    retry: v.optional(v.number()),
+  },
+  handler: async (ctx, { serverId, connectedAccountId, retry = 0 }): Promise<null> => {
+    const config: PinConfig | null = await ctx.runQuery(internal.connectors.rows.pinConfig, {
+      serverId,
+      connectedAccountId,
+    });
+    if (!config) return null;
+    if (!(await accessGateFor(ctx, config.userId).allowed())) return null;
+    let client: ComposioClient;
+    let session: { sessionId: string; mcpUrl: string };
+    try {
+      client = requireComposioClient();
+      session = await client.createSession({
+        userId: config.userId,
+        toolkit: config.toolkit,
+        authConfigId: config.authConfigId,
+        tools: config.tools,
+        connectedAccountId,
+      });
+    } catch (error) {
+      const delay = PIN_RETRY_DELAYS_MS[retry];
+      if (isTransient(error) && delay !== undefined) {
+        await ctx.scheduler.runAfter(delay, internal.connectors.flow.pinSession, {
+          serverId,
+          connectedAccountId,
+          retry: retry + 1,
+        });
+        return null;
+      }
+      // A refused pin, or one that ran out of retries, leaves the row
+      // recoverable: "Needs reconnect" with a Reconnect button in Settings.
+      if (!(error instanceof ComposioNotConfiguredError)) {
+        await ctx.runMutation(internal.connectors.rows.markPinFailed, {
+          serverId,
+          connectedAccountId,
+          error: isTransient(error)
+            ? "Setup didn't finish. Reconnect to keep using it."
+            : "This connection couldn't be set up. Reconnect to keep using it.",
+        });
+      }
+      console.warn(
+        `[connectors] couldn't pin a session for ${serverId}:`,
+        error instanceof Error ? error.message : error,
+      );
+      return null;
+    }
+    // Queues deletion of the replaced session, or of this one if the write
+    // is refused, in its own transaction.
+    await ctx.runMutation(internal.connectors.rows.setPinnedSession, {
+      serverId,
+      connectedAccountId,
+      sessionId: session.sessionId,
+      mcpUrl: session.mcpUrl,
+      userId: config.userId,
+    });
+    return null;
+  },
+});
 
 /**
  * Delete a provider account a refused sign-in left behind (queued by
@@ -52,7 +144,7 @@ export const deleteOrphanedAccount = internalAction({
       return null;
     }
     try {
-      await requireComposioClient().deleteConnectedAccount(connectedAccountId, false);
+      await requireComposioClient().deleteConnectedAccount(connectedAccountId);
       return null;
     } catch (error) {
       const status = error instanceof ComposioApiError ? error.status : undefined;
@@ -78,6 +170,93 @@ export const deleteOrphanedAccount = internalAction({
   },
 });
 
+/**
+ * Delete one queued Composio account or session (`composioCleanup`, queued
+ * by rows.enqueueProviderCleanup, never called from a public route). Skips
+ * an id that is in use again or held by another runner's lease, and writes
+ * only while its own lease (claimCleanup's `lease`) is still current. An
+ * account to revoke is revoked first (POST .../revoke) and the 200 recorded
+ * (`revokeConfirmedAt`) before the delete. Done on success or 404; a
+ * network error, 429 or 5xx retries after 30s, 2m and 10m (scheduled by
+ * rows.settleCleanup in the same write as the retry state); anything else,
+ * or the last retry failing, leaves the entry on record with `failedAt`.
+ * rows.sweepCleanup re-kicks a run that died.
+ */
+export const runProviderCleanup = internalAction({
+  args: { cleanupId: v.id("composioCleanup") },
+  handler: async (ctx, { cleanupId }): Promise<null> => {
+    const claim = await ctx.runMutation(internal.connectors.rows.claimCleanup, { cleanupId });
+    if (!claim) return null;
+    const settle = (
+      outcome: "deleted" | "gone" | "in-use" | "transient" | "permanent",
+      extra: { error?: string; revokeError?: string } = {},
+    ) =>
+      ctx.runMutation(internal.connectors.rows.settleCleanup, {
+        cleanupId,
+        lease: claim.lease,
+        outcome,
+        ...extra,
+      });
+    if (claim.referenced) {
+      await settle("in-use");
+      return null;
+    }
+    try {
+      const client = requireComposioClient();
+      let revokeError: string | undefined;
+      if (claim.revokeFirst) {
+        // Revoke, then delete: a delete alone leaves the grant live upstream.
+        try {
+          const result = await client.revokeConnectedAccount(claim.providerId);
+          if (result.confirmed) {
+            const held = await ctx.runMutation(internal.connectors.rows.recordRevoke, {
+              cleanupId,
+              lease: claim.lease,
+              revokedTokens: result.revokedTokens,
+            });
+            // A newer run took over; it revokes again (200, already revoked)
+            // and records it.
+            if (!held) return null;
+          } else {
+            // A 2xx without Composio's documented REVOKED answer: not proof.
+            // Still delete, and keep the entry as failed.
+            revokeError = "Composio's answer didn't confirm the revoke.";
+          }
+        } catch (error) {
+          const status = error instanceof ComposioApiError ? error.status : undefined;
+          if (status !== 400 && status !== 409) throw error;
+          // The toolkit can't be revoked programmatically, or the account
+          // isn't in a revokable state: still delete it, and keep the entry
+          // as failed so Settings says the revoke wasn't confirmed.
+          revokeError = "Composio couldn't revoke this app's access at the provider.";
+        }
+      }
+      if (claim.kind === "account") {
+        await client.deleteConnectedAccount(claim.providerId);
+      } else {
+        await client.deleteSession(claim.providerId);
+      }
+      await settle("deleted", revokeError ? { revokeError } : {});
+    } catch (error) {
+      const status = error instanceof ComposioApiError ? error.status : undefined;
+      const message = error instanceof Error ? error.message : String(error);
+      const transient =
+        !(error instanceof ComposioNotConfiguredError) &&
+        (status === undefined || status === 429 || status >= 500);
+      // The retry (if any) is scheduled inside settleCleanup's transaction.
+      await settle(status === 404 ? "gone" : transient ? "transient" : "permanent", status === 404 ? {} : { error: message });
+      if (status !== 404 && !transient) {
+        console.warn(`[connectors] couldn't clean up Composio ${claim.kind} ${claim.providerId}:`, message);
+      }
+    }
+    return null;
+  },
+});
+
+function queueCleanup(ctx: ActionCtx, userId: string, items: CleanupItem[]) {
+  return ctx.runMutation(internal.connectors.rows.queueProviderCleanup, { userId, items });
+}
+
 async function requireUserId(ctx: ActionCtx): Promise<string> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new ConvexError("Sign in to manage connectors.");
@@ -100,9 +279,18 @@ function newAttemptId(): string {
 }
 
 /**
- * Start (or restart) the hosted sign-in for one connector row: reuse its
- * session or create one, then mint a link whose callback carries a fresh
- * attempt id. No-auth toolkits need no link and go live right away.
+ * Start (or restart) the hosted sign-in for one connector row: mint a link,
+ * whose callback carries a fresh attempt id, from the row's unpinned link
+ * session. A pinned session can't mint links for its toolkit
+ * (composioApi.sessionBody), hence the separate session. There is one per
+ * row (`linkSessionId`), created on first use and reused for every attempt
+ * the way a single session served links before pinning, so nothing piles up
+ * at Composio; it is replaced only when Composio no longer knows it (404)
+ * and deleted with the row on disconnect, never while an attempt it minted
+ * could still finish. Its MCP URL is never stored, so nothing runs on it:
+ * the row keeps its current (pinned) execution session until the new
+ * account commits and flow.pinSession replaces it. No-auth toolkits need no
+ * link and go live right away on a stored session (no account to pin).
  */
 export async function beginConnect(
   ctx: ActionCtx,
@@ -127,24 +315,33 @@ export async function beginConnect(
     if (!(await access.allowed())) throw membershipError("NOT_A_MEMBER");
   };
 
-  let sessionId = config.sessionId;
-  if (!sessionId) {
-    await requireSeat();
-    const session = await client.createSession({
-      userId,
-      toolkit: config.toolkit,
-      authConfigId: config.authConfigId,
-      tools: config.tools,
-    });
-    sessionId = session.sessionId;
-    await ctx.runMutation(internal.connectors.rows.setSession, {
-      serverId,
-      sessionId,
-      mcpUrl: session.mcpUrl,
-    });
-  }
+  const sessionConfig = {
+    userId,
+    toolkit: config.toolkit,
+    authConfigId: config.authConfigId,
+    tools: config.tools,
+  };
 
   if (config.noAuth) {
+    if (!config.sessionId) {
+      await requireSeat();
+      const session = await client.createSession(sessionConfig);
+      // A refused write leaves no session behind: a gone row queues it in
+      // setSession's own transaction, an ended seat (thrown) here.
+      let stored: boolean;
+      try {
+        ({ stored } = await ctx.runMutation(internal.connectors.rows.setSession, {
+          serverId,
+          sessionId: session.sessionId,
+          mcpUrl: session.mcpUrl,
+          userId,
+        }));
+      } catch (error) {
+        await queueCleanup(ctx, userId, [{ kind: "session", providerId: session.sessionId }]);
+        throw error;
+      }
+      if (!stored) throw new ConvexError("This connector was removed while connecting.");
+    }
     const marked = await ctx.runMutation(internal.connectors.rows.markConnected, {
       serverId,
     });
@@ -155,28 +352,70 @@ export async function beginConnect(
     return { redirectUrl: null };
   }
 
-  await requireSeat();
+  /** Create a link session and store it in place of `expected`. A session
+   *  the row refuses is queued for deletion: by setLinkSession itself (row
+   *  gone, another click won) or here (ended seat, thrown). */
+  const newLinkSession = async (expected: string | undefined): Promise<string> => {
+    await requireSeat();
+    const session = await client.createSession(sessionConfig);
+    let result: { stored: boolean; current?: string };
+    try {
+      result = await ctx.runMutation(internal.connectors.rows.setLinkSession, {
+        serverId,
+        sessionId: session.sessionId,
+        userId,
+        ...(expected ? { expected } : {}),
+      });
+    } catch (error) {
+      await queueCleanup(ctx, userId, [{ kind: "session", providerId: session.sessionId }]);
+      throw error;
+    }
+    if (result.stored) return session.sessionId;
+    if (result.current) return result.current;
+    throw new ConvexError("This connector was removed while connecting.");
+  };
+
   const attemptId = newAttemptId();
   const callback = new URL(CALLBACK_PATH, siteUrl);
   callback.searchParams.set("server", serverId);
   callback.searchParams.set("attempt", attemptId);
-  const link = await client.createLink(
-    sessionId,
-    config.toolkit,
-    callback.toString(),
-  );
-  // If this write is refused (the seat ended after the link was minted), no
-  // attempt is stored, so the link can never connect: its callback carries an
-  // attempt id that matches nothing and is rejected as a mismatch. Composio
-  // expires the unused link on its own; nothing is left pending here.
-  await ctx.runMutation(internal.connectors.rows.setAttempt, {
-    serverId,
-    attempt: {
-      id: attemptId,
-      connectedAccountId: link.connectedAccountId,
-      startedAt: Date.now(),
-    },
-  });
+  let linkSessionId = config.linkSessionId ?? (await newLinkSession(undefined));
+  await requireSeat();
+  let link;
+  try {
+    link = await client.createLink(linkSessionId, config.toolkit, callback.toString());
+  } catch (error) {
+    const gone = error instanceof ComposioApiError && error.status === 404;
+    if (!gone || linkSessionId !== config.linkSessionId) throw error;
+    // Composio no longer knows the stored link session: replace it once.
+    linkSessionId = await newLinkSession(linkSessionId);
+    await requireSeat();
+    link = await client.createLink(linkSessionId, config.toolkit, callback.toString());
+  }
+  // If this write is refused, no attempt is stored, so the link can never
+  // connect (its callback's attempt id matches nothing), and the account the
+  // link created is queued for deletion: by setAttempt itself, with the link
+  // session, when the row was removed meanwhile; here when the seat ended.
+  // Either way the caller gets an error, never the redirect.
+  let stored: { status: "stored" | "gone" };
+  try {
+    stored = await ctx.runMutation(internal.connectors.rows.setAttempt, {
+      serverId,
+      attempt: {
+        id: attemptId,
+        connectedAccountId: link.connectedAccountId,
+        startedAt: Date.now(),
+      },
+      userId,
+      linkSessionId,
+    });
+  } catch (error) {
+    await queueCleanup(ctx, userId, [{ kind: "account", providerId: link.connectedAccountId }]);
+    throw error;
+  }
+  if (stored.status !== "stored") {
+    throw new ConvexError("This connector was removed while connecting.");
+  }
   return { redirectUrl: link.redirectUrl };
 }
 
@@ -246,6 +485,12 @@ export const completeVerifiedAuth = action({
     }
     try {
       const client = requireComposioClient();
+      // Re-checked right before the redeem, not just at the action's entry:
+      // redeeming is what activates the account, so a member removed since
+      // entry leaves the connection unredeemed at Composio.
+      if (!(await accessGateFor(ctx, userId).allowed())) {
+        throw membershipError("NOT_A_MEMBER");
+      }
       const { connectedAccountId, toolkit } = await client.completeAuth(
         sessionUri,
         userId,
@@ -256,6 +501,14 @@ export const completeVerifiedAuth = action({
         connectedAccountId,
       });
       if (!match) {
+        // Composio activated an account for this signed-in user that no
+        // attempt of theirs holds (an abandoned or replaced link). Queue the
+        // same cleanup worker the callback uses; it re-checks right before
+        // deleting that no row commits or attempts the account.
+        await ctx.scheduler.runAfter(0, internal.connectors.flow.deleteOrphanedAccount, {
+          connectedAccountId,
+          userId,
+        });
         throw new ConvexError("This sign-in doesn't match a connection you started.");
       }
       // If the seat ended during sign-in, markConnected spends the attempt,
@@ -268,8 +521,19 @@ export const completeVerifiedAuth = action({
       });
       if (marked.status === "access-ended") throw membershipError("NOT_A_MEMBER");
       if (marked.status !== "connected") {
+        // The attempt was replaced (or the row deleted) after the redeem
+        // activated its account: queue cleanup the way the callback route
+        // does (rows.cleanupSpentAttempt, superseded-attempt branch).
+        await ctx.runMutation(internal.connectors.rows.cleanupSpentAttempt, {
+          serverId: match.serverId,
+          attemptId: match.attemptId,
+          connectedAccountId,
+          userId,
+        });
         throw new ConvexError("This sign-in doesn't match a connection you started.");
       }
+      // A reconnect's superseded account was queued for deletion by
+      // markConnected itself.
       return { name: match.name };
     } catch (error) {
       throw userFacing(error);
@@ -278,40 +542,33 @@ export const completeVerifiedAuth = action({
 });
 
 /**
- * Remove a connector: delete the connected account at Composio (optionally
- * revoking the grant at the provider too), then the row. A missing key or an
- * account Composio already forgot doesn't block removing the row.
+ * Remove a connector. rows.disconnectRow deletes the row and, in the same
+ * transaction, queues deletion of its committed account (revoking the grant
+ * at the provider first when asked: "revoking", which Settings follows via
+ * overview.revocations until Composio confirms), any in-flight attempt's account, and its
+ * execution and link sessions (`composioCleanup`, retried by
+ * runProviderCleanup). Any connect, commit or pin still in flight then finds
+ * no row and queues whatever it made, so nothing outlives the row. A second
+ * click finds the row gone and joins the first; asked to revoke, it upgrades
+ * the queued entry of the committed account, or says it can't be revoked
+ * any more (rows.disconnectRow). A missing key doesn't block removing the row; its
+ * cleanup stays on record.
  */
 export const disconnect = action({
   args: { serverId: v.id("mcpServers"), revoke: v.optional(v.boolean()) },
-  handler: async (ctx, args): Promise<null> => {
+  handler: async (ctx, args): Promise<"removed" | "revoking"> => {
     const userId = await requireUserId(ctx);
-    const row: Doc<"mcpServers"> | null = await ctx.runQuery(
-      internal.connectors.rows.getRow,
-      { serverId: args.serverId },
-    );
-    if (!row || row.userId !== userId || !row.composio) {
-      throw new ConvexError("That connector isn't connected.");
-    }
-    const accountId =
-      currentInstall(row)?.connectedAccountId ?? row.composio.connectedAccountId;
-    if (accountId) {
-      try {
-        await requireComposioClient().deleteConnectedAccount(
-          accountId,
-          args.revoke === true,
-        );
-      } catch (error) {
-        const gone =
-          error instanceof ComposioApiError && error.status === 404;
-        if (!gone && !(error instanceof ComposioNotConfiguredError)) {
-          throw userFacing(error);
-        }
-      }
-    }
-    await ctx.runMutation(internal.connectors.rows.deleteRow, {
+    const result = await ctx.runMutation(internal.connectors.rows.disconnectRow, {
       serverId: args.serverId,
+      userId,
+      revoke: args.revoke === true,
     });
-    return null;
+    if (result === "not-yours") throw new ConvexError("That connector isn't connected.");
+    if (result === "revoke-unconfirmed") {
+      throw new ConvexError(
+        "This connector was already removed, so FES AI couldn't make sure its access was revoked. You can revoke it in that app's own account settings.",
+      );
+    }
+    return result;
   },
 });
