@@ -33,7 +33,9 @@ mock.module("convex/react", () => ({
 }));
 
 const { useThreadExists, useThreadSummary } = await import("./threads");
-const { threadRouteState, looksLikeConvexId } = await import("./thread-route");
+const { chatSubmitBlock, looksLikeConvexId, showComposerFor, threadRouteState } = await import(
+  "./thread-route"
+);
 const { ThreadNotFound } = await import("@/components/thread/thread-view");
 
 /* The decision ChatView makes for the main pane, beside a stand-in sidebar
@@ -52,6 +54,7 @@ function Harness({ threadId }: { threadId: string }) {
           `PANE ${state} ${summary === null ? "unlisted" : "listed"}`
         )}
       </main>
+      {showComposerFor(state) && <footer>COMPOSER send={chatSubmitBlock(state) ?? "ok"}</footer>}
     </div>
   );
 }
@@ -105,5 +108,34 @@ describe("opening /thread/<id>", () => {
     for (const bad of ["typo", "", "J57C4W0X1N8SD2Z9Q0R1M3K5V7B9H2FE", "abc-123/../x", "a".repeat(80)]) {
       expect(looksLikeConvexId(bad)).toBe(false);
     }
+  });
+});
+
+describe("the composer on /thread/<id>", () => {
+  test("a missing chat has no composer and no way to send", () => {
+    for (const [id, next] of [
+      ["typo", { summary: undefined, exists: undefined }],
+      [VALID, { summary: null, exists: false }],
+    ] as const) {
+      const out = text(render(id, next));
+      expect(out).toContain("Chat not found");
+      expect(out).not.toContain("COMPOSER");
+    }
+    expect(chatSubmitBlock("missing")).toBe("missing");
+  });
+
+  test("a valid chat still being looked up shows the composer but holds the send", () => {
+    const out = text(render(VALID, { summary: undefined, exists: undefined }));
+    expect(out).toContain("COMPOSER send=loading");
+  });
+
+  test("an owned incognito chat opened by URL can send", () => {
+    const out = text(render(VALID, { summary: null, exists: true }));
+    expect(out).toContain("COMPOSER send=ok");
+  });
+
+  test("home and incognito mode (no routed id) send as before", () => {
+    expect(chatSubmitBlock(threadRouteState(null, undefined))).toBeNull();
+    expect(showComposerFor("none")).toBe(true);
   });
 });

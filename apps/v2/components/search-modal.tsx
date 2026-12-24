@@ -391,7 +391,7 @@ export function SearchModal({
       ? remoteFailed
         ? "Older chats could not be searched. Showing loaded chats."
         : remoteQuery.clamped
-          ? "Showing matches for the first 16 words."
+          ? "Searched the first 16 search terms."
           : null
       : null;
 
@@ -510,11 +510,13 @@ export function SearchModal({
             className="max-h-80 overflow-y-auto p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {flat.length === 0 && !showDeepNotice ? (
-              <div className="flex h-16 items-center justify-center text-sm text-muted-foreground">
+              <div className="flex min-h-16 items-center justify-center px-3 py-4 text-center text-sm text-muted-foreground">
+                {/* No echo of the query: it is already in the input, and a
+                    long pasted SKU would overflow a narrow screen. */}
                 {!threads
                   ? "Loading…"
                   : query
-                    ? `No chats match "${value.trim()}"`
+                    ? "No matching chats"
                     : "No chats yet. Ask about any equipment to start one."}
               </div>
             ) : (
@@ -591,7 +593,7 @@ export function SearchModal({
             )}
 
             {searchHint && (
-              <div className="flex h-8 items-center px-2.5 text-xs text-muted-foreground">
+              <div className="flex min-h-8 min-w-0 items-center px-2.5 py-1.5 text-xs [overflow-wrap:anywhere] text-muted-foreground">
                 {searchHint}
               </div>
             )}

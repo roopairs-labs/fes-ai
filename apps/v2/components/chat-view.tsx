@@ -65,7 +65,11 @@ import { ThreadToolbar } from "./thread/thread-toolbar";
 import { AgentPicker } from "./agents/agent-picker";
 import { setNextChatAgent, useChatAgent } from "@/lib/agents";
 import { ThreadErrorBoundary, ThreadNotFound, ThreadView } from "./thread/thread-view";
-import { threadRouteState } from "@/lib/thread-route";
+import {
+  chatSubmitBlock,
+  showComposerFor,
+  threadRouteState,
+} from "@/lib/thread-route";
 import { ComposerStatusPills } from "./system-status";
 import {
   LOCKED_HISTORY_LOADING,
@@ -377,6 +381,17 @@ export function ChatView({
       showToast("Sign in to start chatting");
       throw new Error("Not signed in");
     }
+    /* Never post to a routed id that is missing or not yet confirmed.
+       Throwing keeps the composer's draft for when it can go. */
+    const blocked = chatSubmitBlock(routeState);
+    if (blocked) {
+      showToast(
+        blocked === "loading"
+          ? "This chat is still loading. Try again in a moment."
+          : "This chat isn't available.",
+      );
+      throw new Error(`Chat ${blocked}`);
+    }
 
     /* A locked thread never touches sendUserMessage: the prompt is sealed
        here, and the reply is streamed by this tab. The turn's promise runs
@@ -667,63 +682,65 @@ export function ChatView({
                 inThread && "pb-4",
               )}
             >
-              <ChatComposer
-                onSubmit={submit}
-                model={model}
-                onModelChange={setModel}
-                accessory={
-                  isAuthenticated && !isLocked ? (
-                    <AgentPicker
-                      value={chatAgent.agentKey}
-                      onChange={chatAgent.setAgentKey}
-                    />
-                  ) : undefined
-                }
-                textareaRef={composerRef}
-                floating={inThread}
-                isGenerating={inThread && isGenerating}
-                onStop={stop}
-                onQueue={canQueue ? queue : undefined}
-                queued={queued}
-                onDequeue={dequeue}
-                compactionStatus={activeThread?.compactionStatus}
-                onCompact={
-                  threadId && !incognito.enabled && !isLocked
-                    ? () =>
-                        run(
-                          threadActions.compact(
-                            threadId as ThreadSummary["id"],
-                          ),
-                        )
-                    : undefined
-                }
-                /* `/lock` reaches home (start a locked chat) and any ordinary
-                   thread (convert this one). An incognito chat is already
-                   ephemeral, so locking it would only take things away. */
-                onLock={
-                  incognito.enabled || isLocked
-                    ? undefined
-                    : () => requestLock(routeThreadId ?? undefined)
-                }
-                isLocked={isLocked}
-                onRelock={
-                  isLocked && threadId && lockIsOpen
-                    ? () => forgetKey(threadId)
-                    : undefined
-                }
-                placeholder={
-                  isLocked
-                    ? lockIsOpen
-                      ? "Ask anything (locked chat)"
-                      : "Unlock this chat to keep going"
-                    : incognito.enabled
-                      ? "Ask anything (off the record)"
+              {showComposerFor(routeState) && (
+                <ChatComposer
+                  onSubmit={submit}
+                  model={model}
+                  onModelChange={setModel}
+                  accessory={
+                    isAuthenticated && !isLocked ? (
+                      <AgentPicker
+                        value={chatAgent.agentKey}
+                        onChange={chatAgent.setAgentKey}
+                      />
+                    ) : undefined
+                  }
+                  textareaRef={composerRef}
+                  floating={inThread}
+                  isGenerating={inThread && isGenerating}
+                  onStop={stop}
+                  onQueue={canQueue ? queue : undefined}
+                  queued={queued}
+                  onDequeue={dequeue}
+                  compactionStatus={activeThread?.compactionStatus}
+                  onCompact={
+                    threadId && !incognito.enabled && !isLocked
+                      ? () =>
+                          run(
+                            threadActions.compact(
+                              threadId as ThreadSummary["id"],
+                            ),
+                          )
                       : undefined
-                }
-                question={composerQuestion}
-                onQuestionAnswered={recordQuestionAnswers}
-                actionsRef={composerActions}
-              />
+                  }
+                  /* `/lock` reaches home (start a locked chat) and any ordinary
+                     thread (convert this one). An incognito chat is already
+                     ephemeral, so locking it would only take things away. */
+                  onLock={
+                    incognito.enabled || isLocked
+                      ? undefined
+                      : () => requestLock(routeThreadId ?? undefined)
+                  }
+                  isLocked={isLocked}
+                  onRelock={
+                    isLocked && threadId && lockIsOpen
+                      ? () => forgetKey(threadId)
+                      : undefined
+                  }
+                  placeholder={
+                    isLocked
+                      ? lockIsOpen
+                        ? "Ask anything (locked chat)"
+                        : "Unlock this chat to keep going"
+                      : incognito.enabled
+                        ? "Ask anything (off the record)"
+                        : undefined
+                  }
+                  question={composerQuestion}
+                  onQuestionAnswered={recordQuestionAnswers}
+                  actionsRef={composerActions}
+                />
+              )}
             </motion.div>
             <AnimatePresence mode="popLayout" initial={false}>
               {/* Incognito trims the starters — the mode reads as a bare

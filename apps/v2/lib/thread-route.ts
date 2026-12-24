@@ -26,3 +26,21 @@ export function threadRouteState(
   if (exists === undefined) return "loading";
   return exists ? "found" : "missing";
 }
+
+/** Why a send must not go out for this route, or null when it may. A
+ *  missing chat has no composer at all; one still being looked up holds
+ *  the send (the composer keeps the draft) rather than posting to an id
+ *  that may not exist. Home, incognito and a found chat (an owned
+ *  incognito chat opened by URL included) send as usual. */
+export function chatSubmitBlock(
+  state: ThreadRouteState,
+): "missing" | "loading" | null {
+  if (state === "missing") return "missing";
+  if (state === "loading") return "loading";
+  return null;
+}
+
+/** The composer dock is hidden on a confirmed missing chat. */
+export function showComposerFor(state: ThreadRouteState): boolean {
+  return state !== "missing";
+}
