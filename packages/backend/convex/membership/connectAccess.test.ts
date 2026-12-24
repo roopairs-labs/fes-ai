@@ -223,7 +223,7 @@ describe("Composio connect and the seat", () => {
     expect(await replay.text()).not.toContain('"ok":true');
     const afterReplay = await t.run((ctx) => ctx.db.get(serverId));
     expect(afterReplay?.composio).not.toMatchObject({ status: "connected" });
-    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0));
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual([
       "/connected_accounts/ca_1",
     ]);
@@ -261,11 +261,12 @@ describe("Composio connect and the seat", () => {
       );
       expect(await cleanups(t)).toEqual(["ca_1"]);
 
-      await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0));
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
       const deletes = calls.filter((c) => c.method === "DELETE").map((c) => c.path);
       expect(deletes).toEqual(["/connected_accounts/ca_1"]);
       const row = await t.run((ctx) => ctx.db.get(serverId));
-      expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_0" });
+      // The committed account is kept, and the row fails closed until a reconnect.
+      expect(row?.composio).toMatchObject({ status: "needs_reconnect", connectedAccountId: "ca_0" });
     } finally {
       vi.useRealTimers();
     }
@@ -326,7 +327,7 @@ describe("Composio connect and the seat", () => {
     expect(await res.text()).not.toContain('"ok":true');
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     expect(await cleanups(t)).toEqual(["ca_1"]);
-    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0));
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual([
       "/connected_accounts/ca_1",
     ]);
@@ -383,6 +384,115 @@ describe("Composio connect and the seat", () => {
     );
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({ status: "pending" });
+  });
+});
+
+describe("a refused reconnect fails closed", () => {
+  /** A connected row on ca_0 with a reconnect attempt that minted ca_1. */
+  async function reconnecting(t: T) {
+    const seatId = await seat(t);
+    const calls = fakeComposio();
+    const { serverId } = await t
+      .withIdentity(ALICE)
+      .action(api.connectors.flow.connect, { toolkit: "gmail" });
+    await t.run(async (ctx) => {
+      const row = await ctx.db.get(serverId);
+      await ctx.db.patch(serverId, {
+        composio: { ...row!.composio!, status: "connected", connectedAccountId: "ca_0" },
+      });
+    });
+    const pending = await t.run((ctx) => ctx.db.get(serverId));
+    const attempt = (pending?.composio as { attempt?: { id: string } }).attempt!;
+    return { seatId, calls, serverId, attemptId: attempt.id };
+  }
+  const usable = async (t: T) =>
+    (await t.query(internal.artifactData.userServers, { userId: "alice" })).map((s) => s.name);
+
+  test("a refused reconnect (ended access) marks the row needs-reconnect in the same write", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const { seatId, serverId, attemptId } = await reconnecting(t);
+    await removeSeat(t, seatId);
+    await t.fetch(callbackUrl({ server: serverId, attempt: attemptId, status: "success", connected_account_id: "ca_1" }));
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "needs_reconnect", connectedAccountId: "ca_0" });
+    expect((row?.composio as { attempt?: { usedAt?: number } }).attempt?.usedAt).toBeDefined();
+    expect(row?.authExpiredAt).toBeDefined();
+  });
+
+  test("a refused reconnect (stale after the spend) marks the row needs-reconnect", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const { serverId, attemptId } = await reconnecting(t);
+    // A newer reconnect replaces the attempt while Composio is being asked.
+    const base = globalThis.fetch;
+    let replaced = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const res = await base(input, init);
+        if (!replaced && new URL(String(input)).pathname.endsWith("/connected_accounts")) {
+          replaced = true;
+          await t.run(async (ctx) => {
+            const row = await ctx.db.get(serverId);
+            await ctx.db.patch(serverId, {
+              composio: {
+                ...row!.composio!,
+                attempt: { id: "att_newer", connectedAccountId: "ca_2", startedAt: Date.now() },
+              },
+            });
+          });
+        }
+        return res;
+      }),
+    );
+    const res = await t.fetch(
+      callbackUrl({ server: serverId, attempt: attemptId, status: "success", connected_account_id: "ca_1" }),
+    );
+    expect(await res.text()).not.toContain('"ok":true');
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "needs_reconnect", connectedAccountId: "ca_0" });
+    expect(await cleanups(t)).toEqual(["ca_1"]);
+  });
+
+  test("a re-seated user can't use the connector until they reconnect, and a fresh connect works", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const { seatId, calls, serverId, attemptId } = await reconnecting(t);
+    expect(await usable(t)).toEqual(["Gmail"]);
+    await removeSeat(t, seatId);
+    await t.fetch(callbackUrl({ server: serverId, attempt: attemptId, status: "success", connected_account_id: "ca_1" }));
+    await t.run((ctx) => ctx.db.patch(seatId, { status: "active", updatedAt: Date.now() }));
+    // Back on a seat, the connector stays out of chat and bindings.
+    expect(await usable(t)).toEqual([]);
+
+    // An explicit reconnect picks the account on purpose.
+    await t.withIdentity(ALICE).action(api.connectors.flow.reconnect, { serverId });
+    const again = await t.run((ctx) => ctx.db.get(serverId));
+    const fresh = (again?.composio as { attempt?: { id: string } }).attempt!;
+    expect(fresh.id).not.toBe(attemptId);
+    const res = await t.fetch(
+      callbackUrl({ server: serverId, attempt: fresh.id, status: "success", connected_account_id: "ca_1" }),
+    );
+    expect(await res.text()).toContain('"ok":true');
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_1" });
+    expect(row?.authExpiredAt).toBeUndefined();
+    expect(await usable(t)).toEqual(["Gmail"]);
+
+    // The queued cleanup for ca_1 now finds it committed and keeps it.
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    const deletes = calls.filter((c) => c.method === "DELETE").map((c) => c.path);
+    expect(deletes).not.toContain("/connected_accounts/ca_1");
   });
 });
 

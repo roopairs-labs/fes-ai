@@ -251,6 +251,34 @@ export const orphanStillReferenced = internalQuery({
 });
 
 /**
+ * Fail closed after a refused reconnect. The Composio session is not pinned
+ * to an account, so once a refused sign-in has activated another account at
+ * Composio, the session could pick it before cleanup deletes it. A row that
+ * already has a committed account is therefore put in "needs_reconnect"
+ * (isComposioReady false), which keeps it out of chat (inference.ts),
+ * bindings (artifactData.ts) and every other MCP use until the user
+ * reconnects and the next committed account is chosen on purpose. A row
+ * with no committed account is still pending and already unusable.
+ */
+function failClosed(
+  row: Doc<"mcpServers">,
+  install: ComposioInstall,
+  rejectedAccountId: string,
+  now: number,
+): { install: ComposioInstall; extra: Partial<Doc<"mcpServers">> } {
+  if (!install.connectedAccountId || install.connectedAccountId === rejectedAccountId) {
+    return { install, extra: {} };
+  }
+  return {
+    install: { ...install, status: "needs_reconnect", lastCheckedAt: now },
+    extra: {
+      authExpiredAt: row.authExpiredAt ?? now,
+      lastError: "A sign-in for this connector was refused. Reconnect to keep using it.",
+    },
+  };
+}
+
+/**
  * Spend an attempt on its first callback, atomically.
  *
  * - "fresh": this callback may go on to finish the connection. Carries the
@@ -259,8 +287,9 @@ export const orphanStillReferenced = internalQuery({
  *   link) or it was replaced. Nothing changes and nothing is queued.
  * - "access-ended": the row owner's seat has ended. The attempt is spent in
  *   this same write, so a later replay (even after a re-seat) can't use it,
- *   and cleanup of its provider account is queued here, once. The callback
- *   itself makes no provider call.
+ *   and cleanup of its provider account is queued here, once. A row with a
+ *   committed account is put in "needs_reconnect" in the same write
+ *   (failClosed). The callback itself makes no provider call.
  */
 export const useAttempt = internalMutation({
   args: { serverId: v.id("mcpServers"), attemptId: v.string() },
@@ -290,10 +319,16 @@ export const useAttempt = internalMutation({
       attempt.id,
       row.userId,
     );
-    await patchInstall(ctx, row, {
-      ...install,
-      attempt: { ...attempt, usedAt: now, ...(queued ? { cleanupQueuedAt: now } : {}) },
-    });
+    const closed = failClosed(row, install, attempt.connectedAccountId, now);
+    await patchInstall(
+      ctx,
+      row,
+      {
+        ...closed.install,
+        attempt: { ...attempt, usedAt: now, ...(queued ? { cleanupQueuedAt: now } : {}) },
+      },
+      closed.extra,
+    );
     return { status: "access-ended" };
   },
 });
@@ -308,6 +343,10 @@ export const useAttempt = internalMutation({
  * deleted), `connectedAccountId` is the one useAttempt returned from the
  * stored attempt; only the single callback that spent the attempt can get
  * here, so it still runs at most once.
+ *
+ * Either way, a row that still exists with a committed account is put in
+ * "needs_reconnect" here (failClosed): the row is identified by the server
+ * id the callback read and the attempt this callback itself spent.
  */
 export const cleanupSpentAttempt = internalMutation({
   args: {
@@ -321,26 +360,38 @@ export const cleanupSpentAttempt = internalMutation({
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
     const attempt = install?.attempt;
+    const now = Date.now();
     if (row && install && attempt?.id === args.attemptId) {
       if (attempt.usedAt === undefined || attempt.cleanupQueuedAt !== undefined) return false;
-      if (
-        !(await queueOrphanCleanup(ctx, install, attempt.connectedAccountId, attempt.id, row.userId))
-      ) {
-        return false;
-      }
-      await patchInstall(ctx, row, {
-        ...install,
-        attempt: { ...attempt, cleanupQueuedAt: Date.now() },
-      });
-      return true;
+      const queued = await queueOrphanCleanup(
+        ctx,
+        install,
+        attempt.connectedAccountId,
+        attempt.id,
+        row.userId,
+      );
+      const closed = failClosed(row, install, attempt.connectedAccountId, now);
+      await patchInstall(
+        ctx,
+        row,
+        { ...closed.install, attempt: { ...attempt, ...(queued ? { cleanupQueuedAt: now } : {}) } },
+        closed.extra,
+      );
+      return queued;
     }
-    return await queueOrphanCleanup(
+    // The attempt was replaced or the row deleted after this callback spent it.
+    const queued = await queueOrphanCleanup(
       ctx,
       install,
       args.connectedAccountId,
       args.attemptId,
       row?.userId ?? args.userId,
     );
+    if (row && install) {
+      const closed = failClosed(row, install, args.connectedAccountId, now);
+      if (closed.install !== install) await patchInstall(ctx, row, closed.install, closed.extra);
+    }
+    return queued;
   },
 });
 
