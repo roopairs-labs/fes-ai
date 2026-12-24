@@ -1059,6 +1059,10 @@ describe("queued files are held against the sweep", () => {
   });
 });
 
+/** False only in the prepared rollback build, where a lock, purge or
+ *  released hold never deletes bytes (uploads/ownership.ts). */
+const DELETES = REFERENCE_DELETES_IN_THIS_BUILD;
+
 describe("a lock or incognito purge keeps a file another chat still shows", () => {
   // Sends schedule a reply turn; held so it can't rewrite a message between
   // reading the chat and locking it.
@@ -1332,7 +1336,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
       await t.run(async (ctx) => ctx.db.patch(m._id, { status: "complete" }));
     }
     await lock(t, second.threadId);
-    expect(await exists(t, id)).toBe(false);
+    expect(await exists(t, id)).toBe(!DELETES);
   });
 
   test("purging an incognito chat drops its own queued copy first, so the file goes with it", async () => {
@@ -1352,8 +1356,8 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     );
     await enqueue(t, b.threadId, id);
     await t.withIdentity(as("ann")).mutation(api.threads.purgeIncognito, { threadId: b.threadId });
-    expect(await exists(t, id)).toBe(false);
-    expect(await rowOf(t, id)).toBeUndefined();
+    expect(await exists(t, id)).toBe(!DELETES);
+    expect(Boolean(await rowOf(t, id))).toBe(!DELETES);
   });
 
   /** Runs the sweep three claim windows from now. */
@@ -1410,7 +1414,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
       expect(await exists(t, id)).toBe(true);
       await ann.mutation(api.messageQueue.remove, { queuedId: cancelled.queuedId });
       await sweepLater(t);
-      expect(await exists(t, id)).toBe(keep !== "none");
+      expect(await exists(t, id)).toBe(keep !== "none" || !DELETES);
       if (keep === "queued" || keep === "old queued") {
         await settleAndDrain(t, last);
         expect(await shown(t, last.threadId)).toEqual([id]);
@@ -1441,8 +1445,8 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     // The queue's own chat is locked before it drains: the turn is dropped.
     await t.run(async (ctx) => ctx.db.patch(pending.threadId, { lock: LOCK, lockedTitle: "sealed" }));
     await settleAndDrain(t, pending);
-    expect(await exists(t, id)).toBe(false);
-    expect(await rowOf(t, id)).toBeUndefined();
+    expect(await exists(t, id)).toBe(!DELETES);
+    expect(Boolean(await rowOf(t, id))).toBe(!DELETES);
   });
 
   test("more queued turns than the bound: a file with no hold is kept", async () => {
@@ -1507,8 +1511,8 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     const ann = t.withIdentity(as("ann"));
     await ann.mutation(api.messageQueue.remove, { queuedId: forTracked.queuedId });
     await ann.mutation(api.messageQueue.remove, { queuedId: forLegacy.queuedId });
-    expect(await exists(t, tracked)).toBe(false);
-    expect(await rowOf(t, tracked)).toBeUndefined();
+    expect(await exists(t, tracked)).toBe(!DELETES);
+    expect(Boolean(await rowOf(t, tracked))).toBe(!DELETES);
     expect(await exists(t, legacy)).toBe(true);
   });
 
@@ -1527,9 +1531,9 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
       if (queued) await ann.mutation(api.messageQueue.remove, { queuedId: queued.queuedId });
       await sweepLater(t);
       expect(await exists(t, id)).toBe(true);
-      // Switched back on, the next reference release deletes as usual.
+      // Switched back on, reference deletes run again (in a build that has them).
       vi.stubEnv("FES_UPLOAD_REFERENCE_DELETES", "");
-      expect(referenceDeletesEnabled()).toBe(true);
+      expect(referenceDeletesEnabled()).toBe(DELETES);
     },
   );
 
@@ -1537,8 +1541,33 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     vi.stubEnv("FES_UPLOAD_REFERENCE_DELETES", " OFF ");
     expect(referenceDeletesEnabled()).toBe(false);
     vi.stubEnv("FES_UPLOAD_REFERENCE_DELETES", "on");
-    expect(referenceDeletesEnabled()).toBe(true);
+    expect(referenceDeletesEnabled()).toBe(DELETES);
+  });
+
+  test("this build's reference-delete setting (false only in the prepared rollback build)", async () => {
     expect(REFERENCE_DELETES_IN_THIS_BUILD).toBe(true);
+  });
+
+  test.skipIf(DELETES)("the prepared rollback build keeps bytes on lock, purge and last cancel with the env unset", async () => {
+    expect(referenceDeletesEnabled()).toBe(false);
+    const t = setup();
+    const locked = await uploadAs(t, "ann");
+    const purged = await uploadAs(t, "ann");
+    const cancelled = await uploadAs(t, "ann");
+    const a = await send(t, locked);
+    const b = await send(t, purged, true);
+    const c = await send(t, cancelled);
+    const queued = await enqueue(t, (await busyChat(t)).threadId, cancelled);
+    await lock(t, a.threadId);
+    await t.withIdentity(as("ann")).mutation(api.threads.purgeIncognito, { threadId: b.threadId });
+    await lock(t, c.threadId);
+    await t.withIdentity(as("ann")).mutation(api.messageQueue.remove, { queuedId: queued.queuedId });
+    await sweepLater(t);
+    for (const id of [locked, purged, cancelled]) {
+      expect(await exists(t, id)).toBe(true);
+      // Tracking is kept: the locked or purged chat is dropped, nothing else lost.
+      expect((await rowOf(t, id))?.threadIds).toEqual([]);
+    }
   });
 
   // Release owner's window fixtures for c37a7b7: a second chat written by
@@ -1582,7 +1611,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     expect(await exists(t, id)).toBe(true);
     await t.withIdentity(as("ann")).mutation(api.messageQueue.remove, { queuedId: queued.queuedId });
     await sweepLater(t);
-    expect(await exists(t, id)).toBe(false);
+    expect(await exists(t, id)).toBe(!DELETES);
   });
 
   test("the orphan sweep never takes an attached, held or chat-tracked file, switch or not", async () => {
@@ -1628,8 +1657,8 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     expect((await rowOf(t, storageId))?.threadIds).toEqual([branch.threadId]);
 
     await lock(t, branch.threadId);
-    expect(await exists(t, storageId)).toBe(false);
-    expect(await rowOf(t, storageId)).toBeUndefined();
+    expect(await exists(t, storageId)).toBe(!DELETES);
+    expect(Boolean(await rowOf(t, storageId))).toBe(!DELETES);
   });
 
   test("the source can be locked too: a branch keeps the file when the chat it came from is locked", async () => {
@@ -1657,8 +1686,8 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     const alone = await uploadAs(t, "ann");
     const only = await send(t, alone, true);
     await t.withIdentity(as("ann")).mutation(api.threads.purgeIncognito, { threadId: only.threadId });
-    expect(await exists(t, alone)).toBe(false);
-    expect(await rowOf(t, alone)).toBeUndefined();
+    expect(await exists(t, alone)).toBe(!DELETES);
+    expect(Boolean(await rowOf(t, alone))).toBe(!DELETES);
   });
 
   test("a chat listed on the row that no longer shows the file doesn't keep it", async () => {
@@ -1670,7 +1699,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     await t.withIdentity(as("ann")).mutation(api.threads.deleteThread, { threadId: second.threadId });
     expect((await rowOf(t, storageId))?.threadIds).toEqual([first.threadId, second.threadId]);
     await lock(t, first.threadId);
-    expect(await exists(t, storageId)).toBe(false);
+    expect(await exists(t, storageId)).toBe(!DELETES);
   });
 
   test.each(["recorded before tracking", "unrecorded (pre-ship)"])(
@@ -1752,7 +1781,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     expect(await exists(t, painted)).toBe(true);
     // The last chat showing it: the lock clears its phases and deletes the bytes.
     await lock(t, branch.threadId);
-    expect(await exists(t, painted)).toBe(false);
+    expect(await exists(t, painted)).toBe(!DELETES);
   });
 
   test("an old file is kept when its branch family has an image phase from before phases named their files", async () => {
