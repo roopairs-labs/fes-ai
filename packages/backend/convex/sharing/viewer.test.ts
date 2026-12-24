@@ -151,6 +151,26 @@ describe("reader payload", () => {
     expect("viewer" in messages[0]!).toBe(false);
   });
 
+  test("listPage (the paged transcript) gives readers the same reader payload, owners the full one", async () => {
+    vi.stubEnv("FES_THREAD_AUDIENCES", "on");
+    const { t, threadId } = await world();
+    const paginationOpts = { numItems: 100, cursor: null };
+    const legacy = await t.withIdentity(as("cat")).query(api.messages.listForThread, { threadId });
+    const reader = await t.withIdentity(as("cat")).query(api.messages.listPage, { threadId, paginationOpts });
+    // Newest first, so reversed into reading order it matches the legacy list.
+    expect([...reader.page].reverse()).toEqual(legacy);
+    expect(reader.page.every((m: Record<string, unknown>) => m.viewer === true || m.role === "assistant")).toBe(true);
+    const owner = await t.withIdentity(as("ann")).query(api.messages.listPage, { threadId, paginationOpts });
+    expect((owner.page as Array<Record<string, any>>).find((m) => m.role === "user")!.attachments[0].url).toMatch(/^http/);
+    vi.stubEnv("FES_THREAD_AUDIENCES", "");
+    expect(
+      await t
+        .withIdentity(as("cat"))
+        .query(api.messages.listPage, { threadId, paginationOpts })
+        .then(() => "ok", (e: Error) => e.message),
+    ).toContain("Thread not found");
+  });
+
   test("a reader gets text and attachment names only", async () => {
     vi.stubEnv("FES_THREAD_AUDIENCES", "on");
     const { t, threadId, storageId } = await world();

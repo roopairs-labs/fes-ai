@@ -40,11 +40,11 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "compaction.ts": { tag: "MIGRATE", compare: 3, threadUserId: 4 },
   "documents.ts": { tag: "MIGRATE", compare: 4 },
   "html.ts": { tag: "MIGRATE", compare: 2 },
-  "artifactData.ts": { tag: "OWNER", compare: 2 }, // live bindings run on the owner's connectors
+  "artifactData.ts": { tag: "OWNER", compare: 3 }, // live bindings run on the owner's connectors (and check the connector is still theirs)
   "turns.ts": { tag: "RESOURCE", compare: 2 }, // the poster's own MCP servers and skill installs
   "agents.ts": { tag: "RESOURCE", compare: 3 }, // the caller's own agents
 
-  "threads.ts": { tag: "OWNER", compare: 2, threadUserId: 1, threadsByUser: 3 }, // purgeIncognito, sidebar listing, usage
+  "threads.ts": { tag: "OWNER", compare: 6, threadUserId: 4, threadsByUser: 6 }, // purgeIncognito, the caller's own sidebar (paged lists, folders, getForCurrentUser, getManyForCurrentUser), usage
   "messageQueue.ts": { tag: "OWNER", compare: 1 },
   "lockedThreads.ts": { tag: "OWNER", compare: 2, threadUserId: 2 },
   "userMemory.ts": { tag: "OWNER", compare: 1, threadUserId: 1 },
@@ -67,7 +67,7 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "membership/access.ts": { tag: "RESOURCE", compare: 1 },
   "membership/admin.ts": { tag: "RESOURCE", compare: 1 },
   "membership/guard.ts": { tag: "RESOURCE", compare: 2 },
-  "membership/members.ts": { tag: "RESOURCE", compare: 2 },
+  "membership/members.ts": { tag: "RESOURCE", compare: 3 }, // seats: self checks, the caller's own row in the roster
 };
 
 const PATTERNS: Record<keyof Counts, RegExp> = {

@@ -119,7 +119,7 @@ Deferred work (R5): every scheduled turn, title job, approval and tool call that
 ### 4.1 Wired on this branch (owner-only result while the flag is off)
 
 - threads.ts `getOwnedThread` [manage]: `updateThread`, `regenerateTitle`, `setPinned`, `setFolder`, `setModel`, `deleteThread`, `shareThread`, `unshareThread`, `branchThread`, `rollbackToMessage`. `getThreadArtifacts` [read], without the legacy `/visual` token for readers.
-- messages.ts `listForThread` [read] (reader payload, 4.4); `getOwnedThread` [post] for `sendUserMessage`, `updateUserMessage`, `prepareAssistantRetryFromUser`, `resetAssistantMessage`, `answerQuestionPhase`, `updateAssistantMessage`, `getOwnedMessage`. Post is granted to no one but the owner until the roles decision.
+- messages.ts `listPage` and the deprecated `listForThread` [read] (reader payload, 4.4); `getOwnedThread` [post] for `sendUserMessage`, `updateUserMessage`, `prepareAssistantRetryFromUser`, `resetAssistantMessage`, `answerQuestionPhase`, `updateAssistantMessage`, `getOwnedMessage`. Post is granted to no one but the owner until the roles decision.
 - messageQueue.ts `ownedThread` [manage]: owner only on purpose (4.3).
 - agents.ts `setThreadAgent` [manage], `threadAgent` [read].
 - `tests/threadAccessCoverage.test.ts` lists every remaining hand-written ownership decision (owner comparisons on either side, `thread.userId` aliases, by_user thread reads), tags each MIGRATE, OWNER or RESOURCE, and fails on anything new.
