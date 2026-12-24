@@ -14,6 +14,7 @@ import {
   isGateExempt,
   lockedReason,
   maskEmail,
+  signUpSubtitle,
   threadIdFromPath,
   teamErrorText,
   type AccessMe,
@@ -167,3 +168,18 @@ test("team actions show the application error, never raw request diagnostics", (
     expect(teamErrorText(err, "Retry")).toBe("Retry");
   }
 });
+
+describe("sign-up subtitle", () => {
+  test("invite only tells people to request beta access after signing up", () => {
+    expect(signUpSubtitle("invite_only")).toBe("Create your account, then request beta access.");
+  });
+
+  test("the open product keeps the quick sign-up line", () => {
+    expect(signUpSubtitle("public")).toBe("Spin up a FES AI account in seconds.");
+  });
+
+  test("before the mode loads it never promises instant access", () => {
+    expect(signUpSubtitle(undefined)).toBe("Create your account, then request beta access.");
+  });
+});
+

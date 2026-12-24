@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import { useSignUp } from "@clerk/nextjs";
+import { useQuery } from "convex/react";
 import { IconMailFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { ANALYTICS_EVENTS, captureEvent } from "@/lib/posthog";
+import { teamApi } from "@/lib/team-api";
+import { signUpSubtitle } from "@/lib/team-access";
 import {
   BackButton,
   CaptchaSlot,
@@ -43,6 +46,9 @@ export function SignUpPanel({
   const { signUp } = useSignUp();
   /* Google only when the Clerk instance has it on (production has it off). */
   const google = useGoogleEnabled();
+  /* `me` answers signed-out callers too; the shell's subscription to it is
+     shared, so this costs nothing extra there. */
+  const mode = useQuery(teamApi.me)?.mode;
   const [step, setStep] = useState<Step>("start");
 
   const [email, setEmail] = useState("");
@@ -141,7 +147,7 @@ export function SignUpPanel({
         <motion.div key="start" {...stepMotion}>
           <StepTitle
             title="Create your account"
-            subtitle="Spin up a FES AI account in seconds."
+            subtitle={signUpSubtitle(mode)}
           />
           {google && (
             <>

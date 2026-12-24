@@ -54,6 +54,15 @@ export function accessGate(
   return me.member ? "open" : "request_access";
 }
 
+/** The sign-up dialog's subtitle. Until the mode is known it reads as
+ *  invite only, like the server's own default, so nobody is promised
+ *  instant access. */
+export function signUpSubtitle(mode: AccessMode | undefined): string {
+  return mode === "public"
+    ? "Spin up a FES AI account in seconds."
+    : "Create your account, then request beta access.";
+}
+
 export function isTeamAdmin(role: TeamRole | null | undefined): boolean {
   return role === "owner" || role === "admin";
 }
