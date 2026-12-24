@@ -27,6 +27,7 @@ import {
 } from "./paged-lists";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import { requestDelete, showToast, usePendingDeleteIds } from "./toasts";
+import { looksLikeConvexId } from "./thread-route";
 
 export type ThreadSummary = FunctionReturnType<
   typeof api.threads.listPage
@@ -198,22 +199,51 @@ export function useFolderThreads(
 
 /* One thread in sidebar shape: from the loaded listing when it's there,
    otherwise fetched on its own (a thread opened from search or a link that
-   is older than the pages loaded so far). `undefined` while unknown. */
+   is older than the pages loaded so far). `undefined` while unknown, `null`
+   when there is no such chat for this user: a malformed id (no query is
+   sent for it), a truncated link, a deleted row or another account's
+   thread. Never throws: the id comes straight from the URL and this runs in
+   the app shell, outside any chat error boundary. */
 export function useThreadSummary(
   threadId: string | null | undefined,
   enabled: boolean,
-): ThreadSummary | undefined {
+): ThreadSummary | null | undefined {
+  const plausible = Boolean(threadId) && looksLikeConvexId(threadId!);
   const threads = useThreads(enabled);
-  const listed = threadId
-    ? threads?.find((thread) => thread.id === threadId)
-    : undefined;
+  const listed =
+    plausible && threadId
+      ? threads?.find((thread) => thread.id === threadId)
+      : undefined;
   const fetched = useQuery(
     api.threads.getForCurrentUser,
-    enabled && threadId && threads !== undefined && !listed
-      ? { threadId: threadId as Id<"threads"> }
+    enabled && plausible && threadId && threads !== undefined && !listed
+      ? { threadId }
       : "skip",
   );
-  return listed ?? fetched ?? undefined;
+  if (threadId && !plausible) return null;
+  return listed ?? fetched;
+}
+
+/* Whether the routed chat exists for this user: false for an id that isn't
+   one (no query sent), otherwise the server's explicit answer
+   (threads:existsForCurrentUser, which counts the caller's own incognito
+   chats). A chat already in the listing is known to exist without asking.
+   `undefined` while unknown. */
+export function useThreadExists(
+  threadId: string | null | undefined,
+  enabled: boolean,
+): boolean | undefined {
+  const plausible = Boolean(threadId) && looksLikeConvexId(threadId!);
+  const threads = useThreads(enabled);
+  const listed =
+    plausible && threads?.some((thread) => thread.id === threadId) === true;
+  const answer = useQuery(
+    api.threads.existsForCurrentUser,
+    enabled && plausible && threadId && !listed ? { threadId } : "skip",
+  );
+  if (!threadId) return undefined;
+  if (!plausible) return false;
+  return listed ? true : answer;
 }
 
 const NO_RUNNING_THREADS: ReadonlySet<string> = new Set();

@@ -157,3 +157,14 @@ export function olderFilesState(status: string): {
     loadingOlder: status === "LoadingMore",
   };
 }
+
+/** Keyboard stops in the search palette: its rows plus a "Load more chats"
+ *  stop at the end while more pages exist. */
+export function paletteItemCount(rows: number, hasLoadMore: boolean): number {
+  return rows + (hasLoadMore ? 1 : 0);
+}
+
+/** Move the active stop by `delta`, clamped to the list. */
+export function stepActive(index: number, delta: number, count: number): number {
+  return Math.max(0, Math.min(index + delta, count - 1));
+}

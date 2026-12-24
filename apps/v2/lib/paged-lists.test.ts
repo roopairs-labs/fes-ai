@@ -2,11 +2,14 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
 
+import { groupThreads } from "./threads";
 import {
   inReadingOrder,
   folderCountLabel,
   keepThroughCheckpoint,
   olderFilesState,
+  paletteItemCount,
+  stepActive,
   mergeAttachments,
   loadedRows,
   mergeThreadRows,
@@ -151,5 +154,46 @@ describe("Files menu across empty pages", () => {
     }
     expect(olderFilesState("Exhausted")).toEqual({ canLoadOlder: false, loadingOlder: false });
     expect(olderFilesState("LoadingFirstPage")).toEqual({ canLoadOlder: false, loadingOlder: false });
+  });
+});
+
+describe("Cmd+K browsing past the first page", () => {
+  /* The palette's flat order is groupThreads' order: date buckets, newest
+     first. Server pages arrive newest first, so a new page only appends. */
+  const DAY = 86_400_000;
+  const now = Date.now();
+  const chats = Array.from({ length: 101 }, (_, i) => ({
+    id: `t${i}`,
+    pinnedAt: null as number | null,
+    updatedAt: now - i * (DAY / 4),
+  }));
+  const flatOf = (rows: typeof chats) => groupThreads(rows).flatMap(([, items]) => items);
+
+  test("101 unpinned chats with a 100-row first page: every chat is reachable by keyboard", () => {
+    const first = flatOf(chats.slice(0, 100));
+    // Walk down from the top: the last stop is "Load more chats".
+    let count = paletteItemCount(first.length, true);
+    let index = 0;
+    for (let i = 0; i < 200; i += 1) index = stepActive(index, 1, count);
+    expect(index).toBe(100);
+    const loadMoreIndex = first.length;
+    expect(index).toBe(loadMoreIndex);
+
+    // Enter loads the next page; the active stop holds its place and is now
+    // the 101st chat, and every earlier row kept its index.
+    const all = flatOf(chats);
+    count = paletteItemCount(all.length, false);
+    expect(all.slice(0, 100).map((c) => c.id)).toEqual(first.map((c) => c.id));
+    expect(all[index]?.id).toBe("t100");
+    expect(stepActive(index, 1, count)).toBe(100);
+    expect(new Set(all.map((c) => c.id)).size).toBe(101);
+  });
+
+  test("an active row mid-list does not move when the next page lands", () => {
+    const first = flatOf(chats.slice(0, 100));
+    const active = 42;
+    const before = first[active]?.id;
+    const after = flatOf(chats)[active]?.id;
+    expect(after).toBe(before);
   });
 });

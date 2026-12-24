@@ -15,7 +15,8 @@ import {
   IconMessageCircleFilled,
   IconSearch,
 } from "@tabler/icons-react";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth } from "convex/react";
+import { clampSearchTerms } from "@whirl/backend/convex/searchTerms";
 import { motion } from "motion/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
@@ -25,7 +26,14 @@ import { pinRasterPath } from "@/lib/motion";
 import { useOpenedTitles } from "@/lib/locked/thread-lock";
 import { MASK_TEXT } from "@/lib/replay-guard";
 import { cn } from "@/lib/utils";
-import { groupThreads, useThreads, type ThreadSummary } from "@/lib/threads";
+import {
+  groupThreads,
+  useThreadPaging,
+  useThreads,
+  type ThreadSummary,
+} from "@/lib/threads";
+import { paletteItemCount, stepActive } from "@/lib/paged-lists";
+import { useQueryResult } from "@/lib/use-optional-query";
 import { mergeThreadRows } from "@/lib/paged-lists";
 import { usePendingDeleteIds } from "@/lib/toasts";
 
@@ -158,6 +166,9 @@ export function SearchModal({
      rest of the history (threads:searchTitles for titles, deepSearch for
      message text) once the query settles. Nothing here pages the sidebar. */
   const threads = useThreads(isAuthenticated);
+  /* Browsing with no query pages the shared listing from inside the
+     palette ("Load more chats" at the end of the list), on request only. */
+  const { canLoadMore, exhausted, loadMore } = useThreadPaging(isAuthenticated);
   const pendingDeleteIds = usePendingDeleteIds();
   /* Real names for the locked chats this tab has open — used for matching
      and for the row label, so the two can't disagree. */
@@ -230,10 +241,21 @@ export function SearchModal({
 
   /* Debounced server passes (see deepQuery below). Their answers only count
      for the query they were asked about. */
-  const titleHits = useQuery(
+  /* Convex search takes at most 16 terms; the server clamps too. A query
+     with no searchable terms at all (only punctuation) skips the server. */
+  const remoteQuery = useMemo(() => clampSearchTerms(deepQuery), [deepQuery]);
+  /* Remote failures never throw into the palette: they settle as "no
+     remote hits", the local matches stay, and a hint says so. */
+  const titleResult = useQueryResult(
     api.threads.searchTitles,
-    isAuthenticated && deepQuery ? { query: deepQuery } : "skip",
+    isAuthenticated && remoteQuery.text ? { query: remoteQuery.text } : "skip",
+    "Search titles",
   );
+  const titleHits = !deepQuery
+    ? undefined
+    : !remoteQuery.text || titleResult.failed
+      ? []
+      : titleResult.data;
   const freshTitleHits =
     Boolean(query) && deepQuery === query ? titleHits : undefined;
 
@@ -292,10 +314,16 @@ export function SearchModal({
     return () => clearTimeout(id);
   }, [query]);
 
-  const deepHits = useQuery(
+  const deepResult = useQueryResult(
     api.historySearch.deepSearch,
-    isAuthenticated && deepQuery ? { query: deepQuery } : "skip",
+    isAuthenticated && remoteQuery.text ? { query: remoteQuery.text } : "skip",
+    "Search messages",
   );
+  const deepHits = !deepQuery
+    ? undefined
+    : !remoteQuery.text || deepResult.failed
+      ? []
+      : deepResult.data;
   const deepFresh = Boolean(query) && deepQuery === query && deepHits !== undefined;
 
   /* Deep hits arrive as thread ids. Ones the sidebar hasn't loaded are
@@ -307,10 +335,14 @@ export function SearchModal({
       .map((hit) => hit.threadId)
       .filter((id) => !loaded.has(id));
   }, [deepFresh, threads, deepHits]);
-  const extraThreads = useQuery(
+  const extraResult = useQueryResult(
     api.threads.getManyForCurrentUser,
     unresolvedIds.length > 0 ? { threadIds: unresolvedIds } : "skip",
+    "Search results",
   );
+  const extraThreads = extraResult.failed ? [] : extraResult.data;
+  const remoteFailed =
+    titleResult.failed || deepResult.failed || extraResult.failed;
   /* Settled once every server pass for this query has answered: until then
      the notice holds the empty-state slot, so "no matches" never shows
      while the history is still being searched. */
@@ -343,6 +375,25 @@ export function SearchModal({
     () => [...titleFlat, ...deepMatches.map((match) => match.thread)],
     [titleFlat, deepMatches],
   );
+
+  /* "Load more chats" is the last keyboard stop while browsing (no query)
+     with pages still on the server. Older chats land after every row
+     already shown, so the rows above keep their indices and the active
+     row stays put; the load-more slot becomes the first new chat. */
+  const showLoadMore =
+    !query && fullLibrary && threads !== undefined && threads.length > 0 && !exhausted;
+  const itemCount = paletteItemCount(flat.length, showLoadMore);
+  const loadMoreIndex = showLoadMore ? flat.length : -1;
+
+  /* Why remote results may be partial, once this query's passes are in. */
+  const searchHint =
+    query && deepQuery === query
+      ? remoteFailed
+        ? "Older chats could not be searched. Showing loaded chats."
+        : remoteQuery.clamped
+          ? "Searched the first 16 search terms."
+          : null
+      : null;
 
   /* A deep pass is owed for what's in the input — true through the
      debounce AND the in-flight query. The notice element lives across the
@@ -424,13 +475,17 @@ export function SearchModal({
             onKeyDown={(event) => {
               if (event.key === "ArrowDown") {
                 event.preventDefault();
-                setActiveIndex((index) => Math.min(index + 1, flat.length - 1));
+                setActiveIndex((index) => stepActive(index, 1, itemCount));
               } else if (event.key === "ArrowUp") {
                 event.preventDefault();
-                setActiveIndex((index) => Math.max(index - 1, 0));
+                setActiveIndex((index) => stepActive(index, -1, itemCount));
               } else if (event.key === "Enter") {
                 event.preventDefault();
-                select(flat[activeIndex]);
+                if (activeIndex === loadMoreIndex) {
+                  if (canLoadMore) loadMore();
+                } else {
+                  select(flat[activeIndex]);
+                }
               }
             }}
             placeholder="Search threads…"
@@ -455,11 +510,13 @@ export function SearchModal({
             className="max-h-80 overflow-y-auto p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {flat.length === 0 && !showDeepNotice ? (
-              <div className="flex h-16 items-center justify-center text-sm text-muted-foreground">
+              <div className="flex min-h-16 items-center justify-center px-3 py-4 text-center text-sm text-muted-foreground">
+                {/* No echo of the query: it is already in the input, and a
+                    long pasted SKU would overflow a narrow screen. */}
                 {!threads
                   ? "Loading…"
                   : query
-                    ? `No chats match "${value.trim()}"`
+                    ? "No matching chats"
                     : "No chats yet. Ask about any equipment to start one."}
               </div>
             ) : (
@@ -517,7 +574,28 @@ export function SearchModal({
                   })}
                 </motion.section>
               )}
+
+              {showLoadMore && (
+                <button
+                  type="button"
+                  data-index={loadMoreIndex}
+                  disabled={!canLoadMore}
+                  onClick={() => loadMore()}
+                  onMouseEnter={() => setActiveIndex(loadMoreIndex)}
+                  className={`flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-[13.5px]/4 text-muted-foreground disabled:cursor-default ${
+                    activeIndex === loadMoreIndex ? "bg-accent text-accent-foreground" : ""
+                  }`}
+                >
+                  {canLoadMore ? "Load more chats" : "Loading more chats…"}
+                </button>
+              )}
               </>
+            )}
+
+            {searchHint && (
+              <div className="flex min-h-8 min-w-0 items-center px-2.5 py-1.5 text-xs [overflow-wrap:anywhere] text-muted-foreground">
+                {searchHint}
+              </div>
             )}
 
             {/* One persistent notice for the whole deep lifecycle. It

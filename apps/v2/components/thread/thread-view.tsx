@@ -243,8 +243,12 @@ function useLoadOlderOnScrollUp(
   useLayoutEffect(() => {
     const anchor = anchorRef.current;
     if (!anchor || !viewport || firstId === anchor.firstId) return;
-    viewport.scrollTop =
-      anchor.top + (viewport.scrollHeight - anchor.height);
+    /* scrollTo rather than assigning scrollTop: same instant jump, and the
+       hook doesn't write to its argument (react-hooks/immutability). */
+    viewport.scrollTo({
+      top: anchor.top + (viewport.scrollHeight - anchor.height),
+      behavior: "instant",
+    });
     anchorRef.current = null;
   }, [firstId, viewport]);
 
@@ -329,6 +333,33 @@ const MessageRow = memo(function MessageRow({
     </MessageScrollerItem>
   );
 });
+
+/* The routed chat isn't there for this user: a mistyped or truncated link,
+   a deleted chat, or someone else's. Said plainly in the main pane; the
+   sidebar and the rest of the shell stay as they are. */
+export function ThreadNotFound({ onBackHome }: { onBackHome: () => void }) {
+  return (
+    <div
+      role="status"
+      className="flex h-full flex-col items-center justify-center gap-4 px-6"
+    >
+      <div className="flex flex-col items-center gap-1 text-center">
+        <span className="text-[15px]/5 font-medium">Chat not found</span>
+        <span className="text-[13px]/5 text-muted-foreground">
+          This link may be mistyped, or the chat was deleted or belongs to
+          another account.
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={onBackHome}
+        className="cursor-pointer rounded-full bg-primary px-3.5 py-2 text-[13px]/4 font-medium text-primary-foreground transition-[background-color,scale] duration-150 hover:bg-(--primary-hover) active:scale-[0.96]"
+      >
+        Start a new chat
+      </button>
+    </div>
+  );
+}
 
 /* Convex queries throw into the render on failure ("Thread not found",
    network death) — this catches that for the thread face and offers a
