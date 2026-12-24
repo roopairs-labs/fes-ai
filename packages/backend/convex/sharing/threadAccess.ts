@@ -1,6 +1,7 @@
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { activeMembershipFor } from "../membership/guard";
+import { isTeamMember } from "./teams";
 
 /* The one thread access decision (docs/fes/workspaces-sharing-onboarding.md,
    section 4). Every place that asks "may this person use this chat?" calls
@@ -10,7 +11,8 @@ import { activeMembershipFor } from "../membership/guard";
    nobody else may do anything. The audience rules below run only when
    FES_THREAD_AUDIENCES is exactly "on", and even then the only grant built
    so far is read access to a Workspace-audience chat for an active member of
-   that same workspace. Admin read is not here on purpose: it is a separate,
+   that same workspace, and to a Team-audience chat for an active member of
+   that team (sharing/teams.ts). Admin read is not here on purpose: it is a separate,
    audited path (ADMIN_READ_SHIPPED). Share links (threads:getSharedThread)
    are a separate mechanism and do not go through this function. */
 
@@ -18,7 +20,7 @@ type DbCtx = QueryCtx | MutationCtx;
 
 export type ThreadCapability = "read" | "post" | "manage";
 
-export type ThreadAccessVia = "owner" | "workspace";
+export type ThreadAccessVia = "owner" | "workspace" | "team";
 
 export type ThreadDenyReason =
   | "not_found"
@@ -75,8 +77,14 @@ export async function decideThreadAccess(
   }
 
   // Posting by audience waits on the roles decision (design doc, section 10).
-  if (audienceOf(thread) === "workspace" && capability === "read") {
-    return { allowed: true, via: "workspace" };
+  if (capability !== "read") return { allowed: false, reason: "not_granted" };
+  const audience = audienceOf(thread);
+  if (audience === "workspace") return { allowed: true, via: "workspace" };
+  if (audience === "team" && thread.teamId) {
+    const team = await ctx.db.get(thread.teamId);
+    if (team && team.workspaceId === thread.workspaceId && (await isTeamMember(ctx, { teamId: thread.teamId, userId }))) {
+      return { allowed: true, via: "team" };
+    }
   }
   return { allowed: false, reason: "not_granted" };
 }

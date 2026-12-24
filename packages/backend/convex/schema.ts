@@ -114,6 +114,9 @@ export default defineSchema({
     // "private". Only sharing/threadAccess.ts interprets these.
     workspaceId: v.optional(v.id("workspaces")),
     audience: v.optional(threadAudienceValidator),
+    // The team a Team-audience chat is shared with; only meaningful when
+    // audience is "team" and the team is in the chat's workspace.
+    teamId: v.optional(v.id("teams")),
   })
     .index("by_user_updated_at", ["userId", "updatedAt"])
     .index("by_share_id", ["shareId"])
@@ -133,8 +136,13 @@ export default defineSchema({
     // The search modal's title search across the whole history
     // (threads:searchTitles), filtered to the caller.
     .searchIndex("search_title", { searchField: "title", filterFields: ["userId"] })
-    // Workspace-audience chat list, newest first (paginated).
-    .index("by_workspace_audience_updated_at", ["workspaceId", "audience", "updatedAt"]),
+    // Workspace-audience chat list, newest first (paginated). Staged: threads
+    // is large, so the index backfills without blocking the push and is
+    // enabled in a later deploy. Nothing queries it yet.
+    .index("by_workspace_audience_updated_at", {
+      fields: ["workspaceId", "audience", "updatedAt"],
+      staged: true,
+    }),
 
   // A thread's compaction summary — see the note on threads.compactionSummary
   // for why it isn't on the thread itself. At most one row per thread.

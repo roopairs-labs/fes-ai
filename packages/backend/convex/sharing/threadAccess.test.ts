@@ -11,6 +11,7 @@ import {
   threadAudiencesEnabled,
   type ThreadCapability,
 } from "./threadAccess";
+import { isTeamMember, teamIdsFor } from "./teams";
 
 /* Slice 1 of docs/fes/workspaces-sharing-onboarding.md: the one thread
    access function. Two promises are pinned here:
@@ -70,6 +71,7 @@ async function seedThread(
   extra: Partial<{
     workspaceId: Id<"workspaces">;
     audience: "private" | "selected" | "team" | "workspace";
+    teamId: Id<"teams">;
     incognito: boolean;
   }> = {},
 ) {
@@ -435,5 +437,142 @@ describe("adminReadAudit", () => {
       return { before: before.length, byAdmin: byAdmin.length };
     });
     expect(rows).toEqual({ before: 0, byAdmin: 1 });
+  });
+});
+
+describe("teams", () => {
+  async function world() {
+    const t = setup();
+    const acme = await seedCompany(t, "Acme HVAC", [
+      ["ann", "owner"],
+      ["bob", "admin"],
+      ["cat", "member"],
+      ["dee", "member", "removed"],
+      ["eve", "member"],
+    ]);
+    const beta = await seedCompany(t, "Beta Refrigeration", [["gus", "owner"]]);
+    const ids = await t.run(async (ctx) => {
+      const now = Date.now();
+      const team = (workspaceId: Id<"workspaces">, name: string, archivedAt?: number) =>
+        ctx.db.insert("teams", {
+          workspaceId,
+          name,
+          createdBy: "ann",
+          createdAt: now,
+          ...(archivedAt ? { archivedAt } : {}),
+        });
+      const install = await team(acme, "Install");
+      const old = await team(acme, "Old crew", now);
+      const betaTeam = await team(beta, "Beta service");
+      const member = (teamId: Id<"teams">, workspaceId: Id<"workspaces">, userId: string, removedAt?: number) =>
+        ctx.db.insert("teamMembers", {
+          teamId,
+          workspaceId,
+          userId,
+          addedBy: "ann",
+          addedAt: now,
+          ...(removedAt ? { removedAt } : {}),
+        });
+      await member(install, acme, "cat");
+      await member(install, acme, "eve", now);
+      await member(install, acme, "dee");
+      // A bad row: an outsider listed on an Acme team. Their seat is in Beta.
+      await member(install, acme, "gus");
+      await member(old, acme, "cat");
+      await member(betaTeam, beta, "gus");
+      return { install, old, betaTeam };
+    });
+    const teamChat = await seedThread(t, "ann", {
+      workspaceId: acme,
+      audience: "team",
+      teamId: ids.install,
+    });
+    // A chat pointing at another workspace's team must never open for anyone.
+    const mismatched = await seedThread(t, "ann", {
+      workspaceId: acme,
+      audience: "team",
+      teamId: ids.betaTeam,
+    });
+    return { t, acme, beta, ...ids, teamChat, mismatched };
+  }
+
+  test("teamIdsFor returns only active teams in the active workspace", async () => {
+    const { t, acme, beta, install } = await world();
+    const ask = (workspaceId: Id<"workspaces">, userId: string) =>
+      t.run(async (ctx) => teamIdsFor(ctx, { workspaceId, userId }));
+    expect(await ask(acme, "cat")).toEqual([install]);
+    expect(await ask(acme, "eve")).toEqual([]); // removed from the team
+    expect(await ask(acme, "dee")).toEqual([]); // seat removed
+    expect(await ask(acme, "gus")).toEqual([]); // seat in another workspace
+    expect(await ask(acme, "bob")).toEqual([]); // admin, but not on a team
+    expect(await ask(beta, "cat")).toEqual([]); // not their workspace
+  });
+
+  test("isTeamMember needs an active row, an active team and an active seat there", async () => {
+    const { t, install, old, betaTeam } = await world();
+    const ask = (teamId: Id<"teams">, userId: string) =>
+      t.run(async (ctx) => isTeamMember(ctx, { teamId, userId }));
+    expect(await ask(install, "cat")).toBe(true);
+    expect(await ask(old, "cat")).toBe(false);
+    expect(await ask(betaTeam, "cat")).toBe(false);
+    expect(await ask(install, "gus")).toBe(false);
+    expect(await ask(install, "eve")).toBe(false);
+    expect(await ask(install, "dee")).toBe(false);
+    expect(await ask(betaTeam, "gus")).toBe(true);
+  });
+
+  test("flag off: a team member is refused a Team chat", async () => {
+    const { t, teamChat } = await world();
+    expect(await decide(t, teamChat, "cat", "read")).toEqual({ allowed: false, reason: "flag_off" });
+  });
+
+  describe("flag on", () => {
+    beforeEach(() => {
+      vi.stubEnv("FES_THREAD_AUDIENCES", "on");
+    });
+
+    test("an active team member may only read a Team chat", async () => {
+      const { t, teamChat } = await world();
+      expect(await decide(t, teamChat, "cat", "read")).toEqual({ allowed: true, via: "team" });
+      expect(await decide(t, teamChat, "cat", "post")).toEqual({
+        allowed: false,
+        reason: "not_granted",
+      });
+      const cat = t.withIdentity(as("cat"));
+      const messages = await cat.query(api.messages.listForThread, { threadId: teamChat });
+      expect(messages).toHaveLength(2);
+      expect(
+        await failure(cat.mutation(api.threads.updateThread, { threadId: teamChat, title: "x" })),
+      ).toContain("Thread not found");
+    });
+
+    test("everyone else is refused a Team chat", async () => {
+      const { t, teamChat } = await world();
+      for (const who of ["bob", "eve"]) {
+        expect(await decide(t, teamChat, who, "read")).toEqual({
+          allowed: false,
+          reason: "not_granted",
+        });
+      }
+      for (const who of ["dee", "gus"]) {
+        expect(await decide(t, teamChat, who, "read")).toEqual({
+          allowed: false,
+          reason: "cross_workspace",
+        });
+      }
+    });
+
+    test("a chat pointing at another workspace's team opens for nobody but the owner", async () => {
+      const { t, mismatched } = await world();
+      expect(await decide(t, mismatched, "gus", "read")).toEqual({
+        allowed: false,
+        reason: "cross_workspace",
+      });
+      expect(await decide(t, mismatched, "cat", "read")).toEqual({
+        allowed: false,
+        reason: "not_granted",
+      });
+      expect(await decide(t, mismatched, "ann", "read")).toEqual({ allowed: true, via: "owner" });
+    });
   });
 });

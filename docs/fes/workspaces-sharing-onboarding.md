@@ -38,9 +38,10 @@ All new thread fields are optional, so every existing row validates unchanged an
 |---|---|---|---|
 | `workspaceId` | `v.optional(v.id("workspaces"))` | Absent: personal chat (all existing chats). Present: the workspace that governs audience and admin read. | 1 |
 | `audience` | `v.optional("private" \| "selected" \| "team" \| "workspace")` | Absent reads as `private`. | 1 |
-| `teamId` | `v.optional(v.id("teams"))` | Only when `audience === "team"`. | 5 |
+| `teamId` | `v.optional(v.id("teams"))` | Only when `audience === "team"`, and only a team in the same workspace counts. | 1 |
 
-Index added in slice 1: `by_workspace_audience_updated_at` on `["workspaceId", "audience", "updatedAt"]` for the Workspace audience list (R1: paginated). Team list uses `by_team_updated_at` (slice 5).
+Index rule for large existing tables (threads, messages): a new index ships `staged: true` under a new name and is enabled in a later deploy; no index is deleted or replaced in the same release. Staged indexes cannot be queried, so nothing reads them until enabled.
+Index added in slice 1, staged: `by_workspace_audience_updated_at` on `["workspaceId", "audience", "updatedAt"]` for the Workspace audience list (R1: paginated). The Team list will add `by_team_updated_at` ["teamId", "updatedAt"], also staged. No index is removed.
 
 Participants are a table, not an array on the thread. Convex cannot index into an array, so "Shared with me" would need a scan of every thread. The table also keeps the sidebar's reactive thread query from re-running when someone is added.
 
@@ -56,11 +57,25 @@ Only members of the thread's workspace can be participants. People outside go th
 Indexes: `by_token_hash`, `by_thread` ["threadId"], `by_thread_email` ["threadId", "email"], `by_subject` ["acceptedSubject"].
 Expired is derived from `expiresAt` at read time, never stored. Guest reads and posts are audited (see 3.6).
 
-### 3.4 `teams` and `teamMembers` (slice 5)
+### 3.4 `teams` and `teamMembers` (tables and read helpers in slice 1; admin screens in slice 5)
 
+Owned by this branch (agreed with the purchasing chat, which does not model teams). New tables in `sharing/tables.ts`.
 `teams`: `workspaceId`, `name`, `createdBy`, `createdAt`, `archivedAt?`; index `by_workspace`.
-`teamMembers`: `teamId`, `workspaceId`, `userId`, `addedBy`, `addedAt`; indexes `by_team_user`, `by_user`, `by_team`.
-[OPEN] which chat owns the teams tables. Team audience needs them; the admin screens that manage teams are workspace admin UI.
+`teamMembers`: `teamId`, `workspaceId` (copied from the team), `userId`, `addedBy`, `addedAt`, `removedAt?`; indexes `by_team_user`, `by_workspace_user`, `by_team`.
+
+Contract for callers, including the module entitlement work (`sharing/teams.ts`):
+
+```ts
+teamIdsFor(ctx, { workspaceId, userId }): Promise<Id<"teams">[]>
+isTeamMember(ctx, { teamId, userId }): Promise<boolean>
+```
+
+- Both work in query and mutation ctx and never write.
+- Scoped to the person's active seat: if `activeMembershipFor(userId)` is not in that workspace (no seat, removed seat, seat elsewhere), the answer is `[]` / `false`.
+- Only active rows: a `teamMembers` row with `removedAt`, an archived team, or a row whose `workspaceId` differs from its team's is ignored.
+- Indexed and bounded: `teamIdsFor` reads `by_workspace_user` with `take(100)`; `isTeamMember` reads the team plus `by_team_user`. No scans.
+- Platform admins get no special case.
+- Writers (create team, add, remove, archive) come in slice 5 as internal mutations behind admin role checks, shared by chat and screens.
 
 ### 3.5 `workspaceModules`, `userPreferences`
 
@@ -92,7 +107,7 @@ Rules, in order:
 4. Everything below runs only when `FES_THREAD_AUDIENCES` is exactly `on` (default off). Flag off: deny `flag_off`. Slice 1 ships with it off, so behavior is owner only.
 5. Personal chat (no `workspaceId`) or a locked or incognito chat: deny. Locked and incognito chats are never shared.
 6. The caller's active seat (`activeMembershipFor`) must be in `thread.workspaceId`, otherwise deny `cross_workspace`. No exception for platform admins.
-7. Audience grants: `workspace` grants read; `team` and `selected` grant read once slices 4 and 5 add their tables; slice 1 denies them `not_granted`. [OPEN] whether Team and Workspace audiences also grant `post`.
+7. Audience grants (read only): `workspace` for any active member of the chat's workspace; `team` for an active member of `thread.teamId` (via `isTeamMember`) when that team is in the chat's workspace; `selected` once slice 4 adds participants (denied `not_granted` until then). [OPEN] whether Team and Workspace audiences also grant `post`.
 8. Guests (slice 6) match on `threadGuests.by_subject` plus the thread id, accepted and unexpired, and the guest's mirrored verified email still equal to the invite email. Guests never pass rule 6; they are not workspace members.
 
 Admin read is a separate function, `adminReadThread`, never a branch of `decideThreadAccess`. It requires: the caller is admin or owner of `thread.workspaceId`; the chat has a `workspaceId` (personal chats are never admin readable); a live `adminReadAudit` row; and the hard-coded `ADMIN_READ_SHIPPED = false` constant flipped in a reviewed commit after the announcement (section 6). An env flag alone can never turn it on. It returns read-only data and never adds the admin as a participant.
@@ -161,11 +176,11 @@ Owned by the purchasing chat on `fes/chat-onboarding`. Contract this branch prov
 
 Every slice: flags default off, backend bun suite, vitest twice in parallel mode, tsc for backend and apps/v2, apps/v2 bun test, gitleaks on the range.
 
-1. **Schema and access function (this branch).** Optional `threads.workspaceId`, `threads.audience`, index; `adminReadAudit`; `sharing/threadAccess.ts`; wire threads.ts, messages.ts, messageQueue.ts and agents.ts; `tests/threadAccessCoverage.test.ts` fails on any new hand-written owner check. Tests: existing threads (no new fields) behave identically for owner and stranger on every wired function; share links unchanged; decision function denies cross-workspace, personal, locked, incognito, platform admin; flag off denies everything but owner; admin read constant is false.
+1. **Schema and access function (this branch).** Optional `threads.workspaceId`, `threads.audience`, index; `adminReadAudit`; `sharing/threadAccess.ts`; `teams`, `teamMembers` and `sharing/teams.ts` (teamIdsFor, isTeamMember) with the Team read grant; wire threads.ts, messages.ts, messageQueue.ts and agents.ts; `tests/threadAccessCoverage.test.ts` fails on any new hand-written owner check. Tests: existing threads (no new fields) behave identically for owner and stranger on every wired function; share links unchanged; decision function denies cross-workspace, personal, locked, incognito, platform admin; flag off denies everything but owner; admin read constant is false.
 2. **Wire every call site.** Remaining list in 4.1 through the function. Tests: lint test that fails on `thread.userId !==` outside an allowlist; owner and stranger matrix per function.
 3. **Audience writes and picker UI** behind `FES_THREAD_AUDIENCES`. New chats get `workspaceId` only after section 6 ships (stamping it is what makes a chat admin readable). Tests: workspace member of A reads a Workspace chat, member of B denied, removed member denied, personal chat never changes audience without an explicit move.
 4. **Selected people** (`threadParticipants`, "Shared with me" paginated list, full-history disclosure). Tests: participant reads and posts, turn runs as the poster with the poster's connectors, removal cuts access mid-turn (R5).
-5. **Teams and Team audience** (after the teams owner is decided). Tests: team member yes, other team no, team removal revokes.
+5. **Team admin screens and writers** (tables, helpers and the Team read grant are already in slice 1). Tests: only admins create, add, remove or archive; removal and archive revoke at once; chat tool and screen call the same internal mutations.
 6. **Guests** (`threadGuests`, accept through Clerk-verified mirror, guest read view, email behind flag off, `threadGuestEvents`). Tests: wrong address, unverified address, forwarded link, expiry boundary, revoke, double accept, guest cannot reach any other thread, module, agent, settings or API; fetch never called with flag off. Guest post stays off until guest AI billing is decided.
 7. **Admin read** (`adminReadThread`, open mutation, audit window, notices). Ships disabled; enabling is a separate reviewed commit after section 6. Tests: cross-workspace admin denied, platform admin denied, personal and pre-join chats denied, every open writes a row, admin never appears as a participant.
 8. **Narrow the old share link** if David approves section 5's proposal.
@@ -184,9 +199,8 @@ Before later slices:
 7. Public snapshot links (off; not decided).
 8. Record snapshots in shared chats (proposal only).
 9. Notice period and member-visible audit for admin read (section 6, items 3 to 5).
-10. Who owns `teams` / `teamMembers`.
-11. Narrowing the existing share link in invite-only mode (section 5).
-12. Leaning items: a free verified account to view a private invite; "Shared with me" persisting after leaving; optional onboarding and beta application for invitees; the one-question share prompt (invite to workspace vs share this chat).
+10. Narrowing the existing share link in invite-only mode (section 5).
+11. Leaning items: a free verified account to view a private invite; "Shared with me" persisting after leaving; optional onboarding and beta application for invitees; the one-question share prompt (invite to workspace vs share this chat).
 
 ## 11. Risks
 
@@ -197,4 +211,4 @@ Before later slices:
 - **Reactive cost (R1).** Shared lists must be indexed and paginated; participant changes must not invalidate the owner's sidebar query.
 - **Guest token handling.** Raw tokens in logs, referrers or analytics. Mitigation: hash at rest, no logging, `Referrer-Policy: no-referrer` on the accept page, tests from beta-core-sources P0 rows.
 - **Stale identity.** Webhook mirror lag after an email change lets a guest keep access briefly. Mitigation: re-check the mirror on each guest read; documented freshness window.
-- **Merge collisions.** Schema spreads and `_generated` are merged at integration by the lead. Mitigation: all additions optional and in `sharing/tables.ts` plus three thread fields.
+- **Merge collisions.** Schema spreads and `_generated` are merged at integration by the lead. Mitigation: all additions optional and in `sharing/tables.ts` plus three thread fields; new thread indexes staged.
