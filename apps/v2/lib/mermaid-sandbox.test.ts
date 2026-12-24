@@ -1,0 +1,128 @@
+// @ts-expect-error Bun provides this module to its test runner; the Next app
+// intentionally does not include Bun's ambient types in its client tsconfig.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+
+import { readRenderRequest } from "./mermaid-frame";
+import { renderMermaidInFrame } from "./mermaid-sandbox";
+
+/* A fake page and frame on a virtual clock. The frame behaves like the real
+   one: it says ready once loaded and draws one request at a time, each taking
+   `renderMs`. */
+type Timer = { at: number; seq: number; run: () => void };
+let now = 0;
+let seq = 0;
+let timers: Timer[] = [];
+let listener: ((event: { source: unknown; data: unknown }) => void) | null = null;
+let renderMs = 10_000;
+let frameAnswers = true;
+let busyUntil = 0;
+const sent: number[] = [];
+
+const frameWindow = {
+  postMessage(data: unknown) {
+    const request = readRenderRequest(data);
+    if (!request) return;
+    sent.push(request.id);
+    if (!frameAnswers) return;
+    busyUntil = Math.max(now, busyUntil) + renderMs;
+    later(busyUntil - now, () =>
+      deliver({ type: "whirl-mermaid-result", id: request.id, svg: `<svg id="r${request.id}"></svg>` }),
+    );
+  },
+};
+
+function later(ms: number, run: () => void): number {
+  const timer = { at: now + ms, seq: ++seq, run };
+  timers.push(timer);
+  return timer.seq;
+}
+
+function deliver(data: unknown) {
+  listener?.({ source: frameWindow, data });
+}
+
+async function flush() {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+}
+
+async function advance(ms: number) {
+  const end = now + ms;
+  await flush();
+  for (;;) {
+    timers.sort((a, b) => a.at - b.at || a.seq - b.seq);
+    const next = timers[0];
+    if (!next || next.at > end) break;
+    timers.shift();
+    now = next.at;
+    next.run();
+    await flush();
+  }
+  now = end;
+  await flush();
+}
+
+const saved = { window: (globalThis as Record<string, unknown>).window, document: (globalThis as Record<string, unknown>).document };
+
+beforeAll(() => {
+  (globalThis as Record<string, unknown>).window = {
+    setTimeout: (run: () => void, ms: number) => later(ms, run),
+    clearTimeout: (id: number) => {
+      timers = timers.filter((timer) => timer.seq !== id);
+    },
+    addEventListener: (_type: string, fn: typeof listener) => {
+      listener = fn;
+    },
+    removeEventListener: () => {
+      listener = null;
+    },
+  };
+  (globalThis as Record<string, unknown>).document = {
+    createElement: () => ({
+      style: {},
+      setAttribute() {},
+      remove() {},
+      contentWindow: frameWindow,
+    }),
+    body: {
+      appendChild() {
+        later(50, () => deliver({ type: "whirl-mermaid-ready" }));
+      },
+    },
+  };
+});
+
+afterAll(() => {
+  Object.assign(globalThis, saved);
+});
+
+describe("renderMermaidInFrame", () => {
+  test("five diagrams queued at once, 10 s each, all draw", async () => {
+    renderMs = 10_000;
+    const results = Promise.all([0, 1, 2, 3, 4].map(() => renderMermaidInFrame("flowchart LR\nA-->B", false)));
+    await advance(60_000);
+    const svgs = await results;
+    expect(svgs.every((svg) => typeof svg === "string")).toBe(true);
+  });
+
+  test("a render that never answers gives up after 15 s and the next one still draws", async () => {
+    frameAnswers = false;
+    const stuck = renderMermaidInFrame("flowchart LR\nA-->B", false);
+    await advance(15_001);
+    expect(await stuck).toBeNull();
+    frameAnswers = true;
+    busyUntil = now;
+    const next = renderMermaidInFrame("flowchart LR\nC-->D", false);
+    await advance(10_001);
+    expect(await next).toBe(`<svg id="r${sent.at(-1)}"></svg>`);
+  });
+
+  test("a request still waiting after about 60 s in total gives up", async () => {
+    renderMs = 14_000;
+    const queued = Array.from({ length: 6 }, () => renderMermaidInFrame("flowchart LR\nA-->B", false));
+    await advance(100_000);
+    const svgs = await Promise.all(queued);
+    // 14 s each: the first four finish within 60 s, the later ones hit the cap.
+    expect(svgs.slice(0, 4).every((svg) => typeof svg === "string")).toBe(true);
+    expect(svgs.slice(4)).toEqual([null, null]);
+  });
+});

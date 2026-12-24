@@ -1,7 +1,10 @@
 /* The page half of the Mermaid frame (lib/mermaid-frame.ts): one hidden
-   frame per page, requests numbered and answered by message. Anything that
-   goes wrong (the frame doesn't load, a render takes too long) answers null,
-   and the diagram shows as source. */
+   frame per page, requests numbered and answered by message. The frame draws
+   one diagram at a time, so the page sends one at a time too: each render's
+   15 s limit starts when it is sent, not while it waits behind others, and a
+   request gives up after 60 s in total. Anything that goes wrong (the frame
+   doesn't load, a render takes too long) answers null, and the diagram shows
+   as source. */
 
 import {
   MERMAID_FRAME_PATH,
@@ -12,6 +15,7 @@ import {
 
 const READY_TIMEOUT_MS = 20_000;
 const RENDER_TIMEOUT_MS = 15_000;
+const TOTAL_TIMEOUT_MS = 60_000;
 
 /* Laid out (Mermaid measures text and the gantt chart reads its width) but
    invisible, untouchable and out of the tab order. */
@@ -22,14 +26,53 @@ let frame: HTMLIFrameElement | null = null;
 let ready: Promise<Window> | null = null;
 let markReady: (() => void) | null = null;
 let nextRequestId = 0;
-const pending = new Map<number, (svg: string | null) => void>();
+
+type Job = {
+  request: MermaidRenderRequest;
+  resolve: (svg: string | null) => void;
+  totalTimer: number;
+  renderTimer?: number;
+};
+const waiting: Job[] = [];
+let active: Job | null = null;
+
+function finish(job: Job, svg: string | null) {
+  window.clearTimeout(job.totalTimer);
+  if (job.renderTimer !== undefined) window.clearTimeout(job.renderTimer);
+  const index = waiting.indexOf(job);
+  if (index >= 0) waiting.splice(index, 1);
+  job.resolve(svg);
+  if (active === job) {
+    active = null;
+    void sendNext();
+  }
+}
+
+async function sendNext() {
+  if (active || waiting.length === 0) return;
+  const job = waiting[0];
+  active = job;
+  let target: Window;
+  try {
+    target = await frameWindow();
+  } catch {
+    // teardown() has already answered every job.
+    return;
+  }
+  if (active !== job) return;
+  waiting.shift();
+  job.renderTimer = window.setTimeout(() => finish(job, null), RENDER_TIMEOUT_MS);
+  // The frame is an opaque origin, so there is no origin to name; it holds
+  // nothing, and only its answer through `onMessage` is trusted.
+  target.postMessage(job.request, "*");
+}
 
 function onMessage(event: MessageEvent) {
   if (!frame || event.source !== frame.contentWindow) return;
   const message = readFrameMessage(event.data);
   if (!message) return;
   if (message.type === "whirl-mermaid-ready") markReady?.();
-  else pending.get(message.id)?.(message.svg);
+  else if (active?.request.id === message.id) finish(active, message.svg);
 }
 
 function teardown() {
@@ -38,7 +81,10 @@ function teardown() {
   frame = null;
   ready = null;
   markReady = null;
-  for (const answer of [...pending.values()]) answer(null);
+  const jobs = [...waiting, ...(active ? [active] : [])];
+  waiting.length = 0;
+  active = null;
+  for (const job of jobs) finish(job, null);
 }
 
 function frameWindow(): Promise<Window> {
@@ -70,25 +116,12 @@ function frameWindow(): Promise<Window> {
 
 /** Mermaid's SVG for `code`, drawn in the frame, or null. Not sanitized:
  *  the caller still runs `sanitizeMermaidSvg`. */
-export async function renderMermaidInFrame(code: string, dark: boolean): Promise<string | null> {
-  let target: Window;
-  try {
-    target = await frameWindow();
-  } catch {
-    return null;
-  }
-  const id = nextRequestId++;
+export function renderMermaidInFrame(code: string, dark: boolean): Promise<string | null> {
   return new Promise((resolve) => {
-    const timer = window.setTimeout(() => answer(null), RENDER_TIMEOUT_MS);
-    function answer(svg: string | null) {
-      window.clearTimeout(timer);
-      pending.delete(id);
-      resolve(svg);
-    }
-    pending.set(id, answer);
-    const request: MermaidRenderRequest = { type: "whirl-mermaid-render", id, code, dark };
-    // The frame is an opaque origin, so there is no origin to name; it holds
-    // nothing, and only its answer through `onMessage` is trusted.
-    target.postMessage(request, "*");
+    const request: MermaidRenderRequest = { type: "whirl-mermaid-render", id: nextRequestId++, code, dark };
+    const job: Job = { request, resolve, totalTimer: 0 };
+    job.totalTimer = window.setTimeout(() => finish(job, null), TOTAL_TIMEOUT_MS);
+    waiting.push(job);
+    void sendNext();
   });
 }
