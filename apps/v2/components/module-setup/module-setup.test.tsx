@@ -1,0 +1,242 @@
+// @ts-expect-error Bun provides this module to its test runner; the Next app
+// intentionally does not include Bun's ambient types in its client tsconfig.
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { getComposerDraft, setComposerDraft } from "@/lib/composer-draft";
+import {
+  ALL_MODULES,
+  chatFaceOffersSetup,
+  modulePrefsState,
+  NO_MODULES,
+  saveLabel,
+  shouldOfferSetup,
+  visibleModules,
+  type ModulePrefs,
+  type ModulePrefsState,
+} from "@/lib/module-preferences";
+import { dismissalKey } from "@/lib/module-setup-dismissal";
+import type { AccessMe } from "@/lib/team-access";
+import { mobileSections } from "../mobile/tab-sections";
+import { SidebarModulesCardView } from "../settings/sidebar-modules-card";
+import { ModuleSetupOfferView } from "./module-setup-offer";
+
+/* What chat-first setup promises a person: their navigation stays as it was
+   until they choose, a choice of both, one or neither shows exactly that on
+   desktop and phone, Team never moves, and the home chat offers the choice
+   quietly without ever standing in the composer's way. */
+
+const text = (markup: string) =>
+  markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+const noop = () => {};
+
+const member: AccessMe = {
+  signedIn: true,
+  mode: "invite_only",
+  member: { workspaceId: "ws_1", workspaceName: "Acme", role: "member", email: "a@acme.com" },
+  pendingRequest: null,
+};
+const configured = (prefs: ModulePrefs): ModulePrefsState => ({ kind: "configured", workspaceId: "ws_1", prefs });
+const unconfigured: ModulePrefsState = { kind: "unconfigured", workspaceId: "ws_1" };
+const loading: ModulePrefsState = { kind: "loading", workspaceId: "ws_1" };
+const ONLY_REQUESTS: ModulePrefs = { orders: false, requests: true };
+
+describe("who has module preferences", () => {
+  test("only a signed-in member with a workspace", () => {
+    expect(modulePrefsState(member, null).kind).toBe("unconfigured");
+    expect(modulePrefsState(undefined, null).kind).toBe("ineligible");
+    expect(modulePrefsState({ ...member, signedIn: false }, null).kind).toBe("ineligible");
+    expect(modulePrefsState({ ...member, member: null }, null).kind).toBe("ineligible");
+    expect(modulePrefsState({ ...member, member: { ...member.member!, workspaceId: null } }, null).kind).toBe("ineligible");
+    expect(modulePrefsState({ ...member, member: null, platformAdmin: true }, null).kind).toBe("ineligible");
+  });
+
+  test("still loading, failed or malformed reads as loading, never as a choice", () => {
+    expect(modulePrefsState(member, undefined).kind).toBe("loading");
+    expect(modulePrefsState(member, { orders: "yes", requests: true }).kind).toBe("loading");
+    expect(modulePrefsState(member, ONLY_REQUESTS)).toEqual(configured(ONLY_REQUESTS));
+  });
+});
+
+describe("navigation before and after a choice", () => {
+  test("a member who never chose keeps Orders and Requests while loading and after", () => {
+    expect(visibleModules(true, loading)).toEqual(ALL_MODULES);
+    expect(visibleModules(true, unconfigured)).toEqual(ALL_MODULES);
+    /* The platform admin visiting without a seat keeps today's rows too. */
+    expect(visibleModules(true, { kind: "ineligible" })).toEqual(ALL_MODULES);
+  });
+
+  test("off the team nothing appears, whatever was saved", () => {
+    expect(visibleModules(false, configured(ALL_MODULES))).toEqual(NO_MODULES);
+  });
+
+  test("both, one or neither shows exactly that", () => {
+    expect(visibleModules(true, configured(ALL_MODULES))).toEqual(ALL_MODULES);
+    expect(visibleModules(true, configured(ONLY_REQUESTS))).toEqual(ONLY_REQUESTS);
+    expect(visibleModules(true, configured(NO_MODULES))).toEqual(NO_MODULES);
+  });
+});
+
+describe("phone tab bar", () => {
+  const nav = (prefs: ModulePrefs, team = true) => ({ ...prefs, team });
+
+  test("a member who never chose sees the same bar as before", () => {
+    const { tabs, more } = mobileSections(nav(visibleModules(true, unconfigured)), false);
+    expect(tabs).toEqual(["chat", "history", "orders", "integrations", "settings"]);
+    expect(more).toEqual(["requests", "team", "settings"]);
+  });
+
+  test("chat only drops Orders and Requests and keeps Team and Settings", () => {
+    const { tabs, more } = mobileSections(nav(NO_MODULES), false);
+    expect(tabs).toEqual(["chat", "history", "integrations", "settings"]);
+    expect(more).toEqual(["team", "settings"]);
+  });
+
+  test("both shows Orders as a tab and Requests under More", () => {
+    const { tabs, more } = mobileSections(nav(ALL_MODULES), false);
+    expect(tabs).toContain("orders");
+    expect(more).toContain("requests");
+  });
+
+  test("one module shows only that one", () => {
+    const { tabs, more } = mobileSections(nav(ONLY_REQUESTS), false);
+    expect(tabs).not.toContain("orders");
+    expect(more).toEqual(["requests", "team", "settings"]);
+  });
+
+  test("off the team: plain Settings tab, no More; incognito still hides history", () => {
+    const { tabs, more } = mobileSections(nav(NO_MODULES, false), true);
+    expect(tabs).toEqual(["chat", "integrations", "settings"]);
+    expect(more).toBeNull();
+  });
+});
+
+describe("when the home chat offers setup", () => {
+  const base = { state: unconfigured, dismissed: false, draft: "", expanded: false };
+
+  test("only to a member who never chose and didn't wave it off", () => {
+    expect(shouldOfferSetup(base)).toBe(true);
+    expect(shouldOfferSetup({ ...base, dismissed: true })).toBe(false);
+    expect(shouldOfferSetup({ ...base, state: loading })).toBe(false);
+    expect(shouldOfferSetup({ ...base, state: { kind: "ineligible" } })).toBe(false);
+    expect(shouldOfferSetup({ ...base, state: configured(NO_MODULES) })).toBe(false);
+  });
+
+  test("steps aside for a typed or prefilled draft unless already opened", () => {
+    expect(shouldOfferSetup({ ...base, draft: "need a walk-in tech" })).toBe(false);
+    expect(shouldOfferSetup({ ...base, draft: "   " })).toBe(true);
+    expect(shouldOfferSetup({ ...base, draft: "need a walk-in tech", expanded: true })).toBe(true);
+  });
+});
+
+describe("where the chat face may hold the setup", () => {
+  test("only a fresh signed-in home chat", () => {
+    expect(chatFaceOffersSetup({ inThread: false, incognito: false, signedIn: true })).toBe(true);
+    /* An open thread, new or existing, is the chat itself. */
+    expect(chatFaceOffersSetup({ inThread: true, incognito: false, signedIn: true })).toBe(false);
+    expect(chatFaceOffersSetup({ inThread: false, incognito: true, signedIn: true })).toBe(false);
+    expect(chatFaceOffersSetup({ inThread: true, incognito: true, signedIn: true })).toBe(false);
+    expect(chatFaceOffersSetup({ inThread: false, incognito: false, signedIn: false })).toBe(false);
+  });
+
+  test("a prefill landing in the composer hides the chip", () => {
+    const base = { state: unconfigured, dismissed: false, expanded: false };
+    setComposerDraft("");
+    expect(shouldOfferSetup({ ...base, draft: getComposerDraft() })).toBe(true);
+    /* What chat-view does with a marketing or share-sheet prefill. */
+    setComposerDraft("Find a Hobart dishwasher tech near 94566");
+    expect(shouldOfferSetup({ ...base, draft: getComposerDraft() })).toBe(false);
+    setComposerDraft("");
+  });
+});
+
+describe("Not now is per person and workspace", () => {
+  test("two teammates on one device get separate keys, with no email in them", () => {
+    const sam = dismissalKey("user_sam", "ws_1");
+    const lee = dismissalKey("user_lee", "ws_1");
+    expect(sam).not.toBe(lee);
+    expect(dismissalKey("user_sam", "ws_2")).not.toBe(sam);
+    expect(sam).not.toContain("@");
+  });
+
+  test("an unknown user or workspace has no key, so nothing is offered", () => {
+    expect(dismissalKey(null, "ws_1")).toBeNull();
+    expect(dismissalKey("user_sam", null)).toBeNull();
+  });
+});
+
+describe("home chat setup", () => {
+  const offer = (props: Partial<Parameters<typeof ModuleSetupOfferView>[0]> = {}) =>
+    renderToStaticMarkup(
+      <ModuleSetupOfferView
+        expanded
+        choice={NO_MODULES}
+        pending={false}
+        error={null}
+        onExpand={noop}
+        onToggle={noop}
+        onSave={noop}
+        onDismiss={noop}
+        {...props}
+      />,
+    );
+
+  test("starts as one quiet chip with a way to hide it", () => {
+    const out = offer({ expanded: false });
+    expect(text(out)).toContain("Set up your sidebar");
+    expect(out).toContain('aria-label="Hide sidebar setup"');
+    expect(text(out)).not.toContain("Orders");
+  });
+
+  test("opened, it starts chat only and offers both modules as toggles", () => {
+    const out = offer();
+    expect(text(out)).toContain("What do you want in your sidebar?");
+    expect(text(out)).toContain("Orders");
+    expect(text(out)).toContain("Requests");
+    expect(out.match(/aria-pressed="false"/g)?.length).toBe(2);
+    expect(text(out)).toContain("Keep it chat only");
+    expect(text(out)).toContain("Not now");
+    expect(text(out)).toContain("Change it anytime in Settings.");
+  });
+
+  test("the save button names what it will do for both, one or neither", () => {
+    expect(text(offer({ choice: ALL_MODULES }))).toContain("Show Orders and Requests");
+    expect(offer({ choice: ALL_MODULES }).match(/aria-pressed="true"/g)?.length).toBe(2);
+    expect(saveLabel({ orders: true, requests: false })).toBe("Show Orders");
+    expect(saveLabel(ONLY_REQUESTS)).toBe("Show Requests");
+    expect(saveLabel(NO_MODULES)).toBe("Keep it chat only");
+  });
+
+  test("a failed save explains itself", () => {
+    const out = offer({ error: "Couldn't save your sidebar. Check your connection and try again." });
+    expect(out).toContain('role="alert"');
+    expect(text(out)).toContain("Couldn't save your sidebar.");
+  });
+
+  test("copy promises nothing the app doesn't do", () => {
+    const out = text(offer());
+    expect(out).toContain("Nothing is bought automatically.");
+    expect(out).toContain("Nothing is sent to the company automatically yet.");
+    expect(out).not.toMatch(/\brole\b|dispatch|\u2014/i);
+  });
+});
+
+describe("Settings sidebar card", () => {
+  const card = (value: ModulePrefs, isConfigured: boolean) =>
+    renderToStaticMarkup(
+      <SidebarModulesCardView value={value} configured={isConfigured} error={null} onChange={noop} />,
+    );
+
+  test("before a choice, both switches are on and it says why", () => {
+    const out = card(ALL_MODULES, false);
+    expect(out.match(/aria-checked="true"/g)?.length).toBe(2);
+    expect(text(out)).toContain("You haven't picked yet, so both show.");
+  });
+
+  test("chat only shows both off and keeps links working", () => {
+    const out = card(NO_MODULES, true);
+    expect(out.match(/aria-checked="false"/g)?.length).toBe(2);
+    expect(out).toContain('aria-label="Show Orders in the sidebar"');
+    expect(text(out)).toContain("Hidden tools still open from links.");
+  });
+});

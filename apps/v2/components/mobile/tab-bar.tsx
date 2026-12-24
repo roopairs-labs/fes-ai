@@ -14,7 +14,7 @@ import {
 
 import { useIncognitoState } from "@/lib/incognito";
 import { useExpiredIntegrations } from "@/lib/integrations-data";
-import { useTeamAccess } from "@/lib/team-context";
+import { useNavModules } from "@/lib/module-preferences-data";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useView } from "@/lib/view";
+import { mobileSections, type TabKey } from "./tab-sections";
 
 /* The phone's navigation. A 20rem drawer is a desktop rail in a costume —
    it hides where you are, it takes a reach to the far corner to open, and
@@ -34,7 +35,7 @@ import { useView } from "@/lib/view";
  * rail is right there. */
 
 type Tab = {
-  key: "chat" | "orders" | "history" | "integrations" | "settings";
+  key: TabKey;
   label: string;
   icon: Icon;
 };
@@ -65,13 +66,13 @@ export function MobileTabBar() {
     openIntegrations,
     openSettings,
   } = useView();
-  const access = useTeamAccess();
-  const onTeam = access?.member != null || access?.platformAdmin === true;
+  const nav = useNavModules();
   const expiredIntegrations = useExpiredIntegrations();
   /* Incognito hides history the same way it hides the rail: the mode is a
      room with no record in it, and a tab straight into the transcript list
      would be the one door that undoes that. */
   const { enabled: incognito } = useIncognitoState();
+  const { tabs, more } = mobileSections(nav, incognito);
 
   const moreActive = settingsOpen || teamOpen || requestsOpen;
   const active = ordersOpen
@@ -108,9 +109,8 @@ export function MobileTabBar() {
       className="mobile-tab-bar flex shrink-0 items-stretch gap-1 border-t border-border bg-background px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:hidden"
     >
       {TABS.map((tab) => {
-        if (tab.key === "history" && incognito) return null;
-        if (tab.key === "orders" && !onTeam) return null;
-        if (tab.key === "settings" && onTeam) {
+        if (!tabs.includes(tab.key)) return null;
+        if (tab.key === "settings" && more) {
           return (
             <DropdownMenu key="more">
               <DropdownMenuTrigger
@@ -124,9 +124,11 @@ export function MobileTabBar() {
                 <span className="text-[10.5px]/3 tracking-tight">More</span>
               </DropdownMenuTrigger>
               <DropdownMenuContent side="top" align="end" className="w-48">
-                <DropdownMenuItem className="min-h-11" onClick={openRequests}>
-                  <IconClipboardList /> Service requests
-                </DropdownMenuItem>
+                {more.includes("requests") && (
+                  <DropdownMenuItem className="min-h-11" onClick={openRequests}>
+                    <IconClipboardList /> Service requests
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem className="min-h-11" onClick={openTeam}>
                   <IconUsersGroup /> Team
                 </DropdownMenuItem>
