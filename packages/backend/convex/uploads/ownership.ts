@@ -756,9 +756,10 @@ export const sweepOrphans = internalMutation({
       .take(SWEEP_BATCH);
     let files = 0;
     for (const row of orphans) {
-      // A chat shows it, so it was attached (every path that records a chat
-      // marks it attached in the same write): mark it and leave it.
-      if (row.threadIds && row.threadIds.length > 0) {
+      // A chat shows it (every path that records a chat marks it attached
+      // in the same write), it overflowed, or it is a logo or banner: mark
+      // it attached and leave it.
+      if ((row.threadIds?.length ?? 0) > 0 || row.threadsOverflow || row.branding) {
         await ctx.db.patch(row._id, { attachedAt: now });
         continue;
       }

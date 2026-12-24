@@ -1711,6 +1711,46 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     },
   );
 
+  test("repair keeps a row that lists a chat, overflowed or is a logo but was never marked attached; the sweep leaves it", async () => {
+    const t = setup();
+    const chat = await busyChat(t);
+    const listed = await uploadAs(t, "ann");
+    const overflowed = await uploadAs(t, "ann");
+    const logo = await uploadAs(t, "ann");
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("uploads").collect();
+      const of = (id: Id<"_storage">) => rows.find((r) => r.storageId === id)!._id;
+      await ctx.db.patch(of(listed), { threadIds: [chat.threadId] });
+      await ctx.db.patch(of(overflowed), { threadsOverflow: true });
+      await ctx.db.patch(of(logo), { branding: true });
+    });
+    await t.mutation(internal.uploads.migrate.untrackAfterRollback, {});
+    await sweepLater(t);
+    for (const id of [listed, overflowed, logo]) {
+      expect(await exists(t, id)).toBe(true);
+      expect(await rowOf(t, id)).toEqual(expect.objectContaining({ attachedAt: expect.any(Number) }));
+      expect((await rowOf(t, id))?.threadIds).toBeUndefined();
+    }
+  });
+
+  test("the sweep never takes a logo or banner, even one never marked attached", async () => {
+    const t = setup();
+    const logo = await uploadAs(t, "ann");
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.query("uploads").collect()).find((r) => r.storageId === logo)!;
+      await ctx.db.patch(row._id, { branding: true, threadIds: undefined });
+    });
+    await sweepLater(t);
+    expect(await exists(t, logo)).toBe(true);
+  });
+
+  test("a repair started right after a row was written still covers it", async () => {
+    const t = setup();
+    const id = await uploadAs(t, "ann");
+    await t.mutation(internal.uploads.migrate.untrackAfterRollback, {});
+    expect((await rowOf(t, id))?.threadIds).toBeUndefined();
+  });
+
   test("untrackAfterRollback fixes its cutoff at the start and leaves rows written after it", async () => {
     const t = setup();
     const before = await uploadAs(t, "ann");

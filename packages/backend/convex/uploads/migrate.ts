@@ -35,11 +35,14 @@ export const TRACKING_HEALTH_PAGE = 1000;
 /** Bytes one trackingHealth (or untrackAfterRollback batch) reads at most,
  *  well under a transaction's 16 MiB. */
 const MAX_BYTES_READ = 4 * 1024 * 1024;
+const CUTOFF_SLACK_MS = 1000;
 
 /**
  * Clears threadIds (and threadsOverflow) on every uploads row created before
- * `cutoff`, a batch at a time, scheduling the next batch until done. The
- * first call fixes the cutoff at its start and returns it; rows written
+ * `cutoff`, a batch at a time, scheduling the next batch until done. A row
+ * that lists a chat, overflowed or is a logo but has no attachedAt gets
+ * attachedAt first, so the sweep never takes it once the list is gone. The
+ * first call fixes the cutoff (a second past its start) and returns it; rows written
  * after it (by this build, tracking correctly) are not visited, so the run
  * always ends. The runbook keeps FES_UPLOAD_REFERENCE_DELETES off throughout,
  * so writes during the run can't delete anything.
@@ -48,15 +51,25 @@ export const untrackAfterRollback = internalMutation({
   args: { cursor: v.optional(v.union(v.string(), v.null())), cutoff: v.optional(v.number()) },
   returns: v.object({ untracked: v.number(), done: v.boolean(), cutoff: v.number() }),
   handler: async (ctx, args) => {
-    const cutoff = args.cutoff ?? Date.now();
+    // A second past the start: a row created in the same millisecond as the
+    // start is still covered, and untracking a newer row only keeps its bytes.
+    const cutoff = args.cutoff ?? Date.now() + CUTOFF_SLACK_MS;
     const page = await ctx.db
       .query("uploads")
       .withIndex("by_creation_time", (q) => q.lt("_creationTime", cutoff))
       .paginate({ cursor: args.cursor ?? null, numItems: BATCH, maximumBytesRead: MAX_BYTES_READ });
     let untracked = 0;
+    const now = Date.now();
     for (const row of page.page) {
       if (row.threadIds === undefined && row.threadsOverflow === undefined) continue;
-      await ctx.db.patch(row._id, { threadIds: undefined, threadsOverflow: undefined });
+      // The chat list (or overflow, or branding) is what keeps a row the
+      // sweep would otherwise take; once it's cleared, attachedAt has to.
+      const inUse = (row.threadIds?.length ?? 0) > 0 || Boolean(row.threadsOverflow) || Boolean(row.branding);
+      await ctx.db.patch(row._id, {
+        threadIds: undefined,
+        threadsOverflow: undefined,
+        ...(row.attachedAt === undefined && inUse ? { attachedAt: now } : {}),
+      });
       untracked += 1;
     }
     if (!page.isDone) {
