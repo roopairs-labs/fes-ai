@@ -206,3 +206,8 @@ This leaves `status`, `tables`, `functionSpec` and `insights` (schema, function 
 2. Beta hardening: P1-1, P1-2, P1-3, P1-4, P1-6, P1-7 (procurement and serviceRequests first), P1-9.
 3. Before chat gets order/request tools: P1-5 parity refactor and test.
 4. After beta: upgrade (section 5), R1/R4/R9/R10 lints, Aggregate and rate limiter, skills consolidation, MCP config.
+
+## 8. Known limits (updated 2026-12-24)
+
+- **MCP cancellation is client-side only.** The in-house MCP client (`inference/mcp.ts`) is plain `fetch`, so it takes an `AbortSignal`. The chat turn's abort controller (fired on a user stop or when the access gate denies) reaches every MCP request through `createMcpGatewayTools({ signal })` and the authoring-time binding read, and fetch rejects a `tools/call` in flight at once (tests/mcpAbort.test.ts). What it cannot do is recall a request the server already received: MCP over Streamable HTTP has no acknowledged cancel for a single POST, so an approved call cancelled after `tools/call` left settles as outcome `unknown` (never `cancelled`) and is not retried on its own. A call cancelled before it left settles as `not_sent`.
+- **Binding reads only run tools the server marks read-only.** Chart and React artifact bindings (`inference/bindingRead.ts`) list the server's tools and run a tool only when `isReadOnlyTool` passes (`annotations.readOnlyHint === true` or `READ_ONLY_TOOL_ALLOWLIST`, which is empty). A binding to a server that does not annotate its tools is refused until someone adds the tool to the allowlist after checking it cannot change anything. Each uncached binding read now costs one extra `tools/list` round trip; the 60 s cache and per-scope budget still apply.
