@@ -5,6 +5,7 @@ import { modelKeyTables } from "./modelKeys/tables";
 import { slotTables } from "./slots/tables";
 import { connectorTables } from "./connectors/tables";
 import { agentTables } from "./agentKit/tables";
+import { membershipTables } from "./membership/tables";
 import {
   composioInstallValidator,
   legacyComposioInstallValidator,
@@ -34,6 +35,7 @@ export default defineSchema({
   ...freeTierTables,
   ...connectorTables,
   ...agentTables,
+  ...membershipTables,
   threads: defineTable({
     userId: v.string(),
     title: v.string(),
