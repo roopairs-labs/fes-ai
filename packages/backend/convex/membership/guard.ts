@@ -640,6 +640,22 @@ export const mutation = ((definition: AnyDefinition) =>
   markGuarded(
     baseMutation(guardDefinition(definition) as never),
   )) as typeof baseMutation;
+/** Preferences and other personal settings must not enroll the caller.
+ * Unlike the default mutation gate, require a real seat in either mode. */
+export const existingSeatMutation = ((definition: AnyDefinition) => {
+  const def = typeof definition === "function" ? { handler: definition } : definition;
+  return markGuarded(baseMutation({
+    ...def,
+    handler: async (ctx: MutationCtx, args: unknown) => {
+      const identity = await requireIdentity(ctx);
+      if (!(await activeMembershipFor(ctx, identity.subject))) {
+        throw membershipError("NOT_A_MEMBER");
+      }
+      return await def.handler(ctx, args);
+    },
+  } as never));
+}) as typeof baseMutation;
+
 export const action = ((definition: AnyDefinition) =>
   markGuarded(baseAction(guardDefinition(definition) as never))) as typeof baseAction;
 export const queryGeneric = ((definition: AnyDefinition) =>
