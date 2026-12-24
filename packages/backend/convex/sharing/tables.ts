@@ -18,18 +18,24 @@ export const sharingTables = {
     archivedAt: v.optional(v.number()),
   }).index("by_workspace", ["workspaceId"]),
 
+  /* One row per (team, user), ever. Removing sets active false and
+     removedAt; adding again reactivates the same row (sharing/teams.ts
+     addTeamMember), so removed history can never crowd out an active team
+     or produce a duplicate. Reads use the active indexes only. */
   teamMembers: defineTable({
     teamId: v.id("teams"),
     // Copied from the team so "my teams in this workspace" is one index read.
     workspaceId: v.id("workspaces"),
     userId: v.string(),
+    active: v.boolean(),
     addedBy: v.string(),
     addedAt: v.number(),
     removedAt: v.optional(v.number()),
+    removedBy: v.optional(v.string()),
   })
     .index("by_team_user", ["teamId", "userId"])
-    .index("by_workspace_user", ["workspaceId", "userId"])
-    .index("by_team", ["teamId"]),
+    .index("by_workspace_user_active", ["workspaceId", "userId", "active"])
+    .index("by_team_active", ["teamId", "active"]),
 
   /* One row each time a workspace admin opens a chat through the audited,
      read-only admin path. Queries cannot write, so the open mutation writes
