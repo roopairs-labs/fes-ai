@@ -184,6 +184,10 @@ async function mcpFetch(
    *  fetch, after the access check, so nothing can change in between
    *  except within this one read. */
   beforeSend?: () => Promise<RecheckResult>,
+  /** False hands a 3xx back to the caller instead of following it. A
+   *  tools/call POST is never replayed to a new URL: the first one may
+   *  already have acted. Handshake and listing still follow redirects. */
+  followRedirects = true,
 ): Promise<Response> {
   let current = new URL(url);
   for (let hop = 0; ; hop += 1) {
@@ -199,7 +203,7 @@ async function mcpFetch(
     const res = await fetch(current, { ...init, redirect: "manual" });
     const location =
       res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
-    if (!location) return res;
+    if (!location || !followRedirects) return res;
     const next = new URL(location, current);
     if (next.origin !== current.origin) {
       throw new Error(
@@ -300,8 +304,15 @@ function withTimeout(outer?: AbortSignal): { signal: AbortSignal; done: () => vo
  *  after dispatch, an HTTP 5xx reply, or a reply with no JSON-RPC response in
  *  it. The server may have acted, so an approved call records outcome
  *  "unknown". */
-/** The call's last check (McpCallDecision.recheck) refused it before the
- *  tools/call request left: nothing was sent. */
+/** What the model reads when a tools/call request left but its result
+ *  can't be confirmed (for example, refused on a redirect hop). */
+export function sentUnconfirmedMessage(integration: string, tool: string): string {
+  return `"${tool}" on ${integration} was sent, but its result couldn't be confirmed, so it may or may not have happened. Do not run it again. Tell the user to check the connected app before trying again.`;
+}
+
+/** The call's last check (McpCallDecision.recheck) refused a tools/call
+ *  hop before it was handed to fetch. Nothing was sent unless an earlier
+ *  hop (before a redirect) already left; the gateway tells them apart. */
 export class McpCallRefusedError extends Error {
   constructor(readonly refusal: RecheckRefusal) {
     super(refusal.reason);
@@ -313,6 +324,16 @@ export class McpDeliveryUnknownError extends McpFailureError {
   constructor(diagnostic: McpFailureDiagnostic) {
     super(diagnostic);
     this.name = "McpDeliveryUnknownError";
+  }
+}
+
+/** A tools/call answered with a redirect, which is never followed for the
+ *  call: it was sent, and what the server did is unknown. Not a server
+ *  fault, so the gateway records no connection error for it. */
+export class McpRedirectNotFollowedError extends McpDeliveryUnknownError {
+  constructor(diagnostic: McpFailureDiagnostic) {
+    super(diagnostic);
+    this.name = "McpRedirectNotFollowedError";
   }
 }
 
@@ -509,7 +530,22 @@ export async function mcpCallTool(
     }, beforeRequest, () => {
       dispatched = true;
       onCallSent?.();
-    }, beforeCall);
+    }, beforeCall, false);
+    if (res.status >= 300 && res.status < 400) {
+      // Never re-POSTed (mcpFetch above): the request already left and the
+      // server may have acted before redirecting, so the outcome is unknown.
+      throw new McpRedirectNotFollowedError(
+        createMcpFailureDiagnostic({
+          operation: toolName,
+          status: res.status,
+          reason: `The integration answered ${toolName} with a redirect, which isn't followed for actions, so its result couldn't be confirmed.`,
+          retrySafe: false,
+          retryGuidance:
+            "The request was sent, but we couldn't confirm the result. Do not run it again; ask the user to check the connected app before trying again.",
+          requestWasSent: true,
+        }),
+      );
+    }
     if (!res.ok) {
       const diagnostic = await diagnosticFromHttpResponse(toolName, res);
       // A 5xx (a gateway's 502/503/504 included) can come from a proxy after
@@ -1051,9 +1087,29 @@ export function createMcpGatewayTools({
       } catch (error) {
         if (isAccessDenial(error)) return endedForAccess();
         if (error instanceof McpAbortedError) return cancelled();
+        if (error instanceof McpRedirectNotFollowedError) {
+          // Sent, then redirected: never re-POSTed, outcome unknown. Access
+          // that ended meanwhile still ends the turn (same unknown outcome).
+          if (!(await dispatchAllowed())) return endedForAccess();
+          await settle?.({ ok: false, delivery: "unknown" });
+          return fail(server.name, error.diagnostic);
+        }
         if (error instanceof McpCallRefusedError) {
-          // Stopped at the last check: nothing left, so the approval closes
-          // as not sent and the chip says why.
+          if (callSent) {
+            // Refused on a redirect hop: the first tools/call POST already
+            // left and may have acted, so this is unknown, never "nothing
+            // changed".
+            await settle?.({ ok: false, delivery: "unknown" });
+            await onToolResult({
+              server: server.name,
+              tool: toolName,
+              ok: false,
+              error: "Sent, but couldn't confirm the result",
+            });
+            return sentUnconfirmedMessage(server.name, toolName);
+          }
+          // Stopped at the last check before anything left, so the approval
+          // closes as not sent and the chip says why.
           await settle?.({ ok: false, delivery: "not_sent" });
           await onToolResult({
             server: server.name,

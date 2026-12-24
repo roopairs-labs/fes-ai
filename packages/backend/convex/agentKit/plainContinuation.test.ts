@@ -45,6 +45,9 @@ let sent: { name: string; args: unknown }[] = [];
  *  before the call itself is sent. */
 let duringCallHandshake: (() => Promise<void>) | null = null;
 let listed = false;
+/** Set to answer the next tools/call with a 307 (after running the hook):
+ *  the POST reached the server, which may have acted on it. */
+let redirectNextCall: (() => Promise<void>) | null = null;
 /** Handshake acks the fake server saw: one per listing, one per call. */
 let acks = 0;
 /** Arm duringCallHandshake for the next gateway call. */
@@ -59,6 +62,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   sent = [];
   duringCallHandshake = null;
+  redirectNextCall = null;
   listed = false;
   acks = 0;
   vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -84,6 +88,12 @@ beforeEach(() => {
     }
     if (body.method === "tools/call") {
       sent.push({ name: body.params?.name ?? "", args: body.params?.arguments });
+      if (redirectNextCall) {
+        const hook = redirectNextCall;
+        redirectNextCall = null;
+        await hook();
+        return new Response(null, { status: 307, headers: { location: `${MAIL_URL}/v2` } });
+      }
       return reply({ content: [{ type: "text", text: "email sent" }] });
     }
     return new Response("not found", { status: 404 });
@@ -621,4 +631,37 @@ describe("plain-chat continuation, production wiring", () => {
     expect(sent).toEqual([]);
     expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("revoked");
   });
+
+  async function redirectedCall(withSwitch: boolean) {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const continuation = await newestAssistant(t, threadId);
+    redirectNextCall = async () => {
+      if (!withSwitch) return;
+      await t.withIdentity(alice).mutation(api.agents.setThreadAgent, {
+        threadId,
+        agentKey: STARTER_AGENTS[0].key,
+      });
+    };
+    const { result } = await callInTurn(t, continuation.streamId!);
+    const row = await t.run((ctx) => ctx.db.get(approvalId));
+    const card = (await t.run((ctx) => ctx.db.get(row!.assistantId)))?.phases?.find(
+      (phase) => phase.kind === "approval",
+    );
+    return { result, row, card };
+  }
+
+  for (const withSwitch of [false, true]) {
+    test(`a 307 on tools/call${withSwitch ? " plus an agent switch" : ""} is never re-POSTed and reads unknown`, async () => {
+      const { result, row, card } = await redirectedCall(withSwitch);
+      // Exactly one POST reached the server; the redirect was not followed.
+      expect(sent).toHaveLength(1);
+      expect(result).toMatch(/redirect/);
+      expect(result).toMatch(/couldn't confirm the result/);
+      expect(result).not.toMatch(/nothing was changed|was not sent|no provider action was sent/i);
+      expect(row).toMatchObject({ status: "used", outcome: "unknown" });
+      expect(card).toMatchObject({ outcome: "unknown" });
+    });
+  }
 });
