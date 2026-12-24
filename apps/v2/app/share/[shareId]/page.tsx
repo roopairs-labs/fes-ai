@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { SharedThread } from "@/components/share/shared-thread";
+import { ShareAccessGate } from "@/components/team/access-gate-connected";
 import { publicPageMetadata } from "@/lib/seo";
 
 /* The public read-only page for a shared conversation. Lives outside the
@@ -28,5 +29,9 @@ export default async function SharePage({
   params: Promise<{ shareId: string }>;
 }) {
   const { shareId } = await params;
-  return <SharedThread shareId={shareId} />;
+  return (
+    <ShareAccessGate>
+      <SharedThread shareId={shareId} />
+    </ShareAccessGate>
+  );
 }

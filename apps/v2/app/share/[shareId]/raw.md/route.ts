@@ -5,6 +5,7 @@ import {
   buildThreadTranscript,
   type SharedThreadPayload,
 } from "@/lib/thread-transcript";
+import { isAccessError } from "@/lib/team-access";
 
 /* The machine-readable transcript: plain markdown over HTTP, no page
    shell, no client-side hydration — this is the URL the hand-off commands
@@ -30,7 +31,15 @@ export async function GET(
     thread = (await client.query(api.threads.getSharedThread, {
       shareId,
     })) as SharedThreadPayload | null;
-  } catch {
+  } catch (error) {
+    /* Invite only mode: shared chats are for team members, and this route
+       has no session to show. Say so instead of a generic failure. */
+    if (isAccessError(error) || /NOT_SIGNED_IN|Sign in to continue/.test(String((error as Error)?.message))) {
+      return new Response("This chat is in the FES AI private beta. Sign in as a team member to read it.", {
+        status: 403,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
+    }
     return new Response("Couldn't load the transcript. Try again shortly.", {
       status: 502,
     });

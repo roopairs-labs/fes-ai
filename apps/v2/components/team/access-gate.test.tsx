@@ -41,6 +41,19 @@ describe("access gate render", () => {
     expect(gate(undefined)).not.toContain("CHAT APP");
   });
 
+  test("an error or timeout shows Couldn't check your access with Retry, not the app", () => {
+    const out = text(
+      renderToStaticMarkup(
+        <AccessGateView state={accessGate(undefined, { failed: true })} landing={null} requestAccess={null} onRetry={noop}>
+          <p>CHAT APP</p>
+        </AccessGateView>,
+      ),
+    );
+    expect(out).toContain("Couldn't check your access");
+    expect(out).toContain("Retry");
+    expect(out).not.toContain("CHAT APP");
+  });
+
   test("invite only never shows the chat to a signed-out visitor or a non-member", () => {
     const out = gate(me({ signedIn: false }));
     expect(out).toContain("LANDING");
@@ -92,5 +105,35 @@ describe("request access form", () => {
     expect(out).toContain(PENDING_COPY);
     expect(PENDING_COPY).toBe("Thanks. We'll email you when you're in.");
     expect(out).not.toContain('type="submit"');
+  });
+});
+
+describe("shared chat links in invite only mode", () => {
+  test("a signed-out visitor gets the landing page, never the shared content", () => {
+    const out = text(
+      renderToStaticMarkup(
+        <AccessGateView
+          state={accessGate(me({ signedIn: false }))}
+          landing={<BetaLanding onRequestAccess={noop} onSignIn={noop} />}
+          requestAccess={<p>REQUEST</p>}
+        >
+          <p>SHARED CHAT CONTENT</p>
+        </AccessGateView>,
+      ),
+    );
+    expect(out).toContain("Private beta");
+    expect(out).toContain("Request beta access");
+    expect(out).toContain("Sign in");
+    expect(out).not.toContain("SHARED CHAT CONTENT");
+  });
+
+  test("both share pages render inside the access gate, and the raw transcript route refuses with 403", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const file of ["../../app/share/[shareId]/page.tsx", "../../app/share/[shareId]/raw/page.tsx"]) {
+      const src = readFileSync(new URL(file, import.meta.url), "utf8");
+      expect(src).toMatch(/<ShareAccessGate>\s*<Shared(Thread|Transcript) shareId=\{shareId\} \/>\s*<\/ShareAccessGate>/);
+    }
+    const route = readFileSync(new URL("../../app/share/[shareId]/raw.md/route.ts", import.meta.url), "utf8");
+    expect(route).toContain("status: 403");
   });
 });

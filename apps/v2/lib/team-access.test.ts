@@ -1,6 +1,7 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
 import {
   accessGate,
@@ -39,14 +40,33 @@ describe("access gate", () => {
     expect(accessGate(me({ member }))).toBe("open");
   });
 
-  test("not loaded waits, unless this browser last saw a public site or me itself failed", () => {
+  test("slow: still loading shows only the loading screen", () => {
     expect(accessGate(undefined)).toBe("loading");
-    expect(accessGate(undefined, { lastMode: "public" })).toBe("open");
-    expect(accessGate(undefined, { lastMode: "invite_only" })).toBe("loading");
-    expect(accessGate(undefined, { failed: true })).toBe("open");
-    expect(accessGate(undefined, { slow: true })).toBe("open");
-    expect(accessGate(undefined, { slow: true, lastMode: "invite_only" })).toBe("loading");
-    expect(accessGate(me({ member }), { authLoading: true, lastMode: "invite_only" })).toBe("loading");
+    expect(accessGate(me({ mode: "public" }), { authLoading: true })).toBe("loading");
+  });
+
+  test("error or timeout fails closed to the retry screen, never the app", () => {
+    expect(accessGate(undefined, { failed: true })).toBe("error");
+    expect(accessGate(undefined, { timedOut: true })).toBe("error");
+    expect(accessGate(undefined, { authLoading: true, timedOut: true })).toBe("error");
+  });
+
+  test("a fresh answer wins over a timeout that fired first", () => {
+    expect(accessGate(me({ mode: "public" }), { timedOut: true })).toBe("open");
+    expect(accessGate(me({}), { timedOut: true })).toBe("request_access");
+  });
+
+  test("stale cache: no stored mode can open the app (the gate takes no cached input)", () => {
+    // @ts-expect-error lastMode is gone on purpose; a stale "public" must not matter.
+    expect(accessGate(undefined, { lastMode: "public" })).toBe("loading");
+    const src = readFileSync(new URL("./team-access.ts", import.meta.url), "utf8");
+    expect(src).not.toMatch(/localStorage|lastMode/);
+  });
+
+  test("public to invite only: the next me answer closes the app for a non-member", () => {
+    const sequence = [me({ mode: "public" }), me({ mode: "invite_only" }), me({ mode: "invite_only", signedIn: false })];
+    expect(sequence.map((value) => accessGate(value))).toEqual(["open", "request_access", "sign_in"]);
+    expect(accessGate(me({ mode: "invite_only", member }))).toBe("open");
   });
 
   test("request access, invites, connect and public pages stay reachable", () => {

@@ -32,6 +32,23 @@ export function GateLoading() {
   );
 }
 
+export function GateError({ onRetry }: { onRetry?: () => void }) {
+  return (
+    <GateFrame>
+      <div className="flex flex-col items-center text-center" role="alert">
+        <FesLogo size={32} />
+        <h1 className="mt-4 text-lg font-semibold tracking-tight">Couldn&apos;t check your access</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again.</p>
+        {onRetry && (
+          <Button onClick={onRetry} className="mt-5 h-10 w-full">
+            Retry
+          </Button>
+        )}
+      </div>
+    </GateFrame>
+  );
+}
+
 export function BetaLanding({
   onRequestAccess,
   onSignIn,
@@ -219,13 +236,16 @@ export function AccessGateView({
   children,
   landing,
   requestAccess,
+  onRetry,
 }: {
   state: GateState;
   children: ReactNode;
   landing: ReactNode;
   requestAccess: ReactNode;
+  onRetry?: () => void;
 }) {
   if (state === "loading") return <GateLoading />;
+  if (state === "error") return <GateError {...(onRetry ? { onRetry } : {})} />;
   if (state === "sign_in") return <>{landing}</>;
   if (state === "request_access") return <>{requestAccess}</>;
   return <>{children}</>;

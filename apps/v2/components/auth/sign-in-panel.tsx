@@ -18,6 +18,7 @@ import {
   SubtleAction,
   SwitchHint,
 } from "./bits";
+import { useGoogleEnabled } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
 import { codeSubtitle, nextStep, resendCode, verifyCode, type CodeFactor } from "./second-factor";
 
@@ -31,6 +32,8 @@ export function SignInPanel({
   onDone: () => void;
 }) {
   const { signIn } = useSignIn();
+  /* Google only when the Clerk instance has it on (production has it off). */
+  const google = useGoogleEnabled();
   const [step, setStep] = useState<Step>("start");
 
   const [email, setEmail] = useState("");
@@ -193,12 +196,16 @@ export function SignInPanel({
             title="Welcome back"
             subtitle="Sign in to your FES AI account."
           />
-          <GoogleButton
-            onClick={handleGoogle}
-            disabled={busy}
-            redirecting={redirecting}
-          />
-          <Divider />
+          {google && (
+            <>
+              <GoogleButton
+                onClick={handleGoogle}
+                disabled={busy}
+                redirecting={redirecting}
+              />
+              <Divider />
+            </>
+          )}
           <form onSubmit={handlePassword} className="flex flex-col gap-2.5">
             <IconField
               icon={IconMailFilled}

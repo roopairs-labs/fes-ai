@@ -21,12 +21,12 @@ export type AccessMe = {
   pendingRequest: null | { status: string; createdAt: number };
 };
 
-export type GateState = "loading" | "open" | "sign_in" | "request_access";
+export type GateState = "loading" | "error" | "open" | "sign_in" | "request_access";
 
 /* Shell paths that stay reachable while the app is invite only. Everything
    outside the shell (/connect, /invite/<token>, /about, /pricing, sign-in
-   callbacks, shared links) never mounts the shell, so the gate never sees
-   it; the list here is for shell routes plus a guard if one moves in. */
+   callbacks) never mounts the shell, so the gate never sees it; the list
+   here is for shell routes plus a guard if one moves in. */
 const GATE_EXEMPT =
   /^\/(request-access|invite|connect|about|pricing|platinum|sso-callback|try|share|doc|visual|artifact-frame|api)(\/|$)/;
 
@@ -34,29 +34,21 @@ export function isGateExempt(pathname: string): boolean {
   return GATE_EXEMPT.test(pathname);
 }
 
-/** What the shell shows. Public mode never gates once `me` is known. */
+/** How long `me` may take before the gate says it couldn't check. */
+export const ME_TIMEOUT_MS = 10_000;
+
+/** What the shell shows. Fails closed: nothing but a loading or retry
+ *  screen until a fresh `me` says the site is public or the caller is a
+ *  member. No cached answer from an earlier visit counts. */
 export function accessGate(
   me: AccessMe | undefined,
   {
     authLoading = false,
-    lastMode = null,
     failed = false,
-    slow = false,
-  }: { authLoading?: boolean; lastMode?: AccessMode | null; failed?: boolean; slow?: boolean } = {},
+    timedOut = false,
+  }: { authLoading?: boolean; failed?: boolean; timedOut?: boolean } = {},
 ): GateState {
-  /* `me` itself failed (a deployment without the membership module):
-     nothing to gate on, so the app behaves as it always has. */
-  if (failed && me === undefined) return "open";
-  /* `me` is taking long (a slow or unreachable backend): don't trade the
-     app for an endless spinner unless this browser knows the site is
-     invite only. Shell queries that refuse a non-member are swallowed by
-     the error boundaries (isAccessError) and the gate swaps in when `me`
-     arrives. */
-  if (slow && me === undefined && lastMode !== "invite_only") return "open";
-  /* Not loaded yet: wait, so no other query runs for a non-member (in
-     invite only mode every other function refuses them). A browser that
-     last saw this deployment public goes straight in. */
-  if (me === undefined || authLoading) return lastMode === "public" ? "open" : "loading";
+  if (me === undefined || authLoading) return failed || timedOut ? "error" : "loading";
   if (me.mode === "public") return "open";
   if (!me.signedIn) return "sign_in";
   return me.member ? "open" : "request_access";
@@ -179,7 +171,6 @@ export function threadIdFromPath(pathname: string): string | null {
   return match ? match[1] : null;
 }
 
-export const ACCESS_MODE_KEY = "fes:access-mode";
 
 const ACCESS_CODES = new Set(["NOT_A_MEMBER", "NOT_SIGNED_IN"]);
 

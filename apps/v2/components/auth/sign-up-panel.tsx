@@ -19,6 +19,7 @@ import {
   SubtleAction,
   SwitchHint,
 } from "./bits";
+import { useGoogleEnabled } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
 
 type Step = "start" | "verify-email";
@@ -39,6 +40,8 @@ export function SignUpPanel({
   onDone: () => void;
 }) {
   const { signUp } = useSignUp();
+  /* Google only when the Clerk instance has it on (production has it off). */
+  const google = useGoogleEnabled();
   const [step, setStep] = useState<Step>("start");
 
   const [email, setEmail] = useState("");
@@ -136,13 +139,17 @@ export function SignUpPanel({
             title="Create your account"
             subtitle="Spin up a FES AI account in seconds."
           />
-          <GoogleButton
-            onClick={handleGoogle}
-            disabled={busy}
-            redirecting={redirecting}
-            signUp
-          />
-          <Divider />
+          {google && (
+            <>
+              <GoogleButton
+                onClick={handleGoogle}
+                disabled={busy}
+                redirecting={redirecting}
+                signUp
+              />
+              <Divider />
+            </>
+          )}
           <form onSubmit={handleSignUp} className="flex flex-col gap-2.5">
             <IconField
               icon={IconMailFilled}
