@@ -293,20 +293,37 @@ export async function profileFor(
   };
 }
 
+/**
+ * The address to show for a seated user: the mirror's current verified
+ * primary email, else the seat's own (possibly stale) address, else null.
+ * Display only. Never use it to decide access or to match an invite.
+ */
+export async function displayEmailFor(
+  ctx: DbCtx,
+  userId: string,
+  seatEmail: string | undefined,
+): Promise<string | null> {
+  return (await mirroredPrimaryEmail(ctx, userId)) ?? (seatEmail || null);
+}
+
 export async function resolveIdentity(
   ctx: DbCtx,
   identity: UserIdentity,
 ): Promise<Resolution> {
   const userId = identity.subject;
-  // Labels come from the seat, then the Clerk webhook mirror. A token email,
-  // even one marked verified, never outranks them (convex-standard R9); the
-  // token is only ever compared against the mirror (confirmedEmailFor).
+  // The email here is a display label only: access keys on the subject and
+  // the seat row, never on an address. The label prefers the Clerk webhook
+  // mirror's current verified primary email (a person who changed their
+  // address in Clerk shows the new one), then the address the seat was
+  // created with. A token email, even one marked verified, never outranks
+  // them (convex-standard R9); the token is only ever compared against the
+  // mirror (confirmedEmailFor).
   const platformAdmin = isPlatformAdmin(identity);
   const membership = await activeMembershipFor(ctx, userId);
   if (membership) {
     return {
       userId,
-      email: membership.email || (await mirroredPrimaryEmail(ctx, userId)),
+      email: await displayEmailFor(ctx, userId, membership.email),
       platformAdmin,
       membershipId: membership._id,
       workspaceId: membership.workspaceId,

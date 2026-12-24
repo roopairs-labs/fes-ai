@@ -27,7 +27,13 @@ import {
   modelKeyProblemMessage,
   resolveOpenRouterKey,
 } from "./modelKeys/resolve";
-import { httpAction } from "./membership/guard";
+import { ACCESS_ENDED_NOTICE, httpAction } from "./membership/guard";
+import {
+  AccessEndedError,
+  createAccessGate,
+  gatedFetch,
+} from "./membership/accessGate";
+import { retryTransient } from "./inference/transient";
 
 /* The turn handler for locked threads.
 
@@ -50,6 +56,15 @@ import { httpAction } from "./membership/guard";
      - Closing the tab kills the turn. The watchdog reaps the row like any
        other dead one and the user retries. That's the honest trade, and the
        setup modal says so before anyone commits to it.
+
+   Access is checked at entry (the guarded httpAction plus turnPreflight)
+   AND for the life of the turn: every request to the provider (each step
+   and each SDK retry) asks the gate first, and the gate is re-read at each
+   step boundary and every few seconds while text streams. The read is
+   lockedThreads.turnStillAllowed (seat, thread still owned and locked,
+   reply row still there). The first denial aborts the stream, settles the
+   row with the access notice and tells the tab, the same way server-side
+   turns end (inference/stream.ts, membership/accessGate.ts).
 
    No tools run here. Search, documents, images, integrations, memory and
    chat-history all write their results into our tables as plain text, which
@@ -75,6 +90,10 @@ function withCors(response: Response) {
 /** How often the turn tells the database it's still alive. Matches the
  *  server-driven path's beat, so the shared watchdog reaps both at one rate. */
 const HEARTBEAT_INTERVAL_MS = 25_000;
+
+/** How often a streaming turn re-reads access between step boundaries.
+ *  Matches the server-driven path's poll. */
+const ACCESS_POLL_INTERVAL_MS = 5_000;
 
 /** The turn's ceiling. With no tool loop to run away, this only ever catches
  *  a provider that has stopped talking mid-reply. */
@@ -282,10 +301,30 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   const modelOverride = modelConfig.custom ?? modelConfig.override;
   const modelSlug = modelOverride?.slug ?? MODEL_IDS[modelKey];
   const isCatalogModel = modelConfig.custom !== null;
+
+  /* One access gate for the rest of the turn. Entry checks alone would let a
+     member removed mid-reply keep spending on a seat they no longer hold.
+     The first denial is final: onDenied aborts the stream (wired once the
+     turn starts) and the reply settles with the access notice. */
+  let onTurnAccessEnded: () => void = () => {};
+  const access = createAccessGate(
+    () =>
+      retryTransient(() =>
+        ctx.runQuery(internal.lockedThreads.turnStillAllowed, {
+          userId: identity.subject,
+          threadId,
+          assistantId,
+        }),
+      ),
+    { onDenied: () => onTurnAccessEnded() },
+  );
+
   const language = createOpenRouterChatModel({
     apiKey: openRouterApiKey,
     modelKey,
     ...(modelOverride?.slug ? { overrideSlug: modelOverride.slug } : {}),
+    // Every provider request (each step, each SDK retry) asks the gate.
+    fetch: gatedFetch(access),
   });
   // Platinum's Fast tier is on the house here exactly as it is everywhere
   // else; catalog models carry their usual premium unless Platinum waives it.
@@ -333,12 +372,23 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
 
   const runTurn = async () => {
     const abort = new AbortController();
+    let accessEnded = false;
+    onTurnAccessEnded = () => {
+      accessEnded = true;
+      log("access_ended");
+      abort.abort(new AccessEndedError());
+    };
+    if (access.denied) onTurnAccessEnded();
     const deadline = setTimeout(() => abort.abort(), TURN_TIMEOUT_MS);
     const beat = setInterval(() => {
+      // A provider that has gone quiet sends no parts to poll on, so the
+      // beat re-reads access too.
+      void access.allowed();
       void ctx
         .runMutation(internal.lockedThreads.beat, { assistantId })
         .catch(() => {});
     }, HEARTBEAT_INTERVAL_MS);
+    let lastAccessPollAt = Date.now();
 
     try {
       const result = tracedStreamText({
@@ -366,10 +416,18 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
 
       log("stream_opened", { thinking });
       for await (const part of result.fullStream) {
+        if (accessEnded) throw new AccessEndedError();
+        if (Date.now() - lastAccessPollAt >= ACCESS_POLL_INTERVAL_MS) {
+          lastAccessPollAt = Date.now();
+          void access.allowed();
+        }
         switch (part.type) {
           case "finish-step":
             // The only place a per-request price is ever visible.
             meter.recordStep(part);
+            // Step boundary: re-read access before anything else goes out.
+            lastAccessPollAt = Date.now();
+            if (!(await access.allowed())) throw new AccessEndedError();
             break;
           case "reasoning-delta":
             if (thinking) await emit({ t: "reasoning", v: part.text });
@@ -387,6 +445,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         }
       }
 
+      if (accessEnded || access.denied) throw new AccessEndedError();
       log("stream_finished", {
         produced,
         durationMs: Date.now() - startedAt,
@@ -398,6 +457,20 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         durationMs: Date.now() - startedAt,
       });
     } catch (error) {
+      if (accessEnded || access.denied || error instanceof AccessEndedError) {
+        // The seat or the thread went mid-turn. Settle the row here: the
+        // tab's own seal is a guarded write and is refused now, so without
+        // this the reply would sit shimmering until the watchdog. Then tell
+        // the tab, which stops on the error line.
+        await ctx
+          .runMutation(internal.lockedThreads.failTurn, {
+            assistantId,
+            message: ACCESS_ENDED_NOTICE,
+          })
+          .catch(() => {});
+        await emit({ t: "error", message: ACCESS_ENDED_NOTICE });
+        return;
+      }
       console.error("locked_turn_failed", {
         assistantId,
         model: modelSlug,

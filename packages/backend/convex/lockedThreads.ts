@@ -6,7 +6,13 @@ import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
 import { threadLockValidator } from "./validators";
-import { appError, mirroredName, mutationGeneric, queryGeneric } from "./membership/guard";
+import {
+  appError,
+  isStillAllowed,
+  mirroredName,
+  mutationGeneric,
+  queryGeneric,
+} from "./membership/guard";
 
 /* Locked threads: end-to-end encrypted chats.
 
@@ -599,6 +605,33 @@ export const turnPreflight = internalQuery({
       // claim, so the name comes from the webhook mirror.
       userName: await mirroredName(ctx, userId),
     };
+  },
+});
+
+/**
+ * The re-check /locked-stream runs between steps of a turn that is already
+ * going: the caller still holds a seat (or the mode is public, or they are a
+ * platform admin), the thread is still theirs and still locked, and the
+ * assistant row is still a reply in it. False on any miss, so the turn ends
+ * (convex/lockedInference.ts). Read only: the handler settles the row.
+ */
+export const turnStillAllowed = internalQuery({
+  args: {
+    userId: v.string(),
+    threadId: v.id("threads"),
+    assistantId: v.id("messages"),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, { userId, threadId, assistantId }) => {
+    if (!(await isStillAllowed(ctx, userId))) return false;
+    const thread = await ctx.db.get(threadId);
+    if (!thread || thread.userId !== userId || !thread.lock) return false;
+    const message = await ctx.db.get(assistantId);
+    return (
+      message !== null &&
+      message.threadId === threadId &&
+      message.role === "assistant"
+    );
   },
 });
 

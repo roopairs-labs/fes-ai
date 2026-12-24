@@ -7,6 +7,7 @@ import { decryptSecret } from "./inference/crypto";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
 import { action, mutation, profileFor, query } from "./membership/guard";
+import { accessGateFor } from "./membership/accessGate";
 import { claimUploads, deleteStoredFileIfOwned, issueUploadUrl } from "./uploads/ownership";
 
 // Backend for the Whirl Console (apps/console). An integration is an MCP
@@ -28,6 +29,10 @@ const MAX_TOOL_DESCRIPTION_LENGTH = 500;
 const MAX_INTEGRATIONS_PER_USER = 50;
 const MAX_REVIEW_NOTE_LENGTH = 500;
 const MAX_PENDING_REQUESTS = 200;
+
+/** What a tool scan says when the caller's access ended before it ran. */
+const SCAN_ACCESS_ENDED =
+  "Your FES AI access has ended, so FES AI did not contact this server.";
 
 /** Store authors whose admin-submitted integrations get the blue checkmark. */
 const VERIFIED_AUTHOR = "whirl";
@@ -302,8 +307,18 @@ export const scanTools = action({
         value: `Bearer ${await decryptSecret(flow.accessTokenCipher)}`,
       });
     }
+    // The guarded action checked access at entry, but the flow read and
+    // decrypt above take time. Re-read the seat right before anything goes
+    // over the network, and ask again before every MCP request (handshake
+    // and each tools/list page). A failed read counts as a denial.
+    const access = accessGateFor(ctx, identity.subject);
+    if (!(await access.allowed())) {
+      return { ok: false, tools: [], error: SCAN_ACCESS_ENDED };
+    }
     try {
-      const tools = await mcpListTools(url, headers);
+      const tools = await mcpListTools(url, headers, {
+        beforeRequest: () => access.allowed(),
+      });
       return {
         ok: true,
         tools: tools.slice(0, MAX_TOOLS).map((t) => ({
@@ -312,6 +327,9 @@ export const scanTools = action({
         })),
       };
     } catch (error) {
+      if (access.denied) {
+        return { ok: false, tools: [], error: SCAN_ACCESS_ENDED };
+      }
       return {
         ok: false,
         tools: [],
