@@ -94,12 +94,12 @@ for (const mode of ["public", "invite_only"] as const) {
 
     test("unconfigured reads null; chat-only is a saved choice, not null", async () => {
       const t = convexTest(schema, modules);
-      await seed(t);
+      const { acme } = await seed(t);
       const alice = t.withIdentity(who("alice"));
       expect(await alice.query(api.modulePreferences.get, {})).toBeNull();
-      expect(await alice.mutation(api.modulePreferences.save, CHAT_ONLY)).toBeNull();
+      expect(await alice.mutation(api.modulePreferences.save, { ...CHAT_ONLY, expectedWorkspaceId: acme })).toBeNull();
       expect(await alice.query(api.modulePreferences.get, {})).toEqual(CHAT_ONLY);
-      await alice.mutation(api.modulePreferences.save, { orders: true, requests: false });
+      await alice.mutation(api.modulePreferences.save, { orders: true, requests: false, expectedWorkspaceId: acme });
       expect(await alice.query(api.modulePreferences.get, {})).toEqual({ orders: true, requests: false });
     });
 
@@ -107,14 +107,14 @@ for (const mode of ["public", "invite_only"] as const) {
       const t = convexTest(schema, modules);
       const { acme } = await seed(t);
       const alice = t.withIdentity(who("alice"));
-      await alice.mutation(api.modulePreferences.save, EVERYTHING);
+      await alice.mutation(api.modulePreferences.save, { ...EVERYTHING, expectedWorkspaceId: acme });
       const [first] = await rows(t);
-      await alice.mutation(api.modulePreferences.save, EVERYTHING);
-      await alice.mutation(api.modulePreferences.save, EVERYTHING);
+      await alice.mutation(api.modulePreferences.save, { ...EVERYTHING, expectedWorkspaceId: acme });
+      await alice.mutation(api.modulePreferences.save, { ...EVERYTHING, expectedWorkspaceId: acme });
       expect(await rows(t)).toEqual([first]);
       expect(first).toMatchObject({ workspaceId: acme, userId: "alice", ...EVERYTHING });
 
-      await alice.mutation(api.modulePreferences.save, CHAT_ONLY);
+      await alice.mutation(api.modulePreferences.save, { ...CHAT_ONLY, expectedWorkspaceId: acme });
       const after = await rows(t);
       expect(after).toHaveLength(1);
       expect(after[0]).toMatchObject({ _id: first!._id, ...CHAT_ONLY });
@@ -122,12 +122,12 @@ for (const mode of ["public", "invite_only"] as const) {
 
     test("each member keeps their own choice", async () => {
       const t = convexTest(schema, modules);
-      await seed(t);
+      const { acme } = await seed(t);
       const alice = t.withIdentity(who("alice"));
       const bob = t.withIdentity(who("bob"));
-      await alice.mutation(api.modulePreferences.save, CHAT_ONLY);
+      await alice.mutation(api.modulePreferences.save, { ...CHAT_ONLY, expectedWorkspaceId: acme });
       expect(await bob.query(api.modulePreferences.get, {})).toBeNull();
-      await bob.mutation(api.modulePreferences.save, EVERYTHING);
+      await bob.mutation(api.modulePreferences.save, { ...EVERYTHING, expectedWorkspaceId: acme });
       expect(await alice.query(api.modulePreferences.get, {})).toEqual(CHAT_ONLY);
       expect(await bob.query(api.modulePreferences.get, {})).toEqual(EVERYTHING);
       expect(await t.withIdentity(who("gus")).query(api.modulePreferences.get, {})).toBeNull();
@@ -137,7 +137,7 @@ for (const mode of ["public", "invite_only"] as const) {
       const t = convexTest(schema, modules);
       const { acme, beta } = await seed(t);
       const alice = t.withIdentity(who("alice"));
-      await alice.mutation(api.modulePreferences.save, CHAT_ONLY);
+      await alice.mutation(api.modulePreferences.save, { ...CHAT_ONLY, expectedWorkspaceId: acme });
 
       const moveAlice = (from: Id<"workspaces">, to: Id<"workspaces">) =>
         t.run(async (ctx) => {
@@ -161,7 +161,7 @@ for (const mode of ["public", "invite_only"] as const) {
 
       await moveAlice(acme, beta);
       expect(await alice.query(api.modulePreferences.get, {})).toBeNull();
-      await alice.mutation(api.modulePreferences.save, EVERYTHING);
+      await alice.mutation(api.modulePreferences.save, { ...EVERYTHING, expectedWorkspaceId: beta });
       expect(await alice.query(api.modulePreferences.get, {})).toEqual(EVERYTHING);
       const stored = await rows(t);
       expect(stored.map((r) => [r.workspaceId, r.userId, r.orders, r.requests]).sort()).toEqual(
@@ -177,7 +177,7 @@ for (const mode of ["public", "invite_only"] as const) {
 
     test("ids come from the seat: workspace or user args are rejected", async () => {
       const t = convexTest(schema, modules);
-      const { beta } = await seed(t);
+      const { acme, beta } = await seed(t);
       const alice = t.withIdentity(who("alice"));
       const spoofs: Array<Record<string, unknown>> = [
         { ...EVERYTHING, workspaceId: beta },
@@ -186,8 +186,9 @@ for (const mode of ["public", "invite_only"] as const) {
         { orders: true },
       ];
       for (const args of spoofs) {
-        await expect(alice.mutation(api.modulePreferences.save, args as never)).rejects.toThrow(/Validator|validator|ArgumentValidationError|Object/);
+        await expect(alice.mutation(api.modulePreferences.save, { expectedWorkspaceId: acme, ...args } as never)).rejects.toThrow(/Validator|validator|ArgumentValidationError|Object/);
       }
+      await expect(alice.mutation(api.modulePreferences.save, EVERYTHING as never)).rejects.toThrow();
       await expect(alice.query(api.modulePreferences.get, { workspaceId: beta } as never)).rejects.toThrow();
       expect(await rows(t)).toEqual([]);
     });
@@ -200,11 +201,11 @@ for (const mode of ["public", "invite_only"] as const) {
         ctx.db.insert("modulePreferences", { workspaceId: acme, userId: "rita", ...EVERYTHING, updatedAt: 1 }),
       );
       expect(await code(t.query(api.modulePreferences.get, {}))).toBe("NOT_SIGNED_IN");
-      expect(await code(t.mutation(api.modulePreferences.save, CHAT_ONLY))).toBe("NOT_SIGNED_IN");
+      expect(await code(t.mutation(api.modulePreferences.save, { ...CHAT_ONLY, expectedWorkspaceId: acme }))).toBe("NOT_SIGNED_IN");
       for (const subject of ["zed", "pat", "rita"]) {
         const caller = t.withIdentity(who(subject));
         expect(await code(caller.query(api.modulePreferences.get, {}))).toBe("NOT_A_MEMBER");
-        expect(await code(caller.mutation(api.modulePreferences.save, CHAT_ONLY))).toBe("NOT_A_MEMBER");
+        expect(await code(caller.mutation(api.modulePreferences.save, { ...CHAT_ONLY, expectedWorkspaceId: acme }))).toBe("NOT_A_MEMBER");
       }
       const left = await rows(t);
       expect(left).toHaveLength(1);
@@ -212,20 +213,79 @@ for (const mode of ["public", "invite_only"] as const) {
       expect((await t.run((ctx) => ctx.db.get(removed)))!.status).toBe("removed");
     });
 
+    test("an unseated platform admin cannot create an owner seat through setup", async () => {
+      vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "platform-admin");
+      const t = convexTest(schema, modules);
+      const workspaceId = await t.run((ctx) => ctx.db.insert("workspaces", {
+        kind: "platform", name: "Platform", ownerUserId: "platform-admin", createdAt: 1,
+      }));
+      const admin = t.withIdentity(who("platform-admin"));
+      expect(await admin.query(api.membership.access.me, {})).toMatchObject({
+        platformAdmin: true, member: { workspaceId, role: "owner" },
+      });
+      expect(await seats(t)).toEqual([]);
+      const read = await admin.query(api.modulePreferences.get, {});
+      const write = await code(admin.mutation(api.modulePreferences.save, { ...CHAT_ONLY, expectedWorkspaceId: workspaceId }));
+      expect((await seats(t)).length).toBe(0);
+      expect(await rows(t)).toEqual([]);
+      expect(read).toBe("no_seat");
+      expect(write).toBe("NOT_A_MEMBER");
+    });
+
+    test("setup cannot create a platform workspace, but a seated admin can save", async () => {
+      vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "owner");
+      const t = convexTest(schema, modules);
+      const admin = t.withIdentity(who("owner"));
+      const { acme } = await seed(t);
+      const before = await seats(t);
+      await admin.mutation(api.modulePreferences.save, { ...CHAT_ONLY, expectedWorkspaceId: acme });
+      expect(await admin.query(api.modulePreferences.get, {})).toEqual(CHAT_ONLY);
+      expect(await seats(t)).toEqual(before);
+      const owner = before.find((s) => s.userId === "owner")!;
+      await t.run((ctx) => ctx.db.patch(owner._id, { status: "removed" }));
+      const removed = await seats(t);
+      const workspaces = await t.run((ctx) => ctx.db.query("workspaces").collect());
+      expect(await admin.query(api.modulePreferences.get, {})).toBe("no_seat");
+      expect(await code(admin.mutation(api.modulePreferences.save, { ...EVERYTHING, expectedWorkspaceId: acme }))).toBe("NOT_A_MEMBER");
+      expect(await seats(t)).toEqual(removed);
+      expect(await t.run((ctx) => ctx.db.query("workspaces").collect())).toEqual(workspaces);
+      expect(await rows(t)).toMatchObject([{ ...CHAT_ONLY, workspaceId: acme }]);
+    });
+
+    test("a save queued in the previous workspace cannot write in the next one", async () => {
+      const t = convexTest(schema, modules);
+      const { acme, beta } = await seed(t);
+      const caller = t.withIdentity(who("alice"));
+      const queued = { ...CHAT_ONLY, expectedWorkspaceId: acme };
+      await t.run(async (ctx) => {
+        const original = await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", "alice")).unique();
+        expect(original?.workspaceId).toBe(acme);
+        await ctx.db.patch(original!._id, { status: "removed" });
+        await ctx.db.insert("memberships", {
+          userId: "alice", workspaceId: beta, email: original!.email, status: "active",
+          role: "member", createdAt: 1, updatedAt: 1,
+        });
+      });
+      const afterMove = await seats(t);
+      expect(await code(caller.mutation(api.modulePreferences.save, queued))).toBe("WORKSPACE_CHANGED");
+      expect(await rows(t)).toEqual([]);
+      expect(await seats(t)).toEqual(afterMove);
+    });
+
     test("saving changes navigation only, never access", async () => {
       const t = convexTest(schema, modules);
-      await seed(t);
+      const { acme } = await seed(t);
       const before = await seats(t);
       const alice = t.withIdentity(who("alice"));
       const zed = t.withIdentity(who("zed"));
       const overview = await alice.query(api.procurement.overview, {});
 
-      await alice.mutation(api.modulePreferences.save, CHAT_ONLY);
+      await alice.mutation(api.modulePreferences.save, { ...CHAT_ONLY, expectedWorkspaceId: acme });
       // Hiding Orders and Requests does not lock alice out of them.
       expect(await alice.query(api.procurement.overview, {})).toEqual(overview);
       await expect(alice.query(api.serviceRequests.requests.list, {})).resolves.toBeDefined();
 
-      await alice.mutation(api.modulePreferences.save, EVERYTHING);
+      await alice.mutation(api.modulePreferences.save, { ...EVERYTHING, expectedWorkspaceId: acme });
       // Showing them does not raise her role.
       expect((await alice.query(api.procurement.overview, {})).canApprove).toBe(false);
       // And no saved row lets a seatless account in.
