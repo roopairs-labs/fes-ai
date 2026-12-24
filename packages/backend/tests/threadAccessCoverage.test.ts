@@ -16,7 +16,6 @@ const KNOWN: Readonly<Record<string, number>> = {
   "memoryIndex.ts": 1, // same
   "historySearch.ts": 1, // same
   "compaction.ts": 3, // slice 2
-  "agents.ts": 2, // slice 2
   "agentApprovals.ts": 2, // slice 2: approval re-check at consume time
   "serviceRequests/requests.ts": 1, // service requests module link, its own permission
 };

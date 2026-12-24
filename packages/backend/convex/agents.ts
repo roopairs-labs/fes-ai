@@ -14,6 +14,7 @@ import { agentRevision } from "./agentKit/binding";
 import { STARTER_AGENTS, findStarterAgent } from "./agentKit/starters";
 import { agentInputFields } from "./agentKit/validators";
 import { mutation, query } from "./membership/guard";
+import { canUseThread } from "./sharing/threadAccess";
 
 /* Agents: saved recipes a chat can run "as" (agentKit/spec.ts). Starter
    agents are code constants everyone shares; a user's own agents are rows
@@ -207,7 +208,8 @@ export const setThreadAgent = mutation({
   handler: async (ctx, { threadId, agentKey }) => {
     const userId = await requireUserId(ctx);
     const thread = await ctx.db.get(threadId);
-    if (!thread || thread.userId !== userId) {
+    // Choosing the agent changes how the chat runs: owner only ("manage").
+    if (!thread || !(await canUseThread(ctx, thread, userId, "manage"))) {
       throw new ConvexError("Chat not found.");
     }
     if (agentKey === null) {
@@ -228,7 +230,7 @@ export const threadAgent = query({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
     const thread = await ctx.db.get(threadId);
-    if (!thread || thread.userId !== identity.subject) return null;
+    if (!thread || !(await canUseThread(ctx, thread, identity.subject, "read"))) return null;
     const agent = await resolveAgentForUser(
       ctx,
       identity.subject,

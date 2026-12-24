@@ -118,7 +118,7 @@ messages.ts:
 messageQueue.ts `ownedThread` (slice 1): `listForThread` [read], `enqueue` [post], `remove` [post plus own item].
 compaction.ts `getOwnedThread` (`compactThread`) [manage]; internal `getCompactionPayload`, `getThreadForCustomer` stay owner and billing scoped.
 lockedThreads.ts (`getOwnedThread`, `turnPreflight`): owner only forever.
-agents.ts `setThreadAgent` [manage], `threadAgent` [read].
+agents.ts `setThreadAgent` [manage], `threadAgent` [read] (slice 1).
 agentApprovals.ts lines 63 and 174: approval belongs to the poster who triggered it; add the thread check at consume time.
 inference.ts line 107 (stream HTTP, `assistant.userId`) and line 1831 / `membership/turnAccess.threadOwnerStillAllowed`: turn runs as the poster; re-check per R5.
 documents.ts `getDocument`, `ensureDocumentShareId`, `updateDocumentContent`; html.ts `getHtmlArtifact`; artifactData.ts lines 107 and 121: artifacts are owned by `userId` today; readers of a shared chat need `read` through the artifact's thread.
@@ -161,7 +161,7 @@ Owned by the purchasing chat on `fes/chat-onboarding`. Contract this branch prov
 
 Every slice: flags default off, backend bun suite, vitest twice in parallel mode, tsc for backend and apps/v2, apps/v2 bun test, gitleaks on the range.
 
-1. **Schema and access function (this branch).** Optional `threads.workspaceId`, `threads.audience`, index; `adminReadAudit`; `sharing/threadAccess.ts`; wire threads.ts, messages.ts and messageQueue.ts helpers. Tests: existing threads (no new fields) behave identically for owner and stranger on every wired function; share links unchanged; decision function denies cross-workspace, personal, locked, incognito, platform admin; flag off denies everything but owner; admin read constant is false.
+1. **Schema and access function (this branch).** Optional `threads.workspaceId`, `threads.audience`, index; `adminReadAudit`; `sharing/threadAccess.ts`; wire threads.ts, messages.ts, messageQueue.ts and agents.ts; `tests/threadAccessCoverage.test.ts` fails on any new hand-written owner check. Tests: existing threads (no new fields) behave identically for owner and stranger on every wired function; share links unchanged; decision function denies cross-workspace, personal, locked, incognito, platform admin; flag off denies everything but owner; admin read constant is false.
 2. **Wire every call site.** Remaining list in 4.1 through the function. Tests: lint test that fails on `thread.userId !==` outside an allowlist; owner and stranger matrix per function.
 3. **Audience writes and picker UI** behind `FES_THREAD_AUDIENCES`. New chats get `workspaceId` only after section 6 ships (stamping it is what makes a chat admin readable). Tests: workspace member of A reads a Workspace chat, member of B denied, removed member denied, personal chat never changes audience without an explicit move.
 4. **Selected people** (`threadParticipants`, "Shared with me" paginated list, full-history disclosure). Tests: participant reads and posts, turn runs as the poster with the poster's connectors, removal cuts access mid-turn (R5).

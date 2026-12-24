@@ -184,6 +184,8 @@ describe.each(["public", "invite_only"] as const)(
       const ann = t.withIdentity(as("ann"));
       await ann.mutation(api.threads.updateThread, { threadId, title: "Fan motor" });
       await ann.mutation(api.threads.setPinned, { threadId, pinned: true });
+      await ann.mutation(api.agents.setThreadAgent, { threadId, agentKey: null });
+      expect(await ann.query(api.agents.threadAgent, { threadId })).toBeNull();
       const { shareId } = await ann.mutation(api.threads.shareThread, { threadId });
       const row = await t.run(async (ctx) => ctx.db.get(threadId));
       expect(row?.title).toBe("Fan motor");
@@ -209,6 +211,10 @@ describe.each(["public", "invite_only"] as const)(
         expect(
           await failure(other.query(api.messageQueue.listForThread, { threadId })),
         ).toContain("Thread not found");
+        expect(await other.query(api.agents.threadAgent, { threadId })).toBeNull();
+        expect(
+          await failure(other.mutation(api.agents.setThreadAgent, { threadId, agentKey: null })),
+        ).toContain("Chat not found.");
         for (const call of [
           other.mutation(api.threads.updateThread, { threadId, title: "x" }),
           other.mutation(api.threads.setPinned, { threadId, pinned: true }),
