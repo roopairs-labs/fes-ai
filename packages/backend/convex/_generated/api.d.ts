@@ -101,6 +101,7 @@ import type * as inference_mcp from "../inference/mcp.js";
 import type * as inference_mcpDiagnostics from "../inference/mcpDiagnostics.js";
 import type * as inference_mcpMetadata from "../inference/mcpMetadata.js";
 import type * as inference_mcpOAuth from "../inference/mcpOAuth.js";
+import type * as inference_chatApprovalGate from "../inference/chatApprovalGate.js";
 import type * as inference_mcpResolve from "../inference/mcpResolve.js";
 import type * as inference_memory from "../inference/memory.js";
 import type * as inference_mutationQueue from "../inference/mutationQueue.js";
@@ -321,6 +322,7 @@ declare const fullApi: ApiFromModules<{
   "inference/mcpDiagnostics": typeof inference_mcpDiagnostics;
   "inference/mcpMetadata": typeof inference_mcpMetadata;
   "inference/mcpOAuth": typeof inference_mcpOAuth;
+  "inference/chatApprovalGate": typeof inference_chatApprovalGate;
   "inference/mcpResolve": typeof inference_mcpResolve;
   "inference/memory": typeof inference_memory;
   "inference/mutationQueue": typeof inference_mutationQueue;

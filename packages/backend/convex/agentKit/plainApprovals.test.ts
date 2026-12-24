@@ -85,11 +85,23 @@ async function setup() {
       actions: ["Send email with Gmail"],
       ...overrides,
     } as never) as Promise<Id<"agentApprovals">>;
-  const consume = (overrides: Record<string, unknown> = {}) =>
-    t.mutation(internal.agentApprovals.consumeApproval, {
+  // The stream passes the continuation turn's approval id; by default this
+  // stands in with the thread's newest row, the one the test just raised.
+  const consume = async (overrides: Record<string, unknown> = {}) => {
+    const newest = await t.run((ctx) =>
+      ctx.db
+        .query("agentApprovals")
+        .withIndex("by_thread_and_status", (q) => q.eq("threadId", ids.threadId))
+        .collect(),
+    );
+    const approvalId = newest.sort((a, b) => b._creationTime - a._creationTime)[0]?._id;
+    if (!approvalId && !overrides.approvalId) return null;
+    return (await t.mutation(internal.agentApprovals.consumeApproval, {
       ...action,
+      approvalId,
       ...overrides,
-    } as never) as Promise<Id<"agentApprovals"> | null>;
+    } as never)) as Id<"agentApprovals"> | null;
+  };
   const decide = (approvalId: Id<"agentApprovals">, decision: "approved" | "denied" = "approved") =>
     t.withIdentity(alice).mutation(api.agentApprovals.decideApproval, { approvalId, decision });
   const card = async () => (await t.run((ctx) => ctx.db.get(ids.assistantId)))?.phases?.[0];

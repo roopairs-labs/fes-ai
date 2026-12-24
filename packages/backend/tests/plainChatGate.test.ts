@@ -268,3 +268,16 @@ describe("incognito, locked and built-in tools", () => {
     expect(source).not.toContain("mcp_call_tool");
   });
 });
+
+describe("production wiring", () => {
+  test("the stream builds its gate with createChatApprovalGate, the helper the end-to-end tests drive", async () => {
+    // convex/agentKit/plainContinuation.test.ts runs createChatApprovalGate
+    // against the real ledger and gateway. Keep the stream on that helper so
+    // those tests cover what production runs.
+    const source = await Bun.file(new URL("../convex/inference/stream.ts", import.meta.url)).text();
+    expect(source).toContain("createChatApprovalGate({");
+    expect(source).toContain("authorize: approvalGate");
+    expect(source).not.toMatch(/\bcreateApprovalGate\(/);
+    expect(source).not.toContain("internal.agentApprovals.consumeApproval");
+  });
+});

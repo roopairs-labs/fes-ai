@@ -22,10 +22,9 @@ import {
   APPROVAL_WRAPUP_INSTRUCTION,
   applyAgentToolPolicy,
   withAgentPrompt,
-  createApprovalGate,
   isAuditedBindingRead,
-  PLAIN_CHAT_APPROVAL_KEY,
 } from "../agentKit/policy";
+import { createChatApprovalGate } from "./chatApprovalGate";
 import {
   checkAutumnGate,
   createBillingClient,
@@ -2015,64 +2014,23 @@ export async function runAssistantTurn(
       // per-turn tools/list round trips; header decryption and OAuth refresh
       // run lazily (memoized) the first time the model reaches for one, so a
       // turn that never touches an integration pays nothing for them.
-      // The approval gate (agentKit/policy.ts), enforced in the MCP gateway
-      // rather than in the UI. With an agent, calls not on the audited list
-      // are refused (read-only agent) or wait for an approval card. A plain
-      // chat (no agent) runs the same gate in ask-first mode under
-      // PLAIN_CHAT_APPROVAL_KEY, so nothing unaudited auto-runs there either.
+      // The approval gate (agentKit/policy.ts via inference/chatApprovalGate.ts),
+      // enforced in the MCP gateway rather than in the UI. With an agent,
+      // calls not on the audited list are refused (read-only agent) or wait
+      // for an approval card. A plain chat runs the same gate in ask-first
+      // mode, so nothing unaudited auto-runs there either. An approval runs
+      // only in the continuation turn it started.
       // Set once a card goes up so prepareStep can end the turn cleanly.
       let approvalRequested = false;
       const activeAgent = requestInfo.agent;
-      const approvalKey = activeAgent?.key ?? PLAIN_CHAT_APPROVAL_KEY;
-      const approvalGate: McpCallAuthorizer = createApprovalGate({
-        mode: activeAgent?.permissions.mode ?? "ask_before_actions",
-        incognito: requestInfo.incognito,
+      const approvalGate: McpCallAuthorizer = createChatApprovalGate({
+        runMutation,
+        userId: customerId,
+        turn: requestInfo,
+        contentOffset: () => text.length,
         onAccessDenied: () => access.deny(),
-        consumeApproval: (action) =>
-          runMutation(internal.agentApprovals.consumeApproval, {
-            userId: customerId,
-            threadId: requestInfo.threadId,
-            agentKey: approvalKey,
-            serverId: action.serverId as Id<"mcpServers">,
-            serverRevision: action.serverRevision,
-            tool: action.tool,
-            arguments: action.arguments,
-          }),
-        requestApproval: async (action) => {
-          // requestApproval re-reads the seat in its own transaction; a
-          // refusal ends the turn instead of raising a card.
-          try {
-            await runMutation(internal.agentApprovals.requestApproval, {
-              userId: customerId,
-              threadId: requestInfo.threadId,
-              assistantId: requestInfo.assistantId,
-              agentKey: approvalKey,
-              serverId: action.serverId as Id<"mcpServers">,
-              serverRevision: action.serverRevision,
-              contentOffset: text.length,
-              integration: action.integration,
-              tool: action.tool,
-              arguments: action.arguments,
-              actions: action.actions,
-              ...(action.toolCallId
-                ? {
-                    idempotencyKey: `${requestInfo.assistantId}:${action.toolCallId}`,
-                  }
-                : {}),
-            });
-          } catch (error) {
-            if (!isAccessDenial(error)) throw error;
-            access.deny();
-            return;
-          }
+        onApprovalRequested: () => {
           approvalRequested = true;
-        },
-        recordOutcome: async (approvalId, ok, detail) => {
-          await runMutation(internal.agentApprovals.recordApprovalOutcome, {
-            approvalId: approvalId as Id<"agentApprovals">,
-            ok,
-            ...(detail ? { delivery: detail.delivery } : {}),
-          });
         },
         onBlocked: (action, reason) =>
           persistMcp({

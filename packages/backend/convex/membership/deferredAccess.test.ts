@@ -257,7 +257,7 @@ describe("approval consumption", () => {
     const { action, approvalId } = await approved(t, { running: true });
     await removeSeat(t, seat);
     // Distinct from "no approval", so the gate never raises a new card.
-    expect(await t.mutation(internal.agentApprovals.consumeApproval, action)).toEqual({
+    expect(await t.mutation(internal.agentApprovals.consumeApproval, { ...action, approvalId })).toEqual({
       accessDenied: true,
     });
     const row = await t.run((ctx) => ctx.db.get(approvalId));
@@ -308,14 +308,14 @@ describe("approval consumption", () => {
     const t = setup();
     await seatBob(t);
     const { action, approvalId } = await approved(t, { running: true });
-    expect(await t.mutation(internal.agentApprovals.consumeApproval, action)).toBe(approvalId);
-    expect(await t.mutation(internal.agentApprovals.consumeApproval, action)).toBeNull();
+    expect(await t.mutation(internal.agentApprovals.consumeApproval, { ...action, approvalId })).toBe(approvalId);
+    expect(await t.mutation(internal.agentApprovals.consumeApproval, { ...action, approvalId })).toBeNull();
   });
 
   test("public mode: consumption works without a seat", async () => {
     vi.stubEnv("FES_ACCESS_MODE", "public");
     const t = setup();
     const { action, approvalId } = await approved(t, { running: true });
-    expect(await t.mutation(internal.agentApprovals.consumeApproval, action)).toBe(approvalId);
+    expect(await t.mutation(internal.agentApprovals.consumeApproval, { ...action, approvalId })).toBe(approvalId);
   });
 });

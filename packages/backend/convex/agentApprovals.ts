@@ -14,7 +14,7 @@ import {
   PLAIN_CHAT_APPROVER_NAME,
 } from "./agentKit/policy";
 import type { MessagePhase } from "./validators";
-import { resolveAgentBinding } from "./agents";
+import { resolveAgentBinding, resolveAgentForUser } from "./agents";
 import { drainQueuedMessages } from "./messageQueue";
 import {
   appendUserTurn,
@@ -39,7 +39,23 @@ import { assertStillAllowed, isStillAllowed, mutation } from "./membership/guard
    A chat with no agent uses the same ledger under PLAIN_CHAT_APPROVAL_KEY
    (agentKit/policy.ts): its rows bind to the thread staying agent-free
    instead of to an agent recipe, and everything else (arguments, server
-   row and revision, thread, seat, expiry, one use) is the same. */
+   row and revision, thread, seat, expiry, one use) is the same. "Agent-free"
+   means the thread's agent doesn't resolve (threadRunsAsAgent), so a chat
+   whose agent was deleted counts as plain, exactly as inference does.
+
+   An approval is used only by the continuation turn it started: the stream
+   passes that turn's approvalContinuation id to consumeApproval, and any
+   other turn gets a fresh card. Switching the chat's agent (either way)
+   voids every open approval in it. */
+
+/** Whether this thread currently runs as an agent the owner may use. A
+ *  deleted or unknown agent reads as plain, matching getRequestForStream. */
+async function threadRunsAsAgent(
+  ctx: QueryCtx | MutationCtx,
+  thread: Pick<Doc<"threads">, "userId" | "agentId">,
+): Promise<boolean> {
+  return (await resolveAgentForUser(ctx, thread.userId, thread.agentId)) !== null;
+}
 
 /** How long an approval stays usable after the user grants it. */
 export const APPROVAL_TTL_MS = 30 * 60 * 1000;
@@ -73,7 +89,7 @@ export async function approvalBindingProblem(
     return "Actions that need approval are off in incognito chats.";
   }
   if (row.agentKey === PLAIN_CHAT_APPROVAL_KEY) {
-    if (thread.agentId) {
+    if (await threadRunsAsAgent(ctx, thread)) {
       return "This chat now runs as an agent, so the request was cancelled.";
     }
   } else {
@@ -195,7 +211,9 @@ export const requestApproval = internalMutation({
     if (thread.lock) throw new ConvexError("This chat is locked.");
     let approver: { key: string; name: string; revision?: string };
     if (args.agentKey === PLAIN_CHAT_APPROVAL_KEY) {
-      if (thread.agentId) throw new ConvexError("This chat's agent changed.");
+      if (await threadRunsAsAgent(ctx, thread)) {
+        throw new ConvexError("This chat's agent changed.");
+      }
       approver = { key: PLAIN_CHAT_APPROVAL_KEY, name: PLAIN_CHAT_APPROVER_NAME };
     } else {
       if (thread.agentId !== args.agentKey) {
@@ -271,15 +289,18 @@ export const requestApproval = internalMutation({
 });
 
 /**
- * Use up the user's approval for this exact call, if they gave one and it is
- * still bound to this thread, agent and server as configured. Returns the
- * approval's id when the call may run now; the row is marked used in the
- * same transaction, so one approval runs one call.
+ * Use up the user's approval for this exact call, if they gave one, it is
+ * the approval this continuation turn was started for (`approvalId`, from
+ * the turn's approvalContinuation), and it is still bound to this thread,
+ * agent and server as configured. Returns the approval's id when the call
+ * may run now; the row is marked used in the same transaction, so one
+ * approval runs one call, in one turn.
  */
 export const consumeApproval = internalMutation({
   args: {
     userId: v.string(),
     threadId: v.id("threads"),
+    approvalId: v.id("agentApprovals"),
     agentKey: v.string(),
     serverId: v.id("mcpServers"),
     serverRevision: v.string(),
@@ -300,42 +321,54 @@ export const consumeApproval = internalMutation({
     if (canonical === null || canonical.length > MAX_GATED_ARGUMENTS_CHARS) {
       return null;
     }
-    const argsHash = await sha256Hex(canonical);
-    const candidates = await ctx.db
-      .query("agentApprovals")
-      .withIndex("by_thread_hash_status", (q) =>
-        q
-          .eq("threadId", args.threadId)
-          .eq("argsHash", argsHash)
-          .eq("status", "approved")
-          .gte("decidedAt", now - APPROVAL_TTL_MS),
-      )
-      .take(MATCH_LIMIT);
-    for (const row of candidates) {
-      if (
-        row.userId !== args.userId ||
-        row.agentKey !== args.agentKey ||
-        row.serverId !== args.serverId ||
-        row.serverRevision !== args.serverRevision ||
-        row.tool !== args.tool ||
-        row.arguments !== canonical
-      ) {
-        continue;
-      }
-      if (await approvalBindingProblem(ctx, row)) {
-        await revoke(ctx, row, "cancelled");
-        continue;
-      }
-      await ctx.db.patch(row._id, {
-        status: "used",
-        usedAt: now,
-        continuation: undefined,
-      });
-      return row._id;
+    const row = await ctx.db.get(args.approvalId);
+    if (
+      !row ||
+      row.status !== "approved" ||
+      row.decidedAt === undefined ||
+      row.decidedAt < now - APPROVAL_TTL_MS ||
+      row.threadId !== args.threadId ||
+      row.userId !== args.userId ||
+      row.agentKey !== args.agentKey ||
+      row.serverId !== args.serverId ||
+      row.serverRevision !== args.serverRevision ||
+      row.tool !== args.tool ||
+      row.arguments !== canonical ||
+      row.argsHash !== (await sha256Hex(canonical))
+    ) {
+      return null;
     }
-    return null;
+    if (await approvalBindingProblem(ctx, row)) {
+      await revoke(ctx, row, "cancelled");
+      return null;
+    }
+    await ctx.db.patch(row._id, {
+      status: "used",
+      usedAt: now,
+      continuation: undefined,
+    });
+    return row._id;
   },
 });
+
+/** Void every approval in a thread that could still run: unanswered cards
+ *  and approved-but-unused ones (including a queued continuation). Called
+ *  when the chat's agent changes, so nothing approved for one context runs
+ *  in another. */
+export async function voidOpenApprovalsForThread(
+  ctx: MutationCtx,
+  threadId: Id<"threads">,
+) {
+  for (const status of ["pending", "approved"] as const) {
+    const rows = await ctx.db
+      .query("agentApprovals")
+      .withIndex("by_thread_and_status", (q) =>
+        q.eq("threadId", threadId).eq("status", status),
+      )
+      .collect();
+    for (const row of rows) await revoke(ctx, row, "cancelled");
+  }
+}
 
 /** How an approved call went, for its card and later turns' history.
  *  `delivery`, set when the user lost access mid-call: "not_sent" means the

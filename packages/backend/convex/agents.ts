@@ -10,6 +10,7 @@ import {
   type AgentSpecInput,
   type ResolvedAgent,
 } from "./agentKit/spec";
+import { voidOpenApprovalsForThread } from "./agentApprovals";
 import { agentRevision } from "./agentKit/binding";
 import { STARTER_AGENTS, findStarterAgent } from "./agentKit/starters";
 import { agentInputFields } from "./agentKit/validators";
@@ -212,12 +213,13 @@ export const setThreadAgent = mutation({
     if (!thread || !(await canUseThread(ctx, thread, userId, "manage"))) {
       throw new ConvexError("Chat not found.");
     }
-    if (agentKey === null) {
-      await ctx.db.patch(threadId, { agentId: undefined });
-      return null;
-    }
-    const agent = await requireAgentForUser(ctx, userId, agentKey);
-    await ctx.db.patch(threadId, { agentId: agent.key });
+    const nextKey =
+      agentKey === null ? undefined : (await requireAgentForUser(ctx, userId, agentKey)).key;
+    if (nextKey === thread.agentId) return null;
+    // Anything approved (or awaiting approval) under the old setup must not
+    // run under the new one, even if the chat later switches back.
+    await voidOpenApprovalsForThread(ctx, threadId);
+    await ctx.db.patch(threadId, { agentId: nextKey });
     return null;
   },
 });

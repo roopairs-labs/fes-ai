@@ -53,7 +53,11 @@ import { listRuntimeSkills } from "./skillStore";
 import { resolveAgentForUser } from "./agents";
 import { approvalBindingProblem } from "./agentApprovals";
 import { mcpServerRevision } from "./agentKit/binding";
-import { filterServersForAgent, filterSkillsForAgent } from "./agentKit/policy";
+import {
+  filterServersForAgent,
+  filterSkillsForAgent,
+  PLAIN_CHAT_APPROVAL_KEY,
+} from "./agentKit/policy";
 import {
   attachmentValidator,
   calcItemValidator,
@@ -193,22 +197,25 @@ export const getRequestForStream = internalQuery({
     // Its integration and skill grants narrow what the turn can reach.
     const agent = await resolveAgentForUser(ctx, userId, thread.agentId);
     // A turn that continues an approved action only gets integrations while
-    // that approval is still bound to this chat's agent (agentApprovals.ts).
+    // that approval is still bound to this chat's agent, or to the chat
+    // staying plain for a PLAIN_CHAT_APPROVAL_KEY approval (agentApprovals.ts).
     // If the agent was removed, swapped or edited since, the turn runs with
-    // no integrations at all rather than as an ungated chat.
+    // no integrations at all rather than as an ungated chat. The approval's
+    // id rides along so the gate can use it in this turn and no other.
     const latestUserMessage = messages.findLast(
       (message) => message.role === "user",
     );
     let integrationsAllowed = true;
+    let approvalContinuation: Id<"agentApprovals"> | undefined;
     if (latestUserMessage?.approvalContinuation) {
       const approval = await ctx.db.get(latestUserMessage.approvalContinuation);
       integrationsAllowed =
         approval !== null &&
         approval.threadId === thread._id &&
         approval.status === "approved" &&
-        agent !== null &&
-        agent.key === approval.agentKey &&
+        (agent?.key ?? PLAIN_CHAT_APPROVAL_KEY) === approval.agentKey &&
         (await approvalBindingProblem(ctx, approval)) === null;
+      if (integrationsAllowed) approvalContinuation = latestUserMessage.approvalContinuation;
     }
     const agentSkillNames = new Set(
       (agent?.skills ?? []).map((name) => name.trim().toLowerCase()),
@@ -546,6 +553,8 @@ export const getRequestForStream = internalQuery({
       // Incognito turns still cost money (the user is billed normally), but the
       // conversation is never written to memory and never auto-compacts.
       incognito: thread.incognito ?? false,
+      // The approval this turn continues, when it may still run (above).
+      approvalContinuation,
       hasOversizedAttachment,
       compactionSummary: await readCompactionSummary(ctx, thread),
       userPreferences: preferences?.text,

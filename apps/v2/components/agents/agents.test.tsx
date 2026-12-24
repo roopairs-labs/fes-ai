@@ -15,7 +15,13 @@ import { AgentCard } from "./agent-card";
    rules: Service Companies, honest labels, no em dashes. */
 
 function text(html: string): string {
-  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function noop() {}
@@ -146,11 +152,53 @@ describe("approval card", () => {
     expect(expired).not.toContain("Deny");
     const unknown = render({ decision: "approved", outcome: "unknown" });
     expect(unknown).toContain(
-      "Sent, but access ended before we heard back. Check the result before trying again.",
+      "The request was sent, but we couldn't confirm the result. Check the connected app before trying again.",
     );
     expect(unknown).not.toContain("Nothing was sent");
     expect(unknown).not.toContain("Approve");
     for (const shown of [cancelled, expired, unknown]) expect(shown).not.toContain("\u2014");
+  });
+
+  test("an unknown outcome never blames access ending, whatever caused it", () => {
+    // The card can't know why no answer came back (timeout, provider 5xx,
+    // a stop, or access ending), so no variant of it may claim a cause.
+    for (const decision of [undefined, "approved"] as const) {
+      for (const actions of [undefined, ["Send email with Gmail"]]) {
+        const shown = text(
+          renderToStaticMarkup(
+            <ApprovalCardView phase={{ ...phase, decision, actions, outcome: "unknown" }} />,
+          ),
+        );
+        expect(shown).toContain("we couldn't confirm the result");
+        expect(shown.toLowerCase()).not.toContain("access ended");
+        expect(shown.toLowerCase()).not.toContain("timed out");
+      }
+    }
+  });
+
+  test("a long tool name and an unbroken server label wrap instead of widening the card", () => {
+    const tool = "SERVICE_WORK_ORDER_CREATE_AND_ATTACH_TECHNICIAN_NOTE_V2";
+    const server = "ServiceCompanyWorkOrdersAndTechnicianDispatchIntegration";
+    for (const actions of [undefined, [`Create and attach technician note with ${server}`]]) {
+      const html = renderToStaticMarkup(
+        <ApprovalCardView phase={{ ...phase, tool, server, actions }} />,
+      );
+      const classOf = (fragment: string) => {
+        const at = html.indexOf(fragment);
+        expect(at).toBeGreaterThan(-1);
+        const open = html.lastIndexOf("<", at);
+        return /class="([^"]*)"/.exec(html.slice(open, html.indexOf(">", open)))?.[1] ?? "";
+      };
+      // The card itself shrinks and wraps anywhere.
+      const card = /^<div class="([^"]*)"/.exec(html)?.[1] ?? "";
+      expect(card).toContain("min-w-0");
+      expect(card).toContain("[overflow-wrap:anywhere]");
+      // The Run line, header text and each action line wrap too.
+      const runLine = html.slice(html.lastIndexOf("<p", html.indexOf(`>${tool}<`)));
+      expect(runLine).toMatch(/^<p class="[^"]*min-w-0[^"]*\[overflow-wrap:anywhere\]/);
+      expect(classOf("wants to")).toContain("[overflow-wrap:anywhere]");
+      if (actions) expect(classOf(actions[0])).toContain("[overflow-wrap:anywhere]");
+    }
   });
 
   test("approving while a reply is still writing says it runs after", () => {

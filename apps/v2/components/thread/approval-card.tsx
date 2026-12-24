@@ -44,13 +44,13 @@ function StatusLine({
   children: ReactNode;
 }) {
   return (
-    <p className="mt-2.5 flex items-center gap-1.5 text-[12.5px]/4 font-medium text-muted-foreground">
+    <p className="mt-2.5 flex min-w-0 items-center gap-1.5 text-[12.5px]/4 font-medium text-muted-foreground">
       {icon === "check" ? (
-        <IconCircleCheckFilled size={14} className="text-foreground" />
+        <IconCircleCheckFilled size={14} className="shrink-0 text-foreground" />
       ) : (
-        <IconCircleXFilled size={14} />
+        <IconCircleXFilled size={14} className="shrink-0" />
       )}
-      {children}
+      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
     </p>
   );
 }
@@ -66,9 +66,11 @@ function statusFor(phase: MessagePhase): { icon: "check" | "x"; text: string } |
     case "expired":
       return { icon: "x", text: "Expired. Nothing was sent." };
     case "unknown":
+      // Unknown has several causes (a timeout, a provider error, a stop, or
+      // access ending), so the copy names none of them.
       return {
         icon: "x",
-        text: "Sent, but access ended before we heard back. Check the result before trying again.",
+        text: "The request was sent, but we couldn't confirm the result. Check the connected app before trying again.",
       };
   }
   if (phase.decision === "approved") {
@@ -95,20 +97,24 @@ export function ApprovalCardView({
   const args = formatArguments(phase.arguments);
   const status = statusFor(phase);
   const actions = phase.actions ?? [];
+  // Long tool names, server labels and arguments must wrap, never widen the
+  // card past a phone screen: every block is min-w-0 and wraps anywhere.
   return (
-    <div className="mb-2 w-full max-w-md rounded-[20px] bg-well px-4 py-3 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]">
-      <div className="flex items-center gap-1.5 text-[12.5px]/4 font-medium text-muted-foreground">
-        <IconHandStop size={14} stroke={2} />
-        {actions.length > 0
-          ? `${phase.agentName ?? "FES AI"} wants to:`
-          : phase.agentName
-            ? `${phase.agentName} wants to take an action`
-            : "Approval needed"}
+    <div className="mb-2 w-full min-w-0 max-w-md [overflow-wrap:anywhere] rounded-[20px] bg-well px-4 py-3 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]">
+      <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]/4 font-medium text-muted-foreground">
+        <IconHandStop size={14} stroke={2} className="shrink-0" />
+        <span className="min-w-0 [overflow-wrap:anywhere]">
+          {actions.length > 0
+            ? `${phase.agentName ?? "FES AI"} wants to:`
+            : phase.agentName
+              ? `${phase.agentName} wants to take an action`
+              : "Approval needed"}
+        </span>
       </div>
       {actions.length > 0 ? (
-        <ul className="mt-2 space-y-0.5 text-sm text-foreground">
+        <ul className="mt-2 min-w-0 space-y-0.5 text-sm text-foreground">
           {actions.map((line, index) => (
-            <li key={index} className="font-medium">
+            <li key={index} className="min-w-0 font-medium [overflow-wrap:anywhere]">
               {line}
             </li>
           ))}
@@ -117,8 +123,8 @@ export function ApprovalCardView({
       <p
         className={
           actions.length > 0
-            ? "mt-2 text-[12px]/4 text-muted-foreground"
-            : "mt-2 text-sm text-foreground"
+            ? "mt-2 min-w-0 text-[12px]/4 text-muted-foreground [overflow-wrap:anywhere]"
+            : "mt-2 min-w-0 text-sm text-foreground [overflow-wrap:anywhere]"
         }
       >
         Run <span className="font-medium">{phase.tool}</span>
@@ -130,14 +136,14 @@ export function ApprovalCardView({
         ?
       </p>
       {args && (
-        <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-background/60 px-3 py-2 font-mono text-[12px]/5 whitespace-pre-wrap break-all text-muted-foreground">
+        <pre className="mt-2 max-h-72 min-w-0 max-w-full overflow-auto rounded-lg bg-background/60 px-3 py-2 font-mono text-[12px]/5 whitespace-pre-wrap break-all text-muted-foreground">
           {args}
         </pre>
       )}
       {status ? (
         <StatusLine icon={status.icon}>{status.text}</StatusLine>
       ) : (
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
           <Button size="sm" disabled={busy} onClick={() => onDecide?.("approved")}>
             {busy ? <Spinner /> : "Approve"}
           </Button>
@@ -149,7 +155,7 @@ export function ApprovalCardView({
           >
             Deny
           </Button>
-          <span className="text-[11.5px] text-muted-foreground">
+          <span className="min-w-0 text-[11.5px] text-muted-foreground [overflow-wrap:anywhere]">
             {generating
               ? "Runs after the current reply finishes."
               : "Nothing happens until you approve."}
