@@ -10,6 +10,7 @@ import {
   useLockDialog,
 } from "@/lib/locked/lock-dialogs";
 import { useLockActions } from "@/lib/locked/thread-lock";
+import { UnlockDecryptError } from "@/lib/locked/unlock-bodies";
 import { useSuppressReplay } from "@/lib/replay-guard";
 import { showToast } from "@/lib/toasts";
 import { useView } from "@/lib/view";
@@ -78,8 +79,12 @@ export function LockDialogs() {
           if (dialog?.kind !== "remove") return;
           void actions
             .unlock(dialog.threadId)
-            .catch(() =>
-              showToast("FES AI cannot remove the lock. Try again."),
+            .catch((error) =>
+              showToast(
+                error instanceof UnlockDecryptError
+                  ? error.message
+                  : "FES AI cannot remove the lock. Try again.",
+              ),
             );
         }}
       />

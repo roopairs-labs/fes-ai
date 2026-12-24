@@ -52,25 +52,53 @@ async function loadTarget(
   return target;
 }
 
+/**
+ * Active seats the roster returns. Read straight off
+ * by_workspace_status_role with status = "active", so removed seats, however
+ * many a workspace has piled up, never take a place in the read.
+ *
+ * Past ROSTER_LIMIT active seats the index is role-first, so the capped set
+ * is chosen by role (admins, then members, then owners, alphabetically by
+ * role) before the chronological sort below; it is not the oldest
+ * ROSTER_LIMIT seats. The caller's own seat is added either way. Fine at
+ * today's sizes (prod has one membership); a workspace that nears the cap
+ * needs a paged roster.
+ */
+export const ROSTER_LIMIT = 1000;
+
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const member = await requireMember(ctx);
     const rows = await ctx.db
       .query("memberships")
-      .withIndex("by_workspace", (q) => q.eq("workspaceId", member.workspaceId))
-      .take(1000);
-    return rows
-      .filter((row) => row.status === "active")
-      .map((row) => ({
-        membershipId: row._id,
-        userId: row.userId,
-        email: row.email,
-        name: row.name ?? null,
-        role: row.role,
-        createdAt: row.createdAt,
-        isYou: row.userId === member.userId,
-      }));
+      .withIndex("by_workspace_status_role", (q) =>
+        q.eq("workspaceId", member.workspaceId).eq("status", "active"),
+      )
+      .take(ROSTER_LIMIT);
+    // The caller's own seat always lists, even past ROSTER_LIMIT seats.
+    if (!rows.some((row) => row.userId === member.userId)) {
+      const own = (
+        await ctx.db
+          .query("memberships")
+          .withIndex("by_user_status", (q) =>
+            q.eq("userId", member.userId).eq("status", "active"),
+          )
+          .take(10)
+      ).find((row) => row.workspaceId === member.workspaceId);
+      if (own) rows.push(own);
+    }
+    // Same order as before the index change: oldest seat first.
+    rows.sort((a, b) => a._creationTime - b._creationTime);
+    return rows.map((row) => ({
+      membershipId: row._id,
+      userId: row.userId,
+      email: row.email,
+      name: row.name ?? null,
+      role: row.role,
+      createdAt: row.createdAt,
+      isYou: row.userId === member.userId,
+    }));
   },
 });
 

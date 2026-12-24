@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   IconBrowser,
   IconChartBubble,
@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { openDocumentPanel, openHtmlPanel } from "@/lib/artifact-panel";
-import { useThreadMessages } from "@/lib/messages";
+import { useThreadAttachments } from "@/lib/thread-attachments";
 import { TOOLBAR_PILL_CLASS } from "./toolbar-pill";
 
 /* The thread files menu: everything this conversation has produced or
@@ -65,26 +65,11 @@ export function ThreadFilesMenu({ threadId }: { threadId: string }) {
   const artifacts = useQuery(api.threads.getThreadArtifacts, {
     threadId: threadId as Id<"threads">,
   }) as ThreadArtifacts | undefined;
-  /* Shares the live thread's subscription — no extra wire traffic. */
-  const messages = useThreadMessages(threadId);
-
-  const attachments = useMemo(() => {
-    const out: Array<{ id: string; name: string; type: string; url: string }> =
-      [];
-    for (const message of messages ?? []) {
-      for (const attachment of message.attachments ?? []) {
-        if (attachment.url) {
-          out.push({
-            id: attachment.id,
-            name: attachment.name,
-            type: attachment.type,
-            url: attachment.url,
-          });
-        }
-      }
-    }
-    return out;
-  }, [messages]);
+  /* Uploads from the server, a page of messages at a time, newest first
+     (lib/thread-attachments.ts): not tied to how far the transcript has
+     scrolled. Older pages load on "Load older files". */
+  const { attachments, canLoadOlder, loadingOlder, loadOlder } =
+    useThreadAttachments(threadId);
 
   const openAttachment = (attachment: {
     name: string;
@@ -102,7 +87,9 @@ export function ThreadFilesMenu({ threadId }: { threadId: string }) {
   const documents = artifacts?.documents ?? [];
   const visualizations = artifacts?.visualizations ?? [];
   const count = documents.length + visualizations.length + attachments.length;
-  if (count === 0) return null;
+  /* A long thread whose recent messages hold no files still offers the
+     pill, so older uploads stay one click away. */
+  if (count === 0 && !canLoadOlder) return null;
 
   return (
     <>
@@ -113,9 +100,11 @@ export function ThreadFilesMenu({ threadId }: { threadId: string }) {
         >
           <IconStack2 size={15} stroke={2} />
           Files
-          <span className="text-[11.5px]/4 text-muted-foreground/70">
-            {count}
-          </span>
+          {count > 0 && (
+            <span className="text-[11.5px]/4 text-muted-foreground/70">
+              {count}
+            </span>
+          )}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" sideOffset={6} className="w-64 p-1">
           {visualizations.length > 0 && (
@@ -199,6 +188,19 @@ export function ThreadFilesMenu({ threadId }: { threadId: string }) {
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>
+          )}
+          {canLoadOlder && (
+            <DropdownMenuItem
+              className={`${ITEM} text-muted-foreground`}
+              disabled={loadingOlder}
+              closeOnClick={false}
+              onClick={loadOlder}
+            >
+              <IconPaperclip size={15} className="text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">
+                {loadingOlder ? "Loading older files" : "Load older files"}
+              </span>
+            </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>

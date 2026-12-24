@@ -52,7 +52,19 @@ describe("sealing", () => {
   test("refuses a tampered blob", async () => {
     const envelope = await seal(lock.contentKey, "untouched");
     const [prefix, iv, body] = envelope.split(".");
-    const flipped = `${body.slice(0, -2)}${body.slice(-2) === "AA" ? "AB" : "AA"}`;
+    /* Flip a whole byte in the middle of the ciphertext. Editing the last
+       base64 characters can touch only padding bits and leave the bytes
+       as they were, which made this test pass the blob through sometimes. */
+    const bytes = Uint8Array.from(
+      atob(body.replace(/-/g, "+").replace(/_/g, "/")),
+      (char) => char.charCodeAt(0),
+    );
+    bytes[Math.floor(bytes.length / 2)] ^= 0xff;
+    const flipped = btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    expect(flipped).not.toBe(body);
     await expect(
       open(lock.contentKey, `${prefix}.${iv}.${flipped}`),
     ).rejects.toThrow();

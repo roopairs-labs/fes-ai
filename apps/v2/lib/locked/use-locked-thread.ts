@@ -2,11 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
-import { isTerminal, type ChatMessage } from "../messages";
+import {
+  isTerminal,
+  useThreadMessagePages,
+  type ChatMessage,
+} from "../messages";
 import { ANALYTICS_EVENTS, captureEvent } from "../posthog";
 import { isSealed, open, seal } from "./crypto";
 import {
@@ -50,10 +54,17 @@ export function useOpenedMessages(
   threadId: string | null,
   enabled: boolean,
 ): ChatMessage[] | undefined {
-  const raw = useQuery(
-    api.messages.listForThread,
-    threadId && enabled ? { threadId: threadId as Id<"threads"> } : "skip",
-  ) as ChatMessage[] | undefined;
+  const { raw: loaded, older } = useThreadMessagePages(threadId, enabled);
+  /* A locked turn sends its own history to the model (the server can't
+     read it), so this view needs the whole transcript, as before the query
+     was paginated: keep pulling older pages until there are none, and hold
+     the transcript back until then so a send never goes out short. Each
+     page is still its own bounded read. */
+  const { hasOlder, loadingOlder, loadOlder } = older;
+  useEffect(() => {
+    if (hasOlder && !loadingOlder) loadOlder();
+  }, [hasOlder, loadingOlder, loadOlder]);
+  const raw = hasOlder ? undefined : loaded;
 
   const [messages, setMessages] = useState<ChatMessage[] | undefined>(undefined);
   /* The last committed result, so an unchanged row can be handed back by

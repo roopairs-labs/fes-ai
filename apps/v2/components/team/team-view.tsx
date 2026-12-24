@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, usePaginatedQuery } from "convex/react";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { showToast } from "@/lib/toasts";
 import { isTeamAdmin, teamErrorText, type TeamMemberRow } from "@/lib/team-access";
-import { teamApi, type MemberListRow } from "@/lib/team-api";
+import { teamApi, type MemberListRow, type AccessRequestRow, type Placement } from "@/lib/team-api";
 import { useTeamAccess } from "@/lib/team-context";
 import { useOptionalQuery } from "@/lib/use-optional-query";
+import { SectionErrorBoundary } from "@/components/errors/section-error-boundary";
 import {
   AccessRequestsPanel,
   InviteForm,
@@ -28,6 +29,9 @@ function toRow(row: MemberListRow): TeamMemberRow {
   };
 }
 
+/* Matches the server's per-page cap (membership/admin.ts). */
+const WORKSPACE_PAGE_SIZE = 50;
+
 function fail(err: unknown) {
   showToast(teamErrorText(err, "That didn't work. Try again."));
 }
@@ -43,7 +47,6 @@ export function TeamView() {
   const members = useOptionalQuery(teamApi.listMembers, member ? {} : "skip", "team-members");
   const invites = useOptionalQuery(teamApi.listInvites, admin ? {} : "skip", "team-invites");
   const requests = useOptionalQuery(teamApi.listRequests, platformAdmin ? { status: "pending" } : "skip", "access-requests");
-  const workspaces = useOptionalQuery(teamApi.listWorkspaces, platformAdmin ? {} : "skip", "workspaces");
 
   const setRole = useMutation(teamApi.setRole);
   const removeMember = useMutation(teamApi.removeMember);
@@ -91,10 +94,13 @@ export function TeamView() {
         </section>
       )}
       {platformAdmin && (
-        <AccessRequestsPanel
-          requests={requests ?? []}
-          workspaces={workspaces ?? []}
-          onDecide={(request, decision, placement) =>
+        /* The workspace pages subscribe inside; a failed page (a timeout, a
+           stale cursor) shows Try again here, which remounts the panel and
+           starts paging afresh, instead of taking the Team screen down. */
+        <SectionErrorBoundary label="Access requests" variant="inline">
+          <PlatformAccessRequests
+            requests={requests ?? []}
+            onDecide={(request, decision, placement) =>
             void decideRequest({ requestId: request.requestId, decision, ...(placement ? { placement } : {}) })
               .then((result) => {
                 showToast(decision === "approve" ? `${request.email} approved` : `${request.email} denied`);
@@ -102,8 +108,33 @@ export function TeamView() {
               })
               .catch(fail)
           }
-        />
+          />
+        </SectionErrorBoundary>
       )}
     </TeamPageFrame>
+  );
+}
+
+/** Access requests with the workspace picker's pages. Convex's
+ *  usePaginatedQuery owns the paging: page ids, end cursors, splits. */
+function PlatformAccessRequests({
+  requests,
+  onDecide,
+}: {
+  requests: AccessRequestRow[];
+  onDecide: (request: AccessRequestRow, decision: "approve" | "deny", placement?: Placement) => void;
+}) {
+  const { results, status, loadMore } = usePaginatedQuery(
+    teamApi.listWorkspacesPage,
+    {},
+    { initialNumItems: WORKSPACE_PAGE_SIZE },
+  );
+  return (
+    <AccessRequestsPanel
+      requests={requests}
+      workspaces={results}
+      onLoadMoreWorkspaces={status === "CanLoadMore" ? () => loadMore(WORKSPACE_PAGE_SIZE) : undefined}
+      onDecide={onDecide}
+    />
   );
 }

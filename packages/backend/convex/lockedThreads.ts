@@ -5,7 +5,7 @@ import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
 import { threadLockValidator } from "./validators";
-import { mirroredName, mutationGeneric, queryGeneric } from "./membership/guard";
+import { appError, mirroredName, mutationGeneric, queryGeneric } from "./membership/guard";
 
 /* Locked threads: end-to-end encrypted chats.
 
@@ -41,6 +41,51 @@ export const LOCKED_THREAD_TITLE = "Locked chat";
 /** Statuses that mean a turn is still writing into the thread. */
 const LIVE_STATUSES = new Set(["thinking", "searching", "streaming"]);
 
+/** Stable code the client retries on: its read of the transcript is stale. */
+export const TRANSCRIPT_CHANGED = "TRANSCRIPT_CHANGED";
+
+/** A frontend too old to send per-row versions; reloading fixes it. */
+export const PAGE_OUT_OF_DATE = "PAGE_OUT_OF_DATE";
+
+/**
+ * Refuse a lock or unlock whose bodies don't match the thread as it stands
+ * now. The client reads the transcript across several paginated snapshots,
+ * so another tab can add or edit a turn while it reads. Two checks, both
+ * against the rows as they are inside this mutation:
+ *  - coverage: every current row arrived in `bodies`;
+ *  - per-row version: a body that carries the `updatedAt` the client read
+ *    for that row must still match it exactly. Checked row by row, because
+ *    a single "newest write" can't see an early page's row being edited
+ *    before a later page was read.
+ * A body without a version (a frontend built before per-row versions)
+ * fails closed: its read can't be checked, so a non-empty write is refused
+ * with PAGE_OUT_OF_DATE and the user reloads. Runs before any write, so a
+ * refusal leaves the thread untouched and the client simply reads again.
+ */
+function assertTranscriptCovered(
+  current: any[],
+  bodies: { messageId: string; updatedAt?: number }[],
+  verb: "lock" | "unlock",
+) {
+  if (bodies.some((body) => body.updatedAt === undefined)) {
+    throw appError(
+      PAGE_OUT_OF_DATE,
+      "This page is out of date. Reload and try again.",
+    );
+  }
+  const sent = new Map(bodies.map((body) => [body.messageId, body]));
+  const stale = current.some((message) => {
+    const body = sent.get(message._id);
+    return !body || body.updatedAt !== message.updatedAt;
+  });
+  if (stale) {
+    throw appError(
+      TRANSCRIPT_CHANGED,
+      `This chat changed during the ${verb} operation. Try again.`,
+    );
+  }
+}
+
 async function getCurrentUserId(ctx: any) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new ConvexError("Not authenticated");
@@ -56,7 +101,14 @@ async function getOwnedThread(ctx: any, threadId: string) {
 
 /** Every message body the client re-sealed (or opened), by row. */
 const bodiesValidator = v.array(
-  v.object({ messageId: v.id("messages"), content: v.string() }),
+  v.object({
+    messageId: v.id("messages"),
+    content: v.string(),
+    /** The row's `updatedAt` when the client read it. Optional only so an
+     *  older frontend's call reaches the handler and gets PAGE_OUT_OF_DATE
+     *  instead of a validator error; a body without it is refused. */
+    updatedAt: v.optional(v.number()),
+  }),
 );
 
 /**
@@ -178,11 +230,7 @@ export const lockThread = mutationGeneric({
       .query("messages")
       .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
       .collect();
-    if (preScrub.some((message: any) => !sealedBodies.has(message._id))) {
-      throw new ConvexError(
-        "This chat changed during the lock operation. Try again.",
-      );
-    }
+    assertTranscriptCovered(preScrub, bodies, "lock");
 
     const messages = await scrubUnsealable(ctx, threadId);
 
@@ -261,6 +309,30 @@ export const removeLock = mutationGeneric({
   handler: async (ctx, { threadId, title, bodies }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) return null;
+
+    // A locked turn still writing would land ciphertext on a thread this
+    // mutation has just opened.
+    const live = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_role", (q: any) =>
+        q.eq("threadId", threadId).eq("role", "assistant"),
+      )
+      .order("desc")
+      .first();
+    if (live && LIVE_STATUSES.has(live.status)) {
+      throw new ConvexError(
+        "Wait for the reply to complete. Then remove the lock.",
+      );
+    }
+
+    // Same all-or-nothing rule as lockThread: a row the client never opened
+    // would stay sealed with no lock left to open it, and a row edited after
+    // the client read it would be overwritten with stale text.
+    const current = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .collect();
+    assertTranscriptCovered(current, bodies, "unlock");
 
     const now = Date.now();
     for (const body of bodies) {

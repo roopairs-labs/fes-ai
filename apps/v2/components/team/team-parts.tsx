@@ -251,10 +251,13 @@ export function AccessRequestCard({
   request,
   workspaces,
   onDecide,
+  onLoadMoreWorkspaces,
 }: {
   request: AccessRequestRow;
   workspaces: WorkspaceOption[];
   onDecide: (decision: "approve" | "deny", placement?: Placement) => void;
+  /** Present while the server has more workspaces than are loaded. */
+  onLoadMoreWorkspaces?: () => void;
 }) {
   const [mode, setMode] = useState<"new" | "existing">("new");
   const [name, setName] = useState(request.company ?? "");
@@ -314,6 +317,11 @@ export function AccessRequestCard({
                 </option>
               ))}
             </select>
+            {onLoadMoreWorkspaces && (
+              <Button variant="ghost" onClick={onLoadMoreWorkspaces}>
+                Load more workspaces
+              </Button>
+            )}
             <select
               aria-label="Role"
               className={SELECT + " h-9"}
@@ -351,10 +359,12 @@ export function AccessRequestsPanel({
   requests,
   workspaces,
   onDecide,
+  onLoadMoreWorkspaces,
 }: {
   requests: AccessRequestRow[];
   workspaces: WorkspaceOption[];
   onDecide: (request: AccessRequestRow, decision: "approve" | "deny", placement?: Placement) => void;
+  onLoadMoreWorkspaces?: () => void;
 }) {
   return (
     <section>
@@ -371,6 +381,7 @@ export function AccessRequestsPanel({
               key={request.requestId}
               request={request}
               workspaces={workspaces}
+              onLoadMoreWorkspaces={onLoadMoreWorkspaces}
               onDecide={(decision, placement) => onDecide(request, decision, placement)}
             />
           ))

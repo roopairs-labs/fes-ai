@@ -74,10 +74,14 @@ export function forgetLocked(threadId: string) {
  */
 export function syncLockedIds(
   threads: readonly { id: string; locked?: boolean }[],
+  /** False while the sidebar has only some pages loaded: then the rows
+   *  given update their own entries and every other remembered id stays. */
+  complete = true,
 ) {
-  const next = new Set<string>();
+  const next = complete ? new Set<string>() : new Set(ids);
   for (const thread of threads) {
     if (thread.locked) next.add(thread.id);
+    else next.delete(thread.id);
   }
   if (next.size === ids.size && [...next].every((id) => ids.has(id))) return;
   persist(next);

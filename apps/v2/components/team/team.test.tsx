@@ -128,6 +128,7 @@ describe("invites and access requests", () => {
             kind: "company",
             ownerEmail: null,
             memberCount: 1,
+            memberCountCapped: false,
             createdAt: 1,
           },
         ]}

@@ -26,8 +26,10 @@ import {
   partitionThreadsByFolder,
   useRunningThreadIds,
   useThreadActions,
+  useThreadPaging,
   useThreads,
 } from "@/lib/threads";
+import { shouldLoadMoreThreads } from "@/lib/paged-lists";
 import { FolderSection } from "./folder-section";
 import { ScrollFade, useScrollFades } from "./scroll-fade";
 import { SkeletonReveal } from "./skeleton-reveal";
@@ -66,6 +68,9 @@ export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const { user } = useUser();
   const threads = useThreads(isAuthenticated);
+  /* The listing is paged on the server too: as the DOM window nears the
+     end of what has loaded, the next server page is fetched behind it. */
+  const { canLoadMore, loadMore } = useThreadPaging(isAuthenticated);
   const runningIds = useRunningThreadIds(isAuthenticated);
   const folders = useFolders(isAuthenticated);
   const threadActions = useThreadActions();
@@ -146,20 +151,27 @@ export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
       byFolder,
       groups: groupThreads(loose.slice(0, shown)),
       shown,
+      loaded: loose.length,
       more: loose.length > shown,
     };
   }, [display, visibleCount, activeThreadId]);
 
   /* Re-armed on every page: re-observing reports straight away, so a window
      that still doesn't reach the fold keeps filling until it does. */
-  const more = grouped?.more ?? false;
+  const liveServerMore = threads !== undefined && canLoadMore;
+  const more = (grouped?.more ?? false) || liveServerMore;
   const shown = grouped?.shown ?? PAGE_SIZE;
+  const loaded = grouped?.loaded ?? 0;
   useEffect(() => {
     const sentinel = sentinelRef.current;
     if (!more || !sentinel) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) showMore(shown);
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        if (shouldLoadMoreThreads(shown, loaded, PAGE_SIZE, liveServerMore)) {
+          loadMore();
+        }
+        if (loaded > shown) showMore(shown);
       },
       {
         root: scrollerRef.current,
@@ -168,7 +180,7 @@ export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [more, shown, showMore]);
+  }, [more, shown, loaded, liveServerMore, loadMore, showMore]);
 
   /* Nothing animates on the initial paint (cached or cold); anything
      mounting after it — new threads from the live sync, sends from other

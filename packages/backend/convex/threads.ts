@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import {
   PersistentTextStreaming,
   type StreamId,
@@ -19,7 +20,7 @@ import { deleteApprovalsForThread } from "./agentApprovals";
 import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary } from "./threadCompaction";
 import { modelKeyValidator } from "./validators";
-import { mutationGeneric, queryGeneric } from "./membership/guard";
+import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -195,12 +196,26 @@ async function getOwnedThread(ctx: any, threadId: string) {
 }
 
 /**
- * Every thread in the sidebar. Deliberately free of anything that changes
- * mid-turn: a reactive query re-runs — and re-sends its whole result — the
- * moment any document it read is written, and this one reads the entire
- * history. The spinner beside a live thread therefore lives in
- * `runningThreadIds` below, where a phase landing costs a handful of ids
- * instead of the user's whole library, several times a second.
+ * Most threads one sidebar or folder page reads, whatever the client asks
+ * for (the client asks for 100 or 50). A fixed read budget per page: each
+ * row is a small thread document plus its formatThread lookups. A page a
+ * reactive subscription has already journaled keeps its range (endCursor)
+ * and can grow past this as threads land inside it.
+ */
+export const THREAD_PAGE_MAX = 100;
+
+function cappedPage<T extends { numItems: number }>(opts: T): T {
+  return { ...opts, numItems: Math.max(1, Math.min(opts.numItems, THREAD_PAGE_MAX)) };
+}
+
+/**
+ * DEPRECATED: the pre-pagination sidebar (`{}` in, every thread out as an
+ * array), kept byte-for-byte as it was before `listPage` so a frontend built
+ * before it keeps working: tabs left open across a deploy, and Vercel
+ * Instant Rollback, which repoints the web app at an older build while this
+ * Convex deployment stays live. Deliberately unbounded, exactly as before.
+ * The current frontend uses `listPage`. Remove in a later release, once no
+ * deployed frontend calls it.
  */
 export const listForCurrentUser = queryGeneric({
   args: {},
@@ -211,7 +226,7 @@ export const listForCurrentUser = queryGeneric({
       .withIndex("by_user_updated_at", (q: any) => q.eq("userId", userId))
       .collect();
 
-    // Incognito threads never surface in history — they exist only to back the
+    // Incognito threads never surface in history: they exist only to back the
     // live ephemeral session and are purged on exit / next load.
     const sorted = threads
       .filter((thread: any) => !thread.incognito)
@@ -223,31 +238,224 @@ export const listForCurrentUser = queryGeneric({
 });
 
 /**
- * Which threads have a turn in flight right now — the sidebar spinners, and
+ * The sidebar, one page at a time, most recently active first.
+ *
+ * Paginated on `by_user_updated_at` so a long history never loads in one go
+ * (docs/fes/convex-standard.md R1). The client drives it with
+ * `usePaginatedQuery` and asks for the next page as the list scrolls.
+ *
+ * Deliberately free of anything that changes mid-turn: a reactive query
+ * re-runs, and re-sends its result, the moment any document it read is
+ * written. The spinner beside a live thread therefore lives in
+ * `runningThreadIds` below, where a phase landing costs a handful of ids
+ * instead of a page of rows, several times a second.
+ *
+ * Incognito threads are dropped from each page in TypeScript (there is
+ * almost never more than one, and the purge removes it on the next load),
+ * so a page can come back a row short. `usePaginatedQuery` copes: the
+ * cursor still advances past it.
+ */
+export const listPage = queryGeneric({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    const userId = await getCurrentUserId(ctx);
+    const result = await ctx.db
+      .query("threads")
+      .withIndex("by_user_updated_at", (q: any) => q.eq("userId", userId))
+      .order("desc")
+      .paginate(cappedPage(paginationOpts));
+
+    // Incognito threads never surface in history: they exist only to back the
+    // live ephemeral session and are purged on exit / next load.
+    const visible = result.page.filter((thread: any) => !thread.incognito);
+    return {
+      ...result,
+      page: await Promise.all(
+        visible.map((thread: any) => formatThread(ctx, thread)),
+      ),
+    };
+  },
+});
+
+/** Most threads one user can pin. Enforced in setPinned, so the pinned
+ *  list below is always complete. */
+export const PINNED_LIMIT = 100;
+
+/**
+ * Every pinned thread, freshest pin first, whatever page it would sit on.
+ *
+ * The sidebar draws pinned threads in their own group at the top, so an old
+ * thread pinned long ago must not wait for the user to scroll its page in.
+ * Read straight off `by_user_pinned_at` (unpinned rows have no `pinnedAt`
+ * and fall outside the range). setPinned refuses a pin past PINNED_LIMIT,
+ * so this take() returns every pin. (Pins made before that limit existed
+ * past 100 still show on their page of the listing.)
+ */
+export const listPinnedForCurrentUser = queryGeneric({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getCurrentUserId(ctx);
+    const pinned = await ctx.db
+      .query("threads")
+      .withIndex("by_user_pinned_at", (q: any) =>
+        q.eq("userId", userId).gt("pinnedAt", 0),
+      )
+      .order("desc")
+      .take(PINNED_LIMIT);
+    return await Promise.all(
+      pinned
+        .filter((thread: any) => !thread.incognito)
+        .map((thread: any) => formatThread(ctx, thread)),
+    );
+  },
+});
+
+/**
+ * One folder's threads, one page at a time, most recently active first
+ * (the order the sidebar draws them in). Each open folder in the sidebar
+ * pages its own threads with `usePaginatedQuery`, so a folder fills without
+ * the main listing being scrolled that far, and shows "Load more" past its
+ * first page. A folder that isn't the caller's reads as empty.
+ */
+export const listFolderPage = queryGeneric({
+  args: { folderId: v.id("folders"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { folderId, paginationOpts }) => {
+    const userId = await getCurrentUserId(ctx);
+    const folder = await ctx.db.get(folderId);
+    if (!folder || folder.userId !== userId) {
+      return { page: [], isDone: true, continueCursor: "" };
+    }
+    const result = await ctx.db
+      .query("threads")
+      .withIndex("by_folder_updated_at", (q: any) => q.eq("folderId", folderId))
+      .order("desc")
+      .paginate(cappedPage(paginationOpts));
+    const visible = result.page.filter(
+      (thread: any) => thread.userId === userId && !thread.incognito,
+    );
+    return {
+      ...result,
+      page: await Promise.all(visible.map((thread: any) => formatThread(ctx, thread))),
+    };
+  },
+});
+
+/**
+ * One of the caller's threads in sidebar shape, or null when it isn't theirs
+ * (or is incognito, which the sidebar never shows). For screens that need a
+ * thread the paged sidebar may not have loaded yet: the open thread, the
+ * share menu, the lock flow reading the title it seals.
+ */
+export const getForCurrentUser = queryGeneric({
+  args: { threadId: v.id("threads") },
+  handler: async (ctx, { threadId }) => {
+    const userId = await getCurrentUserId(ctx);
+    const thread = await ctx.db.get(threadId);
+    if (!thread || thread.userId !== userId || thread.incognito) return null;
+    return await formatThread(ctx, thread);
+  },
+});
+
+/** Most thread ids getManyForCurrentUser resolves per call. */
+const GET_MANY_LIMIT = 50;
+
+/**
+ * Several of the caller's threads in sidebar shape, in the order asked,
+ * skipping any that aren't theirs or are incognito. For search hits on
+ * threads the paged sidebar hasn't loaded.
+ */
+export const getManyForCurrentUser = queryGeneric({
+  args: { threadIds: v.array(v.id("threads")) },
+  handler: async (ctx, { threadIds }) => {
+    const userId = await getCurrentUserId(ctx);
+    const rows = await Promise.all(
+      threadIds.slice(0, GET_MANY_LIMIT).map((id) => ctx.db.get(id)),
+    );
+    const mine = rows.filter(
+      (thread: any) => thread && thread.userId === userId && !thread.incognito,
+    );
+    return await Promise.all(mine.map((thread: any) => formatThread(ctx, thread)));
+  },
+});
+
+/** Most title hits searchTitles returns. */
+const TITLE_SEARCH_LIMIT = 50;
+/**
+ * Rows searchTitles reads before filtering. Locked and incognito threads
+ * can't be excluded inside the search index (a search filter only does
+ * equality, and "no lock" / "not incognito" each span several stored
+ * values), so it over-fetches and filters afterward. Up to
+ * TITLE_SEARCH_SCAN - TITLE_SEARCH_LIMIT hidden rows can outrank real hits
+ * without crowding any out; a fixed read budget either way.
+ */
+const TITLE_SEARCH_SCAN = 250;
+
+/**
+ * The caller's threads whose title matches, best match first, off the
+ * `search_title` index: the search modal's title results across the whole
+ * history, without paging the sidebar through it. Locked threads are
+ * skipped (the server only holds their placeholder title; a tab with the
+ * key matches their real title locally), as are incognito ones.
+ *
+ * Matching is Convex full-text: whole words, the last one as a prefix
+ * ("comp" finds "Compressor warranty", "ressor" does not). The search modal
+ * also substring-matches the threads the sidebar has already loaded and
+ * shows the union of both, so a mid-word fragment still finds recent
+ * threads; older ones answer to word prefixes only.
+ */
+export const searchTitles = queryGeneric({
+  args: { query: v.string() },
+  handler: async (ctx, { query }) => {
+    const userId = await getCurrentUserId(ctx);
+    const text = query.trim();
+    if (!text) return [];
+    const hits = await ctx.db
+      .query("threads")
+      .withSearchIndex("search_title", (q: any) =>
+        q.search("title", text).eq("userId", userId),
+      )
+      .take(TITLE_SEARCH_SCAN);
+    return await Promise.all(
+      hits
+        .filter((thread: any) => !thread.incognito && !thread.lock)
+        .slice(0, TITLE_SEARCH_LIMIT)
+        .map((thread: any) => formatThread(ctx, thread)),
+    );
+  },
+});
+
+/** Most threads a single user could plausibly touch in the probe window. */
+const RUNNING_PROBE_LIMIT = 50;
+
+/**
+ * Which threads have a turn in flight right now: the sidebar spinners, and
  * the prefetcher's "leave this one alone for now" signal.
  *
  * Split off from the listing on purpose. This is the part that churns (every
  * phase, every status change, several times a second while a reply writes
  * itself), so it is kept as small as a query can be: only threads touched in
- * the last quarter hour are even asked, and the answer is a list of ids.
+ * the last quarter hour are read, straight off the `by_user_updated_at`
+ * range, and the answer is a list of ids.
  */
 export const runningThreadIds = queryGeneric({
   args: {},
   handler: async (ctx) => {
     const userId = await getCurrentUserId(ctx);
-    const threads = await ctx.db
-      .query("threads")
-      .withIndex("by_user_updated_at", (q: any) => q.eq("userId", userId))
-      .collect();
-
     const cutoff = Date.now() - RUNNING_PROBE_WINDOW_MS;
-    const candidates = threads.filter(
-      (thread: any) => !thread.incognito && thread.updatedAt >= cutoff,
-    );
+    const candidates = await ctx.db
+      .query("threads")
+      .withIndex("by_user_updated_at", (q: any) =>
+        q.eq("userId", userId).gte("updatedAt", cutoff),
+      )
+      .order("desc")
+      .take(RUNNING_PROBE_LIMIT);
+
     const running = await Promise.all(
-      candidates.map(async (thread: any) =>
-        (await isThreadRunning(ctx, thread._id)) ? thread._id : null,
-      ),
+      candidates
+        .filter((thread: any) => !thread.incognito)
+        .map(async (thread: any) =>
+          (await isThreadRunning(ctx, thread._id)) ? thread._id : null,
+        ),
     );
     return running.filter((id: string | null): id is string => id !== null);
   },
@@ -306,7 +514,23 @@ export const setPinned = mutationGeneric({
     pinned: v.boolean(),
   },
   handler: async (ctx, { threadId, pinned }) => {
-    await getOwnedThread(ctx, threadId);
+    const { thread, userId } = await getOwnedThread(ctx, threadId);
+    // The pinned group reads at most PINNED_LIMIT rows, so a pin past it is
+    // refused here, with a message, rather than silently not shown.
+    if (pinned && thread.pinnedAt === undefined) {
+      const already = await ctx.db
+        .query("threads")
+        .withIndex("by_user_pinned_at", (q: any) =>
+          q.eq("userId", userId).gt("pinnedAt", 0),
+        )
+        .take(PINNED_LIMIT);
+      if (already.length >= PINNED_LIMIT) {
+        throw appError(
+          "PIN_LIMIT",
+          `You can pin up to ${PINNED_LIMIT} chats. Unpin one first.`,
+        );
+      }
+    }
     await ctx.db.patch(threadId, {
       pinnedAt: pinned ? Date.now() : undefined,
     });
@@ -1085,6 +1309,9 @@ export const rollbackToMessage = mutationGeneric({
  * their own thread's artifacts. Attachments live on the messages themselves, so
  * the client collects those from the loaded message list rather than here.
  */
+/** Documents and visualizations each listed per thread in the Files pill. */
+const ARTIFACT_LIST_LIMIT = 200;
+
 export const getThreadArtifacts = queryGeneric({
   args: {
     threadId: v.id("threads"),
@@ -1096,15 +1323,19 @@ export const getThreadArtifacts = queryGeneric({
       return { documents: [], visualizations: [] };
     }
 
+    // Bounded: the Files pill reads this on every open thread. A thread with
+    // more than ARTIFACT_LIST_LIMIT of either kind lists its most recent.
     const [docs, html] = await Promise.all([
       ctx.db
         .query("documents")
         .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-        .collect(),
+        .order("desc")
+        .take(ARTIFACT_LIST_LIMIT),
       ctx.db
         .query("htmlArtifacts")
         .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-        .collect(),
+        .order("desc")
+        .take(ARTIFACT_LIST_LIMIT),
     ]);
 
     /* Note what ISN'T here: a single body. Both rows now carry `hasContent`

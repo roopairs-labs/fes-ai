@@ -6,6 +6,9 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import type { ChatMessage } from "../messages";
+import { inReadingOrder } from "../paged-lists";
+import { retryWhileTranscriptChanges } from "./transcript-retry";
+import { removeLockStrict } from "./unlock-bodies";
 import { clearThreadMessageCache } from "../message-cache";
 import { ANALYTICS_EVENTS, captureEvent } from "../posthog";
 import {
@@ -55,10 +58,12 @@ export function useThreadLock(
   ) as ThreadLock | null | undefined;
 }
 
-/** Open a message body if it's sealed. Rows we wrote ourselves — an
- *  interrupted-turn notice, a gate rejection — ride in the clear and come
- *  back untouched. A body that won't open says so in place of itself,
- *  rather than rendering as base64 or blanking the thread. */
+/** Open a message body if it's sealed, for display. Rows we wrote
+ *  ourselves (an interrupted-turn notice, a gate rejection) ride in the
+ *  clear and come back untouched. A body that won't open says so in place
+ *  of itself, rather than rendering as base64 or blanking the thread.
+ *  Display only: removing a lock opens bodies strictly (unlock-bodies.ts),
+ *  so this placeholder is never written back. */
 async function openBody(key: CryptoKey, message: ChatMessage): Promise<string> {
   if (!isSealed(message.content)) return message.content;
   try {
@@ -222,23 +227,24 @@ export function useLockActions() {
   const lock = useCallback(
     async (threadId: string, password: string) => {
       const minted = await createLock(password);
-      const messages = (await convex.query(api.messages.listForThread, {
-        threadId: threadId as Id<"threads">,
-      })) as ChatMessage[];
-      const title = await readThreadTitle(convex, threadId);
-
-      const bodies = await Promise.all(
-        messages.map(async (message) => ({
-          messageId: message.id as Id<"messages">,
-          content: await seal(minted.contentKey, message.content),
-        })),
-      );
-
-      await lockThread({
-        threadId: threadId as Id<"threads">,
-        lock: minted.envelope,
-        lockedTitle: await seal(minted.contentKey, title),
-        bodies,
+      /* Read, seal, write; read again if a turn landed mid-read. */
+      const messages = await retryWhileTranscriptChanges(async () => {
+        const read = await readWholeTranscript(convex, threadId);
+        const title = await readThreadTitle(convex, threadId);
+        const bodies = await Promise.all(
+          read.map(async (message) => ({
+            messageId: message.id as Id<"messages">,
+            content: await seal(minted.contentKey, message.content),
+            updatedAt: message.updatedAt,
+          })),
+        );
+        await lockThread({
+          threadId: threadId as Id<"threads">,
+          lock: minted.envelope,
+          lockedTitle: await seal(minted.contentKey, title),
+          bodies,
+        });
+        return read;
       });
       holdKey(threadId, minted.contentKey);
       /* The transcript cache still holds this conversation as it was a
@@ -314,27 +320,26 @@ export function useLockActions() {
     async (threadId: string) => {
       const key = readKey(threadId);
       if (!key) throw new Error("Unlock this chat first.");
-      const [messages, lockRow] = await Promise.all([
-        convex.query(api.messages.listForThread, {
-          threadId: threadId as Id<"threads">,
-        }) as Promise<ChatMessage[]>,
-        convex.query(api.lockedThreads.lockFor, {
-          threadId: threadId as Id<"threads">,
-        }),
-      ]);
-      const bodies = await Promise.all(
-        messages.map(async (message) => ({
-          messageId: message.id as Id<"messages">,
-          content: await openBody(key, message),
-        })),
-      );
-      const title = lockRow?.lockedTitle
-        ? await openEnvelope(key, lockRow.lockedTitle).catch(
-            () => "Unlocked chat",
-          )
-        : "Unlocked chat";
-
-      await removeLock({ threadId: threadId as Id<"threads">, title, bodies });
+      /* Read, open strictly, write; read again if another tab added or
+         edited a turn mid-read (the mutation checks coverage and each row's
+         version). A body that won't decrypt throws before removeLock, so
+         the lock, the ciphertext and this tab's key all stay. */
+      const messages = await removeLockStrict({
+        key,
+        readTranscript: () => readWholeTranscript(convex, threadId),
+        readTitle: async () => {
+          const lockRow = await convex.query(api.lockedThreads.lockFor, {
+            threadId: threadId as Id<"threads">,
+          });
+          return lockRow?.lockedTitle
+            ? await openEnvelope(key, lockRow.lockedTitle).catch(
+                () => "Unlocked chat",
+              )
+            : "Unlocked chat";
+        },
+        removeLock: ({ title, bodies }) =>
+          removeLock({ threadId: threadId as Id<"threads">, title, bodies }),
+      });
       forgetKey(threadId);
       forgetLocked(threadId);
       captureEvent(ANALYTICS_EVENTS.threadLockRemoved, {
@@ -385,9 +390,35 @@ async function readThreadTitle(
   convex: ReturnType<typeof useConvex>,
   threadId: string,
 ): Promise<string> {
-  const threads = await convex.query(api.threads.listForCurrentUser, {});
-  return (
-    threads.find((thread) => thread.id === threadId)?.title ??
-    LOCKED_THREAD_TITLE
-  );
+  const thread = await convex.query(api.threads.getForCurrentUser, {
+    threadId: threadId as Id<"threads">,
+  });
+  return thread?.title ?? LOCKED_THREAD_TITLE;
+}
+
+/* Rows per page when the lock flow reads a whole transcript. */
+const TRANSCRIPT_READ_PAGE = 200;
+
+/**
+ * Every message in the thread, oldest first. Locking and unlocking rewrite
+ * every body, so they walk all pages of the paginated transcript query (the
+ * screen itself only ever loads what it shows).
+ */
+async function readWholeTranscript(
+  convex: ReturnType<typeof useConvex>,
+  threadId: string,
+): Promise<ChatMessage[]> {
+  const newestFirst: ChatMessage[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const result: { page: unknown[]; isDone: boolean; continueCursor: string } =
+      await convex.query(api.messages.listPage, {
+        threadId: threadId as Id<"threads">,
+        paginationOpts: { numItems: TRANSCRIPT_READ_PAGE, cursor },
+      });
+    newestFirst.push(...(result.page as ChatMessage[]));
+    if (result.isDone) break;
+    cursor = result.continueCursor;
+  }
+  return inReadingOrder(newestFirst);
 }

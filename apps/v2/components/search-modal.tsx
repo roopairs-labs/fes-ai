@@ -26,6 +26,8 @@ import { useOpenedTitles } from "@/lib/locked/thread-lock";
 import { MASK_TEXT } from "@/lib/replay-guard";
 import { cn } from "@/lib/utils";
 import { groupThreads, useThreads, type ThreadSummary } from "@/lib/threads";
+import { mergeThreadRows } from "@/lib/paged-lists";
+import { usePendingDeleteIds } from "@/lib/toasts";
 
 const MAX_RESULTS = 50;
 
@@ -152,7 +154,11 @@ export function SearchModal({
   trigger?: ReactNode;
 }) {
   const { isAuthenticated } = useConvexAuth();
+  /* The sidebar's loaded pages answer instantly; the server covers the
+     rest of the history (threads:searchTitles for titles, deepSearch for
+     message text) once the query settles. Nothing here pages the sidebar. */
   const threads = useThreads(isAuthenticated);
+  const pendingDeleteIds = usePendingDeleteIds();
   /* Real names for the locked chats this tab has open — used for matching
      and for the row label, so the two can't disagree. */
   const openedTitles = useOpenedTitles(threads);
@@ -222,6 +228,15 @@ export function SearchModal({
     return () => clearTimeout(id);
   }, [open]);
 
+  /* Debounced server passes (see deepQuery below). Their answers only count
+     for the query they were asked about. */
+  const titleHits = useQuery(
+    api.threads.searchTitles,
+    isAuthenticated && deepQuery ? { query: deepQuery } : "skip",
+  );
+  const freshTitleHits =
+    Boolean(query) && deepQuery === query ? titleHits : undefined;
+
   const groups = useMemo((): Array<[string, ThreadSummary[]]> => {
     if (!threads) return [];
     /* No query: the full library, grouped like the sidebar, free to
@@ -241,10 +256,17 @@ export function SearchModal({
         (openedTitles.get(thread.id) ?? thread.title)
           .toLowerCase()
           .includes(query),
-      )
-      .slice(0, MAX_RESULTS);
-    return groupThreads(matches);
-  }, [threads, query, fullLibrary, openedTitles]);
+      );
+    /* Server title hits on threads the sidebar hasn't loaded join after
+       the local ones. The two match differently: locally a substring of the
+       title, on the server Convex full-text (whole words, last one as a
+       prefix). The union keeps both: a mid-word fragment still finds any
+       loaded thread, and every thread answers to a word prefix. */
+    const remote = (freshTitleHits ?? []).filter(
+      (thread) => !pendingDeleteIds.has(thread.id),
+    );
+    return groupThreads(mergeThreadRows(matches, remote).slice(0, MAX_RESULTS));
+  }, [threads, query, fullLibrary, openedTitles, freshTitleHits, pendingDeleteIds]);
 
   const titleFlat = useMemo(
     () => groups.flatMap(([, items]) => items),
@@ -274,15 +296,39 @@ export function SearchModal({
     api.historySearch.deepSearch,
     isAuthenticated && deepQuery ? { query: deepQuery } : "skip",
   );
-  const deepSettled = Boolean(query) && deepQuery === query && deepHits !== undefined;
+  const deepFresh = Boolean(query) && deepQuery === query && deepHits !== undefined;
 
-  /* Deep hits arrive as thread ids — resolve them against the loaded list
-     (which already hides deleted/pending-delete threads) and drop anything
-     the title filter is showing. */
+  /* Deep hits arrive as thread ids. Ones the sidebar hasn't loaded are
+     fetched by id (bounded server-side) instead of paging the sidebar. */
+  const unresolvedIds = useMemo(() => {
+    if (!deepFresh || !threads || !deepHits) return [];
+    const loaded = new Set(threads.map((thread) => thread.id));
+    return deepHits
+      .map((hit) => hit.threadId)
+      .filter((id) => !loaded.has(id));
+  }, [deepFresh, threads, deepHits]);
+  const extraThreads = useQuery(
+    api.threads.getManyForCurrentUser,
+    unresolvedIds.length > 0 ? { threadIds: unresolvedIds } : "skip",
+  );
+  /* Settled once every server pass for this query has answered: until then
+     the notice holds the empty-state slot, so "no matches" never shows
+     while the history is still being searched. */
+  const deepSettled =
+    deepFresh &&
+    freshTitleHits !== undefined &&
+    (unresolvedIds.length === 0 || extraThreads !== undefined);
+
+  /* Resolve deep hits against the loaded list plus the fetched extras,
+     drop pending deletes and anything the title results already show. */
   const deepMatches = useMemo(() => {
     if (!deepSettled || !threads || !deepHits) return [];
     const shownIds = new Set(titleFlat.map((thread) => thread.id));
-    const byId = new Map(threads.map((thread) => [thread.id, thread]));
+    const byId = new Map(
+      [...threads, ...(extraThreads ?? [])]
+        .filter((thread) => !pendingDeleteIds.has(thread.id))
+        .map((thread) => [thread.id, thread]),
+    );
     const matches: Array<{ thread: ThreadSummary; excerpt: string }> = [];
     for (const hit of deepHits) {
       if (shownIds.has(hit.threadId)) continue;
@@ -290,7 +336,7 @@ export function SearchModal({
       if (thread) matches.push({ thread, excerpt: hit.excerpt });
     }
     return matches;
-  }, [deepSettled, threads, deepHits, titleFlat]);
+  }, [deepSettled, threads, deepHits, titleFlat, extraThreads, pendingDeleteIds]);
 
   /* Title matches first, deep matches after — one list for the keyboard. */
   const flat = useMemo(

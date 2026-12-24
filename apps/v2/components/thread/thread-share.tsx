@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/popover";
 import { threadSharePath, threadShareUrl } from "@/lib/share";
 import { useTeamAccess } from "@/lib/team-context";
-import { useThreadActions, useThreads } from "@/lib/threads";
+import { useThreadActions, useThreadSummary } from "@/lib/threads";
 import { runMutation as run, showToast } from "@/lib/toasts";
 import { TOOLBAR_PILL_CLASS } from "./toolbar-pill";
 
@@ -40,12 +40,12 @@ import { TOOLBAR_PILL_CLASS } from "./toolbar-pill";
 const COPY_FLASH_MS = 1600;
 
 export function ThreadShare({ threadId }: { threadId: string }) {
-  /* Shares the sidebar's thread-list subscription. */
+  /* Shares the sidebar's thread-list subscription; an old thread past its
+     loaded pages is fetched on its own. */
   const audience = useTeamAccess()?.mode === "public"
     ? "Anyone with the link can view this chat."
     : "Any beta member with the link can view this chat, including people outside your company.";
-  const threads = useThreads(true);
-  const thread = threads?.find((entry) => entry.id === threadId);
+  const thread = useThreadSummary(threadId, true);
   const { share, unshare } = useThreadActions();
 
   const [localShareId, setLocalShareId] = useState<string | null>(null);

@@ -1,10 +1,23 @@
 "use client";
 
-import { Component, memo, useCallback, useRef, type ReactNode } from "react";
+import {
+  Component,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { IconAlertTriangleFilled, IconLoader2 } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
-import { computeIsGenerating, type ChatMessage } from "@/lib/messages";
+import {
+  computeIsGenerating,
+  type ChatMessage,
+  type OlderMessages,
+} from "@/lib/messages";
 import { EASE_OUT } from "@/lib/motion";
 import { MASK_TEXT } from "@/lib/replay-guard";
 import { useSendGlide } from "@/lib/use-send-glide";
@@ -35,6 +48,12 @@ import { UserMessage } from "./user-message";
 
 const PREVIOUS_TURN_PEEK_PX = 72;
 const EDGE_THRESHOLD_PX = 128;
+/* Ask for the next older page while the reader is still this far from the
+   top, so scrolling up rarely meets the spinner. */
+const OLDER_PREFETCH_PX = 800;
+/* Opening a thread scrolls it to the live edge; scroll events before that
+   settles are the scroller's own, not the reader heading for older turns. */
+const OLDER_ARM_DELAY_MS = 600;
 
 export function ThreadView({
   messages,
@@ -44,6 +63,7 @@ export function ThreadView({
   onRollbackMessage,
   defaultScrollPosition = "end",
   contentClassName,
+  older,
 }: {
   /** `undefined` while the thread is still loading — draws the spinner. */
   messages: ChatMessage[] | undefined;
@@ -61,6 +81,9 @@ export function ThreadView({
    *  taller top pad so the first message clears the floating toolbar;
    *  the share viewer's in-flow header needs none. */
   contentClassName?: string;
+  /** The transcript is paged newest first: older turns load as the reader
+   *  scrolls up. Absent for fixtures and fully loaded transcripts. */
+  older?: OlderMessages;
 }) {
   /* Rollback is a checkpoint action — pointless on the last message, and
      off the table entirely while a reply is still writing itself. */
@@ -68,6 +91,12 @@ export function ThreadView({
   /* A fresh send's anchor jump becomes a glide (lib/use-send-glide.ts). */
   const viewportRef = useRef<HTMLDivElement>(null);
   useSendGlide(messages, viewportRef);
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const attachViewport = useCallback((el: HTMLDivElement | null) => {
+    viewportRef.current = el;
+    setViewport(el);
+  }, []);
+  useLoadOlderOnScrollUp(viewport, messages, older);
   return (
     /* Censored in session replay, at the one place every transcript passes
        through: the chat face, the share viewer and the debug page all mount
@@ -116,7 +145,7 @@ export function ThreadView({
             >
               <MessageScroller>
                 <MessageScrollerViewport
-                  ref={viewportRef}
+                  ref={attachViewport}
                   className="px-3 md:px-6"
                 >
                   <MessageScrollerContent
@@ -125,6 +154,21 @@ export function ThreadView({
                       contentClassName,
                     )}
                   >
+                    {older?.hasOlder && (
+                      /* Fixed height whether or not it spins, so the rows
+                         below don't hop when a page starts loading. */
+                      <div
+                        aria-hidden
+                        className="flex h-8 items-center justify-center"
+                      >
+                        {older.loadingOlder && (
+                          <IconLoader2
+                            size={16}
+                            className="animate-spin text-muted-foreground"
+                          />
+                        )}
+                      </div>
+                    )}
                     {messages.map((message, index) => (
                       <MessageRow
                         key={`${message.id}:${message.streamId ?? ""}`}
@@ -148,6 +192,69 @@ export function ThreadView({
       </AnimatePresence>
     </div>
   );
+}
+
+/* Scroll-up paging for the newest-first transcript. Near the top it asks
+   for the next older page, and when that page lands above the rows on
+   screen it moves the scroll position down by exactly the height added,
+   so what the reader was looking at stays put. */
+function useLoadOlderOnScrollUp(
+  viewport: HTMLDivElement | null,
+  messages: ChatMessage[] | undefined,
+  older: OlderMessages | undefined,
+) {
+  const olderRef = useRef(older);
+  const firstId = messages?.[0]?.id;
+  const firstIdRef = useRef(firstId);
+  useEffect(() => {
+    olderRef.current = older;
+    firstIdRef.current = firstId;
+  }, [older, firstId]);
+  const anchorRef = useRef<{
+    height: number;
+    top: number;
+    firstId: string | undefined;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!viewport) return;
+    let armed = false;
+    const timer = setTimeout(() => {
+      armed = true;
+    }, OLDER_ARM_DELAY_MS);
+    const onScroll = () => {
+      const current = olderRef.current;
+      if (!armed || !current?.hasOlder || current.loadingOlder) return;
+      if (anchorRef.current || viewport.scrollTop > OLDER_PREFETCH_PX) return;
+      anchorRef.current = {
+        height: viewport.scrollHeight,
+        top: viewport.scrollTop,
+        firstId: firstIdRef.current,
+      };
+      current.loadOlder();
+    };
+    viewport.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      viewport.removeEventListener("scroll", onScroll);
+    };
+  }, [viewport]);
+
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    if (!anchor || !viewport || firstId === anchor.firstId) return;
+    viewport.scrollTop =
+      anchor.top + (viewport.scrollHeight - anchor.height);
+    anchorRef.current = null;
+  }, [firstId, viewport]);
+
+  /* A load that ended without new rows must not block the next one. */
+  const settled = !older?.loadingOlder;
+  useEffect(() => {
+    if (settled && anchorRef.current?.firstId === firstId) {
+      anchorRef.current = null;
+    }
+  }, [settled, firstId]);
 }
 
 /* One turn in the transcript, memoized.

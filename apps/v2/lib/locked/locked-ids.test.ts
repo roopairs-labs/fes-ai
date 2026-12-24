@@ -92,3 +92,17 @@ describe("storage that misbehaves", () => {
     expect(persisted()).toEqual(["t1"]);
   });
 });
+
+describe("a partial (paged) listing", () => {
+  test("updates the rows it holds and keeps locked ids it has not loaded", () => {
+    syncLockedIds([{ id: "old", locked: true }, { id: "t1", locked: true }]);
+    syncLockedIds([{ id: "t1", locked: false }, { id: "t2", locked: true }], false);
+    expect(persisted().sort()).toEqual(["old", "t2"]);
+  });
+
+  test("a complete listing still drops ids the server no longer reports", () => {
+    syncLockedIds([{ id: "old", locked: true }]);
+    syncLockedIds([{ id: "t2", locked: true }], true);
+    expect(persisted()).toEqual(["t2"]);
+  });
+});

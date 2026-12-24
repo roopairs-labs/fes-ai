@@ -35,7 +35,10 @@ export const membershipTables = {
     .index("by_user", ["userId"])
     .index("by_user_status", ["userId", "status"])
     .index("by_workspace", ["workspaceId"])
-    .index("by_workspace_email", ["workspaceId", "email"]),
+    .index("by_workspace_email", ["workspaceId", "email"])
+    // Active seats of one workspace (and its owner seat) without reading
+    // every row it ever had: the admin list's bounded member count.
+    .index("by_workspace_status_role", ["workspaceId", "status", "role"]),
 
   accessRequests: defineTable({
     email: v.string(),

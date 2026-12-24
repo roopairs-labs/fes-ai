@@ -26,7 +26,12 @@ import {
   type FolderSummary,
 } from "@/lib/folders";
 import { runMutation as run } from "@/lib/toasts";
-import { useThreadActions, type ThreadSummary } from "@/lib/threads";
+import { folderCountLabel } from "@/lib/paged-lists";
+import {
+  useFolderThreads,
+  useThreadActions,
+  type ThreadSummary,
+} from "@/lib/threads";
 import { AnimatedItem } from "./animated-item";
 import { ConfirmDialog } from "./confirm-dialog";
 import { RenameDialog } from "./rename-dialog";
@@ -39,7 +44,7 @@ const RELEASE_DELAY_MS = 260;
 
 function FolderRow({
   folder,
-  threads,
+  threads: listed,
   folders,
   freshIds,
   runningIds,
@@ -77,6 +82,15 @@ function FolderRow({
   const [settled, setSettled] = useState(open);
   if (open && !mounted) setMounted(true);
   if (!open && settled) setSettled(false);
+  /* The listing's rows for this folder, plus, while the folder is open,
+     its own first page (more on "Load more"), so an old filed chat shows
+     without the sidebar being scrolled that far. A closed folder costs no
+     subscription; its count then reads "N+" until the total is known. */
+  const { threads, complete, canLoadMore, loadMore } = useFolderThreads(
+    folder.id,
+    listed,
+    mounted,
+  );
   useEffect(() => {
     const timer = setTimeout(
       () => (open ? setSettled(true) : setMounted(false)),
@@ -148,7 +162,7 @@ function FolderRow({
         </button>
 
         <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-foreground-soft transition-opacity duration-150 group-hover/folder:opacity-0 group-has-data-popup-open/folder:opacity-0 coarse:opacity-0">
-          {threads.length}
+          {folderCountLabel(threads.length, complete)}
         </span>
 
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -208,6 +222,15 @@ function FolderRow({
                   </AnimatedItem>
                 ))}
               </AnimatePresence>
+            )}
+            {mounted && canLoadMore && (
+              <button
+                type="button"
+                onClick={loadMore}
+                className="flex h-8 cursor-pointer items-center rounded-md px-2.5 text-left text-[13px]/4 text-muted-foreground hover:bg-accent"
+              >
+                Load more
+              </button>
             )}
           </div>
         </div>
