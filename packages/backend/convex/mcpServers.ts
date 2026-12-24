@@ -16,7 +16,7 @@ import {
 } from "./inference/mcpOAuth";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
 import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
-import { action, mutation, query } from "./membership/guard";
+import { action, isStillAllowed, mutation, query } from "./membership/guard";
 
 // Caps so a user can't bloat a single row. Headers are small pairs (e.g.
 // `Authorization: Bearer …`), so 10 is plenty. Server count is uncapped.
@@ -318,8 +318,11 @@ export const recordConnectionResult = internalMutation({
  * the row no longer holds that refresh token (a reconnect, or another turn's
  * refresh that rotated it, landed first), the rejection is about a grant
  * that is already gone and nothing is written. `expectedServerRevision`
- * does the same for a reconnect that returned the same token value
- * (authRevision is part of the revision).
+ * (required) is the grant generation the failing use resolved: a reconnect
+ * bumps authRevision, which is part of the revision, so a reconnect that
+ * returned the same token value is never marked by an older failure. A call
+ * without it (an older caller), or for an owner whose seat has ended, writes
+ * nothing.
  */
 export const markAuthExpired = internalMutation({
   args: {
@@ -334,16 +337,12 @@ export const markAuthExpired = internalMutation({
     { id, reason, at, expectedRefreshTokenCipher, expectedServerRevision },
   ) => {
     const row = await ctx.db.get(id);
-    if (!row) return null;
+    if (!row || !expectedServerRevision) return null;
+    if ((await mcpServerRevision(row)) !== expectedServerRevision) return null;
+    if (!(await isStillAllowed(ctx, row.userId))) return null;
     if (
       expectedRefreshTokenCipher !== undefined &&
       !(await sameStoredRefreshToken(row.oauth?.refreshTokenCipher, expectedRefreshTokenCipher))
-    ) {
-      return null;
-    }
-    if (
-      expectedServerRevision !== undefined &&
-      (await mcpServerRevision(row)) !== expectedServerRevision
     ) {
       return null;
     }

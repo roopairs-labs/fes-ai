@@ -84,7 +84,9 @@ export async function resolveMcpServerConfigs(
     }) => Promise<"updated" | "stale" | void>;
     /** The stored grant stopped working; the row needs a reconnect. When the
      *  provider rejected a refresh, `expectedRefreshTokenCipher` is the grant
-     *  it rejected, so a row that has since moved on is left alone. */
+     *  it rejected, and `expectedServerRevision` is always the generation
+     *  this use resolved, so a row that has since moved on is left alone
+     *  (markAuthExpired writes nothing without the revision). */
     onAuthExpired?: (args: {
       serverId: string;
       reason: string;
@@ -150,6 +152,7 @@ export async function resolveMcpServerConfigs(
             await onAuthExpired?.({
               serverId: server.id,
               reason: "Sign-in expired. Reconnect to keep using this.",
+              ...(server.revision ? { expectedServerRevision: server.revision } : {}),
             });
             return null;
           }

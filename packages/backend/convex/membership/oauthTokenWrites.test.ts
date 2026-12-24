@@ -274,6 +274,37 @@ describe("markAuthExpired after a rejected refresh", () => {
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.authExpiredAt).toBe(5);
   });
+
+  test("a matching token with no generation marks nothing (an older caller)", async () => {
+    const t = setup();
+    const old = await encryptSecret("refresh-1");
+    const { serverId } = await seed(t, old);
+    await t.run((ctx) => ctx.db.patch(serverId, { authExpiredAt: undefined }));
+    await t.mutation(internal.mcpServers.markAuthExpired, {
+      id: serverId,
+      reason: "Sign-in expired: invalid_grant",
+      at: 5,
+      expectedRefreshTokenCipher: old,
+    });
+    expect((await t.run((ctx) => ctx.db.get(serverId)))?.authExpiredAt).toBeUndefined();
+  });
+
+  test("an owner whose seat ended is not marked", async () => {
+    const t = setup();
+    const old = await encryptSecret("refresh-1");
+    const { serverId, membershipId } = await seed(t, old);
+    const rev = await revisionOf(t, serverId);
+    await t.run((ctx) => ctx.db.patch(serverId, { authExpiredAt: undefined }));
+    await removeSeat(t, membershipId);
+    await t.mutation(internal.mcpServers.markAuthExpired, {
+      id: serverId,
+      reason: "Sign-in expired: invalid_grant",
+      at: 5,
+      expectedRefreshTokenCipher: old,
+      expectedServerRevision: rev,
+    });
+    expect((await t.run((ctx) => ctx.db.get(serverId)))?.authExpiredAt).toBeUndefined();
+  });
 });
 
 describe("a reconnect that returns the same refresh token value", () => {
@@ -357,6 +388,7 @@ describe("ciphers that won't decrypt never match", () => {
       reason: "Sign-in expired: invalid_grant",
       at: 5,
       expectedRefreshTokenCipher: foreign,
+      expectedServerRevision: rev,
     });
     expect((await t.run((ctx) => ctx.db.get(serverId)))?.authExpiredAt).toBeUndefined();
   });
