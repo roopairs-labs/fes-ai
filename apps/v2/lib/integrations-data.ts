@@ -7,6 +7,7 @@ import { ConvexError } from "convex/values";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { useCachedList } from "./cached-list";
+import { oauthMessageOrigins, readOAuthMessage } from "./oauth-message";
 
 /* Client bindings for the /integrations store. Rows follow the app-wide
    cache-then-live pattern: the last visit's list paints immediately from
@@ -213,8 +214,9 @@ export function useConnectFlow() {
     );
 }
 
-/** Fires `onResult` when a sign-in popup reports back. The payload is
- *  untrusted window traffic, so only its shape is believed. */
+/** Fires `onResult` when a sign-in popup reports back. Only messages from
+ *  the app's own origin or Convex's callback pages count, and only with a
+ *  well-formed payload (lib/oauth-message.ts). */
 export function useOAuthResult(
   onResult: (result: { ok: boolean; error?: string }) => void,
 ) {
@@ -224,20 +226,11 @@ export function useOAuthResult(
   }, [onResult]);
 
   useEffect(() => {
+    // Only the app itself and Convex's callback pages may report a result.
+    const allowed = oauthMessageOrigins(window.location.origin);
     const onMessage = (event: MessageEvent) => {
-      const data: unknown = event.data;
-      if (
-        !data ||
-        typeof data !== "object" ||
-        (data as { type?: unknown }).type !== "mcp-oauth"
-      )
-        return;
-      const payload = data as { ok?: unknown; error?: unknown };
-      callback.current({
-        ok: payload.ok === true,
-        error:
-          typeof payload.error === "string" ? payload.error : undefined,
-      });
+      const result = readOAuthMessage(event, allowed);
+      if (result) callback.current(result);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
