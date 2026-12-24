@@ -24,13 +24,14 @@ describe("mermaidSourceIsSafe", () => {
     expect(safe("flowchart LR\n  A[\"< IMG/src='https://attacker.example/x'>\"]")).toBe(true);
   });
 
-  test("a \\n line break is allowed on ordinary lines only", () => {
+  test("backslashes are allowed on ordinary lines only", () => {
     expect(safe('flowchart LR\n  A["Line one\\nLine two"] --> B')).toBe(true);
     expect(safe('flowchart TD\n  A@{ label: "one\\ntwo" }')).toBe(false);
     expect(safe("flowchart LR\n  A --> B\n  style A fill:#f9f\\n")).toBe(false);
     expect(safe('%%{init: {"theme": "dark\\n"}}%%\nflowchart LR\n  A --> B')).toBe(false);
     expect(safe('---\ntitle: a\\nb\n---\nflowchart LR\n  A --> B')).toBe(false);
-    expect(safe('flowchart LR\n  A["C:\\Temp"] --> B')).toBe(false);
+    // Ordinary lines can't carry CSS or YAML, so any backslash is text there.
+    expect(safe('flowchart LR\n  A["C:\\Temp"] --> B')).toBe(true);
   });
 
   test("sequence diagrams without icons or links render", () => {
@@ -72,7 +73,6 @@ describe("mermaidSourceIsSafe", () => {
     ["escaped img key (YAML decodes \\u)", 'flowchart TD\n  A@{ "im\\u0067": "https://attacker.example/p.png" }'],
     ["escaped img key (YAML decodes \\x)", 'flowchart TD\n  A@{ "im\\x67": "https://attacker.example/p.png" }'],
     ["themeCSS with a CSS escape", '%%{init: {"themeCSS": ".node rect { fill: \\75 rl(https://attacker.example/t.png) }"}}%%\nflowchart LR\n  A --> B'],
-    ["themeVariables in a directive", '%%{init: {"themeVariables": {"primaryColor": "red"}}}%%\nflowchart LR\n  A --> B'],
     ["CSS escape in a style line", "flowchart LR\n  A --> B\n  style A fill:\\75 rl(https://attacker.example/s.png)"],
     ["YAML alias as the image", 'flowchart TD\n  A@{ label: &u "https://attacker.example/p.png", img: *u }'],
     ["YAML explicit key", "flowchart TD\n  A@{\n  ? img\n  : https://attacker.example/p.png\n  }"],
@@ -104,7 +104,7 @@ describe("sanitizeMermaidSvg", () => {
     ].join("");
     const out = sanitizeMermaidSvg(svg, ORIGINS);
     expect(out).not.toContain("attacker.example");
-    expect(out).not.toContain("data:image");
+    expect(out).toContain("data:image/png;base64,AAAA");
     expect(out).toContain('xlink:href="https://ai.fes.directory/b.png"');
     expect(out).toContain('marker-end="url(#arrow)"');
     expect(out).toContain("fill:none");
@@ -211,5 +211,88 @@ describe("Mermaid's entity encoding before the lexer", () => {
   });
   test("an ordinary style line with a color still renders", () => {
     expect(safe("flowchart TD\nA-->B\nstyle A fill:#f9f,stroke:#333;\nclassDef hot fill:#f96;")).toBe(true);
+  });
+});
+
+describe("ordinary diagrams the release review saw refused", () => {
+  // Zinc/Grok and Opus reviews of 61795ff: these all drew on main.
+  const cases: [string, string][] = [
+    ["themeVariables init", "%%{init: {'theme':'base','themeVariables':{'primaryColor':'#BB2528'}}}%%\nflowchart LR\nA-->B"],
+    ["escaped quotes in a label", 'flowchart LR\nA["Say \\"hi\\""] --> B'],
+    ["trapezoid shapes", "flowchart LR\nA --> B[\\End\\]\nA --> C[/Trap\\]"],
+    ["a Windows path", "flowchart LR\nA[C:\\logs] --> B"],
+    ["image in a label", "flowchart LR\nA[Save image (png)] --> B[generate image (1024x1024)]"],
+    ["getUrl and new URL", "classDiagram\nclass Files {\n  +getUrl(id) String\n  +parse(new URL(x))\n}"],
+    ["gantt rows", "gantt\ntitle Plan\ndateFormat YYYY-MM-DD\nsection A\nLink services :a1, 2026-01-01, 3d\nGather details    :a2, after a1, 2d\nUpdate links      :a3, after a2, 1d"],
+    ["journey", "journey\ntitle Day\nsection Work\nOpen details page: 5: Me"],
+    ["sequence message text", "sequenceDiagram\nA->>B: fetch details for user: 42\nB-->>A: Check the link status: ok\nNote right of A: see details below: x\nA->>B: send reset link to user: done"],
+    ["flowchart decision", "flowchart LR\nA[Enter details here] --> B{Status: ok?}"],
+    ["Promise of Image text", "classDiagram\nclass Loader {\n  +load() Promise~Image~\n}"],
+    ["style colors", "flowchart LR\nA-->B\nstyle A fill:#f9f,stroke:#333,stroke-width:4px\nclassDef hot fill:#f96;"],
+  ];
+  for (const [name, code] of cases) test(`${name} renders`, () => expect(safe(code)).toBe(true));
+});
+
+describe("CSS escapes through Mermaid's entity round trip", () => {
+  // Opus review of 61795ff: #92; becomes &#92; then a real backslash.
+  test("a numeric entity on a classDef line is refused", () => {
+    expect(safe("stateDiagram-v2\n[*] --> A\nclassDef x background-image:#92;75 rl(https://attacker.example/p.png);\nclass A x")).toBe(false);
+  });
+  test("a literal entity placeholder is refused", () => {
+    expect(safe("flowchart LR\nA-->B\nstyle A background:\uFB02\xB0\xB092\xB6\xDF75 rl(https://attacker.example/p.png)")).toBe(false);
+  });
+  test("an HTML entity on a style line is refused", () => {
+    expect(safe("flowchart LR\nA-->B\nstyle A background:&#92;75 rl(https://attacker.example/p.png)")).toBe(false);
+  });
+  test("a style statement after ; is still a style line", () => {
+    expect(safe("flowchart LR\nA-->B; style A background:\\75 rl(https://attacker.example/p.png)")).toBe(false);
+  });
+  test("sequence properties after metadata colons are still checked", () => {
+    expect(safe('sequenceDiagram\nparticipant a@{ "type": "actor" } properties a: {"icon":"https://attacker.example/x.png"}')).toBe(false);
+  });
+});
+
+describe("sanitizeMermaidSvg on style contexts", () => {
+  const scrub = (svg: string) => sanitizeMermaidSvg(svg, ORIGINS);
+  test("CSS escapes in a style element are removed", () => {
+    const out = scrub('<svg><style>.x span{background-image:\\75 rl(https://attacker.example/p.png)}</style></svg>');
+    expect(out).not.toContain("\\");
+    expect(out).not.toMatch(/url\s*\(/i);
+  });
+  test("entity-encoded escapes in a style element are removed", () => {
+    const out = scrub('<svg><style>.x{background:&#92;75 rl(https://attacker.example/p.png)}</style></svg>');
+    expect(out).not.toContain("\\");
+    expect(out).not.toContain("&#92;");
+  });
+  test("an entity-split url( in a style attribute is neutralised", () => {
+    const out = scrub('<svg><g style="background:u&#114;l(https://attacker.example/p.png)"></g></svg>');
+    expect(out).not.toContain("attacker.example");
+  });
+  test("image-set and @import are neutralised", () => {
+    const out = scrub('<svg><style>@import "https://attacker.example/a.css"; .a{background:image-set("https://attacker.example/b.png" 1x)}</style></svg>');
+    expect(out).not.toContain("@import");
+    expect(out).not.toMatch(/image-set\s*\(/);
+  });
+  test("an entity-split url( in a fill attribute is neutralised", () => {
+    const out = scrub('<svg><rect fill="u&#114;l(https://attacker.example/p.svg#a)"/></svg>');
+    expect(out).not.toContain("attacker.example");
+  });
+  test("a > inside an earlier attribute doesn't hide a style attribute", () => {
+    const out = scrub('<svg><g title="a>b" style="background:\\75 rl(https://attacker.example/p.png)"></g></svg>');
+    expect(out).not.toContain("\\");
+  });
+  test("marker references and Mermaid's own CSS survive", () => {
+    const svg = '<svg><style>#m .node rect{fill:#ECECFF;stroke:#9370DB;font-family:"trebuchet ms",verdana}</style><path marker-end="url(#m_arrow)" style="stroke:#333;"/></svg>';
+    const out = scrub(svg);
+    expect(out).toContain("url(#m_arrow)");
+    expect(out).toContain('font-family:"trebuchet ms",verdana');
+    expect(out).toContain('style="stroke:#333;"');
+  });
+  test("C4's built-in data:image/png person icon is kept", () => {
+    const svg = '<svg><image width="48" height="48" xlink:href="data:image/png;base64,iVBORw0KGgo="></image></svg>';
+    expect(scrub(svg)).toContain("data:image/png;base64,iVBORw0KGgo=");
+  });
+  test("a data:image/svg+xml image is still dropped", () => {
+    expect(scrub('<svg><image href="data:image/svg+xml,<svg/>"/></svg>')).not.toContain("<image");
   });
 });

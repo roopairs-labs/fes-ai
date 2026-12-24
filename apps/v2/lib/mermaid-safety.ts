@@ -9,14 +9,16 @@
    on the way (YAML `\u0067` in shape data, CSS `\75 rl(`), so a literal check
    alone is not enough. So:
    1. mermaidSourceIsSafe refuses, before Mermaid sees it:
-      - any backslash, except a `\n` line break on an ordinary line (not in
-        shape data, a directive, frontmatter or a style line);
+      - on lines that can carry CSS or YAML (shape data, a directive,
+        frontmatter or a style statement): any backslash, entity or
+        Mermaid entity placeholder, CSS `url(`/`@import`/`image-set(`/
+        `image(`/`cross-fade(` or `themeCSS`;
       - shape data (`@{...}`) outside a strict subset of YAML (identifier
         keys; plain or simply quoted values; no anchors, aliases, tags,
         explicit keys, block scalars or nesting), or with an `img` from
         another origin (lib/image-safety.ts decides);
-      - any fetching tag (`<img`, `<image`, ...), a fetching attribute inside
-        a tag, CSS `url(`/`@import`/`image-set(`, or the theme CSS keys;
+      - any fetching tag (`<img`, `<image`, ...) or a fetching attribute
+        inside a tag;
       - sequence `properties` other than a plain object without `icon`
         (Mermaid draws the icon as an <image>), and `details`, `links` and
         `link` statements.
@@ -25,8 +27,11 @@
    2. MERMAID_SANITIZE is Mermaid's label sanitizer config, and
       MERMAID_SECURE_KEYS stops `%%{init}%%` and frontmatter from changing it
       or the theme CSS.
-   3. sanitizeMermaidSvg strips foreign <image>/<img>, external <use> and
-      non-fragment url() from the finished SVG before it is put in the page. */
+   3. sanitizeMermaidSvg is the barrier for the finished SVG before it is
+      put in the page: attribute values and <style> bodies are decoded once
+      and cleaned (no CSS escapes or fetching functions in style contexts,
+      no non-fragment url() anywhere), then foreign <image>/<img> (a plain
+      data:image is kept) and external <use> are dropped. */
 
 import { imageDecision } from "./image-safety";
 
@@ -60,33 +65,56 @@ const ATTR_IN_TAG_PATTERN = new RegExp(
   `<[a-z/!][^>]*?\\b(?:${FETCHING_ATTRS.join("|").replace(":", "\\:")})\\s*=`,
   "i",
 );
-const CSS_PATTERN = /url\s*\(|@import|image-set\s*\(|\bimage\s*\(|cross-fade\s*\(|themeCSS|themeVariables/i;
+// Checked only on lines that can carry CSS (sensitiveText below), so a label
+// like `getUrl(id)` or `Save image (png)` still draws. `themeVariables` is not
+// listed: MERMAID_SECURE_KEYS already makes Mermaid ignore it.
+const CSS_PATTERN = /url\s*\(|@import|image-set\s*\(|\bimage\s*\(|cross-fade\s*\(|themeCSS/i;
 
-const STYLE_LINE = /^\s*(?:style|classDef|linkStyle|class|click)\b/;
+// A statement that can carry CSS, anywhere on the line (statements may follow
+// a `;`): flowchart/state/class/block/requirement `style`, `classDef`,
+// `linkStyle`, `class`, `cssClass`, `click`, and C4 `Update...Style(`.
+const STYLE_LINE = /\b(?:style|classDef|linkStyle|class|cssClass|click)\b|Style\s*\(/i;
 
-/** False when a backslash appears anywhere but as a `\n` line break on an
- *  ordinary line. Shape data, directives, frontmatter and style lines may
- *  not carry any. */
-function backslashesAreSafe(code: string): boolean {
+// Mermaid's entity placeholders (encodeEntities turns `#92;` into these and
+// decodes them back to `&#92;` after parsing, which a later HTML parse turns
+// into a real backslash, a CSS escape).
+const ENTITY_PLACEHOLDER = /\uFB02\xB0|\xB6\xDF/;
+
+/** The lines that can carry CSS or be decoded by Mermaid: frontmatter,
+ *  directives, shape data and style statements. Ordinary lines (labels,
+ *  messages, gantt rows) may hold anything else, including backslashes, since
+ *  a label's HTML can't carry a style attribute (ATTR_IN_TAG_PATTERN). */
+function sensitiveText(code: string): string {
   const lines = code.split("\n");
   let inFrontmatter = lines[0]?.trim() === "---";
   let shapeDepth = 0;
+  const sensitive: string[] = [];
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
     if (inFrontmatter && index > 0 && line.trim() === "---") {
       inFrontmatter = false;
       continue;
     }
-    const sensitive =
+    const isSensitive =
       inFrontmatter || shapeDepth > 0 || line.includes("%%{") || line.includes("@{") || STYLE_LINE.test(line);
     for (let at = 0; at < line.length; at += 1) {
       if (line.startsWith("@{", at)) shapeDepth += 1;
       else if (line[at] === "}" && shapeDepth > 0) shapeDepth -= 1;
     }
-    const rest = sensitive ? line : line.replace(/\\n/g, "");
-    if (rest.includes("\\")) return false;
+    if (isSensitive) sensitive.push(line);
   }
-  return true;
+  return sensitive.join("\n");
+}
+
+/** No backslash (YAML `\u` escapes, CSS `\75 rl(`), CSS fetch, entity or
+ *  entity placeholder on a line that can carry CSS. */
+function sensitiveTextIsSafe(code: string): boolean {
+  const text = sensitiveText(code);
+  if (text.includes("\\") || CSS_PATTERN.test(text) || ENTITY_PLACEHOLDER.test(text)) return false;
+  // Mermaid's own encodeEntities drops a style line's last `;`, so a color
+  // such as `fill:#f9f,stroke:#333;` is not an entity; any other `#word;`
+  // or `&...;` on these lines would decode into CSS.
+  return !/&[#\w]+;|#\w+;(?=.*[^;\s])/.test(text);
 }
 
 /** The key/value pairs of one `@{...}` body, or null when it steps outside
@@ -152,10 +180,17 @@ const ACTOR_STATEMENT = /\b(properties|details|links?)[^\S\n\r]+[^\n\r:;]+?:([^\
 const PLAIN_PROPERTIES = /^[^:]*:\s*\{[\w\s":,.-]*\}\s*$/;
 
 function actorStatementsAreSafe(code: string): boolean {
-  // Checked in every diagram type: Mermaid detects the type after its own
-  // preprocessing, so a literal "sequenceDiagram" test can be fooled. Other
-  // types rarely have "links x:"; refusing those is an accepted false refusal.
-  for (const [, keyword, rest] of code.matchAll(ACTOR_STATEMENT)) {
+  // Only sequence diagrams have these statements. The test runs on every
+  // checked form, including Mermaid's own preprocessed text, so a directive
+  // splitting the word (`sequence%%{x}%%Diagram`) is still seen.
+  if (!/sequenceDiagram/i.test(code)) return true;
+  for (const match of code.matchAll(ACTOR_STATEMENT)) {
+    const [, keyword, rest] = match;
+    // Inside message or note text: the lexer's text token runs from a `:` to
+    // the next newline, `;` or `#`, so a keyword after such a `:` is text.
+    // Colons inside `@{...}` metadata don't count.
+    const start = Math.max(...["\n", "\r", ";", "#"].map((c) => code.lastIndexOf(c, match.index - 1))) + 1;
+    if (code.slice(start, match.index).replace(/@\{[^}]*\}/g, "").includes(":")) continue;
     if (keyword.toLowerCase() !== "properties") return false;
     if (!PLAIN_PROPERTIES.test(`:${rest}`) || /icon/i.test(rest)) return false;
   }
@@ -199,9 +234,9 @@ function directivesAreClosed(code: string): boolean {
 
 function formIsSafe(code: string, allowedOrigins: readonly string[]): boolean {
   if (!directivesAreClosed(code)) return false;
-  if (!backslashesAreSafe(code)) return false;
+  if (!sensitiveTextIsSafe(code)) return false;
   if (!actorStatementsAreSafe(code)) return false;
-  if (TAG_PATTERN.test(code) || ATTR_IN_TAG_PATTERN.test(code) || CSS_PATTERN.test(code)) return false;
+  if (TAG_PATTERN.test(code) || ATTR_IN_TAG_PATTERN.test(code)) return false;
   return shapeDataIsSafe(code, allowedOrigins);
 }
 
@@ -244,17 +279,63 @@ export const MERMAID_SECURE_KEYS = [
 const HREF = /\b(?:xlink:)?href\s*=\s*(["'])(.*?)\1/i;
 const SRC = /\bsrc\s*=\s*(["'])(.*?)\1/i;
 
-/** Second layer on the finished SVG: drop <image>/<img> that aren't ours and
- *  <use> pointing outside the document, and neutralise any url() that isn't
- *  a same-document #fragment. */
+const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+/** Decodes character references once, as the browser will when the SVG is
+ *  put in the page. Other named references (`&bsol;`, `&lpar;`, ...) are
+ *  dropped rather than decoded; the checks below then see joined text. */
+function decodeOnce(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|\w+);?/gi, (whole, ref: string) => {
+    if (ref[0] === "#") {
+      const code = ref[1] === "x" || ref[1] === "X" ? Number.parseInt(ref.slice(2), 16) : Number(ref.slice(1));
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+    }
+    const named = XML_ENTITIES[ref.toLowerCase()];
+    if (named !== undefined && whole.endsWith(";")) return named;
+    return "";
+  });
+}
+
+const escapeText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const escapeAttr = (text: string) => escapeText(text).replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** CSS with no way to fetch: no escapes (`\75 rl(` is `url(`), no url()
+ *  other than a same-document #fragment, no image-set()/image()/
+ *  cross-fade()/@import. */
+function cleanCss(css: string): string {
+  return css
+    .replace(/\\/g, "")
+    .replace(/url\s*\(\s*(["']?)(?!#)[^)]*\)/gi, "none")
+    .replace(/(?:-webkit-)?image-set\s*\(|\bimage\s*\(|cross-fade\s*\(/gi, "none(")
+    .replace(/@import/gi, "@x-import");
+}
+
+const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]*$/i;
+
+/** Second layer on the finished SVG, the barrier for anything shown in the
+ *  page: every attribute value and <style> body is decoded once and cleaned
+ *  (style contexts lose CSS escapes and fetching functions, every value loses
+ *  non-fragment url()), then <image>/<img> that aren't ours or a plain
+ *  data:image (C4's person icon) are dropped, and <use> pointing outside the
+ *  document. */
 export function sanitizeMermaidSvg(svg: string, allowedOrigins: readonly string[]): string {
   const ours = (value: string | undefined) =>
-    value !== undefined && imageDecision(value, allowedOrigins).allowed;
+    value !== undefined && (DATA_IMAGE.test(value) || imageDecision(value, allowedOrigins).allowed);
   return svg
-    .replace(/<image\b[^>]*?(?:\/>|>[\s\S]*?<\/image\s*>|>)/gi, (tag) =>
-      ours(HREF.exec(tag)?.[2]) ? tag : "",
+    .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_whole, open: string, body: string, close: string) =>
+      `${open}${escapeText(cleanCss(decodeOnce(body)))}${close}`,
     )
-    .replace(/<img\b[^>]*>/gi, (tag) => (ours(SRC.exec(tag)?.[2]) ? tag : ""))
+    .replace(/<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi, (tag) =>
+      tag.replace(/(\s[\w:.-]+)(\s*=\s*)(?:"([^"]*)"|'([^']*)')/g, (_attr, name: string, eq: string, dq?: string, sq?: string) => {
+        const value = decodeOnce(dq ?? sq ?? "");
+        const cleaned = /^\s*style$/i.test(name) ? cleanCss(value) : value.replace(/url\s*\(\s*(["']?)(?!#)[^)]*\)/gi, "none");
+        return `${name}${eq}"${escapeAttr(cleaned)}"`;
+      }),
+    )
+    .replace(/<image\b[^>]*?(?:\/>|>[\s\S]*?<\/image\s*>|>)/gi, (tag) =>
+      ours(decodeOnce(HREF.exec(tag)?.[2] ?? "") || undefined) ? tag : "",
+    )
+    .replace(/<img\b[^>]*>/gi, (tag) => (ours(decodeOnce(SRC.exec(tag)?.[2] ?? "") || undefined) ? tag : ""))
     .replace(/<use\b[^>]*?(?:\/>|>[\s\S]*?<\/use\s*>|>)/gi, (tag) => {
       const href = HREF.exec(tag)?.[2];
       return href === undefined || href.startsWith("#") ? tag : "";
