@@ -381,7 +381,9 @@ export const testConnection = action({
 
     // Every outbound request below (the OAuth refresh POST and each MCP
     // request) asks the caller's access gate first. A member removed mid-test
-    // sends nothing further, and the row is left exactly as it was.
+    // sends nothing further, and a denial records no connection result and
+    // no expired mark. A refresh that already succeeded before the denial
+    // has still saved its new tokens (updateOAuthTokens).
     const access = accessGateFor(ctx, customerId);
     const accessEnded = {
       ok: false,
