@@ -1,31 +1,98 @@
 import { paginationOptsValidator } from "convex/server";
 
-import { query } from "../_generated/server";
+import type { Doc } from "../_generated/dataModel";
+import { query, type QueryCtx } from "../_generated/server";
 import { requirePlatformAdmin } from "./guard";
 
 /* Platform admin tools across every Service Company workspace. */
 
-/** Most workspaces one page returns, whatever the client asks for. */
+/**
+ * Workspaces one page starts with, whatever the client asks for. Not a hard
+ * cap on what a page shows later: a reactive page's range is journaled by
+ * the server and grows when workspaces are created inside it.
+ */
 export const ADMIN_WORKSPACE_PAGE_MAX = 50;
 
 /**
  * Active seats counted per workspace before the count reads as "N+".
  *
- * Cheap and bounded on purpose: one page is at most ADMIN_WORKSPACE_PAGE_MAX
- * workspaces x (MEMBER_COUNT_CAP + 1) seat rows, about 10,000 documents,
- * well inside the 32,000-document scan limit. When exact counts at any size
- * matter, replace this with the Convex Aggregate component
- * (@convex-dev/aggregate) namespaced by workspaceId and kept in step in
- * activateSeat (guard.ts) and seat removal (members.ts); see R2 in
+ * Cheap and bounded on purpose: one page reads about
+ * ADMIN_WORKSPACE_PAGE_MAX x (MEMBER_COUNT_CAP + a few) seat rows, about
+ * 10,000 documents, well inside the 32,000-document scan limit. When exact
+ * counts at any size matter, replace this with the Convex Aggregate
+ * component (@convex-dev/aggregate) namespaced by workspaceId and kept in
+ * step in activateSeat (guard.ts) and seat removal (members.ts); see R2 in
  * docs/fes/convex-standard.md.
  */
 export const MEMBER_COUNT_CAP = 200;
 
+/** Workspaces and seats per workspace read by the deprecated array query. */
+export const LEGACY_WORKSPACE_LIMIT = 200;
+export const LEGACY_MEMBER_COUNT_CAP = 50;
+
+async function summarizeWorkspace(ctx: QueryCtx, workspace: Doc<"workspaces">, countCap: number) {
+  const active = await ctx.db
+    .query("memberships")
+    .withIndex("by_workspace_status_role", (q) =>
+      q.eq("workspaceId", workspace._id).eq("status", "active"),
+    )
+    .take(countCap + 1);
+  // The named owner's seat comes off their own (short) membership list, so
+  // it is found even when it sits past the counted rows; any other active
+  // owner seat is the fallback.
+  const namedOwner = (
+    await ctx.db
+      .query("memberships")
+      .withIndex("by_user_status", (q) =>
+        q.eq("userId", workspace.ownerUserId).eq("status", "active"),
+      )
+      .take(10)
+  ).find((row) => row.workspaceId === workspace._id && row.role === "owner");
+  const owner =
+    namedOwner ??
+    (await ctx.db
+      .query("memberships")
+      .withIndex("by_workspace_status_role", (q) =>
+        q.eq("workspaceId", workspace._id).eq("status", "active").eq("role", "owner"),
+      )
+      .first());
+  return {
+    workspaceId: workspace._id,
+    name: workspace.name,
+    kind: workspace.kind ?? "company",
+    ownerEmail: owner?.email ?? null,
+    memberCount: Math.min(active.length, countCap),
+    memberCountCapped: active.length > countCap,
+    createdAt: workspace.createdAt,
+  };
+}
+
 /**
- * Every workspace, newest first, one page at a time (`usePaginatedQuery`
- * with a "Load more" control on the Team screen).
+ * DEPRECATED: the pre-pagination shape (`{}` in, an array out), kept so a
+ * frontend built before `listWorkspacesPage` keeps working: tabs left open
+ * across a deploy, and Vercel Instant Rollback, which repoints the web app
+ * at an older build while this Convex deployment stays live. Bounded to the
+ * LEGACY_WORKSPACE_LIMIT newest workspaces with member counts capped at
+ * LEGACY_MEMBER_COUNT_CAP, which keeps it inside the scan limit. The current
+ * frontend uses `listWorkspacesPage`. Remove in a later release, once no
+ * deployed frontend calls it.
  */
 export const listWorkspaces = query({
+  args: {},
+  handler: async (ctx) => {
+    await requirePlatformAdmin(ctx);
+    const workspaces = await ctx.db.query("workspaces").order("desc").take(LEGACY_WORKSPACE_LIMIT);
+    return await Promise.all(
+      workspaces.map((workspace) => summarizeWorkspace(ctx, workspace, LEGACY_MEMBER_COUNT_CAP)),
+    );
+  },
+});
+
+/**
+ * Every workspace, newest first, one page at a time (`usePaginatedQuery`
+ * with a "Load more workspaces" control on the Team screen).
+ */
+export const listWorkspacesPage = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, { paginationOpts }) => {
     await requirePlatformAdmin(ctx);
@@ -37,42 +104,7 @@ export const listWorkspaces = query({
         numItems: Math.max(1, Math.min(paginationOpts.numItems, ADMIN_WORKSPACE_PAGE_MAX)),
       });
     const page = await Promise.all(
-      result.page.map(async (workspace) => {
-        const active = await ctx.db
-          .query("memberships")
-          .withIndex("by_workspace_status_role", (q) =>
-            q.eq("workspaceId", workspace._id).eq("status", "active"),
-          )
-          .take(MEMBER_COUNT_CAP + 1);
-        // The named owner's seat comes off their own (short) membership list,
-        // so it is found even when it sits past the counted rows; any other
-        // active owner seat is the fallback.
-        const namedOwner = (
-          await ctx.db
-            .query("memberships")
-            .withIndex("by_user_status", (q) =>
-              q.eq("userId", workspace.ownerUserId).eq("status", "active"),
-            )
-            .take(50)
-        ).find((row) => row.workspaceId === workspace._id && row.role === "owner");
-        const owner =
-          namedOwner ??
-          (await ctx.db
-            .query("memberships")
-            .withIndex("by_workspace_status_role", (q) =>
-              q.eq("workspaceId", workspace._id).eq("status", "active").eq("role", "owner"),
-            )
-            .first());
-        return {
-          workspaceId: workspace._id,
-          name: workspace.name,
-          kind: workspace.kind ?? "company",
-          ownerEmail: owner?.email ?? null,
-          memberCount: Math.min(active.length, MEMBER_COUNT_CAP),
-          memberCountCapped: active.length > MEMBER_COUNT_CAP,
-          createdAt: workspace.createdAt,
-        };
-      }),
+      result.page.map((workspace) => summarizeWorkspace(ctx, workspace, MEMBER_COUNT_CAP)),
     );
     return { ...result, page };
   },

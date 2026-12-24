@@ -17,9 +17,14 @@ import { UsageTrendCard } from "./usage-trend-card";
 /* The usage tab: the wireframe's three panels — model mix donut on the
    left, pool bar + pace forecast stacked on the right — with the full
    request ledger underneath. */
+/* recentUsage returns a bounded window of the newest line items (it never
+   scans a whole history), so the charts and ledger say so rather than
+   reading as all-time totals. */
+const USAGE_WINDOW = 200;
+
 export function UsageSection() {
   const { user, isLoaded } = useUser();
-  const rows = useRecentUsage(200);
+  const rows = useRecentUsage(USAGE_WINDOW);
   const [authOpen, setAuthOpen] = useState(false);
   const { billing } = useDeploymentFeatures();
 
@@ -63,6 +68,10 @@ export function UsageSection() {
           </div>
         </div>
         <UsageTable rows={rows} />
+        <p className="px-1 text-[12.5px] text-muted-foreground">
+          The charts and request list cover your {USAGE_WINDOW} most recent
+          requests, not your full history.
+        </p>
       </div>
     </>
   );

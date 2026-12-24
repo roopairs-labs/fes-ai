@@ -26,7 +26,11 @@ import {
   type FolderSummary,
 } from "@/lib/folders";
 import { runMutation as run } from "@/lib/toasts";
-import { useThreadActions, type ThreadSummary } from "@/lib/threads";
+import {
+  useFolderThreads,
+  useThreadActions,
+  type ThreadSummary,
+} from "@/lib/threads";
 import { AnimatedItem } from "./animated-item";
 import { ConfirmDialog } from "./confirm-dialog";
 import { RenameDialog } from "./rename-dialog";
@@ -39,7 +43,7 @@ const RELEASE_DELAY_MS = 260;
 
 function FolderRow({
   folder,
-  threads,
+  threads: listed,
   folders,
   freshIds,
   runningIds,
@@ -77,6 +81,15 @@ function FolderRow({
   const [settled, setSettled] = useState(open);
   if (open && !mounted) setMounted(true);
   if (!open && settled) setSettled(false);
+  /* The listing's rows for this folder plus the folder's own first page
+     (more on "Load more"), so an old filed chat shows, and the count beside
+     the folder holds, without the sidebar being scrolled that far.
+     Subscribed open or closed: the count is drawn either way. */
+  const { threads, canLoadMore, loadMore } = useFolderThreads(
+    folder.id,
+    listed,
+    true,
+  );
   useEffect(() => {
     const timer = setTimeout(
       () => (open ? setSettled(true) : setMounted(false)),
@@ -208,6 +221,15 @@ function FolderRow({
                   </AnimatedItem>
                 ))}
               </AnimatePresence>
+            )}
+            {mounted && canLoadMore && (
+              <button
+                type="button"
+                onClick={loadMore}
+                className="flex h-8 cursor-pointer items-center rounded-md px-2.5 text-left text-[13px]/4 text-muted-foreground hover:bg-accent"
+              >
+                Load more
+              </button>
             )}
           </div>
         </div>

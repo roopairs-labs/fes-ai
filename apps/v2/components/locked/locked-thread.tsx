@@ -16,6 +16,7 @@ import { NO_CAPTURE } from "@/lib/replay-guard";
 import { showToast } from "@/lib/toasts";
 import { cn } from "@/lib/utils";
 import { LockedGate } from "./locked-gate";
+import { LOCKED_HISTORY_LOADING } from "@/lib/locked/send-history";
 
 /* The transcript for a locked thread. The plaintext counterpart to
    chat-view's LiveThread, and the same shape: a subscription that can throw
@@ -50,10 +51,16 @@ export const LockedThread = memo(function LockedThread({
     onMessages(threadId, isOpen ? messages : []);
   }, [threadId, messages, isOpen, onMessages]);
 
+  /* Retry and edit hand the model the whole history, so they wait for it
+     like a send does (lib/locked/send-history.ts). */
   const handleRetry = useCallback(
     (message: ChatMessage) => {
+      if (!messages) {
+        showToast(LOCKED_HISTORY_LOADING);
+        return;
+      }
       void actions
-        .retry(threadId, message, messages ?? [])
+        .retry(threadId, message, messages)
         .catch((error: unknown) =>
           showToast(
             error instanceof Error ? error.message : "FES AI cannot retry.",
@@ -65,8 +72,12 @@ export const LockedThread = memo(function LockedThread({
 
   const handleEdit = useCallback(
     (message: ChatMessage, content: string) => {
+      if (!messages) {
+        showToast(LOCKED_HISTORY_LOADING);
+        return;
+      }
       void actions
-        .edit(threadId, message.id, content, messages ?? [])
+        .edit(threadId, message.id, content, messages)
         .catch((error: unknown) =>
           showToast(
             error instanceof Error

@@ -5,9 +5,9 @@ import { describe, expect, test } from "bun:test";
 import {
   inReadingOrder,
   keepThroughCheckpoint,
+  mergeAttachments,
   loadedRows,
   mergeThreadRows,
-  rowsFromPages,
   shouldLoadMoreThreads,
   updateLoadedPages,
   type PageOf,
@@ -103,28 +103,25 @@ describe("stitching pages", () => {
     ]);
   });
 
-  test("rowsFromPages stops at a loading page, dedupes boundaries and reports completeness", () => {
-    expect(rowsFromPages<Row>([undefined], (row) => row.id)).toEqual({
-      rows: undefined,
-      last: undefined,
-      complete: false,
-    });
-    const first = pageOf(rows(0, 3), false, "c1");
-    const second = pageOf([...rows(2, 3), ...rows(3, 5)], true, "c2");
-    const all = rowsFromPages([first, second], (row) => row.id);
-    expect(all.rows!.map((row) => row.id)).toEqual(["r0", "r1", "r2", "r3", "r4"]);
-    expect(all.complete).toBe(true);
-    expect(all.last).toBe(second);
-    const partial = rowsFromPages([first, undefined], (row) => row.id);
-    expect(partial.rows).toHaveLength(3);
-    expect(partial.complete).toBe(false);
-    expect(partial.last).toBe(first);
-  });
-
   test("the sidebar asks the server for more only as its window nears the loaded end", () => {
     expect(shouldLoadMoreThreads(20, 100, 20, true)).toBe(false);
     expect(shouldLoadMoreThreads(80, 100, 20, true)).toBe(true);
     expect(shouldLoadMoreThreads(100, 100, 20, true)).toBe(true);
     expect(shouldLoadMoreThreads(100, 100, 20, false)).toBe(false);
+  });
+});
+
+describe("Files pill rows", () => {
+  test("live and scanned attachments merge once per id, url required", () => {
+    const live = [{ id: "a", name: "a.png", type: "image/png", url: "u-a" }];
+    const scanned = [
+      { id: "a", name: "a.png", type: "image/png", url: "u-a-old" },
+      { id: "b", name: "b.pdf", type: "application/pdf", url: "u-b" },
+      { id: "c", name: "pending.pdf", type: "application/pdf" },
+    ];
+    expect(mergeAttachments(live, scanned)).toEqual([
+      { id: "a", name: "a.png", type: "image/png", url: "u-a" },
+      { id: "b", name: "b.pdf", type: "application/pdf", url: "u-b" },
+    ]);
   });
 });

@@ -130,6 +130,9 @@ async function formatMessage(
     role: message.role,
     content: message.content,
     createdAt: message.createdAt,
+    // The lock flows send the newest updatedAt they read so the mutation can
+    // refuse a transcript that changed mid-read (lockedThreads.ts).
+    updatedAt: message.updatedAt,
     attachments: await hydrateAttachmentUrls(
       ctx,
       cache,
@@ -477,6 +480,81 @@ export const recentUsage = queryGeneric({
   },
 });
 
+/** Messages read per page of the attachments scan. */
+const ATTACHMENT_SCAN_PAGE = 100;
+
+/**
+ * A thread's attachments, newest messages first, one page of messages at a
+ * time: the Files pill's list, independent of how much of the transcript
+ * the thread view has loaded. Reads `by_thread_created_at` in pages of at
+ * most ATTACHMENT_SCAN_PAGE messages and returns only the attachments (with
+ * storage URLs, never the extracted text), so a page may be empty while
+ * `isDone` is false. Sealed rows carry none (a lock scrubs them).
+ */
+export const listAttachmentsPage = queryGeneric({
+  args: {
+    threadId: v.id("threads"),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, { threadId, paginationOpts }) => {
+    await getOwnedThread(ctx, threadId);
+    const result = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .order("desc")
+      .paginate({
+        ...paginationOpts,
+        numItems: Math.max(1, Math.min(paginationOpts.numItems, ATTACHMENT_SCAN_PAGE)),
+      });
+    const cache = createMessageHydrationCache();
+    const page: any[] = [];
+    for (const message of result.page) {
+      if (message.sealed || !message.attachments?.length) continue;
+      const hydrated = (await hydrateAttachmentUrls(ctx, cache, message.attachments)) ?? [];
+      for (const attachment of hydrated) {
+        page.push({ ...attachment, messageId: message._id });
+      }
+    }
+    return { ...result, page };
+  },
+});
+
+/** Most messages the deprecated array-shaped transcript query returns. */
+const LEGACY_TRANSCRIPT_LIMIT = 1000;
+
+/**
+ * DEPRECATED: the pre-pagination transcript shape (`{ threadId }` in, the
+ * messages oldest first as an array), kept so a frontend built before
+ * `listPage` keeps working: tabs left open across a deploy, and Vercel
+ * Instant Rollback, which repoints the web app at an older build while this
+ * Convex deployment stays live. Now bounded to the newest
+ * LEGACY_TRANSCRIPT_LIMIT messages. An old lock or unlock on a longer thread
+ * is refused by the coverage checks in lockedThreads.ts rather than applied
+ * partially. The current frontend uses `listPage`. Remove in a later
+ * release, once no deployed frontend calls it.
+ */
+export const listForThread = queryGeneric({
+  args: {
+    threadId: v.id("threads"),
+  },
+  handler: async (ctx, { threadId }) => {
+    await getOwnedThread(ctx, threadId);
+
+    const newestFirst = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .order("desc")
+      .take(LEGACY_TRANSCRIPT_LIMIT);
+    const hydrationCache = createMessageHydrationCache();
+
+    return await Promise.all(
+      newestFirst
+        .reverse()
+        .map((message: any) => formatMessage(ctx, message, hydrationCache)),
+    );
+  },
+});
+
 /**
  * A thread's messages, one page at a time, NEWEST FIRST.
  *
@@ -485,7 +563,7 @@ export const recentUsage = queryGeneric({
  * the concatenated pages back into reading order). Paginated so a long thread
  * never hydrates every message on open (docs/fes/convex-standard.md R1).
  */
-export const listForThread = queryGeneric({
+export const listPage = queryGeneric({
   args: {
     threadId: v.id("threads"),
     paginationOpts: paginationOptsValidator,

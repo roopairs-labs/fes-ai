@@ -20,7 +20,7 @@ import { deleteApprovalsForThread } from "./agentApprovals";
 import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary } from "./threadCompaction";
 import { modelKeyValidator } from "./validators";
-import { mutationGeneric, queryGeneric } from "./membership/guard";
+import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -195,6 +195,35 @@ async function getOwnedThread(ctx: any, threadId: string) {
   return { thread, userId };
 }
 
+/** Most rows the deprecated array-shaped sidebar query returns. */
+const LEGACY_SIDEBAR_LIMIT = 500;
+
+/**
+ * DEPRECATED: the pre-pagination sidebar shape (`{}` in, every thread out as
+ * an array), kept so a frontend built before `listPage` keeps working: tabs
+ * left open across a deploy, and Vercel Instant Rollback, which repoints the
+ * web app at an older build while this Convex deployment stays live. Now
+ * bounded to the LEGACY_SIDEBAR_LIMIT most recently active threads. The
+ * current frontend uses `listPage`. Remove in a later release, once no
+ * deployed frontend calls it.
+ */
+export const listForCurrentUser = queryGeneric({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getCurrentUserId(ctx);
+    const threads = await ctx.db
+      .query("threads")
+      .withIndex("by_user_updated_at", (q: any) => q.eq("userId", userId))
+      .order("desc")
+      .take(LEGACY_SIDEBAR_LIMIT);
+    return await Promise.all(
+      threads
+        .filter((thread: any) => !thread.incognito)
+        .map((thread: any) => formatThread(ctx, thread)),
+    );
+  },
+});
+
 /**
  * The sidebar, one page at a time, most recently active first.
  *
@@ -213,7 +242,7 @@ async function getOwnedThread(ctx: any, threadId: string) {
  * so a page can come back a row short. `usePaginatedQuery` copes: the
  * cursor still advances past it.
  */
-export const listForCurrentUser = queryGeneric({
+export const listPage = queryGeneric({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, { paginationOpts }) => {
     const userId = await getCurrentUserId(ctx);
@@ -235,8 +264,9 @@ export const listForCurrentUser = queryGeneric({
   },
 });
 
-/** Upper bound on pinned threads returned alongside the paged sidebar. */
-const PINNED_LIMIT = 100;
+/** Most threads one user can pin. Enforced in setPinned, so the pinned
+ *  list below is always complete. */
+export const PINNED_LIMIT = 100;
 
 /**
  * Every pinned thread, freshest pin first, whatever page it would sit on.
@@ -244,7 +274,9 @@ const PINNED_LIMIT = 100;
  * The sidebar draws pinned threads in their own group at the top, so an old
  * thread pinned long ago must not wait for the user to scroll its page in.
  * Read straight off `by_user_pinned_at` (unpinned rows have no `pinnedAt`
- * and fall outside the range), capped at PINNED_LIMIT.
+ * and fall outside the range). setPinned refuses a pin past PINNED_LIMIT,
+ * so this take() returns every pin. (Pins made before that limit existed
+ * past 100 still show on their page of the listing.)
  */
 export const listPinnedForCurrentUser = queryGeneric({
   args: {},
@@ -266,6 +298,36 @@ export const listPinnedForCurrentUser = queryGeneric({
 });
 
 /**
+ * One folder's threads, one page at a time, most recently active first
+ * (the order the sidebar draws them in). Each open folder in the sidebar
+ * pages its own threads with `usePaginatedQuery`, so a folder fills without
+ * the main listing being scrolled that far, and shows "Load more" past its
+ * first page. A folder that isn't the caller's reads as empty.
+ */
+export const listFolderPage = queryGeneric({
+  args: { folderId: v.id("folders"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { folderId, paginationOpts }) => {
+    const userId = await getCurrentUserId(ctx);
+    const folder = await ctx.db.get(folderId);
+    if (!folder || folder.userId !== userId) {
+      return { page: [], isDone: true, continueCursor: "" };
+    }
+    const result = await ctx.db
+      .query("threads")
+      .withIndex("by_folder_updated_at", (q: any) => q.eq("folderId", folderId))
+      .order("desc")
+      .paginate(paginationOpts);
+    const visible = result.page.filter(
+      (thread: any) => thread.userId === userId && !thread.incognito,
+    );
+    return {
+      ...result,
+      page: await Promise.all(visible.map((thread: any) => formatThread(ctx, thread))),
+    };
+  },
+});
+
+/**
  * One of the caller's threads in sidebar shape, or null when it isn't theirs
  * (or is incognito, which the sidebar never shows). For screens that need a
  * thread the paged sidebar may not have loaded yet: the open thread, the
@@ -278,6 +340,58 @@ export const getForCurrentUser = queryGeneric({
     const thread = await ctx.db.get(threadId);
     if (!thread || thread.userId !== userId || thread.incognito) return null;
     return await formatThread(ctx, thread);
+  },
+});
+
+/** Most thread ids getManyForCurrentUser resolves per call. */
+const GET_MANY_LIMIT = 50;
+
+/**
+ * Several of the caller's threads in sidebar shape, in the order asked,
+ * skipping any that aren't theirs or are incognito. For search hits on
+ * threads the paged sidebar hasn't loaded.
+ */
+export const getManyForCurrentUser = queryGeneric({
+  args: { threadIds: v.array(v.id("threads")) },
+  handler: async (ctx, { threadIds }) => {
+    const userId = await getCurrentUserId(ctx);
+    const rows = await Promise.all(
+      threadIds.slice(0, GET_MANY_LIMIT).map((id) => ctx.db.get(id)),
+    );
+    const mine = rows.filter(
+      (thread: any) => thread && thread.userId === userId && !thread.incognito,
+    );
+    return await Promise.all(mine.map((thread: any) => formatThread(ctx, thread)));
+  },
+});
+
+/** Most title hits searchTitles returns. */
+const TITLE_SEARCH_LIMIT = 50;
+
+/**
+ * The caller's threads whose title matches, best match first, off the
+ * `search_title` index: the search modal's title results across the whole
+ * history, without paging the sidebar through it. Locked threads are
+ * skipped (the server only holds their placeholder title; a tab with the
+ * key matches their real title locally), as are incognito ones.
+ */
+export const searchTitles = queryGeneric({
+  args: { query: v.string() },
+  handler: async (ctx, { query }) => {
+    const userId = await getCurrentUserId(ctx);
+    const text = query.trim();
+    if (!text) return [];
+    const hits = await ctx.db
+      .query("threads")
+      .withSearchIndex("search_title", (q: any) =>
+        q.search("title", text).eq("userId", userId),
+      )
+      .take(TITLE_SEARCH_LIMIT);
+    return await Promise.all(
+      hits
+        .filter((thread: any) => !thread.incognito && !thread.lock)
+        .map((thread: any) => formatThread(ctx, thread)),
+    );
   },
 });
 
@@ -371,7 +485,23 @@ export const setPinned = mutationGeneric({
     pinned: v.boolean(),
   },
   handler: async (ctx, { threadId, pinned }) => {
-    await getOwnedThread(ctx, threadId);
+    const { thread, userId } = await getOwnedThread(ctx, threadId);
+    // The pinned group reads at most PINNED_LIMIT rows, so a pin past it is
+    // refused here, with a message, rather than silently not shown.
+    if (pinned && thread.pinnedAt === undefined) {
+      const already = await ctx.db
+        .query("threads")
+        .withIndex("by_user_pinned_at", (q: any) =>
+          q.eq("userId", userId).gt("pinnedAt", 0),
+        )
+        .take(PINNED_LIMIT);
+      if (already.length >= PINNED_LIMIT) {
+        throw appError(
+          "PIN_LIMIT",
+          `You can pin up to ${PINNED_LIMIT} chats. Unpin one first.`,
+        );
+      }
+    }
     await ctx.db.patch(threadId, {
       pinnedAt: pinned ? Date.now() : undefined,
     });
@@ -1150,6 +1280,9 @@ export const rollbackToMessage = mutationGeneric({
  * their own thread's artifacts. Attachments live on the messages themselves, so
  * the client collects those from the loaded message list rather than here.
  */
+/** Documents and visualizations each listed per thread in the Files pill. */
+const ARTIFACT_LIST_LIMIT = 200;
+
 export const getThreadArtifacts = queryGeneric({
   args: {
     threadId: v.id("threads"),
@@ -1161,15 +1294,19 @@ export const getThreadArtifacts = queryGeneric({
       return { documents: [], visualizations: [] };
     }
 
+    // Bounded: the Files pill reads this on every open thread. A thread with
+    // more than ARTIFACT_LIST_LIMIT of either kind lists its most recent.
     const [docs, html] = await Promise.all([
       ctx.db
         .query("documents")
         .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-        .collect(),
+        .order("desc")
+        .take(ARTIFACT_LIST_LIMIT),
       ctx.db
         .query("htmlArtifacts")
         .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-        .collect(),
+        .order("desc")
+        .take(ARTIFACT_LIST_LIMIT),
     ]);
 
     /* Note what ISN'T here: a single body. Both rows now carry `hasContent`

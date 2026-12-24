@@ -26,10 +26,10 @@ import {
   type PagedStore,
 } from "./paged-lists";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
-import { requestDelete, usePendingDeleteIds } from "./toasts";
+import { requestDelete, showToast, usePendingDeleteIds } from "./toasts";
 
 export type ThreadSummary = FunctionReturnType<
-  typeof api.threads.listForCurrentUser
+  typeof api.threads.listPage
 >["page"][number];
 
 /* Threads per server page. Large enough that a normal history arrives in
@@ -84,7 +84,7 @@ const DISABLED_LIST: ThreadListState = {
 
 function useThreadListSubscription(enabled: boolean): ThreadListState {
   const { results, status, loadMore } = usePaginatedQuery(
-    api.threads.listForCurrentUser,
+    api.threads.listPage,
     enabled ? {} : "skip",
     { initialNumItems: THREAD_PAGE_SIZE },
   );
@@ -150,6 +150,41 @@ export function useThreads(enabled: boolean): ThreadSummary[] | undefined {
 export function useThreadPaging(enabled: boolean) {
   const { canLoadMore, exhausted, loadMore } = useThreadList(enabled);
   return { canLoadMore, exhausted, loadMore };
+}
+
+/* Threads per page when an open folder pages its own contents. */
+export const FOLDER_PAGE_SIZE = 50;
+
+/* One folder's threads: whatever of it the main listing has loaded, plus
+   the folder's own pages (threads:listFolderPage), so it fills without the
+   sidebar being scrolled that far. Subscribes only while `enabled` (the
+   folder is open). `loadMore` asks for the folder's next page. */
+export function useFolderThreads(
+  folderId: string,
+  listed: ThreadSummary[],
+  enabled: boolean,
+): { threads: ThreadSummary[]; canLoadMore: boolean; loadMore: () => void } {
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.threads.listFolderPage,
+    enabled ? { folderId: folderId as Id<"folders"> } : "skip",
+    { initialNumItems: FOLDER_PAGE_SIZE },
+  );
+  const pendingDeleteIds = usePendingDeleteIds();
+  const threads = useMemo(
+    () =>
+      mergeThreadRows(listed, results)
+        .filter(
+          (thread) =>
+            thread.folderId === folderId && !pendingDeleteIds.has(thread.id),
+        )
+        .sort(compareThreads),
+    [listed, results, folderId, pendingDeleteIds],
+  );
+  return {
+    threads,
+    canLoadMore: enabled && status === "CanLoadMore",
+    loadMore: () => loadMore(FOLDER_PAGE_SIZE),
+  };
 }
 
 /* One thread in sidebar shape: from the loaded listing when it's there,
@@ -234,12 +269,9 @@ function patchThread(
 ) {
   const apply = (thread: ThreadSummary) =>
     thread.id === threadId ? { ...thread, ...patch } : thread;
-  updateLoadedPages(
-    pagedStore(store),
-    api.threads.listForCurrentUser,
-    anyPage,
-    (page) => page.map(apply),
-  );
+  for (const query of [api.threads.listPage, api.threads.listFolderPage]) {
+    updateLoadedPages(pagedStore(store), query, anyPage, (page) => page.map(apply));
+  }
   const pinned = store.getQuery(api.threads.listPinnedForCurrentUser, {});
   if (pinned) {
     store.setQuery(api.threads.listPinnedForCurrentUser, {}, pinned.map(apply));
@@ -255,9 +287,9 @@ function findCachedThread(
   threadId: Id<"threads">,
 ): ThreadSummary | undefined {
   return (
-    loadedRows(pagedStore(store), api.threads.listForCurrentUser, anyPage).find(
-      (thread) => thread.id === threadId,
-    ) ??
+    [api.threads.listPage, api.threads.listFolderPage]
+      .flatMap((query) => loadedRows(pagedStore(store), query, anyPage))
+      .find((thread) => thread.id === threadId) ??
     store
       .getQuery(api.threads.listPinnedForCurrentUser, {})
       ?.find((thread) => thread.id === threadId) ??
@@ -289,12 +321,11 @@ function removeThreadLocally(
   store: OptimisticLocalStore,
   threadId: Id<"threads">,
 ) {
-  updateLoadedPages(
-    pagedStore(store),
-    api.threads.listForCurrentUser,
-    anyPage,
-    (page) => page.filter((thread) => thread.id !== threadId),
-  );
+  for (const query of [api.threads.listPage, api.threads.listFolderPage]) {
+    updateLoadedPages(pagedStore(store), query, anyPage, (page) =>
+      page.filter((thread) => thread.id !== threadId),
+    );
+  }
   const pinned = store.getQuery(api.threads.listPinnedForCurrentUser, {});
   if (pinned) {
     store.setQuery(
@@ -384,7 +415,18 @@ export function useThreadActions() {
         captureEvent(ANALYTICS_EVENTS.threadShareRevoked);
       },
       setPinned: async (threadId: Id<"threads">, pinned: boolean) => {
-        await setPinnedMutation({ threadId, pinned });
+        try {
+          await setPinnedMutation({ threadId, pinned });
+        } catch (error) {
+          /* Past the pin limit the server says so in words; show them. */
+          const data = (error as { data?: { code?: string; message?: string } })
+            .data;
+          if (data?.code === "PIN_LIMIT" && data.message) {
+            showToast(data.message);
+            return;
+          }
+          throw error;
+        }
         captureEvent(ANALYTICS_EVENTS.threadPinToggled, { pinned });
       },
       setFolder: async (

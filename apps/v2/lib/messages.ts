@@ -177,6 +177,8 @@ export type ChatMessage = {
   content: string;
   sealed?: boolean;
   createdAt: number;
+  /** Last write to the row (server rows only). */
+  updatedAt?: number;
   status?: MessageStatus;
   phases?: MessagePhase[];
   streamId?: string;
@@ -369,7 +371,7 @@ export function useThreadMessagePages(
   enabled: boolean,
 ): { raw: ChatMessage[] | undefined; older: OlderMessages } {
   const { results, status, loadMore } = usePaginatedQuery(
-    api.messages.listForThread,
+    api.messages.listPage,
     threadId && enabled ? { threadId: threadId as Id<"threads"> } : "skip",
     { initialNumItems: MESSAGE_PAGE_SIZE },
   );
@@ -579,7 +581,7 @@ function updateTranscriptPages(
 ) {
   updateLoadedPages(
     transcriptStore(store),
-    api.messages.listForThread,
+    api.messages.listPage,
     (args) => args.threadId === threadId,
     update,
   );
@@ -619,7 +621,7 @@ export function useMessageActions() {
       rollbackThreadBase.withOptimisticUpdate((store, args) => {
         const checkpoint = loadedRows(
           transcriptStore(store),
-          api.messages.listForThread,
+          api.messages.listPage,
           (pageArgs) => pageArgs.threadId === args.threadId,
         ).find((message) => message.id === args.messageId);
         if (!checkpoint) return;

@@ -121,7 +121,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("sidebar: threads.listForCurrentUser", () => {
+describe("sidebar: threads.listPage", () => {
   test("pages newest first across cursors with no gaps or repeats", async () => {
     const t = setup();
     await seedCompany(t, "Acme HVAC", [
@@ -131,19 +131,19 @@ describe("sidebar: threads.listForCurrentUser", () => {
     await seedThreads(t, "ann", 25);
     const asAnn = t.withIdentity(ANN);
 
-    const first = await asAnn.query(api.threads.listForCurrentUser, page(10));
+    const first = await asAnn.query(api.threads.listPage, page(10));
     expect(first.page).toHaveLength(10);
     expect(first.isDone).toBe(false);
     expect(first.page[0]!.title).toBe("ann thread 24");
     expect(first.page[9]!.title).toBe("ann thread 15");
 
-    const second = await asAnn.query(api.threads.listForCurrentUser, page(10, first.continueCursor));
+    const second = await asAnn.query(api.threads.listPage, page(10, first.continueCursor));
     expect(second.page.map((x: { title: string }) => x.title)).toEqual(
       Array.from({ length: 10 }, (_, i) => `ann thread ${14 - i}`),
     );
     expect(second.isDone).toBe(false);
 
-    const third = await asAnn.query(api.threads.listForCurrentUser, page(10, second.continueCursor));
+    const third = await asAnn.query(api.threads.listPage, page(10, second.continueCursor));
     expect(third.page).toHaveLength(5);
     expect(third.isDone).toBe(true);
     expect(third.page[4]!.title).toBe("ann thread 0");
@@ -169,7 +169,7 @@ describe("sidebar: threads.listForCurrentUser", () => {
     let pages = 0;
     while (!done) {
       const result: { page: { title: string }[]; isDone: boolean; continueCursor: string } =
-        await asAnn.query(api.threads.listForCurrentUser, page(4, cursor));
+        await asAnn.query(api.threads.listPage, page(4, cursor));
       seen.push(...result.page.map((x) => x.title));
       cursor = result.continueCursor;
       done = result.isDone;
@@ -189,18 +189,18 @@ describe("sidebar: threads.listForCurrentUser", () => {
     await seedThreads(t, "ann", 30);
     await seedThreads(t, "cat", 2);
 
-    const asCat = await t.withIdentity(CAT).query(api.threads.listForCurrentUser, page(50));
+    const asCat = await t.withIdentity(CAT).query(api.threads.listPage, page(50));
     expect(asCat.page.map((x: { title: string }) => x.title)).toEqual(["cat thread 1", "cat thread 0"]);
     expect(asCat.isDone).toBe(true);
 
-    const asGus = await t.withIdentity(GUS).query(api.threads.listForCurrentUser, page(50));
+    const asGus = await t.withIdentity(GUS).query(api.threads.listPage, page(50));
     expect(asGus.page).toEqual([]);
     expect(asGus.isDone).toBe(true);
 
-    expect(await code(t.withIdentity(STRANGER).query(api.threads.listForCurrentUser, page(50)))).toBe(
+    expect(await code(t.withIdentity(STRANGER).query(api.threads.listPage, page(50)))).toBe(
       "NOT_A_MEMBER",
     );
-    expect(await code(t.query(api.threads.listForCurrentUser, page(50)))).toBe("NOT_SIGNED_IN");
+    expect(await code(t.query(api.threads.listPage, page(50)))).toBe("NOT_SIGNED_IN");
   });
 
   test("a cursor from one user's list reads nothing of theirs for another user", async () => {
@@ -210,10 +210,10 @@ describe("sidebar: threads.listForCurrentUser", () => {
       ["cat", "cat@acme.test", "member"],
     ]);
     await seedThreads(t, "ann", 15);
-    const first = await t.withIdentity(ANN).query(api.threads.listForCurrentUser, page(5));
+    const first = await t.withIdentity(ANN).query(api.threads.listPage, page(5));
     const replayed = await t
       .withIdentity(CAT)
-      .query(api.threads.listForCurrentUser, page(5, first.continueCursor));
+      .query(api.threads.listPage, page(5, first.continueCursor));
     expect(replayed.page).toEqual([]);
   });
 });
@@ -231,7 +231,7 @@ describe("sidebar companions", () => {
     // An incognito pinned row never shows.
     await seedThreads(t, "ann", 1, () => ({ pinnedAt: BASE + 999, incognito: true }));
 
-    const first = await t.withIdentity(ANN).query(api.threads.listForCurrentUser, page(10));
+    const first = await t.withIdentity(ANN).query(api.threads.listPage, page(10));
     expect(first.page.some((x: { pinnedAt: number | null }) => x.pinnedAt !== null)).toBe(false);
 
     const pinned = await t.withIdentity(ANN).query(api.threads.listPinnedForCurrentUser, {});
@@ -306,7 +306,7 @@ describe("sidebar companions", () => {
   });
 });
 
-describe("thread view: messages.listForThread", () => {
+describe("thread view: messages.listPage", () => {
   async function seedMessages(t: T, threadId: Id<"threads">, userId: string, count: number) {
     await t.run(async (ctx) => {
       for (let i = 0; i < count; i += 1) {
@@ -330,13 +330,13 @@ describe("thread view: messages.listForThread", () => {
     await seedMessages(t, threadId!, "ann", 23);
     const asAnn = t.withIdentity(ANN);
 
-    const newest = await asAnn.query(api.messages.listForThread, { threadId: threadId!, ...page(10) });
+    const newest = await asAnn.query(api.messages.listPage, { threadId: threadId!, ...page(10) });
     expect(newest.page.map((m: { content: string }) => m.content)).toEqual(
       Array.from({ length: 10 }, (_, i) => `message ${22 - i}`),
     );
     expect(newest.isDone).toBe(false);
 
-    const older = await asAnn.query(api.messages.listForThread, {
+    const older = await asAnn.query(api.messages.listPage, {
       threadId: threadId!,
       ...page(10, newest.continueCursor),
     });
@@ -344,7 +344,7 @@ describe("thread view: messages.listForThread", () => {
     expect(older.page[9]!.content).toBe("message 3");
     expect(older.isDone).toBe(false);
 
-    const oldest = await asAnn.query(api.messages.listForThread, {
+    const oldest = await asAnn.query(api.messages.listPage, {
       threadId: threadId!,
       ...page(10, older.continueCursor),
     });
@@ -372,22 +372,22 @@ describe("thread view: messages.listForThread", () => {
     await seedMessages(t, threadId!, "ann", 12);
     const args = { threadId: threadId!, ...page(5) };
 
-    expect(await code(t.withIdentity(CAT).query(api.messages.listForThread, args))).toBe(
+    expect(await code(t.withIdentity(CAT).query(api.messages.listPage, args))).toBe(
       "UNCODED: Thread not found",
     );
-    expect(await code(t.withIdentity(GUS).query(api.messages.listForThread, args))).toBe(
+    expect(await code(t.withIdentity(GUS).query(api.messages.listPage, args))).toBe(
       "UNCODED: Thread not found",
     );
-    expect(await code(t.withIdentity(STRANGER).query(api.messages.listForThread, args))).toBe(
+    expect(await code(t.withIdentity(STRANGER).query(api.messages.listPage, args))).toBe(
       "NOT_A_MEMBER",
     );
-    expect(await code(t.query(api.messages.listForThread, args))).toBe("NOT_SIGNED_IN");
+    expect(await code(t.query(api.messages.listPage, args))).toBe("NOT_SIGNED_IN");
 
     // A cursor minted on Ann's thread does not open it for Cat either.
-    const first = await t.withIdentity(ANN).query(api.messages.listForThread, args);
+    const first = await t.withIdentity(ANN).query(api.messages.listPage, args);
     expect(
       await code(
-        t.withIdentity(CAT).query(api.messages.listForThread, {
+        t.withIdentity(CAT).query(api.messages.listPage, {
           threadId: threadId!,
           ...page(5, first.continueCursor),
         }),
@@ -429,7 +429,7 @@ describe("usage: messages.recentUsage", () => {
   });
 });
 
-describe("admin: membership.admin.listWorkspaces", () => {
+describe("admin: membership.admin.listWorkspacesPage", () => {
   test("pages workspaces newest first with a capped page size", async () => {
     const t = setup();
     for (let i = 0; i < 7; i += 1) {
@@ -437,12 +437,12 @@ describe("admin: membership.admin.listWorkspaces", () => {
     }
     const asDavid = t.withIdentity(DAVID);
 
-    const first = await asDavid.query(api.membership.admin.listWorkspaces, page(3));
+    const first = await asDavid.query(api.membership.admin.listWorkspacesPage, page(3));
     expect(first.page.map((w: { name: string }) => w.name)).toEqual(["Company 6", "Company 5", "Company 4"]);
     expect(first.isDone).toBe(false);
-    const second = await asDavid.query(api.membership.admin.listWorkspaces, page(3, first.continueCursor));
+    const second = await asDavid.query(api.membership.admin.listWorkspacesPage, page(3, first.continueCursor));
     expect(second.page.map((w: { name: string }) => w.name)).toEqual(["Company 3", "Company 2", "Company 1"]);
-    const third = await asDavid.query(api.membership.admin.listWorkspaces, page(3, second.continueCursor));
+    const third = await asDavid.query(api.membership.admin.listWorkspacesPage, page(3, second.continueCursor));
     expect(third.page.map((w: { name: string }) => w.name)).toEqual(["Company 0"]);
     expect(third.isDone).toBe(true);
     expect(third.page[0]).toMatchObject({ ownerEmail: "owner0@co0.test", memberCount: 1, memberCountCapped: false });
@@ -450,7 +450,7 @@ describe("admin: membership.admin.listWorkspaces", () => {
     for (let i = 7; i < ADMIN_WORKSPACE_PAGE_MAX + 5; i += 1) {
       await seedCompany(t, `Company ${i}`, [[`owner${i}`, `owner${i}@co${i}.test`, "owner"]], BASE + i);
     }
-    const huge = await asDavid.query(api.membership.admin.listWorkspaces, page(500));
+    const huge = await asDavid.query(api.membership.admin.listWorkspacesPage, page(500));
     expect(huge.page).toHaveLength(ADMIN_WORKSPACE_PAGE_MAX);
     expect(huge.isDone).toBe(false);
   });
@@ -487,7 +487,7 @@ describe("admin: membership.admin.listWorkspaces", () => {
       ["sam", "sam@small.test", "member"],
     ]);
 
-    const result = await t.withIdentity(DAVID).query(api.membership.admin.listWorkspaces, page(10));
+    const result = await t.withIdentity(DAVID).query(api.membership.admin.listWorkspacesPage, page(10));
     const big = result.page.find((w: { name: string }) => w.name === "Big Co");
     expect(big).toMatchObject({
       memberCount: MEMBER_COUNT_CAP,
@@ -501,15 +501,15 @@ describe("admin: membership.admin.listWorkspaces", () => {
   test("only platform admins can list, on any page", async () => {
     const t = setup();
     await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
-    expect(await code(t.withIdentity(ANN).query(api.membership.admin.listWorkspaces, page(10)))).toBe(
+    expect(await code(t.withIdentity(ANN).query(api.membership.admin.listWorkspacesPage, page(10)))).toBe(
       "FORBIDDEN",
     );
-    expect(await code(t.withIdentity(STRANGER).query(api.membership.admin.listWorkspaces, page(10)))).toBe(
+    expect(await code(t.withIdentity(STRANGER).query(api.membership.admin.listWorkspacesPage, page(10)))).toBe(
       "FORBIDDEN",
     );
-    const first = await t.withIdentity(DAVID).query(api.membership.admin.listWorkspaces, page(1));
+    const first = await t.withIdentity(DAVID).query(api.membership.admin.listWorkspacesPage, page(1));
     expect(
-      await code(t.withIdentity(ANN).query(api.membership.admin.listWorkspaces, page(1, first.continueCursor))),
+      await code(t.withIdentity(ANN).query(api.membership.admin.listWorkspacesPage, page(1, first.continueCursor))),
     ).toBe("FORBIDDEN");
   });
 });
@@ -608,5 +608,315 @@ describe("thread mutations read only the rows they need", () => {
       content: "replacement opening question",
     });
     expect((await t.run(async (ctx) => await ctx.db.get(ids.threadId)))?.titleStatus).toBe("generating");
+  });
+});
+
+describe("deprecated array-shaped names keep their old contract", () => {
+  test("threads.listForCurrentUser, messages.listForThread and admin.listWorkspaces still return arrays", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [
+      ["ann", "ann@acme.test", "owner"],
+      ["cat", "cat@acme.test", "member"],
+    ]);
+    const [threadId] = await seedThreads(t, "ann", 3);
+    await seedThreads(t, "ann", 1, () => ({ incognito: true }));
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 5; i += 1) {
+        await ctx.db.insert("messages", {
+          threadId: threadId!,
+          userId: "ann",
+          role: i % 2 === 0 ? "user" : "assistant",
+          content: `old ${i}`,
+          createdAt: BASE + i,
+          updatedAt: BASE + i,
+        });
+      }
+    });
+
+    const sidebar = await t.withIdentity(ANN).query(api.threads.listForCurrentUser, {});
+    expect(Array.isArray(sidebar)).toBe(true);
+    expect(sidebar.map((x: { title: string }) => x.title)).toEqual([
+      "ann thread 2",
+      "ann thread 1",
+      "ann thread 0",
+    ]);
+
+    const transcript = await t.withIdentity(ANN).query(api.messages.listForThread, { threadId: threadId! });
+    expect(Array.isArray(transcript)).toBe(true);
+    expect(transcript.map((m: { content: string }) => m.content)).toEqual(
+      Array.from({ length: 5 }, (_, i) => `old ${i}`),
+    );
+
+    const workspaces = await t.withIdentity(DAVID).query(api.membership.admin.listWorkspaces, {});
+    expect(Array.isArray(workspaces)).toBe(true);
+    expect(workspaces).toEqual([
+      expect.objectContaining({ name: "Acme HVAC", ownerEmail: "ann@acme.test", memberCount: 2 }),
+    ]);
+
+    // Same isolation as before.
+    expect(await t.withIdentity(CAT).query(api.threads.listForCurrentUser, {})).toEqual([]);
+    expect(await code(t.withIdentity(CAT).query(api.messages.listForThread, { threadId: threadId! }))).toBe(
+      "UNCODED: Thread not found",
+    );
+    expect(await code(t.withIdentity(STRANGER).query(api.threads.listForCurrentUser, {}))).toBe("NOT_A_MEMBER");
+    expect(await code(t.withIdentity(ANN).query(api.membership.admin.listWorkspaces, {}))).toBe("FORBIDDEN");
+  });
+});
+
+describe("folders, pins, attachments and title search", () => {
+  async function seedFolder(t: T, userId: string) {
+    return await t.run(async (ctx) =>
+      ctx.db.insert("folders", { userId, name: "Jobs", order: 0, createdAt: BASE, updatedAt: BASE }),
+    );
+  }
+
+  test("a folder pages its own threads, most recently active first, and only for its owner", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [
+      ["ann", "ann@acme.test", "owner"],
+      ["cat", "cat@acme.test", "member"],
+    ]);
+    const folderId = await seedFolder(t, "ann");
+    // 12 filed (old, far past a 5-row sidebar page) and 20 newer loose ones.
+    await seedThreads(t, "ann", 12, () => ({ folderId }));
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 20; i += 1) {
+        await ctx.db.insert("threads", {
+          userId: "ann",
+          title: `loose ${i}`,
+          createdAt: BASE + 10_000_000 + i,
+          updatedAt: BASE + 10_000_000 + i,
+        });
+      }
+    });
+    const asAnn = t.withIdentity(ANN);
+    const sidebar = await asAnn.query(api.threads.listPage, page(5));
+    expect(sidebar.page.some((x: { folderId: string | null }) => x.folderId === folderId)).toBe(false);
+
+    const first = await asAnn.query(api.threads.listFolderPage, { folderId, ...page(5) });
+    expect(first.page.map((x: { title: string }) => x.title)).toEqual(
+      [11, 10, 9, 8, 7].map((i) => `ann thread ${i}`),
+    );
+    expect(first.isDone).toBe(false);
+    const second = await asAnn.query(api.threads.listFolderPage, { folderId, ...page(5, first.continueCursor) });
+    const third = await asAnn.query(api.threads.listFolderPage, { folderId, ...page(5, second.continueCursor) });
+    expect(third.isDone).toBe(true);
+    expect(new Set([...first.page, ...second.page, ...third.page].map((x: { id: string }) => x.id)).size).toBe(12);
+
+    const asCat = await t.withIdentity(CAT).query(api.threads.listFolderPage, { folderId, ...page(50) });
+    expect(asCat.page).toEqual([]);
+    expect(asCat.isDone).toBe(true);
+    expect(
+      await code(t.withIdentity(STRANGER).query(api.threads.listFolderPage, { folderId, ...page(5) })),
+    ).toBe("NOT_A_MEMBER");
+  });
+
+  test("pinning past the limit is refused with a clear message; unpinning and re-pinning still work", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
+    const ids = await seedThreads(t, "ann", 101, (i) => (i < 100 ? { pinnedAt: BASE + i } : {}));
+    const asAnn = t.withIdentity(ANN);
+    let refused: unknown;
+    try {
+      await asAnn.mutation(api.threads.setPinned, { threadId: ids[100]!, pinned: true });
+    } catch (error) {
+      refused = error;
+    }
+    expect((refused as { data?: { code?: string; message?: string } }).data).toMatchObject({
+      code: "PIN_LIMIT",
+      message: "You can pin up to 100 chats. Unpin one first.",
+    });
+    // Re-pinning an already pinned thread is not a new pin.
+    await asAnn.mutation(api.threads.setPinned, { threadId: ids[0]!, pinned: true });
+    await asAnn.mutation(api.threads.setPinned, { threadId: ids[1]!, pinned: false });
+    await asAnn.mutation(api.threads.setPinned, { threadId: ids[100]!, pinned: true });
+    const pinned = await asAnn.query(api.threads.listPinnedForCurrentUser, {});
+    expect(pinned).toHaveLength(100);
+    expect(pinned.some((x: { id: string }) => x.id === ids[100])).toBe(true);
+  });
+
+  test("attachments page past the loaded transcript, only for the owner", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [
+      ["ann", "ann@acme.test", "owner"],
+      ["cat", "cat@acme.test", "member"],
+    ]);
+    const [threadId] = await seedThreads(t, "ann", 1);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 30; i += 1) {
+        await ctx.db.insert("messages", {
+          threadId: threadId!,
+          userId: "ann",
+          role: "user",
+          content: `m ${i}`,
+          createdAt: BASE + i,
+          updatedAt: BASE + i,
+          // Only the two oldest messages carry files.
+          ...(i < 2
+            ? {
+                attachments: [
+                  { id: `file-${i}`, name: `f${i}.pdf`, size: 1, type: "application/pdf", url: `https://x.test/${i}`, text: "secret body" },
+                ],
+              }
+            : {}),
+        });
+      }
+    });
+    const asAnn = t.withIdentity(ANN);
+    const first = await asAnn.query(api.messages.listAttachmentsPage, { threadId: threadId!, ...page(20) });
+    expect(first.page).toEqual([]);
+    expect(first.isDone).toBe(false);
+    const second = await asAnn.query(api.messages.listAttachmentsPage, {
+      threadId: threadId!,
+      ...page(20, first.continueCursor),
+    });
+    expect(second.isDone).toBe(true);
+    expect(second.page.map((a: { id: string }) => a.id)).toEqual(["file-1", "file-0"]);
+    expect(JSON.stringify(second.page)).not.toContain("secret body");
+    expect(
+      await code(t.withIdentity(CAT).query(api.messages.listAttachmentsPage, { threadId: threadId!, ...page(20) })),
+    ).toBe("UNCODED: Thread not found");
+  });
+
+  test("title search and getMany reach unloaded threads, never someone else's, locked or incognito", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [
+      ["ann", "ann@acme.test", "owner"],
+      ["cat", "cat@acme.test", "member"],
+    ]);
+    const lock = { version: 1, salt: "s", iterations: 1, passwordWrapped: "p", recoveryWrapped: "r" };
+    const ids = await t.run(async (ctx) => {
+      const make = (userId: string, title: string, extra: Record<string, unknown> = {}) =>
+        ctx.db.insert("threads", { userId, title, createdAt: BASE, updatedAt: BASE, ...extra });
+      return {
+        old: await make("ann", "Compressor warranty claim"),
+        hidden: await make("ann", "Compressor incognito", { incognito: true }),
+        locked: await make("ann", "Compressor locked", { lock }),
+        cats: await make("cat", "Compressor for cat"),
+      };
+    });
+    const hits = await t.withIdentity(ANN).query(api.threads.searchTitles, { query: "compressor" });
+    expect(hits.map((x: { id: string }) => x.id)).toEqual([ids.old]);
+
+    const many = await t.withIdentity(ANN).query(api.threads.getManyForCurrentUser, {
+      threadIds: [ids.cats, ids.old, ids.hidden],
+    });
+    expect(many.map((x: { id: string }) => x.id)).toEqual([ids.old]);
+    expect(await code(t.withIdentity(STRANGER).query(api.threads.searchTitles, { query: "compressor" }))).toBe(
+      "NOT_A_MEMBER",
+    );
+  });
+});
+
+describe("lock and unlock refuse a transcript that changed mid-read", () => {
+  const LOCK = { version: 1, salt: "s", iterations: 1, passwordWrapped: "p", recoveryWrapped: "r" };
+
+  async function seedLocked(t: T) {
+    return await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", {
+        userId: "ann",
+        title: "Locked chat",
+        createdAt: BASE,
+        updatedAt: BASE,
+        lock: LOCK,
+        lockedTitle: "sealed-title",
+      });
+      const m1 = await ctx.db.insert("messages", {
+        threadId, userId: "ann", role: "user", content: "c1", sealed: true, createdAt: BASE, updatedAt: BASE,
+      });
+      const m2 = await ctx.db.insert("messages", {
+        threadId, userId: "ann", role: "assistant", content: "c2", sealed: true, status: "complete",
+        createdAt: BASE, updatedAt: BASE + 5,
+      });
+      return { threadId, m1, m2 };
+    });
+  }
+
+  test("removeLock: a turn added after the read is refused and nothing is written", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
+    const { threadId, m1, m2 } = await seedLocked(t);
+    const bodies = [
+      { messageId: m1, content: "plain 1" },
+      { messageId: m2, content: "plain 2" },
+    ];
+    // Another tab adds a turn after this client read the two rows.
+    await t.run(async (ctx) => {
+      await ctx.db.insert("messages", {
+        threadId, userId: "ann", role: "user", content: "c3", sealed: true, createdAt: BASE + 10, updatedAt: BASE + 10,
+      });
+    });
+    expect(
+      await code(t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, { threadId, title: "T", bodies, latestUpdatedAt: BASE + 5 })),
+    ).toBe("TRANSCRIPT_CHANGED");
+    const after = await t.run(async (ctx) => ({ thread: await ctx.db.get(threadId), m1: await ctx.db.get(m1) }));
+    expect(after.thread?.lock).toBeDefined();
+    expect(after.m1).toMatchObject({ content: "c1", sealed: true });
+  });
+
+  test("removeLock: a row edited after the read is refused; a current read succeeds", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
+    const { threadId, m1, m2 } = await seedLocked(t);
+    const bodies = [
+      { messageId: m1, content: "plain 1" },
+      { messageId: m2, content: "plain 2" },
+    ];
+    await t.run(async (ctx) => ctx.db.patch(m1, { content: "c1-edited", updatedAt: BASE + 50 }));
+    expect(
+      await code(t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, { threadId, title: "T", bodies, latestUpdatedAt: BASE + 5 })),
+    ).toBe("TRANSCRIPT_CHANGED");
+
+    await t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, {
+      threadId,
+      title: "Real title",
+      bodies: [{ messageId: m1, content: "plain 1 edited" }, { messageId: m2, content: "plain 2" }],
+      latestUpdatedAt: BASE + 50,
+    });
+    const after = await t.run(async (ctx) => ({ thread: await ctx.db.get(threadId), m1: await ctx.db.get(m1) }));
+    expect(after.thread?.lock).toBeUndefined();
+    expect(after.thread?.title).toBe("Real title");
+    expect(after.m1).toMatchObject({ content: "plain 1 edited" });
+    expect(after.m1?.sealed).toBeUndefined();
+  });
+
+  test("removeLock: an old client without latestUpdatedAt still gets the coverage check", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
+    const { threadId, m1 } = await seedLocked(t);
+    expect(
+      await code(
+        t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, {
+          threadId,
+          title: "T",
+          bodies: [{ messageId: m1, content: "plain 1" }],
+        }),
+      ),
+    ).toBe("TRANSCRIPT_CHANGED");
+  });
+
+  test("lockThread: an edit after the read is refused", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
+    const { threadId, m1 } = await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Plain", createdAt: BASE, updatedAt: BASE });
+      const m1 = await ctx.db.insert("messages", {
+        threadId, userId: "ann", role: "user", content: "hello", createdAt: BASE, updatedAt: BASE,
+      });
+      return { threadId, m1 };
+    });
+    await t.run(async (ctx) => ctx.db.patch(m1, { content: "hello again", updatedAt: BASE + 9 }));
+    expect(
+      await code(
+        t.withIdentity(ANN).mutation(api.lockedThreads.lockThread, {
+          threadId,
+          lock: LOCK,
+          lockedTitle: "sealed",
+          bodies: [{ messageId: m1, content: "sealed-hello" }],
+          latestUpdatedAt: BASE,
+        }),
+      ),
+    ).toBe("TRANSCRIPT_CHANGED");
+    expect((await t.run(async (ctx) => ctx.db.get(threadId)))?.lock).toBeUndefined();
   });
 });

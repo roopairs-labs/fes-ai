@@ -89,32 +89,6 @@ export function keepThroughCheckpoint<T extends { createdAt: number }>(
 }
 
 /**
- * Rows from a chain of loaded pages, in page order, stopping at the first
- * page still loading, one row per key. Overlap at a page boundary (a row
- * that moved while the next page was in flight) shows once.
- */
-export function rowsFromPages<T>(
-  pages: ReadonlyArray<PageOf<T> | undefined>,
-  keyOf: (row: T) => string,
-): { rows: T[] | undefined; last: PageOf<T> | undefined; complete: boolean } {
-  if (pages[0] === undefined) return { rows: undefined, last: undefined, complete: false };
-  const seen = new Set<string>();
-  const rows: T[] = [];
-  let last: PageOf<T> | undefined;
-  for (const page of pages) {
-    if (page === undefined) return { rows, last, complete: false };
-    last = page;
-    for (const row of page.page) {
-      const key = keyOf(row);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      rows.push(row);
-    }
-  }
-  return { rows, last, complete: true };
-}
-
-/**
  * Whether the sidebar should ask the server for its next page: the local
  * window is about to run past what is loaded, and the server has more.
  */
@@ -125,4 +99,40 @@ export function shouldLoadMoreThreads(
   canLoadMore: boolean,
 ): boolean {
   return canLoadMore && shown + windowStep >= loaded;
+}
+
+/* Files pill rows (lib/thread-attachments.ts). */
+export type ThreadAttachment = {
+  id: string;
+  name: string;
+  type: string;
+  url: string;
+};
+
+export type RawAttachment = {
+  id?: string;
+  name?: string;
+  type?: string;
+  url?: string;
+};
+
+/** One entry per attachment id, first sighting wins, url required. */
+export function mergeAttachments(
+  ...lists: ReadonlyArray<readonly RawAttachment[]>
+): ThreadAttachment[] {
+  const seen = new Set<string>();
+  const out: ThreadAttachment[] = [];
+  for (const list of lists) {
+    for (const attachment of list) {
+      if (!attachment.id || !attachment.url || seen.has(attachment.id)) continue;
+      seen.add(attachment.id);
+      out.push({
+        id: attachment.id,
+        name: attachment.name ?? "File",
+        type: attachment.type ?? "",
+        url: attachment.url,
+      });
+    }
+  }
+  return out;
 }

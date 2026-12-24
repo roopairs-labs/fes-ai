@@ -31,8 +31,6 @@ const STRANGER = person("zed", "zed@elsewhere.test", true);
 
 type T = ReturnType<typeof setup>;
 
-const FIRST_PAGE = { paginationOpts: { numItems: 50, cursor: null } };
-
 async function code(promise: Promise<unknown>): Promise<string | undefined> {
   try {
     await promise;
@@ -135,7 +133,7 @@ describe("access mode fails closed", () => {
   test("unset mode rejects a signed-in non-member", async () => {
     vi.stubEnv("FES_ACCESS_MODE", undefined as unknown as string);
     const t = setup();
-    expect(await code(t.withIdentity(STRANGER).query(api.threads.listForCurrentUser, FIRST_PAGE))).toBe(
+    expect(await code(t.withIdentity(STRANGER).query(api.threads.listForCurrentUser, {}))).toBe(
       "NOT_A_MEMBER",
     );
   });
@@ -145,19 +143,19 @@ describe("gate on existing functions", () => {
   test("invite_only: non-member rejected on threads list and sendUserMessage; signed out rejected", async () => {
     const t = setup();
     const asStranger = t.withIdentity(STRANGER);
-    expect(await code(asStranger.query(api.threads.listForCurrentUser, FIRST_PAGE))).toBe("NOT_A_MEMBER");
+    expect(await code(asStranger.query(api.threads.listForCurrentUser, {}))).toBe("NOT_A_MEMBER");
     expect(await code(asStranger.mutation(api.messages.sendUserMessage, { content: "hi" }))).toBe(
       "NOT_A_MEMBER",
     );
-    expect(await code(t.query(api.threads.listForCurrentUser, FIRST_PAGE))).toBe("NOT_SIGNED_IN");
+    expect(await code(t.query(api.threads.listForCurrentUser, {}))).toBe("NOT_SIGNED_IN");
   });
 
   test("invite_only: active member passes, removed member is rejected", async () => {
     const t = setup();
     const { ids } = await seedAcme(t);
-    expect((await t.withIdentity(ACME_MEMBER).query(api.threads.listForCurrentUser, FIRST_PAGE)).page).toEqual([]);
+    expect(await t.withIdentity(ACME_MEMBER).query(api.threads.listForCurrentUser, {})).toEqual([]);
     await t.withIdentity(ACME_MEMBER).mutation(api.membership.members.remove, { membershipId: ids.cat! });
-    expect(await code(t.withIdentity(ACME_MEMBER).query(api.threads.listForCurrentUser, FIRST_PAGE))).toBe(
+    expect(await code(t.withIdentity(ACME_MEMBER).query(api.threads.listForCurrentUser, {}))).toBe(
       "NOT_A_MEMBER",
     );
   });
@@ -166,7 +164,7 @@ describe("gate on existing functions", () => {
     vi.stubEnv("FES_ACCESS_MODE", "public");
     const t = setup();
     const asStranger = t.withIdentity(STRANGER);
-    expect((await asStranger.query(api.threads.listForCurrentUser, FIRST_PAGE)).page).toEqual([]);
+    expect(await asStranger.query(api.threads.listForCurrentUser, {})).toEqual([]);
     const sendError = await code(asStranger.mutation(api.messages.sendUserMessage, { content: "hi" }));
     expect(sendError).not.toBe("NOT_A_MEMBER");
     expect(sendError).not.toBe("NOT_SIGNED_IN");
@@ -274,7 +272,7 @@ describe("platform admin", () => {
     const me = await t.withIdentity(DAVID).query(api.membership.access.me, {});
     expect(me.platformAdmin).toBe(true);
     expect(me.member).toMatchObject({ role: "owner", workspaceId: null });
-    await t.withIdentity(DAVID).query(api.threads.listForCurrentUser, FIRST_PAGE);
+    await t.withIdentity(DAVID).query(api.threads.listForCurrentUser, {});
     await t.withIdentity(DAVID).mutation(api.threads.purgeIncognito, {});
     await t.withIdentity(DAVID).mutation(api.threads.purgeIncognito, {});
     await t.mutation(internal.membership.members.bootstrapOwner, { userId: "user_david", email: "david@roopairs.com" });
@@ -326,14 +324,14 @@ describe("platform admin", () => {
     expect(me.platformAdmin).toBe(false);
     expect(me.member).toMatchObject({ role: "owner", workspaceName: "Roopairs" });
     expect(await code(t.withIdentity(DAVID).query(api.membership.access.listRequests, {}))).toBe("FORBIDDEN");
-    expect(await code(t.withIdentity(DAVID).query(api.membership.admin.listWorkspaces, FIRST_PAGE))).toBe("FORBIDDEN");
+    expect(await code(t.withIdentity(DAVID).query(api.membership.admin.listWorkspaces, {}))).toBe("FORBIDDEN");
   });
 
   test("listWorkspaces is platform admin only", async () => {
     const t = setup();
     await seedAcme(t);
-    expect(await code(t.withIdentity(ACME_OWNER).query(api.membership.admin.listWorkspaces, FIRST_PAGE))).toBe("FORBIDDEN");
-    expect((await t.withIdentity(DAVID).query(api.membership.admin.listWorkspaces, FIRST_PAGE)).page).toEqual([
+    expect(await code(t.withIdentity(ACME_OWNER).query(api.membership.admin.listWorkspaces, {}))).toBe("FORBIDDEN");
+    expect(await t.withIdentity(DAVID).query(api.membership.admin.listWorkspaces, {})).toEqual([
       expect.objectContaining({ name: "Acme HVAC", ownerEmail: "ann@acme.test", memberCount: 3 }),
     ]);
   });
@@ -359,13 +357,13 @@ describe("access requests", () => {
     ).toBe("FORBIDDEN");
     const list = await t.withIdentity(DAVID).query(api.membership.access.listRequests, { status: "pending" });
     expect(list).toEqual([expect.objectContaining({ email: "zed@elsewhere.test", company: "Elsewhere Mechanical" })]);
-    expect(await code(asStranger.query(api.threads.listForCurrentUser, FIRST_PAGE))).toBe("NOT_A_MEMBER");
+    expect(await code(asStranger.query(api.threads.listForCurrentUser, {}))).toBe("NOT_A_MEMBER");
     await t.withIdentity(DAVID).mutation(api.membership.access.decideRequest, {
       requestId,
       decision: "approve",
       placement: { kind: "new_workspace", name: "Elsewhere Mechanical" },
     });
-    expect((await asStranger.query(api.threads.listForCurrentUser, FIRST_PAGE)).page).toEqual([]);
+    expect(await asStranger.query(api.threads.listForCurrentUser, {})).toEqual([]);
     expect((await asStranger.query(api.membership.access.me, {})).member).toMatchObject({
       workspaceName: "Elsewhere Mechanical",
       role: "owner",
@@ -389,7 +387,7 @@ describe("access requests", () => {
     const admin = t.withIdentity(DAVID);
     expect(await code(admin.mutation(api.membership.access.decideRequest, { requestId, decision: "approve" })))
       .toBe("EMAIL_NOT_CONFIRMED");
-    expect((await admin.query(api.membership.admin.listWorkspaces, FIRST_PAGE)).page).toHaveLength(0);
+    expect(await admin.query(api.membership.admin.listWorkspaces, {})).toHaveLength(0);
     expect((await admin.mutation(api.membership.access.decideRequest, { requestId, decision: "deny" })).status).toBe("denied");
   });
 
@@ -409,7 +407,7 @@ describe("access requests", () => {
     });
     expect((await t.withIdentity(dee).query(api.membership.access.me, {})).member).toMatchObject({ workspaceId, role: "member" });
     await t.withIdentity(DAVID).mutation(api.membership.access.decideRequest, { requestId: evesId, decision: "deny" });
-    expect(await code(t.withIdentity(eve).query(api.threads.listForCurrentUser, FIRST_PAGE))).toBe("NOT_A_MEMBER");
+    expect(await code(t.withIdentity(eve).query(api.threads.listForCurrentUser, {}))).toBe("NOT_A_MEMBER");
     expect((await t.withIdentity(eve).query(api.membership.access.me, {})).pendingRequest).toMatchObject({ status: "denied" });
   });
 
@@ -569,7 +567,7 @@ describe("invites", () => {
     const newCat = person("cat_v2", "cat@acme.test");
     await confirmEmail(t, "cat_v2", "cat@acme.test");
     expect((await t.withIdentity(newCat).query(api.membership.access.me, {})).member).toBeNull();
-    expect(await code(t.withIdentity(newCat).query(api.threads.listForCurrentUser, FIRST_PAGE))).toBe("NOT_A_MEMBER");
+    expect(await code(t.withIdentity(newCat).query(api.threads.listForCurrentUser, {}))).toBe("NOT_A_MEMBER");
     // While the old seat is active, an invite for the same email can't create a second one.
     const first = await t.withIdentity(ACME_ADMIN).mutation(api.membership.invites.create, { email: "cat@acme.test", role: "member" });
     expect(await code(t.withIdentity(newCat).mutation(api.membership.invites.accept, { token: tokenOf(first.inviteUrl) }))).toBe(
@@ -636,8 +634,8 @@ describe("members", () => {
       const now = Date.now();
       await ctx.db.insert("threads", { userId: "ann", title: "Ann private", createdAt: now, updatedAt: now });
     });
-    expect((await t.withIdentity(ACME_MEMBER).query(api.threads.listForCurrentUser, FIRST_PAGE)).page).toEqual([]);
-    expect((await t.withIdentity(ACME_OWNER).query(api.threads.listForCurrentUser, FIRST_PAGE)).page.map((x: { title: string }) => x.title)).toEqual([
+    expect(await t.withIdentity(ACME_MEMBER).query(api.threads.listForCurrentUser, {})).toEqual([]);
+    expect((await t.withIdentity(ACME_OWNER).query(api.threads.listForCurrentUser, {})).map((x: { title: string }) => x.title)).toEqual([
       "Ann private",
     ]);
   });

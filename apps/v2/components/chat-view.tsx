@@ -66,6 +66,11 @@ import { AgentPicker } from "./agents/agent-picker";
 import { setNextChatAgent, useChatAgent } from "@/lib/agents";
 import { ThreadErrorBoundary, ThreadView } from "./thread/thread-view";
 import { ComposerStatusPills } from "./system-status";
+import {
+  LOCKED_HISTORY_LOADING,
+  lockedSendHistory,
+  type ReportedTranscript,
+} from "@/lib/locked/send-history";
 
 /* The chat face: home and thread share it, and the composer is the one
    element that never remounts between them — a dock overlay holds it
@@ -209,7 +214,10 @@ export function ChatView({
      chunks; state only flips for generation state or a genuinely new model.
      The message ref remembers which thread it's for, so a stale report from
      an exiting face can never stop the wrong reply. */
-  const messagesRef = useRef<{ threadId: string; messages: ChatMessage[] }>({
+  /* `messages` stays undefined while the thread is still loading (or a
+     locked one is still being decrypted): a locked send must tell that
+     apart from an empty thread (lib/locked/send-history.ts). */
+  const messagesRef = useRef<ReportedTranscript>({
     threadId: "",
     messages: [],
   });
@@ -229,7 +237,7 @@ export function ChatView({
   }>({ threadId: "" });
   const handleMessages = useCallback(
     (forThreadId: string, messages: ChatMessage[] | undefined) => {
-      messagesRef.current = { threadId: forThreadId, messages: messages ?? [] };
+      messagesRef.current = { threadId: forThreadId, messages };
       const generating = computeIsGenerating(messages);
       setIsGenerating((current) =>
         current === generating ? current : generating,
@@ -365,6 +373,13 @@ export function ChatView({
         requestUnlock(threadId);
         throw new Error("Locked");
       }
+      /* The whole history, opened, or no send: until it has loaded the
+         draft stays put and the user is told to wait. */
+      const history = lockedSendHistory(messagesRef.current, threadId);
+      if (history === null) {
+        showToast(LOCKED_HISTORY_LOADING);
+        throw new Error("Locked transcript still loading");
+      }
       try {
         setComposerDraft("");
         await lockedActions.send({
@@ -372,10 +387,7 @@ export function ChatView({
           text,
           model,
           thinking: gates.thinking !== "none",
-          history:
-            messagesRef.current.threadId === threadId
-              ? messagesRef.current.messages
-              : [],
+          history,
           ...(attachments.length > 0
             ? { images: attachments.flatMap((file) => file.dataUrl ?? []) }
             : {}),
@@ -485,12 +497,12 @@ export function ChatView({
     if (!threadId || messagesRef.current.threadId !== threadId) return;
     if (isLocked) {
       // The turn's own promise settles the row with whatever painted.
-      lockedActions.stop(messagesRef.current.messages);
+      lockedActions.stop(messagesRef.current.messages ?? []);
       return;
     }
     const promise = actions.stopAssistant(
       threadId,
-      messagesRef.current.messages,
+      messagesRef.current.messages ?? [],
     );
     if (promise) run(promise);
   };

@@ -7,6 +7,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import type { ChatMessage } from "../messages";
 import { inReadingOrder } from "../paged-lists";
+import { latestUpdatedAt, retryWhileTranscriptChanges } from "./transcript-retry";
 import { clearThreadMessageCache } from "../message-cache";
 import { ANALYTICS_EVENTS, captureEvent } from "../posthog";
 import {
@@ -223,21 +224,24 @@ export function useLockActions() {
   const lock = useCallback(
     async (threadId: string, password: string) => {
       const minted = await createLock(password);
-      const messages = await readWholeTranscript(convex, threadId);
-      const title = await readThreadTitle(convex, threadId);
-
-      const bodies = await Promise.all(
-        messages.map(async (message) => ({
-          messageId: message.id as Id<"messages">,
-          content: await seal(minted.contentKey, message.content),
-        })),
-      );
-
-      await lockThread({
-        threadId: threadId as Id<"threads">,
-        lock: minted.envelope,
-        lockedTitle: await seal(minted.contentKey, title),
-        bodies,
+      /* Read, seal, write; read again if a turn landed mid-read. */
+      const messages = await retryWhileTranscriptChanges(async () => {
+        const read = await readWholeTranscript(convex, threadId);
+        const title = await readThreadTitle(convex, threadId);
+        const bodies = await Promise.all(
+          read.map(async (message) => ({
+            messageId: message.id as Id<"messages">,
+            content: await seal(minted.contentKey, message.content),
+          })),
+        );
+        await lockThread({
+          threadId: threadId as Id<"threads">,
+          lock: minted.envelope,
+          lockedTitle: await seal(minted.contentKey, title),
+          bodies,
+          latestUpdatedAt: latestUpdatedAt(read),
+        });
+        return read;
       });
       holdKey(threadId, minted.contentKey);
       /* The transcript cache still holds this conversation as it was a
@@ -313,25 +317,34 @@ export function useLockActions() {
     async (threadId: string) => {
       const key = readKey(threadId);
       if (!key) throw new Error("Unlock this chat first.");
-      const [messages, lockRow] = await Promise.all([
-        readWholeTranscript(convex, threadId),
-        convex.query(api.lockedThreads.lockFor, {
+      /* Read, open, write; read again if another tab added or edited a
+         turn mid-read (the mutation checks coverage and the newest write). */
+      const messages = await retryWhileTranscriptChanges(async () => {
+        const [read, lockRow] = await Promise.all([
+          readWholeTranscript(convex, threadId),
+          convex.query(api.lockedThreads.lockFor, {
+            threadId: threadId as Id<"threads">,
+          }),
+        ]);
+        const bodies = await Promise.all(
+          read.map(async (message) => ({
+            messageId: message.id as Id<"messages">,
+            content: await openBody(key, message),
+          })),
+        );
+        const title = lockRow?.lockedTitle
+          ? await openEnvelope(key, lockRow.lockedTitle).catch(
+              () => "Unlocked chat",
+            )
+          : "Unlocked chat";
+        await removeLock({
           threadId: threadId as Id<"threads">,
-        }),
-      ]);
-      const bodies = await Promise.all(
-        messages.map(async (message) => ({
-          messageId: message.id as Id<"messages">,
-          content: await openBody(key, message),
-        })),
-      );
-      const title = lockRow?.lockedTitle
-        ? await openEnvelope(key, lockRow.lockedTitle).catch(
-            () => "Unlocked chat",
-          )
-        : "Unlocked chat";
-
-      await removeLock({ threadId: threadId as Id<"threads">, title, bodies });
+          title,
+          bodies,
+          latestUpdatedAt: latestUpdatedAt(read),
+        });
+        return read;
+      });
       forgetKey(threadId);
       forgetLocked(threadId);
       captureEvent(ANALYTICS_EVENTS.threadLockRemoved, {
@@ -404,7 +417,7 @@ async function readWholeTranscript(
   let cursor: string | null = null;
   for (;;) {
     const result: { page: unknown[]; isDone: boolean; continueCursor: string } =
-      await convex.query(api.messages.listForThread, {
+      await convex.query(api.messages.listPage, {
         threadId: threadId as Id<"threads">,
         paginationOpts: { numItems: TRANSCRIPT_READ_PAGE, cursor },
       });

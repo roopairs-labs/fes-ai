@@ -59,7 +59,7 @@ export async function warmThread(
   try {
     /* The newest page is what a cold open paints first; older pages load
        on scroll-up there, so warming them would be wasted reads. */
-    const { page } = await convex.query(api.messages.listForThread, {
+    const { page } = await convex.query(api.messages.listPage, {
       threadId: threadId as Id<"threads">,
       paginationOpts: { numItems: MESSAGE_PAGE_SIZE, cursor: null },
     });

@@ -5,7 +5,7 @@ import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
 import { threadLockValidator } from "./validators";
-import { mutationGeneric, queryGeneric } from "./membership/guard";
+import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 
 /* Locked threads: end-to-end encrypted chats.
 
@@ -40,6 +40,36 @@ export const LOCKED_THREAD_TITLE = "Locked chat";
 
 /** Statuses that mean a turn is still writing into the thread. */
 const LIVE_STATUSES = new Set(["thinking", "searching", "streaming"]);
+
+/** Stable code the client retries on: its read of the transcript is stale. */
+export const TRANSCRIPT_CHANGED = "TRANSCRIPT_CHANGED";
+
+/**
+ * Refuse a lock or unlock whose bodies don't match the thread as it stands
+ * now. The client reads the transcript across several paginated snapshots,
+ * so another tab can add or edit a turn while it reads. Every current row
+ * must arrive in `bodies`, and none may have been written after the newest
+ * `updatedAt` the client read (when it sent one). Runs before any write, so
+ * a refusal leaves the thread untouched and the client simply reads again.
+ */
+function assertTranscriptCovered(
+  current: any[],
+  bodies: { messageId: string }[],
+  latestUpdatedAt: number | undefined,
+  verb: "lock" | "unlock",
+) {
+  const sent = new Set(bodies.map((body) => body.messageId));
+  const missing = current.some((message) => !sent.has(message._id));
+  const newer =
+    latestUpdatedAt !== undefined &&
+    current.some((message) => (message.updatedAt ?? 0) > latestUpdatedAt);
+  if (missing || newer) {
+    throw appError(
+      TRANSCRIPT_CHANGED,
+      `This chat changed during the ${verb} operation. Try again.`,
+    );
+  }
+}
 
 async function getCurrentUserId(ctx: any) {
   const identity = await ctx.auth.getUserIdentity();
@@ -137,8 +167,11 @@ export const lockThread = mutationGeneric({
      *  this list means the client read a different thread than the one
      *  being locked, and the lock is refused rather than guessed at. */
     bodies: bodiesValidator,
+    /** Newest `updatedAt` among the rows the client read and sealed. Absent
+     *  from older clients, which get the row-coverage check only. */
+    latestUpdatedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { threadId, lock, lockedTitle, bodies }) => {
+  handler: async (ctx, { threadId, lock, lockedTitle, bodies, latestUpdatedAt }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (thread.lock) throw new ConvexError("This chat is already locked.");
     if (thread.incognito) {
@@ -178,11 +211,7 @@ export const lockThread = mutationGeneric({
       .query("messages")
       .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
       .collect();
-    if (preScrub.some((message: any) => !sealedBodies.has(message._id))) {
-      throw new ConvexError(
-        "This chat changed during the lock operation. Try again.",
-      );
-    }
+    assertTranscriptCovered(preScrub, bodies, latestUpdatedAt, "lock");
 
     const messages = await scrubUnsealable(ctx, threadId);
 
@@ -257,10 +286,37 @@ export const removeLock = mutationGeneric({
     /** The thread's real title, opened. */
     title: v.string(),
     bodies: bodiesValidator,
+    /** Newest `updatedAt` among the rows the client read and opened. Absent
+     *  from older clients, which get the row-coverage check only. */
+    latestUpdatedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { threadId, title, bodies }) => {
+  handler: async (ctx, { threadId, title, bodies, latestUpdatedAt }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) return null;
+
+    // A locked turn still writing would land ciphertext on a thread this
+    // mutation has just opened.
+    const live = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_role", (q: any) =>
+        q.eq("threadId", threadId).eq("role", "assistant"),
+      )
+      .order("desc")
+      .first();
+    if (live && LIVE_STATUSES.has(live.status)) {
+      throw new ConvexError(
+        "Wait for the reply to complete. Then remove the lock.",
+      );
+    }
+
+    // Same all-or-nothing rule as lockThread: a row the client never opened
+    // would stay sealed with no lock left to open it, and a row edited after
+    // the client read it would be overwritten with stale text.
+    const current = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .collect();
+    assertTranscriptCovered(current, bodies, latestUpdatedAt, "unlock");
 
     const now = Date.now();
     for (const body of bodies) {

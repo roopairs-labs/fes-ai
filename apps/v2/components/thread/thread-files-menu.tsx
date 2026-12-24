@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   IconBrowser,
   IconChartBubble,
@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { openDocumentPanel, openHtmlPanel } from "@/lib/artifact-panel";
-import { useLoadedThreadMessages } from "@/lib/messages";
+import { useThreadAttachments } from "@/lib/thread-attachments";
 import { TOOLBAR_PILL_CLASS } from "./toolbar-pill";
 
 /* The thread files menu: everything this conversation has produced or
@@ -65,27 +65,10 @@ export function ThreadFilesMenu({ threadId }: { threadId: string }) {
   const artifacts = useQuery(api.threads.getThreadArtifacts, {
     threadId: threadId as Id<"threads">,
   }) as ThreadArtifacts | undefined;
-  /* Reads what the live thread view has loaded: no second subscription.
-     Attachments on older pages show once the reader has scrolled them in. */
-  const messages = useLoadedThreadMessages(threadId);
-
-  const attachments = useMemo(() => {
-    const out: Array<{ id: string; name: string; type: string; url: string }> =
-      [];
-    for (const message of messages ?? []) {
-      for (const attachment of message.attachments ?? []) {
-        if (attachment.url) {
-          out.push({
-            id: attachment.id,
-            name: attachment.name,
-            type: attachment.type,
-            url: attachment.url,
-          });
-        }
-      }
-    }
-    return out;
-  }, [messages]);
+  /* Recent uploads from the live transcript plus older ones from a bounded
+     server scan (lib/thread-attachments.ts), so the pill doesn't depend on
+     how far the transcript has been scrolled. */
+  const attachments = useThreadAttachments(threadId);
 
   const openAttachment = (attachment: {
     name: string;
