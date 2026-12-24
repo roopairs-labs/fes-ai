@@ -279,12 +279,20 @@ function failClosed(
    *  started. Only a row still on that account is closed, so an older
    *  callback finishing late never closes a connection made after it. */
   baselineAccountId: string | undefined,
+  /** The refused attempt's id. An attempt created before baselines existed
+   *  has none; while it is still the row's current attempt, nothing newer
+   *  has committed, so the row's committed account is its baseline. A
+   *  superseded legacy attempt keeps no baseline and never closes the row. */
+  attemptId: string,
   now: number,
 ): { install: ComposioInstall; extra: Partial<Doc<"mcpServers">> } {
+  const baseline =
+    baselineAccountId ??
+    (install.attempt?.id === attemptId ? install.connectedAccountId : undefined);
   if (
     !install.connectedAccountId ||
     install.connectedAccountId === rejectedAccountId ||
-    install.connectedAccountId !== baselineAccountId
+    install.connectedAccountId !== baseline
   ) {
     return { install, extra: {} };
   }
@@ -347,6 +355,7 @@ export const useAttempt = internalMutation({
       install,
       attempt.connectedAccountId,
       attempt.baselineAccountId,
+      attempt.id,
       now,
     );
     await patchInstall(
@@ -406,6 +415,7 @@ export const cleanupSpentAttempt = internalMutation({
         install,
         attempt.connectedAccountId,
         attempt.baselineAccountId,
+        attempt.id,
         now,
       );
       await patchInstall(
@@ -430,6 +440,7 @@ export const cleanupSpentAttempt = internalMutation({
         install,
         args.connectedAccountId,
         args.baselineAccountId,
+        args.attemptId,
         now,
       );
       if (closed.install !== install) await patchInstall(ctx, row, closed.install, closed.extra);
@@ -482,6 +493,7 @@ export const markConnected = internalMutation({
         install,
         attempt.connectedAccountId,
         attempt.baselineAccountId,
+        attempt.id,
         now,
       );
       await patchInstall(
