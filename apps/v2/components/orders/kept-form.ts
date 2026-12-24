@@ -1,58 +1,82 @@
+import type { WorkspaceModules } from "@/lib/workspace-modules";
 import type { RequestDraft } from "./order-model";
-import { pickUp, resumeSend, type RequestSession } from "./request-session";
+import { resumeSend, type RequestSession } from "./request-session";
 
-/* The open request form (or its recovery check) when Orders falls over.
-   A failed overview read throws into the Orders error screen, which
-   unmounts the panel and the half-typed draft with it. The panel hands
-   its open form here as it unmounts, and takes it back only once a fresh
-   overview names the same person in the same workspace.
+/* The open request form (or its recovery check) when the Orders panel falls
+   over. A failed overview read throws into the Orders error screen, which
+   unmounts the panel and the half-typed draft with it. The panel hands its
+   open form to a keeper owned by OrdersView, above the error screen, and
+   takes it back only once a fresh overview names the same person in the
+   same workspace.
 
-   Memory only, per owner, and at most one form each. Nothing here goes to
-   browser storage, so a reload forgets it. No React and no Convex imports,
-   so bun tests run it directly. */
+   One keeper per mounted OrdersView, one form at most, memory only. It dies
+   with OrdersView (another face, a sign-out that unmounts the shell) and is
+   emptied when Orders is left, its grant is denied or can't be checked, or
+   the signed-in account changes. No React or Convex imports, so bun tests
+   run it directly. */
 
-type KeptForm = { session: RequestSession; draft: RequestDraft };
+type KeptForm = { owner: string; session: RequestSession; draft: RequestDraft };
 
-const keptByOwner = new Map<string, KeptForm>();
+export type FormKeeper = {
+  kept: KeptForm | null;
+  /** The account and workspace whose grant OrdersView last saw. */
+  scope: string | null;
+};
 
-/** Called as the panel unmounts. Leaving Orders on purpose closes the form,
- *  as it always has; anything else (an error, a lost grant check) keeps it.
- *  Returns whether it was kept. */
+export function createKeeper(): FormKeeper {
+  return { kept: null, scope: null };
+}
+
+/** What OrdersView's route and grant say about kept forms: a scope to keep
+ *  them under, null to drop them, or undefined while the grant loads. */
+export function keeperScope(pathname: string | null, access: WorkspaceModules): string | null | undefined {
+  if (pathname !== "/orders") return null;
+  if (access.kind === "loading") return undefined;
+  if (access.kind !== "ready" || !access.orders) return null;
+  return `${access.workspaceId}:${access.userId}`;
+}
+
+/** Applies a scope: leaving, a lost or unchecked grant, or another account
+ *  empties the keeper. */
+export function settleKeeper(keeper: FormKeeper, scope: string | null | undefined): void {
+  if (scope === undefined) return;
+  if (scope === null || (keeper.scope !== null && keeper.scope !== scope)) keeper.kept = null;
+  keeper.scope = scope;
+}
+
+/** Called as the panel unmounts, with the owner its last overview verified.
+ *  If the unmount was a deliberate departure, OrdersView empties the keeper
+ *  right after, in the same commit. */
 export function keepOnUnmount(
+  keeper: FormKeeper,
   owner: string | null,
   session: RequestSession | null,
   draft: RequestDraft | null,
-  stillOnOrders: boolean,
-): boolean {
-  if (owner === null) return false;
-  if (!stillOnOrders || session === null) {
-    keptByOwner.delete(owner);
-    return false;
-  }
-  keptByOwner.set(owner, { session, draft: draft ?? session.draft });
-  return true;
+): void {
+  if (owner === null) return;
+  keeper.kept = session ? { owner, session, draft: draft ?? session.draft } : null;
 }
 
-/** The kept form for a freshly verified owner. A send of the same key still
- *  waiting wins, so the restored form can't file it a second time. Reads
- *  only: the panel clears the memory once the restore has committed. */
-export function keptForm(owner: string): RequestSession | null {
-  const kept = keptByOwner.get(owner);
-  if (!kept) return null;
+/** The kept form for a freshly verified owner, exactly as it was. A send of
+ *  its own key still waiting comes back as that send, locked, so the form
+ *  can't file it twice. Another send settling never touches it. Reads only:
+ *  the panel empties the keeper once the restore has committed. */
+export function keptForm(keeper: FormKeeper, owner: string): RequestSession | null {
+  const kept = keeper.kept;
+  if (!kept || kept.owner !== owner) return null;
   const { session, draft } = kept;
   const waiting = session.pending ? null : resumeSend(owner, session.requestKey);
   if (waiting) return waiting;
   const edited = draft !== session.draft;
-  return pickUp({ ...session, draft, droppedUrl: session.droppedUrl && !edited }, owner);
+  return { ...session, draft, droppedUrl: session.droppedUrl && !edited };
 }
 
 /** A send of this form landed: there is nothing left to restore. */
-export function forgetForm(owner: string, requestKey: string): void {
-  if (keptByOwner.get(owner)?.session.requestKey === requestKey) keptByOwner.delete(owner);
+export function forgetForm(keeper: FormKeeper, owner: string, requestKey: string): void {
+  const kept = keeper.kept;
+  if (kept?.owner === owner && kept.session.requestKey === requestKey) keeper.kept = null;
 }
 
-/** Someone verified and the restore (if any) is on screen, someone signed
- *  out, or the grant is confirmed gone: nothing kept may outlive that. */
-export function clearKeptForms(): void {
-  keptByOwner.clear();
+export function clearKept(keeper: FormKeeper): void {
+  keeper.kept = null;
 }

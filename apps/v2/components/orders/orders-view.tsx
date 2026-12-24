@@ -5,6 +5,7 @@ import { IconPlus, IconSearch, IconShoppingCartFilled } from "@tabler/icons-reac
 
 import { ConvexError } from "convex/values";
 import { useQuery } from "convex/react";
+import { usePathname } from "next/navigation";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { WorkspaceModulePage } from "@/components/workspace-module-page";
@@ -42,7 +43,16 @@ import {
 import { OrderRow } from "./order-row";
 import { OrdersBoundary } from "./orders-boundary";
 import { InterruptedRequest } from "./interrupted-request";
-import { clearKeptForms, forgetForm, keepOnUnmount, keptForm } from "./kept-form";
+import {
+  clearKept,
+  createKeeper,
+  forgetForm,
+  keepOnUnmount,
+  keeperScope,
+  keptForm,
+  settleKeeper,
+  type FormKeeper,
+} from "./kept-form";
 import { markReceipt } from "./receipt-journal";
 import { RequestForm } from "./request-form";
 import {
@@ -89,7 +99,7 @@ function useMinuteClock(active: boolean) {
   return now;
 }
 
-function OrdersPanel() {
+function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
   const { authLoading, isAuthenticated, overview, list, request, transition, reconcile } = useProcurement();
   const { openSettings } = useView();
   const [filter, setFilter] = useState<OrderFilter>("all");
@@ -147,26 +157,27 @@ function OrdersPanel() {
       setSelectedId(null);
       setSession(null);
       if (bound !== null) forgetSends(bound);
-      clearKeptForms();
+      clearKept(keeper);
     } else if (session !== null) {
       // A form opened before its owner was known (it wasn't on screen yet).
       setSession(pickUp(session, binding.bound));
     } else if (binding.bound !== null) {
       // Orders fell over with this person's form open: it comes back now that
       // a fresh overview names the same person in the same workspace.
-      setSession(keptForm(binding.bound));
+      setSession(keptForm(keeper, binding.bound));
     }
     setBound(binding.bound);
   }
 
-  /* The kept form is on screen now (or there wasn't one for this person):
-     drop everything kept, so nobody else's draft lingers in memory. */
+  /* The kept form is on screen now, or there wasn't one for this person:
+     either way nothing kept may outlive a verified answer. */
   useEffect(() => {
-    if (bound !== null) clearKeptForms();
-  }, [bound]);
+    if (bound !== null) clearKept(keeper);
+  }, [keeper, bound]);
 
-  /* Hand the open form over as the panel unmounts. A thrown read keeps it;
-     leaving Orders on purpose closes it, as it always has. */
+  /* Hand the open form to OrdersView as the panel unmounts. A thrown read
+     leaves it there for Try again; OrdersView drops it when Orders is left,
+     its grant is lost or the account changes. */
   const latestDraft = useRef<{ requestKey: string; draft: RequestDraft } | null>(null);
   const unmounting = useRef({ bound, session });
   useEffect(() => {
@@ -176,8 +187,8 @@ function OrdersPanel() {
     const { bound: keptOwner, session: open } = unmounting.current;
     const edit = latestDraft.current;
     const draft = open && edit?.requestKey === open.requestKey ? edit.draft : null;
-    keepOnUnmount(keptOwner, open, draft, window.location.pathname === "/orders");
-  }, []);
+    keepOnUnmount(keeper, keptOwner, open, draft);
+  }, [keeper]);
 
   const orders = list.results;
   const firstPageLoading = !overview || list.status === "LoadingFirstPage";
@@ -225,7 +236,7 @@ function OrdersPanel() {
       stopSending(requestKey);
       throw error;
     }
-    forgetForm(owner, requestKey);
+    forgetForm(keeper, owner, requestKey);
     closeSession(requestKey);
     if (liveOwner.current !== owner) return;
     markReceipt(owner, requestKey, false);
@@ -414,7 +425,7 @@ function OrdersPanel() {
                 onSent={() => {
                   if (owner) {
                     markReceipt(owner, session.requestKey, false);
-                    forgetForm(owner, session.requestKey);
+                    forgetForm(keeper, owner, session.requestKey);
                   }
                   closeSession(session.requestKey);
                   showToast("Sent for approval.");
@@ -481,21 +492,22 @@ function EmptyState({
 // resurrect a prefill or order link that arrived under the old access.
 function DiscardOrderLink() {
   useRequestPrefill(() => {}, () => {});
-  /* A confirmed loss of Orders drops a kept draft too. A grant check that
-     merely failed keeps it for the same person's return. */
-  const access = useWorkspaceModules();
-  const denied = access.kind === "ineligible" || (access.kind === "ready" && !access.orders);
-  useEffect(() => {
-    if (denied) clearKeptForms();
-  }, [denied]);
   return null;
 }
 
 export function OrdersView() {
+  /* Above the error screen, so Try again finds the form the failed panel
+     left. Leaving Orders, a denied or unchecked grant, or another account
+     empties it; it goes entirely when OrdersView unmounts. */
+  const [keeper] = useState(createKeeper);
+  const scope = keeperScope(usePathname(), useWorkspaceModules());
+  useEffect(() => {
+    settleKeeper(keeper, scope);
+  }, [keeper, scope]);
   return (
     <WorkspaceModulePage module="orders" blockedContent={<DiscardOrderLink />}>
       <OrdersBoundary>
-        <OrdersPanel />
+        <OrdersPanel keeper={keeper} />
       </OrdersBoundary>
     </WorkspaceModulePage>
   );
