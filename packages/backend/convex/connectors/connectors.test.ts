@@ -1380,10 +1380,9 @@ describe("callback identity verifier", () => {
     await expect(
       t.withIdentity(alice).action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "su_1" }),
     ).rejects.toThrow("doesn't match");
-    const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
-    const queued = jobs
-      .filter((job) => job.name.includes("deleteOrphanedAccount"))
-      .map((job) => (job.args[0] as { connectedAccountId: string }).connectedAccountId);
+    const queued = (await t.run((ctx) => ctx.db.query("composioCleanup").collect()))
+      .filter((entry) => entry.kind === "account")
+      .map((entry) => entry.providerId);
     expect(queued).toEqual(["ca_1"]);
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({ status: "pending", attempt: { connectedAccountId: "ca_2" } });

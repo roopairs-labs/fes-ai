@@ -22,7 +22,6 @@ import { action, membershipError } from "../membership/guard";
 export const CALLBACK_PATH = "/composio/oauth/callback";
 
 /** Waits before each retry of a transient cleanup failure. */
-export const ORPHAN_CLEANUP_RETRY_DELAYS_MS = [30_000, 2 * 60_000, 10 * 60_000];
 
 /** Waits before each retry of a transient pinning failure. */
 export const PIN_RETRY_DELAYS_MS = [10_000, 60_000, 5 * 60_000];
@@ -117,14 +116,11 @@ export const pinSession = internalAction({
 });
 
 /**
- * Delete a provider account a refused sign-in left behind (queued by
- * connectors/rows queueOrphanCleanup, never called from a public route).
- *
- * Right before each try it re-checks that nothing uses the account
- * (rows.orphanStillReferenced: committed on any row, or a live attempt) and
- * skips if something does. A network error, 429 or 5xx is retried after
- * 30s, 2m and 10m; a 404 means it's already gone; anything else is logged
- * and left. Best effort throughout.
+ * Kept only for runs the previous code scheduled before this deploy
+ * (refused sign-ins and their retries): each one now just puts its account
+ * on the durable cleanup queue (`composioCleanup`), which re-checks that
+ * nothing uses it right before deleting. New code never schedules this.
+ * Remove once no scheduled run of it can be pending (a day after deploy).
  */
 export const deleteOrphanedAccount = internalAction({
   args: {
@@ -132,41 +128,9 @@ export const deleteOrphanedAccount = internalAction({
     userId: v.string(),
     retry: v.optional(v.number()),
   },
-  handler: async (ctx, { connectedAccountId, userId, retry = 0 }): Promise<null> => {
-    const referenced = await ctx.runQuery(internal.connectors.rows.orphanStillReferenced, {
-      connectedAccountId,
-      userId,
-    });
-    if (referenced) {
-      console.warn(
-        `[connectors] kept Composio account ${connectedAccountId}: a connector row still uses it`,
-      );
-      return null;
-    }
-    try {
-      await requireComposioClient().deleteConnectedAccount(connectedAccountId);
-      return null;
-    } catch (error) {
-      const status = error instanceof ComposioApiError ? error.status : undefined;
-      if (status === 404) return null;
-      const transient =
-        !(error instanceof ComposioNotConfiguredError) &&
-        (status === undefined || status === 429 || status >= 500);
-      const delay = ORPHAN_CLEANUP_RETRY_DELAYS_MS[retry];
-      if (transient && delay !== undefined) {
-        await ctx.scheduler.runAfter(delay, internal.connectors.flow.deleteOrphanedAccount, {
-          connectedAccountId,
-          userId,
-          retry: retry + 1,
-        });
-        return null;
-      }
-      console.warn(
-        `[connectors] couldn't delete orphaned Composio account ${connectedAccountId}:`,
-        error instanceof Error ? error.message : error,
-      );
-      return null;
-    }
+  handler: async (ctx, { connectedAccountId, userId }): Promise<null> => {
+    await queueCleanup(ctx, userId, [{ kind: "account", providerId: connectedAccountId }]);
+    return null;
   },
 });
 
@@ -502,13 +466,10 @@ export const completeVerifiedAuth = action({
       });
       if (!match) {
         // Composio activated an account for this signed-in user that no
-        // attempt of theirs holds (an abandoned or replaced link). Queue the
-        // same cleanup worker the callback uses; it re-checks right before
-        // deleting that no row commits or attempts the account.
-        await ctx.scheduler.runAfter(0, internal.connectors.flow.deleteOrphanedAccount, {
-          connectedAccountId,
-          userId,
-        });
+        // attempt of theirs holds (an abandoned or replaced link). Put it on
+        // the durable cleanup queue the callback uses; it re-checks right
+        // before deleting that no row commits or attempts the account.
+        await queueCleanup(ctx, userId, [{ kind: "account", providerId: connectedAccountId }]);
         throw new ConvexError("This sign-in doesn't match a connection you started.");
       }
       // If the seat ended during sign-in, markConnected spends the attempt,

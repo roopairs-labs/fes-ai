@@ -806,15 +806,18 @@ export const setAttempt = internalMutation({
 });
 
 /**
- * Queue best-effort deletion of the provider account a denied sign-in made.
+ * Queue deletion of the provider account a denied sign-in made.
  *
  * Execution sessions are pinned to the committed account (flow.pinSession),
  * so a refused account can't be used by the row. It would still sit ACTIVE
  * at Composio under the user, invisible to disconnect, so it is deleted. The account id
  * always comes from the attempt stored server-side, never from callback
  * input, and the row's committed account (or a newer attempt's) is never
- * queued. The delete runs in a scheduled internal action, off the public
- * request.
+ * queued. It goes on the durable cleanup queue (`composioCleanup`, run by
+ * flow.runProviderCleanup off the public request), written in the caller's
+ * transaction, so a worker that dies can't drop it: retries are scheduled
+ * in the settling write and the sweeper re-kicks a run that died. Right
+ * before each delete, claimCleanup re-checks accountStillReferenced.
  */
 async function queueOrphanCleanup(
   ctx: MutationCtx,
@@ -828,27 +831,20 @@ async function queueOrphanCleanup(
   if (current && current.id !== attemptId && current.connectedAccountId === connectedAccountId) {
     return false;
   }
-  await ctx.scheduler.runAfter(0, internal.connectors.flow.deleteOrphanedAccount, {
-    connectedAccountId,
-    userId,
-  });
+  // Durable: the entry and its first run are written in this transaction.
+  await enqueueProviderCleanup(ctx, userId, [{ kind: "account", providerId: connectedAccountId }]);
   return true;
 }
 
 /**
- * Whether a provider account is still in use anywhere, checked by the
- * cleanup worker right before each delete: the committed account of ANY
+ * Whether a provider account is still in use anywhere, checked by
+ * claimCleanup right before each delete: the committed account of ANY
  * connector row (index lookup), or the account of an attempt that hasn't
  * been handed to cleanup (a live sign-in, or one spent and still
  * finishing). Attempt accounts are minted for the row owner's own session,
  * so only that owner's rows can hold such an attempt; there is no index on
  * the attempt, so it's a bounded scan of the owner's rows (by_user).
  */
-export const orphanStillReferenced = internalQuery({
-  args: { connectedAccountId: v.string(), userId: v.string() },
-  handler: async (ctx, { connectedAccountId, userId }): Promise<boolean> =>
-    accountStillReferenced(ctx, connectedAccountId, userId),
-});
 
 async function accountStillReferenced(
   ctx: QueryCtx,

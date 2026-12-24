@@ -93,12 +93,10 @@ function fakeComposio(onSession: () => Promise<void> = async () => {}) {
   return calls;
 }
 
-/** Provider accounts queued for cleanup, in order. */
+/** Provider accounts on the durable cleanup queue, in order. */
 async function cleanups(t: T): Promise<string[]> {
-  const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
-  return jobs
-    .filter((job) => job.name.includes("deleteOrphanedAccount"))
-    .map((job) => (job.args[0] as { connectedAccountId: string }).connectedAccountId);
+  const entries = await t.run((ctx) => ctx.db.query("composioCleanup").collect());
+  return entries.filter((entry) => entry.kind === "account").map((entry) => entry.providerId);
 }
 
 /** Commit ca_0 on the row with its session pinned to it, then start a
@@ -769,7 +767,14 @@ describe("attempts started before baselines existed", () => {
   });
 });
 
-describe("the orphaned-account cleanup worker", () => {
+describe("the orphaned-account cleanup (durable queue)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   /** A Composio fake whose DELETE answers come from `deletes`, in order. */
   function fakeDeletes(deletes: number[]) {
     const sent: string[] = [];
@@ -789,15 +794,15 @@ describe("the orphaned-account cleanup worker", () => {
     );
     return sent;
   }
-  const retries = async (t: T) =>
-    (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())).filter(
-      (job) => job.name.includes("deleteOrphanedAccount") && job.state.kind === "pending",
-    );
-  const run = (t: T) =>
-    t.action(internal.connectors.flow.deleteOrphanedAccount, {
-      connectedAccountId: "ca_1",
+  const entries = (t: T) => t.run((ctx) => ctx.db.query("composioCleanup").collect());
+  /** Queue ca_1 the way a refused sign-in does, then let the queue run. */
+  async function queueAndRun(t: T) {
+    await t.mutation(internal.connectors.rows.queueProviderCleanup, {
       userId: "alice",
+      items: [{ kind: "account", providerId: "ca_1" }],
     });
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+  }
 
   async function connectorWith(t: T, composio: Record<string, unknown>) {
     await t.run((ctx) =>
@@ -819,9 +824,9 @@ describe("the orphaned-account cleanup worker", () => {
     const t = setup();
     await connectorWith(t, { connectedAccountId: "ca_1" });
     const sent = fakeDeletes([]);
-    await run(t);
+    await queueAndRun(t);
     expect(sent).toEqual([]);
-    expect(await retries(t)).toEqual([]);
+    expect(await entries(t)).toEqual([]);
   });
 
   test("skips an account a live, unspent attempt still points at", async () => {
@@ -831,45 +836,47 @@ describe("the orphaned-account cleanup worker", () => {
       attempt: { id: "att_2", connectedAccountId: "ca_1", startedAt: Date.now() },
     });
     const sent = fakeDeletes([]);
-    await run(t);
+    await queueAndRun(t);
     expect(sent).toEqual([]);
   });
 
-  test("retries once after a 5xx, then stops when the delete succeeds", async () => {
-    vi.useFakeTimers();
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
+  test("retries after a 5xx from the queue, then stops when the delete succeeds", async () => {
     const t = setup();
     const sent = fakeDeletes([503, 200]);
-    await run(t);
-    expect(sent).toEqual(["/connected_accounts/ca_1"]);
-    const pending = await retries(t);
-    expect(pending).toHaveLength(1);
-    expect(pending[0]!.args[0]).toMatchObject({ connectedAccountId: "ca_1", retry: 1 });
-    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    await queueAndRun(t);
     expect(sent).toEqual(["/connected_accounts/ca_1", "/connected_accounts/ca_1"]);
-    expect(await retries(t)).toEqual([]);
+    expect(await entries(t)).toEqual([]);
   });
 
   test("stops on a 404: the account is already gone", async () => {
     const t = setup();
     const sent = fakeDeletes([404]);
-    await run(t);
+    await queueAndRun(t);
     expect(sent).toEqual(["/connected_accounts/ca_1"]);
-    expect(await retries(t)).toEqual([]);
+    expect(await entries(t)).toEqual([]);
   });
 
-  test("gives up after the last retry", async () => {
-    vi.useFakeTimers();
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
+  test("a delete that outlasts the retries stays on record instead of vanishing", async () => {
     const t = setup();
     const sent = fakeDeletes([500, 500, 500, 500, 500]);
-    await run(t);
-    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    await queueAndRun(t);
     expect(sent).toHaveLength(4);
-    expect(await retries(t)).toEqual([]);
+    const [entry] = await entries(t);
+    expect(entry).toMatchObject({ providerId: "ca_1", attempts: 4, failedAt: expect.any(Number) });
+  });
+
+  test("a run the old code scheduled lands on the durable queue", async () => {
+    const t = setup();
+    const sent = fakeDeletes([200]);
+    await t.action(internal.connectors.flow.deleteOrphanedAccount, {
+      connectedAccountId: "ca_1",
+      userId: "alice",
+      retry: 2,
+    });
+    expect((await entries(t)).map((e) => e.providerId)).toEqual(["ca_1"]);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(sent).toEqual(["/connected_accounts/ca_1"]);
+    expect(await entries(t)).toEqual([]);
   });
 });
+
