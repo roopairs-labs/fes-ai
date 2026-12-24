@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { mermaidSourceIsSafe, sanitizeMermaidSvg } from "./mermaid-safety";
+import fixtures from "./mermaid-svg-fixtures.json";
 
 /* A Mermaid diagram that would load an outside image on render is shown as
    source instead; the finished SVG is scrubbed again before it hits the page. */
@@ -319,5 +320,144 @@ describe("odd code points don't throw", () => {
   test("a surrogate escape or entity is handled", () => {
     expect(() => safe("sequenceDiagram\nrect \\d800 x #55296; &#xDFFF;\nA->>B: hi\nend")).not.toThrow();
     expect(() => sanitizeMermaidSvg('<svg><g style="a:&#xD800;"></g><style>&#55296;</style></svg>', ORIGINS)).not.toThrow();
+  });
+});
+
+describe("sanitizeMermaidSvg as the display barrier", () => {
+  // Zinc's Opus review of 09184e5.
+  const scrub = (svg: string) => sanitizeMermaidSvg(svg, ORIGINS);
+  const attributeValues = (svg: string) => [...svg.matchAll(/=\s*"([^"]*)"/g)].map((match) => match[1]);
+
+  test("presentation attributes are read as CSS: escapes are removed", () => {
+    const out = scrub(
+      '<svg><rect fill="\\75 rl(https://attacker.example/f)" mask="u\\rl(https://attacker.example/m)" filter="u&#92;rl(https://attacker.example/x)"/></svg>',
+    );
+    expect(attributeValues(out).some((value) => value.includes("\\"))).toBe(false);
+    expect(out).not.toContain("attacker.example/m");
+    expect(out).not.toContain("attacker.example/x");
+  });
+
+  test("every href on an <image> is checked, not just the first", () => {
+    const out = scrub('<svg><image xlink:href="data:image/png;base64,AAAA" href="https://attacker.example/x.png"/></svg>');
+    expect(out).not.toContain("attacker.example");
+    expect(out).not.toContain("<image");
+  });
+
+  test("every href on a <use> is checked", () => {
+    expect(scrub('<svg><use xlink:href="#local" href="https://attacker.example/s.svg#a"/></svg>')).not.toContain("attacker.example");
+  });
+
+  test("srcset never survives, even on an allowed <img>", () => {
+    const out = scrub('<svg><foreignObject><img src="https://ai.fes.directory/ok.png" srcset="https://attacker.example/x.png 2x"></foreignObject></svg>');
+    expect(out).not.toContain("attacker.example");
+    expect(out).toContain('src="https://ai.fes.directory/ok.png"');
+  });
+
+  test("unquoted attribute values are checked too", () => {
+    for (const svg of [
+      "<svg><use href=https://attacker.example/s.svg#a /></svg>",
+      "<svg><image href=https://attacker.example/x.png /></svg>",
+      "<svg><foreignObject><img src=https://attacker.example/i.png></foreignObject></svg>",
+      "<svg><rect style=fill:u\\rl(https://attacker.example/p.png) /></svg>",
+      "<svg><use href=#local href=https://attacker.example/s.svg#a /></svg>",
+    ]) {
+      expect(scrub(svg)).not.toContain("attacker.example");
+    }
+  });
+
+  test("a quote inside an unquoted value doesn't hide the rest of the tag", () => {
+    expect(scrub('<svg><use title=a"b href=https://attacker.example/s.svg#a x="y"/></svg>')).not.toContain("attacker.example");
+  });
+
+  test("feImage keeps only a #fragment href", () => {
+    expect(scrub('<svg><filter id="f"><feImage href="https://attacker.example/x.png"/></filter></svg>')).not.toContain("attacker.example");
+    expect(scrub('<svg><filter id="f"><feImage href="#shape"/></filter></svg>')).toContain('href="#shape"');
+  });
+
+  test("set and animate that swap in an href are dropped", () => {
+    for (const svg of [
+      '<svg><image href="data:image/png;base64,AAAA"><set attributeName="href" to="https://attacker.example/x.png"/></image></svg>',
+      '<svg><use href="#a"><animate attributeName="xlink:href" values="#a;https://attacker.example/s.svg#b"/></use></svg>',
+    ]) {
+      expect(scrub(svg)).not.toContain("attacker.example");
+    }
+  });
+
+  test("a comment or CDATA can't hide a tag inside an attribute", () => {
+    for (const svg of [
+      '<svg><!-- <a title=" --><image href="https://attacker.example/c.png"/><a title="-->"></a></svg>',
+      '<svg><![CDATA[ <a title=" ]]><image href="https://attacker.example/d.png"/><a title=" "></a></svg>',
+    ]) {
+      expect(scrub(svg)).not.toContain("attacker.example");
+    }
+  });
+
+  test("HTML fetching attributes in a label are dropped", () => {
+    const out = scrub(
+      '<svg><foreignObject><div><table background="https://attacker.example/b.png"><tr><td>x</td></tr></table><video poster="https://attacker.example/p.png"></video></div></foreignObject></svg>',
+    );
+    expect(out).not.toContain("attacker.example");
+    expect(out).toContain("<td>x</td>");
+  });
+});
+
+describe("sanitizeMermaidSvg odds and ends", () => {
+  const scrub = (svg: string) => sanitizeMermaidSvg(svg, ORIGINS);
+  test("script links lose their href; ordinary links keep theirs", () => {
+    const out = scrub('<svg><a xlink:href="java\tscript:alert(1)"><text>x</text></a><a href="https://fes.directory/">y</a></svg>');
+    expect(out).not.toContain("script:");
+    expect(out).toContain('href="https://fes.directory/"');
+  });
+  test("CSS src() and xml:base are dropped", () => {
+    const out = scrub('<svg xml:base="https://attacker.example/"><style>.a{background:src("https://attacker.example/s.png")}</style></svg>');
+    expect(out).not.toMatch(/src\s*\(/);
+    expect(out).not.toContain("xml:base");
+  });
+  test("text keeps no tag-starting <", () => {
+    expect(scrub("<svg><text>a < b <3</text></svg>")).toBe("<svg><text>a &lt; b &lt;3</text></svg>");
+  });
+});
+
+describe("sanitizeMermaidSvg on real Mermaid 11.16 output", () => {
+  // Rendered by mermaid.min.js 11.16.0 in Chrome (strict, neutral theme).
+  const tags = (svg: string) => [...svg.matchAll(/<\/?([a-zA-Z][\w:.-]*)/g)].map((match) => match[0]);
+  for (const [name, svg] of Object.entries(fixtures as Record<string, string>)) {
+    test(`${name}: every element and label survives`, () => {
+      const out = sanitizeMermaidSvg(svg, ORIGINS);
+      expect(tags(out)).toEqual(tags(svg));
+      for (const label of [...svg.matchAll(/>([^<>]{3,})</g)].map((match) => match[1])) {
+        if (!label.includes("{")) expect(out).toContain(label);
+      }
+    });
+  }
+  test("the flowchart keeps its markers and classDef colors", () => {
+    const out = sanitizeMermaidSvg(fixtures.flowchart, ORIGINS);
+    expect(out).toMatch(/marker-end="url\(#[^)]+\)"/);
+    expect(out).toContain("fill:#fde68a");
+    expect(out).toContain("fill:#e0f2fe");
+  });
+  test("C4 keeps its data:image person icon", () => {
+    expect(sanitizeMermaidSvg(fixtures.c4, ORIGINS)).toContain("data:image/png;base64,");
+  });
+});
+
+describe("false refusals from the release review", () => {
+  // Zinc's Opus review of 09184e5.
+  test("class, style or click inside a label doesn't make the line a style line", () => {
+    expect(safe('flowchart LR\n  A["First class mail\\nPriority"] --> B')).toBe(true);
+    expect(safe('flowchart LR\n  A["Click to style\\nthis"] --> B')).toBe(true);
+  });
+  test("a one-line class body renders", () => {
+    expect(safe("classDiagram\n  class File { +getUrl() String }")).toBe(true);
+  });
+  test("style statements are still found at a line start, after ;, and C4 Update...Style(", () => {
+    expect(safe("flowchart LR\nA-->B\n  class A x\\")).toBe(false);
+    expect(safe("flowchart LR\nA-->B ;\u00a0style A fill:\\75 rl(https://attacker.example/p.png)")).toBe(false);
+    expect(safe('C4Context\nPerson(a, "A")\nUpdateElementStyle(a, $bgColor="\\75 rl(https://attacker.example/p.png)")')).toBe(false);
+  });
+  test("two style statements on one line stay refused: Mermaid draws them wrong", () => {
+    // Mermaid 11.16 renders A with `fill:#f00 style B fill` and B unstyled:
+    // encodeEntities drops the only ; so both run together.
+    expect(safe("flowchart LR\n  A --> B\n  style A fill:#f00; style B fill:#0f0")).toBe(false);
   });
 });

@@ -28,10 +28,15 @@
       MERMAID_SECURE_KEYS stops `%%{init}%%` and frontmatter from changing it
       or the theme CSS.
    3. sanitizeMermaidSvg is the barrier for the finished SVG before it is
-      put in the page: attribute values and <style> bodies are decoded once
-      and cleaned (no CSS escapes or fetching functions in style contexts,
-      no non-fragment url() anywhere), then foreign <image>/<img> (a plain
-      data:image is kept) and external <use> are dropped. */
+      put in the page: it re-tokenizes the SVG as the HTML parser would and
+      writes it back in one canonical form (quoted, escaped values; no
+      comments or CDATA). Every attribute value and <style> body is decoded
+      once and read as CSS (no escapes, no fetching function, no url() but a
+      #fragment); foreign <image>/<img> (a plain data:image is kept),
+      non-fragment <use>/<feImage>, href-swapping animations and fetching
+      HTML elements are dropped, and srcset, background, poster and the like
+      go from every element. Mermaid itself runs in a frame with no network
+      (lib/mermaid-frame.ts), so this barrier is about what the page shows. */
 
 import { imageDecision } from "./image-safety";
 
@@ -68,12 +73,15 @@ const ATTR_IN_TAG_PATTERN = new RegExp(
 // Checked only on lines that can carry CSS (sensitiveText below), so a label
 // like `getUrl(id)` or `Save image (png)` still draws. `themeVariables` is not
 // listed: MERMAID_SECURE_KEYS already makes Mermaid ignore it.
-const CSS_PATTERN = /url\s*\(|@import|image-set\s*\(|\bimage\s*\(|cross-fade\s*\(|themeCSS/i;
+const CSS_PATTERN = /(?<![\w-])url\s*\(|@import|image-set\s*\(|\bimage\s*\(|cross-fade\s*\(|themeCSS/i;
 
-// A statement that can carry CSS, anywhere on the line (statements may follow
-// a `;`): flowchart/state/class/block/requirement `style`, `classDef`,
-// `linkStyle`, `class`, `cssClass`, `click`, and C4 `Update...Style(`.
-const STYLE_LINE = /\b(?:style|classDef|linkStyle|class|cssClass|click)\b|Style\s*\(/i;
+// A statement that can carry CSS, where a statement starts (the line start or
+// after a `;`, past any whitespace): flowchart/state/class/block/requirement
+// `style`, `classDef`, `linkStyle`, `class`, `cssClass`, `click`, and C4
+// `Update...Style(` anywhere. The same words inside a label (`First class
+// mail`) are text. Mermaid's encodeEntities matches `style` anywhere, but only
+// to drop a `;`, and mermaidEncodeEntities mirrors that as is.
+const STYLE_LINE = /(?:^|;)\s*(?:style|classDef|linkStyle|class|cssClass|click)\b|Update\w*Style\s*\(/i;
 
 // Mermaid's entity placeholders (encodeEntities turns `#92;` into these and
 // decodes them back to `&#92;` after parsing, which a later HTML parse turns
@@ -312,9 +320,6 @@ export const MERMAID_SECURE_KEYS = [
   "altFontFamily",
 ];
 
-const HREF = /\b(?:xlink:)?href\s*=\s*(["'])(.*?)\1/i;
-const SRC = /\bsrc\s*=\s*(["'])(.*?)\1/i;
-
 const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
 /** Decodes character references once, as the browser will when the SVG is
@@ -337,44 +342,175 @@ const escapeAttr = (text: string) => escapeText(text).replace(/>/g, "&gt;").repl
 
 /** CSS with no way to fetch: no escapes (`\75 rl(` is `url(`), no url()
  *  other than a same-document #fragment, no image-set()/image()/
- *  cross-fade()/@import. */
+ *  cross-fade()/src()/@import. */
 function cleanCss(css: string): string {
   return css
     .replace(/\\/g, "")
     .replace(/url\s*\(\s*(["']?)(?!#)[^)]*\)/gi, "none")
-    .replace(/(?:-webkit-)?image-set\s*\(|\bimage\s*\(|cross-fade\s*\(/gi, "none(")
+    .replace(/(?:-webkit-)?image-set\s*\(|\bimage\s*\(|cross-fade\s*\(|(?<![\w-])src\s*\(/gi, "none(")
     .replace(/@import/gi, "@x-import");
 }
 
 const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]*$/i;
 
+/* Elements dropped with everything inside them, and attributes dropped from
+   any element. Mermaid's own output never has them; HTML in a label could. */
+const DROPPED_ELEMENTS = new Set([
+  "script", "iframe", "frame", "frameset", "object", "embed", "applet", "link", "meta", "base",
+  "audio", "video", "source", "track", "picture", "input", "portal", "fencedframe",
+]);
+const DROPPED_ATTRS = new Set([
+  "srcset", "imagesrcset", "background", "poster", "ping", "lowsrc", "dynsrc", "formaction",
+  "action", "data", "codebase", "archive", "longdesc", "manifest", "profile", "icon", "xml:base",
+]);
+const ANIMATION_ELEMENTS = new Set(["set", "animate", "animatetransform", "animatemotion", "animatecolor"]);
+const VOID_ELEMENTS = new Set([
+  "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
+]);
+const SAFE_NAME = /^[a-zA-Z_:][\w:.-]*$/;
+const isHref = (name: string) => /(?:^|:)href$/i.test(name);
+
+type Tag = { name: string; attrs: [string, string][]; selfClosing: boolean; end: number };
+
+/** Reads one tag the way the HTML tokenizer does, starting at the name.
+ *  Values may be double-quoted, single-quoted or unquoted. Null at EOF. */
+function readTag(svg: string, from: number): Tag | null {
+  let i = from;
+  while (i < svg.length && !/[\s/>]/.test(svg[i])) i += 1;
+  const name = svg.slice(from, i);
+  const attrs: [string, string][] = [];
+  let selfClosing = false;
+  for (;;) {
+    while (i < svg.length && /[\s/]/.test(svg[i])) {
+      selfClosing = svg[i] === "/";
+      i += 1;
+    }
+    if (i >= svg.length) return null;
+    if (svg[i] === ">") return { name, attrs, selfClosing, end: i + 1 };
+    selfClosing = false;
+    const nameStart = i;
+    i += 1;
+    while (i < svg.length && !/[\s/>=]/.test(svg[i])) i += 1;
+    const attrName = svg.slice(nameStart, i);
+    while (i < svg.length && /\s/.test(svg[i])) i += 1;
+    let value = "";
+    if (svg[i] === "=") {
+      i += 1;
+      while (i < svg.length && /\s/.test(svg[i])) i += 1;
+      const quote = svg[i];
+      if (quote === '"' || quote === "'") {
+        const close = svg.indexOf(quote, i + 1);
+        if (close < 0) return null;
+        value = svg.slice(i + 1, close);
+        i = close + 1;
+      } else {
+        const valueStart = i;
+        while (i < svg.length && !/[\s>]/.test(svg[i])) i += 1;
+        value = svg.slice(valueStart, i);
+      }
+    }
+    attrs.push([attrName, value]);
+  }
+}
+
+/** Whether a start tag may stay, judged on every attribute (decoded once):
+ *  <image>/<img> only with our images in every href and src, other elements
+ *  only #fragment hrefs (<use>, <feImage>, ...; <a> links are left to the
+ *  link-safety dialog), and no animation that swaps an href or src. */
+function tagIsAllowed(name: string, attrs: [string, string][], ours: (value: string) => boolean): boolean {
+  const lower = name.toLowerCase();
+  if (DROPPED_ELEMENTS.has(lower)) return false;
+  if (ANIMATION_ELEMENTS.has(lower) && attrs.some(([key, value]) => /^attributename$/i.test(key) && /href|src/i.test(value))) {
+    return false;
+  }
+  const image = lower === "image" || lower === "img";
+  for (const [key, value] of attrs) {
+    if (image && (isHref(key) || /^src$/i.test(key)) && !ours(value)) return false;
+    if (!image && lower !== "a" && isHref(key) && !value.trimStart().startsWith("#")) return false;
+  }
+  return true;
+}
+
 /** Second layer on the finished SVG, the barrier for anything shown in the
- *  page: every attribute value and <style> body is decoded once and cleaned
- *  (style contexts lose CSS escapes and fetching functions, every value loses
- *  non-fragment url()), then <image>/<img> that aren't ours or a plain
- *  data:image (C4's person icon) are dropped, and <use> pointing outside the
- *  document. */
+ *  page. The SVG is re-tokenized the way the browser's HTML parser reads it
+ *  and written back out in one canonical form, so what is checked is exactly
+ *  what the page will parse: comments, CDATA and processing instructions are
+ *  dropped, text keeps no `<`, and every attribute value (quoted or not) is
+ *  decoded once, read as CSS (presentation attributes like fill, mask and
+ *  filter are CSS-parsed: no escapes, no fetching function but a #fragment
+ *  url()) and re-quoted. <style> text is cleaned the same way. Then
+ *  tagIsAllowed drops foreign <image>/<img> (a plain data:image, C4's person
+ *  icon, is kept), non-fragment <use>/<feImage>, href-swapping animations and
+ *  fetching HTML elements with their contents, and srcset, background,
+ *  poster and other fetching attributes, and src outside <img>/<image>, go
+ *  everywhere. */
 export function sanitizeMermaidSvg(svg: string, allowedOrigins: readonly string[]): string {
-  const ours = (value: string | undefined) =>
-    value !== undefined && (DATA_IMAGE.test(value) || imageDecision(value, allowedOrigins).allowed);
-  return svg
-    .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_whole, open: string, body: string, close: string) =>
-      `${open}${escapeText(cleanCss(decodeOnce(body)))}${close}`,
-    )
-    .replace(/<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi, (tag) =>
-      tag.replace(/(\s[\w:.-]+)(\s*=\s*)(?:"([^"]*)"|'([^']*)')/g, (_attr, name: string, eq: string, dq?: string, sq?: string) => {
-        const value = decodeOnce(dq ?? sq ?? "");
-        const cleaned = /^\s*style$/i.test(name) ? cleanCss(value) : value.replace(/url\s*\(\s*(["']?)(?!#)[^)]*\)/gi, "none");
-        return `${name}${eq}"${escapeAttr(cleaned)}"`;
-      }),
-    )
-    .replace(/<image\b[^>]*?(?:\/>|>[\s\S]*?<\/image\s*>|>)/gi, (tag) =>
-      ours(decodeOnce(HREF.exec(tag)?.[2] ?? "") || undefined) ? tag : "",
-    )
-    .replace(/<img\b[^>]*>/gi, (tag) => (ours(decodeOnce(SRC.exec(tag)?.[2] ?? "") || undefined) ? tag : ""))
-    .replace(/<use\b[^>]*?(?:\/>|>[\s\S]*?<\/use\s*>|>)/gi, (tag) => {
-      const href = HREF.exec(tag)?.[2];
-      return href === undefined || href.startsWith("#") ? tag : "";
-    })
-    .replace(/url\s*\(\s*(["']?)(?!#)[^)]*\)/gi, "none");
+  const ours = (value: string) => DATA_IMAGE.test(value) || imageDecision(value, allowedOrigins).allowed;
+  let out = "";
+  let styleDepth = 0;
+  let skip: { name: string; depth: number } | null = null;
+  let i = 0;
+  while (i < svg.length) {
+    const lt = svg.indexOf("<", i);
+    const text = svg.slice(i, lt < 0 ? svg.length : lt);
+    if (text && !skip) out += styleDepth > 0 ? escapeText(cleanCss(decodeOnce(text))) : text;
+    if (lt < 0) break;
+    i = lt;
+    if (svg.startsWith("<!--", i)) {
+      const close = svg.slice(i + 4).search(/--!?>/);
+      i = close < 0 ? svg.length : i + 4 + close + svg.slice(i + 4 + close).indexOf(">") + 1;
+      continue;
+    }
+    if (svg.startsWith("<![CDATA[", i)) {
+      const close = svg.indexOf("]]>", i);
+      i = close < 0 ? svg.length : close + 3;
+      continue;
+    }
+    if (svg[i + 1] === "!" || svg[i + 1] === "?") {
+      const close = svg.indexOf(">", i);
+      i = close < 0 ? svg.length : close + 1;
+      continue;
+    }
+    const isEnd = svg[i + 1] === "/";
+    if (!/[a-zA-Z]/.test(svg[i + (isEnd ? 2 : 1)] ?? "")) {
+      if (!skip) out += "&lt;";
+      i += 1;
+      continue;
+    }
+    const tag = readTag(svg, i + (isEnd ? 2 : 1));
+    if (!tag) break;
+    i = tag.end;
+    const lower = tag.name.toLowerCase();
+    if (skip) {
+      if (lower === skip.name && !tag.selfClosing) skip.depth += isEnd ? -1 : 1;
+      if (skip.depth === 0) skip = null;
+      continue;
+    }
+    if (!SAFE_NAME.test(tag.name)) continue;
+    if (isEnd) {
+      if (lower === "style" && styleDepth > 0) styleDepth -= 1;
+      out += `</${tag.name}>`;
+      continue;
+    }
+    const decoded = tag.attrs.map(([key, value]): [string, string] => [key, decodeOnce(value)]);
+    if (!tagIsAllowed(tag.name, decoded, ours)) {
+      if (!tag.selfClosing && !VOID_ELEMENTS.has(lower)) skip = { name: lower, depth: 1 };
+      continue;
+    }
+    const seen = new Set<string>();
+    let attrs = "";
+    for (const [key, value] of decoded) {
+      const keyLower = key.toLowerCase();
+      if (!SAFE_NAME.test(key) || seen.has(keyLower)) continue;
+      seen.add(keyLower);
+      if (DROPPED_ATTRS.has(keyLower) || keyLower.startsWith("on")) continue;
+      if (keyLower === "src" && lower !== "img" && lower !== "image") continue;
+      // A link can't run script or open a data: document (images keep data:).
+      if (lower !== "img" && lower !== "image" && isHref(key) && /^(?:javascript|vbscript|data):/i.test(value.replace(/[\s\x00-\x1f]/g, ""))) continue;
+      attrs += ` ${key}="${escapeAttr(cleanCss(value))}"`;
+    }
+    out += `<${tag.name}${attrs}${tag.selfClosing ? "/" : ""}>`;
+    if (lower === "style" && !tag.selfClosing) styleDepth += 1;
+  }
+  return out;
 }
