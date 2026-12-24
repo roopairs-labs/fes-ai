@@ -51,6 +51,17 @@ describe("who has module preferences", () => {
     expect(modulePrefsState({ ...member, member: null, platformAdmin: true }, null).kind).toBe("ineligible");
   });
 
+  test("a platform admin can look like an owner before actually holding a seat", () => {
+    const admin: AccessMe = {
+      ...member, platformAdmin: true,
+      member: { ...member.member!, role: "owner" },
+    };
+    const state = modulePrefsState(admin, "no_seat");
+    expect(state.kind).toBe("ineligible");
+    expect(visibleModules(true, state)).toEqual(ALL_MODULES);
+    expect(modulePrefsState(admin, null)).toEqual(unconfigured);
+  });
+
   test("still loading, failed or malformed reads as loading, never as a choice", () => {
     expect(modulePrefsState(member, undefined).kind).toBe("loading");
     expect(modulePrefsState(member, { orders: "yes", requests: true }).kind).toBe("loading");

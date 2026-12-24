@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "convex/react";
+import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import {
@@ -36,9 +37,15 @@ export function useModulePrefsState(): ModulePrefsState {
 /** Saves an explicit choice. Rejects with a sentence the UI can show. */
 export function useSaveModulePrefs(): (prefs: ModulePrefs) => Promise<void> {
   const save = useMutation(api.modulePreferences.save);
+  const workspaceId = prefsWorkspace(useTeamAccess());
   return async (prefs) => {
+    if (!workspaceId) throw new Error(SAVE_ERROR);
     try {
-      await save({ orders: prefs.orders, requests: prefs.requests });
+      await save({
+        expectedWorkspaceId: workspaceId as Id<"workspaces">,
+        orders: prefs.orders,
+        requests: prefs.requests,
+      });
     } catch (error) {
       throw new Error(teamErrorText(error, SAVE_ERROR));
     }

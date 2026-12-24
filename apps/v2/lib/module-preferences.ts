@@ -29,8 +29,8 @@ export type ModulePrefsState =
   | { kind: "configured"; workspaceId: string; prefs: ModulePrefs };
 
 /** The workspace whose preferences apply, or null when the caller may not
- *  have any (signed out, not a member, a member with no workspace, or a
- *  platform admin visiting without a seat). */
+ *  have any (signed out, not a member, or a member with no workspace).
+ *  The server distinguishes a platform admin without a seat from a seated owner. */
 export function prefsWorkspace(access: AccessMe | undefined): string | null {
   if (!access?.signedIn) return null;
   return access.member?.workspaceId || null;
@@ -49,7 +49,7 @@ export function parseModulePrefs(raw: unknown): ModulePrefs | null | undefined {
 
 export function modulePrefsState(access: AccessMe | undefined, raw: unknown): ModulePrefsState {
   const workspaceId = prefsWorkspace(access);
-  if (!workspaceId) return { kind: "ineligible" };
+  if (!workspaceId || raw === "no_seat") return { kind: "ineligible" };
   const prefs = parseModulePrefs(raw);
   if (prefs === undefined) return { kind: "loading", workspaceId };
   if (prefs === null) return { kind: "unconfigured", workspaceId };
