@@ -75,14 +75,14 @@ describe("requests page", () => {
 });
 
 describe("an opened request on a shared tablet", () => {
-  const opened = { id: "r1", owner: "w:ann@acme.com" };
+  const opened = { id: "r1", owner: "w:subject-a" };
   test("stays open for the person and workspace that opened it", () => {
-    expect(ownedId(opened, "w:ann@acme.com")).toBe("r1");
+    expect(ownedId(opened, "w:subject-a")).toBe("r1");
   });
   test("is forgotten on sign-out, a new person, or a workspace switch", () => {
     expect(ownedId(opened, null)).toBeNull();
-    expect(ownedId(opened, "w:ben@acme.com")).toBeNull();
-    expect(ownedId(opened, "w2:ann@acme.com")).toBeNull();
-    expect(ownedId(null, "w:ann@acme.com")).toBeNull();
+    expect(ownedId(opened, "w:subject-b")).toBeNull();
+    expect(ownedId(opened, "w2:subject-a")).toBeNull();
+    expect(ownedId(null, "w:subject-a")).toBeNull();
   });
 });

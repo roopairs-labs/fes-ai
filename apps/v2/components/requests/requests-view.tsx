@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@clerk/nextjs";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
@@ -22,7 +23,8 @@ export function RequestsView() {
   /* An opened request belongs to the person and workspace that opened it.
      Signing out, a new person on a shared tablet or a workspace switch
      forgets it, so it never pops back open for someone else. */
-  const owner = member ? `${member.workspaceId}:${member.email}` : null;
+  const { userId } = useAuth();
+  const owner = member?.workspaceId && userId ? `${member.workspaceId}:${userId}` : null;
   const [opened, setOpened] = useState<{ id: string; owner: string } | null>(null);
   const openId = ownedId(opened, owner);
   if (opened !== null && openId === null) setOpened(null);
