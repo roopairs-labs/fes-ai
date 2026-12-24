@@ -632,6 +632,92 @@ describe("baselines and access ending at markConnected", () => {
   });
 });
 
+describe("attempts started before baselines existed", () => {
+  /** A connected row on ca_0 whose current attempt (ca_1) has no baseline,
+   *  as one created before the deploy would. */
+  async function legacyAttempt(t: T) {
+    const seatId = await seat(t);
+    fakeComposio();
+    const { serverId } = await t
+      .withIdentity(ALICE)
+      .action(api.connectors.flow.connect, { toolkit: "gmail" });
+    await t.run(async (ctx) => {
+      const row = await ctx.db.get(serverId);
+      await ctx.db.patch(serverId, {
+        composio: { ...row!.composio!, status: "connected", connectedAccountId: "ca_0" },
+      });
+    });
+    const pending = await t.run((ctx) => ctx.db.get(serverId));
+    const attempt = (pending?.composio as { attempt?: { id: string; baselineAccountId?: string } })
+      .attempt!;
+    expect(attempt.baselineAccountId).toBeUndefined();
+    return { seatId, serverId, attemptId: attempt.id };
+  }
+
+  test("a refused legacy attempt that is still current closes the row", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const { seatId, serverId, attemptId } = await legacyAttempt(t);
+    await removeSeat(t, seatId);
+    const res = await t.fetch(
+      callbackUrl({ server: serverId, attempt: attemptId, status: "success", connected_account_id: "ca_1" }),
+    );
+    expect(await res.text()).not.toContain('"ok":true');
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "needs_reconnect", connectedAccountId: "ca_0" });
+  });
+
+  test("a legacy attempt refused at markConnected while still current closes the row", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const { seatId, serverId, attemptId } = await legacyAttempt(t);
+    await removeSeat(t, seatId);
+    expect(
+      await t.mutation(internal.connectors.rows.markConnected, {
+        serverId,
+        attemptId,
+        connectedAccountId: "ca_1",
+      }),
+    ).toEqual({ status: "access-ended" });
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "needs_reconnect", connectedAccountId: "ca_0" });
+  });
+
+  test("a superseded legacy attempt leaves the row alone", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const { serverId, attemptId } = await legacyAttempt(t);
+    // A newer attempt replaces it while the old callback asks Composio.
+    after("/connected_accounts", async () => {
+      await t.run(async (ctx) => {
+        const row = await ctx.db.get(serverId);
+        await ctx.db.patch(serverId, {
+          composio: {
+            ...row!.composio!,
+            attempt: { id: "att_newer", connectedAccountId: "ca_2", startedAt: Date.now() },
+          },
+        });
+      });
+    });
+    const res = await t.fetch(
+      callbackUrl({ server: serverId, attempt: attemptId, status: "success", connected_account_id: "ca_1" }),
+    );
+    expect(await res.text()).not.toContain('"ok":true');
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_0" });
+    expect(row?.authExpiredAt).toBeUndefined();
+  });
+});
+
 describe("the orphaned-account cleanup worker", () => {
   /** A Composio fake whose DELETE answers come from `deletes`, in order. */
   function fakeDeletes(deletes: number[]) {
