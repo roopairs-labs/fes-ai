@@ -177,7 +177,7 @@ function OrdersPanel() {
     const { requestKey } = session;
     setSubmitting(true);
     try {
-      await request({ workspaceId: overview.workspaceId, requestKey, ...input });
+      await request({ workspaceId: overview.workspaceId, expectedActorUserId: overview.userId, requestKey, ...input });
     } finally {
       setSubmitting(false);
     }
@@ -187,12 +187,13 @@ function OrdersPanel() {
   };
 
   const send = async (order: PurchaseOrder, event: OrderEvent, extras?: EventExtras) => {
-    if (inFlight.current.has(order._id) || order.workspaceId !== workspaceId) return false;
+    if (!overview || inFlight.current.has(order._id) || order.workspaceId !== workspaceId) return false;
     inFlight.current.add(order._id);
     setBusy((current) => ({ ...current, [order._id]: event }));
     try {
       await transition({
         workspaceId: order.workspaceId,
+        expectedActorUserId: overview.userId,
         id: order._id as Id<"purchaseOrders">,
         event,
         ...extras,
@@ -214,12 +215,13 @@ function OrdersPanel() {
 
   /* Errors come back to the panel, which shows them inline. */
   const settle = async (order: PurchaseOrder, resolution: ReconcileResolution) => {
-    if (inFlight.current.has(order._id) || order.workspaceId !== workspaceId) return;
+    if (!overview || inFlight.current.has(order._id) || order.workspaceId !== workspaceId) return;
     inFlight.current.add(order._id);
     setBusy((current) => ({ ...current, [order._id]: "reconcile" }));
     try {
       await reconcile({
         workspaceId: order.workspaceId,
+        expectedActorUserId: overview.userId,
         id: order._id as Id<"purchaseOrders">,
         resolution,
       });

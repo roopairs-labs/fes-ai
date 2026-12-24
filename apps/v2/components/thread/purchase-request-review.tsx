@@ -236,7 +236,7 @@ function LiveReview({
     setSending(true);
     try {
       const id = await sendOnce(scope, (requestKey) =>
-        request({ workspaceId: overview.workspaceId, requestKey, ...input }),
+        request({ workspaceId: overview.workspaceId, expectedActorUserId: overview.userId, requestKey, ...input }),
       );
       setSentId(id);
     } finally {

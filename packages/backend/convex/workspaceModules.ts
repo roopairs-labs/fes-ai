@@ -61,7 +61,12 @@ export async function requireModule(
   ctx: QueryCtx | MutationCtx,
   seat: Seat,
   module: ModuleName,
+  expectedActorUserId?: string,
 ): Promise<void> {
+  // A queued click must not be attributed to the next person on a shared device.
+  if (expectedActorUserId !== undefined && expectedActorUserId !== seat.userId) {
+    throw appError("ACCOUNT_CHANGED", "Your account changed. Reload and try again.");
+  }
   if ((await rightsFor(ctx, seat))[module]) return;
   throw new ConvexError({
     code: "MODULE_DISABLED",

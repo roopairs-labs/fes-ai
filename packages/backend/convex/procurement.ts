@@ -79,10 +79,10 @@ export const orderById = query({
 });
 
 export const request = mutation({
-  args: requestFields,
+  args: { ...requestFields, expectedActorUserId: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const member = await requireMember(ctx);
-    await requireModule(ctx, member, "orders");
+    await requireModule(ctx, member, "orders", args.expectedActorUserId);
     const { workspaceId, userId } = member;
     if (workspaceId !== args.workspaceId)
       throw new ConvexError("Workspace changed. Reopen Orders.");
@@ -143,12 +143,13 @@ export const transition = mutation({
   args: {
     workspaceId: v.id("workspaces"),
     id: v.id("purchaseOrders"),
+    expectedActorUserId: v.optional(v.string()),
     event: transitionEvent,
     ...receiptFields,
   },
   handler: async (ctx, args) => {
     const member = await requireMember(ctx);
-    await requireModule(ctx, member, "orders");
+    await requireModule(ctx, member, "orders", args.expectedActorUserId);
     const { workspaceId, userId, role } = member;
     const order = await ctx.db.get(args.id);
     if (
@@ -226,6 +227,7 @@ export const reconcile = mutation({
   args: {
     workspaceId: v.id("workspaces"),
     id: v.id("purchaseOrders"),
+    expectedActorUserId: v.optional(v.string()),
     resolution: v.union(
       v.object({ kind: v.literal("not_placed"), confirmed: v.literal(true) }),
       v.object({
@@ -234,9 +236,9 @@ export const reconcile = mutation({
       }),
     ),
   },
-  handler: async (ctx, { workspaceId, id, resolution }) => {
+  handler: async (ctx, { workspaceId, id, resolution, expectedActorUserId }) => {
     const actor = await requireMember(ctx, { minRole: "owner" });
-    await requireModule(ctx, actor, "orders");
+    await requireModule(ctx, actor, "orders", expectedActorUserId);
     const order = await ctx.db.get(id);
     if (!order || actor.workspaceId !== workspaceId || order.workspaceId !== workspaceId)
       throw new ConvexError("Order not found in this workspace.");

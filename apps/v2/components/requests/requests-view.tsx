@@ -56,7 +56,7 @@ function RequestsPanel() {
         }}
       >
         <DialogContent className="top-0 right-0 left-auto h-dvh w-full max-w-md translate-x-0 overflow-y-auto rounded-none p-5 data-open:zoom-in-100 data-closed:zoom-out-100">
-          {open && member && (
+          {open && member && userId && (
             <>
               <DialogTitle className="mb-3">{open.equipment}</DialogTitle>
               <RequestDetail
@@ -64,6 +64,7 @@ function RequestsPanel() {
                 role={member.role}
                 onUpdate={async (status, note) => {
                   await updateStatus({
+                    expectedActorUserId: userId,
                     id: open._id as Id<"serviceRequests">,
                     status,
                     ...(note ? { note } : {}),

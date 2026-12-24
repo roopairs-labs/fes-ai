@@ -191,9 +191,10 @@ async function changeStatus(
   id: Id<"serviceRequests">,
   to: ServiceRequestStatus,
   rawNote: string | undefined,
+  expectedActorUserId?: string,
 ): Promise<void> {
   const member = await requireMember(ctx);
-  await requireModule(ctx, member, "requests");
+  await requireModule(ctx, member, "requests", expectedActorUserId);
   const row = await loadInWorkspace(ctx, id, member.workspaceId);
   if (!row) throw new ConvexError({ code: "NOT_FOUND", message: "That request isn't here." });
   const problem = statusChangeProblem({
@@ -216,15 +217,15 @@ async function changeStatus(
 }
 
 export const updateStatus = mutation({
-  args: { id: v.id("serviceRequests"), status: serviceRequestStatusValidator, note: v.optional(v.string()) },
-  handler: async (ctx, { id, status, note }) => {
-    await changeStatus(ctx, id, status, note);
+  args: { id: v.id("serviceRequests"), status: serviceRequestStatusValidator, note: v.optional(v.string()), expectedActorUserId: v.optional(v.string()) },
+  handler: async (ctx, { id, status, note, expectedActorUserId }) => {
+    await changeStatus(ctx, id, status, note, expectedActorUserId);
   },
 });
 
 export const cancel = mutation({
-  args: { id: v.id("serviceRequests"), note: v.optional(v.string()) },
-  handler: async (ctx, { id, note }) => {
-    await changeStatus(ctx, id, "cancelled", note);
+  args: { id: v.id("serviceRequests"), note: v.optional(v.string()), expectedActorUserId: v.optional(v.string()) },
+  handler: async (ctx, { id, note, expectedActorUserId }) => {
+    await changeStatus(ctx, id, "cancelled", note, expectedActorUserId);
   },
 });

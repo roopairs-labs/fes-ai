@@ -233,6 +233,26 @@ describe("workspace module access", () => {
     expect(await as("bob").query(api.serviceRequests.requests.list, {})).toHaveLength(1);
   });
 
+  test("an old tab cannot queue a write under the next person on the same team", async () => {
+    const { orderId, requestId } = await aliceRecords();
+    const owner = as("owner");
+    const stale = { expectedActorUserId: "admin" };
+    const order = { workspaceId: s.acme, id: orderId, ...stale };
+    const service = api.serviceRequests.requests;
+    const results = [
+      await code(owner.mutation(api.procurement.request, { ...orderArgs(s.acme), ...stale })),
+      await code(owner.mutation(api.procurement.transition, { ...order, event: "approve" })),
+      await code(owner.mutation(api.procurement.reconcile, { ...order, resolution: { kind: "not_placed", confirmed: true } })),
+      await code(owner.mutation(service.updateStatus, { ...stale, id: requestId, status: "contacted" })),
+      await code(owner.mutation(service.cancel, { ...stale, id: requestId })),
+    ];
+    expect(results).toEqual(Array(5).fill("ACCOUNT_CHANGED"));
+    expect((await owner.query(api.procurement.listOrders, { workspaceId: s.acme, paginationOpts: page })).page).toHaveLength(1);
+    expect((await owner.query(service.get, { id: requestId }))?.status).toBe("submitted");
+    await owner.mutation(api.procurement.transition, { ...order, expectedActorUserId: "owner", event: "approve" });
+    await owner.mutation(service.updateStatus, { id: requestId, expectedActorUserId: "owner", status: "contacted" });
+  });
+
   test("revoking Requests also blocks checking a saved card or submitting its draft", async () => {
     const threadId = await t.run((ctx) => ctx.db.insert("threads", {
       userId: "alice", title: "Cooler", createdAt: 1, updatedAt: 1,

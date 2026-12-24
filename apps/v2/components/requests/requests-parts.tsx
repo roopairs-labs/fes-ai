@@ -1,5 +1,6 @@
 "use client";
 
+import { teamErrorText } from "@/lib/team-access";
 import { useState } from "react";
 import {
   SERVICE_REQUEST_STATUSES,
@@ -176,7 +177,7 @@ export function RequestDetail({
       setNext("");
       setNote("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't update. Try again.");
+      setError(teamErrorText(err, "Couldn't update. Try again."));
     } finally {
       setBusy(false);
     }
@@ -231,6 +232,7 @@ export function RequestDetail({
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="New status"
+              disabled={busy}
               value={next}
               onChange={(event) => setNext(event.target.value as ServiceRequestStatus)}
               className="h-9 rounded-lg bg-transparent px-2 text-[13px] ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -253,6 +255,7 @@ export function RequestDetail({
           </div>
           <input
             aria-label="Note"
+            readOnly={busy}
             placeholder="Note (optional)"
             maxLength={500}
             value={note}
