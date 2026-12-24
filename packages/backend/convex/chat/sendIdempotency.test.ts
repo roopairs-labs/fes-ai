@@ -79,6 +79,54 @@ describe("sendUserMessage with a clientSendId", () => {
     expect(await counts(t)).toEqual(after);
   });
 
+  test("turns sent in the same millisecond: each repeat gets its own reply and stream", async () => {
+    const t = setup();
+    // Two turns written in the same ms (user row and reply share it, as a
+    // send writes them), then one a ms later. Index order is creation order.
+    const { threadId, turns } = await t.run(async (ctx) => {
+      const now = Date.now();
+      const threadId = await ctx.db.insert("threads", {
+        userId: "bob",
+        title: "Walk-in cooler",
+        titleStatus: "ready",
+        createdAt: now,
+        updatedAt: now,
+      });
+      const turns: Record<string, { userMessageId: string; assistantId: string; streamId: string }> = {};
+      for (const [sendId, at] of [["same-a", now], ["same-b", now], ["later-c", now + 1]] as const) {
+        const userMessageId = await ctx.db.insert("messages", {
+          threadId,
+          userId: "bob",
+          role: "user",
+          content: sendId,
+          clientSendId: sendId,
+          createdAt: at,
+          updatedAt: at,
+        });
+        const assistantId = await ctx.db.insert("messages", {
+          threadId,
+          userId: "bob",
+          role: "assistant",
+          content: "",
+          status: "complete",
+          streamId: `stream-${sendId}`,
+          createdAt: at,
+          updatedAt: at,
+        });
+        turns[sendId] = { userMessageId, assistantId, streamId: `stream-${sendId}` };
+      }
+      return { threadId, turns };
+    });
+    const before = await counts(t);
+    for (const sendId of ["same-a", "same-b", "later-c"]) {
+      const again = await t
+        .withIdentity(BOB)
+        .mutation(api.messages.sendUserMessage, { threadId, content: sendId, clientSendId: sendId });
+      expect(again).toEqual({ threadId, ...turns[sendId] });
+    }
+    expect(await counts(t)).toEqual(before);
+  });
+
   test("into an existing thread: the repeat names the same rows", async () => {
     const t = setup();
     const { threadId } = await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "hi" });

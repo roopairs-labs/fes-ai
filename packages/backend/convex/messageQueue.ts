@@ -270,7 +270,10 @@ export async function drainQueuedMessages(
   }
   // Queued under the same limit, but by older code or with mentions that
   // grew the row: a row Convex would refuse fails the turn with a plain
-  // message instead of throwing inside whatever settle is draining.
+  // message instead of throwing inside whatever settle is draining. Sized
+  // with the send id it will carry, exactly as appendUserTurn writes it.
+  // (A repeated enqueue still finds this turn once it is sent.)
+  const sentAs = { clientSendId: next.clientSendId, queuedFrom: next._id };
   const row = userMessageRow({
     threadId,
     userId: next.userId,
@@ -279,6 +282,7 @@ export async function drainQueuedMessages(
     mentions: next.integrations,
     skillMentions: next.skills,
     now,
+    sentAs,
   });
   if (!copiedRowFits(row)) {
     await failQueuedTurn(ctx, next, tooLargeFiles(next), model, now);
@@ -300,8 +304,7 @@ export async function drainQueuedMessages(
     userName: next.userName,
     now,
     copied: true,
-    // A repeated enqueue still finds this turn once it is sent.
-    sentAs: { clientSendId: next.clientSendId, queuedFrom: next._id },
+    sentAs,
   });
   // After the message records this chat on the files, so it never frees them.
   await releaseQueueHold(ctx, next.userId, fileIds);
@@ -391,7 +394,8 @@ const MAX_KEPT_URL = 2048;
  * only the links it writes), so the sweep stays consistent with the row.
  */
 export function failedQueuedUserRow(
-  next: Pick<Doc<"queuedMessages">, "threadId" | "userId" | "content">,
+  next: Pick<Doc<"queuedMessages">, "threadId" | "userId" | "content"> &
+    Partial<Pick<Doc<"queuedMessages">, "_id" | "clientSendId">>,
   failure: Pick<QueuedFailure, "attachments" | "reply">,
   now: number,
 ) {
@@ -403,6 +407,9 @@ export function failedQueuedUserRow(
     attachments: failure.attachments,
     createdAt: now,
     updatedAt: now,
+    // The send id rides on the row before it is sized, so every step
+    // below counts it and the insert adds nothing.
+    ...sentAsFields({ clientSendId: next.clientSendId, queuedFrom: next._id }),
   };
   if (copiedRowFits(row)) return row;
   const withoutText = failure.attachments.map(({ text: _text, data: _data, ...attachment }) => attachment);
@@ -489,9 +496,6 @@ async function failQueuedTurn(
   await markAttached(ctx, next.userId, kept);
   await recordFileThreads(ctx, next.threadId, kept);
   await ctx.db.patch(next.threadId, { updatedAt: now, model });
-  await ctx.db.insert("messages", {
-    ...userRow,
-    ...sentAsFields({ clientSendId: next.clientSendId, queuedFrom: next._id }),
-  });
+  await ctx.db.insert("messages", userRow);
   await ctx.db.insert("messages", replyRow);
 }

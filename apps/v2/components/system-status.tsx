@@ -119,14 +119,16 @@ export function ComposerStatusPills() {
 function OfflinePill() {
   const offline = useOfflineHint();
   return (
-    <span role="status" aria-live="polite" className="contents">
+    // A real box, always rendered: Safari drops display:contents elements
+    // (and their live region) from the accessibility tree.
+    <div role="status" aria-live="polite" className="flex items-center">
       {offline && (
         <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground">
           <IconCloudOff size={12} aria-hidden />
           Offline. Messages send when you&rsquo;re back.
         </span>
       )}
-    </span>
+    </div>
   );
 }
 

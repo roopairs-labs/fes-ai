@@ -251,7 +251,7 @@ export function assertClientSendId(clientSendId: string | undefined) {
  * The turn an earlier call with this send id already wrote, for this user,
  * within the window: its user row and the reply that followed it. Reads at
  * most CLIENT_SEND_SCAN of the user's recent rows (by_user_role_created_at)
- * and a few rows after the hit (by_thread_created_at).
+ * and at most as many rows from the hit on (by_thread_created_at).
  */
 export async function findSentTurn(
   ctx: MutationCtx,
@@ -274,13 +274,29 @@ export async function findSentTurn(
     .take(CLIENT_SEND_SCAN);
   const userRow = recent.find((row) => row.clientSendId === clientSendId);
   if (!userRow) return null;
-  const after = await ctx.db
+  // Its reply: the first assistant row after this user row in index order
+  // (as prepareAssistantRetryFromUser finds it). Rows sharing the user
+  // row's timestamp, another turn sent in the same millisecond included,
+  // sort by creation time, so walk past the user row by id first.
+  let reply: Doc<"messages"> | null = null;
+  let pastUser = false;
+  let read = 0;
+  for await (const row of ctx.db
     .query("messages")
     .withIndex("by_thread_created_at", (q) =>
-      q.eq("threadId", userRow.threadId).gt("createdAt", userRow.createdAt),
-    )
-    .take(5);
-  const reply = after.find((row) => row.role === "assistant") ?? null;
+      q.eq("threadId", userRow.threadId).gte("createdAt", userRow.createdAt),
+    )) {
+    read += 1;
+    if (read > CLIENT_SEND_SCAN) break;
+    if (!pastUser) {
+      pastUser = row._id === userRow._id;
+      continue;
+    }
+    if (row.role === "assistant") {
+      reply = row;
+      break;
+    }
+  }
   return { userRow, reply };
 }
 

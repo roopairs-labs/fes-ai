@@ -618,6 +618,51 @@ describe("a failed queued turn's row always fits, and the queue always moves on"
     expect((await counts(t)).queued).toBe(0);
   });
 
+  test("the send id is counted when the row is sized: a near-cap failure with a 64-char clientSendId still fits and keeps it", async () => {
+    const reply = QUEUED_TOO_LARGE_MESSAGE;
+    const clientSendId = "c".repeat(64);
+    const stamped = {
+      ...next("a".repeat(MAX_DOCUMENT_BYTES)),
+      _id: "q".repeat(32) as Id<"queuedMessages">,
+      clientSendId,
+    };
+    const attachments = Array.from({ length: 50 }, (_, i) => file(i));
+    const row = failedQueuedUserRow(stamped, { attachments, reply }, 1);
+    expect(row).toMatchObject({ clientSendId, queuedFrom: stamped._id });
+    expect(row.content.endsWith(SHORTENED_NOTE)).toBe(true);
+    expect(fits(row)).toBe(true);
+    // Cut to the cap with the stamp in it: the old after-the-fact spread
+    // would have pushed the same body over.
+    const { clientSendId: _c, queuedFrom: _q, ...unstamped } = row as typeof row & { clientSendId?: string; queuedFrom?: string };
+    expect(messageRowBytes(unstamped)).toBeGreaterThan(MAX_DOCUMENT_BYTES - 200);
+  });
+
+  test("a near-cap queued row with a 64-char clientSendId fails as a turn that keeps its id; the next one sends", async () => {
+    const t = setup();
+    const { threadId } = await seedThread(t, { status: "complete", content: "done" });
+    const clientSendId = "c".repeat(64);
+    const attachments = Array.from({ length: 50 }, (_, i) => file(i));
+    const base = { threadId, userId: "bob", content: "", attachments, clientSendId, createdAt: Date.now() };
+    const queued = { ...base, content: "a".repeat(MAX_DOCUMENT_BYTES - messageRowBytes(base) - 10) };
+    const queuedId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("queuedMessages", queued);
+      await ctx.db.insert("queuedMessages", { threadId, userId: "bob", content: "and the walk-in?", createdAt: Date.now() + 1 });
+      return id;
+    });
+
+    expect(await t.mutation(internal.messageQueue.drain, { threadId })).toBe(true);
+    const rows = await t.run((ctx) =>
+      ctx.db.query("messages").withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId)).collect(),
+    );
+    const failedUser = rows.find((row) => row.role === "user" && row.content.endsWith(SHORTENED_NOTE));
+    expect(failedUser).toMatchObject({ clientSendId, queuedFrom: queuedId });
+    const { _id: _id, _creationTime: _ct, ...stored } = failedUser!;
+    expect(fits(stored)).toBe(true);
+    expect(rows.some((row) => row.role === "assistant" && row.status === "error" && row.content === QUEUED_TOO_LARGE_MESSAGE)).toBe(true);
+    expect(rows.some((row) => row.role === "user" && row.content === "and the walk-in?")).toBe(true);
+    expect((await counts(t)).queued).toBe(0);
+  });
+
   test("a near-limit legacy queued row with one missing file keeps the two valid files linked, attached and safe from the sweep", async () => {
     const t = setup();
     const { threadId } = await seedThread(t, { status: "complete", content: "done" });
