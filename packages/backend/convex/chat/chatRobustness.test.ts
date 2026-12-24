@@ -187,6 +187,86 @@ describe("retry and stop races", () => {
   });
 });
 
+describe("a refused or no-op reset never voids an approval", () => {
+  const approvedContinuation = (
+    t: T,
+    threadId: Id<"threads">,
+    assistantId: Id<"messages">,
+  ) =>
+    t.run(async (ctx) => {
+      await ctx.db.patch(assistantId, { streamId: "stream-1" });
+      return await ctx.db.insert("agentApprovals", {
+        userId: "bob",
+        threadId,
+        assistantId,
+        agentKey: "chat",
+        agentName: "Chat",
+        integration: "Work Orders",
+        tool: "create_work_order",
+        arguments: "{}",
+        status: "approved",
+        continuation: "queued",
+        continuationStreamId: "stream-1",
+        createdAt: Date.now(),
+        decidedAt: Date.now(),
+      });
+    });
+
+  test("a locked chat's reset is refused and its approval stays approved", async () => {
+    const t = setup();
+    const { threadId, assistantId } = await seedThread(
+      t,
+      { status: "complete", content: "wlk1.aXY.c2VhbGVk" },
+      { locked: true },
+    );
+    const approvalId = await approvedContinuation(t, threadId, assistantId);
+    await expect(
+      t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, {
+        threadId,
+        messageId: assistantId,
+      }),
+    ).rejects.toThrow(/locked/i);
+    expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("approved");
+  });
+
+  test("a reset of a reply that is still running hands it back and keeps the approval", async () => {
+    const t = setup();
+    const { threadId, assistantId } = await seedThread(t, { status: "streaming", content: "" });
+    const approvalId = await approvedContinuation(t, threadId, assistantId);
+    const result = await t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, {
+      threadId,
+      messageId: assistantId,
+    });
+    expect(result.streamId).toBe("stream-1");
+    expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("approved");
+  });
+
+  test("a locked chat's prompt edit is refused and its approval stays approved", async () => {
+    const t = setup();
+    const { threadId, assistantId } = await seedThread(
+      t,
+      { status: "complete", content: "wlk1.aXY.c2VhbGVk" },
+      { locked: true },
+    );
+    const approvalId = await approvedContinuation(t, threadId, assistantId);
+    const promptId = await t.run(async (ctx) => {
+      const prompt = (await ctx.db.query("messages").collect()).find(
+        (row) => row.threadId === threadId && row.role === "user",
+      );
+      await ctx.db.patch(prompt!._id, { approvalContinuation: approvalId });
+      return prompt!._id;
+    });
+    await expect(
+      t.withIdentity(BOB).mutation(api.messages.updateUserMessage, {
+        threadId,
+        messageId: promptId,
+        content: "in the clear",
+      }),
+    ).rejects.toThrow(/locked/i);
+    expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("approved");
+  });
+});
+
 describe("updateAssistantMessage on a locked chat", () => {
   test("is refused and writes nothing (locked replies use lockedThreads.ts)", async () => {
     const t = setup();
