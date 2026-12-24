@@ -97,6 +97,12 @@ export function retryInterrupted(session: RequestSession): RequestSession {
   };
 }
 
+/** Once a restored send fails the form is editable again. An old rejection
+ *  must not unlock a more recent attempt, even one with the same key. */
+export function failedSend(current: RequestSession | null, pending: Promise<void>): RequestSession | null {
+  return current?.pending === pending ? { ...current, pending: undefined } : current;
+}
+
 /** Cancelling a retry discards only its edits. If a separate product was
  *  waiting, go back to the receipt check without deciding it for the user. */
 export function dismissRequest(current: RequestSession | null, requestKey: string): RequestSession | null {

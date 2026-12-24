@@ -16,7 +16,7 @@ import {
   type FormKeeper,
 } from "./kept-form";
 import { EMPTY_DRAFT, type RequestDraft } from "./order-model";
-import { afterConfirmation, dismissRequest, forgetSends, linkedReview, newSession, openRequest, retryInterrupted, trackSend, type RequestSession } from "./request-session";
+import { afterConfirmation, dismissRequest, failedSend, forgetSends, linkedReview, newSession, openRequest, retryInterrupted, trackSend, type RequestSession } from "./request-session";
 
 /* A failed overview read throws into the Orders error screen and unmounts
    the panel. OrdersView, above that screen, keeps the half-typed request
@@ -39,10 +39,12 @@ const TYPED: RequestDraft = {
 
 function deferred() {
   let resolve!: (value: unknown) => void;
-  const promise = new Promise<unknown>((res) => {
+  let reject!: (error: Error) => void;
+  const promise = new Promise<unknown>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 /* OrdersView's route and grant, as its effect applies them. */
@@ -245,6 +247,27 @@ describe("no second copy of a send", () => {
     expect(dismissRequest(back, back!.requestKey)).toBeNull();
     expect(dismissRequest(link, retry.requestKey)).toBe(link);
     expect(dismissRequest(null, retry.requestKey)).toBeNull();
+  });
+
+  test("a failed restored retry unlocks only that send and Cancel still finds the waiting product", async () => {
+    const link = newSession({ title: "Filter B", url: "https://www.amazon.com/dp/B07ZPKBL9V", quantity: "3", rejectedUrl: false });
+    const check = { ...link, interruptedKey: "po_first_send" };
+    const retry = retryInterrupted(check);
+    const send = deferred();
+    trackSend(ANN, retry.requestKey, TYPED, send.promise);
+    erroredWith(retry);
+    const back = mountPanel(keeper, [ann]).session!;
+    const pending = back.pending!;
+    send.reject(new Error("offline"));
+    await expect(pending).rejects.toThrow("offline");
+    const editable = failedSend(back, pending);
+    expect(editable?.draft).toEqual(TYPED);
+    expect(editable?.pending).toBeUndefined();
+    expect(dismissRequest(editable, retry.requestKey)).toEqual(check);
+    const newer = { ...back, pending: new Promise<void>(() => {}) };
+    expect(failedSend(newer, pending)).toBe(newer);
+    expect(failedSend(link, pending)).toBe(link);
+    expect(failedSend(null, pending)).toBeNull();
   });
 
   test("a plain retry closes normally and a pending send is not turned into a receipt check", () => {

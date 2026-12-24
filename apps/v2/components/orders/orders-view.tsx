@@ -58,6 +58,7 @@ import { RequestForm } from "./request-form";
 import {
   afterConfirmation,
   dismissRequest,
+  failedSend,
   forgetSends,
   linkedReview,
   newSession,
@@ -433,6 +434,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                 pending={session.pending}
                 onSubmit={submit}
                 onCancel={dismissForm}
+                onPendingFailed={(pending) => setSession((current) => failedSend(current, pending))}
                 onDraftChange={(draft) => {
                   latestDraft.current = { requestKey: session.requestKey, draft };
                 }}

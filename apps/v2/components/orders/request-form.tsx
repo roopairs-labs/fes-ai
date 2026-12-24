@@ -42,6 +42,7 @@ export function RequestForm({
   onSubmit,
   onCancel,
   onSent,
+  onPendingFailed,
   onStartAnother,
   onDraftChange,
 }: {
@@ -54,6 +55,7 @@ export function RequestForm({
   onCancel: () => void;
   /** The reopened send landed. */
   onSent?: () => void;
+  onPendingFailed?: (pending: Promise<void>) => void;
   /** Leaves the waiting send alone and opens a fresh form with a new key. */
   onStartAnother?: () => void;
   /** Every edit, so the panel can keep the draft if Orders falls over. */
@@ -71,19 +73,20 @@ export function RequestForm({
 
   /* A reopened send stays locked until it settles. Success closes the form;
      a failure filed nothing, so the fields open up again. */
-  const sent = useRef(onSent);
+  const callbacks = useRef({ onSent, onPendingFailed });
   useEffect(() => {
-    sent.current = onSent;
+    callbacks.current = { onSent, onPendingFailed };
   });
   useEffect(() => {
     if (!pending) return;
     let live = true;
     pending.then(
       () => {
-        if (live) sent.current?.();
+        if (live) callbacks.current.onSent?.();
       },
       (error: unknown) => {
         if (!live) return;
+        callbacks.current.onPendingFailed?.(pending);
         setFailure(orderErrorText(error, SEND_FALLBACK));
         setWaiting(false);
         setSaving(false);
