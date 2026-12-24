@@ -1,6 +1,7 @@
 import { askedBrand } from "@whirl/backend/convex/fes/provenance";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
+import { LIMITS } from "@whirl/backend/convex/serviceRequests/validators";
 
 import type { RequestPrefill } from "./request-service-form";
 
@@ -29,7 +30,10 @@ function compact(prefill: RequestPrefill): RequestPrefill | undefined {
 export function listingRequestPrefill(result: FesResultFor<"fes_listings">): RequestPrefill | undefined {
   // New cards keep the flat tool input. Older saved searches used near.zip.
   const zip = zipOf(result.input.zip) ?? nearZip(result.input.near);
-  return compact({ brand: askedBrand(result)?.trim(), zip });
+  // Nearby lists by distance, not brand. Only the form uses this context.
+  const raw = result.tool === "nearby" ? result.input.equipmentBrand : askedBrand(result);
+  const brand = typeof raw === "string" ? raw.trim() : "";
+  return compact({ brand: brand.length <= LIMITS.brand ? brand : undefined, zip });
 }
 
 /** Brand and ZIP from a public locator search. A place search has no ZIP to give. */

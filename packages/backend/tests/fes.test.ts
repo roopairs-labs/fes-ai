@@ -298,6 +298,25 @@ describe("FES tools near a ZIP", () => {
     return { sent, writes, tools };
   }
 
+  test("nearby saves the equipment brand for the form, not as a directory filter or credential", async () => {
+    const { sent, writes, tools } = recordingTools({ ...NEARBY, notes: [] });
+    const input = { zip: "94539", radiusMiles: 10, limit: 3 };
+    for (const equipmentBrand of ["Hobart", "True"]) {
+      const text = await tools.nearby.execute!(
+        { ...input, equipmentBrand },
+        { toolCallId: equipmentBrand, messages: [] } as never,
+      );
+      expect(text).not.toContain(equipmentBrand);
+      expect(writes.at(-1)).toMatchObject({ result: { tool: "nearby", input: { ...input, equipmentBrand } } });
+    }
+    expect(sent).toEqual([{ tool: "nearby", args: input }, { tool: "nearby", args: input }]);
+    const schema = await (tools.nearby.inputSchema as { jsonSchema: unknown }).jsonSchema;
+    expect(schema).toMatchObject({
+      properties: { equipmentBrand: { type: "string", maxLength: 80 } },
+      required: ["zip"],
+    });
+  });
+
   test("find_by_brand sends the ZIP as near and shows the nearest companies first", async () => {
     // The server ranks issuer-listed companies ahead of distance.
     const { sent, writes, tools } = recordingTools({

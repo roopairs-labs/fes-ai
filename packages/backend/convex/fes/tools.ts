@@ -94,6 +94,12 @@ const SPECS: Record<FesToolName, ToolSpec> = {
       properties: {
         zip: ZIP,
         place: PLACE,
+        equipmentBrand: {
+          type: "string",
+          maxLength: 80,
+          description:
+            "Only the equipment brand the user gave for this job, to prefill the service request. This does not filter results or confirm brand service. Use find_by_brand for brand matches.",
+        },
         type: { type: "string", description: CATEGORY_HINT },
         radiusMiles: { type: "integer", minimum: 5, maximum: 250 },
         limit: { type: "integer", minimum: 1, maximum: 25 },
@@ -273,8 +279,8 @@ function serverArgs(
   input: Record<string, unknown>,
 ): Record<string, unknown> {
   if (name === "nearby") {
-    /* nearby takes the ZIP alone; its place only fed the conflict check. */
-    const { place: _place, ...rest } = input;
+    /* Place checks the ZIP. Equipment brand stays on the saved card for the form. */
+    const { place: _place, equipmentBrand: _equipmentBrand, ...rest } = input;
     return rest;
   }
   /* check_coverage takes zip and place as they are (see its spec above). */

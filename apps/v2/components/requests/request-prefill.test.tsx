@@ -31,6 +31,17 @@ describe("request prefill from the search", () => {
     expect(listingRequestPrefill(near)).toEqual({ zip: "94539" });
   });
 
+  test("nearby uses only explicit equipment context, never a company's brands", () => {
+    const near = listing("listings-one");
+    const prefill = (equipmentBrand: unknown) =>
+      listingRequestPrefill({ ...near, input: { zip: "02108", equipmentBrand } });
+    expect(prefill("  Hobart  ")).toEqual({ zip: "02108", brand: "Hobart" });
+    for (const invalid of [undefined, null, 123, "  ", "x".repeat(81)]) {
+      expect(prefill(invalid)).toEqual({ zip: "02108" });
+    }
+    expect(listingRequestPrefill({ ...near, input: { zip: "02108", brand: "Jackson" } })).toEqual({ zip: "02108" });
+  });
+
   test("brand searches hand over the brand, and the ZIP only when the search was given one", () => {
     const hobart = listing("listings-brand");
     expect(listingRequestPrefill(hobart)).toEqual({ brand: "Hobart" });
