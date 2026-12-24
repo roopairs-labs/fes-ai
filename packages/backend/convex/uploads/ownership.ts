@@ -165,12 +165,25 @@ export function clientAttachments<
   T extends { storageId?: Id<"_storage">; url?: string; data?: string },
 >(attachments: readonly T[] | undefined): Omit<T, "url" | "data">[] | undefined {
   if (!attachments) return undefined;
-  return attachments.map(({ url, data, ...attachment }) => {
-    if ((url !== undefined || data !== undefined) && !attachment.storageId) {
+  return attachments.map((sent) => {
+    if (hasUncheckedSource(sent)) {
       throw appError("UPLOAD_NOT_AVAILABLE", UNAVAILABLE);
     }
-    return attachment;
+    return withoutClientSource(sent);
   });
+}
+
+/** A file that says where it lives (`url` or `data`) with no storage id to
+ *  check: refused on a send (clientAttachments), and failed as unavailable
+ *  when a queued row from before that drains (messageQueue.ts). */
+export function hasUncheckedSource(attachment: { storageId?: Id<"_storage">; url?: string; data?: string }): boolean {
+  return (attachment.url !== undefined || attachment.data !== undefined) && !attachment.storageId;
+}
+
+/** The attachment without anything a client said about where it lives. */
+export function withoutClientSource<T extends { url?: string; data?: string }>(attachment: T): Omit<T, "url" | "data"> {
+  const { url: _url, data: _data, ...rest } = attachment;
+  return rest;
 }
 
 /**

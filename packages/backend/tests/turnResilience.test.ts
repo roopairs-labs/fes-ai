@@ -187,3 +187,24 @@ test("a stalled model stream reads as a plain, retryable stop", () => {
   expect(turnErrorMessage(stall)).toBe(STALLED_TURN_MESSAGE);
   expect(STALLED_TURN_MESSAGE).not.toContain("\u2014");
 });
+
+import { MAX_PROVIDER_ERROR_CHARS } from "../convex/inference/turnErrors";
+
+test("a provider's error text is shown at most MAX_PROVIDER_ERROR_CHARS long, never a whole echoed body", () => {
+  const body = `upstream said: ${"<html>internal page ".repeat(200)}`;
+  const streamed = turnErrorMessage(providerStreamError({ code: 502, message: body }));
+  const thrown = turnErrorMessage(new ImageGenerationHttpError(502, body));
+  for (const shown of [streamed, thrown]) {
+    expect(shown.startsWith("AI provider error: ")).toBe(true);
+    const text = shown.slice("AI provider error: ".length);
+    expect(Array.from(text).length).toBeLessThanOrEqual(MAX_PROVIDER_ERROR_CHARS);
+    expect(text.endsWith("\u2026")).toBe(true);
+  }
+  expect(providerStreamError({ message: body }).message.length).toBeLessThanOrEqual(MAX_PROVIDER_ERROR_CHARS);
+  // An emoji at the cut is never split into half a character.
+  const emoji = providerStreamError("\u{1F9CA}".repeat(MAX_PROVIDER_ERROR_CHARS + 5)).message;
+  expect(emoji).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  // Controls: a short message is untouched, a blank one reads as the plain fallback.
+  expect(turnErrorMessage(providerStreamError({ message: "Insufficient credits" }))).toBe("AI provider error: Insufficient credits");
+  expect(turnErrorMessage(providerStreamError({ message: "   " }))).toBe("AI provider error: The model provider returned an error.");
+});

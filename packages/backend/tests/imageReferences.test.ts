@@ -101,3 +101,70 @@ test("control: a public https image is read and inlined", async () => {
   });
   expect(typed!.url.startsWith("data:image/jpeg;base64,")).toBe(true);
 });
+
+/* A generated image the Images API hands back as a link (we never ask for
+   links; OpenRouter returns a signed https storage link when a request
+   does) is an outside address in a provider's reply: https to a public host
+   only, no redirect, a capped read. An item that fails is skipped; none
+   left is an empty response. */
+
+import { callOpenRouterImageGeneration, ImageEmptyResponseError, MAX_GENERATED_IMAGE_BYTES } from "../convex/inference/image";
+
+async function generated(data: object[], onLink: (url: string) => Response) {
+  const calls = stubFetch((url) =>
+    url === "https://openrouter.ai/api/v1/images"
+      ? new Response(JSON.stringify({ data }), { status: 200, headers: { "content-type": "application/json" } })
+      : onLink(url),
+  );
+  const links = () => calls.filter((call) => call.url !== "https://openrouter.ai/api/v1/images");
+  try {
+    const { images } = await callOpenRouterImageGeneration({ apiKey: "k", prompt: "a pump", inputReferences: [] });
+    return { images, links: links(), error: undefined as unknown };
+  } catch (error) {
+    return { images: [], links: links(), error };
+  }
+}
+test.each([
+  ["cloud metadata", "http://169.254.169.254/latest/meta-data/"],
+  ["loopback", "https://127.0.0.1/out.png"],
+  ["a private network", "https://192.168.1.9/out.png"],
+])("a generated image link to %s is never fetched", async (_label, url) => {
+  const result = await generated([{ url, media_type: "image/png" }], () => png(10));
+  expect(result.links).toHaveLength(0);
+  expect(result.error).toBeInstanceOf(ImageEmptyResponseError);
+});
+
+test("a generated image link that redirects is not followed", async () => {
+  const result = await generated([{ url: "https://storage.example.com/out.png" }], () =>
+    new Response(null, { status: 302, headers: { location: "http://169.254.169.254/" } }),
+  );
+  expect(result.links).toHaveLength(1);
+  expect(result.links[0]!.init?.redirect).toBe("manual");
+  expect(result.error).toBeInstanceOf(ImageEmptyResponseError);
+});
+
+test("a generated image link over the cap is not read whole", async () => {
+  const declared = await generated([{ url: "https://storage.example.com/out.png" }], () =>
+    png(10, { "content-length": String(MAX_GENERATED_IMAGE_BYTES + 1) }),
+  );
+  expect(declared.error).toBeInstanceOf(ImageEmptyResponseError);
+  const streamed = await generated([{ url: "https://storage.example.com/out.png" }], () => png(MAX_GENERATED_IMAGE_BYTES + 1));
+  expect(streamed.error).toBeInstanceOf(ImageEmptyResponseError);
+});
+
+test("controls: inline bytes, a data URL and a public https link all come through", async () => {
+  const result = await generated(
+    [
+      { b64_json: btoa("abc"), media_type: "image/png" },
+      { url: `data:image/webp;base64,${btoa("defg")}` },
+      { url: "https://storage.example.com/out.png" },
+    ],
+    () => png(7, { "content-type": "image/jpeg" }),
+  );
+  expect(result.error).toBeUndefined();
+  expect(result.images.map((image) => [image.mediaType, image.blob.size])).toEqual([
+    ["image/png", 3],
+    ["image/webp", 4],
+    ["image/jpeg", 7],
+  ]);
+});
