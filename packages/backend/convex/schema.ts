@@ -9,6 +9,7 @@ import { agentTables } from "./agentKit/tables";
 import { membershipTables } from "./membership/tables";
 import { serviceRequestTables } from "./serviceRequests/tables";
 import { modulePreferenceTables } from "./modulePreferences/tables";
+import { workspaceModuleTables } from "./workspaceModules/tables";
 import {
   composioInstallValidator,
   legacyComposioInstallValidator,
@@ -42,6 +43,7 @@ export default defineSchema({
   ...membershipTables,
   ...serviceRequestTables,
   ...modulePreferenceTables,
+  ...workspaceModuleTables,
   threads: defineTable({
     userId: v.string(),
     title: v.string(),

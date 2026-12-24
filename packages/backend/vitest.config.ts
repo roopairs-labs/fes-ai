@@ -18,6 +18,7 @@ export default defineConfig({
       "convex/serviceRequests/**/*.test.ts",
       "convex/membership/**/*.test.ts",
       "convex/modulePreferences/**/*.test.ts",
+      "convex/workspaceModules/**/*.test.ts",
     ],
   },
 });

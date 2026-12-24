@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { mutation, query, requireMember } from "../membership/guard";
+import { requireModule } from "../workspaceModules";
 import {
   LIMITS,
   normalizeServiceRequest,
@@ -54,6 +55,7 @@ export const create = mutation({
   args: serviceRequestInputFields,
   handler: async (ctx, args) => {
     const member = await requireMember(ctx);
+    await requireModule(ctx, member, "requests");
     const { workspaceId, requestKey, threadId, ...input } = args;
     if (workspaceId !== member.workspaceId) {
       throw new ConvexError({
@@ -93,6 +95,7 @@ export const list = query({
   args: { status: v.optional(serviceRequestStatusValidator) },
   handler: async (ctx, { status }) => {
     const member = await requireMember(ctx);
+    await requireModule(ctx, member, "requests");
     const rows = await ctx.db
       .query("serviceRequests")
       .withIndex("by_workspace_updated", (q) => q.eq("workspaceId", member.workspaceId))
@@ -107,6 +110,7 @@ export const get = query({
   args: { id: v.id("serviceRequests") },
   handler: async (ctx, { id }) => {
     const member = await requireMember(ctx);
+    await requireModule(ctx, member, "requests");
     const row = await loadInWorkspace(ctx, id, member.workspaceId);
     if (!row) return null;
     return { ...row, mine: row.createdBy === member.userId };
@@ -120,6 +124,7 @@ async function changeStatus(
   rawNote: string | undefined,
 ): Promise<void> {
   const member = await requireMember(ctx);
+  await requireModule(ctx, member, "requests");
   const row = await loadInWorkspace(ctx, id, member.workspaceId);
   if (!row) throw new ConvexError({ code: "NOT_FOUND", message: "That request isn't here." });
   const problem = statusChangeProblem({
