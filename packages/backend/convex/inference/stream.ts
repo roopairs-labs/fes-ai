@@ -687,12 +687,13 @@ export async function runAssistantTurn(
     );
     if (!claim.ok && claim.reason === "access") {
       // The seat went between the turn's first check and this claim. The
-      // claim counted nothing; settle the reply with the access notice the
-      // same way the turn's opening check does, and send no model request.
+      // claim counted nothing; settle the reply with the access notice
+      // unconditionally (a re-read could see a quick re-seat and leave the
+      // reply pending), and send no model request.
       access.deny();
       console.warn("assistant_turn_access_ended", { streamId });
       await retryTransient(() =>
-        ctx.runMutation(internal.membership.turnAccess.endTurnIfAccessLost, {
+        ctx.runMutation(internal.membership.turnAccess.settleAccessEnded, {
           streamId,
           userId,
         }),

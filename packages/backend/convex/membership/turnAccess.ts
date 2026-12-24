@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import { internalMutation, internalQuery } from "../_generated/server";
+import { internalMutation, internalQuery, type MutationCtx } from "../_generated/server";
 import { drainQueuedMessages } from "../messageQueue";
 import { settledPhases } from "../validators";
 import { ACCESS_ENDED_NOTICE, isStillAllowed } from "./guard";
@@ -40,6 +40,32 @@ export const endTurnIfAccessLost = internalMutation({
   returns: v.boolean(),
   handler: async (ctx, { streamId, userId }) => {
     if (await isStillAllowed(ctx, userId)) return true;
+    await settleWithAccessNotice(ctx, streamId, userId);
+    return false;
+  },
+});
+
+/**
+ * Internal: settle the reply with ACCESS_ENDED_NOTICE unconditionally. For a
+ * caller that already saw a denial inside its own transaction (the free-tier
+ * claim): re-reading the seat here could find it restored a moment later
+ * and leave the reply pending forever.
+ */
+export const settleAccessEnded = internalMutation({
+  args: { streamId: v.string(), userId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { streamId, userId }) => {
+    await settleWithAccessNotice(ctx, streamId, userId);
+    return null;
+  },
+});
+
+async function settleWithAccessNotice(
+  ctx: MutationCtx,
+  streamId: string,
+  userId: string,
+): Promise<void> {
+  {
     const message = await ctx.db
       .query("messages")
       .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
@@ -57,6 +83,5 @@ export const endTurnIfAccessLost = internalMutation({
       // Queued messages start their own turns, which end here the same way.
       await drainQueuedMessages(ctx, message.threadId);
     }
-    return false;
-  },
-});
+  }
+}
