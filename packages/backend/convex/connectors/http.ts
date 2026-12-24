@@ -88,6 +88,7 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
         serverId: row._id,
         attemptId: check.attemptId,
         connectedAccountId: spend.connectedAccountId,
+        userId: row.userId,
       });
     } catch (error) {
       console.warn("[connectors] couldn't queue cleanup for a refused sign-in", error);

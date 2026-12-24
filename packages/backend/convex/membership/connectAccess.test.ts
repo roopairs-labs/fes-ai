@@ -385,3 +385,108 @@ describe("Composio connect and the seat", () => {
     expect(row?.composio).toMatchObject({ status: "pending" });
   });
 });
+
+describe("the orphaned-account cleanup worker", () => {
+  /** A Composio fake whose DELETE answers come from `deletes`, in order. */
+  function fakeDeletes(deletes: number[]) {
+    const sent: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if ((init?.method ?? "GET") === "DELETE") {
+          sent.push(url.pathname.replace("/api/v3.1", ""));
+          const status = deletes.shift() ?? 200;
+          return new Response(JSON.stringify(status < 300 ? { success: true } : { error: { message: "no" } }), {
+            status,
+          });
+        }
+        return new Response("{}", { status: 404 });
+      }),
+    );
+    return sent;
+  }
+  const retries = async (t: T) =>
+    (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())).filter(
+      (job) => job.name.includes("deleteOrphanedAccount") && job.state.kind === "pending",
+    );
+  const run = (t: T) =>
+    t.action(internal.connectors.flow.deleteOrphanedAccount, {
+      connectedAccountId: "ca_1",
+      userId: "alice",
+    });
+
+  async function connectorWith(t: T, composio: Record<string, unknown>) {
+    await t.run((ctx) =>
+      ctx.db.insert("mcpServers", {
+        userId: "alice",
+        name: "Gmail",
+        url: MCP_URL,
+        enabled: true,
+        authMode: "headers",
+        headers: [],
+        composio: { toolkit: "gmail", status: "connected", sessionId: "trs_1", ...composio },
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      } as never),
+    );
+  }
+
+  test("skips an account that has since become committed on a row", async () => {
+    const t = setup();
+    await connectorWith(t, { connectedAccountId: "ca_1" });
+    const sent = fakeDeletes([]);
+    await run(t);
+    expect(sent).toEqual([]);
+    expect(await retries(t)).toEqual([]);
+  });
+
+  test("skips an account a live, unspent attempt still points at", async () => {
+    const t = setup();
+    await connectorWith(t, {
+      status: "pending",
+      attempt: { id: "att_2", connectedAccountId: "ca_1", startedAt: Date.now() },
+    });
+    const sent = fakeDeletes([]);
+    await run(t);
+    expect(sent).toEqual([]);
+  });
+
+  test("retries once after a 5xx, then stops when the delete succeeds", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const sent = fakeDeletes([503, 200]);
+    await run(t);
+    expect(sent).toEqual(["/connected_accounts/ca_1"]);
+    const pending = await retries(t);
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.args[0]).toMatchObject({ connectedAccountId: "ca_1", retry: 1 });
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(sent).toEqual(["/connected_accounts/ca_1", "/connected_accounts/ca_1"]);
+    expect(await retries(t)).toEqual([]);
+  });
+
+  test("stops on a 404: the account is already gone", async () => {
+    const t = setup();
+    const sent = fakeDeletes([404]);
+    await run(t);
+    expect(sent).toEqual(["/connected_accounts/ca_1"]);
+    expect(await retries(t)).toEqual([]);
+  });
+
+  test("gives up after the last retry", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const t = setup();
+    const sent = fakeDeletes([500, 500, 500, 500, 500]);
+    await run(t);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(sent).toHaveLength(4);
+    expect(await retries(t)).toEqual([]);
+  });
+});

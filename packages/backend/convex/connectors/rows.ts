@@ -203,6 +203,7 @@ async function queueOrphanCleanup(
   install: ComposioInstall | null,
   connectedAccountId: string,
   attemptId: string,
+  userId: string,
 ): Promise<boolean> {
   if (connectedAccountId === install?.connectedAccountId) return false;
   const current = install?.attempt;
@@ -211,9 +212,43 @@ async function queueOrphanCleanup(
   }
   await ctx.scheduler.runAfter(0, internal.connectors.flow.deleteOrphanedAccount, {
     connectedAccountId,
+    userId,
   });
   return true;
 }
+
+/**
+ * Whether a provider account is still in use anywhere, checked by the
+ * cleanup worker right before each delete: the committed account of ANY
+ * connector row (index lookup), or the account of an attempt that hasn't
+ * been handed to cleanup (a live sign-in, or one spent and still
+ * finishing). Attempt accounts are minted for the row owner's own session,
+ * so only that owner's rows can hold such an attempt; there is no index on
+ * the attempt, so it's a bounded scan of the owner's rows (by_user).
+ */
+export const orphanStillReferenced = internalQuery({
+  args: { connectedAccountId: v.string(), userId: v.string() },
+  handler: async (ctx, { connectedAccountId, userId }): Promise<boolean> => {
+    const committed = await ctx.db
+      .query("mcpServers")
+      .withIndex("by_composio_connectedAccountId", (q) =>
+        q.eq("composio.connectedAccountId", connectedAccountId),
+      )
+      .first();
+    if (committed) return true;
+    const rows = await ctx.db
+      .query("mcpServers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .take(500);
+    return rows.some((row) => {
+      const attempt = currentInstall(row)?.attempt;
+      return (
+        attempt?.connectedAccountId === connectedAccountId &&
+        attempt.cleanupQueuedAt === undefined
+      );
+    });
+  },
+});
 
 /**
  * Spend an attempt on its first callback, atomically.
@@ -248,7 +283,13 @@ export const useAttempt = internalMutation({
       await patchInstall(ctx, row, { ...install, attempt: { ...attempt, usedAt: now } });
       return { status: "fresh", connectedAccountId: attempt.connectedAccountId };
     }
-    const queued = await queueOrphanCleanup(ctx, install, attempt.connectedAccountId, attempt.id);
+    const queued = await queueOrphanCleanup(
+      ctx,
+      install,
+      attempt.connectedAccountId,
+      attempt.id,
+      row.userId,
+    );
     await patchInstall(ctx, row, {
       ...install,
       attempt: { ...attempt, usedAt: now, ...(queued ? { cleanupQueuedAt: now } : {}) },
@@ -273,6 +314,8 @@ export const cleanupSpentAttempt = internalMutation({
     serverId: v.id("mcpServers"),
     attemptId: v.string(),
     connectedAccountId: v.string(),
+    /** The row owner, from the row the callback read (the row may be gone). */
+    userId: v.string(),
   },
   handler: async (ctx, args): Promise<boolean> => {
     const row = await ctx.db.get(args.serverId);
@@ -280,7 +323,9 @@ export const cleanupSpentAttempt = internalMutation({
     const attempt = install?.attempt;
     if (row && install && attempt?.id === args.attemptId) {
       if (attempt.usedAt === undefined || attempt.cleanupQueuedAt !== undefined) return false;
-      if (!(await queueOrphanCleanup(ctx, install, attempt.connectedAccountId, attempt.id))) {
+      if (
+        !(await queueOrphanCleanup(ctx, install, attempt.connectedAccountId, attempt.id, row.userId))
+      ) {
         return false;
       }
       await patchInstall(ctx, row, {
@@ -289,7 +334,13 @@ export const cleanupSpentAttempt = internalMutation({
       });
       return true;
     }
-    return await queueOrphanCleanup(ctx, install, args.connectedAccountId, args.attemptId);
+    return await queueOrphanCleanup(
+      ctx,
+      install,
+      args.connectedAccountId,
+      args.attemptId,
+      row?.userId ?? args.userId,
+    );
   },
 });
 
