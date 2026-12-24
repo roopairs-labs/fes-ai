@@ -11,7 +11,13 @@ import {
   threadAudiencesEnabled,
   type ThreadCapability,
 } from "./threadAccess";
-import { isTeamMember, teamIdsFor } from "./teams";
+import {
+  MAX_ACTIVE_TEAMS_PER_MEMBER,
+  addTeamMember,
+  isTeamMember,
+  removeTeamMember,
+  teamIdsFor,
+} from "./teams";
 
 /* Slice 1 of docs/fes/workspaces-sharing-onboarding.md: the one thread
    access function. Two promises are pinned here:
@@ -469,6 +475,7 @@ describe("teams", () => {
           teamId,
           workspaceId,
           userId,
+          active: !removedAt,
           addedBy: "ann",
           addedAt: now,
           ...(removedAt ? { removedAt } : {}),
@@ -576,3 +583,127 @@ describe("teams", () => {
     });
   });
 });
+
+describe("team membership rows", () => {
+  async function world() {
+    const t = setup();
+    const acme = await seedCompany(t, "Acme HVAC", [
+      ["ann", "owner"],
+      ["cat", "member"],
+    ]);
+    await seedCompany(t, "Beta Refrigeration", [["gus", "owner"]]);
+    const makeTeams = (count: number, archived = false) =>
+      t.run(async (ctx) => {
+        const ids: Id<"teams">[] = [];
+        for (let i = 0; i < count; i += 1) {
+          ids.push(
+            await ctx.db.insert("teams", {
+              workspaceId: acme,
+              name: `Crew ${i}`,
+              createdBy: "ann",
+              createdAt: i,
+              ...(archived ? { archivedAt: 1 } : {}),
+            }),
+          );
+        }
+        return ids;
+      });
+    return { t, acme, makeTeams };
+  }
+
+  async function rowsFor(t: T, userId: string) {
+    return await t.run(async (ctx) =>
+      (await ctx.db.query("teamMembers").collect()).filter((row) => row.userId === userId),
+    );
+  }
+
+  test("many removed memberships never crowd out an active one", async () => {
+    const { t, acme, makeTeams } = await world();
+    const old = await makeTeams(MAX_ACTIVE_TEAMS_PER_MEMBER + 70);
+    const [current] = await makeTeams(1);
+    await t.run(async (ctx) => {
+      for (const teamId of old) {
+        await addTeamMember(ctx, { teamId, userId: "cat", addedBy: "ann" });
+        await removeTeamMember(ctx, { teamId, userId: "cat", removedBy: "ann" });
+      }
+      await addTeamMember(ctx, { teamId: current!, userId: "cat", addedBy: "ann" });
+    });
+    expect(
+      await t.run(async (ctx) => teamIdsFor(ctx, { workspaceId: acme, userId: "cat" })),
+    ).toEqual([current]);
+    expect(
+      await t.run(async (ctx) => isTeamMember(ctx, { teamId: current!, userId: "cat" })),
+    ).toBe(true);
+    expect(await t.run(async (ctx) => isTeamMember(ctx, { teamId: old[0]!, userId: "cat" }))).toBe(
+      false,
+    );
+  });
+
+  test("remove then re-add reuses the one row, and adding twice is a no-op", async () => {
+    const { t, acme, makeTeams } = await world();
+    const [teamId] = await makeTeams(1);
+    const ids = await t.run(async (ctx) => {
+      const first = await addTeamMember(ctx, { teamId: teamId!, userId: "cat", addedBy: "ann" });
+      const again = await addTeamMember(ctx, { teamId: teamId!, userId: "cat", addedBy: "ann" });
+      await removeTeamMember(ctx, { teamId: teamId!, userId: "cat", removedBy: "ann" });
+      await removeTeamMember(ctx, { teamId: teamId!, userId: "cat", removedBy: "ann" });
+      const removed = await isTeamMember(ctx, { teamId: teamId!, userId: "cat" });
+      const back = await addTeamMember(ctx, { teamId: teamId!, userId: "cat", addedBy: "ann" });
+      return { first, again, back, removed };
+    });
+    expect(ids.again).toBe(ids.first);
+    expect(ids.back).toBe(ids.first);
+    expect(ids.removed).toBe(false);
+    const rows = await rowsFor(t, "cat");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.active).toBe(true);
+    expect(rows[0]!.removedAt).toBeUndefined();
+    expect(rows[0]!.removedBy).toBeUndefined();
+    expect(
+      await t.run(async (ctx) => teamIdsFor(ctx, { workspaceId: acme, userId: "cat" })),
+    ).toEqual([teamId]);
+  });
+
+  test("the active-team cap holds, and removal frees a slot", async () => {
+    const { t, makeTeams } = await world();
+    const teams = await makeTeams(MAX_ACTIVE_TEAMS_PER_MEMBER + 1);
+    const outcome = await t.run(async (ctx) => {
+      for (const teamId of teams.slice(0, MAX_ACTIVE_TEAMS_PER_MEMBER)) {
+        await addTeamMember(ctx, { teamId, userId: "cat", addedBy: "ann" });
+      }
+      const last = teams[MAX_ACTIVE_TEAMS_PER_MEMBER]!;
+      const over = await failureCode(addTeamMember(ctx, { teamId: last, userId: "cat", addedBy: "ann" }));
+      await removeTeamMember(ctx, { teamId: teams[0]!, userId: "cat", removedBy: "ann" });
+      const after = await failureCode(addTeamMember(ctx, { teamId: last, userId: "cat", addedBy: "ann" }));
+      return { over, after };
+    });
+    expect(outcome).toEqual({ over: "TEAM_LIMIT", after: null });
+  });
+
+  test("only active seats in the team's workspace can be added, and not to archived teams", async () => {
+    const { t, makeTeams } = await world();
+    const [teamId] = await makeTeams(1);
+    const [archived] = await makeTeams(1, true);
+    const codes = await t.run(async (ctx) => ({
+      outsider: await failureCode(addTeamMember(ctx, { teamId: teamId!, userId: "gus", addedBy: "ann" })),
+      nobody: await failureCode(addTeamMember(ctx, { teamId: teamId!, userId: "nobody", addedBy: "ann" })),
+      archived: await failureCode(addTeamMember(ctx, { teamId: archived!, userId: "cat", addedBy: "ann" })),
+    }));
+    expect(codes).toEqual({
+      outsider: "NOT_IN_WORKSPACE",
+      nobody: "NOT_IN_WORKSPACE",
+      archived: "TEAM_NOT_FOUND",
+    });
+    expect(await rowsFor(t, "gus")).toHaveLength(0);
+  });
+});
+
+async function failureCode(promise: Promise<unknown>): Promise<string | null> {
+  try {
+    await promise;
+    return null;
+  } catch (error) {
+    const data = (error as { data?: { code?: string } }).data;
+    return data?.code ?? `UNCODED: ${(error as Error).message}`;
+  }
+}

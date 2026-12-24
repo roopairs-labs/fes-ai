@@ -2,7 +2,7 @@
 
 Status: design plus slice 1 on `fes/workspace-sharing` (base `origin/main` 5390e3a). Written Dec 24, 2026 (PST).
 Scope owner: this branch owns chat audience, the sharing backend and UI, guest invites and audited admin reads.
-Not owned here: chat-first onboarding, module entitlements (`workspaceModules`), personal navigation and module preferences (`userPreferences`, mobile). The purchasing chat builds those on `fes/chat-onboarding`; this doc only points to them.
+Not owned here: chat-first onboarding, module entitlements (`workspaceModules`), personal navigation and module preferences (`modulePreferences`, mobile). The purchasing chat builds those (onboarding landed on main in bb2ed6c); this doc only points to them.
 
 Sources: David's decisions in the session copy of `convex-standard.md` ("Modules (planned)" to the end), `docs/fes/convex-standard.md` (R1 to R10), `docs/fes/beta-core-sources.md`, the code at 5390e3a, and Claude's [share a chat with specific people](https://support.claude.com/en/articles/16762496-share-a-chat-with-specific-people).
 
@@ -61,7 +61,8 @@ Expired is derived from `expiresAt` at read time, never stored. Guest reads and 
 
 Owned by this branch (agreed with the purchasing chat, which does not model teams). New tables in `sharing/tables.ts`.
 `teams`: `workspaceId`, `name`, `createdBy`, `createdAt`, `archivedAt?`; index `by_workspace`.
-`teamMembers`: `teamId`, `workspaceId` (copied from the team), `userId`, `addedBy`, `addedAt`, `removedAt?`; indexes `by_team_user`, `by_workspace_user`, `by_team`.
+`teamMembers`: `teamId`, `workspaceId` (copied from the team), `userId`, `active`, `addedBy`, `addedAt`, `removedAt?`, `removedBy?`; indexes `by_team_user`, `by_workspace_user_active` ["workspaceId", "userId", "active"], `by_team_active` ["teamId", "active"].
+One row per (team, user), ever: removing sets `active: false`; adding again reactivates that row (`addTeamMember`), so removed history cannot crowd out an active team or create a duplicate. Cap: a person can be on at most `MAX_ACTIVE_TEAMS_PER_MEMBER` (50) active teams per workspace; `addTeamMember` refuses past it with `TEAM_LIMIT`.
 
 Contract for callers, including the module entitlement work (`sharing/teams.ts`):
 
@@ -72,14 +73,15 @@ isTeamMember(ctx, { teamId, userId }): Promise<boolean>
 
 - Both work in query and mutation ctx and never write.
 - Scoped to the person's active seat: if `activeMembershipFor(userId)` is not in that workspace (no seat, removed seat, seat elsewhere), the answer is `[]` / `false`.
-- Only active rows: a `teamMembers` row with `removedAt`, an archived team, or a row whose `workspaceId` differs from its team's is ignored.
-- Indexed and bounded: `teamIdsFor` reads `by_workspace_user` with `take(100)`; `isTeamMember` reads the team plus `by_team_user`. No scans.
+- Only active rows: an inactive `teamMembers` row, an archived team, or a row whose `workspaceId` differs from its team's is ignored.
+- Indexed and bounded on active rows only: `teamIdsFor` reads `by_workspace_user_active` (active true) with `take(50)`, the cap; `isTeamMember` reads the team plus the single `by_team_user` row. No scans.
+- Writers `addTeamMember` / `removeTeamMember` (plain helpers, idempotent) check the target's active seat and the cap; the admin role check belongs to the slice 5 mutations that call them.
 - Platform admins get no special case.
 - Writers (create team, add, remove, archive) come in slice 5 as internal mutations behind admin role checks, shared by chat and screens.
 
-### 3.5 `workspaceModules`, `userPreferences`
+### 3.5 `workspaceModules`, `modulePreferences`
 
-Owned by the purchasing chat on `fes/chat-onboarding`. This design relies on one rule from them: nothing in `userPreferences` is read by the thread access function.
+Owned by the purchasing chat (landed on main in bb2ed6c). This design relies on one rule from them: nothing in `modulePreferences` (keyed by workspaceId and userId) is read by the thread access function.
 
 ### 3.6 `adminReadAudit` (slice 1, table only)
 
@@ -167,7 +169,7 @@ Admin read stays disabled (`ADMIN_READ_SHIPPED = false`) until all of this ships
 
 ## 8. Chat-first onboarding
 
-Owned by the purchasing chat on `fes/chat-onboarding`. Contract this branch provides for it:
+Owned by the purchasing chat (landed on main in bb2ed6c). Contract this branch provides for it:
 - Sharing actions are internal mutations: `sharing/audience.setAudienceInternal`, `sharing/participants.addInternal`, `sharing/guests.inviteInternal`. The share popover and the chat tool both call these, so neither is second class.
 - In chat, the model proposes an inline choice ("Share with Ana only" / "Share with the whole workspace"); the click runs the mutation. No write from model text.
 - The disclosure ("everything in this chat, from the start, becomes visible") renders in both the popover and the inline chat card before the click.
@@ -176,7 +178,7 @@ Owned by the purchasing chat on `fes/chat-onboarding`. Contract this branch prov
 
 Every slice: flags default off, backend bun suite, vitest twice in parallel mode, tsc for backend and apps/v2, apps/v2 bun test, gitleaks on the range.
 
-1. **Schema and access function (this branch).** Optional `threads.workspaceId`, `threads.audience`, index; `adminReadAudit`; `sharing/threadAccess.ts`; `teams`, `teamMembers` and `sharing/teams.ts` (teamIdsFor, isTeamMember) with the Team read grant; wire threads.ts, messages.ts, messageQueue.ts and agents.ts; `tests/threadAccessCoverage.test.ts` fails on any new hand-written owner check. Tests: existing threads (no new fields) behave identically for owner and stranger on every wired function; share links unchanged; decision function denies cross-workspace, personal, locked, incognito, platform admin; flag off denies everything but owner; admin read constant is false.
+1. **Schema and access function (this branch).** Optional `threads.workspaceId`, `threads.audience`, index; `adminReadAudit`; `sharing/threadAccess.ts`; `teams`, `teamMembers` and `sharing/teams.ts` (teamIdsFor, isTeamMember, addTeamMember, removeTeamMember) with the Team read grant; wire threads.ts, messages.ts, messageQueue.ts and agents.ts; `tests/threadAccessCoverage.test.ts` fails on any new hand-written owner check. Tests: existing threads (no new fields) behave identically for owner and stranger on every wired function; share links unchanged; decision function denies cross-workspace, personal, locked, incognito, platform admin; flag off denies everything but owner; admin read constant is false.
 2. **Wire every call site.** Remaining list in 4.1 through the function. Tests: lint test that fails on `thread.userId !==` outside an allowlist; owner and stranger matrix per function.
 3. **Audience writes and picker UI** behind `FES_THREAD_AUDIENCES`. New chats get `workspaceId` only after section 6 ships (stamping it is what makes a chat admin readable). Tests: workspace member of A reads a Workspace chat, member of B denied, removed member denied, personal chat never changes audience without an explicit move.
 4. **Selected people** (`threadParticipants`, "Shared with me" paginated list, full-history disclosure). Tests: participant reads and posts, turn runs as the poster with the poster's connectors, removal cuts access mid-turn (R5).
