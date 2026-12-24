@@ -17,6 +17,7 @@ import {
 } from "@/lib/connectors-data";
 import { useOAuthResult } from "@/lib/integrations-data";
 import { showToast } from "@/lib/toasts";
+import { hiddenRemindersText } from "@/lib/connector-status";
 import {
   SettingsCard,
   SettingsGroupHeader,
@@ -64,6 +65,9 @@ export function ConnectorsSection() {
     });
   }
   const others = [...otherBySlug.values()];
+  const hiddenText = overview
+    ? hiddenRemindersText(overview.hiddenRevocations, overview.hiddenRevocationsCapped)
+    : null;
 
   return (
     <>
@@ -121,6 +125,9 @@ export function ConnectorsSection() {
           </section>
         ) : (
           <>
+            {hiddenText && (
+              <p className="text-[12px] text-muted-foreground">{hiddenText}</p>
+            )}
             <section>
               <SettingsGroupHeader
                 title="Popular with service companies"

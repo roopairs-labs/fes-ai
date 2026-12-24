@@ -1004,6 +1004,34 @@ describe("session pinning", () => {
     expect(await states()).toEqual(["removed"]);
   });
 
+  test("more than 50 unresolved reminders in one state report how many are hidden", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 55; i++) {
+        await ctx.db.insert("composioCleanup", {
+          kind: "account",
+          providerId: `ca_f_${i}`,
+          userId: alice.subject,
+          revoke: true,
+          revokeState: "failed",
+          committed: true,
+          toolkit: "gmail",
+          name: "Gmail",
+          attempts: 1,
+          createdAt: i,
+          failedAt: i,
+          deletedAt: i,
+          lastError: "x",
+        });
+      }
+    });
+    const view = await t.withIdentity(alice).query(api.connectors.overview.overview, {});
+    expect(view.revocations).toHaveLength(50);
+    expect(view).toMatchObject({ hiddenRevocations: 5, hiddenRevocationsCapped: false });
+    // The newest 50 show; the 5 oldest are the hidden ones.
+    expect(Math.min(...view.revocations.map((r) => r.at))).toBe(5);
+  });
+
   test("a failed reminder shows next to a new live connection for the same app", async () => {
     const t = convexTest(schema, modules);
     await t.run((ctx) =>

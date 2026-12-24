@@ -10,6 +10,7 @@ import {
   reminderDismissable,
   reminderLine,
   reminderWhen,
+  hiddenRemindersText,
 } from "./connector-status";
 
 const base = { name: "Gmail", fallback: "Email" };
@@ -64,6 +65,15 @@ describe("connector status line", () => {
     expect(when).toContain("3:05 PM");
     expect(reminderLine("Gmail", "failed", true, "Dec 24, 3:05 PM").text).toBe(
       "Previous Gmail account (disconnected Dec 24, 3:05 PM): we couldn't confirm access was removed. Revoke it in Gmail's settings.",
+    );
+  });
+
+  test("reminders held back past the limit read as +N more", () => {
+    expect(hiddenRemindersText(0, false)).toBeNull();
+    expect(hiddenRemindersText(1, false)).toBe("+1 more reminder not shown. Dismiss older ones to see them.");
+    expect(hiddenRemindersText(5, false)).toBe("+5 more reminders not shown. Dismiss older ones to see them.");
+    expect(hiddenRemindersText(200, true)).toBe(
+      "+200 or more reminders not shown. Dismiss older ones to see them.",
     );
   });
 

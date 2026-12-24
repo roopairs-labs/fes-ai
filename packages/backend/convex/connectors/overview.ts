@@ -72,8 +72,19 @@ function displayStatus(row: Doc<"mcpServers">): DisplayStatus {
   return install.status;
 }
 
-/** Most entries Settings reads per revoke state (newest first). */
+/** Most entries Settings shows per revoke state (newest first). */
 const REVOCATION_SCAN_LIMIT = 50;
+/** How far past the limit unresolved entries are counted for "+N more". */
+const REVOCATION_COUNT_LIMIT = 250;
+
+export type RevocationsOverview = {
+  revocations: RevocationView[];
+  /** Unresolved reminders (pending, partial, failed) past the per-state
+   *  limit, so Settings can say "+N more". `hiddenCapped`: at least that
+   *  many (counting stops at REVOCATION_COUNT_LIMIT per state). */
+  hidden: number;
+  hiddenCapped: boolean;
+};
 
 const VIEW_STATE = {
   pending: "removing",
@@ -92,26 +103,30 @@ const VIEW_STATE = {
 async function revocationsFor(
   ctx: { db: QueryCtx["db"] },
   userId: string,
-): Promise<RevocationView[]> {
-  const read = (revokeState: keyof typeof VIEW_STATE) =>
+): Promise<RevocationsOverview> {
+  const read = (revokeState: keyof typeof VIEW_STATE, limit: number) =>
     ctx.db
       .query("composioCleanup")
       .withIndex("by_user_revoke_state", (q) =>
         q.eq("userId", userId).eq("dismissedAt", undefined).eq("revokeState", revokeState),
       )
       .order("desc")
-      .take(REVOCATION_SCAN_LIMIT);
-  const [pending, partial, failed, removed] = await Promise.all([
-    read("pending"),
-    read("partial"),
-    read("failed"),
-    read("removed"),
+      .take(limit);
+  const [pendingAll, partialAll, failedAll, removed] = await Promise.all([
+    read("pending", REVOCATION_COUNT_LIMIT),
+    read("partial", REVOCATION_COUNT_LIMIT),
+    read("failed", REVOCATION_COUNT_LIMIT),
+    read("removed", REVOCATION_SCAN_LIMIT),
   ]);
+  const unresolved = [pendingAll, partialAll, failedAll];
+  const hidden = unresolved.reduce((n, all) => n + Math.max(0, all.length - REVOCATION_SCAN_LIMIT), 0);
+  const hiddenCapped = unresolved.some((all) => all.length >= REVOCATION_COUNT_LIMIT);
+  const [pending, partial, failed] = unresolved.map((all) => all.slice(0, REVOCATION_SCAN_LIMIT));
   const newestRemoved = new Map<string, Doc<"composioCleanup">>();
   for (const entry of removed) {
     if (entry.toolkit && !newestRemoved.has(entry.toolkit)) newestRemoved.set(entry.toolkit, entry);
   }
-  return [...pending, ...partial, ...failed, ...newestRemoved.values()]
+  const revocations = [...pending!, ...partial!, ...failed!, ...newestRemoved.values()]
     .filter((entry) => entry.kind === "account" && entry.toolkit && entry.revokeState)
     .sort((a, b) => b._creationTime - a._creationTime)
     .map((entry) => ({
@@ -121,6 +136,7 @@ async function revocationsFor(
       state: VIEW_STATE[entry.revokeState!],
       at: entry.createdAt,
     }));
+  return { revocations, hidden, hiddenCapped };
 }
 
 export const overview = query({
@@ -164,8 +180,18 @@ export const overview = query({
         canRevoke: install.connectedAccountId !== undefined,
       });
     }
-    const revocations = identity ? await revocationsFor(ctx, identity.subject) : [];
-    return { configured, signedIn: identity !== null, curated, connections, revocations };
+    const { revocations, hidden, hiddenCapped } = identity
+      ? await revocationsFor(ctx, identity.subject)
+      : { revocations: [], hidden: 0, hiddenCapped: false };
+    return {
+      configured,
+      signedIn: identity !== null,
+      curated,
+      connections,
+      revocations,
+      hiddenRevocations: hidden,
+      hiddenRevocationsCapped: hiddenCapped,
+    };
   },
 });
 

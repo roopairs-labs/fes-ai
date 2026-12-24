@@ -98,6 +98,15 @@ export function reminderWhen(at: number, locale?: string, timeZone?: string): st
   }).format(at);
 }
 
+/** The "+N more" line when Settings holds back unresolved reminders past
+ *  its per-state limit; null when nothing is hidden. */
+export function hiddenRemindersText(hidden: number, capped: boolean): string | null {
+  if (hidden <= 0) return null;
+  const count = capped ? `+${hidden} or more` : `+${hidden} more`;
+  const noun = hidden === 1 && !capped ? "reminder" : "reminders";
+  return `${count} ${noun} not shown. Dismiss older ones to see them.`;
+}
+
 /** A reminder can be dismissed once settled; a pending one can't. */
 export function reminderDismissable(state: ReminderState): boolean {
   return state !== "removing";
