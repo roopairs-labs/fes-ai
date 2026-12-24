@@ -196,3 +196,51 @@ describe("an old attempt only cleans up its own state", () => {
     clearLockedTurn("row2", fresh);
   });
 });
+
+describe("an attempt replaced while it is mid-stream", () => {
+  test("the old one paints nothing more and doesn't release the new controller", async () => {
+    // A body this test feeds by hand. It ignores the abort signal on
+    // purpose, so the old reader keeps receiving lines after it is
+    // replaced: only the ownership check stands between it and the buffer.
+    let push!: (line: object) => void;
+    let end!: () => void;
+    globalThis.fetch = (async () => {
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start(stream) {
+          push = (line) => stream.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
+          end = () => stream.close();
+        },
+      });
+      return new Response(body);
+    }) as unknown as typeof fetch;
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+    const old = beginLockedTurn("mid");
+    const oldTurn = runLockedTurn({ ...request, assistantId: "mid", attemptId: "attempt-1" }, old);
+    await tick();
+    push({ t: "delta", v: "old " });
+    await tick();
+    expect(readLockedTurn("mid")?.text).toBe("old "); // reading the body now
+
+    const fresh = beginLockedTurn("mid"); // the retry replaces it mid-stream
+    expect(old.signal.aborted).toBe(true);
+    expect(readLockedTurn("mid")?.text).toBe("");
+
+    push({ t: "delta", v: "late" }); // still arriving on the old reader
+    await tick();
+    expect(readLockedTurn("mid")?.text).toBe(""); // painted nothing more
+    end();
+    const result = await oldTurn;
+    expect(result.text).toBe(""); // hands back nothing it doesn't own
+    expect(result.stopped).toBe(true);
+
+    expect(isLockedTurnRunning("mid")).toBe(true); // new controller kept
+    expect(fresh.signal.aborted).toBe(false);
+    clearLockedTurn("mid", old); // the old attempt's cleanup: a no-op
+    expect(isLockedTurnRunning("mid")).toBe(true);
+    expect(readLockedTurn("mid")).toBeDefined();
+    clearLockedTurn("mid", fresh);
+    expect(readLockedTurn("mid")).toBeUndefined();
+  });
+});
