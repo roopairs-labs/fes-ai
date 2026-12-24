@@ -444,14 +444,14 @@ async function readRange<D>(
 
 /** The stored files each chat's messages show. `scanned` lists the chats
  *  read to the end (or gone); `complete` is false when a bound cut it short;
- *  `unknownImages` is true when a scanned chat has an image phase from
- *  before phases carried storage ids. */
+ *  `unknownIn` lists the chats with an image phase that names no storage
+ *  ids (written before phases carried them), which may show any image. */
 async function scanThreadFiles(ctx: MutationCtx, threadIds: ReadonlyArray<Id<"threads">>) {
   const found = new Map<Id<"threads">, Set<Id<"_storage">>>();
   const scanned = new Set<Id<"threads">>();
   let read = 0;
   let complete = true;
-  let unknownImages = false;
+  const unknownIn = new Set<Id<"threads">>();
   for (const threadId of threadIds) {
     if (scanned.size >= REF_SCAN_MAX_THREADS || !(await hasReadRoom(ctx, 1))) {
       complete = false;
@@ -483,12 +483,12 @@ async function scanThreadFiles(ctx: MutationCtx, threadIds: ReadonlyArray<Id<"th
     for (const message of messages) {
       const refs = messageFileRefs(message);
       for (const id of refs.ids) ids.add(id);
-      if (refs.unknownImages) unknownImages = true;
+      if (refs.unknownImages) unknownIn.add(threadId);
     }
     found.set(threadId, ids);
     scanned.add(threadId);
   }
-  return { found, scanned, complete, unknownImages };
+  return { found, scanned, complete, unknownIn };
 }
 
 /**
@@ -635,18 +635,21 @@ export async function releaseThreadFiles(
 
   for (const { storageId, row, others } of plans) {
     const stored = await ctx.db.system.get(storageId);
+    const maybeImage = !stored?.contentType || stored.contentType.startsWith("image/");
+    // A chat that still shows it, or may (an image phase naming no files).
+    const mayShow = (id: Id<"threads">) =>
+      Boolean(scan.found.get(id)?.has(storageId)) || (maybeImage && scan.unknownIn.has(id));
     if (others) {
       const unchecked = others.some((id) => !scan.scanned.has(id));
-      if (shownElsewhere(storageId) || unchecked) {
+      if (unchecked || shownElsewhere(storageId) || others.some(mayShow)) {
         // Keep it. Drop this chat, and chats read to the end without it.
         await ctx.db.patch(row._id, {
-          threadIds: others.filter((id) => !scan.scanned.has(id) || scan.found.get(id)?.has(storageId)),
+          threadIds: others.filter((id) => !scan.scanned.has(id) || mayShow(id)),
         });
         continue;
       }
-    } else {
-      const maybeImage = !stored?.contentType || stored.contentType.startsWith("image/");
-      if (shownElsewhere(storageId) || !scan.complete || (maybeImage && scan.unknownImages)) continue;
+    } else if (shownElsewhere(storageId) || !scan.complete || (maybeImage && scan.unknownIn.size > 0)) {
+      continue;
     }
     await ctx.db.delete(row._id);
     if (stored) await ctx.storage.delete(storageId);

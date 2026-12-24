@@ -7,7 +7,6 @@ import {
 } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
 import { drainQueuedMessages } from "./messageQueue";
@@ -1058,24 +1057,23 @@ export const answerQuestionPhase = mutationGeneric({
 });
 
 /**
- * An image phase's `storageIds` say which stored files it shows, and a lock
- * or purge trusts them (uploads/ownership.ts releaseThreadFiles), so only
- * the server writes them. A client's are dropped; an image phase that keeps
- * the same images as one already on the row keeps that phase's ids.
+ * Image phases are server-owned: their `storageIds` say which stored files
+ * they show, and a lock or purge trusts them (uploads/ownership.ts
+ * releaseThreadFiles). No client edits them (the web app sends no phases
+ * through updateAssistantMessage today), so a client's phases keep their other kinds
+ * but every image phase comes from the row as the server wrote it: the n-th
+ * image phase the client sends is replaced by the row's n-th, extra ones
+ * are dropped, and any the client left out are appended.
  */
-function withServerImageFiles(phases: MessagePhase[], current: MessagePhase[] | undefined): MessagePhase[] {
-  const known = new Map<string, Id<"_storage">[]>();
-  for (const phase of current ?? []) {
-    if (phase.kind === "image" && phase.images && phase.storageIds) {
-      known.set(JSON.stringify(phase.images), phase.storageIds);
-    }
+function withServerImagePhases(phases: MessagePhase[], current: MessagePhase[] | undefined): MessagePhase[] {
+  const server = (current ?? []).filter((phase) => phase.kind === "image");
+  let next = 0;
+  const out: MessagePhase[] = [];
+  for (const phase of phases) {
+    if (phase.kind !== "image") out.push(phase);
+    else if (next < server.length) out.push(server[next++]);
   }
-  return phases.map((phase) => {
-    if (phase.kind !== "image") return phase;
-    const { storageIds: _fromClient, ...rest } = phase;
-    const kept = phase.images ? known.get(JSON.stringify(phase.images)) : undefined;
-    return kept ? { ...rest, storageIds: kept } : rest;
-  });
+  return [...out, ...server.slice(next)];
 }
 
 export const updateAssistantMessage = mutationGeneric({
@@ -1118,7 +1116,7 @@ export const updateAssistantMessage = mutationGeneric({
       patch.status = status;
     }
     if (phases !== undefined) {
-      patch.phases = withServerImageFiles(phases, message.phases);
+      patch.phases = withServerImagePhases(phases, message.phases);
     }
 
     await ctx.db.patch(messageId, patch);

@@ -1401,8 +1401,9 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
       messageId: reply.assistantId,
       phases: [{ kind: "image", images: ["https://files.test/x.png"], storageIds: [gusOld, gusNew], ok: true }],
     });
+    // Image phases are server-owned: the row keeps the one the server wrote.
     const saved = (await t.run(async (ctx) => ctx.db.get(reply.assistantId)))?.phases?.[0];
-    expect(saved).toEqual({ kind: "image", images: ["https://files.test/x.png"], ok: true });
+    expect(saved).toEqual({ kind: "image", prompt: "a van", images: ["https://files.test/old.png"], ok: true });
     await lock(t, reply.threadId);
     expect(await exists(t, gusOld)).toBe(true);
     expect(await exists(t, gusNew)).toBe(true);
@@ -1428,6 +1429,81 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     });
     const saved = (await t.run(async (ctx) => ctx.db.get(art.assistantId)))?.phases?.[0];
     expect(saved).toEqual(expect.objectContaining({ storageIds: [painted] }));
+  });
+
+  test("a client adding, reordering or inventing image phase URLs can't strip the server's ids", async () => {
+    const t = setup();
+    await seats(t);
+    const store = () =>
+      t.mutation(internal.uploads.ownership.storeServerFileInternal, { userId: "ann", bytes: png(), contentType: "image/png" });
+    const [first, second] = [await store(), await store()];
+    const { threadId, assistantId } = await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Art", createdAt: 1, updatedAt: 1 });
+      const assistantId = await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "",
+        status: "complete",
+        phases: [{ kind: "image" as const, pending: true, prompt: "two vans" }],
+        createdAt: 2,
+        updatedAt: 2,
+      });
+      return { threadId, assistantId };
+    });
+    await t.mutation(internal.inference.finalizeLastPendingImage, {
+      assistantId,
+      prompt: "two vans",
+      images: ["https://files.test/a.png", "https://files.test/b.png"],
+      ok: true,
+      storageIds: [first, second],
+      ownerUserId: "ann",
+    });
+    const server = (await t.run(async (ctx) => ctx.db.get(assistantId)))?.phases?.[0];
+    expect(server).toEqual(expect.objectContaining({ storageIds: [first, second] }));
+    const ann = t.withIdentity(as("ann"));
+    const edits = [
+      // Adds a URL.
+      [{ kind: "image" as const, images: ["https://files.test/a.png", "https://files.test/b.png", "https://x.test/c.png"] }],
+      // Reorders them.
+      [{ kind: "image" as const, images: ["https://files.test/b.png", "https://files.test/a.png"] }],
+      // Invents a second image phase and adds a search phase.
+      [
+        { kind: "image" as const, images: ["https://files.test/a.png"] },
+        { kind: "image" as const, images: ["https://x.test/new.png"], storageIds: [first] },
+        { kind: "search" as const, query: "vans", sources: 0 },
+      ],
+    ];
+    for (const phases of edits) {
+      await ann.mutation(api.messages.updateAssistantMessage, { threadId, messageId: assistantId, phases });
+      const saved = (await t.run(async (ctx) => ctx.db.get(assistantId)))?.phases ?? [];
+      expect(saved.filter((phase) => phase.kind === "image")).toEqual([server]);
+    }
+    expect((await t.run(async (ctx) => ctx.db.get(assistantId)))?.phases?.map((p) => p.kind)).toEqual([
+      "image",
+      "search",
+    ]);
+  });
+
+  test("a chat listed on the row whose image phase names no files still keeps an image on lock elsewhere", async () => {
+    const t = setup();
+    await seats(t);
+    const painted = await t.mutation(internal.uploads.ownership.storeServerFileInternal, {
+      userId: "ann",
+      bytes: png(),
+      contentType: "image/png",
+    });
+    const art = await paintedReply(t, painted);
+    const resent = await send(t, painted);
+    // As if the phase had lost its ids (an older write): it may still show the file.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(art.assistantId, {
+        phases: [{ kind: "image", prompt: "a van", images: ["https://files.test/van.png"], ok: true }],
+      });
+    });
+    await lock(t, resent.threadId);
+    expect(await exists(t, painted)).toBe(true);
+    expect((await rowOf(t, painted))?.threadIds).toEqual([art.threadId]);
   });
 
   test("a generated image used as a skill logo survives locking the last chat that shows it", async () => {
