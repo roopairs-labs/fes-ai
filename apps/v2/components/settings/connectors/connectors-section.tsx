@@ -65,9 +65,7 @@ export function ConnectorsSection() {
     });
   }
   const others = [...otherBySlug.values()];
-  const hiddenText = overview
-    ? hiddenRemindersText(overview.hiddenRevocations, overview.hiddenRevocationsCapped)
-    : null;
+  const hiddenLines = overview ? hiddenRemindersText(overview.hiddenRevocations) : [];
 
   return (
     <>
@@ -125,9 +123,11 @@ export function ConnectorsSection() {
           </section>
         ) : (
           <>
-            {hiddenText && (
-              <p className="text-[12px] text-muted-foreground">{hiddenText}</p>
-            )}
+            {hiddenLines.map((line) => (
+              <p key={line} className="text-[12px] text-muted-foreground">
+                {line}
+              </p>
+            ))}
             <section>
               <SettingsGroupHeader
                 title="Popular with service companies"

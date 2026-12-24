@@ -71,7 +71,13 @@ export async function findConnectorRow(
 }
 
 /** The user's row whose current attempt created this connected account. */
-export const findAttemptRow = internalQuery({
+/**
+ * Verified flow: find the caller's row whose attempt holds the account
+ * Composio just redeemed. With no match (an abandoned or replaced link),
+ * the account goes on the durable cleanup queue in this same mutation, so
+ * the refusal and its cleanup commit together.
+ */
+export const matchVerifiedAttempt = internalMutation({
   args: { userId: v.string(), toolkit: v.string(), connectedAccountId: v.string() },
   handler: async (ctx, args) => {
     const rows = await ctx.db
@@ -86,7 +92,9 @@ export const findAttemptRow = internalQuery({
       );
     });
     const attempt = currentInstall(row ?? null)?.attempt;
-    return row && attempt ? { serverId: row._id, name: row.name, attemptId: attempt.id } : null;
+    if (row && attempt) return { serverId: row._id, name: row.name, attemptId: attempt.id };
+    await enqueueProviderCleanup(ctx, args.userId, [{ kind: "account", providerId: args.connectedAccountId }]);
+    return null;
   },
 });
 
@@ -425,6 +433,8 @@ export const claimCleanup = internalMutation({
       kind: entry.kind,
       providerId: entry.providerId,
       revokeFirst: entry.kind === "account" && entry.revoke === true && entry.revokeConfirmedAt === undefined,
+      // What the entry asked for at claim time; an in-use settle checks it.
+      snapshot: { revoke: entry.revoke === true, committed: entry.committed === true },
       referenced,
     };
   },
@@ -476,8 +486,13 @@ export const settleCleanup = internalMutation({
     error: v.optional(v.string()),
     /** Why the revoke didn't go through when the delete still did. */
     revokeError: v.optional(v.string()),
+    /** In-use only: claimCleanup's snapshot of what the entry asked for. */
+    snapshot: v.optional(v.object({ revoke: v.boolean(), committed: v.boolean() })),
   },
-  handler: async (ctx, { cleanupId, lease, outcome, error, revokeError }): Promise<"settled" | "stale"> => {
+  handler: async (
+    ctx,
+    { cleanupId, lease, outcome, error, revokeError, snapshot },
+  ): Promise<"settled" | "stale"> => {
     const entry = await ctx.db.get(cleanupId);
     if (!holdsLease(entry, lease)) return "stale";
     const now = Date.now();
@@ -496,7 +511,24 @@ export const settleCleanup = internalMutation({
         nextAttemptAt: undefined,
       });
     if (outcome === "in-use") {
-      await ctx.db.delete(cleanupId);
+      // Re-check in this transaction: between the claim and now a
+      // disconnect may have removed the row that used the id and merged
+      // its revoke into this entry. Drop the entry only if the id is still
+      // in use and the entry asks for nothing new; otherwise run it again.
+      const stillReferenced =
+        entry.kind === "account"
+          ? await accountStillReferenced(ctx, entry.providerId, entry.userId)
+          : await sessionStillReferenced(ctx, entry.providerId, entry.userId);
+      const changed =
+        snapshot === undefined ||
+        snapshot.revoke !== (entry.revoke === true) ||
+        snapshot.committed !== (entry.committed === true);
+      if (stillReferenced && !changed) {
+        await ctx.db.delete(cleanupId);
+        return "settled";
+      }
+      await ctx.db.patch(cleanupId, { leaseUntil: undefined, nextAttemptAt: now });
+      await scheduleCleanup(ctx, cleanupId, 0);
       return "settled";
     }
     if (outcome === "deleted" || outcome === "gone") {

@@ -68,13 +68,23 @@ describe("connector status line", () => {
     );
   });
 
-  test("reminders held back past the limit read as +N more", () => {
-    expect(hiddenRemindersText(0, false)).toBeNull();
-    expect(hiddenRemindersText(1, false)).toBe("+1 more reminder not shown. Dismiss older ones to see them.");
-    expect(hiddenRemindersText(5, false)).toBe("+5 more reminders not shown. Dismiss older ones to see them.");
-    expect(hiddenRemindersText(200, true)).toBe(
+  test("reminders held back past the limit read as +N more, worded by state", () => {
+    const none = { hiddenPending: 0, hiddenPendingCapped: false, hiddenSettled: 0, hiddenSettledCapped: false };
+    expect(hiddenRemindersText(none)).toEqual([]);
+    expect(hiddenRemindersText({ ...none, hiddenSettled: 1 })).toEqual([
+      "+1 more reminder not shown. Dismiss older ones to see them.",
+    ]);
+    expect(hiddenRemindersText({ ...none, hiddenSettled: 200, hiddenSettledCapped: true })).toEqual([
       "+200 or more reminders not shown. Dismiss older ones to see them.",
-    );
+    ]);
+    // Pending ones can't be dismissed: no dismiss hint for them.
+    expect(hiddenRemindersText({ ...none, hiddenPending: 3 })).toEqual(["+3 more still being removed."]);
+    expect(
+      hiddenRemindersText({ ...none, hiddenPending: 200, hiddenPendingCapped: true, hiddenSettled: 5 }),
+    ).toEqual([
+      "+200 or more still being removed.",
+      "+5 more reminders not shown. Dismiss older ones to see them.",
+    ]);
   });
 
   test("only settled reminders can be dismissed", () => {

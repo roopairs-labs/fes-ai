@@ -746,6 +746,52 @@ describe("session pinning", () => {
     expect(entry!.nextAttemptAt!).toBeGreaterThan(Date.now());
   });
 
+  test("an orphan run that found the account in use can't drop a revoke a disconnect merged in meanwhile", async () => {
+    const t = convexTest(schema, modules);
+    const serverId = await connectAndPin(t);
+    // A late orphan cleanup for the row's own committed account.
+    await t.mutation(internal.connectors.rows.queueProviderCleanup, {
+      userId: alice.subject,
+      items: [{ kind: "account", providerId: "ca_1" }],
+    });
+    const entry = (await t.run((ctx) => ctx.db.query("composioCleanup").collect())).find(
+      (e) => e.providerId === "ca_1",
+    )!;
+    const claim = await t.mutation(internal.connectors.rows.claimCleanup, { cleanupId: entry._id });
+    expect(claim).toMatchObject({ referenced: true, snapshot: { revoke: false, committed: false } });
+    // Disconnect with revoke lands while that run is out: the row goes and
+    // its revoke merges into the same entry.
+    await t.withIdentity(alice).action(api.connectors.flow.disconnect, { serverId, revoke: true });
+    // The run settles "in use" from its stale view: the entry must survive.
+    await t.mutation(internal.connectors.rows.settleCleanup, {
+      cleanupId: entry._id,
+      lease: claim!.lease,
+      outcome: "in-use",
+      snapshot: claim!.snapshot,
+    });
+    expect(await t.run((ctx) => ctx.db.get(entry._id))).toMatchObject({ revoke: true, committed: true });
+    await drain(t);
+    const accountCalls = composio.calls
+      .filter((c) => c.method !== "GET" && c.path.includes("/connected_accounts/ca_1"))
+      .map((c) => c.method);
+    expect(accountCalls).toEqual(["POST", "DELETE"]);
+    expect(await revocations(t)).toEqual([{ toolkit: "gmail", name: "Gmail", state: "removed" }]);
+  });
+
+  test("an in-use settle still drops an entry whose id is in use and unchanged", async () => {
+    const t = convexTest(schema, modules);
+    await connectAndPin(t);
+    await t.mutation(internal.connectors.rows.queueProviderCleanup, {
+      userId: alice.subject,
+      items: [{ kind: "account", providerId: "ca_1" }],
+    });
+    await drain(t);
+    expect((await t.run((ctx) => ctx.db.query("composioCleanup").collect())).map((e) => e.providerId)).not.toContain(
+      "ca_1",
+    );
+    expect(composio.deletedAccounts.has("ca_1")).toBe(false);
+  });
+
   test("a stale run that comes back after a takeover can't settle the newer lease", async () => {
     const t = convexTest(schema, modules);
     const cleanupId = await t.run((ctx) =>
@@ -1027,7 +1073,12 @@ describe("session pinning", () => {
     });
     const view = await t.withIdentity(alice).query(api.connectors.overview.overview, {});
     expect(view.revocations).toHaveLength(50);
-    expect(view).toMatchObject({ hiddenRevocations: 5, hiddenRevocationsCapped: false });
+    expect(view.hiddenRevocations).toEqual({
+      hiddenPending: 0,
+      hiddenPendingCapped: false,
+      hiddenSettled: 5,
+      hiddenSettledCapped: false,
+    });
     // The newest 50 show; the 5 oldest are the hidden ones.
     expect(Math.min(...view.revocations.map((r) => r.at))).toBe(5);
   });

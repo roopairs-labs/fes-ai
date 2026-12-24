@@ -79,11 +79,14 @@ const REVOCATION_COUNT_LIMIT = 250;
 
 export type RevocationsOverview = {
   revocations: RevocationView[];
-  /** Unresolved reminders (pending, partial, failed) past the per-state
-   *  limit, so Settings can say "+N more". `hiddenCapped`: at least that
-   *  many (counting stops at REVOCATION_COUNT_LIMIT per state). */
-  hidden: number;
-  hiddenCapped: boolean;
+  /** Unresolved reminders past the per-state limit, so Settings can say
+   *  "+N more": pending ones (still being removed, can't be dismissed) apart
+   *  from partial and failed ones. `*Capped`: at least that many (counting
+   *  stops at REVOCATION_COUNT_LIMIT per state). */
+  hiddenPending: number;
+  hiddenPendingCapped: boolean;
+  hiddenSettled: number;
+  hiddenSettledCapped: boolean;
 };
 
 const VIEW_STATE = {
@@ -119,8 +122,8 @@ async function revocationsFor(
     read("removed", REVOCATION_SCAN_LIMIT),
   ]);
   const unresolved = [pendingAll, partialAll, failedAll];
-  const hidden = unresolved.reduce((n, all) => n + Math.max(0, all.length - REVOCATION_SCAN_LIMIT), 0);
-  const hiddenCapped = unresolved.some((all) => all.length >= REVOCATION_COUNT_LIMIT);
+  const over = (all: unknown[]) => Math.max(0, all.length - REVOCATION_SCAN_LIMIT);
+  const capped = (all: unknown[]) => all.length >= REVOCATION_COUNT_LIMIT;
   const [pending, partial, failed] = unresolved.map((all) => all.slice(0, REVOCATION_SCAN_LIMIT));
   const newestRemoved = new Map<string, Doc<"composioCleanup">>();
   for (const entry of removed) {
@@ -136,7 +139,13 @@ async function revocationsFor(
       state: VIEW_STATE[entry.revokeState!],
       at: entry.createdAt,
     }));
-  return { revocations, hidden, hiddenCapped };
+  return {
+    revocations,
+    hiddenPending: over(pendingAll),
+    hiddenPendingCapped: capped(pendingAll),
+    hiddenSettled: over(partialAll) + over(failedAll),
+    hiddenSettledCapped: capped(partialAll) || capped(failedAll),
+  };
 }
 
 export const overview = query({
@@ -180,17 +189,22 @@ export const overview = query({
         canRevoke: install.connectedAccountId !== undefined,
       });
     }
-    const { revocations, hidden, hiddenCapped } = identity
+    const { revocations, ...hiddenRevocations } = identity
       ? await revocationsFor(ctx, identity.subject)
-      : { revocations: [], hidden: 0, hiddenCapped: false };
+      : {
+          revocations: [],
+          hiddenPending: 0,
+          hiddenPendingCapped: false,
+          hiddenSettled: 0,
+          hiddenSettledCapped: false,
+        };
     return {
       configured,
       signedIn: identity !== null,
       curated,
       connections,
       revocations,
-      hiddenRevocations: hidden,
-      hiddenRevocationsCapped: hiddenCapped,
+      hiddenRevocations,
     };
   },
 });

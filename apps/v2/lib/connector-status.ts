@@ -98,13 +98,29 @@ export function reminderWhen(at: number, locale?: string, timeZone?: string): st
   }).format(at);
 }
 
-/** The "+N more" line when Settings holds back unresolved reminders past
- *  its per-state limit; null when nothing is hidden. */
-export function hiddenRemindersText(hidden: number, capped: boolean): string | null {
-  if (hidden <= 0) return null;
-  const count = capped ? `+${hidden} or more` : `+${hidden} more`;
-  const noun = hidden === 1 && !capped ? "reminder" : "reminders";
-  return `${count} ${noun} not shown. Dismiss older ones to see them.`;
+export type HiddenRevocations = {
+  hiddenPending: number;
+  hiddenPendingCapped: boolean;
+  hiddenSettled: number;
+  hiddenSettledCapped: boolean;
+};
+
+/** The "+N more" lines when Settings holds back unresolved reminders past
+ *  its per-state limit. Pending ones can't be dismissed, so they only say
+ *  they're still being removed; settled ones point at dismissing. */
+export function hiddenRemindersText(hidden: HiddenRevocations): string[] {
+  const count = (n: number, capped: boolean) => (capped ? `+${n} or more` : `+${n} more`);
+  const lines: string[] = [];
+  if (hidden.hiddenPending > 0) {
+    lines.push(`${count(hidden.hiddenPending, hidden.hiddenPendingCapped)} still being removed.`);
+  }
+  if (hidden.hiddenSettled > 0) {
+    const noun = hidden.hiddenSettled === 1 && !hidden.hiddenSettledCapped ? "reminder" : "reminders";
+    lines.push(
+      `${count(hidden.hiddenSettled, hidden.hiddenSettledCapped)} ${noun} not shown. Dismiss older ones to see them.`,
+    );
+  }
+  return lines;
 }
 
 /** A reminder can be dismissed once settled; a pending one can't. */

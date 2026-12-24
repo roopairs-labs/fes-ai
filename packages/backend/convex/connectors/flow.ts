@@ -162,7 +162,12 @@ export const runProviderCleanup = internalAction({
         ...extra,
       });
     if (claim.referenced) {
-      await settle("in-use");
+      await ctx.runMutation(internal.connectors.rows.settleCleanup, {
+        cleanupId,
+        lease: claim.lease,
+        outcome: "in-use",
+        snapshot: claim.snapshot,
+      });
       return null;
     }
     try {
@@ -459,17 +464,18 @@ export const completeVerifiedAuth = action({
         sessionUri,
         userId,
       );
-      const match = await ctx.runQuery(internal.connectors.rows.findAttemptRow, {
+      // With no match (Composio activated an account for this signed-in
+      // user that no attempt of theirs holds: an abandoned or replaced
+      // link), the same mutation puts it on the durable cleanup queue, which
+      // re-checks right before deleting that no row commits or attempts it.
+      // The redeem above is an external call, so a crash between it and this
+      // mutation can still leave the account; pinning keeps it unusable.
+      const match = await ctx.runMutation(internal.connectors.rows.matchVerifiedAttempt, {
         userId,
         toolkit,
         connectedAccountId,
       });
       if (!match) {
-        // Composio activated an account for this signed-in user that no
-        // attempt of theirs holds (an abandoned or replaced link). Put it on
-        // the durable cleanup queue the callback uses; it re-checks right
-        // before deleting that no row commits or attempts the account.
-        await queueCleanup(ctx, userId, [{ kind: "account", providerId: connectedAccountId }]);
         throw new ConvexError("This sign-in doesn't match a connection you started.");
       }
       // If the seat ended during sign-in, markConnected spends the attempt,
