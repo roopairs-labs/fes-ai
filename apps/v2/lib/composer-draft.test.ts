@@ -267,3 +267,27 @@ describe("the page a send started on is captured with the text", () => {
     }
   });
 });
+
+describe("a question's Done (attachment still uploading) never clears a draft", () => {
+  test("typed in locked chat B meanwhile: B's text survives A's answer", () => {
+    const capture = captureComposerDraft({ fromDraft: false }); // Done in A
+    setComposerDraftScope({ userId: "user_1", threadId: "locked-b", session: 2 });
+    setComposerDraft("new draft");
+    clearSentDraft(capture); // A's answer landed
+    expect(getComposerDraft()).toBe("new draft");
+  });
+
+  test("ordinary typing meanwhile survives too", () => {
+    const capture = captureComposerDraft({ fromDraft: false });
+    setComposerDraft("new draft");
+    clearSentDraft(capture);
+    expect(getComposerDraft()).toBe("new draft");
+  });
+
+  test("an untouched draft typed before Done is not the answer: it stays", () => {
+    setComposerDraft("half a thought");
+    const capture = captureComposerDraft({ fromDraft: false });
+    clearSentDraft(capture);
+    expect(getComposerDraft()).toBe("half a thought");
+  });
+});

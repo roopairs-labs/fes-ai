@@ -16,7 +16,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { closeArtifactPanel } from "@/lib/artifact-panel";
 import type { AttachmentUpload } from "@/lib/attachments";
 import {
-  captureComposerDraft,
   clearSentDraft,
   composerInstanceKey,
   currentPath,
@@ -150,10 +149,18 @@ const THREAD_SWAP = {
   transition: { duration: 0.2, ease: EASE_OUT },
 } as const;
 
-/** The draft Send or Queue captured when pressed (before any upload wait),
- *  or now as a fallback for callers that don't capture. */
+/** The draft a send captured as it started (before any upload wait). A
+ *  caller that captured nothing gets a capture that clears nothing, opens
+ *  nothing and names no locked session (a locked send is refused); it is
+ *  never taken late, where it could belong to another chat. */
+const NOTHING_CAPTURED: DraftCapture = Object.freeze({
+  scope: null,
+  version: -1,
+  path: null,
+  fromDraft: false,
+});
 function dispatchCapture(captured: unknown): DraftCapture {
-  return isDraftCapture(captured) ? captured : captureComposerDraft();
+  return isDraftCapture(captured) ? captured : NOTHING_CAPTURED;
 }
 
 export function ChatView({

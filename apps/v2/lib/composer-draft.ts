@@ -139,6 +139,10 @@ export type DraftCapture = Readonly<{
   version: number;
   /** The page Send was pressed on (null outside a browser). */
   path: string | null;
+  /** Whether the text sent is the draft itself. A question answer or a
+   *  starter chip sends other text: it still names the session and page,
+   *  but never clears the draft. */
+  fromDraft: boolean;
 }>;
 
 /** The page the user is on right now, or null outside a browser. */
@@ -151,12 +155,15 @@ export function currentPath(): string | null {
  * before anything is awaited (Composer captureDraft). Later, a send can
  * tell whether the user typed since, or moved to another unlock.
  */
-export function captureComposerDraft(): DraftCapture {
+export function captureComposerDraft(
+  options: { fromDraft?: boolean } = {},
+): DraftCapture {
   const path = currentPath();
+  const fromDraft = options.fromDraft ?? true;
   return Object.freeze(
     scope
-      ? { scope: { ...scope }, version: lockedVersion, path }
-      : { scope: null, version: plainVersion, path },
+      ? { scope: { ...scope }, version: lockedVersion, path, fromDraft }
+      : { scope: null, version: plainVersion, path, fromDraft },
   );
 }
 
@@ -167,6 +174,7 @@ export function captureComposerDraft(): DraftCapture {
  * newer edit is never erased.
  */
 export function clearSentDraft(capture: DraftCapture): void {
+  if (!capture.fromDraft) return;
   if (capture.scope === null) {
     clearSentPlainDraft(capture.version);
     return;
@@ -181,9 +189,15 @@ export function clearSentDraft(capture: DraftCapture): void {
 /** Whether a value handed back by the composer is a DraftCapture. */
 export function isDraftCapture(value: unknown): value is DraftCapture {
   if (typeof value !== "object" || value === null) return false;
-  const v = value as { scope?: unknown; version?: unknown; path?: unknown };
+  const v = value as {
+    scope?: unknown;
+    version?: unknown;
+    path?: unknown;
+    fromDraft?: unknown;
+  };
   return (
     typeof v.version === "number" &&
+    typeof v.fromDraft === "boolean" &&
     (v.scope === null || typeof v.scope === "object") &&
     (v.path === null || typeof v.path === "string")
   );

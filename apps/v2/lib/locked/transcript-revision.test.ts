@@ -7,6 +7,7 @@ import type { ChatMessage } from "@/lib/messages";
 import {
   type LockedSnapshot,
   openTranscriptSnapshot,
+  reuseOpenedRow,
   snapshotLockedEdit,
 } from "./transcript-revision";
 
@@ -105,5 +106,34 @@ describe("snapshotLockedEdit reads everything from the snapshot it is given", ()
       promptUpdatedAt: 12,
       replyId: null,
     });
+  });
+});
+
+describe("an opened row is reused only when nothing about it changed", () => {
+  test("stopped before the first word: same empty body, but the new status and updatedAt show", async () => {
+    const prompt = row("p", "user", "prompt", 10);
+    const pending: ChatMessage = { ...row("a", "assistant", "", 11), status: "streaming" };
+    const stopped: ChatMessage = { ...pending, status: "stopped", updatedAt: 20 };
+    const byId = new Map([prompt, pending].map((r) => [r.id, r]));
+    const next = await openTranscriptSnapshot({
+      rows: [prompt, stopped],
+      revision: 3,
+      isCurrent: () => true,
+      openRow: async (r) => reuseOpenedRow(byId.get(r.id), r, r.content),
+    });
+    expect(next!.messages[0]).toBe(prompt); // unchanged: same object
+    expect(next!.messages[1].status).toBe("stopped");
+    expect(next!.messages[1].updatedAt).toBe(20);
+    // The edit names the reply version the server has, so it goes ahead.
+    expect(snapshotLockedEdit(next!, "p")).toMatchObject({
+      transcriptRevision: 3,
+      replyId: "a",
+      replyUpdatedAt: 20,
+    });
+  });
+
+  test("same opened content and same fields: the previous object is handed back", () => {
+    const before = row("u", "user", "hi", 5);
+    expect(reuseOpenedRow(before, { ...before, content: "sealed" }, "hi")).toBe(before);
   });
 });

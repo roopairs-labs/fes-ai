@@ -193,9 +193,11 @@ export function Composer({
      *  before waiting on uploads. */
     draftAtDispatch?: unknown,
   ) => void | Promise<void>;
-  /** Called synchronously as Send or Queue is pressed, with the text, so
-   *  the owner of the draft can tell later whether it changed meanwhile. */
-  captureDraft?: () => unknown;
+  /** Called synchronously as any send starts (Send, Queue, a question's
+   *  Done, a starter), before anything is awaited, so the owner of the draft
+   *  can tell later whether it changed meanwhile. `fromDraft` is false when
+   *  the text sent is not the draft. */
+  captureDraft?: (options?: { fromDraft?: boolean }) => unknown;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
   /** Thread mode: the pill floats over the transcript, so its well goes
    *  translucent and picks up a backdrop blur. */
@@ -456,7 +458,12 @@ export function Composer({
   const canSend = canSendText(value);
   /* Send and queue are the same message going two places, so they share
      one funnel; only the handler differs. */
-  const dispatch = async (handler: typeof onSubmit, text = value) => {
+  const dispatch = async (
+    handler: typeof onSubmit,
+    text = value,
+    /** False when `text` is not the draft (a starter chip). */
+    fromDraft = true,
+  ) => {
     if (!canSendText(text)) return;
     /* Same byte limit as the server (lib/message-limits.ts), on the body as
        it will be stored: sealed in a locked chat. Refuse here, with the
@@ -467,7 +474,7 @@ export function Composer({
     }
     /* Taken with the text, before any wait: typing during the upload wait
        must not count as part of this send. */
-    const draftAtDispatch = captureDraft?.();
+    const draftAtDispatch = captureDraft?.({ fromDraft });
     setSending(true);
     try {
       /* Waits out any upload still in flight — send during an upload just
@@ -524,6 +531,10 @@ export function Composer({
      chosen) intact; the phase only settles once the send actually lands. */
   const submitAnswers = async (answers: QuestionAnswer[]) => {
     if (!activeQuestion) return;
+    /* Taken before the upload wait, like Send: the session and page this
+       answer belongs to. The answer is not the draft, so it never clears
+       it (another chat's draft typed meanwhile least of all). */
+    const draftAtDispatch = captureDraft?.({ fromDraft: false });
     const files = await questionAttachments.resolve();
     if (sendModel === null) return;
     await onSubmit(
@@ -532,6 +543,7 @@ export function Composer({
       files,
       effectiveGates(currentModel, { search: searchOn, thinking }, isPaid),
       { integrations: [], skills: [] },
+      draftAtDispatch,
     );
     onQuestionAnswered?.(answers);
     questionAttachments.clear();
@@ -658,7 +670,8 @@ export function Composer({
   useImperativeHandle(actionsRef, () => ({
     send: (text: string) => {
       if (isGenerating) return;
-      void dispatch(onSubmit, text);
+      // A starter's text, not the draft: never clears what was typed.
+      void dispatch(onSubmit, text, false);
     },
   }));
   const { favorites } = useModelFavorites();

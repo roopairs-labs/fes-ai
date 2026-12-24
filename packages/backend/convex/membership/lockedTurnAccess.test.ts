@@ -718,6 +718,33 @@ describe("the tab's own seal checks the attempt", () => {
     await expect(reset(t, ids, true, seenBefore)).rejects.toThrow(/changed in another tab/);
   });
 
+  test("Stop before the first word: the empty reply gets a new version and revision, and the next edit goes ahead", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    const before = await snapshotSeen(t, ids, promptId);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    // The tab stops the turn before any text: an empty, stopped reply.
+    const stopped = await t.withIdentity(BOB).mutation(api.lockedThreads.finishLockedTurn, {
+      threadId: ids.threadId,
+      assistantId: ids.assistantId,
+      attemptId: "attempt-1",
+      content: "",
+      status: "stopped",
+    });
+    expect(stopped).toMatchObject({ written: true });
+    const [, reply] = await rows(t, promptId, ids);
+    expect(reply?.status).toBe("stopped");
+    expect(reply?.content).toBe("");
+    expect(reply?.updatedAt).toBeGreaterThan(before.replyUpdatedAt ?? 0);
+    expect(await revisionOf(t, ids)).toBe((before.transcriptRevision ?? 0) + 1);
+    // What the tab showed before the stop is stale now...
+    await expect(edit(t, ids, promptId, before)).rejects.toThrow(/changed in another tab/);
+    // ...and the snapshot carrying the stopped row edits fine.
+    const after = await edit(t, ids, promptId);
+    expect(after.assistantId).toBe(ids.assistantId);
+  });
+
   test("stale editor: opened, another tab edits the prompt, then submit is refused and nothing is overwritten", async () => {
     const t = setup();
     const ids = await seed(t);

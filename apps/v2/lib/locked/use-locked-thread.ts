@@ -33,6 +33,7 @@ import {
   type LockedEditSnapshot,
   type LockedSnapshot,
   openTranscriptSnapshot,
+  reuseOpenedRow,
   snapshotLockedEdit,
   useDeliveredRevision,
 } from "./transcript-revision";
@@ -127,9 +128,7 @@ export function useOpenedMessages(
               }
             }
           }
-          const before = byId.get(message.id);
-          if (before && before.content === content) return before;
-          return { ...message, content };
+          return reuseOpenedRow(byId.get(message.id), message, content);
         },
       });
       if (next) setSnapshot(next);

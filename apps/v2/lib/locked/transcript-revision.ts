@@ -53,6 +53,37 @@ export async function openTranscriptSnapshot({
   });
 }
 
+/**
+ * The opened row for one delivered row: the previous opened object when
+ * nothing about the row changed (same opened content and every other field
+ * identical), else a new one. Never reused on content alone: a reply
+ * stopped before its first word keeps an empty body but gets a new status
+ * and updatedAt, and an edit must name that new version.
+ */
+export function reuseOpenedRow(
+  before: ChatMessage | undefined,
+  delivered: ChatMessage,
+  content: string,
+): ChatMessage {
+  if (before && before.content === content && sameExceptContent(before, delivered)) {
+    return before;
+  }
+  return { ...delivered, content };
+}
+
+function sameExceptContent(a: ChatMessage, b: ChatMessage): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  keys.delete("content");
+  for (const key of keys) {
+    if (
+      (a as Record<string, unknown>)[key] !== (b as Record<string, unknown>)[key]
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** What a locked edit names as "the chat I edited", taken from the rendered
  *  snapshot when the editor opens, not at submit, so a refresh that lands
  *  while the editor is open (another tab's edit) can't slip under it. */
