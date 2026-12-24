@@ -140,7 +140,9 @@ function shapeDataIsSafe(code: string, allowedOrigins: readonly string[]): boole
    plain `class`-style object passes. `details` copies a page element's text
    into those properties. `links`/`link` add a menu of links that skip the
    link-safety dialog. */
-const ACTOR_STATEMENT = /(?:^|[\n;])[ \t]*(properties|details|links?)\b([^\n;]*)/gi;
+// Mermaid's lexer skips any JavaScript whitespace (\s: NBSP, form feed,
+// vertical tab, CR, em space, BOM...) before a statement, so match all of it.
+const ACTOR_STATEMENT = /(?:^|[\n\r;])\s*(properties|details|links?)\b([^\n\r;]*)/gi;
 const PLAIN_PROPERTIES = /^[^:]*:\s*\{[\w\s":,.-]*\}\s*$/;
 
 function actorStatementsAreSafe(code: string): boolean {

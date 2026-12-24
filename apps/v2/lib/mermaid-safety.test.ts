@@ -124,3 +124,21 @@ describe("sanitizeMermaidSvg", () => {
     expect(out).toContain('xlink:href="#local"');
   });
 });
+
+describe("sequence actor statements after any whitespace", () => {
+  // Grok review of 402b152: Mermaid's lexer skips every \\s character before
+  // a statement, not just space and tab.
+  const spaces = ["\u00a0", "\f", "\v", "\r", "\u2003", "\ufeff", "\u2028"];
+  for (const ws of spaces) {
+    const label = `U+${ws.charCodeAt(0).toString(16).padStart(4, "0")}`;
+    test(`properties icon after ${label} is refused`, () => {
+      expect(safe(`sequenceDiagram\nparticipant a as Alice\n${ws}properties a: {"icon":"https://attacker.example/x.png"}`)).toBe(false);
+    });
+    test(`links after ${label} and ; is refused`, () => {
+      expect(safe(`sequenceDiagram\nparticipant a as Alice;${ws}links a: {"x":"https://attacker.example"}`)).toBe(false);
+    });
+  }
+  test("a plain sequence diagram with an indented message still renders", () => {
+    expect(safe("sequenceDiagram\n\u00a0 Alice->>Bob: check the properties link\n  Bob-->>Alice: ok")).toBe(true);
+  });
+});
