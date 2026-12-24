@@ -38,6 +38,14 @@ describe("request prefill from the search", () => {
     expect(listingRequestPrefill(nearZip)).toEqual({ brand: "Hobart", zip: "94538" });
   });
 
+  test("newly saved search inputs keep ZIP flat, before conversion to server arguments", () => {
+    for (const id of ["listings-brand", "listings-search"]) {
+      const input = { brand: "Hobart", zip: "94538" };
+      const result = { ...listing(id), input } as FesResultFor<"fes_listings">;
+      expect(listingRequestPrefill(result)).toEqual({ brand: "Hobart", zip: "94538" });
+    }
+  });
+
   test("a place or free-text search gives no ZIP and no equipment", () => {
     // query "walk-in cooler repair" near "Fresno, CA": neither is structured job detail.
     expect(listingRequestPrefill(listing("listings-search"))).toBeUndefined();

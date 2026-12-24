@@ -27,7 +27,8 @@ function compact(prefill: RequestPrefill): RequestPrefill | undefined {
 
 /** Brand and ZIP from a FES Directory search (nearby, search_companies, find_by_brand). */
 export function listingRequestPrefill(result: FesResultFor<"fes_listings">): RequestPrefill | undefined {
-  const zip = result.tool === "nearby" ? zipOf(result.input.zip) : nearZip(result.input.near);
+  // New cards keep the flat tool input. Older saved searches used near.zip.
+  const zip = zipOf(result.input.zip) ?? nearZip(result.input.near);
   return compact({ brand: askedBrand(result)?.trim(), zip });
 }
 
