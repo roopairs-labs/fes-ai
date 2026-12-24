@@ -152,11 +152,13 @@ export type MessagePhase = {
   questions?: QuestionSpec[];
   answers?: QuestionAnswer[];
   answered?: boolean;
-  /* Approval cards (an agent asking to take an action): the exact call,
-     and the user's decision once they answer (convex/agentApprovals.ts). */
+  /* Approval cards (an agent, or FES AI in a plain chat, asking to take an
+     action): the exact call, what it would do in plain words, and the
+     user's decision once they answer (convex/agentApprovals.ts). */
   approvalId?: string;
   agentName?: string;
   arguments?: string;
+  actions?: string[];
   decision?: "approved" | "denied";
   /* What became of it: the approved call ran (executed / failed), the
      request was voided (cancelled / expired), or it was sent and access

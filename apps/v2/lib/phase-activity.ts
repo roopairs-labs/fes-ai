@@ -146,10 +146,17 @@ export function completedLabel(phase: MessagePhase): string {
           : "Calculated";
     case "mcp":
       if (phase.ok === false) {
-        /* A read-only agent held the call back (convex/agentKit/policy.ts):
-           nothing was sent, so "couldn't reach" would be the wrong story. */
-        if (phase.error?.startsWith("Blocked:")) {
+        /* The approval gate held the call back (convex/agentKit/policy.ts):
+           nothing was sent, so "couldn't reach" would be the wrong story.
+           Only the read-only refusal is about the agent; the others (an
+           incognito chat, arguments too long to approve, an integration
+           that couldn't be verified) say so in their own words. */
+        if (phase.error?.startsWith("Blocked: this agent is read-only")) {
           return `Skipped ${phase.tool ?? "an action"}: this agent is read-only`;
+        }
+        if (phase.error?.startsWith("Blocked:")) {
+          const reason = phase.error.slice("Blocked:".length).trim();
+          return `Skipped ${phase.tool ?? "an action"}${reason ? `: ${reason}` : ""}`;
         }
         return `Couldn't reach ${phase.server ?? "that tool"}`;
       }

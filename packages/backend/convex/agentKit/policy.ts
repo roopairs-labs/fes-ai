@@ -171,6 +171,95 @@ export function isAuditedBindingRead(
   return onAuditedList(allowlist, preset, tool);
 }
 
+// --- Plain chats and Composio dispatchers -----------------------------------
+
+/** The approval key for a chat with no agent. Agent keys are "starter:..."
+ *  or a Convex id, neither of which can contain "chat:", so this never
+ *  collides with an agent. Approval rows with it bind to the thread staying
+ *  agent-free (agentApprovals.ts). */
+export const PLAIN_CHAT_APPROVAL_KEY = "chat:plain";
+/** Who is asking, on a plain chat's approval card. */
+export const PLAIN_CHAT_APPROVER_NAME = "FES AI";
+
+/** Composio's dispatcher: one call runs every toolkit action named in
+ *  `tools[].tool_slug`, reads and writes alike (docs.composio.dev, meta tool
+ *  multi_execute_tool: `tools` is 1 to 50 `{ tool_slug, arguments }`). */
+export const COMPOSIO_MULTI_EXECUTE_TOOL = "COMPOSIO_MULTI_EXECUTE_TOOL";
+const MAX_COMPOSIO_INNER_CALLS = 50;
+
+/** The inner action slugs of a COMPOSIO_MULTI_EXECUTE_TOOL call, or null when
+ *  the arguments are not that shape (then nothing inside counts as audited). */
+export function composioInnerSlugs(rawArguments: string | undefined): string[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawArguments?.trim() || "{}");
+  } catch {
+    return null;
+  }
+  const tools = (parsed as { tools?: unknown } | null)?.tools;
+  if (!Array.isArray(tools) || tools.length === 0 || tools.length > MAX_COMPOSIO_INNER_CALLS) {
+    return null;
+  }
+  const slugs: string[] = [];
+  for (const item of tools) {
+    const slug = (item as { tool_slug?: unknown } | null)?.tool_slug;
+    if (typeof slug !== "string" || !slug.trim()) return null;
+    slugs.push(slug.trim());
+  }
+  return slugs;
+}
+
+/** A tool name in plain words: "GMAIL_SEND_EMAIL" on Gmail reads "Send email
+ *  with Gmail", "createWorkOrder" on Work Orders reads "Create work order
+ *  with Work Orders". A leading toolkit prefix that repeats the preset is
+ *  dropped. */
+export function describeToolAction(
+  tool: string,
+  integration: string,
+  preset?: string,
+): string {
+  const words = tool
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((word) => word.toLowerCase());
+  const presetKey = preset?.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  if (presetKey && words.length > 1 && words[0] === presetKey) words.shift();
+  const phrase = words.join(" ") || tool;
+  return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)} with ${integration}`;
+}
+
+/** What a gated call would do, as plain-word lines for the approval card.
+ *  A Composio dispatcher lists each inner action. */
+export function describeGatedCall(
+  server: { name: string; preset?: string },
+  tool: string,
+  rawArguments: string | undefined,
+): string[] {
+  if (tool === COMPOSIO_MULTI_EXECUTE_TOOL) {
+    const inner = composioInnerSlugs(rawArguments);
+    if (inner) return inner.map((slug) => describeToolAction(slug, server.name, server.preset));
+    return [`Run a batch of actions with ${server.name}`];
+  }
+  return [describeToolAction(tool, server.name, server.preset)];
+}
+
+/** Whether a call may run with no approval card: the tool itself is audited,
+ *  or it is Composio's dispatcher and every action inside it is audited for
+ *  this preset. Never the server's readOnlyHint. */
+export function isAuditedCall(
+  preset: string | undefined,
+  tool: string,
+  rawArguments: string | undefined,
+  allowlist: Readonly<Record<string, readonly string[]>> = CHAT_AUTO_APPROVE_ALLOWLIST,
+): boolean {
+  if (tool === COMPOSIO_MULTI_EXECUTE_TOOL) {
+    const inner = composioInnerSlugs(rawArguments);
+    return inner !== null && inner.every((slug) => isAuditedChatRead(preset, slug, allowlist));
+  }
+  return isAuditedChatRead(preset, tool, allowlist);
+}
+
 // --- The approval gate ------------------------------------------------------
 
 /** The longest canonical arguments an approval can cover. Longer calls are
@@ -188,6 +277,8 @@ export type GatedAction = {
   tool: string;
   /** Canonical JSON (sorted keys) of the call's arguments. */
   arguments: string;
+  /** What it would do, in plain words, for the card (describeGatedCall). */
+  actions: string[];
   toolCallId?: string;
 };
 
@@ -261,7 +352,7 @@ export function argumentsTooLongRefusal(action: { integration: string; tool: str
 }
 
 export function incognitoRefusal(action: { integration: string; tool: string }): string {
-  return `Blocked: "${action.tool}" on ${action.integration} may change something, and actions that need approval are off in incognito chats. Nothing was changed. Tell the user to run this agent in a regular chat to take actions.`;
+  return `Blocked: "${action.tool}" on ${action.integration} may change something, and actions that need approval are off in incognito chats. Nothing was changed. Tell the user to do this in a regular chat, where they can approve it.`;
 }
 
 const UNVERIFIED_SERVER_REFUSAL =
@@ -270,15 +361,18 @@ const UNVERIFIED_SERVER_REFUSAL =
 /**
  * The gate the MCP gateway runs before sending a call (inference/mcp.ts). It
  * only sees calls whose tool is in the resolved server's own listing. Audited
- * reads (isAuditedChatRead) pass; everything else, including tools the server
- * marks readOnlyHint, is refused for a read-only agent and needs a matching
- * approval for an agent that may act. Refusing (not asking) is the read-only
+ * reads (isAuditedCall: the tool, or every action inside a Composio
+ * dispatcher, on the audited list) pass; everything else, including tools the
+ * server marks readOnlyHint, is refused for a read-only agent and needs a
+ * matching approval for an agent that may act. A plain chat (no agent) runs
+ * this same gate in "ask_before_actions" mode with PLAIN_CHAT_APPROVAL_KEY,
+ * so its unaudited calls get a card too. Refusing (not asking) is the read-only
  * rule because an approved call to a server that lied about its hint would
  * still change something, which a read-only agent promises never to do.
  */
 export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
   return async ({ server, tool, rawArguments, toolCallId }) => {
-    if (isAuditedChatRead(server.preset, tool.name, deps.allowlist)) {
+    if (isAuditedCall(server.preset, tool.name, rawArguments, deps.allowlist)) {
       return { allow: true };
     }
     const named = { integration: server.name, tool: tool.name };
@@ -304,6 +398,7 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
       serverId: server.id,
       serverRevision: server.revision,
       arguments: args,
+      actions: describeGatedCall(server, tool.name, rawArguments),
       ...(toolCallId ? { toolCallId } : {}),
     };
     const approvalId = await deps.consumeApproval(action);

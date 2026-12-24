@@ -170,7 +170,59 @@ describe("approval card", () => {
   });
 });
 
+describe("plain-chat approval card", () => {
+  const plain: MessagePhase = {
+    kind: "approval",
+    approvalId: "a2",
+    agentName: "FES AI",
+    server: "Gmail",
+    tool: "COMPOSIO_MULTI_EXECUTE_TOOL",
+    arguments: '{"tools":[{"tool_slug":"GMAIL_SEND_EMAIL","arguments":{"to":"ops@acme.test"}}]}',
+    actions: ["Fetch emails with Gmail", "Send email with Gmail"],
+  };
+
+  test("says what FES AI wants to do in plain words, with the exact call underneath", () => {
+    const shown = text(renderToStaticMarkup(<ApprovalCardView phase={plain} />));
+    expect(shown).toContain("FES AI wants to:");
+    expect(shown).toContain("Fetch emails with Gmail");
+    expect(shown).toContain("Send email with Gmail");
+    expect(shown).toContain("Run COMPOSIO_MULTI_EXECUTE_TOOL on Gmail ?");
+    expect(shown).toContain("ops@acme.test");
+    expect(shown).toContain("Approve");
+    expect(shown).toContain("Deny");
+    expect(shown).not.toContain("\u2014");
+  });
+
+  test("a card from an older server with no plain words keeps the old copy", () => {
+    const { actions: _dropped, ...old } = plain;
+    const shown = text(renderToStaticMarkup(<ApprovalCardView phase={old} />));
+    expect(shown).toContain("FES AI wants to take an action");
+    expect(shown).not.toContain("wants to:");
+  });
+});
+
 describe("held calls", () => {
+  test("other gate refusals say their own reason, not that an agent is read-only", () => {
+    expect(
+      completedLabel({
+        kind: "mcp",
+        server: "Gmail",
+        tool: "GMAIL_SEND_EMAIL",
+        ok: false,
+        error: "Blocked: no actions in incognito chats",
+      }),
+    ).toBe("Skipped GMAIL_SEND_EMAIL: no actions in incognito chats");
+    expect(
+      completedLabel({
+        kind: "mcp",
+        server: "Gmail",
+        tool: "GMAIL_SEND_EMAIL",
+        ok: false,
+        error: "Blocked: arguments too long to approve",
+      }),
+    ).toBe("Skipped GMAIL_SEND_EMAIL: arguments too long to approve");
+  });
+
   test("a call a read-only agent skipped never reads as a connection failure", () => {
     expect(
       completedLabel({

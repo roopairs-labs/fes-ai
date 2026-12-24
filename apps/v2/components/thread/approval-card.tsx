@@ -16,12 +16,15 @@ import { errorText } from "@/lib/integrations-data";
 import type { MessagePhase } from "@/lib/messages";
 import { showToast } from "@/lib/toasts";
 
-/* An agent asking to take an action (convex/agentApprovals.ts). Nothing has
-   happened yet when this card shows: the server holds the call until you
-   approve this exact one. Approving continues the chat so the agent can run
-   it (after the current reply, if one is still being written); denying
-   closes the card and nothing is sent. Once decided, the card shows what
-   became of the call: it ran, it failed, or it was cancelled or expired. */
+/* An agent, or FES AI in a plain chat, asking to take an action
+   (convex/agentApprovals.ts). Nothing has happened yet when this card
+   shows: the server holds the call until you approve this exact one. The
+   card says what the call would do in plain words ("FES AI wants to: Send
+   email with Gmail"), with the exact call underneath. Approving continues
+   the chat so the call can run (after the current reply, if one is still
+   being written); denying closes the card, nothing is sent, and the next
+   reply is told you said no. Once decided, the card shows what became of
+   the call: it ran, it failed, or it was cancelled or expired. */
 
 /** Pretty-print the call's arguments, falling back to the raw text. */
 function formatArguments(raw: string | undefined): string | null {
@@ -91,13 +94,33 @@ export function ApprovalCardView({
 }) {
   const args = formatArguments(phase.arguments);
   const status = statusFor(phase);
+  const actions = phase.actions ?? [];
   return (
     <div className="mb-2 w-full max-w-md rounded-[20px] bg-well px-4 py-3 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]">
       <div className="flex items-center gap-1.5 text-[12.5px]/4 font-medium text-muted-foreground">
         <IconHandStop size={14} stroke={2} />
-        {phase.agentName ? `${phase.agentName} wants to take an action` : "Approval needed"}
+        {actions.length > 0
+          ? `${phase.agentName ?? "FES AI"} wants to:`
+          : phase.agentName
+            ? `${phase.agentName} wants to take an action`
+            : "Approval needed"}
       </div>
-      <p className="mt-2 text-sm text-foreground">
+      {actions.length > 0 ? (
+        <ul className="mt-2 space-y-0.5 text-sm text-foreground">
+          {actions.map((line, index) => (
+            <li key={index} className="font-medium">
+              {line}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p
+        className={
+          actions.length > 0
+            ? "mt-2 text-[12px]/4 text-muted-foreground"
+            : "mt-2 text-sm text-foreground"
+        }
+      >
         Run <span className="font-medium">{phase.tool}</span>
         {phase.server ? (
           <>
@@ -161,9 +184,9 @@ export function ApprovalCard({
         })
           .then((result) => {
             if (result.status === "cancelled") {
-              showToast("This request was cancelled because the agent, chat or integration changed.");
+              showToast("This request was cancelled because the chat, its agent or the integration changed.");
             } else if (result.status === "expired") {
-              showToast("This request expired. Ask the agent again.");
+              showToast("This request expired. Ask again.");
             }
           })
           .catch((error: unknown) =>

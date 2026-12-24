@@ -10,6 +10,8 @@ import { mcpServerRevision, sha256Hex } from "./agentKit/binding";
 import {
   canonicalArguments,
   MAX_GATED_ARGUMENTS_CHARS,
+  PLAIN_CHAT_APPROVAL_KEY,
+  PLAIN_CHAT_APPROVER_NAME,
 } from "./agentKit/policy";
 import type { MessagePhase } from "./validators";
 import { resolveAgentBinding } from "./agents";
@@ -32,7 +34,12 @@ import { assertStillAllowed, isStillAllowed, mutation } from "./membership/guard
    An approval is bound to the full canonical arguments (by SHA-256), the
    resolved server row and its config revision, the thread, and the agent
    and its recipe revision. If any of those change, the approval is void:
-   consuming it fails, and its continuation turn never starts. */
+   consuming it fails, and its continuation turn never starts.
+
+   A chat with no agent uses the same ledger under PLAIN_CHAT_APPROVAL_KEY
+   (agentKit/policy.ts): its rows bind to the thread staying agent-free
+   instead of to an agent recipe, and everything else (arguments, server
+   row and revision, thread, seat, expiry, one use) is the same. */
 
 /** How long an approval stays usable after the user grants it. */
 export const APPROVAL_TTL_MS = 30 * 60 * 1000;
@@ -65,15 +72,21 @@ export async function approvalBindingProblem(
   if (thread.incognito) {
     return "Actions that need approval are off in incognito chats.";
   }
-  if (thread.agentId !== row.agentKey) {
-    return "This chat's agent changed, so the request was cancelled.";
-  }
-  const binding = await resolveAgentBinding(ctx, row.userId, row.agentKey);
-  if (!binding || binding.revision !== row.agentRevision) {
-    return "The agent changed, so the request was cancelled.";
-  }
-  if (binding.agent.permissions.mode !== "ask_before_actions") {
-    return "This agent is read-only now, so the request was cancelled.";
+  if (row.agentKey === PLAIN_CHAT_APPROVAL_KEY) {
+    if (thread.agentId) {
+      return "This chat now runs as an agent, so the request was cancelled.";
+    }
+  } else {
+    if (thread.agentId !== row.agentKey) {
+      return "This chat's agent changed, so the request was cancelled.";
+    }
+    const binding = await resolveAgentBinding(ctx, row.userId, row.agentKey);
+    if (!binding || binding.revision !== row.agentRevision) {
+      return "The agent changed, so the request was cancelled.";
+    }
+    if (binding.agent.permissions.mode !== "ask_before_actions") {
+      return "This agent is read-only now, so the request was cancelled.";
+    }
   }
   if (!row.serverId || !row.serverRevision) {
     return "This request can't be matched to an integration.";
@@ -135,6 +148,8 @@ export const requestApproval = internalMutation({
     arguments: v.string(),
     contentOffset: v.optional(v.number()),
     idempotencyKey: v.optional(v.string()),
+    // Plain-word lines for the card (agentKit/policy.ts describeGatedCall).
+    actions: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args): Promise<Id<"agentApprovals">> => {
     // Same transaction as the row it writes: a removed member gets no card.
@@ -178,13 +193,24 @@ export const requestApproval = internalMutation({
       throw new ConvexError("Actions that need approval are off in incognito chats.");
     }
     if (thread.lock) throw new ConvexError("This chat is locked.");
-    if (thread.agentId !== args.agentKey) {
-      throw new ConvexError("This chat's agent changed.");
-    }
-    const binding = await resolveAgentBinding(ctx, args.userId, args.agentKey);
-    if (!binding) throw new Error("Agent not found");
-    if (binding.agent.permissions.mode !== "ask_before_actions") {
-      throw new ConvexError("This agent is read-only.");
+    let approver: { key: string; name: string; revision?: string };
+    if (args.agentKey === PLAIN_CHAT_APPROVAL_KEY) {
+      if (thread.agentId) throw new ConvexError("This chat's agent changed.");
+      approver = { key: PLAIN_CHAT_APPROVAL_KEY, name: PLAIN_CHAT_APPROVER_NAME };
+    } else {
+      if (thread.agentId !== args.agentKey) {
+        throw new ConvexError("This chat's agent changed.");
+      }
+      const binding = await resolveAgentBinding(ctx, args.userId, args.agentKey);
+      if (!binding) throw new Error("Agent not found");
+      if (binding.agent.permissions.mode !== "ask_before_actions") {
+        throw new ConvexError("This agent is read-only.");
+      }
+      approver = {
+        key: binding.agent.key,
+        name: binding.agent.name,
+        revision: binding.revision,
+      };
     }
     const server = await ctx.db.get(args.serverId);
     if (!server || server.userId !== args.userId || !server.enabled) {
@@ -199,9 +225,9 @@ export const requestApproval = internalMutation({
       userId: args.userId,
       threadId: args.threadId,
       assistantId: args.assistantId,
-      agentKey: binding.agent.key,
-      agentRevision: binding.revision,
-      agentName: binding.agent.name,
+      agentKey: approver.key,
+      ...(approver.revision ? { agentRevision: approver.revision } : {}),
+      agentName: approver.name,
       integration: args.integration,
       serverId: args.serverId,
       serverRevision,
@@ -227,11 +253,14 @@ export const requestApproval = internalMutation({
     const card = {
       kind: "approval" as const,
       approvalId,
-      agentName: binding.agent.name,
+      agentName: approver.name,
       server: args.integration,
       tool: args.tool,
       // The full arguments: exactly what runs if the user approves.
       arguments: canonical,
+      ...(args.actions && args.actions.length > 0
+        ? { actions: args.actions.slice(0, 50).map((line) => line.slice(0, 200)) }
+        : {}),
       ...(offset !== undefined ? { contentOffset: offset } : {}),
     };
     if (pendingChip >= 0) phases[pendingChip] = card;
