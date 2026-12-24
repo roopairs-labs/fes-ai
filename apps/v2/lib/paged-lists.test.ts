@@ -6,6 +6,7 @@ import {
   inReadingOrder,
   folderCountLabel,
   keepThroughCheckpoint,
+  olderFilesState,
   mergeAttachments,
   loadedRows,
   mergeThreadRows,
@@ -133,5 +134,22 @@ describe("folder count", () => {
     expect(folderCountLabel(0, true)).toBe("0");
     expect(folderCountLabel(7, false)).toBe("7+");
     expect(folderCountLabel(0, false)).toBe("");
+  });
+});
+
+describe("Files menu across empty pages", () => {
+  test("the pill and the older-files row stay mounted while pages with no files load", () => {
+    /* A thread whose newest pages hold no files, then one old upload: the
+       statuses usePaginatedQuery walks through, with zero results until
+       the last page. The row (and so the pill, which needs a file or this
+       row) must never drop out before the upload arrives. */
+    const walk = ["CanLoadMore", "LoadingMore", "CanLoadMore", "LoadingMore", "CanLoadMore", "LoadingMore"];
+    for (const status of walk) {
+      const state = olderFilesState(status);
+      expect(state.canLoadOlder).toBe(true);
+      expect(state.loadingOlder).toBe(status === "LoadingMore");
+    }
+    expect(olderFilesState("Exhausted")).toEqual({ canLoadOlder: false, loadingOlder: false });
+    expect(olderFilesState("LoadingFirstPage")).toEqual({ canLoadOlder: false, loadingOlder: false });
   });
 });

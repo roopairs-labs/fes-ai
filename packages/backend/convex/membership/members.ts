@@ -56,6 +56,13 @@ async function loadTarget(
  * Active seats the roster returns. Read straight off
  * by_workspace_status_role with status = "active", so removed seats, however
  * many a workspace has piled up, never take a place in the read.
+ *
+ * Past ROSTER_LIMIT active seats the index is role-first, so the capped set
+ * is chosen by role (admins, then members, then owners, alphabetically by
+ * role) before the chronological sort below; it is not the oldest
+ * ROSTER_LIMIT seats. The caller's own seat is added either way. Fine at
+ * today's sizes (prod has one membership); a workspace that nears the cap
+ * needs a paged roster.
  */
 export const ROSTER_LIMIT = 1000;
 

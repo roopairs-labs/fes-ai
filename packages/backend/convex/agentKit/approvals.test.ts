@@ -405,6 +405,8 @@ describe("approval rows follow the chat's lifecycle (item 5)", () => {
   test("locking a chat deletes its plaintext approvals", async () => {
     const { t, request, threadId, assistantId } = await setup();
     await request();
+    // Each body carries the version its row had when read.
+    const assistantRow = await t.run((ctx) => ctx.db.get(assistantId));
     await t.withIdentity(alice).mutation(api.lockedThreads.lockThread, {
       threadId,
       lock: {
@@ -415,7 +417,7 @@ describe("approval rows follow the chat's lifecycle (item 5)", () => {
         recoveryWrapped: "c.d",
       },
       lockedTitle: "sealed-title",
-      bodies: [{ messageId: assistantId, content: "sealed" }],
+      bodies: [{ messageId: assistantId, content: "sealed", updatedAt: assistantRow!.updatedAt }],
     });
     expect(await rowsFor(t, threadId)).toEqual([]);
   });

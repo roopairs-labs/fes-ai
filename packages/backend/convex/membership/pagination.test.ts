@@ -778,6 +778,39 @@ describe("folders, pins, attachments and title search", () => {
     ).toBe("UNCODED: Thread not found");
   });
 
+  test("several empty pages of messages before one old upload: the cursor walks to it", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
+    const [threadId] = await seedThreads(t, "ann", 1);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("messages", {
+        threadId: threadId!, userId: "ann", role: "user", content: "the old upload", createdAt: BASE, updatedAt: BASE,
+        attachments: [{ id: "old-file", name: "old.pdf", size: 1, type: "application/pdf", url: "https://x.test/old" }],
+      });
+      for (let i = 1; i <= 35; i += 1) {
+        await ctx.db.insert("messages", {
+          threadId: threadId!, userId: "ann", role: "user", content: `m ${i}`, createdAt: BASE + i, updatedAt: BASE + i,
+        });
+      }
+    });
+    const asAnn = t.withIdentity(ANN);
+    let cursor: string | null = null;
+    const emptyPages: number[] = [];
+    let found: Array<{ id: string }> = [];
+    for (let n = 0; n < 10; n += 1) {
+      const result: { page: Array<{ id: string }>; isDone: boolean; continueCursor: string } = await asAnn.query(
+        api.messages.listAttachmentsPage,
+        { threadId: threadId!, ...page(10, cursor) },
+      );
+      if (result.page.length === 0) emptyPages.push(n);
+      found = found.concat(result.page);
+      if (result.isDone) break;
+      cursor = result.continueCursor;
+    }
+    expect(emptyPages).toEqual([0, 1, 2]);
+    expect(found.map((x) => x.id)).toEqual(["old-file"]);
+  });
+
   test("title search and getMany reach unloaded threads, never someone else's, locked or incognito", async () => {
     const t = setup();
     await seedCompany(t, "Acme HVAC", [
@@ -934,20 +967,10 @@ describe("lock and unlock refuse a transcript that changed mid-read", () => {
     expect((await t.run(async (ctx) => ctx.db.get(threadId)))?.lock).toBeDefined();
   });
 
-  test("removeLock: a current read succeeds, and an old client without versions still gets coverage", async () => {
+  test("removeLock: a current read with every row's version succeeds", async () => {
     const t = setup();
     await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
     const { threadId, a, b } = await seedLocked(t);
-    expect(
-      await code(
-        t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, {
-          threadId,
-          title: "T",
-          bodies: [{ messageId: a, content: "plain A" }],
-        }),
-      ),
-    ).toBe("TRANSCRIPT_CHANGED");
-
     await t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, {
       threadId,
       title: "Real title",
@@ -961,6 +984,72 @@ describe("lock and unlock refuse a transcript that changed mid-read", () => {
     expect(after.thread?.title).toBe("Real title");
     expect(after.a).toMatchObject({ content: "plain A" });
     expect(after.a?.sealed).toBeUndefined();
+  });
+
+  test("an old client without per-row versions is refused, even with full coverage, and nothing is written", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
+    const { threadId, a, b } = await seedLocked(t);
+    const refusal = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+      } catch (error) {
+        return (error as { data?: unknown }).data;
+      }
+      return undefined;
+    };
+    expect(
+      await refusal(
+        t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, {
+          threadId,
+          title: "T",
+          bodies: [
+            { messageId: a, content: "plain A" },
+            { messageId: b, content: "plain B" },
+          ],
+        }),
+      ),
+    ).toMatchObject({ code: "PAGE_OUT_OF_DATE", message: "This page is out of date. Reload and try again." });
+    const unlockedAfter = await t.run(async (ctx) => ({ thread: await ctx.db.get(threadId), a: await ctx.db.get(a) }));
+    expect(unlockedAfter.thread?.lock).toBeDefined();
+    expect(unlockedAfter.a).toMatchObject({ content: "cA", sealed: true });
+
+    // lockThread the same way, on a plain thread.
+    const { plainId, m } = await t.run(async (ctx) => {
+      const plainId = await ctx.db.insert("threads", { userId: "ann", title: "Plain", createdAt: BASE, updatedAt: BASE });
+      const m = await ctx.db.insert("messages", {
+        threadId: plainId, userId: "ann", role: "user", content: "hello", createdAt: BASE, updatedAt: BASE,
+      });
+      return { plainId, m };
+    });
+    expect(
+      await refusal(
+        t.withIdentity(ANN).mutation(api.lockedThreads.lockThread, {
+          threadId: plainId,
+          lock: LOCK,
+          lockedTitle: "sealed",
+          bodies: [{ messageId: m, content: "sealed-hello" }],
+        }),
+      ),
+    ).toMatchObject({ code: "PAGE_OUT_OF_DATE" });
+    const lockedAfter = await t.run(async (ctx) => ({ thread: await ctx.db.get(plainId), m: await ctx.db.get(m) }));
+    expect(lockedAfter.thread?.lock).toBeUndefined();
+    expect(lockedAfter.m).toMatchObject({ content: "hello" });
+  });
+
+  test("locking an empty thread needs no versions", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
+    const threadId = await t.run(async (ctx) =>
+      ctx.db.insert("threads", { userId: "ann", title: "Empty", createdAt: BASE, updatedAt: BASE }),
+    );
+    await t.withIdentity(ANN).mutation(api.lockedThreads.lockThread, {
+      threadId,
+      lock: LOCK,
+      lockedTitle: "sealed",
+      bodies: [],
+    });
+    expect((await t.run(async (ctx) => ctx.db.get(threadId)))?.lock).toBeDefined();
   });
 });
 

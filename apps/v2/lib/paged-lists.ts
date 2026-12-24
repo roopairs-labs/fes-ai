@@ -144,3 +144,16 @@ export function folderCountLabel(loaded: number, complete: boolean): string {
   if (complete) return String(loaded);
   return loaded > 0 ? `${loaded}+` : "";
 }
+
+/** The Files menu's older-pages row for a usePaginatedQuery status. While
+ *  a page loads the row stays (as "Loading older files") so a thread with
+ *  no files found yet keeps its pill and menu mounted across empty pages. */
+export function olderFilesState(status: string): {
+  canLoadOlder: boolean;
+  loadingOlder: boolean;
+} {
+  return {
+    canLoadOlder: status === "CanLoadMore" || status === "LoadingMore",
+    loadingOlder: status === "LoadingMore",
+  };
+}

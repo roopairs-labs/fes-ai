@@ -44,6 +44,9 @@ const LIVE_STATUSES = new Set(["thinking", "searching", "streaming"]);
 /** Stable code the client retries on: its read of the transcript is stale. */
 export const TRANSCRIPT_CHANGED = "TRANSCRIPT_CHANGED";
 
+/** A frontend too old to send per-row versions; reloading fixes it. */
+export const PAGE_OUT_OF_DATE = "PAGE_OUT_OF_DATE";
+
 /**
  * Refuse a lock or unlock whose bodies don't match the thread as it stands
  * now. The client reads the transcript across several paginated snapshots,
@@ -54,20 +57,26 @@ export const TRANSCRIPT_CHANGED = "TRANSCRIPT_CHANGED";
  *    for that row must still match it exactly. Checked row by row, because
  *    a single "newest write" can't see an early page's row being edited
  *    before a later page was read.
- * Older clients send no versions and get the coverage check only. Runs
- * before any write, so a refusal leaves the thread untouched and the client
- * simply reads again.
+ * A body without a version (a frontend built before per-row versions)
+ * fails closed: its read can't be checked, so a non-empty write is refused
+ * with PAGE_OUT_OF_DATE and the user reloads. Runs before any write, so a
+ * refusal leaves the thread untouched and the client simply reads again.
  */
 function assertTranscriptCovered(
   current: any[],
   bodies: { messageId: string; updatedAt?: number }[],
   verb: "lock" | "unlock",
 ) {
+  if (bodies.some((body) => body.updatedAt === undefined)) {
+    throw appError(
+      PAGE_OUT_OF_DATE,
+      "This page is out of date. Reload and try again.",
+    );
+  }
   const sent = new Map(bodies.map((body) => [body.messageId, body]));
   const stale = current.some((message) => {
     const body = sent.get(message._id);
-    if (!body) return true;
-    return body.updatedAt !== undefined && body.updatedAt !== message.updatedAt;
+    return !body || body.updatedAt !== message.updatedAt;
   });
   if (stale) {
     throw appError(
@@ -95,8 +104,9 @@ const bodiesValidator = v.array(
   v.object({
     messageId: v.id("messages"),
     content: v.string(),
-    /** The row's `updatedAt` when the client read it. Absent from older
-     *  clients, which get the row-coverage check only. */
+    /** The row's `updatedAt` when the client read it. Optional only so an
+     *  older frontend's call reaches the handler and gets PAGE_OUT_OF_DATE
+     *  instead of a validator error; a body without it is refused. */
     updatedAt: v.optional(v.number()),
   }),
 );

@@ -7,6 +7,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import {
   mergeAttachments,
+  olderFilesState,
   type RawAttachment,
   type ThreadAttachment,
 } from "./paged-lists";
@@ -22,7 +23,8 @@ export const ATTACHMENT_PAGE = 100;
 
 export type ThreadAttachmentsState = {
   attachments: ThreadAttachment[];
-  /** Older messages exist that haven't been checked for files yet. */
+  /** Older messages exist that haven't been checked for files yet, or a
+   *  page of them is loading: the "Load older files" row stays mounted. */
   canLoadOlder: boolean;
   loadingOlder: boolean;
   loadOlder: () => void;
@@ -40,8 +42,7 @@ export function useThreadAttachments(threadId: string): ThreadAttachmentsState {
   );
   return {
     attachments,
-    canLoadOlder: status === "CanLoadMore",
-    loadingOlder: status === "LoadingMore",
+    ...olderFilesState(status),
     loadOlder: () => loadMore(ATTACHMENT_PAGE),
   };
 }
