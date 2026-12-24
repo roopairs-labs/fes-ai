@@ -8,6 +8,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import type { ChatMessage } from "../messages";
 import { inReadingOrder } from "../paged-lists";
 import { retryWhileTranscriptChanges } from "./transcript-retry";
+import { removeLockStrict } from "./unlock-bodies";
 import { clearThreadMessageCache } from "../message-cache";
 import { ANALYTICS_EVENTS, captureEvent } from "../posthog";
 import {
@@ -57,10 +58,12 @@ export function useThreadLock(
   ) as ThreadLock | null | undefined;
 }
 
-/** Open a message body if it's sealed. Rows we wrote ourselves — an
- *  interrupted-turn notice, a gate rejection — ride in the clear and come
- *  back untouched. A body that won't open says so in place of itself,
- *  rather than rendering as base64 or blanking the thread. */
+/** Open a message body if it's sealed, for display. Rows we wrote
+ *  ourselves (an interrupted-turn notice, a gate rejection) ride in the
+ *  clear and come back untouched. A body that won't open says so in place
+ *  of itself, rather than rendering as base64 or blanking the thread.
+ *  Display only: removing a lock opens bodies strictly (unlock-bodies.ts),
+ *  so this placeholder is never written back. */
 async function openBody(key: CryptoKey, message: ChatMessage): Promise<string> {
   if (!isSealed(message.content)) return message.content;
   try {
@@ -317,33 +320,25 @@ export function useLockActions() {
     async (threadId: string) => {
       const key = readKey(threadId);
       if (!key) throw new Error("Unlock this chat first.");
-      /* Read, open, write; read again if another tab added or edited a
-         turn mid-read (the mutation checks coverage and each row's version). */
-      const messages = await retryWhileTranscriptChanges(async () => {
-        const [read, lockRow] = await Promise.all([
-          readWholeTranscript(convex, threadId),
-          convex.query(api.lockedThreads.lockFor, {
+      /* Read, open strictly, write; read again if another tab added or
+         edited a turn mid-read (the mutation checks coverage and each row's
+         version). A body that won't decrypt throws before removeLock, so
+         the lock, the ciphertext and this tab's key all stay. */
+      const messages = await removeLockStrict({
+        key,
+        readTranscript: () => readWholeTranscript(convex, threadId),
+        readTitle: async () => {
+          const lockRow = await convex.query(api.lockedThreads.lockFor, {
             threadId: threadId as Id<"threads">,
-          }),
-        ]);
-        const bodies = await Promise.all(
-          read.map(async (message) => ({
-            messageId: message.id as Id<"messages">,
-            content: await openBody(key, message),
-            updatedAt: message.updatedAt,
-          })),
-        );
-        const title = lockRow?.lockedTitle
-          ? await openEnvelope(key, lockRow.lockedTitle).catch(
-              () => "Unlocked chat",
-            )
-          : "Unlocked chat";
-        await removeLock({
-          threadId: threadId as Id<"threads">,
-          title,
-          bodies,
-        });
-        return read;
+          });
+          return lockRow?.lockedTitle
+            ? await openEnvelope(key, lockRow.lockedTitle).catch(
+                () => "Unlocked chat",
+              )
+            : "Unlocked chat";
+        },
+        removeLock: ({ title, bodies }) =>
+          removeLock({ threadId: threadId as Id<"threads">, title, bodies }),
       });
       forgetKey(threadId);
       forgetLocked(threadId);
