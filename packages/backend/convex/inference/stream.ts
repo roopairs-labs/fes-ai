@@ -4,6 +4,12 @@ import { components, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { bestEffort } from "./bestEffort";
+import {
+  AccessEndedError,
+  accessGateFor,
+  gatedFetch,
+  isAccessDenial,
+} from "../membership/accessGate";
 import { ACCESS_ENDED_NOTICE } from "../membership/guard";
 import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
@@ -377,6 +383,15 @@ export async function runAssistantTurn(
     console.warn("assistant_turn_access_ended", { streamId });
     return;
   }
+  // One access gate for the rest of the turn. Every outgoing model request
+  // (each step, each SDK retry, the empty-reply repair) asks it through
+  // gatedFetch, and so do tool calls, MCP dispatch and the image paint. The
+  // first denial is final and ends the turn (onTurnAccessEnded, wired to
+  // the abort controller once the stream writer starts).
+  let onTurnAccessEnded: () => void = () => {};
+  const access = accessGateFor(ctx, userId, {
+    onDenied: () => onTurnAccessEnded(),
+  });
 
   // Retried on Convex's 1 s timeout: losing this read used to end the turn
   // before anything could mark the reply as failed (QA prompt 27).
@@ -689,6 +704,7 @@ export async function runAssistantTurn(
     apiKey: openRouterApiKey,
     modelKey,
     overrideSlug: modelOverride?.slug,
+    fetch: gatedFetch(access),
   });
   timings.mark("modelReady");
 
@@ -728,6 +744,13 @@ export async function runAssistantTurn(
       let terminalStatusWritten = false;
       let stopPollTimer: ReturnType<typeof setTimeout> | undefined;
       const STOP_CHECK_INTERVAL_MS = 400;
+      onTurnAccessEnded = () => {
+        console.warn("assistant_turn_access_ended", { streamId });
+        accessEnded = true;
+        stopped = true;
+        abortController.abort();
+      };
+      if (access.denied) onTurnAccessEnded();
 
       const persistStopped = async () => {
         await runMutation(internal.inference.clearPendingPhases, {
@@ -816,6 +839,10 @@ export async function runAssistantTurn(
       // settles the message instead of leaving it shimmering forever.
       const HEARTBEAT_INTERVAL_MS = 25_000;
       let lastHeartbeatAt = Date.now();
+      // A long text-only stream sends no new request to check at, so the
+      // poll also re-reads access now and then and aborts on a denial.
+      const ACCESS_POLL_INTERVAL_MS = 5_000;
+      let lastAccessPollAt = Date.now();
       const scheduleStopPoll = () => {
         stopPollTimer = setTimeout(() => {
           void (async () => {
@@ -834,6 +861,10 @@ export async function runAssistantTurn(
               stopped = true;
               abortController.abort();
               return;
+            }
+            if (Date.now() - lastAccessPollAt >= ACCESS_POLL_INTERVAL_MS) {
+              lastAccessPollAt = Date.now();
+              void access.allowed();
             }
             if (Date.now() - lastHeartbeatAt >= HEARTBEAT_INTERVAL_MS) {
               lastHeartbeatAt = Date.now();
@@ -1367,7 +1398,8 @@ export async function runAssistantTurn(
         const openStream = docStreams.get(toolCallId);
         if (!openStream) return;
         docStreams.delete(toolCallId);
-        const documentId = await openStream.ready;
+        // A row the insert refused (access ended) has nothing to settle.
+        const documentId = await openStream.ready.catch(() => null);
         if (!documentId) return;
         await runMutation(internal.documents.finalizeDocument, {
           documentId,
@@ -1638,7 +1670,8 @@ export async function runAssistantTurn(
         const openStream = htmlStreams.get(toolCallId);
         if (!openStream) return;
         htmlStreams.delete(toolCallId);
-        await openStream.ready;
+        // A row the insert refused (access ended) has nothing to settle.
+        await openStream.ready.catch(() => undefined);
         if (!openStream.htmlId) return;
         finishedHtmlCreates.add(toolCallId);
 
@@ -1739,6 +1772,7 @@ export async function runAssistantTurn(
             references: referenceSources,
           });
           timings.mark("imageReferences");
+          if (!(await access.allowed())) throw new AccessEndedError();
           const result = await callOpenRouterImageGeneration({
             apiKey: openRouterApiKey,
             prompt,
@@ -1771,7 +1805,10 @@ export async function runAssistantTurn(
             return;
           }
 
-          for (const [index, image] of result.images.entries()) {
+          // The paint is paid for and bills below either way; a member removed
+          // while it ran gets no stored image and no attachment.
+          const keepImages = await access.allowed();
+          for (const [index, image] of keepImages ? result.images.entries() : []) {
             const storageId = await ctx.storage.store(image.blob);
             const extension =
               image.mediaType.split("/")[1]?.split("+")[0] || "png";
@@ -1790,7 +1827,10 @@ export async function runAssistantTurn(
             });
           }
 
-          await persistComplete();
+          // keepImages false: the gate already marked the turn as ended,
+          // so this writes the notice instead of a finished picture reply.
+          if (keepImages) await persistComplete();
+          else await persistStopped();
           timings.mark("persistComplete");
 
           await bestEffort(
@@ -1868,6 +1908,7 @@ export async function runAssistantTurn(
           timings.log("imageComplete");
         } catch (error) {
           stopStopPoll();
+          if (isAccessDenial(error)) access.deny();
           if (stopped || abortController.signal.aborted) {
             await persistStopped();
             timings.mark("stopped");
@@ -1960,6 +2001,7 @@ export async function runAssistantTurn(
         ? createApprovalGate({
             mode: activeAgent.permissions.mode,
             incognito: requestInfo.incognito,
+            onAccessDenied: () => access.deny(),
             consumeApproval: (action) =>
               runMutation(internal.agentApprovals.consumeApproval, {
                 userId: customerId,
@@ -1971,24 +2013,32 @@ export async function runAssistantTurn(
                 arguments: action.arguments,
               }),
             requestApproval: async (action) => {
+              // requestApproval re-reads the seat in its own transaction; a
+              // refusal ends the turn instead of raising a card.
+              try {
+                await runMutation(internal.agentApprovals.requestApproval, {
+                  userId: customerId,
+                  threadId: requestInfo.threadId,
+                  assistantId: requestInfo.assistantId,
+                  agentKey: activeAgent.key,
+                  serverId: action.serverId as Id<"mcpServers">,
+                  serverRevision: action.serverRevision,
+                  contentOffset: text.length,
+                  integration: action.integration,
+                  tool: action.tool,
+                  arguments: action.arguments,
+                  ...(action.toolCallId
+                    ? {
+                        idempotencyKey: `${requestInfo.assistantId}:${action.toolCallId}`,
+                      }
+                    : {}),
+                });
+              } catch (error) {
+                if (!isAccessDenial(error)) throw error;
+                access.deny();
+                return;
+              }
               approvalRequested = true;
-              await runMutation(internal.agentApprovals.requestApproval, {
-                userId: customerId,
-                threadId: requestInfo.threadId,
-                assistantId: requestInfo.assistantId,
-                agentKey: activeAgent.key,
-                serverId: action.serverId as Id<"mcpServers">,
-                serverRevision: action.serverRevision,
-                contentOffset: text.length,
-                integration: action.integration,
-                tool: action.tool,
-                arguments: action.arguments,
-                ...(action.toolCallId
-                  ? {
-                      idempotencyKey: `${requestInfo.assistantId}:${action.toolCallId}`,
-                    }
-                  : {}),
-              });
             },
             recordOutcome: async (approvalId, ok) => {
               await runMutation(internal.agentApprovals.recordApprovalOutcome, {
@@ -2106,6 +2156,8 @@ export async function runAssistantTurn(
         const gateway = createMcpGatewayTools({
           resolveServers: resolveMcpConfigs,
           authorize: approvalGate,
+          // Including the @mention preload, which runs outside any tool call.
+          beforeDispatch: () => access.allowed(),
           onToolsListed: async ({ server, toolCount }) => {
             await captureServerEvent({
               event: "mcp_tools_listed",
@@ -2766,18 +2818,8 @@ export async function runAssistantTurn(
             // listed for every user.
             ...skillTools,
           }), {
-            check: () =>
-              retryTransient(() =>
-                ctx.runQuery(internal.membership.turnAccess.stillAllowed, {
-                  userId: customerId,
-                }),
-              ),
-            onDenied: () => {
-              console.warn("assistant_turn_access_ended", { streamId });
-              accessEnded = true;
-              stopped = true;
-              abortController.abort();
-            },
+            check: () => access.allowed(),
+            onDenied: () => access.deny(),
           }),
           prepareStep: ({ steps, messages }) => {
             // Auto picks a model per request, so the encrypted reasoning the
@@ -3354,6 +3396,12 @@ export async function runAssistantTurn(
         timings.mark("providerDone");
         await endReasoning();
 
+        // An empty reply is repaired with one or two more model requests.
+        // Re-read access first; a denial ends the turn here as a stop.
+        if (!stopped && text.trim().length === 0 && !askedUserQuestion) {
+          await access.allowed();
+        }
+
         if (stopped) {
           await finalizeOpenDocStreams();
           await finalizeOpenHtmlStreams();
@@ -3541,6 +3589,9 @@ export async function runAssistantTurn(
         // Aborting the model request to honor a user stop surfaces here as an
         // error; persist the partial response as "stopped" rather than failing.
         stopStopPoll();
+        // A guarded write (membership re-read in its own transaction) or the
+        // gate itself refused: the turn ends like a stop, with the notice.
+        if (isAccessDenial(error)) access.deny();
         await finalizeOpenDocStreams();
         await finalizeOpenHtmlStreams();
         if (stopped || abortController.signal.aborted) {

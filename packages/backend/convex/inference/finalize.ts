@@ -8,6 +8,7 @@ import { captureBackendPerformance } from "../performance";
 import { flushBraintrust, updateBraintrustSpan } from "../braintrust";
 import { addSupermemoryDocument } from "../supermemory";
 import { chargeUsage, FREE_MESSAGES_FEATURE_ID } from "../usageLedger";
+import { accessGateFor } from "../membership/accessGate";
 import { bestEffort } from "./bestEffort";
 import { AI_COST_FEATURE_ID, MODEL_IDS, type ModelKey } from "./billing";
 
@@ -293,7 +294,15 @@ export async function finalizeAssistantTurn(
     });
   }
 
-  if (args.memoryActive) {
+  // Billing above settles regardless; what follows sends the user's data
+  // to providers (Supermemory, the compaction model), so it only runs while
+  // they still have access. A failed read counts as no access.
+  const stillAllowed =
+    args.memoryActive || (args.isPaid && !args.incognito)
+      ? await accessGateFor(ctx, args.customerId).allowed()
+      : false;
+
+  if (args.memoryActive && stillAllowed) {
     const saved = await bestEffort(
       "Supermemory conversation write",
       addSupermemoryDocument({
@@ -329,7 +338,7 @@ export async function finalizeAssistantTurn(
     }
   }
 
-  if (args.isPaid && !args.incognito) {
+  if (args.isPaid && !args.incognito && stillAllowed) {
     await bestEffort(
       "auto-compaction scheduling",
       ctx.runMutation(internal.compaction.maybeScheduleCompaction, {

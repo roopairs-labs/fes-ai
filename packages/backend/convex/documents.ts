@@ -10,7 +10,7 @@ import {
   readDocumentBody,
   setDocumentBody,
 } from "./artifactContent";
-import { mutation, query } from "./membership/guard";
+import { assertStillAllowed, isStillAllowed, mutation, query } from "./membership/guard";
 
 /** A single targeted edit: replace one exact, unique snippet with another. */
 export const documentEditValidator = findReplaceEditValidator;
@@ -151,6 +151,9 @@ export const openStreamingDocument = internalMutation({
     contentOffset: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    // Streamed straight off the model, outside any tool call: the seat is
+    // re-read here, in the same transaction as the insert.
+    await assertStillAllowed(ctx, args.userId);
     const assistant = await ctx.db.get(args.assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
@@ -205,6 +208,7 @@ export const patchStreamingContent = internalMutation({
     const doc = await ctx.db.get(documentId);
     if (!doc) return;
     if (doc.status !== "streaming") return;
+    if (!(await isStillAllowed(ctx, doc.userId))) return;
 
     await setDocumentBody(ctx, doc, content);
 
@@ -245,6 +249,13 @@ export const finalizeDocument = internalMutation({
   ) => {
     const doc = await ctx.db.get(documentId);
     if (!doc) return;
+    if (!(await isStillAllowed(ctx, doc.userId))) {
+      // Access ended mid-stream: close the row as it stands, write nothing new.
+      if (doc.status === "streaming") {
+        await ctx.db.patch(documentId, { status: "complete", updatedAt: Date.now() });
+      }
+      return;
+    }
     await setDocumentBody(ctx, doc, content);
     await ctx.db.patch(documentId, {
       title,
@@ -279,6 +290,15 @@ export const applyDocumentEdits = internalMutation({
         applied: 0,
         failed: [{ find: "", reason: "document not found" }],
         title: "",
+        content: "",
+      };
+    }
+    if (!(await isStillAllowed(ctx, userId))) {
+      return {
+        ok: false as const,
+        applied: 0,
+        failed: [{ find: "", reason: "access ended" }],
+        title: doc.title,
         content: "",
       };
     }

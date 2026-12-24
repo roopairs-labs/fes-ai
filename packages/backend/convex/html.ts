@@ -11,7 +11,7 @@ import {
   setHtmlBody,
 } from "./artifactContent";
 import { artifactBindingValidator } from "./validators";
-import { query } from "./membership/guard";
+import { assertStillAllowed, isStillAllowed, query } from "./membership/guard";
 
 const MAX_TITLE_LENGTH = 120;
 
@@ -97,6 +97,8 @@ export const getSharedArtifact = query({
   },
 });
 
+const ACCESS_ENDED_ARTIFACT_ERROR = "Access to FES AI ended before this finished.";
+
 /**
  * Open a brand-new HTML artifact (inline viz or full page) for whirl to stream
  * into. Inserted empty and "streaming" on tool-input-start, before a token of
@@ -112,6 +114,9 @@ export const createStreamingHtml = internalMutation({
     createdByMessageId: v.optional(v.id("messages")),
   },
   handler: async (ctx, args) => {
+    // Streamed straight off the model, outside any tool call: the seat is
+    // re-read here, in the same transaction as the insert.
+    await assertStillAllowed(ctx, args.userId);
     const htmlId = await ctx.db.insert("htmlArtifacts", {
       threadId: args.threadId,
       userId: args.userId,
@@ -147,6 +152,7 @@ export const patchHtmlContent = internalMutation({
     const row = await ctx.db.get(htmlId);
     if (!row) return;
     if (row.status !== "streaming" && row.status !== "generating") return;
+    if (!(await isStillAllowed(ctx, row.userId))) return;
 
     await setHtmlBody(ctx, row, content);
 
@@ -181,6 +187,17 @@ export const finalizeStreamingHtml = internalMutation({
   handler: async (ctx, { htmlId, title, content, bindings, kind }) => {
     const row = await ctx.db.get(htmlId);
     if (!row) return;
+    if (!(await isStillAllowed(ctx, row.userId))) {
+      // Access ended mid-stream: settle the row as failed, write no body.
+      if (row.status !== "complete") {
+        await ctx.db.patch(htmlId, {
+          status: "failed",
+          error: ACCESS_ENDED_ARTIFACT_ERROR,
+          updatedAt: Date.now(),
+        });
+      }
+      return;
+    }
     await setHtmlBody(ctx, row, content);
     await ctx.db.patch(htmlId, {
       title: title.slice(0, MAX_TITLE_LENGTH),
@@ -237,6 +254,16 @@ export const applyHtmlEdits = internalMutation({
         title: "",
         content: "",
         kind: "inline" as const,
+      };
+    }
+    if (!(await isStillAllowed(ctx, userId))) {
+      return {
+        ok: false as const,
+        applied: 0,
+        failed: [{ find: "", reason: "access ended" }],
+        title: row.title,
+        content: "",
+        kind: row.kind,
       };
     }
 

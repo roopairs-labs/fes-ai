@@ -358,14 +358,17 @@ export function createOpenRouterChatModel({
   apiKey,
   modelKey,
   overrideSlug,
+  fetch,
 }: {
   apiKey: string;
   modelKey: ModelKey;
+  /** Request hook, e.g. the access gate's gatedFetch (membership/accessGate). */
+  fetch?: typeof globalThis.fetch;
   // Admin tier override (convex/models.ts) — routes the tier to this slug
   // instead of its MODEL_IDS default.
   overrideSlug?: string;
 }) {
-  const openRouter = createOpenRouter({ apiKey });
+  const openRouter = createOpenRouter({ apiKey, ...(fetch ? { fetch } : {}) });
   const modelId = overrideSlug ?? MODEL_IDS[modelKey];
 
   // Leave provider routing to OpenRouter so account privacy settings and

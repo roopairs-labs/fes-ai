@@ -5,6 +5,8 @@ import { internalAction } from "./_generated/server";
 import { AI_COST_FEATURE_ID, IMAGE_COST_MARKUP } from "./inference/billing";
 import { callOpenRouterImageGeneration } from "./inference/image";
 import { captureServerEvent } from "./posthog";
+import { accessGateFor } from "./membership/accessGate";
+import { ACCESS_ENDED_NOTICE } from "./membership/guard";
 import { chargeUsage } from "./usageLedger";
 import {
   modelKeyProblemMessage,
@@ -87,6 +89,12 @@ export const paintImage = internalAction({
         internal.models.tierOverrideInternal,
         { modelKey: "Image" },
       );
+      // Scheduled from the chat tool, so it can run after the seat is gone.
+      // Re-read access right before the paid request leaves.
+      if (!(await accessGateFor(ctx, args.userId).allowed())) {
+        await settle({ ok: false, error: ACCESS_ENDED_NOTICE });
+        return;
+      }
       const result = await callOpenRouterImageGeneration({
         apiKey: openRouterApiKey,
         prompt: args.prompt,

@@ -2,6 +2,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { THREAD_TITLE_FROM_TRANSCRIPT_SYSTEM_PROMPT } from "../prompts";
+import type { AccessGate } from "../membership/accessGate";
 import { requestTitleFromModel } from "./titles";
 
 /** Per-message clip: a title needs the gist of a turn, never the whole essay. */
@@ -71,10 +72,12 @@ export async function regenerateThreadTitleFromThread({
   ctx,
   threadId,
   userId,
+  access,
 }: {
   ctx: ActionCtx;
   threadId: Id<"threads">;
   userId: string;
+  access: AccessGate;
 }) {
   const messages: TranscriptMessage[] = await ctx.runQuery(
     internal.memoryIndex.getThreadTranscript,
@@ -90,6 +93,7 @@ export async function regenerateThreadTitleFromThread({
         prompt: `Conversation:\n${transcript}\n\nTitle:`,
         eventName: "thread_title_regenerated",
         customerId: userId,
+        access,
       })
     : null;
 

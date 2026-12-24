@@ -28,7 +28,8 @@ import {
   tracedGeneration,
   tracedGenerateText,
 } from "./braintrust";
-import { action } from "./membership/guard";
+import { accessGateFor, gatedFetch } from "./membership/accessGate";
+import { action, isStillAllowed } from "./membership/guard";
 
 export const COMPACTION_MODEL_ID = "google/gemini-3.5-flash";
 export const COMPACTION_TOKEN_THRESHOLD = 100_000;
@@ -338,11 +339,22 @@ export const runCompaction = internalAction({
       },
     ];
 
+    // Scheduled after a turn; the seat may be gone by now. Checked right
+    // before dispatch, and again on every request the SDK sends (retries).
+    const access = accessGateFor(ctx, customerId);
+    if (!(await access.allowed())) {
+      await ctx.runMutation(internal.compaction.clearCompactionStatus, {
+        threadId,
+      });
+      return;
+    }
+
     try {
       const openRouter = createOpenRouter({
         apiKey: openRouterApiKey,
         appName: APP_NAME,
         appUrl: siteUrl(),
+        fetch: gatedFetch(access),
       });
       const model = openRouter.chat(COMPACTION_MODEL_ID);
 
@@ -502,6 +514,9 @@ export const maybeScheduleCompaction = internalMutation({
       return { scheduled: false };
     }
     if (thread.compactionStatus === "compacting") {
+      return { scheduled: false };
+    }
+    if (!(await isStillAllowed(ctx, customerId))) {
       return { scheduled: false };
     }
 

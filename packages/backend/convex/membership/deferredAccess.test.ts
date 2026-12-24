@@ -56,11 +56,24 @@ async function seatBob(t: T) {
 const removeSeat = (t: T, seat: Id<"memberships">) =>
   t.run((ctx) => ctx.db.patch(seat, { status: "removed", updatedAt: Date.now() }));
 
-/** Every outbound request the turn makes: the model call, tools, billing. */
+const CHAT_COMPLETIONS = "https://openrouter.ai/api/v1/chat/completions";
+
+/** Every outbound request, so a test can pick out the chat turn's own. */
 function recordFetches() {
-  const fetch = vi.fn(async () => new Response("unexpected network call", { status: 500 }));
+  const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+    new Response("unexpected network call", { status: 500 }),
+  );
   vi.stubGlobal("fetch", fetch);
   return fetch;
+}
+
+/** The streamed chat-turn requests (titles are non-streaming calls). */
+function chatTurnRequests(fetch: ReturnType<typeof recordFetches>) {
+  return fetch.mock.calls.filter(([input, init]) => {
+    if (String(input) !== CHAT_COMPLETIONS) return false;
+    const body = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean };
+    return body.stream === true;
+  });
 }
 
 async function lastAssistant(t: T) {
@@ -111,6 +124,8 @@ describe("scheduled chat turn", () => {
 
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
+    expect(chatTurnRequests(fetch)).toHaveLength(0);
+    // Nothing else either: no title call, no tool or memory traffic.
     expect(fetch).not.toHaveBeenCalled();
     const reply = await lastAssistant(t);
     expect(reply).toMatchObject({ status: "complete", content: ACCESS_ENDED_NOTICE });
@@ -126,7 +141,7 @@ describe("scheduled chat turn", () => {
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     // The turn went on to the model (which our fake network refuses).
-    expect(fetch).toHaveBeenCalled();
+    expect(chatTurnRequests(fetch).length).toBeGreaterThan(0);
     expect((await lastAssistant(t))?.content).not.toBe(ACCESS_ENDED_NOTICE);
   });
 
@@ -216,9 +231,33 @@ describe("approval consumption", () => {
     const seat = await seatBob(t);
     const { action, approvalId } = await approved(t, { running: true });
     await removeSeat(t, seat);
-    expect(await t.mutation(internal.agentApprovals.consumeApproval, action)).toBeNull();
+    // Distinct from "no approval", so the gate never raises a new card.
+    expect(await t.mutation(internal.agentApprovals.consumeApproval, action)).toEqual({
+      accessDenied: true,
+    });
     const row = await t.run((ctx) => ctx.db.get(approvalId));
     expect(row?.status).not.toBe("used");
+  });
+
+  test("requestApproval refuses a removed member inside its own transaction", async () => {
+    const t = setup();
+    const seat = await seatBob(t);
+    const { action, assistantId, approvalId } = await approved(t, { running: true });
+    await removeSeat(t, seat);
+    const error = await t
+      .mutation(internal.agentApprovals.requestApproval, {
+        ...action,
+        arguments: '{"site":"Elm St"}',
+        integration: "Work Orders",
+        assistantId,
+      })
+      .then(
+        () => null,
+        (caught: { data?: { code?: string } }) => caught.data?.code,
+      );
+    expect(error).toBe("NOT_A_MEMBER");
+    const rows = await t.run((ctx) => ctx.db.query("agentApprovals").collect());
+    expect(rows.map((row) => row._id)).toEqual([approvalId]);
   });
 
   test("the queued continuation never starts once the seat is gone", async () => {

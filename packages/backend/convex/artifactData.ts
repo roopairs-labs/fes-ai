@@ -19,7 +19,7 @@ import {
 import { isComposioReady } from "./connectors/state";
 import { applyChartBinding } from "./inference/chartBinding";
 import { resolveMcpServerConfigs, type StoredMcpServer } from "./inference/mcpResolve";
-import { action } from "./membership/guard";
+import { action, isStillAllowed } from "./membership/guard";
 import type { ArtifactBinding } from "./validators";
 
 /**
@@ -190,6 +190,9 @@ export const seedArtifactBindings = internalMutation({
     ),
   },
   handler: async (ctx, { htmlId, entries }) => {
+    // Seeded off the stream; the owner's seat is re-read in this transaction.
+    const row = await ctx.db.get(htmlId);
+    if (!row || !(await isStillAllowed(ctx, row.userId))) return null;
     const scope = artifactScope(htmlId);
     const fetchedAt = Date.now();
     for (const { bindingId, args, value } of entries) {

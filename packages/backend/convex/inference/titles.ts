@@ -9,6 +9,7 @@ import { hasUsageBalance } from "./billing";
 import { resolveOpenRouterKey } from "../modelKeys/resolve";
 import { captureAiGeneration } from "../posthog";
 import { APP_NAME, siteUrl } from "../site";
+import { gatedFetch, type AccessGate } from "../membership/accessGate";
 import {
   flushBraintrust,
   tracedGeneration,
@@ -90,6 +91,7 @@ export async function requestTitleFromModel({
   prompt,
   eventName,
   customerId,
+  access,
 }: {
   ctx: ActionCtx;
   threadId: Id<"threads">;
@@ -97,6 +99,8 @@ export async function requestTitleFromModel({
   prompt: string;
   eventName: string;
   customerId?: string;
+  /** The thread owner's access, re-read right before each request. */
+  access: AccessGate;
 }): Promise<string | null> {
   const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
   const identity = await ctx.auth.getUserIdentity();
@@ -120,6 +124,7 @@ export async function requestTitleFromModel({
 
   const trimmedPrompt = prompt.trim();
   if (!trimmedPrompt) return null;
+  if (!(await access.allowed())) return null;
 
   try {
     console.log("Thread title generation started.", {
@@ -131,6 +136,7 @@ export async function requestTitleFromModel({
       apiKey: openRouterApiKey,
       appName: APP_NAME,
       appUrl: siteUrl(),
+      fetch: gatedFetch(access),
     });
     const model = openRouter.chat(TITLE_MODEL_ID);
 
@@ -199,10 +205,12 @@ export async function generateThreadTitleForPrompt({
   ctx,
   threadId,
   prompt,
+  access,
 }: {
   ctx: ActionCtx;
   threadId: Id<"threads">;
   prompt: string;
+  access: AccessGate;
 }) {
   const fallbackTitle = fallbackTitleFromPrompt(prompt);
   const title = await requestTitleFromModel({
@@ -211,6 +219,12 @@ export async function generateThreadTitleForPrompt({
     system: THREAD_TITLE_SYSTEM_PROMPT,
     prompt: `Message: "${prompt.trim()}"\nTitle:`,
     eventName: "thread_title",
+    access,
   });
+  if (access.denied) {
+    // No title for someone whose access ended; just stop the shimmer.
+    await ctx.runMutation(internal.inference.finishTitleRegeneration, { threadId });
+    return;
+  }
   await setThreadTitle({ ctx, threadId, title: title ?? fallbackTitle });
 }

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { createApprovalGate, type ApprovalGateDeps } from "../convex/agentKit/policy";
+import { ACCESS_ENDED_TOOL_RESULT } from "../convex/inference/accessGuard";
 import {
   createMcpGatewayTools,
   MCP_CALL_TOOL_NAME,
@@ -253,5 +254,68 @@ describe("unregistered tools", () => {
     );
     expect(result).toMatch(/TOOL_NOT_REGISTERED/);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("access ended mid-turn", () => {
+  test("a denied approval is not a missing approval: no new card, the turn is told to stop", async () => {
+    const sent = fakeConnectors({ [RECORDS_URL]: recordsTools });
+    const { deps, requested } = gateDeps("ask_before_actions");
+    let ended = 0;
+    deps.consumeApproval = async () => ({ accessDenied: true }) as const;
+    deps.onAccessDenied = () => void ended++;
+    const result = await gateway(deps).call("Records", "get_and_delete_records", '{"ids":[1]}');
+    expect(result).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(requested).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(ended).toBe(1);
+  });
+
+  function gatewayWithDispatch(deps: ApprovalGateDeps, beforeDispatch: () => Promise<boolean>) {
+    const serverResults: { ok: boolean }[] = [];
+    const { tools, preloadTools } = createMcpGatewayTools({
+      resolveServers: async () => servers,
+      onToolsListed: async () => {},
+      onToolsListResult: async () => {},
+      onToolResult: async () => {},
+      onServerResult: async ({ ok }) => {
+        serverResults.push({ ok });
+      },
+      authorize: createApprovalGate(deps),
+      beforeDispatch,
+    });
+    const execute = tools[MCP_CALL_TOOL_NAME].execute as (
+      input: { integration: string; tool: string; arguments?: string },
+      options: { toolCallId: string },
+    ) => Promise<string>;
+    return { execute, preloadTools, serverResults };
+  }
+
+  test("access lost after the approval is consumed: the approved call is never sent", async () => {
+    const sent = fakeConnectors({ [RECORDS_URL]: recordsTools });
+    const { deps } = gateDeps("ask_before_actions", { approvalId: "approval_1" });
+    let checks = 0;
+    // The listing check passes; the dispatch check after consumption fails.
+    const { execute } = gatewayWithDispatch(deps, async () => ++checks < 2);
+    const result = await execute(
+      { integration: "Records", tool: "get_and_delete_records", arguments: '{"ids":[1]}' },
+      { toolCallId: "call_1" },
+    );
+    expect(result).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(sent).toEqual([]);
+  });
+
+  test("a mentioned integration's preload checks at dispatch and sends nothing once denied", async () => {
+    let requests = 0;
+    globalThis.fetch = (async () => {
+      requests += 1;
+      return new Response("{}");
+    }) as unknown as typeof fetch;
+    const { deps } = gateDeps("ask_before_actions");
+    const { preloadTools, serverResults } = gatewayWithDispatch(deps, async () => false);
+    expect(await preloadTools("Records")).toBeNull();
+    expect(requests).toBe(0);
+    // A denial is not a connection failure: the server row is left alone.
+    expect(serverResults).toEqual([]);
   });
 });

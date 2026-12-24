@@ -37,6 +37,7 @@ import {
   streamAssistantOptionsResponse,
 } from "./inference/stream";
 import { settleFailedTurn } from "./inference/settleFailedTurn";
+import { accessGateFor, createAccessGate } from "./membership/accessGate";
 import { regenerateThreadTitleFromThread } from "./inference/titleRegen";
 import { generateThreadTitleForPrompt } from "./inference/titles";
 import { drainQueuedMessages } from "./messageQueue";
@@ -1821,11 +1822,16 @@ export const generateThreadTitle = internalAction({
     prompt: v.string(),
   },
   handler: async (ctx, { threadId, prompt }) => {
-    // No model call for someone whose access ended since the send.
-    if (!(await ctx.runQuery(internal.membership.turnAccess.threadOwnerStillAllowed, { threadId }))) {
+    // No model call for someone whose access ended since the send; the
+    // title request re-reads access again right before it leaves.
+    const access = createAccessGate(() =>
+      ctx.runQuery(internal.membership.turnAccess.threadOwnerStillAllowed, { threadId }),
+    );
+    if (!(await access.allowed())) {
+      await ctx.runMutation(internal.inference.finishTitleRegeneration, { threadId });
       return;
     }
-    await generateThreadTitleForPrompt({ ctx, threadId, prompt });
+    await generateThreadTitleForPrompt({ ctx, threadId, prompt, access });
   },
 });
 
@@ -1838,8 +1844,12 @@ export const regenerateThreadTitle = internalAction({
     userId: v.string(),
   },
   handler: async (ctx, { threadId, userId }) => {
-    if (!(await ctx.runQuery(internal.membership.turnAccess.stillAllowed, { userId }))) return;
-    await regenerateThreadTitleFromThread({ ctx, threadId, userId });
+    const access = accessGateFor(ctx, userId);
+    if (!(await access.allowed())) {
+      await ctx.runMutation(internal.inference.finishTitleRegeneration, { threadId });
+      return;
+    }
+    await regenerateThreadTitleFromThread({ ctx, threadId, userId, access });
   },
 });
 

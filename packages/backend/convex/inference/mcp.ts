@@ -1,5 +1,6 @@
 import { jsonSchema, tool, type Tool } from "ai";
 
+import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import {
   createMcpFailureDiagnostic,
   diagnosticFromHttpResponse,
@@ -498,6 +499,7 @@ export function createMcpGatewayTools({
   onToolResult,
   onServerResult,
   authorize,
+  beforeDispatch,
 }: {
   /**
    * Resolves the user's enabled servers (decrypting headers / refreshing OAuth)
@@ -531,12 +533,18 @@ export function createMcpGatewayTools({
   /** The agent approval gate (agentKit/policy.ts). Runs after the tool is
    *  confirmed in the server's own listing and before anything is sent. */
   authorize?: McpCallAuthorizer;
+  /** The user's access, re-read right before each request leaves for a
+   *  server (tools/list, tools/call, the @mention preload). False sends
+   *  nothing and touches no server row. */
+  beforeDispatch?: () => Promise<boolean>;
 }): {
   tools: Record<string, Tool>;
   preloadTools: (
     integration: string,
   ) => Promise<{ server: string; toolLines: string[] } | null>;
 } {
+  const dispatchAllowed = async () => (beforeDispatch ? await beforeDispatch() : true);
+
   // One tools/list per server per turn: list → call → list again reuses it.
   // Failed listings are evicted so a retry actually retries.
   const listings = new Map<string, Promise<McpToolDef[]>>();
@@ -626,6 +634,7 @@ export function createMcpGatewayTools({
         });
         return error;
       }
+      if (!(await dispatchAllowed())) return ACCESS_ENDED_TOOL_RESULT;
       try {
         const defs = await listServerTools(server);
         await onServerResult?.({ id: server.id, ok: true });
@@ -764,6 +773,7 @@ export function createMcpGatewayTools({
       // per-turn cache for this resolved server, so the gate below reads the
       // server's own annotations, never anything the model supplied.
       let def: McpToolDef | undefined;
+      if (!(await dispatchAllowed())) return ACCESS_ENDED_TOOL_RESULT;
       try {
         def = (await listServerTools(server)).find((d) => d.name === toolName);
       } catch {
@@ -803,6 +813,8 @@ export function createMcpGatewayTools({
         if (!decision.allow) return decision.message;
         settle = decision.settle;
       }
+      // Re-read access after any approval was consumed, right at dispatch.
+      if (!(await dispatchAllowed())) return ACCESS_ENDED_TOOL_RESULT;
       try {
         const result = await mcpCallTool(
           server.url,
@@ -855,6 +867,8 @@ export function createMcpGatewayTools({
   const preloadTools = async (
     integration: string,
   ): Promise<{ server: string; toolLines: string[] } | null> => {
+    // Resolving can refresh OAuth tokens with the provider, so ask first.
+    if (!(await dispatchAllowed())) return null;
     let servers: McpServerConfig[];
     try {
       servers = await resolveServers();
@@ -863,6 +877,7 @@ export function createMcpGatewayTools({
     }
     const server = findServer(servers, integration);
     if (!server) return null;
+    if (!(await dispatchAllowed())) return null;
     try {
       const defs = await listServerTools(server);
       await onServerResult?.({ id: server.id, ok: true });

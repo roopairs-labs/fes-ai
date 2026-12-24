@@ -17,7 +17,8 @@ import {
   isSupermemoryConfigured,
   supermemoryContainerTagForUser,
 } from "./supermemory";
-import { action, query } from "./membership/guard";
+import { accessGateFor } from "./membership/accessGate";
+import { ACCESS_ENDED_NOTICE, action, query } from "./membership/guard";
 
 // One index per rolling 24h, per user, on paid plans.
 export const INDEX_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -303,6 +304,15 @@ export const processRun = internalAction({
     if (!run || run.status !== "running") return;
     const { userId } = run;
 
+    if (!(await accessGateFor(ctx, userId).allowed())) {
+      await ctx.runMutation(internal.memoryIndex.finalizeRun, {
+        runId,
+        status: "failed",
+        error: ACCESS_ENDED_NOTICE,
+      });
+      return;
+    }
+
     if (!isSupermemoryConfigured()) {
       await ctx.runMutation(internal.memoryIndex.finalizeRun, {
         runId,
@@ -333,8 +343,18 @@ export const processRun = internalAction({
 
       const containerTag = supermemoryContainerTagForUser(userId);
       let totalSynced = 0;
+      // A long sync can outlive the seat; each upload re-reads access first.
+      const access = accessGateFor(ctx, userId);
 
       for (const threadId of threadIds) {
+        if (!(await access.allowed())) {
+          await ctx.runMutation(internal.memoryIndex.finalizeRun, {
+            runId,
+            status: "failed",
+            error: ACCESS_ENDED_NOTICE,
+          });
+          return;
+        }
         let threadSynced = 0;
         try {
           const transcript = await ctx.runQuery(

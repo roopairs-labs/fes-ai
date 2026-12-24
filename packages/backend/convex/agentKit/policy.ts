@@ -1,5 +1,6 @@
 import type { Tool } from "ai";
 
+import { ACCESS_ENDED_TOOL_RESULT } from "../inference/accessGuard";
 import { isFesToolName } from "../fes/schemas";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import type { McpCallAuthorizer, McpToolDef } from "../inference/mcp";
@@ -170,8 +171,12 @@ export type ApprovalGateDeps = {
   incognito?: boolean;
   /** Overrides READ_ONLY_TOOL_ALLOWLIST (tests). */
   allowlist?: Readonly<Record<string, readonly string[]>>;
-  /** Use up a matching approval the user granted. Its id when one existed. */
-  consumeApproval: (action: GatedAction) => Promise<string | null>;
+  /** Use up a matching approval the user granted. Its id when one existed;
+   *  `{ accessDenied: true }` when the user lost access, which is not a
+   *  missing approval and must never raise a new card. */
+  consumeApproval: (action: GatedAction) => Promise<ConsumedApproval>;
+  /** The user lost access: end the turn (no card, no wrap-up step). */
+  onAccessDenied?: () => void | Promise<void>;
   /** Put an approval card in the chat for this call (it takes the place of
    *  the call's pending tool chip). */
   requestApproval: (action: GatedAction) => Promise<void>;
@@ -183,6 +188,8 @@ export type ApprovalGateDeps = {
     reason: string,
   ) => Promise<void>;
 };
+
+export type ConsumedApproval = string | null | { accessDenied: true };
 
 export function readOnlyRefusal(action: { integration: string; tool: string }): string {
   return `Blocked: this agent is read-only, so "${action.tool}" on ${action.integration} was not run and nothing was changed. Tell the user what you would have done and that they can do it themselves or switch to an agent that may take actions.`;
@@ -240,6 +247,10 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
       ...(toolCallId ? { toolCallId } : {}),
     };
     const approvalId = await deps.consumeApproval(action);
+    if (approvalId !== null && typeof approvalId === "object") {
+      await deps.onAccessDenied?.();
+      return { allow: false, message: ACCESS_ENDED_TOOL_RESULT };
+    }
     if (approvalId) {
       return {
         allow: true,

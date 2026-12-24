@@ -19,7 +19,7 @@ import {
   displayNameFromIdentity,
   isThreadRunning,
 } from "./turns";
-import { isStillAllowed, mutation } from "./membership/guard";
+import { assertStillAllowed, isStillAllowed, mutation } from "./membership/guard";
 
 /* The approval gate's ledger (see agentKit/policy.ts). When an agent that
    may take actions reaches for an integration call its server does not mark
@@ -137,6 +137,8 @@ export const requestApproval = internalMutation({
     idempotencyKey: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<Id<"agentApprovals">> => {
+    // Same transaction as the row it writes: a removed member gets no card.
+    await assertStillAllowed(ctx, args.userId);
     // A retried call returns the card it already raised.
     if (args.idempotencyKey) {
       const existing = await ctx.db
@@ -256,10 +258,14 @@ export const consumeApproval = internalMutation({
     arguments: v.string(),
     now: v.optional(v.number()),
   },
-  handler: async (ctx, args): Promise<Id<"agentApprovals"> | null> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<Id<"agentApprovals"> | null | { accessDenied: true }> => {
     // The approval may be used up to APPROVAL_TTL_MS after it was given.
-    // Someone who lost their seat since then gets nothing run.
-    if (!(await isStillAllowed(ctx, args.userId))) return null;
+    // Someone who lost their seat since then gets nothing run, and the
+    // answer is distinct from "no approval" so no new card goes up.
+    if (!(await isStillAllowed(ctx, args.userId))) return { accessDenied: true as const };
     const now = args.now ?? Date.now();
     const canonical = canonicalArguments(args.arguments);
     if (canonical === null || canonical.length > MAX_GATED_ARGUMENTS_CHARS) {
