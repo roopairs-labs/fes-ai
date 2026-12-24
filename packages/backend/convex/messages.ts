@@ -25,7 +25,12 @@ import {
   skillMentionValidator,
 } from "./validators";
 import { mutationGeneric, queryGeneric } from "./membership/guard";
-import { canUseThread, type ThreadCapability } from "./sharing/threadAccess";
+import {
+  canUseThread,
+  decideThreadAccess,
+  type ThreadCapability,
+} from "./sharing/threadAccess";
+import { formatMessageForViewer } from "./sharing/viewer";
 
 const TITLE_INPUT_MAX_CHARS = 250;
 const TITLE_FALLBACK = "New thread";
@@ -466,12 +471,22 @@ export const listForThread = queryGeneric({
     threadId: v.id("threads"),
   },
   handler: async (ctx, { threadId }) => {
-    await getOwnedThread(ctx, threadId, "read");
+    const userId = await getCurrentUserId(ctx);
+    const thread = await ctx.db.get(threadId);
+    const access = await decideThreadAccess(ctx, thread, userId, "read");
+    if (!access.allowed) {
+      throw new Error("Thread not found");
+    }
 
     const messages = await ctx.db
       .query("messages")
       .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
       .collect();
+    // Anyone but the owner gets the reader payload: text and attachment
+    // names, no storage URLs, phases or internals (sharing/viewer.ts).
+    if (access.via !== "owner") {
+      return messages.map((message: any) => formatMessageForViewer(message));
+    }
     const hydrationCache = createMessageHydrationCache();
 
     return await Promise.all(

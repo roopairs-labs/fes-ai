@@ -10,8 +10,24 @@ import {
   streamLockedTurnOptions,
 } from "./lockedInference";
 import { mcpOAuthCallback } from "./mcpOAuthFlow";
+import { attachmentDownload, attachmentDownloadOptions } from "./sharing/viewer";
 
 const http = httpRouter();
+
+// Attachment downloads for people reading a chat they don't own (chat
+// sharing, flag FES_THREAD_AUDIENCES). Re-checks access on every request;
+// closed while the flag is off. See convex/sharing/viewer.ts.
+http.route({
+  path: "/sharing/attachment",
+  method: "GET",
+  handler: attachmentDownload,
+});
+
+http.route({
+  path: "/sharing/attachment",
+  method: "OPTIONS",
+  handler: attachmentDownloadOptions,
+});
 
 http.route({
   path: "/assistant-stream",

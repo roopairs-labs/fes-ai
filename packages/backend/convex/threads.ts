@@ -20,7 +20,7 @@ import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary } from "./threadCompaction";
 import { modelKeyValidator } from "./validators";
 import { mutationGeneric, queryGeneric } from "./membership/guard";
-import { canUseThread } from "./sharing/threadAccess";
+import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -522,6 +522,11 @@ export const shareThread = mutationGeneric({
     // in one pair of hands — and a viewer has no key to render it with anyway.
     if (thread.lock) {
       throw new ConvexError("You cannot share a locked chat.");
+    }
+    // Incognito chats are purged on exit; a public link to one would outlive
+    // the promise that it leaves no record.
+    if (thread.incognito) {
+      throw new ConvexError("You cannot share an incognito chat.");
     }
 
     /* Every completed artifact gets its own public token alongside the
@@ -1095,9 +1100,14 @@ export const getThreadArtifacts = queryGeneric({
   handler: async (ctx, { threadId }) => {
     const userId = await getCurrentUserId(ctx);
     const thread = await ctx.db.get(threadId);
-    if (!thread || !(await canUseThread(ctx, thread, userId, "read"))) {
+    const access = await decideThreadAccess(ctx, thread, userId, "read");
+    if (!access.allowed) {
       return { documents: [], visualizations: [] };
     }
+    /* A reader never gets the legacy public /visual token: it opens for any
+       member with the link, outside the chat's audience, and unsharing the
+       thread does not clear it. Owners keep it. */
+    const owner = access.via === "owner";
 
     const [docs, html] = await Promise.all([
       ctx.db
@@ -1133,7 +1143,7 @@ export const getThreadArtifacts = queryGeneric({
         id: h._id as string,
         title: h.title?.trim() || "Visualization",
         kind: h.kind as "inline" | "full",
-        shortId: (h.shortId ?? null) as string | null,
+        shortId: owner ? ((h.shortId ?? null) as string | null) : null,
         updatedAt: h.updatedAt as number,
       }));
 
