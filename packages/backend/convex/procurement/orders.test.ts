@@ -44,6 +44,16 @@ async function fixture() {
         createdAt: now,
         updatedAt: now,
       });
+    // The reconciling owner's name comes from the Clerk webhook mirror,
+    // never the token's name claim (convex-standard R9).
+    await ctx.db.insert("clerkUsers", {
+      subject: "alice",
+      primaryEmail: user("alice").email,
+      primaryEmailVerified: true,
+      name: "alice",
+      eventAt: now,
+      updatedAt: now,
+    });
     await add("alice", "owner");
     await add("chris", "owner", elsewhere);
     await add("devon", "admin");
