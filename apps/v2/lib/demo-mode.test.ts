@@ -57,7 +57,7 @@ describe("signed-out paths in test mode", () => {
   });
 
   test("the sign-in flow and shared links stay public", () => {
-    for (const path of ["/try", "/sso-callback", "/api/chat", "/share/abc", "/doc/x"]) {
+    for (const path of ["/try", "/sso-callback", "/api/chat", "/share/abc", "/doc/x", "/mermaid-frame"]) {
       expect(skipsDemoSignIn(path)).toBe(true);
     }
   });

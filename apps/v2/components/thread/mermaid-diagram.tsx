@@ -5,42 +5,20 @@ import { IconArrowUpRight, IconCheck, IconCopy, IconSitemap } from "@tabler/icon
 import type { CustomRendererProps } from "streamdown";
 
 import { firstPartyImageOrigins } from "@/lib/image-safety";
-import {
-  MERMAID_SANITIZE,
-  MERMAID_SECURE_KEYS,
-  mermaidSourceIsSafe,
-  sanitizeMermaidSvg,
-} from "@/lib/mermaid-safety";
+import { mermaidSourceIsSafe, sanitizeMermaidSvg } from "@/lib/mermaid-safety";
+import { renderMermaidInFrame } from "@/lib/mermaid-sandbox";
 import { useIsDark } from "@/lib/theme";
 
-type MermaidModule = typeof import("mermaid").default;
-let modulePromise: Promise<MermaidModule> | null = null;
-let renderId = 0;
 const IMAGE_ORIGINS = firstPartyImageOrigins();
 
 async function draw(code: string, dark: boolean) {
   // Outside images would load on render (lib/mermaid-safety.ts): such a
   // diagram is shown as source instead.
   if (!mermaidSourceIsSafe(code, IMAGE_ORIGINS)) return null;
-  modulePromise ??= import("mermaid").then((module) => module.default);
-  const mermaid = await modulePromise;
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: "strict",
-    dompurifyConfig: MERMAID_SANITIZE,
-    secure: MERMAID_SECURE_KEYS,
-    theme: dark ? "dark" : "neutral",
-    fontFamily: "ui-sans-serif, system-ui, sans-serif",
-  });
-  const valid = await mermaid.parse(code, { suppressErrors: true }).catch(() => false);
-  if (!valid) return null;
-  const id = `whirl-v2-mermaid-${renderId++}`;
-  try {
-    return sanitizeMermaidSvg((await mermaid.render(id, code)).svg, IMAGE_ORIGINS);
-  } catch {
-    document.getElementById(`d${id}`)?.remove();
-    return null;
-  }
+  // Mermaid runs in a frame with no network (lib/mermaid-frame.ts), and its
+  // SVG is scrubbed again before it reaches the page.
+  const svg = await renderMermaidInFrame(code, dark);
+  return svg ? sanitizeMermaidSvg(svg, IMAGE_ORIGINS) : null;
 }
 
 export function MermaidDiagram({

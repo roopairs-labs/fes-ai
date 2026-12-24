@@ -52,7 +52,7 @@ export function demoUserId(env: Env): string | null {
    request-access page must sign in as the real invitee, never the shared
    test user. */
 const DEMO_SKIP =
-  /^\/(try|sso-callback|api|_next|share|doc|visual|artifact-frame|connect|invite|request-access)(\/|$)/;
+  /^\/(try|sso-callback|api|_next|share|doc|visual|artifact-frame|mermaid-frame|connect|invite|request-access)(\/|$)/;
 
 /** True when test mode should leave this path alone instead of sending a
  *  signed-out visitor through /try. */

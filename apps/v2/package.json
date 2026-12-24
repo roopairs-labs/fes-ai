@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "bun scripts/build-artifact-runtime.mjs",
+    "predev": "bun scripts/build-artifact-runtime.mjs && bun scripts/build-mermaid-runtime.mjs",
     "dev": "next dev",
-    "build:runtime": "bun scripts/build-artifact-runtime.mjs",
-    "build": "bun scripts/build-artifact-runtime.mjs && next build",
+    "build:runtime": "bun scripts/build-artifact-runtime.mjs && bun scripts/build-mermaid-runtime.mjs",
+    "build": "bun scripts/build-artifact-runtime.mjs && bun scripts/build-mermaid-runtime.mjs && next build",
     "start": "next start",
     "clean": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\"",
     "lint": "eslint"
