@@ -1,5 +1,7 @@
 import type { Id } from "../_generated/dataModel";
+import { dataUrlBytes } from "../uploads/limits";
 import { MODEL_IDS } from "./billing";
+import { assertSafeFetchUrl, readBytesCapped, ResponseTooLargeError } from "./urlSafety";
 
 // Everything the Image tier needs to talk to OpenRouter's unified Images API
 // (POST /api/v1/images). It's a single non-streaming request/response — no AI
@@ -89,20 +91,23 @@ export async function resolveImageReferences({
   let totalBytes = 0;
 
   for (const reference of references) {
-    // Legacy inline attachments already carry a data URL — pass it through.
+    // Legacy inline attachments already carry a data URL: passed through,
+    // under the same caps as stored bytes.
     if (reference.url?.startsWith("data:")) {
+      const size = dataUrlBytes(reference.url);
+      checkReferenceSize(reference.name, size);
+      totalBytes += size;
+      if (totalBytes > MAX_TOTAL_REFERENCE_BYTES) {
+        throw new ImageReferenceError(
+          "the reference images on this turn are too large to send together",
+        );
+      }
       resolved.push({ name: reference.name, url: reference.url });
       continue;
     }
 
     const blob = await readReferenceBlob(storage, reference);
-    if (blob.size > MAX_REFERENCE_BYTES) {
-      throw new ImageReferenceError(
-        `reference image "${reference.name}" is too large to send (${Math.round(
-          blob.size / (1024 * 1024),
-        )}MB)`,
-      );
-    }
+    checkReferenceSize(reference.name, blob.size);
     totalBytes += blob.size;
     if (totalBytes > MAX_TOTAL_REFERENCE_BYTES) {
       throw new ImageReferenceError(
@@ -121,6 +126,14 @@ export async function resolveImageReferences({
   return resolved;
 }
 
+function checkReferenceSize(name: string, bytes: number): void {
+  if (bytes > MAX_REFERENCE_BYTES) {
+    throw new ImageReferenceError(
+      `reference image "${name}" is too large to send (${Math.round(bytes / (1024 * 1024))}MB)`,
+    );
+  }
+}
+
 async function readReferenceBlob(
   storage: ImageReferenceStorage,
   reference: ImageReferenceSource,
@@ -135,16 +148,47 @@ async function readReferenceBlob(
     return blob;
   }
 
-  // No storage row (an older attachment that only kept its hosted URL) —
-  // fetch the bytes ourselves rather than asking the provider to.
+  // No storage row (an older attachment that only kept its hosted URL):
+  // fetch the bytes ourselves rather than asking the provider to. The URL
+  // came from a message row, so it is treated as untrusted: https to a
+  // public host only (urlSafety.ts), no redirects followed, the body read
+  // under the reference cap. A failure never says what the far host
+  // answered (no status, no body), so this can't be used to probe hosts.
   if (reference.url) {
-    const response = await fetch(reference.url);
-    if (!response.ok) {
-      throw new ImageReferenceError(
-        `reference image "${reference.name}" couldn't be downloaded (${response.status})`,
-      );
+    const unavailable = new ImageReferenceError(
+      `reference image "${reference.name}" couldn't be downloaded`,
+    );
+    let url: URL;
+    try {
+      url = assertSafeFetchUrl(reference.url);
+    } catch {
+      console.warn("image_reference_url_refused");
+      throw unavailable;
     }
-    return await response.blob();
+    let response: Response;
+    try {
+      response = await fetch(url, { redirect: "manual" });
+    } catch {
+      console.warn("image_reference_fetch_failed", { host: url.hostname });
+      throw unavailable;
+    }
+    if (!response.ok) {
+      console.warn("image_reference_fetch_status", { host: url.hostname, status: response.status });
+      await response.body?.cancel().catch(() => {});
+      throw unavailable;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = await readBytesCapped(response, MAX_REFERENCE_BYTES);
+    } catch (error) {
+      if (error instanceof ResponseTooLargeError) {
+        throw new ImageReferenceError(`reference image "${reference.name}" is too large to send`);
+      }
+      throw unavailable;
+    }
+    const declared = response.headers.get("content-type") ?? "";
+    const type = declared.startsWith("image/") ? declared : (reference.type ?? "");
+    return new Blob([bytes as BlobPart], { type });
   }
 
   throw new ImageReferenceError(
@@ -218,6 +262,7 @@ export class ImageGenerationHttpError extends Error {
         detail ? `: ${truncateForError(detail)}` : ""
       }`,
     );
+    this.name = "ImageGenerationHttpError";
     this.status = status;
   }
 }

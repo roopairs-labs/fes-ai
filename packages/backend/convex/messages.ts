@@ -40,7 +40,7 @@ import {
   type ThreadCapability,
 } from "./sharing/threadAccess";
 import { formatMessageForViewer } from "./sharing/viewer";
-import { claimUploads, issueUploadUrl } from "./uploads/ownership";
+import { claimUploads, clientAttachments, issueUploadUrl } from "./uploads/ownership";
 
 const TITLE_INPUT_MAX_CHARS = 250;
 const TITLE_FALLBACK = "New thread";
@@ -681,7 +681,7 @@ export const sendUserMessage = mutationGeneric({
     {
       threadId,
       content,
-      attachments,
+      attachments: sentAttachments,
       integrations,
       skills,
       options,
@@ -691,6 +691,8 @@ export const sendUserMessage = mutationGeneric({
     },
   ) => {
     const userId = await getCurrentUserId(ctx);
+    // A file is its storage id only; a client url or data is never kept.
+    const attachments = clientAttachments(sentAttachments);
     assertClientSendId(clientSendId);
     if (clientSendId) {
       const sent = await findSentTurn(ctx, userId, clientSendId, Date.now());

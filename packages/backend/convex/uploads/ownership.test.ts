@@ -573,12 +573,23 @@ describe("claim window and deleted files", () => {
     );
   });
 
-  test("attachments without a storage id (inline or external) are untouched", async () => {
+  test("an attachment with inline data or an external url and no storage id is refused; one with neither is untouched", async () => {
     const t = setup();
     await seats(t);
+    // A file is only ever its storage id (clientAttachments): nothing the
+    // client says about where a file lives is kept or fetched.
+    for (const source of [{ data: "AAAA" }, { url: "https://example.com/a.png" }]) {
+      await expect(
+        t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, {
+          content: "inline",
+          attachments: [{ id: "att_2", name: "a.png", size: 3, type: "image/png", ...source }],
+        }),
+      ).rejects.toThrow("That file isn't available. Attach it again.");
+    }
+    expect(await userMessages(t, "ann")).toHaveLength(0);
     await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, {
-      content: "inline",
-      attachments: [{ id: "att_2", name: "a.png", size: 3, type: "image/png", data: "AAAA" }],
+      content: "notes",
+      attachments: [{ id: "att_3", name: "notes.txt", size: 5, type: "text/plain", text: "hello" }],
     });
     expect(await uploadRows(t)).toHaveLength(0);
     expect(await userMessages(t, "ann")).toHaveLength(1);

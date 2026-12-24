@@ -153,6 +153,27 @@ export async function issueUploadUrl(ctx: MutationCtx, userId: string): Promise<
 }
 
 /**
+ * Attachments as a client sent them, before claimUploads. A file is only
+ * ever its storage id: the server derives its URL from storage when the
+ * message is read (messages.ts hydrateAttachmentUrls), and nothing the tab
+ * says about where a file lives is kept. So `url` and `data` are dropped,
+ * and a file that names one without a storage id (nothing claimUploads can
+ * check) is refused, since the server would otherwise fetch whatever it
+ * points at. Shipped tabs send neither; text and skippedReason stay.
+ */
+export function clientAttachments<
+  T extends { storageId?: Id<"_storage">; url?: string; data?: string },
+>(attachments: readonly T[] | undefined): Omit<T, "url" | "data">[] | undefined {
+  if (!attachments) return undefined;
+  return attachments.map(({ url, data, ...attachment }) => {
+    if ((url !== undefined || data !== undefined) && !attachment.storageId) {
+      throw appError("UPLOAD_NOT_AVAILABLE", UNAVAILABLE);
+    }
+    return attachment;
+  });
+}
+
+/**
  * Every storage id a client names must be the caller's recorded upload.
  * `attach: true` when the file is being kept (message, queued turn, logo),
  * which marks the row so the orphan sweep leaves it alone. `branding: true`
