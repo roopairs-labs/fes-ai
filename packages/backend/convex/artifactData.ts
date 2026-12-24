@@ -16,11 +16,19 @@ import {
   readDeclaredSource,
   BINDING_ACCESS_ENDED_ERROR,
   BINDING_MAX_RESULT_CHARS,
+  bindingNotReadOnlyError,
 } from "./inference/bindingRead";
 import { isComposioReady } from "./connectors/state";
 import { applyChartBinding } from "./inference/chartBinding";
-import { resolveMcpServerConfigs, type StoredMcpServer } from "./inference/mcpResolve";
-import { accessGateFor } from "./membership/accessGate";
+import { mcpServerRevision } from "./agentKit/binding";
+import { isAuditedBindingRead } from "./agentKit/policy";
+import type { McpServerConfig } from "./inference/mcp";
+import {
+  findMcpServer,
+  resolveMcpServerConfigs,
+  type StoredMcpServer,
+} from "./inference/mcpResolve";
+import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, isStillAllowed } from "./membership/guard";
 import type { ArtifactBinding } from "./validators";
 
@@ -84,10 +92,12 @@ export const userServers = internalQuery({
       .query("mcpServers")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .collect();
-    return servers
+    return await Promise.all(
+      servers
       .filter((s) => s.enabled && isComposioReady(s))
-      .map((s) => ({
+      .map(async (s) => ({
         id: s._id as string,
+        revision: await mcpServerRevision(s),
         ...(s.composio && "toolkit" in s.composio
           ? { preset: s.composio.toolkit.toLowerCase() }
           : {}),
@@ -100,7 +110,8 @@ export const userServers = internalQuery({
           valueCipher: h.valueCipher,
         })),
         oauth: s.oauth,
-      })) satisfies StoredMcpServer[];
+      }) satisfies StoredMcpServer & { revision: string }),
+    );
   },
 });
 
@@ -407,8 +418,19 @@ function payloadOf(
 }
 
 /**
- * Cache, budget, call, cache. Every read an artifact or a chart makes goes
- * through here, so the two can't drift on limits or on failure copy.
+ * Access, server, cache, budget, call, access, cache. Every read an artifact
+ * or a chart makes goes through here, so the two can't drift on limits or on
+ * failure copy.
+ *
+ * The seat is read first and again before anything is written or returned
+ * from a live read (membership/accessGate), so a cached or stale result is
+ * never handed to someone whose access has ended, and a read that finishes
+ * after removal is neither cached nor returned. Cache entries are keyed on
+ * the connector row and its config revision (agentKit/binding
+ * mcpServerRevision): a reconnect or a changed account reads live, and a
+ * disconnected integration has no row, so nothing stale is served for it.
+ * Only the one server the binding names is resolved, so no other grant is
+ * refreshed, and that refresh goes out through the same gate.
  */
 async function runDeclaredBinding(
   ctx: ActionCtx,
@@ -427,6 +449,29 @@ async function runDeclaredBinding(
     skipCache?: boolean;
   },
 ): Promise<RawBindingResult> {
+  const accessEnded = { ok: false as const, error: BINDING_ACCESS_ENDED_ERROR };
+  const access = accessGateFor(ctx, userId);
+  if (!(await access.allowed())) return accessEnded;
+
+  const stored: (StoredMcpServer & { revision: string })[] = await ctx.runQuery(
+    internal.artifactData.userServers,
+    { userId },
+  );
+  const row = findMcpServer(stored, binding.integration);
+  if (!row) {
+    // Nothing connected under that name: a state of the account, never cached.
+    return {
+      ok: false,
+      error: `"${binding.integration}" isn't connected right now.`,
+    };
+  }
+
+  // Refused bindings cost nothing: no cache, no budget, no OAuth refresh,
+  // no request (agentKit/policy isAuditedBindingRead).
+  if (!isAuditedBindingRead(row.preset, binding.tool)) {
+    return { ok: false, error: bindingNotReadOnlyError(row.name, binding.tool) };
+  }
+
   const args = {
     ...parseArgsObject(binding.args),
     ...parseArgsObject(
@@ -435,7 +480,7 @@ async function runDeclaredBinding(
         : undefined,
     ),
   };
-  const argsKey = argsCacheKey(args);
+  const argsKey = `${argsCacheKey(args)}@${row.id}:${row.revision}`;
   const bindingId = binding.id;
 
   const cached = await ctx.runQuery(internal.artifactData.readCachedBinding, {
@@ -476,36 +521,33 @@ async function runDeclaredBinding(
     };
   }
 
-  // The same gate as a chat turn's MCP dispatch (membership/accessGate):
-  // the seat is re-read before the OAuth refresh and before every request
-  // the read sends, so a member removed mid-read sends nothing more.
-  const access = accessGateFor(ctx, userId);
-  if (!(await access.allowed())) {
-    return { ok: false, error: BINDING_ACCESS_ENDED_ERROR };
+  let servers: McpServerConfig[];
+  try {
+    servers = await resolveMcpServerConfigs([row], {
+      fetch: gatedFetch(access),
+      persistRefreshedTokens: async (tokens) => {
+        await ctx.runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
+          serverId: tokens.serverId as Id<"mcpServers">,
+          accessTokenCipher: tokens.accessTokenCipher,
+          refreshTokenCipher: tokens.refreshTokenCipher,
+          expiresAt: tokens.expiresAt,
+        });
+      },
+      // A dashboard is often the first thing to notice a dead grant, hours
+      // after the chat that built it. Record it so the user is told where
+      // integrations live, instead of staring at an empty card.
+      onAuthExpired: async ({ serverId, reason }) => {
+        await ctx.runMutation(internal.mcpServers.markAuthExpired, {
+          id: serverId as Id<"mcpServers">,
+          reason,
+          at: Date.now(),
+        });
+      },
+    });
+  } catch (error) {
+    if (isAccessDenial(error)) return accessEnded;
+    throw error;
   }
-  const stored = await ctx.runQuery(internal.artifactData.userServers, {
-    userId,
-  });
-  const servers = await resolveMcpServerConfigs(stored, {
-    persistRefreshedTokens: async (tokens) => {
-      await ctx.runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
-        serverId: tokens.serverId as Id<"mcpServers">,
-        accessTokenCipher: tokens.accessTokenCipher,
-        refreshTokenCipher: tokens.refreshTokenCipher,
-        expiresAt: tokens.expiresAt,
-      });
-    },
-    // A dashboard is often the first thing to notice a dead grant, hours
-    // after the chat that built it. Record it so the user is told where
-    // integrations live, instead of staring at an empty card.
-    onAuthExpired: async ({ serverId, reason }) => {
-      await ctx.runMutation(internal.mcpServers.markAuthExpired, {
-        id: serverId as Id<"mcpServers">,
-        reason,
-        at: Date.now(),
-      });
-    },
-  });
 
   const result = await readDeclaredSource({
     servers,
@@ -515,6 +557,10 @@ async function runDeclaredBinding(
     maxChars: BINDING_MAX_RESULT_CHARS,
     beforeRequest: () => access.allowed(),
   });
+
+  // The read may have finished after the seat went: cache nothing, return
+  // nothing.
+  if (!(await access.allowed())) return accessEnded;
 
   if (!result.ok) {
     // A missing integration or ended access is a state of the account, not

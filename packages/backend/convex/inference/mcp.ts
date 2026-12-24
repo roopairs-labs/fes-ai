@@ -670,7 +670,11 @@ export function createMcpGatewayTools({
       let servers: McpServerConfig[];
       try {
         servers = await resolveServers();
-      } catch {
+      } catch (resolveError) {
+        // An OAuth refresh refused by the access gate, or stopped with the
+        // turn: neither is an integration fault.
+        if (isAccessDenial(resolveError)) return ACCESS_ENDED_TOOL_RESULT;
+        if (signal?.aborted) return MCP_CANCELLED_TOOL_RESULT;
         const error = formatMcpFailureDiagnostic(
           withMcpIntegration(
             createMcpFailureDiagnostic({
@@ -801,7 +805,9 @@ export function createMcpGatewayTools({
       let servers: McpServerConfig[];
       try {
         servers = await resolveServers();
-      } catch {
+      } catch (resolveError) {
+        if (isAccessDenial(resolveError)) return ACCESS_ENDED_TOOL_RESULT;
+        if (signal?.aborted) return MCP_CANCELLED_TOOL_RESULT;
         return fail(
           input.integration,
           createMcpFailureDiagnostic({

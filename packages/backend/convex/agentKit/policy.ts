@@ -119,6 +119,36 @@ export function isReadOnlyTool(
   return Object.hasOwn(allowlist, key) && allowlist[key].includes(tool.name);
 }
 
+/**
+ * Tools a data binding (a live chart or a React artifact's useWhirlData) may
+ * run unattended, keyed on the trusted provider's preset id (the Composio
+ * toolkit slug, lowercase) and the exact tool name.
+ *
+ * Stricter than isReadOnlyTool on purpose. A binding replays a call hours
+ * later with nobody watching, so a server's own `readOnlyHint` is never
+ * trusted here (any custom server can claim it), and a tool's name never
+ * counts. Custom servers have no preset, so they can never match.
+ *
+ * Empty by default, so every binding read is refused (decided: fail closed,
+ * old bindings included). To add a tool: confirm in the provider's own docs
+ * and by reading its implementation that the exact tool cannot create,
+ * change, send or delete anything for any argument; add
+ * `preset: ["exact_tool_name"]` here with a comment naming that evidence;
+ * add a test in tests/bindingPolicy.test.ts; get a reviewer to sign off.
+ */
+export const BINDING_READ_ALLOWLIST: Readonly<Record<string, readonly string[]>> = {};
+
+/** Whether a binding may run `tool` on a server with this preset. */
+export function isAuditedBindingRead(
+  preset: string | undefined,
+  tool: string,
+  allowlist: Readonly<Record<string, readonly string[]>> = BINDING_READ_ALLOWLIST,
+): boolean {
+  const key = preset?.trim().toLowerCase();
+  if (!key || !Object.hasOwn(allowlist, key)) return false;
+  return allowlist[key].includes(tool);
+}
+
 // --- The approval gate ------------------------------------------------------
 
 /** The longest canonical arguments an approval can cover. Longer calls are

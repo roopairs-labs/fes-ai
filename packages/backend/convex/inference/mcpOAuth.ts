@@ -322,10 +322,15 @@ export function buildAuthorizationUrl({
   return url.toString();
 }
 
+/** How a token request goes out: a gated fetch (membership/accessGate
+ *  gatedFetch) and the caller's abort signal, when there is a user to gate. */
+export type TokenTransport = { fetch?: typeof fetch; signal?: AbortSignal };
+
 async function postToken(
   tokenEndpoint: string,
   params: Record<string, string | undefined>,
   clientSecret?: string,
+  transport: TokenTransport = {},
 ): Promise<OAuthTokens> {
   assertSafeFetchUrl(tokenEndpoint);
   const body = new URLSearchParams();
@@ -342,10 +347,12 @@ async function postToken(
     headers.Authorization = `Basic ${btoa(`${params.client_id}:${clientSecret}`)}`;
   }
 
-  const res = await fetch(tokenEndpoint, {
+  const send = transport.fetch ?? fetch;
+  const res = await send(tokenEndpoint, {
     method: "POST",
     headers,
     body: body.toString(),
+    ...(transport.signal ? { signal: transport.signal } : {}),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -405,6 +412,7 @@ export async function refreshAccessToken({
   refreshToken,
   resource,
   scope,
+  transport,
 }: {
   tokenEndpoint: string;
   clientId: string;
@@ -412,6 +420,7 @@ export async function refreshAccessToken({
   refreshToken: string;
   resource?: string;
   scope?: string;
+  transport?: TokenTransport;
 }): Promise<OAuthTokens> {
   const tokens = await postToken(
     tokenEndpoint,
@@ -423,6 +432,7 @@ export async function refreshAccessToken({
       scope,
     },
     clientSecret,
+    transport,
   );
   // Some servers omit the refresh token on refresh; keep reusing the old one.
   return { ...tokens, refreshToken: tokens.refreshToken ?? refreshToken };
@@ -453,6 +463,8 @@ const REFRESH_SKEW_MS = 60_000;
 export async function resolveBearer(
   oauth: DecryptedOAuth,
   onRefreshed: (tokens: OAuthTokens) => Promise<void>,
+  /** The refresh POST goes out through this (gate plus abort signal). */
+  transport?: TokenTransport,
 ): Promise<string | null> {
   const valid =
     oauth.accessToken &&
@@ -467,6 +479,7 @@ export async function resolveBearer(
       refreshToken: oauth.refreshToken,
       resource: oauth.resource,
       scope: oauth.scope,
+      ...(transport ? { transport } : {}),
     });
     await onRefreshed(tokens);
     return tokens.accessToken;

@@ -2125,8 +2125,20 @@ export async function runAssistantTurn(
         if (!(await access.allowed())) {
           return { ok: false as const, error: BINDING_ACCESS_ENDED_ERROR };
         }
+        let servers: McpServerConfig[];
+        try {
+          servers = await resolveMcpConfigs();
+        } catch (error) {
+          if (isAccessDenial(error)) {
+            return { ok: false as const, error: BINDING_ACCESS_ENDED_ERROR };
+          }
+          return {
+            ok: false as const,
+            error: "The user's integrations could not be reached right now.",
+          };
+        }
         return await readDeclaredSource({
-          servers: await resolveMcpConfigs(),
+          servers,
           integration,
           tool: toolName,
           args: parsedArgs,
@@ -2153,6 +2165,10 @@ export async function runAssistantTurn(
         // refresh fails drops out rather than failing the turn.
         const resolveConfigs = (): Promise<McpServerConfig[]> =>
           resolveMcpServerConfigs(requestInfo.mcpServers, {
+            // An OAuth refresh is a provider request like any other: it goes
+            // through the turn's access gate and stops with the turn.
+            fetch: gatedFetch(access),
+            signal: abortController.signal,
             persistRefreshedTokens: async (tokens) => {
               await runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
                 serverId: tokens.serverId as Id<"mcpServers">,
