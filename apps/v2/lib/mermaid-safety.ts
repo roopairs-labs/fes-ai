@@ -80,6 +80,35 @@ const STYLE_LINE = /\b(?:style|classDef|linkStyle|class|cssClass|click)\b|Style\
 // into a real backslash, a CSS escape).
 const ENTITY_PLACEHOLDER = /\uFB02\xB0|\xB6\xDF/;
 
+/* Any line can feed a CSS value: a sequence `rect`/`box` color and C4
+   `$bgColor=` go straight into a `fill`. So every line is also read the way
+   CSS would read it, after Mermaid's entity round trip (`#92;` and `&#92;`
+   become a character) and CSS escapes (`\75 ` is `u`), and refused if that
+   spells a fetching function. A function needs its `(` right after the name,
+   so `Save image (png)` is text; `getUrl(` is one word. `new URL(x)` is
+   refused, an accepted false refusal. */
+const CSS_FETCH = /(?<![\w-])url\(|image-set\(|(?<![\w-])image\(|cross-fade\(|@import|themeCSS/i;
+const NAMED_ENTITIES: Record<string, string> = {
+  bsol: "\\", lpar: "(", rpar: ")", colon: ":", sol: "/", period: ".", commat: "@", num: "#",
+  semi: ";", quot: '"', apos: "'", amp: "&", lt: "<", gt: ">", nbsp: " ", newline: "\n", tab: "\t",
+};
+
+function cssView(text: string): string {
+  const entities = text
+    .replace(/\uFB02\xB0\xB0/g, "&#")
+    .replace(/\uFB02\xB0/g, "&")
+    .replace(/\xB6\xDF/g, ";")
+    .replace(/[&#](#?x[0-9a-f]+|#?\d+|\w+);/gi, (whole, ref: string) => {
+      const bare = ref.replace(/^#/, "");
+      if (/^x[0-9a-f]+$/i.test(bare)) return String.fromCodePoint(Math.min(Number.parseInt(bare.slice(1), 16), 0x10ffff));
+      if (/^\d+$/.test(bare)) return String.fromCodePoint(Math.min(Number(bare), 0x10ffff));
+      return NAMED_ENTITIES[bare.toLowerCase()] ?? whole;
+    });
+  return entities.replace(/\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([^\n0-9a-f]))/gi, (_m, hex?: string, char?: string) =>
+    hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff) || 0xfffd) : (char ?? ""),
+  );
+}
+
 /** The lines that can carry CSS or be decoded by Mermaid: frontmatter,
  *  directives, shape data and style statements. Ordinary lines (labels,
  *  messages, gantt rows) may hold anything else, including backslashes, since
@@ -234,6 +263,7 @@ function directivesAreClosed(code: string): boolean {
 
 function formIsSafe(code: string, allowedOrigins: readonly string[]): boolean {
   if (!directivesAreClosed(code)) return false;
+  if (CSS_FETCH.test(code) || CSS_FETCH.test(cssView(code))) return false;
   if (!sensitiveTextIsSafe(code)) return false;
   if (!actorStatementsAreSafe(code)) return false;
   if (TAG_PATTERN.test(code) || ATTR_IN_TAG_PATTERN.test(code)) return false;

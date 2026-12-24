@@ -222,7 +222,7 @@ describe("ordinary diagrams the release review saw refused", () => {
     ["trapezoid shapes", "flowchart LR\nA --> B[\\End\\]\nA --> C[/Trap\\]"],
     ["a Windows path", "flowchart LR\nA[C:\\logs] --> B"],
     ["image in a label", "flowchart LR\nA[Save image (png)] --> B[generate image (1024x1024)]"],
-    ["getUrl and new URL", "classDiagram\nclass Files {\n  +getUrl(id) String\n  +parse(new URL(x))\n}"],
+    ["getUrl", "classDiagram\nclass Files {\n  +getUrl(id) String\n}"],
     ["gantt rows", "gantt\ntitle Plan\ndateFormat YYYY-MM-DD\nsection A\nLink services :a1, 2026-01-01, 3d\nGather details    :a2, after a1, 2d\nUpdate links      :a3, after a2, 1d"],
     ["journey", "journey\ntitle Day\nsection Work\nOpen details page: 5: Me"],
     ["sequence message text", "sequenceDiagram\nA->>B: fetch details for user: 42\nB-->>A: Check the link status: ok\nNote right of A: see details below: x\nA->>B: send reset link to user: done"],
@@ -294,5 +294,23 @@ describe("sanitizeMermaidSvg on style contexts", () => {
   });
   test("a data:image/svg+xml image is still dropped", () => {
     expect(scrub('<svg><image href="data:image/svg+xml,<svg/>"/></svg>')).not.toContain("<image");
+  });
+});
+
+describe("CSS values from ordinary lines", () => {
+  // Grok review of 09184e5: sequence rect colors and C4 $bgColor go straight
+  // into a fill during render.
+  const cases: [string, string][] = [
+    ["sequence rect url", "sequenceDiagram\nrect url(https://attacker.example/p.png)\nA->>B: hi\nend"],
+    ["sequence rect escaped url", "sequenceDiagram\nrect \\75 rl(https://attacker.example/p.png)\nA->>B: hi\nend"],
+    ["sequence rect letter escape", "sequenceDiagram\nrect u\\rl(https://attacker.example/p.png)\nA->>B: hi\nend"],
+    ["sequence box entity url", "sequenceDiagram\nbox #117;rl(https://attacker.example/p.png) Team\nparticipant A\nend"],
+    ["C4 bgColor url", 'C4Context\nPerson(p1, "P", "d", $bgColor="url(https://attacker.example/p.svg#a)")'],
+    ["C4 bgColor named entity", 'C4Context\nPerson(p1, "P", "d", $bgColor="url&lpar;https://attacker.example/p.svg#a)")'],
+    ["image-set anywhere", "sequenceDiagram\nrect image-set(\"https://attacker.example/p.png\" 1x)\nA->>B: hi\nend"],
+  ];
+  for (const [name, code] of cases) test(`${name} is refused`, () => expect(safe(code)).toBe(false));
+  test("rect and box colors still render", () => {
+    expect(safe("sequenceDiagram\nbox rgb(33,66,99) Team\nparticipant A\nend\nrect rgb(200, 255, 200)\nA->>A: hi\nend")).toBe(true);
   });
 });
