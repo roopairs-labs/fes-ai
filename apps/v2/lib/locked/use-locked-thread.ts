@@ -221,24 +221,32 @@ export function lockedWireMessages(messages: ChatMessage[], images?: string[]): 
   return wire;
 }
 
+/** Stands in for a reply id not minted yet: longer than any Convex id
+ *  (about 32 characters), so the estimate is never low. */
+const ID_PLACEHOLDER = "x".repeat(64);
+
 /** Why this turn's request would be refused for its size or shape, or null.
- *  Measured on the JSON the stream will post (lib/locked/stream.ts), with
- *  placeholder ids of the real lengths (a Convex id, a UUID attempt). */
+ *  Measured on the JSON the stream posts (lib/locked/stream.ts): the real
+ *  ids when known (drive), else ID_PLACEHOLDER and a UUID-length attempt
+ *  id (a send, before its rows exist). `attemptId: null` is a legacy turn
+ *  that sends none. */
 export function lockedTurnRequestRejection(args: {
   threadId: string;
   model: string;
   thinking: boolean;
-  messages: ChatMessage[];
-  images?: string[];
+  messages: LockedTurnRequest["messages"];
+  assistantId?: string;
+  attemptId?: string | null;
 }): string | null {
+  const attemptId = args.attemptId === undefined ? "x".repeat(36) : args.attemptId;
   return lockedRequestRejection(
     JSON.stringify({
       threadId: args.threadId,
-      assistantId: "x".repeat(32),
+      assistantId: args.assistantId ?? ID_PLACEHOLDER,
       model: args.model,
       thinking: args.thinking,
-      messages: lockedWireMessages(args.messages, args.images),
-      attemptId: "x".repeat(36),
+      messages: args.messages,
+      ...(attemptId ? { attemptId } : {}),
     }),
   );
 }
@@ -314,6 +322,17 @@ export function useLockedMessageActions() {
       try {
         if (rejection) throw new Error(rejection);
         const wire = lockedWireMessages(messages, images);
+        /* Every run (send, retry, edit) is checked on its real request
+           before it goes: the server's 413, as a plain reply error. */
+        const tooLarge = lockedTurnRequestRejection({
+          threadId,
+          assistantId,
+          attemptId: attemptId ?? null,
+          model,
+          thinking,
+          messages: wire,
+        });
+        if (tooLarge) throw new Error(tooLarge);
 
         const result = await runLockedTurnWhenReady({
           assistantId,
@@ -417,8 +436,10 @@ export function useLockedMessageActions() {
         threadId,
         model,
         thinking,
-        messages: [...history, { id: "pending:check", role: "user", content: text, createdAt: Date.now() }],
-        images,
+        messages: lockedWireMessages(
+          [...history, { id: "pending:check", role: "user", content: text, createdAt: Date.now() }],
+          images,
+        ),
       });
       if (requestProblem) throw new Error(requestProblem);
 

@@ -194,6 +194,7 @@ describe("the tab checks a locked request before sealing it", () => {
 
   test("a shape the server refuses is refused here too", () => {
     expect(lockedRequestRejection(`[${"{},".repeat(25_000)}{}]`)).toBe(LOCKED_REQUEST_TOO_LARGE_MESSAGE);
+    expect(lockedRequestRejection(`[${"1,".repeat(200_000)}1]`)).toBe(LOCKED_REQUEST_TOO_LARGE_MESSAGE);
     expect(lockedRequestRejection(JSON.stringify({ messages: [{ role: "user", content: "[[[[" }] }))).toBeNull();
   });
 });

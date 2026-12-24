@@ -35,20 +35,31 @@ export const LOCKED_REQUEST_TOO_LARGE_MESSAGE =
  *  JSON.parse allocate far past the action's memory and is refused first. */
 export const MAX_LOCKED_REQUEST_CONTAINERS = 20_000;
 export const MAX_LOCKED_REQUEST_DEPTH = 32;
+/** Values a request may hold, counted as containers plus commas and colons
+ *  outside strings (each separates or labels one value). A real request
+ *  has about 10 a message; a wide array of numbers (`[1,1,1,...]`) or an
+ *  object with millions of keys would make JSON.parse allocate far past
+ *  the action's memory. */
+export const MAX_LOCKED_REQUEST_VALUES = 100_000;
 
 /**
  * One cheap pass over a JSON text (bytes or a string), tracking only
  * whether it is inside a string and escapes: "containers" when it opens
  * more than MAX_LOCKED_REQUEST_CONTAINERS objects and arrays outside
  * strings, "depth" when they nest deeper than MAX_LOCKED_REQUEST_DEPTH,
- * else null. Byte-safe for UTF-8: multi-byte sequences never contain the
+ * "values" when containers, commas and colons outside strings together
+ * pass MAX_LOCKED_REQUEST_VALUES (wide arrays and objects), else null. Byte-safe for UTF-8: multi-byte sequences never contain the
  * ASCII quote, backslash or brackets.
  */
-export function jsonShapeProblem(text: Uint8Array | string, length = text.length): "containers" | "depth" | null {
+export function jsonShapeProblem(
+  text: Uint8Array | string,
+  length = text.length,
+): "containers" | "depth" | "values" | null {
   const isString = typeof text === "string";
   let inString = false;
   let escaped = false;
   let containers = 0;
+  let separators = 0;
   let depth = 0;
   for (let i = 0; i < length; i += 1) {
     const code = isString ? text.charCodeAt(i) : text[i];
@@ -65,7 +76,13 @@ export function jsonShapeProblem(text: Uint8Array | string, length = text.length
       depth += 1;
       if (containers > MAX_LOCKED_REQUEST_CONTAINERS) return "containers";
       if (depth > MAX_LOCKED_REQUEST_DEPTH) return "depth";
+      if (containers + separators > MAX_LOCKED_REQUEST_VALUES) return "values";
     } else if (code === 125 || code === 93) depth -= 1; // } or ]
+    else if (code === 44 || code === 58) {
+      // , or :
+      separators += 1;
+      if (containers + separators > MAX_LOCKED_REQUEST_VALUES) return "values";
+    }
   }
   return null;
 }

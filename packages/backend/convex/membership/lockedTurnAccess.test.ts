@@ -14,6 +14,7 @@ import {
   MAX_LOCKED_REQUEST_BYTES,
   MAX_LOCKED_REQUEST_CONTAINERS,
   MAX_LOCKED_REQUEST_DEPTH,
+  MAX_LOCKED_REQUEST_VALUES,
 } from "../uploads/limits";
 import { EDIT_TOO_LONG_ERROR } from "../messageLimits";
 import { encryptSecret } from "../inference/crypto";
@@ -1192,6 +1193,46 @@ describe("a locked request's shape is checked before it is parsed", () => {
     const res = await post(t, `${"[".repeat(MAX_LOCKED_REQUEST_DEPTH + 1)}${"]".repeat(MAX_LOCKED_REQUEST_DEPTH + 1)}`);
     expect(res.status).toBe(413);
   }, 60_000);
+
+  test("a 12 MiB array of small numbers is refused, not parsed", async () => {
+    const t = setup();
+    await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const count = Math.floor((MAX_LOCKED_REQUEST_BYTES - 2) / 2);
+    const body = `[${"1,".repeat(count - 1)}1]`;
+    expect(body.length).toBeLessThanOrEqual(MAX_LOCKED_REQUEST_BYTES);
+    const res = await post(t, body);
+    expect(res.status).toBe(413);
+    expect(JSON.parse((await res.text()).trim()).message).toBe(LOCKED_REQUEST_TOO_LARGE_MESSAGE);
+    expect(requests).toHaveLength(0);
+  }, 60_000);
+
+  test("one object with a million keys is refused, not parsed", async () => {
+    const t = setup();
+    await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const keys = Array.from({ length: 1_000_000 }, (_, i) => `"${i.toString(36)}":0`);
+    const body = `{${keys.join(",")}}`;
+    expect(body.length).toBeLessThanOrEqual(MAX_LOCKED_REQUEST_BYTES);
+    const res = await post(t, body);
+    expect(res.status).toBe(413);
+    expect(requests).toHaveLength(0);
+  }, 60_000);
+
+  test("values: commas and colons outside strings count, inside don't; a real long chat fits", () => {
+    expect(jsonShapeProblem(`[${"1,".repeat(MAX_LOCKED_REQUEST_VALUES - 2)}1]`)).toBeNull();
+    expect(jsonShapeProblem(`[${"1,".repeat(MAX_LOCKED_REQUEST_VALUES)}1]`)).toBe("values");
+    expect(jsonShapeProblem(`["${",:".repeat(MAX_LOCKED_REQUEST_VALUES)}"]`)).toBeNull();
+    const chat = JSON.stringify({
+      threadId: "t",
+      assistantId: "a",
+      model: "Fast",
+      thinking: false,
+      messages: Array.from({ length: 5000 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: "a, b: c" })),
+      attemptId: "x",
+    });
+    expect(jsonShapeProblem(chat)).toBeNull();
+  });
 
   test("counting: brackets inside strings and escaped quotes don't count; bytes and strings agree", () => {
     expect(jsonShapeProblem('{"a":"[[[[{{{{","b":"\\"[{"}')).toBeNull();
