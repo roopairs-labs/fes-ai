@@ -10,6 +10,8 @@ import {
   handleUpload,
   MAX_OPEN_UPLOAD_TICKETS,
   readBounded,
+  SWEEP_BATCH,
+  SWEEP_INTERVAL_MINUTES,
   MAX_UPLOAD_BYTES,
   UPLOAD_CLAIM_WINDOW_MS,
   UPLOAD_PATH,
@@ -633,6 +635,15 @@ describe("deletes never remove someone else's file", () => {
 });
 
 describe("orphan sweep", () => {
+  test("hourly sweep capacity is above one person's hourly upload cap", () => {
+    const runsPerHour = 60 / SWEEP_INTERVAL_MINUTES;
+    // A ticket lasts one hour, so the cap is uploads per person per hour.
+    expect(UPLOAD_TICKET_TTL_MS).toBe(60 * 60 * 1000);
+    expect(SWEEP_BATCH * runsPerHour).toBeGreaterThan(MAX_OPEN_UPLOAD_TICKETS);
+    // With margin: at least twice one person's cap.
+    expect(SWEEP_BATCH * runsPerHour).toBeGreaterThanOrEqual(2 * MAX_OPEN_UPLOAD_TICKETS);
+  });
+
   test("deletes never attached uploads past the window and old tickets, keeps the rest, bounded per run", async () => {
     const t = setup();
     const orphan = await uploadAs(t, "ann");
@@ -646,16 +657,16 @@ describe("orphan sweep", () => {
       await ctx.db.insert("uploads", { storageId: id, userId: "ann", claimedAt: Date.now() + 2 * DAY });
       return id;
     });
-    // 150 more orphans, to check the batch bound.
+    // SWEEP_BATCH + 50 more orphans, to check the batch bound.
     await t.run(async (ctx) => {
-      for (let i = 0; i < 150; i++) {
+      for (let i = 0; i < SWEEP_BATCH + 50; i++) {
         const id = await ctx.storage.store(new Blob([`o${i}`]));
         await ctx.db.insert("uploads", { storageId: id, userId: "gus", claimedAt: 1 });
       }
     });
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + UPLOAD_CLAIM_WINDOW_MS + 60_000);
     const first = await t.mutation(internal.uploads.ownership.sweepOrphans, {});
-    expect(first.files).toBe(100);
+    expect(first.files).toBe(SWEEP_BATCH);
     expect(first.tickets).toBeGreaterThan(0);
     const second = await t.mutation(internal.uploads.ownership.sweepOrphans, {});
     expect(second.files).toBe(51);

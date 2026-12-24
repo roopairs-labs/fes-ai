@@ -40,12 +40,16 @@ export const UPLOAD_TICKET_TTL_MS = 60 * 60 * 1000;
 export const UPLOAD_CLAIM_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** Tickets one person may be issued per ticket lifetime (volume limit on
  *  upload URLs). Expired tickets don't count. Each composer file, voice clip
- *  or logo uses one, so 500 an hour is far above heavy normal use. */
-export const MAX_OPEN_UPLOAD_TICKETS = 500;
+ *  or logo uses one, so 200 an hour is well above heavy normal use. Must stay
+ *  below the sweep's hourly capacity (SWEEP_BATCH * runs per hour), so one
+ *  person's never-sent uploads can't outpace cleanup. */
+export const MAX_OPEN_UPLOAD_TICKETS = 200;
 /** Largest body the upload route stores. The composer's per-file cap is 20 MB. */
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const UPLOAD_PATH = "/uploads/file";
-const SWEEP_BATCH = 100;
+/** Orphan files (and old tickets) deleted per sweep run, and how often it runs (crons.ts). */
+export const SWEEP_BATCH = 200;
+export const SWEEP_INTERVAL_MINUTES = 15;
 
 const UNAVAILABLE = "That file isn't available. Attach it again.";
 

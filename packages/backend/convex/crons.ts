@@ -1,6 +1,7 @@
 import { cronJobs } from "convex/server";
 
 import { internal } from "./_generated/api";
+import { SWEEP_INTERVAL_MINUTES } from "./uploads/ownership";
 
 const crons = cronJobs();
 
@@ -116,7 +117,7 @@ crons.interval(
 // tickets. Bounded per run; see convex/uploads/ownership.ts.
 crons.interval(
   "sweep orphan uploads",
-  { minutes: 15 },
+  { minutes: SWEEP_INTERVAL_MINUTES },
   internal.uploads.ownership.sweepOrphans,
   {},
 );
