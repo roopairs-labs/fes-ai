@@ -8,7 +8,6 @@ import {
   type ConvertErrorCode,
   type Format,
 } from "@firecrawl/anydoc";
-import { internal } from "./_generated/api";
 import { action } from "./membership/guard";
 
 
@@ -114,8 +113,6 @@ export const convert = action({
   handler: async (ctx, { storageId, name }): Promise<DocumentMarkdown> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
-    // Only the caller's own fresh upload can be read back (uploads/ownership.ts).
-    await ctx.runMutation(internal.uploads.ownership.claimForCaller, { storageIds: [storageId] });
 
     const blob = await ctx.storage.get(storageId);
     if (!blob) {

@@ -1,7 +1,6 @@
 import { ConvexError, v } from "convex/values";
 
 import { internalMutation, internalQuery } from "./_generated/server";
-import { mayDeleteStoredFile } from "./uploads/ownership";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
@@ -137,8 +136,6 @@ async function scrubUnsealable(ctx: any, threadId: string) {
   for (const message of messages) {
     for (const attachment of message.attachments ?? []) {
       if (!attachment.storageId) continue;
-      // Never deletes a file recorded as someone else's (uploads/ownership.ts).
-      if (!(await mayDeleteStoredFile(ctx, message.userId, attachment.storageId))) continue;
       try {
         await ctx.storage.delete(attachment.storageId);
       } catch {

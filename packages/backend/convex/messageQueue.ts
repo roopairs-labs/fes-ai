@@ -21,7 +21,6 @@ import {
   skillMentionValidator,
 } from "./validators";
 import { mutation, query } from "./membership/guard";
-import { claimUploads } from "./uploads/ownership";
 import { canUseThread, type ThreadCapability } from "./sharing/threadAccess";
 
 /* Messages queued behind a reply that's still being written.
@@ -109,8 +108,6 @@ export const enqueue = mutation({
     { threadId, content, attachments, integrations, skills, options },
   ) => {
     const { thread, userId } = await ownedThread(ctx, threadId);
-    // Every attached file must be the caller's own upload (uploads/ownership.ts).
-    await claimUploads(ctx, userId, (attachments ?? []).map((a) => a.storageId));
     // A locked chat's replies are written by the tab holding the key, and
     // nothing server-side can start one — so nothing server-side can wait
     // for one either.

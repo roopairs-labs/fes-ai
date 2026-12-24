@@ -20,7 +20,6 @@ export default defineConfig({
       "convex/modulePreferences/**/*.test.ts",
       "convex/workspaceModules/**/*.test.ts",
       "convex/sharing/**/*.test.ts",
-      "convex/uploads/**/*.test.ts",
     ],
   },
 });

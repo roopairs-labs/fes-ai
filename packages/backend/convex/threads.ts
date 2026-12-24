@@ -23,7 +23,6 @@ import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
-import { mayDeleteStoredFile } from "./uploads/ownership";
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -676,8 +675,7 @@ async function purgeThreadCompletely(ctx: any, threadId: string) {
 
   for (const message of messages) {
     for (const attachment of message.attachments ?? []) {
-      // Never deletes a file recorded as someone else's (uploads/ownership.ts).
-      if (attachment.storageId && (await mayDeleteStoredFile(ctx, message.userId, attachment.storageId))) {
+      if (attachment.storageId) {
         try {
           await ctx.storage.delete(attachment.storageId);
         } catch {

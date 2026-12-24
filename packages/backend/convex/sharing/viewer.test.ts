@@ -241,9 +241,35 @@ describe("attachment download route", () => {
     const { t, userMessage, seats } = await world();
     expect((await t.withIdentity(as("cat")).fetch(path(userMessage))).status).toBe(200);
     await t.run(async (ctx) => ctx.db.patch(seats.cat!, { status: "removed" }));
-    // invite_only: the membership gate answers 403 first; public: the thread check, 404.
-    expect([403, 404]).toContain((await t.withIdentity(as("cat")).fetch(path(userMessage))).status);
+    // No active seat: 403 in either access mode, before the thread check.
+    expect((await t.withIdentity(as("cat")).fetch(path(userMessage))).status).toBe(403);
   });
+
+  test.each(["invite_only", "public"])(
+    "a seatless platform admin gets no seat from the route (%s mode)",
+    async (mode) => {
+      vi.stubEnv("FES_ACCESS_MODE", mode);
+      vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "root");
+      const { t, userMessage } = await world();
+      const rootRows = () =>
+        t.run(async (ctx) =>
+          (await ctx.db.query("memberships").collect()).filter((row) => row.userId === "root"),
+        );
+      const root = t.withIdentity(as("root"));
+      // Flag off: 404 before anything that could create a seat.
+      for (const method of ["HEAD", "GET"]) {
+        expect((await root.fetch(path(userMessage), { method })).status).toBe(404);
+      }
+      expect(await rootRows()).toHaveLength(0);
+      // Flag on: still no bootstrap; no existing seat means 403.
+      vi.stubEnv("FES_THREAD_AUDIENCES", "on");
+      for (const method of ["HEAD", "GET"]) {
+        expect((await root.fetch(path(userMessage), { method })).status).toBe(403);
+      }
+      expect(await rootRows()).toHaveLength(0);
+      expect(await t.run(async (ctx) => ctx.db.query("sharingDownloadWindows").collect())).toHaveLength(0);
+    },
+  );
 
   test("the preflight answers without credentials", async () => {
     const { t } = await world();

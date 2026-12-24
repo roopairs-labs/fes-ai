@@ -23,8 +23,8 @@ import { join, relative } from "node:path";
    RESOURCE   a per-user resource that is not chat data (connectors, MCP
               servers, skills, memories, seats)
 
-   compare is not counted under procurement/, serviceRequests/,
-   modulePreferences/ and workspaceModules: those module records have their own permission model
+   compare is not counted under procurement/, serviceRequests/ and
+   modulePreferences/, or in the file workspaceModules.ts: those module records have their own permission model
    (they never grant chat access). threadUserId and threadsByUser are
    counted everywhere. Fewer is fine (a site migrated): lower its count. */
 
@@ -54,7 +54,6 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "folders.ts": { tag: "OWNER", compare: 1 },
   "serviceRequests/requests.ts": { tag: "OWNER", threadUserId: 1 }, // links a request to the creator's own chat
 
-  "uploads/ownership.ts": { tag: "RESOURCE", compare: 3 }, // who owns a stored file (claim, delete guards)
   "memory.ts": { tag: "RESOURCE", compare: 3 },
   "customSkills.ts": { tag: "RESOURCE", compare: 1 },
   "skills.ts": { tag: "RESOURCE", compare: 1 },
@@ -76,7 +75,8 @@ const PATTERNS: Record<keyof Counts, RegExp> = {
   threadUserId: /\bthread\??\.userId\b/g,
   threadsByUser: /query\(\s*"threads"\s*\)\s*\.withIndex\(\s*"by_user/g,
 };
-const MODULE_DIRS = ["procurement/", "serviceRequests/", "modulePreferences/", "workspaceModules"];
+const MODULE_DIRS = ["procurement/", "serviceRequests/", "modulePreferences/"];
+const MODULE_FILES = new Set(["workspaceModules.ts"]);
 
 const CONVEX = join(import.meta.dir, "..", "convex");
 
@@ -94,7 +94,7 @@ function files(dir: string): string[] {
 export function scan(source: string, file: string): Counts {
   const counts: Counts = {};
   for (const [key, pattern] of Object.entries(PATTERNS) as Array<[keyof Counts, RegExp]>) {
-    if (key === "compare" && MODULE_DIRS.some((dir) => file.startsWith(dir))) continue;
+    if (key === "compare" && (MODULE_FILES.has(file) || MODULE_DIRS.some((dir) => file.startsWith(dir)))) continue;
     const found = (source.match(pattern) ?? []).length;
     if (found > 0) counts[key] = found;
   }

@@ -105,11 +105,6 @@ export const paintImage = internalAction({
       const images: string[] = [];
       for (const image of result.images) {
         const storageId = await ctx.storage.store(image.blob);
-        // Owned by the person whose turn painted it, before its URL exists.
-        await ctx.runMutation(internal.uploads.ownership.registerServerFilesInternal, {
-          userId: args.userId,
-          storageIds: [storageId],
-        });
         const url = await ctx.storage.getUrl(storageId);
         if (!url) {
           throw new Error("stored image has no URL");
