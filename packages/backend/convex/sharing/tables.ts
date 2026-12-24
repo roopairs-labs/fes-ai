@@ -6,6 +6,31 @@ import { adminReadActionValidator } from "./validators";
 /* Chat sharing tables. New tables only, so existing rows are untouched.
    See docs/fes/workspaces-sharing-onboarding.md. */
 export const sharingTables = {
+  /* Teams inside a workspace. Admins create them; a Team-audience chat is
+     readable by the team's active members. Read through sharing/teams.ts
+     (teamIdsFor, isTeamMember), which the module entitlement work also
+     calls. */
+  teams: defineTable({
+    workspaceId: v.id("workspaces"),
+    name: v.string(),
+    createdBy: v.string(),
+    createdAt: v.number(),
+    archivedAt: v.optional(v.number()),
+  }).index("by_workspace", ["workspaceId"]),
+
+  teamMembers: defineTable({
+    teamId: v.id("teams"),
+    // Copied from the team so "my teams in this workspace" is one index read.
+    workspaceId: v.id("workspaces"),
+    userId: v.string(),
+    addedBy: v.string(),
+    addedAt: v.number(),
+    removedAt: v.optional(v.number()),
+  })
+    .index("by_team_user", ["teamId", "userId"])
+    .index("by_workspace_user", ["workspaceId", "userId"])
+    .index("by_team", ["teamId"]),
+
   /* One row each time a workspace admin opens a chat through the audited,
      read-only admin path. Queries cannot write, so the open mutation writes
      this row first and the read query requires a live one (expiresAt) for
