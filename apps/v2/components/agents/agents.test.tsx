@@ -144,7 +144,13 @@ describe("approval card", () => {
     const expired = render({ outcome: "expired" });
     expect(expired).toContain("Expired. Nothing was sent.");
     expect(expired).not.toContain("Deny");
-    for (const shown of [cancelled, expired]) expect(shown).not.toContain("\u2014");
+    const unknown = render({ decision: "approved", outcome: "unknown" });
+    expect(unknown).toContain(
+      "Sent, but access ended before we heard back. Check the result before trying again.",
+    );
+    expect(unknown).not.toContain("Nothing was sent");
+    expect(unknown).not.toContain("Approve");
+    for (const shown of [cancelled, expired, unknown]) expect(shown).not.toContain("\u2014");
   });
 
   test("approving while a reply is still writing says it runs after", () => {

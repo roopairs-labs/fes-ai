@@ -191,12 +191,14 @@ describe("access ended mid-turn still settles what was spent", () => {
       deliver = resolve;
     });
     let paints = 0;
+    let abortedAt: number | undefined;
     let removedAt: number | undefined;
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) !== IMAGES) return new Response("not expected", { status: 400 });
       paints++;
-      // The seat goes while the paint is out; the provider answers once the
-      // access poll has stopped the turn, abort signal or not.
+      init?.signal?.addEventListener("abort", () => (abortedAt = Date.now()), { once: true });
+      // The seat goes while the paint is out; the provider still answers
+      // after the access poll has stopped the turn and aborted the request.
       await removeSeat(t, seat);
       removedAt = Date.now();
       await delivered;
@@ -209,11 +211,15 @@ describe("access ended mid-turn still settles what was spent", () => {
     });
     await drive(t, {
       maxFakeMs: Infinity,
-      // The access poll runs every 5 s; deliver once it has had its chance.
+      // Release the priced answer only once the access poll (every 5 s) has
+      // aborted the request: the access-ended branch is what handles it.
       onStep: () => {
-        if (removedAt !== undefined && Date.now() - removedAt >= 5_400) deliver();
+        if (abortedAt !== undefined) deliver();
       },
     });
+    expect(abortedAt).toBeDefined();
+    expect(abortedAt! - removedAt!).toBeGreaterThan(0);
+    expect(abortedAt! - removedAt!).toBeLessThanOrEqual(5_400);
 
     const reply = await lastReply(t);
     expect(paints).toBe(1);

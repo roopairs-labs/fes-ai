@@ -570,21 +570,62 @@ describe("approve while generating, and the run's outcome (item 7)", () => {
     expect(card).toMatchObject({ decision: "approved", outcome: "executed" });
   });
 
-  test("an approval consumed but never sent (access ended first) reads cancelled, not used", async () => {
-    const { t, request, decide, consume, assistantId } = await setup();
+  /** The card as the thread view reads it after a refresh. */
+  const cardFromQuery = async (
+    t: Awaited<ReturnType<typeof setup>>["t"],
+    threadId: Id<"threads">,
+  ) => {
+    const messages = await t.withIdentity(alice).query(api.messages.listForThread, { threadId });
+    return messages
+      .flatMap((message: { phases?: { kind: string }[] }) => message.phases ?? [])
+      .find((phase: { kind: string }) => phase.kind === "approval");
+  };
+
+  test("consumed, then access ended before tools/call left: stored and shown as cancelled", async () => {
+    const { t, request, decide, consume, threadId } = await setup();
     const approvalId = await request();
     await decide(approvalId);
     expect(await consume()).toBe(approvalId);
     await t.mutation(internal.agentApprovals.recordApprovalOutcome, {
       approvalId,
       ok: false,
-      sent: false,
+      delivery: "not_sent",
     });
-    const card = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases?.[0];
-    expect(card).toMatchObject({ decision: "approved", outcome: "cancelled" });
+    expect(await cardFromQuery(t, threadId)).toMatchObject({ decision: "approved", outcome: "cancelled" });
     const row = await t.run((ctx) => ctx.db.get(approvalId));
     expect(row?.status).toBe("revoked");
     expect(row?.outcome).toBeUndefined();
+  });
+
+  test("sent, then access ended before the answer: stored and shown as unknown, never reused", async () => {
+    const { t, request, decide, consume, threadId } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    expect(await consume()).toBe(approvalId);
+    // Approving queued the one continuation turn that ran (and consumed) it.
+    const continuationTurns = () =>
+      t.run(async (ctx) =>
+        (await ctx.db.query("messages").collect()).filter((m) => m.approvalContinuation !== undefined).length,
+      );
+    const before = await continuationTurns();
+    await t.mutation(internal.agentApprovals.recordApprovalOutcome, {
+      approvalId,
+      ok: false,
+      delivery: "unknown",
+    });
+    // The distinct value is on the card the thread query returns.
+    expect(await cardFromQuery(t, threadId)).toMatchObject({ decision: "approved", outcome: "unknown" });
+    const row = await t.run((ctx) => ctx.db.get(approvalId));
+    expect(row).toMatchObject({ status: "used", outcome: "unknown" });
+    expect(row?.continuation).toBeUndefined();
+    // Nothing reuses it: the identical call finds no approval, and no new
+    // continuation turn was queued to retry it.
+    expect(await consume()).toBeNull();
+    expect(await continuationTurns()).toBe(before);
+    // A new attempt needs a fresh approval: a new pending card.
+    const fresh = await request({ idempotencyKey: "turn2:call_1" });
+    expect(fresh).not.toBe(approvalId);
+    expect((await t.run((ctx) => ctx.db.get(fresh)))?.status).toBe("pending");
   });
 });
 

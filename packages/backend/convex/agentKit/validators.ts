@@ -51,13 +51,16 @@ export const approvalPhaseFields = {
   ),
   // What became of it after the decision: the approved call ran (executed
   // or failed), or the request was voided (cancelled: its agent, server or
-  // chat changed; expired: it sat too long). Absent while still open.
+  // chat changed, or access ended before it was sent; expired: it sat too
+  // long). unknown: it was sent, and access ended before its answer came
+  // back. Absent while still open.
   outcome: v.optional(
     v.union(
       v.literal("executed"),
       v.literal("failed"),
       v.literal("cancelled"),
       v.literal("expired"),
+      v.literal("unknown"),
     ),
   ),
   // When an approval stops being usable, so a later turn's history can say

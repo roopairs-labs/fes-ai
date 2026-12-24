@@ -91,7 +91,7 @@ function gateDeps(
 ) {
   const requested: { tool: string; serverId: string }[] = [];
   const blocked: { tool: string; reason: string }[] = [];
-  const outcomes: { approvalId: string; ok: boolean; sent?: false }[] = [];
+  const outcomes: { approvalId: string; ok: boolean; delivery?: string }[] = [];
   const deps: ApprovalGateDeps = {
     mode,
     allowlist: { acme_records: ["peek_records"] },
@@ -393,7 +393,38 @@ describe("access ended mid-turn", () => {
     );
     expect(result).toBe(ACCESS_ENDED_TOOL_RESULT);
     expect(state.methods).not.toContain("tools/call");
-    expect(outcomes).toEqual([{ approvalId: "approval_1", ok: false, sent: false }]);
+    expect(outcomes).toEqual([{ approvalId: "approval_1", ok: false, delivery: "not_sent" }]);
+  });
+
+  const approvedDelete = {
+    integration: "Records",
+    tool: "get_and_delete_records",
+    arguments: '{"ids":[1]}',
+  };
+
+  test("approved call, removed before its tools/call POST (during the ack): cancelled, nothing sent", async () => {
+    const state = revokingConnector(
+      (method, nth) => method === "notifications/initialized" && nth === 2,
+    );
+    const { deps, outcomes } = gateDeps("ask_before_actions", { approvalId: "approval_1" });
+    const g = gatewayWithDispatch(deps, async () => !state.revoked);
+    expect(await g.execute(approvedDelete, { toolCallId: "call_1" })).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(state.methods).not.toContain("tools/call");
+    expect(outcomes).toEqual([{ approvalId: "approval_1", ok: false, delivery: "not_sent" }]);
+  });
+
+  test("approved call, removed after its tools/call POST left (on the redirect): hop not followed, outcome unknown", async () => {
+    // The server receives the POST, the seat goes, then it answers 307.
+    const state = revokingConnector((method) => method === "tools/call");
+    const { deps, outcomes } = gateDeps("ask_before_actions", { approvalId: "approval_1" });
+    const g = gatewayWithDispatch(deps, async () => !state.revoked);
+    expect(await g.execute(approvedDelete, { toolCallId: "call_1" })).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(state.methods.filter((method) => method === "tools/call")).toHaveLength(1);
+    expect(state.methods).not.toContain("tools/call@moved");
+    expect(state.afterRevocation).toEqual([]);
+    // Never "cancelled": the server got the call, so the outcome is unknown.
+    expect(outcomes).toEqual([{ approvalId: "approval_1", ok: false, delivery: "unknown" }]);
+    expect(g.serverResults).toEqual([]);
   });
 
   test("access lost after the approval is consumed: the approved call is never sent", async () => {
@@ -415,7 +446,7 @@ describe("access ended mid-turn", () => {
     );
     expect(result).toBe(ACCESS_ENDED_TOOL_RESULT);
     expect(sent).toEqual([]);
-    expect(outcomes).toEqual([{ approvalId: "approval_1", ok: false, sent: false }]);
+    expect(outcomes).toEqual([{ approvalId: "approval_1", ok: false, delivery: "not_sent" }]);
   });
 
   test("a mentioned integration's preload checks at dispatch and sends nothing once denied", async () => {

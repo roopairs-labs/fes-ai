@@ -72,11 +72,16 @@ export type McpCallRequest = {
 export type McpCallDecision =
   | {
       allow: true;
-      /** Told how the call went, once it has. `sent: false` means it never
-       *  went out (the user lost access first). */
-      settle?: (result: { ok: boolean; sent?: false }) => Promise<void>;
+      /** Told how the call went, once it has. `delivery` is set when access
+       *  ended: "not_sent" if no tools/call request left, "unknown" if one
+       *  did and the answer never came back. */
+      settle?: (result: { ok: boolean; delivery?: McpDelivery }) => Promise<void>;
     }
   | { allow: false; message: string };
+
+/** Why a call has no normal outcome: it never went out, or it went out and
+ *  access ended before its answer came back. */
+export type McpDelivery = "not_sent" | "unknown";
 
 /** Decides whether a resolved call may be sent. A refusal settles its own
  *  chat chip; the gateway just hands the message back to the model. */
@@ -158,10 +163,13 @@ async function mcpFetch(
   url: string,
   init: RequestInit,
   beforeRequest?: McpBeforeRequest,
+  /** Called as each hop is handed to fetch: from then on it may have arrived. */
+  onDispatch?: () => void,
 ): Promise<Response> {
   let current = new URL(url);
   for (let hop = 0; ; hop += 1) {
     if (beforeRequest && !(await beforeRequest())) throw new AccessEndedError();
+    onDispatch?.();
     const res = await fetch(current, { ...init, redirect: "manual" });
     const location =
       res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
@@ -367,7 +375,14 @@ export async function mcpCallTool(
   {
     maxChars = MAX_TOOL_RESULT_CHARS,
     beforeRequest,
-  }: { maxChars?: number; beforeRequest?: McpBeforeRequest } = {},
+    onCallSent,
+  }: {
+    maxChars?: number;
+    beforeRequest?: McpBeforeRequest;
+    /** Called when the tools/call request itself (not the handshake) is
+     *  handed to fetch, so the server may act on it from then on. */
+    onCallSent?: () => void;
+  } = {},
 ): Promise<McpCallResult> {
   const { signal, done } = withTimeout();
   try {
@@ -382,7 +397,7 @@ export async function mcpCallTool(
         method: "tools/call",
         params: { name: toolName, arguments: args ?? {} },
       }),
-    }, beforeRequest);
+    }, beforeRequest, onCallSent);
     if (!res.ok) {
       throw new McpFailureError(
         await diagnosticFromHttpResponse(toolName, res),
@@ -826,7 +841,7 @@ export function createMcpGatewayTools({
         );
       }
       let settle:
-        | ((result: { ok: boolean; sent?: false }) => Promise<void>)
+        | ((result: { ok: boolean; delivery?: McpDelivery }) => Promise<void>)
         | undefined;
       if (authorize) {
         const decision = await authorize({
@@ -839,21 +854,30 @@ export function createMcpGatewayTools({
         if (!decision.allow) return decision.message;
         settle = decision.settle;
       }
-      // Access ended before tools/call went out (checked here, after any
-      // approval was consumed, and again at every transport hop): a consumed
-      // approval is closed as cancelled, since nothing was sent.
-      const endedBeforeSend = async () => {
-        await settle?.({ ok: false, sent: false });
+      // Access is checked here, after any approval was consumed, and again
+      // at every transport hop. A denial before the tools/call request left
+      // closes a consumed approval as not sent. A denial after it left (on a
+      // redirect hop, which is then not followed) can't say what the server
+      // did: the outcome is unknown, never "cancelled", and the approval
+      // stays used so nothing retries it on its own.
+      let callSent = false;
+      const endedForAccess = async () => {
+        await settle?.({ ok: false, delivery: callSent ? "unknown" : "not_sent" });
         return ACCESS_ENDED_TOOL_RESULT;
       };
-      if (!(await dispatchAllowed())) return endedBeforeSend();
+      if (!(await dispatchAllowed())) return endedForAccess();
       try {
         const result = await mcpCallTool(
           server.url,
           server.headers,
           toolName,
           args,
-          { beforeRequest: dispatchAllowed },
+          {
+            beforeRequest: dispatchAllowed,
+            onCallSent: () => {
+              callSent = true;
+            },
+          },
         );
         await settle?.({ ok: !result.isError });
         if (result.failure && isAuthFailure(result.failure)) {
@@ -872,7 +896,7 @@ export function createMcpGatewayTools({
         });
         return result.text;
       } catch (error) {
-        if (isAccessDenial(error)) return endedBeforeSend();
+        if (isAccessDenial(error)) return endedForAccess();
         const diagnostic = withMcpIntegration(
           diagnosticFromThrownError(toolName, error),
           server.name,

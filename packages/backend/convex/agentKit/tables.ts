@@ -66,8 +66,11 @@ export const agentTables = {
     // The caller's retry key (stream + tool call), so a retried request
     // returns the same row instead of adding a second card.
     idempotencyKey: v.optional(v.string()),
-    // How the approved call went once it ran.
-    outcome: v.optional(v.union(v.literal("executed"), v.literal("failed"))),
+    // How the approved call went once it ran. "unknown": it was sent, and
+    // access ended before its answer came back.
+    outcome: v.optional(
+      v.union(v.literal("executed"), v.literal("failed"), v.literal("unknown")),
+    ),
     createdAt: v.number(),
     decidedAt: v.optional(v.number()),
     usedAt: v.optional(v.number()),

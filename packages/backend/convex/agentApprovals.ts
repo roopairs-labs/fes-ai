@@ -43,7 +43,7 @@ export const APPROVAL_RETENTION_MS = PENDING_TTL_MS + APPROVAL_TTL_MS;
 const MATCH_LIMIT = 10;
 const PRUNE_BATCH = 200;
 
-type CardOutcome = "executed" | "failed" | "cancelled" | "expired";
+type CardOutcome = "executed" | "failed" | "cancelled" | "expired" | "unknown";
 
 /** Why an approval no longer applies, or null when it still does. Checks
  *  the live thread, agent and server against what the row was bound to. */
@@ -309,22 +309,24 @@ export const consumeApproval = internalMutation({
 });
 
 /** How an approved call went, for its card and later turns' history.
- *  `sent: false`: the approval was consumed but the call never went out
- *  (the user lost access first), so the card reads cancelled, not used. */
+ *  `delivery`, set when the user lost access mid-call: "not_sent" means the
+ *  approval was consumed but no tools/call request left, so the card reads
+ *  cancelled; "unknown" means the request left and no answer came back, so
+ *  the card says so and the row stays used (never retried on its own). */
 export const recordApprovalOutcome = internalMutation({
   args: {
     approvalId: v.id("agentApprovals"),
     ok: v.boolean(),
-    sent: v.optional(v.boolean()),
+    delivery: v.optional(v.union(v.literal("not_sent"), v.literal("unknown"))),
   },
-  handler: async (ctx, { approvalId, ok, sent }) => {
+  handler: async (ctx, { approvalId, ok, delivery }) => {
     const row = await ctx.db.get(approvalId);
     if (!row) return null;
-    if (sent === false) {
+    if (delivery === "not_sent") {
       await revoke(ctx, row, "cancelled");
       return null;
     }
-    const outcome = ok ? "executed" : "failed";
+    const outcome = delivery === "unknown" ? "unknown" : ok ? "executed" : "failed";
     await ctx.db.patch(approvalId, { outcome });
     await patchCard(ctx, row, { outcome });
     return null;

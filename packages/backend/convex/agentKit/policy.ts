@@ -3,7 +3,7 @@ import type { Tool } from "ai";
 import { ACCESS_ENDED_TOOL_RESULT } from "../inference/accessGuard";
 import { isFesToolName } from "../fes/schemas";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
-import type { McpCallAuthorizer, McpToolDef } from "../inference/mcp";
+import type { McpCallAuthorizer, McpDelivery, McpToolDef } from "../inference/mcp";
 import type { BuiltinToolGrant, ResolvedAgent } from "./spec";
 
 /* What an agent may do at runtime. Two rules live here, both enforced on the
@@ -180,12 +180,12 @@ export type ApprovalGateDeps = {
   /** Put an approval card in the chat for this call (it takes the place of
    *  the call's pending tool chip). */
   requestApproval: (action: GatedAction) => Promise<void>;
-  /** Record on the approval whether the approved call worked, or that it
-   *  was never sent (`sent: false`). */
+  /** Record on the approval whether the approved call worked, or, when
+   *  access ended, whether it was never sent or its outcome is unknown. */
   recordOutcome?: (
     approvalId: string,
     ok: boolean,
-    detail?: { sent: false },
+    detail?: { delivery: McpDelivery },
   ) => Promise<void>;
   /** Settle the pending tool chip for a call the gate refused. */
   onBlocked?: (
@@ -259,12 +259,8 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
     if (approvalId) {
       return {
         allow: true,
-        settle: async ({ ok, sent }) => {
-          await deps.recordOutcome?.(
-            approvalId,
-            ok,
-            ...(sent === false ? [{ sent: false as const }] : []),
-          );
+        settle: async ({ ok, delivery }) => {
+          await deps.recordOutcome?.(approvalId, ok, ...(delivery ? [{ delivery }] : []));
         },
       };
     }

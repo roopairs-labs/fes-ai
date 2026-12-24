@@ -62,6 +62,11 @@ function statusFor(phase: MessagePhase): { icon: "check" | "x"; text: string } |
       return { icon: "x", text: "Cancelled. Nothing was sent." };
     case "expired":
       return { icon: "x", text: "Expired. Nothing was sent." };
+    case "unknown":
+      return {
+        icon: "x",
+        text: "Sent, but access ended before we heard back. Check the result before trying again.",
+      };
   }
   if (phase.decision === "approved") {
     return { icon: "check", text: "You approved this." };

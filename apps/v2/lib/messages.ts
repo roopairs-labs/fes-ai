@@ -150,9 +150,10 @@ export type MessagePhase = {
   agentName?: string;
   arguments?: string;
   decision?: "approved" | "denied";
-  /* What became of it: the approved call ran (executed / failed), or the
-     request was voided (cancelled / expired). */
-  outcome?: "executed" | "failed" | "cancelled" | "expired";
+  /* What became of it: the approved call ran (executed / failed), the
+     request was voided (cancelled / expired), or it was sent and access
+     ended before its answer came back (unknown). */
+  outcome?: "executed" | "failed" | "cancelled" | "expired" | "unknown";
   expiresAt?: number;
   /* FES Directory results (fes_* kinds): the parsed tool result, typed by
      the backend contract (convex/fes/schemas.ts). fes_locator carries a

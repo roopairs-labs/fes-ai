@@ -2048,7 +2048,7 @@ export async function runAssistantTurn(
               await runMutation(internal.agentApprovals.recordApprovalOutcome, {
                 approvalId: approvalId as Id<"agentApprovals">,
                 ok,
-                ...(detail ? { sent: detail.sent } : {}),
+                ...(detail ? { delivery: detail.delivery } : {}),
               });
             },
             onBlocked: (action, reason) =>
