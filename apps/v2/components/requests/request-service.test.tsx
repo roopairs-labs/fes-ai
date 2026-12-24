@@ -119,7 +119,7 @@ describe("request service dialog", () => {
   test("after submit it says recorded, not sent, with a call link", () => {
     const out = text(renderToStaticMarkup(<RequestRecorded company={company} onDone={() => {}} />));
     expect(out).toContain("Request recorded for your team.");
-    expect(out).toContain("Not sent to the company automatically yet. Call them or we'll follow up.");
+    expect(out).toContain("FES AI does not contact the Service Company. Call them directly to arrange service.");
     expect(out).toContain("Call Bay Cold Service");
   });
 });

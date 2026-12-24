@@ -25,7 +25,7 @@ export function RequestsView() {
   return (
     <TeamPageFrame
       title="Requests"
-      description="Service requests your team recorded. They are not sent to the Service Company automatically yet."
+      description="Your team’s service log. Recording a request does not contact the Service Company."
     >
       {rows === undefined ? (
         <p className="text-sm text-muted-foreground">Loading requests</p>

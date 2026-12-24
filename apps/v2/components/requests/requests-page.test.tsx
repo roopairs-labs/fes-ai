@@ -54,7 +54,7 @@ describe("requests page", () => {
     const markup = renderToStaticMarkup(<RequestDetail row={row({})} role="member" onUpdate={async () => {}} />);
     const out = text(markup);
     expect(out).toContain("Left a voicemail");
-    expect(out).toContain("Not sent to the company automatically yet. Call them or we'll follow up.");
+    expect(out).toContain("FES AI does not contact the Service Company. Call them directly to arrange service.");
     expect(out).toContain("Call Bay Cold Service");
     expect(markup).toContain('aria-label="New status"');
     expect(out).toContain("Cancel request");
