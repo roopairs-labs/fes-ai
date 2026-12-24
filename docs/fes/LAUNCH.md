@@ -1,5 +1,7 @@
 # FES AI launch runbook
 
+**For the invite-only beta, follow [the private release checklist](beta-release.md) first.** The initial setup notes below describe the older public launch, not permission to reopen the app.
+
 Takes FES AI from the Mac setup (local Convex, `next start` on 3006, Cloudflare
 tunnel to fes-ai.roopairs.dev, Clerk dev instance, shared demo user) to
 `https://ai.fes.directory` on Vercel, Convex Cloud and a Clerk production
@@ -145,9 +147,7 @@ fes.directory's DNS is on Vercel nameservers in the same Roopairs team.
 1. **OWNER**: in org `roopairs`, create a separate project for production
    (for example `fes_ai_prod`) so prod connected accounts, the webhook and
    the verifier don't mix with local dev. Hobby plan, $0.
-2. Create an API key with full access (the default read-only key can't run
-   sessions or tools). Store it in the vault, set `COMPOSIO_API_KEY` on Convex
-   prod.
+2. Use a [scoped project key](https://docs.composio.dev/reference/authenticating-to-composio/project-api-key-permissions.md) for sessions and connected accounts (read/write), session tool execution (write), toolkits and tools (read). Separate administrative provisioning from runtime; check legacy MCP and auth-config dependencies before narrowing an existing key. Set `COMPOSIO_API_KEY` on Convex prod via a secret channel.
 3. Webhook: Project Settings, Webhooks, URL
    `https://<prod-name>.convex.site/composio/webhook`, connected-account
    events (expired or revoked). Copy the signing secret to
@@ -162,14 +162,13 @@ fes.directory's DNS is on Vercel nameservers in the same Roopairs team.
 ## 6. OpenRouter production key and the free-use cap
 
 Users with their own OpenRouter key (Settings > Models) use it. Everyone else
-runs on `OPENROUTER_API_KEY` (`convex/modelKeys/resolve.ts`). With billing off
-there is no per-user cap in code today, so the key itself is the cap.
+runs on `OPENROUTER_API_KEY` (`convex/modelKeys/resolve.ts`). Verify both Convex free-tier limits and the provider budget. AI credits are not purchasing funds.
 
 1. **OWNER**: OpenRouter, org Roopairs, create key `fes-ai-prod`. Credit
    limit with **daily** reset (resets 00:00 UTC), for example $5/day.
    Requests past it are rejected until the reset. Keep auto top-up off and
    buy a small credit balance (**OWNER**, spends money).
-2. Model access policy on that key (Guardrails): allowlist only the cheap
+2. [Model access policy](https://openrouter.ai/docs/guides/features/guardrails/policies-migration.md) on that key, separate from the budget: allowlist only the cheap
    models the app calls on the shared key:
    - `openai/gpt-5.4-nano` (the Fast chat tier)
    - `google/gemini-2.5-flash-lite` (titles, store categorization)
@@ -222,17 +221,7 @@ Run in order. Each line needs its evidence before the next.
 
 ## 9. Rollback
 
-| What broke | Do |
-|---|---|
-| Web app regression | Vercel, Deployments, previous Production deployment, **Instant Rollback**. Seconds, no rebuild |
-| Backend function bug | Revert the commit and redeploy (Vercel rebuild pushes the old functions). Convex has no one-click function rollback. Schema changes must stay backward compatible so the old code still reads new rows |
-| Bad env value | Fix it in Convex (takes effect at once) or Vercel (redeploy) |
-| Runaway model spend | OpenRouter: disable `fes-ai-prod` (or set its limit to 0). Chats for no-key users stop; own-key users keep working |
-| Auth broken | Check Clerk DNS and that `CLERK_JWT_ISSUER_DOMAIN` equals the production Frontend API URL. Last resort: remove `ai.fes.directory` from the project and send testers back to the Mac link |
-| Full stop | Remove the `ai.fes.directory` domain from the Vercel project. The app goes dark; data stays in Convex |
-
-The Mac setup keeps working the whole time as the fallback: its own Convex,
-Clerk dev instance and tunnel are untouched by any step here.
+Follow [private recovery](beta-release.md#private-recovery). A Vercel rollback does not roll back Convex. Never point beta users at the shared demo user or restore a backend that predates membership enforcement.
 
 ## 10. Monthly cost at low traffic
 

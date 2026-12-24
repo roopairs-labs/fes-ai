@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { usePathname } from "next/navigation";
 import { IconLoader2 } from "@tabler/icons-react";
 import { useConvexAuth } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
@@ -22,6 +23,7 @@ import { PageSlide } from "./page-slide";
 import { Sidebar } from "./sidebar";
 import { LockDialogs } from "./locked/lock-dialogs";
 import { Toaster } from "./toaster";
+import { AccessGate } from "./team/access-gate-connected";
 import {
   DeploymentWatcher,
   ResetNoticeDialog,
@@ -42,6 +44,8 @@ import {
 const importSettings = () => import("./settings/settings-view");
 const importIntegrations = () => import("./integrations/integrations-view");
 const importAgents = () => import("./agents/agents-view");
+const importTeam = () => import("./team/team-view");
+const importRequests = () => import("./requests/requests-view");
 
 /* Only ever seen by someone who opened a settings URL cold, before the warm
    below has had a chance to run — every in-app trip finds the chunk already
@@ -62,8 +66,20 @@ const IntegrationsView = dynamic(
   () => importIntegrations().then((module) => module.IntegrationsView),
   { loading: AwayFaceLoading },
 );
+const OrdersView = dynamic(
+  () => import("./orders/orders-view").then((module) => module.OrdersView),
+  { loading: AwayFaceLoading },
+);
 const AgentsView = dynamic(
   () => importAgents().then((module) => module.AgentsView),
+  { loading: AwayFaceLoading },
+);
+const TeamView = dynamic(
+  () => importTeam().then((module) => module.TeamView),
+  { loading: AwayFaceLoading },
+);
+const RequestsView = dynamic(
+  () => importRequests().then((module) => module.RequestsView),
   { loading: AwayFaceLoading },
 );
 
@@ -86,7 +102,17 @@ function useWarmAwayFace() {
 }
 
 /** Everything that isn't the chat: they share the page slide's second face. */
-type AwayFaceName = "settings" | "integrations" | "agents" | "history";
+type AwayFaceName = "settings" | "integrations" | "agents" | "history" | "team" | "requests" | "orders";
+
+const AWAY_LABELS: Record<AwayFaceName, string> = {
+  settings: "Settings",
+  integrations: "Integrations",
+  agents: "Agents",
+  history: "Your chats",
+  orders: "Orders",
+  team: "Team",
+  requests: "Requests",
+};
 
 /* Settings, the integrations store and the phone's chat list share the page
    slide's second face. Which one shows is latched: while none is open (the
@@ -137,15 +163,7 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
         {...paneFlip}
       >
         <SectionErrorBoundary
-          label={
-            face === "settings"
-              ? "Settings"
-              : face === "integrations"
-                ? "Integrations"
-                : face === "agents"
-                  ? "Agents"
-                  : "Your chats"
-          }
+          label={AWAY_LABELS[face]}
           resetKey={face}
         >
           {face === "settings" ? (
@@ -154,6 +172,12 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
             <IntegrationsView />
           ) : face === "agents" ? (
             <AgentsView />
+          ) : face === "orders" ? (
+            <OrdersView />
+          ) : face === "team" ? (
+            <TeamView />
+          ) : face === "requests" ? (
+            <RequestsView />
           ) : (
             <HistoryView />
           )}
@@ -169,11 +193,25 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
    null — they exist to claim the URLs and carry per-route metadata, and
    arrive here as empty `children`. */
 export function AppShell({ children }: { children?: React.ReactNode }) {
+  /* The team beta gate sits outside everything: in invite only mode none of
+     the shell (and none of its queries) mounts until `me` says member. */
+  const pathname = usePathname() ?? "/";
+  return (
+    <AccessGate pathname={pathname}>
+      <ShellFrame>{children}</ShellFrame>
+    </AccessGate>
+  );
+}
+
+function ShellFrame({ children }: { children?: React.ReactNode }) {
   const {
     settingsOpen,
     integrationsOpen,
     historyOpen,
     agentsOpen,
+    ordersOpen,
+    teamOpen,
+    requestsOpen,
     section,
     threadId,
   } = useView();
@@ -185,9 +223,15 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
       ? "integrations"
       : agentsOpen
         ? "agents"
-        : historyOpen
-          ? "history"
-          : null;
+        : ordersOpen
+          ? "orders"
+          : historyOpen
+            ? "history"
+            : teamOpen
+              ? "team"
+              : requestsOpen
+                ? "requests"
+                : null;
   useWarmAwayFace();
   const { isAuthenticated } = useConvexAuth();
   /* Shares the sidebar's subscription — no extra wire traffic. */
@@ -214,28 +258,15 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
      ours to keep honest. The server-rendered metadata covers first paint. */
   const { enabled: incognito } = useIncognitoState();
   useEffect(() => {
-    document.title = settingsOpen
-      ? `${SECTION_TITLES[section]} · FES AI`
-      : integrationsOpen
-        ? "Integrations · FES AI"
-        : agentsOpen
-          ? "Agents · FES AI"
-          : historyOpen
-          ? "Chats · FES AI"
-          : activeThread
-            ? `${activeThread.title} · FES AI`
-            : incognito
-              ? "Incognito · FES AI"
-              : "FES AI";
-  }, [
-    settingsOpen,
-    integrationsOpen,
-    agentsOpen,
-    historyOpen,
-    section,
-    activeThread,
-    incognito,
-  ]);
+    const title = awayFace === "settings"
+      ? SECTION_TITLES[section]
+      : awayFace === "history"
+        ? "Chats"
+        : awayFace
+          ? AWAY_LABELS[awayFace]
+          : activeThread?.title ?? (incognito ? "Incognito" : null);
+    document.title = title ? `${title} · FES AI` : "FES AI";
+  }, [awayFace, section, activeThread, incognito]);
 
   return (
     /* A column on a phone (pane above, tab bar below) and a row on a desktop
@@ -256,7 +287,10 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
           className="min-h-0 flex-1"
           pageClassName="flex flex-col"
           one={
-            <SectionErrorBoundary label="This chat" resetKey={threadId ?? "home"}>
+            <SectionErrorBoundary
+              label="This chat"
+              resetKey={threadId ?? "home"}
+            >
               <ChatView activeThread={activeThread} />
             </SectionErrorBoundary>
           }
@@ -267,7 +301,11 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
         <MobileTabBar />
       </SectionErrorBoundary>
       <Toaster />
-      <SectionErrorBoundary label="Locked chats" variant="compact" fallbackClassName="fixed bottom-20 left-4 z-50 md:bottom-4">
+      <SectionErrorBoundary
+        label="Locked chats"
+        variant="compact"
+        fallbackClassName="fixed bottom-20 left-4 z-50 md:bottom-4"
+      >
         <LockDialogs />
       </SectionErrorBoundary>
       <SectionErrorBoundary label="Incognito cleanup" variant="silent">

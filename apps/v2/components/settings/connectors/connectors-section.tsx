@@ -24,6 +24,7 @@ import {
   SettingsRow,
 } from "../settings-rows";
 import { RowSkeletons } from "../integrations/installed-row";
+import { StoreSearch } from "./store-search";
 import { CatalogSearch } from "./catalog-search";
 import { ConnectorList } from "./connector-list";
 
@@ -63,6 +64,7 @@ export function ConnectorsSection() {
         description="Connect the apps you already use, like Gmail, QuickBooks or your CRM, so chats can read and act on them."
       />
       <div className="flex flex-col gap-9">
+        {!browsing && <StoreSearch />}
         {overview === undefined ? (
           <SettingsCard>
             <RowSkeletons rows={4} />

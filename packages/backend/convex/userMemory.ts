@@ -2,11 +2,7 @@ import { Autumn } from "autumn-js";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import {
-  action,
-  internalQuery,
-  type ActionCtx,
-} from "./_generated/server";
+import { internalQuery, type ActionCtx } from "./_generated/server";
 import { isPaidCustomer } from "./inference/billing";
 import {
   isSupermemoryConfigured,
@@ -24,6 +20,7 @@ import {
   type MemoryEntry,
   type MemorySourcePage,
 } from "./supermemoryManage";
+import { action } from "./membership/guard";
 
 /**
  * The Memory settings tab's backend. Supermemory lives behind an HTTP API, so

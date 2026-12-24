@@ -18,11 +18,14 @@ type Mode = "sign-in" | "sign-up";
 export function AuthModal({
   open,
   onOpenChange,
+  initialMode = "sign-in",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Which panel opens first: the private beta landing opens sign-up. */
+  initialMode?: Mode;
 }) {
-  const [mode, setMode] = useState<Mode>("sign-in");
+  const [mode, setMode] = useState<Mode>(initialMode);
   const close = () => onOpenChange(false);
 
   return (

@@ -1,0 +1,47 @@
+/* Public functions that skip the membership gate on purpose, each with the
+   reason. Everything else that is public must be built with the guarded
+   builders in membership/guard.ts or call requireMember /
+   requirePlatformAdmin itself. tests/membershipCoverage.test.ts enforces
+   this, and scripts/guardPublicFunctions.ts reads this list when it
+   rewrites imports. Keys are "module/path:exportName".
+
+   Share links (threads:getSharedThread, documents:getSharedDocument,
+   html:getSharedArtifact) are deliberately NOT here: they use the guarded
+   builders, so in invite_only mode only an active member of any workspace
+   can open one, and in explicit "public" mode they stay open to anyone. */
+
+export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
+  // Public listings and shell config with no per-user data.
+  "integrationStore:listStore": "Public integration store listing; installs only shown to the signed-in caller.",
+  "skillStore:listStore": "Public skill store listing; installs only shown to the signed-in caller.",
+  "deployment:current": "App version for stale-tab reloads; must work on every page, including request access.",
+  "features:get": "Booleans for which features are configured; no data.",
+
+  // HTTP endpoints that cannot carry a Convex session.
+  "inference:streamAssistantOptions": "CORS preflight; browsers send no credentials.",
+  "lockedInference:streamLockedTurnOptions": "CORS preflight; browsers send no credentials.",
+  "clerk:clerkWebhook": "Clerk webhook, verified by its signing secret.",
+  "connectors/http:composioWebhook": "Composio webhook, verified by its signature.",
+  "connectors/http:composioCallback": "OAuth redirect back from Composio; bound to state from a guarded start action.",
+  "mcpOAuthFlow:mcpOAuthCallback": "OAuth redirect back from an MCP server; bound to state from a guarded start action.",
+  "integrationScan:integrationScanCallback": "OAuth redirect for a tool scan; bound to state from a guarded start action.",
+  "deployment:vercelDeployHook": "Vercel deploy webhook, verified by its secret.",
+
+  // The membership flow itself: reachable before someone is a member.
+  "membership/access:me": "Tells the UI whether to show request access; never returns other people's data.",
+  "membership/access:requestAccess": "Signed-in non-members ask for access here; email bound to a verified address.",
+  "membership/invites:preview": "Invite landing page before sign-in; returns a masked email only.",
+  "membership/invites:accept": "Signed-in invitee joins here; email must match the invite.",
+};
+
+/* Public functions a library builds for us, so they can't use the guarded
+   builders. Each runs the same gate inside its implementation; the reason
+   says where. */
+export const GATED_IN_IMPLEMENTATION: Readonly<Record<string, string>> = {
+  "autumn:createCustomer": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
+  "autumn:attach": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
+  "autumn:checkout": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
+  "autumn:cancel": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
+  "autumn:billingPortal": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
+  "autumn:listProducts": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
+};

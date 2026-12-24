@@ -91,6 +91,7 @@ export function ListingResults({
               unmapped={points.get(card.slug) === null}
               lookupFailed={points.get(card.slug) === "failed"}
               askedBrand={brand}
+              {...(brand ? { requestPrefill: { brand } } : {})}
               onRetry={() => retryCompanyLocation(card.slug)}
               onSelect={() => {
                 selectMapCompany({ viewId: view.id, slug: card.slug, from: "list" });

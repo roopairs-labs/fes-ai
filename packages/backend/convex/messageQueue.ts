@@ -3,8 +3,6 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalMutation,
-  mutation,
-  query,
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
@@ -22,6 +20,7 @@ import {
   sendOptionsValidator,
   skillMentionValidator,
 } from "./validators";
+import { mutation, query } from "./membership/guard";
 
 /* Messages queued behind a reply that's still being written.
 

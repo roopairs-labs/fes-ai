@@ -12,6 +12,8 @@ import {
   nextJsFormatters,
 } from "@axiomhq/nextjs";
 
+import { redactingTransport } from "@/lib/telemetry";
+
 const token = process.env.AXIOM_TOKEN;
 const dataset = process.env.AXIOM_DATASET;
 
@@ -30,7 +32,9 @@ function createTransport(): Transport {
 }
 
 export const logger = new Logger({
-  transports: [createTransport()],
+  // Every path into Axiom (proxy request logs, onRequestError, the browser
+  // proxy route's raw events) ends at this transport.
+  transports: [redactingTransport(createTransport())],
   formatters: nextJsFormatters,
 });
 

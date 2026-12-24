@@ -1,0 +1,28 @@
+import { api } from "@whirl/backend/convex/_generated/api";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
+
+/* The team beta's Convex functions (packages/backend/convex/membership/*),
+   named once here so the UI reads one place. Row types come straight from
+   the backend's return types. */
+
+export const teamApi = {
+  me: api.membership.access.me,
+  requestAccess: api.membership.access.requestAccess,
+  listRequests: api.membership.access.listRequests,
+  decideRequest: api.membership.access.decideRequest,
+  listWorkspaces: api.membership.admin.listWorkspaces,
+  createInvite: api.membership.invites.create,
+  listInvites: api.membership.invites.list,
+  revokeInvite: api.membership.invites.revoke,
+  previewInvite: api.membership.invites.preview,
+  acceptInvite: api.membership.invites.accept,
+  listMembers: api.membership.members.list,
+  setRole: api.membership.members.setRole,
+  removeMember: api.membership.members.remove,
+};
+
+export type AccessRequestRow = FunctionReturnType<typeof api.membership.access.listRequests>[number];
+export type WorkspaceOption = FunctionReturnType<typeof api.membership.admin.listWorkspaces>[number];
+export type InviteRow = FunctionReturnType<typeof api.membership.invites.list>[number];
+export type MemberListRow = FunctionReturnType<typeof api.membership.members.list>[number];
+export type Placement = NonNullable<FunctionArgs<typeof api.membership.access.decideRequest>["placement"]>;

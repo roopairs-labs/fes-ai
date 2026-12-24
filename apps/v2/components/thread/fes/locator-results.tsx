@@ -13,6 +13,8 @@ import {
 import { autoOpenMapPanel, openMapPanel, useArtifactPanel } from "@/lib/artifact-panel";
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
+import { RequestServiceButton } from "@/components/requests/request-service-button";
+import type { RequestPrefill } from "@/components/requests/request-service-form";
 import { cn } from "@/lib/utils";
 import { formatMiles, plural, safeHref, telHref } from "./fes-format";
 import { FesPill, WELL } from "./fes-ui";
@@ -93,6 +95,7 @@ export function LocatorResults({
               selected={selected === row.id}
               scrollIntoView={selection?.from === "map"}
               unmapped={!view.companies[i]?.point}
+              requestPrefill={{ brand: output.brand, zip: output.origin.zip }}
               onSelect={() => {
                 selectMapCompany({ viewId: view.id, slug: row.id, from: "list" });
                 if (mappable && !mapOpen) openMapPanel(view);
@@ -136,8 +139,11 @@ export function LocatorRow({
   scrollIntoView,
   unmapped,
   onSelect,
+  requestPrefill,
 }: {
   row: LocatorListing;
+  /** What the search knew (brand, ZIP), for the Request service form. */
+  requestPrefill?: RequestPrefill;
   index: number;
   selected: boolean;
   scrollIntoView: boolean;
@@ -172,6 +178,15 @@ export function LocatorRow({
       actions={
         <>
           <CallAction phone={row.phone} tel={tel} />
+          <RequestServiceButton
+            company={{
+              name: plainDashes(row.name),
+              source: "locator",
+              sourceLabel: row.label,
+              ...(row.phone ? { phone: row.phone } : {}),
+            }}
+            {...(requestPrefill ? { prefill: requestPrefill } : {})}
+          />
           {source && (
             <a
               href={source}

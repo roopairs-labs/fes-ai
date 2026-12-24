@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { action, type ActionCtx } from "../_generated/server";
+import { type ActionCtx } from "../_generated/server";
 import { curatedToolkit, normalizeToolkitSlug } from "./catalog";
 import {
   callbackVerifierEnabled,
@@ -12,6 +12,7 @@ import {
   type ComposioClient,
 } from "./composioApi";
 import { currentInstall, type ConnectConfig } from "./rows";
+import { action } from "../membership/guard";
 
 // Connect and disconnect. Connecting never waits for OAuth inside the action
 // (it can outlast the action time limit): it mints a hosted link and returns,

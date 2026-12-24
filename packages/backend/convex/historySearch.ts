@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalQuery, query } from "./_generated/server";
+import { internalQuery } from "./_generated/server";
+import { query } from "./membership/guard";
 
 // How many raw search hits we consider before thread filtering, and how many
 // survive into the tool result. The search index scores by BM25, so the best

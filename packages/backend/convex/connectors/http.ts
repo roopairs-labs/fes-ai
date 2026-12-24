@@ -1,6 +1,6 @@
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { httpAction } from "../_generated/server";
+import { httpAction as publicHttpAction } from "../_generated/server";
 import { callbackHtml } from "../mcpOAuthFlow";
 import { callbackVerifierEnabled, requireComposioClient } from "./composioApi";
 import { currentInstall } from "./rows";
@@ -18,7 +18,7 @@ import {
  * must match the attempt stored when the link was minted, and Composio itself
  * must list that account ACTIVE for the row owner and this toolkit.
  */
-export const composioCallback = httpAction(async (ctx, request) => {
+export const composioCallback = publicHttpAction(async (ctx, request) => {
   const respond = (payload: { ok: boolean; error?: string; name?: string }) =>
     new Response(callbackHtml(payload), {
       status: 200,
@@ -132,7 +132,7 @@ export const composioCallback = httpAction(async (ctx, request) => {
  * Other event types are acknowledged and ignored, and so is a redelivered
  * webhook id.
  */
-export const composioWebhook = httpAction(async (ctx, request) => {
+export const composioWebhook = publicHttpAction(async (ctx, request) => {
   const secret = process.env.COMPOSIO_WEBHOOK_SECRET?.trim();
   if (!secret) {
     return new Response("Composio webhooks are not set up.", { status: 503 });

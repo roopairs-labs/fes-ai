@@ -1,13 +1,9 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import {
-  mutation,
-  query,
-  type MutationCtx,
-  type QueryCtx,
-} from "./_generated/server";
+import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { isAdminIdentity, requireAdmin } from "./admin";
+import { mutation, profileFor, query } from "./membership/guard";
 
 // Backend for the Whirl Console (apps/console). A skill is a pasted block of
 // instructions destined for the store's Skills tab: branding plus the text
@@ -180,8 +176,7 @@ export const create = mutation({
       instructions: normalizeInstructions(args.instructions),
       enabled: true,
       status: "pending",
-      requestedByName: identity.name,
-      requestedByEmail: identity.email,
+      ...(await requestedBy(ctx, identity)),
       createdAt: now,
       updatedAt: now,
     });
@@ -259,8 +254,7 @@ export const update = mutation({
             reviewedAt: undefined,
             reviewNote: undefined,
           }),
-      requestedByName: identity.name,
-      requestedByEmail: identity.email,
+      ...(await requestedBy(ctx, identity)),
       updatedAt: Date.now(),
     });
     return null;
@@ -381,3 +375,13 @@ export const reviewRequest = mutation({
     return null;
   },
 });
+
+/** Who asked, for the admin review queue. The plain Clerk session token has
+ *  no email or name claims, so this reads the mirrored profile. */
+async function requestedBy(
+  ctx: Parameters<typeof profileFor>[0],
+  identity: Parameters<typeof profileFor>[1],
+) {
+  const profile = await profileFor(ctx, identity);
+  return { requestedByName: profile.name, requestedByEmail: profile.email ?? undefined };
+}

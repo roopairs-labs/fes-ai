@@ -1,6 +1,10 @@
 "use client";
 
 import {
+  IconPackage,
+  IconClipboardList,
+  IconDots,
+  IconUsersGroup,
   IconHistory,
   IconMessageCircleFilled,
   IconPuzzleFilled,
@@ -10,11 +14,18 @@ import {
 
 import { useIncognitoState } from "@/lib/incognito";
 import { useExpiredIntegrations } from "@/lib/integrations-data";
+import { useTeamAccess } from "@/lib/team-context";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useView } from "@/lib/view";
 
 /* The phone's navigation. A 20rem drawer is a desktop rail in a costume —
    it hides where you are, it takes a reach to the far corner to open, and
-   nothing else on the home screen works that way. Four tabs say where you
+   nothing else on the home screen works that way. The tabs say where you
    are without being asked.
  *
  * Chrome, not surface: it sits outside <main> in the shell's column, wearing
@@ -23,7 +34,7 @@ import { useView } from "@/lib/view";
  * rail is right there. */
 
 type Tab = {
-  key: "chat" | "history" | "integrations" | "settings";
+  key: "chat" | "orders" | "history" | "integrations" | "settings";
   label: string;
   icon: Icon;
 };
@@ -33,12 +44,19 @@ const TABS: Tab[] = [
   /* No filled cut of this one in Tabler, and the outline reads as history
      more clearly than any of the filled clocks do. */
   { key: "history", label: "History", icon: IconHistory },
-  { key: "integrations", label: "Integrations", icon: IconPuzzleFilled },
+  { key: "orders", label: "Orders", icon: IconPackage },
+  { key: "integrations", label: "Apps", icon: IconPuzzleFilled },
   { key: "settings", label: "Settings", icon: IconSettingsFilled },
 ];
 
 export function MobileTabBar() {
   const {
+    teamOpen,
+    requestsOpen,
+    openTeam,
+    openRequests,
+    ordersOpen,
+    openOrders,
     settingsOpen,
     integrationsOpen,
     historyOpen,
@@ -47,22 +65,29 @@ export function MobileTabBar() {
     openIntegrations,
     openSettings,
   } = useView();
+  const access = useTeamAccess();
+  const onTeam = access?.member != null || access?.platformAdmin === true;
   const expiredIntegrations = useExpiredIntegrations();
   /* Incognito hides history the same way it hides the rail: the mode is a
      room with no record in it, and a tab straight into the transcript list
      would be the one door that undoes that. */
   const { enabled: incognito } = useIncognitoState();
 
-  const active = settingsOpen
-    ? "settings"
-    : integrationsOpen
-      ? "integrations"
-      : historyOpen
-        ? "history"
-        : "chat";
+  const moreActive = settingsOpen || teamOpen || requestsOpen;
+  const active = ordersOpen
+    ? "orders"
+    : moreActive
+      ? "settings"
+      : integrationsOpen
+        ? "integrations"
+        : historyOpen
+          ? "history"
+          : "chat";
 
   const go = (key: Tab["key"]) => {
     switch (key) {
+      case "orders":
+        return openOrders();
       case "settings":
         return openSettings();
       case "integrations":
@@ -84,6 +109,34 @@ export function MobileTabBar() {
     >
       {TABS.map((tab) => {
         if (tab.key === "history" && incognito) return null;
+        if (tab.key === "orders" && !onTeam) return null;
+        if (tab.key === "settings" && onTeam) {
+          return (
+            <DropdownMenu key="more">
+              <DropdownMenuTrigger
+                aria-label="More sections"
+                aria-current={moreActive ? "page" : undefined}
+                className={`flex flex-1 flex-col items-center gap-1 rounded-xl py-1.5 active:bg-accent-pressed ${
+                  moreActive ? "font-semibold text-foreground" : "font-medium text-foreground-soft"
+                }`}
+              >
+                <IconDots size={21} />
+                <span className="text-[10.5px]/3 tracking-tight">More</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="end" className="w-48">
+                <DropdownMenuItem className="min-h-11" onClick={openRequests}>
+                  <IconClipboardList /> Service requests
+                </DropdownMenuItem>
+                <DropdownMenuItem className="min-h-11" onClick={openTeam}>
+                  <IconUsersGroup /> Team
+                </DropdownMenuItem>
+                <DropdownMenuItem className="min-h-11" onClick={() => openSettings()}>
+                  <IconSettingsFilled /> Settings
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          );
+        }
         const isActive = active === tab.key;
         const TabIcon = tab.icon;
         return (

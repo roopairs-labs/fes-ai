@@ -19,11 +19,8 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
-  action,
   internalMutation,
   internalQuery,
-  mutation,
-  query,
   type QueryCtx,
 } from "./_generated/server";
 import { requireAdmin } from "./admin";
@@ -35,6 +32,7 @@ import {
 } from "./emails/platinumInvite";
 import { PLATINUM_PRODUCT_IDS } from "./inference/billing";
 import { siteUrl } from "./site";
+import { action, mutation, profileFor, query } from "./membership/guard";
 
 // The Autumn product ids, as a validator. Kept literal rather than derived from
 // PLATINUM_PRODUCT_IDS because Convex validators need the shape at build time.
@@ -141,7 +139,8 @@ export const expressInterest = mutation({
     if (!identity) {
       throw new ConvexError("Sign in to request Platinum.");
     }
-    const email = identity.email;
+    // The plain Clerk session token has no email or name claims.
+    const { email, name } = await profileFor(ctx, identity);
     if (!email) {
       throw new ConvexError(
         "Your account has no email address, so we'd have nowhere to send the invite.",
@@ -158,7 +157,7 @@ export const expressInterest = mutation({
       await ctx.db.patch(existing._id, {
         plan,
         email,
-        name: identity.name ?? undefined,
+        name,
         // Re-asking reopens the request, and the old invite link stops being
         // theirs until an admin approves again.
         status: "pending",
@@ -174,7 +173,7 @@ export const expressInterest = mutation({
     await ctx.db.insert("platinumInterest", {
       userId: identity.subject,
       email,
-      name: identity.name ?? undefined,
+      name,
       plan,
       status: "pending",
       createdAt: now,

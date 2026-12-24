@@ -1,5 +1,7 @@
 import posthog from "posthog-js";
 
+import { redactCaptureResult } from "./telemetry";
+
 const projectToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
 const host =
   process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com";
@@ -63,6 +65,12 @@ export function initializePostHog() {
     api_host: host,
     defaults: "2026-05-30",
     capture_exceptions: true,
+    // Order handoffs ride in the hash; see lib/telemetry.ts.
+    disable_capture_url_hashes: true,
+    // No session replay in the private beta: its compressed buffers can
+    // hold Team page links, earlier routes and order details unscrubbed.
+    disable_session_recording: true,
+    before_send: (event) => redactCaptureResult(event),
   });
 }
 

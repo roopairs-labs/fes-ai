@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   IconArrowUp,
   IconCheck,
@@ -13,6 +13,11 @@ import { SquishButton } from "@/components/squish-button";
 import type { ChatMessage } from "@/lib/messages";
 import { MessageActionButton } from "./message-action-button";
 import { MessageAttachments } from "./message-attachments";
+import { findPurchaseRequests, parseQuantity } from "./purchase-request";
+import { PurchaseTurn } from "./purchase-request-review";
+import { PurchaseRequestCta } from "./purchase-request-cta";
+import { reviewQty, wantsStoreSearch } from "./store-search";
+import { StoreSearchEntry } from "./store-search-panel";
 
 /* One user turn: attachments up top, then the prompt in a well-toned
    capsule hugging the right edge. Plain text on purpose — prompts aren't
@@ -32,6 +37,23 @@ export function UserMessage({
 }) {
   const [editing, setEditing] = useState(false);
   const canEdit = onEdit !== undefined && message.content.length > 0;
+  /* "buy two of these <link>" earns a prefilled link to Orders — only for
+     the prompt's owner (the edit affordance is the signal: shared views
+     never get one) and never on a sealed row. */
+  const owned = onEdit !== undefined && !message.sealed;
+  const purchaseRequests = useMemo(
+    () => (owned ? findPurchaseRequests(message.content) : []),
+    [owned, message.content],
+  );
+  /* "where can I get a 45/5 capacitor" earns an explicit "Find in stores"
+     button, link or no link, under the same ownership rule. */
+  const storeSearchQty = useMemo(
+    () =>
+      owned && wantsStoreSearch(message.content)
+        ? reviewQty(parseQuantity(message.content))
+        : null,
+    [owned, message.content],
+  );
 
   return (
     <div className="group/msg flex min-w-0 flex-col items-end gap-2">
@@ -57,6 +79,10 @@ export function UserMessage({
               {message.content}
             </div>
           )}
+          <PurchaseTurn.Provider key={message.id} value={message.id}>
+            {purchaseRequests.length > 0 && <PurchaseRequestCta requests={purchaseRequests} />}
+            {storeSearchQty !== null && <StoreSearchEntry qty={storeSearchQty} />}
+          </PurchaseTurn.Provider>
           <div className="-mt-1 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 focus-within:opacity-100 coarse:opacity-100">
             {canEdit && (
               <MessageActionButton

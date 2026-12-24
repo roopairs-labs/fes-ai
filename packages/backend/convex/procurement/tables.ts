@@ -1,0 +1,63 @@
+import { defineTable } from "convex/server";
+import { v } from "convex/values";
+
+const status = v.union(
+  v.literal("requested"),
+  v.literal("approved"),
+  v.literal("declined"),
+  v.literal("cancelled"),
+  v.literal("ordered"),
+  v.literal("shipped"),
+  v.literal("delivered"),
+);
+
+export const requestFields = {
+  workspaceId: v.id("workspaces"),
+  requestKey: v.string(),
+  url: v.string(),
+  title: v.string(),
+  quantity: v.number(),
+  maxCents: v.number(),
+  shipTo: v.string(),
+  po: v.optional(v.string()),
+};
+export const receiptFields = {
+  orderNumber: v.optional(v.string()),
+  totalCents: v.optional(v.number()),
+  carrier: v.optional(v.string()),
+  trackingNumber: v.optional(v.string()),
+};
+export const transitionEvent = v.union(
+  v.literal("approve"),
+  v.literal("decline"),
+  v.literal("cancel"),
+  v.literal("record"),
+  v.literal("ship"),
+  v.literal("deliver"),
+);
+export const procurementTables = {
+  storeSearchQuota: defineTable({
+    userId: v.string(),
+    start: v.number(),
+    count: v.number(),
+  }).index("by_userId", ["userId"]),
+  purchaseOrders: defineTable({
+    ...requestFields,
+    ...receiptFields,
+    requestedBy: v.string(),
+    requesterName: v.string(),
+    buyerId: v.optional(v.string()),
+    status,
+    history: v.array(v.object({
+      at: v.number(), by: v.string(), status,
+      reconciled: v.optional(v.boolean()),
+      reconciledBy: v.optional(v.string()),
+    })),
+  })
+    .index("by_workspaceId", ["workspaceId"])
+    .index("by_workspaceId_and_requestedBy_and_requestKey", [
+      "workspaceId",
+      "requestedBy",
+      "requestKey",
+    ]),
+};

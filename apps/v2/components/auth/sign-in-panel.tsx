@@ -18,10 +18,12 @@ import {
   SubtleAction,
   SwitchHint,
 } from "./bits";
+import { useGoogleEnabled } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
+import { rememberReturnTo } from "./return-to";
+import { codeSubtitle, nextStep, resendCode, verifyCode, type CodeFactor } from "./second-factor";
 
 type Step = "start" | "verify-2fa" | "forgot-email" | "forgot-reset";
-type SecondFactor = "totp" | "phone_code" | "backup_code";
 
 export function SignInPanel({
   onSwitch,
@@ -31,11 +33,17 @@ export function SignInPanel({
   onDone: () => void;
 }) {
   const { signIn } = useSignIn();
+  /* Google only when the Clerk instance has it on (production has it off). */
+  const google = useGoogleEnabled();
   const [step, setStep] = useState<Step>("start");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [factor, setFactor] = useState<SecondFactor>("totp");
+  const [factor, setFactor] = useState<CodeFactor>("totp");
+  /* Device Trust: a new device confirms a delivered code before the
+     session finishes (`needs_client_trust`). Same verify screen. */
+  const [trust, setTrust] = useState(false);
+  const [resent, setResent] = useState(false);
   const [code, setCode] = useState("");
   const [resetCode, setResetCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -73,22 +81,35 @@ export function SignInPanel({
       return;
     }
 
-    if (signIn.status === "complete") {
+    await continueAfter("Couldn't finish signing in. Try again.");
+    setBusy(false);
+  };
+
+  /* After a password or a reset: finish, or move to the code screen for a
+     second factor or a new device's trust code. */
+  const continueAfter = async (fallback: string) => {
+    const next = await nextStep(signIn);
+    if (next.kind === "complete") {
       await finalize();
-    } else if (signIn.status === "needs_second_factor") {
-      const factors = signIn.supportedSecondFactors ?? [];
-      if (factors.some((f) => f.strategy === "totp")) {
-        setFactor("totp");
-      } else if (factors.some((f) => f.strategy === "phone_code")) {
-        setFactor("phone_code");
-        await signIn.mfa.sendPhoneCode();
-      } else {
-        setFactor("backup_code");
-      }
+    } else if (next.kind === "code") {
+      setFactor(next.factor);
+      setTrust(next.trust);
+      setCode("");
+      setResent(false);
       setStep("verify-2fa");
+      if (next.error) setError(describeError(next.error as Parameters<typeof describeError>[0]));
     } else {
-      setError("Couldn't finish signing in. Try again.");
+      setError(fallback);
     }
+  };
+
+  const handleResend = async () => {
+    if (!signIn || busy) return;
+    setError(null);
+    setBusy(true);
+    const { error } = await resendCode(signIn, factor);
+    if (error) setError(describeError(error as Parameters<typeof describeError>[0]));
+    else setResent(true);
     setBusy(false);
   };
 
@@ -98,15 +119,10 @@ export function SignInPanel({
     setError(null);
     setBusy(true);
 
-    const { error } =
-      factor === "totp"
-        ? await signIn.mfa.verifyTOTP({ code })
-        : factor === "phone_code"
-          ? await signIn.mfa.verifyPhoneCode({ code })
-          : await signIn.mfa.verifyBackupCode({ code });
+    const { error } = await verifyCode(signIn, factor, code);
 
     if (error) {
-      setError(describeError(error));
+      setError(describeError(error as Parameters<typeof describeError>[0]));
     } else if (signIn.status === "complete") {
       await finalize();
     } else {
@@ -150,13 +166,8 @@ export function SignInPanel({
 
     if (error) {
       setError(describeError(error));
-    } else if (signIn.status === "complete") {
-      await finalize();
-    } else if (signIn.status === "needs_second_factor") {
-      setFactor("totp");
-      setStep("verify-2fa");
     } else {
-      setError("Couldn't reset the password. Try again.");
+      await continueAfter("Couldn't reset the password. Try again.");
     }
     setBusy(false);
   };
@@ -166,9 +177,12 @@ export function SignInPanel({
     setError(null);
     setBusy(true);
     setRedirecting(true);
+    /* Both legs land on the callback, which sends the person back to the
+       remembered page. No path, token or hash goes to Clerk or Google. */
+    rememberReturnTo(window.location);
     const { error } = await signIn.sso({
       strategy: "oauth_google",
-      redirectUrl: "/",
+      redirectUrl: "/sso-callback",
       redirectCallbackUrl: "/sso-callback",
     });
     if (error) {
@@ -186,12 +200,16 @@ export function SignInPanel({
             title="Welcome back"
             subtitle="Sign in to your FES AI account."
           />
-          <GoogleButton
-            onClick={handleGoogle}
-            disabled={busy}
-            redirecting={redirecting}
-          />
-          <Divider />
+          {google && (
+            <>
+              <GoogleButton
+                onClick={handleGoogle}
+                disabled={busy}
+                redirecting={redirecting}
+              />
+              <Divider />
+            </>
+          )}
           <form onSubmit={handlePassword} className="flex flex-col gap-2.5">
             <IconField
               icon={IconMailFilled}
@@ -234,14 +252,8 @@ export function SignInPanel({
         <motion.div key="verify-2fa" {...stepMotion}>
           <BackButton onClick={() => goTo("start")} />
           <StepTitle
-            title="Two-factor authentication"
-            subtitle={
-              factor === "totp"
-                ? "Enter the 6-digit code from your authenticator app."
-                : factor === "phone_code"
-                  ? "Enter the code we just sent to your phone."
-                  : "Enter one of your backup codes."
-            }
+            title={trust ? "Confirm it's you" : "Two-factor authentication"}
+            subtitle={codeSubtitle(factor, trust, email)}
           />
           <form onSubmit={handleSecondFactor} className="flex flex-col gap-2.5">
             <CodeField
@@ -251,7 +263,12 @@ export function SignInPanel({
               autoFocus
               required
             />
-            {factor !== "backup_code" && (
+            {(factor === "email_code" || factor === "phone_code") && (
+              <SubtleAction onClick={handleResend} className="-mt-0.5 self-start">
+                {resent ? "Sent. Send another code" : "Send a new code"}
+              </SubtleAction>
+            )}
+            {!trust && factor !== "backup_code" && (
               <SubtleAction
                 onClick={() => {
                   setFactor("backup_code");

@@ -3,11 +3,8 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
-  action,
   internalMutation,
   internalQuery,
-  mutation,
-  query,
   type QueryCtx,
 } from "../_generated/server";
 import {
@@ -22,6 +19,7 @@ import {
   type ModelKeyProvider,
   type ModelKeyStatus,
 } from "./tables";
+import { action, mutation, query } from "../membership/guard";
 
 const MAX_KEY_LENGTH = 512;
 

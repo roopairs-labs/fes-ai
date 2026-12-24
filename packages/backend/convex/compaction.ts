@@ -10,7 +10,6 @@ import {
   writeCompactionSummary,
 } from "./threadCompaction";
 import {
-  action,
   internalAction,
   internalMutation,
   internalQuery,
@@ -29,6 +28,7 @@ import {
   tracedGeneration,
   tracedGenerateText,
 } from "./braintrust";
+import { action } from "./membership/guard";
 
 export const COMPACTION_MODEL_ID = "google/gemini-3.5-flash";
 export const COMPACTION_TOKEN_THRESHOLD = 100_000;

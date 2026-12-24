@@ -1,0 +1,226 @@
+import { paginationOptsValidator } from "convex/server";
+import { ConvexError, v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { activeMembershipFor, mutation, query, requireMember } from "./membership/guard";
+import { cents, nextStatus, text } from "./procurement/policy";
+import { parseProductUrl } from "./procurement/productUrl";
+import {
+  receiptFields,
+  requestFields,
+  transitionEvent,
+} from "./procurement/tables";
+import { displayNameFromIdentity } from "./turns";
+
+function canApprove(role: string) {
+  return role === "owner" || role === "admin";
+}
+
+async function actorName(ctx: MutationCtx, userId: string) {
+  const name = (await displayNameFromIdentity(ctx))?.trim();
+  if (name) return name.slice(0, 100);
+  // Native Clerk sessions often carry only a subject. The workspace roster
+  // already exposes these same labels to the people who can see this order.
+  const seat = await activeMembershipFor(ctx, userId);
+  return seat?.name?.trim().slice(0, 100) || seat?.email || "Team member";
+}
+
+export const overview = query({
+  args: {},
+  handler: async (ctx) => {
+    const { workspaceId, userId, role } = await requireMember(ctx);
+    return { workspaceId, userId, canApprove: canApprove(role) };
+  },
+});
+
+export const listOrders = query({
+  args: {
+    workspaceId: v.id("workspaces"),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, args) => {
+    const { workspaceId } = await requireMember(ctx);
+    if (workspaceId !== args.workspaceId)
+      throw new ConvexError("Workspace changed. Reopen Orders.");
+    return await ctx.db
+      .query("purchaseOrders")
+      .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+      .order("desc")
+      .paginate(args.paginationOpts);
+  },
+});
+
+// A chat receipt can outlive the first page of results. The fragment is
+// untrusted: a bad id and an inaccessible order look exactly the same.
+export const orderById = query({
+  args: { workspaceId: v.id("workspaces"), id: v.string() },
+  handler: async (ctx, args) => {
+    const { workspaceId, role } = await requireMember(ctx);
+    if (workspaceId !== args.workspaceId || args.id.length > 128) return null;
+    const id = ctx.db.normalizeId("purchaseOrders", args.id);
+    if (!id) return null;
+    const order = await ctx.db.get(id);
+    if (!order || order.workspaceId !== workspaceId) return null;
+    const recovery = role === "owner" ? await recoveryFor(ctx, order) : null;
+    return { ...order, recovery };
+  },
+});
+
+export const request = mutation({
+  args: requestFields,
+  handler: async (ctx, args) => {
+    const { workspaceId, userId } = await requireMember(ctx);
+    if (workspaceId !== args.workspaceId)
+      throw new ConvexError("Workspace changed. Reopen Orders.");
+    if (!/^[a-zA-Z0-9_-]{8,72}$/.test(args.requestKey))
+      throw new ConvexError("Invalid request identifier.");
+    const product = parseProductUrl(text(args.url, "product link", 2048));
+    if (!product)
+      throw new ConvexError(
+        "Use a US product link from Home Depot, Lowe's, Amazon or Grainger.",
+      );
+    if (
+      !Number.isInteger(args.quantity) ||
+      args.quantity < 1 ||
+      args.quantity > 999
+    )
+      throw new ConvexError("Enter a quantity from 1 to 999.");
+    const fields = {
+      title: text(args.title, "product name", 160),
+      url: product.url,
+      quantity: args.quantity,
+      maxCents: cents(args.maxCents, 100_000_000),
+      shipTo: text(args.shipTo.replace(/[\r\n]+/g, " "), "destination", 240),
+      po: args.po?.trim() ? text(args.po, "PO number", 80) : undefined,
+    };
+    const previous = await ctx.db
+      .query("purchaseOrders")
+      .withIndex("by_workspaceId_and_requestedBy_and_requestKey", (q) =>
+        q
+          .eq("workspaceId", workspaceId)
+          .eq("requestedBy", userId)
+          .eq("requestKey", args.requestKey),
+      )
+      .unique();
+    if (previous) {
+      for (const key of [
+        "title",
+        "url",
+        "quantity",
+        "maxCents",
+        "shipTo",
+        "po",
+      ] as const) {
+        if (previous[key] !== fields[key])
+          throw new ConvexError(
+            "This request already exists with different details. Start a new request.",
+          );
+      }
+      return previous._id;
+    }
+    const requesterName = await actorName(ctx, userId);
+    return await ctx.db.insert("purchaseOrders", {
+      ...fields,
+      workspaceId,
+      requestKey: args.requestKey,
+      requestedBy: userId,
+      requesterName,
+      status: "requested",
+      history: [{ at: Date.now(), by: requesterName, status: "requested" }],
+    });
+  },
+});
+
+export const transition = mutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+    id: v.id("purchaseOrders"),
+    event: transitionEvent,
+    ...receiptFields,
+  },
+  handler: async (ctx, args) => {
+    const { workspaceId, userId, role } = await requireMember(ctx);
+    const order = await ctx.db.get(args.id);
+    if (
+      !order ||
+      workspaceId !== args.workspaceId ||
+      order.workspaceId !== workspaceId
+    )
+      throw new ConvexError("Order not found in this workspace.");
+    const status = nextStatus(order, args.event, {
+      userId,
+      canApprove: canApprove(role),
+    });
+    const receipt =
+      args.event === "record"
+        ? {
+            orderNumber: text(args.orderNumber, "vendor order number", 96),
+            totalCents: cents(args.totalCents, order.maxCents),
+          }
+        : {};
+    const shipment =
+      args.event === "ship"
+        ? {
+            carrier: text(args.carrier, "carrier", 60),
+            trackingNumber: text(args.trackingNumber, "tracking number", 100),
+          }
+        : {};
+    await ctx.db.patch(args.id, {
+      ...receipt,
+      ...shipment,
+      ...(args.event === "approve" ? { buyerId: userId } : {}),
+      status,
+      history: [
+        ...order.history,
+        { at: Date.now(), by: await actorName(ctx, userId), status },
+      ],
+    });
+  },
+});
+
+async function recoveryFor(ctx: QueryCtx, order: Doc<"purchaseOrders">) {
+  if (order.status !== "approved") return null;
+  const buyer = order.buyerId ? await activeMembershipFor(ctx, order.buyerId) : null;
+  return buyer?.workspaceId === order.workspaceId && canApprove(buyer.role)
+    ? "over_limit" as const
+    : "abandoned" as const;
+}
+
+// Reconcile facts already confirmed with the store. Never authorize another
+// checkout, transfer the buyer claim or retroactively raise the approved cap.
+export const reconcile = mutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+    id: v.id("purchaseOrders"),
+    resolution: v.union(
+      v.object({ kind: v.literal("not_placed"), confirmed: v.literal(true) }),
+      v.object({
+        kind: v.literal("paid"), confirmed: v.literal(true),
+        orderNumber: v.string(), totalCents: v.number(),
+      }),
+    ),
+  },
+  handler: async (ctx, { workspaceId, id, resolution }) => {
+    const actor = await requireMember(ctx, { minRole: "owner" });
+    const order = await ctx.db.get(id);
+    if (!order || actor.workspaceId !== workspaceId || order.workspaceId !== workspaceId)
+      throw new ConvexError("Order not found in this workspace.");
+    const recovery = await recoveryFor(ctx, order);
+    if (!recovery) throw new ConvexError("Checkout has changed. Check the order history.");
+    if (recovery === "over_limit" && (resolution.kind !== "paid" || resolution.totalCents <= order.maxCents))
+      throw new ConvexError("The assigned buyer still handles this checkout.");
+    const status = resolution.kind === "paid" ? "ordered" as const : "cancelled" as const;
+    const receipt = resolution.kind === "paid" ? {
+      orderNumber: text(resolution.orderNumber, "vendor order number", 96),
+      totalCents: cents(resolution.totalCents, 100_000_000),
+    } : {};
+    await ctx.db.patch(id, {
+      ...receipt,
+      status,
+      history: [...order.history, {
+        at: Date.now(), by: await actorName(ctx, actor.userId), status,
+        reconciled: true, reconciledBy: actor.userId,
+      }],
+    });
+  },
+});

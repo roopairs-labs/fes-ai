@@ -3,11 +3,9 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
-  action,
-  httpAction,
+  httpAction as publicHttpAction,
   internalMutation,
   internalQuery,
-  query,
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import {
@@ -18,6 +16,7 @@ import {
   randomToken,
 } from "./inference/mcpOAuth";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
+import { action, query } from "./membership/guard";
 
 // Scan-scoped OAuth for the console's New Integration form. Registering an
 // OAuth-protected MCP server still requires listing its tools, so the
@@ -217,7 +216,7 @@ function callbackHtml(payload: { ok: boolean; error?: string }) {
  * shows a tiny page that closes itself. Not Clerk-authenticated — the
  * unguessable `state` binds the callback to the flow that started it.
  */
-export const integrationScanCallback = httpAction(async (ctx, request) => {
+export const integrationScanCallback = publicHttpAction(async (ctx, request) => {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");

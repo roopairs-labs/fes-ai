@@ -2,7 +2,6 @@ import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import {
-  action,
   type ActionCtx,
   internalAction,
   internalMutation,
@@ -14,6 +13,7 @@ import {
   createComposioClient,
   type ComposioToolkit,
 } from "./composioApi";
+import { action } from "../membership/guard";
 
 // Keeps `composioToolkits` (names, logos, categories) fresh for the curated
 // list. Runs daily from crons.ts, and on demand when Settings opens with a

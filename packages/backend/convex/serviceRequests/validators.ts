@@ -1,0 +1,208 @@
+import { v, type Infer } from "convex/values";
+
+/* Service requests: a team member records that a Service Company should be
+   called about a piece of equipment. Recording is all it does today; nothing
+   here sends the request to the company. Pure helpers live here so the UI
+   and the bun tests share the same rules as the mutations. */
+
+export const SERVICE_REQUEST_STATUSES = [
+  "draft",
+  "submitted",
+  "contacted",
+  "scheduled",
+  "completed",
+  "cancelled",
+] as const;
+export type ServiceRequestStatus = (typeof SERVICE_REQUEST_STATUSES)[number];
+
+export const SERVICE_REQUEST_URGENCIES = ["emergency", "today", "this_week", "flexible"] as const;
+export type ServiceRequestUrgency = (typeof SERVICE_REQUEST_URGENCIES)[number];
+
+export const serviceRequestStatusValidator = v.union(
+  v.literal("draft"),
+  v.literal("submitted"),
+  v.literal("contacted"),
+  v.literal("scheduled"),
+  v.literal("completed"),
+  v.literal("cancelled"),
+);
+
+export const serviceRequestUrgencyValidator = v.union(
+  v.literal("emergency"),
+  v.literal("today"),
+  v.literal("this_week"),
+  v.literal("flexible"),
+);
+
+export const serviceRequestCompanyValidator = v.object({
+  slug: v.optional(v.string()),
+  name: v.string(),
+  phone: v.optional(v.string()),
+  source: v.union(v.literal("fes"), v.literal("locator")),
+  sourceLabel: v.optional(v.string()),
+});
+export type ServiceRequestCompany = Infer<typeof serviceRequestCompanyValidator>;
+
+export const statusHistoryEntryValidator = v.object({
+  status: serviceRequestStatusValidator,
+  at: v.number(),
+  by: v.string(),
+  note: v.optional(v.string()),
+});
+
+/** What `create` accepts: the workspace and key the form was opened with,
+ *  plus everything the person typed or the card supplied. */
+export const serviceRequestInputFields = {
+  workspaceId: v.id("workspaces"),
+  requestKey: v.string(),
+  threadId: v.optional(v.id("threads")),
+  company: serviceRequestCompanyValidator,
+  equipment: v.string(),
+  brand: v.optional(v.string()),
+  model: v.optional(v.string()),
+  problem: v.string(),
+  urgency: serviceRequestUrgencyValidator,
+  siteName: v.optional(v.string()),
+  zip: v.string(),
+  contactName: v.string(),
+  contactPhone: v.string(),
+};
+
+export type ServiceRequestInput = {
+  company: ServiceRequestCompany;
+  equipment: string;
+  brand?: string;
+  model?: string;
+  problem: string;
+  urgency: ServiceRequestUrgency;
+  siteName?: string;
+  zip: string;
+  contactName: string;
+  contactPhone: string;
+};
+
+export const LIMITS = {
+  companyName: 120,
+  companyPhone: 40,
+  companySlug: 120,
+  sourceLabel: 120,
+  equipment: 120,
+  brand: 80,
+  model: 80,
+  problemMin: 5,
+  problem: 2000,
+  siteName: 120,
+  contactName: 120,
+  contactPhone: 40,
+  note: 500,
+} as const;
+
+export const URGENCY_LABELS: Record<ServiceRequestUrgency, string> = {
+  emergency: "Emergency",
+  today: "Today",
+  this_week: "This week",
+  flexible: "Flexible",
+};
+
+export const STATUS_LABELS: Record<ServiceRequestStatus, string> = {
+  draft: "Draft",
+  submitted: "Submitted",
+  contacted: "Contacted",
+  scheduled: "Scheduled",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+const ZIP = /^\d{5}(-\d{4})?$/;
+
+function trimOptional(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+/** Trims every field and returns the first problem, field by field. */
+export function normalizeServiceRequest(input: ServiceRequestInput):
+  | { ok: true; value: ServiceRequestInput }
+  | { ok: false; field: string; message: string } {
+  const value: ServiceRequestInput = {
+    company: {
+      name: input.company.name.trim(),
+      source: input.company.source,
+      ...(trimOptional(input.company.slug) ? { slug: trimOptional(input.company.slug) } : {}),
+      ...(trimOptional(input.company.phone) ? { phone: trimOptional(input.company.phone) } : {}),
+      ...(trimOptional(input.company.sourceLabel)
+        ? { sourceLabel: trimOptional(input.company.sourceLabel) }
+        : {}),
+    },
+    equipment: input.equipment.trim(),
+    problem: input.problem.trim(),
+    urgency: input.urgency,
+    zip: input.zip.trim(),
+    contactName: input.contactName.trim(),
+    contactPhone: input.contactPhone.trim(),
+    ...(trimOptional(input.brand) ? { brand: trimOptional(input.brand) } : {}),
+    ...(trimOptional(input.model) ? { model: trimOptional(input.model) } : {}),
+    ...(trimOptional(input.siteName) ? { siteName: trimOptional(input.siteName) } : {}),
+  };
+
+  const checks: [string, string | undefined, number, number, string][] = [
+    ["company.name", value.company.name, 1, LIMITS.companyName, "Service Company name"],
+    ["company.phone", value.company.phone, 0, LIMITS.companyPhone, "Service Company phone"],
+    ["company.slug", value.company.slug, 0, LIMITS.companySlug, "Service Company id"],
+    ["company.sourceLabel", value.company.sourceLabel, 0, LIMITS.sourceLabel, "Source label"],
+    ["equipment", value.equipment, 1, LIMITS.equipment, "Equipment"],
+    ["brand", value.brand, 0, LIMITS.brand, "Brand"],
+    ["model", value.model, 0, LIMITS.model, "Model"],
+    ["problem", value.problem, LIMITS.problemMin, LIMITS.problem, "Problem"],
+    ["siteName", value.siteName, 0, LIMITS.siteName, "Site name"],
+    ["contactName", value.contactName, 1, LIMITS.contactName, "Contact name"],
+    ["contactPhone", value.contactPhone, 1, LIMITS.contactPhone, "Contact phone"],
+  ];
+  for (const [field, text, min, max, label] of checks) {
+    const length = text?.length ?? 0;
+    if (min > 0 && length < min) {
+      return {
+        ok: false,
+        field,
+        message: min === 1 ? `${label} is required.` : `${label} needs at least ${min} characters.`,
+      };
+    }
+    if (length > max) return { ok: false, field, message: `${label} can be at most ${max} characters.` };
+  }
+  if (!ZIP.test(value.zip)) return { ok: false, field: "zip", message: "ZIP should be 5 digits." };
+  if ((value.contactPhone.match(/\d/g)?.length ?? 0) < 7) {
+    return { ok: false, field: "contactPhone", message: "Contact phone needs at least 7 digits." };
+  }
+  return { ok: true, value };
+}
+
+export type TeamRole = "owner" | "admin" | "member";
+
+export function isAdminRole(role: TeamRole): boolean {
+  return role === "owner" || role === "admin";
+}
+
+export const TERMINAL_STATUSES: readonly ServiceRequestStatus[] = ["completed", "cancelled"];
+
+/** Who may move a request to a new status. The creator and admins+ may;
+ *  a finished or cancelled request only reopens for admins+. Nobody moves a
+ *  submitted request back to draft. */
+export function statusChangeProblem({
+  role,
+  isCreator,
+  from,
+  to,
+}: {
+  role: TeamRole;
+  isCreator: boolean;
+  from: ServiceRequestStatus;
+  to: ServiceRequestStatus;
+}): string | null {
+  if (!isCreator && !isAdminRole(role)) return "Only the person who made this request or an admin can change it.";
+  if (to === "draft") return "A request can't go back to draft.";
+  if (from === to) return "The request already has that status.";
+  if (TERMINAL_STATUSES.includes(from) && !isAdminRole(role)) {
+    return "Only an admin can reopen a finished or cancelled request.";
+  }
+  return null;
+}

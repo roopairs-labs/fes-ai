@@ -1,6 +1,6 @@
 import { v } from "convex/values";
+import { mutation } from "./membership/guard";
 
-import { mutation } from "./_generated/server";
 
 const unitsSystemValidator = v.union(
   v.literal("auto"),

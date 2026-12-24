@@ -1,0 +1,636 @@
+import {
+  actionGeneric as baseActionGeneric,
+  makeFunctionReference,
+  mutationGeneric as baseMutationGeneric,
+  queryGeneric as baseQueryGeneric,
+  type UserIdentity,
+} from "convex/server";
+import { ConvexError } from "convex/values";
+
+import type { Doc, Id } from "../_generated/dataModel";
+import {
+  action as baseAction,
+  httpAction as baseHttpAction,
+  internalMutation,
+  internalQuery,
+  mutation as baseMutation,
+  query as baseQuery,
+  type ActionCtx,
+  type MutationCtx,
+  type QueryCtx,
+} from "../_generated/server";
+
+/* Team beta access control.
+
+   FES_ACCESS_MODE decides who may use the product. It fails closed:
+   - exactly "public": anyone signed in (the open product).
+   - anything else, including unset, blank, a typo or "Public": invite_only,
+     where only active workspace members and platform admins get in.
+   The release sets the variable together with the deploy; a backend that
+   should stay open must set "public" explicitly.
+
+   Platform admins are the Clerk user ids (user_...) listed in
+   FES_PLATFORM_ADMIN_USER_IDS. That list is the only source of truth.
+   FES_OWNER_EMAILS is a hint used to keep those people's addresses out of
+   company invites; it never grants anything by itself. Platform admins
+   decide access requests and hold an owner seat in the platform workspace
+   (kind "platform", shown as "Roopairs"; never found by name). Removing a
+   subject from the list ends their platform-admin powers on the next call;
+   the owner seat they already hold stays an ordinary owner seat in the
+   platform workspace until another owner removes it.
+
+   Seats are pinned to the Clerk subject. The same email under a different
+   subject is a different person and needs a new invite or request. Each
+   user holds at most one active seat; activateSeat is the only writer.
+   Seats are created lazily on their first mutation (or by
+   membership/members:bootstrapOwner).
+
+   The guarded builders at the bottom (query, mutation, action and the
+   *Generic variants) wrap every public function outside this folder, so
+   enforcement never depends on each handler remembering to call a helper. */
+
+export type Role = "owner" | "admin" | "member";
+export type AccessMode = "public" | "invite_only";
+export type MembershipErrorCode = "NOT_SIGNED_IN" | "NOT_A_MEMBER" | "FORBIDDEN";
+
+export type MemberContext = {
+  userId: string;
+  workspaceId: Id<"workspaces">;
+  role: Role;
+  email: string;
+};
+
+export type AccessContext = {
+  userId: string;
+  workspaceId: Id<"workspaces"> | null;
+  role: Role | null;
+};
+
+type DbCtx = QueryCtx | MutationCtx;
+type AnyCtx = QueryCtx | MutationCtx | ActionCtx;
+
+export const PLATFORM_WORKSPACE_NAME = "Roopairs";
+
+const ROLE_RANK: Record<Role, number> = { member: 1, admin: 2, owner: 3 };
+
+export function roleAtLeast(role: Role, min: Role): boolean {
+  return ROLE_RANK[role] >= ROLE_RANK[min];
+}
+
+export function accessMode(): AccessMode {
+  return process.env.FES_ACCESS_MODE === "public" ? "public" : "invite_only";
+}
+
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export function ownerEmails(): Set<string> {
+  return new Set(
+    (process.env.FES_OWNER_EMAILS ?? "")
+      .split(",")
+      .map(normalizeEmail)
+      .filter((email) => email !== ""),
+  );
+}
+
+/**
+ * Display only, never for enrollment: the plain Clerk session token has no
+ * email claim, so this is usually null. Enrollment uses confirmedEmailFor.
+ * The identity's email, only when Clerk marks it verified (the "convex" JWT
+ * template carries email and email_verified; a missing flag counts as not
+ * verified). Never taken from args.
+ */
+export function verifiedEmail(identity: UserIdentity): string | null {
+  if (typeof identity.email !== "string" || identity.email.trim() === "") {
+    return null;
+  }
+  if (identity.emailVerified !== true) return null;
+  return normalizeEmail(identity.email);
+}
+
+export function platformAdminUserIds(): Set<string> {
+  return new Set(
+    (process.env.FES_PLATFORM_ADMIN_USER_IDS ?? "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => id !== ""),
+  );
+}
+
+export function isPlatformAdminUserId(userId: string): boolean {
+  return platformAdminUserIds().has(userId);
+}
+
+export function isPlatformAdmin(identity: UserIdentity): boolean {
+  return isPlatformAdminUserId(identity.subject);
+}
+
+/** Addresses that must never be invited into a company workspace. */
+export function isReservedEmail(email: string): boolean {
+  return ownerEmails().has(normalizeEmail(email));
+}
+
+export function membershipError(code: MembershipErrorCode): ConvexError<{
+  code: MembershipErrorCode;
+  message: string;
+}> {
+  const message =
+    code === "NOT_SIGNED_IN"
+      ? "Sign in to continue."
+      : code === "NOT_A_MEMBER"
+        ? "Your account does not have access yet."
+        : "You do not have permission to do that.";
+  return new ConvexError({ code, message });
+}
+
+/** Coded error for the membership API. `code` is stable; `message` is user-facing. */
+export function appError(code: string, message: string) {
+  return new ConvexError({ code, message });
+}
+
+function isActionCtx(ctx: AnyCtx): ctx is ActionCtx {
+  return !("db" in ctx);
+}
+
+function isMutationCtx(ctx: DbCtx): ctx is MutationCtx {
+  return "scheduler" in ctx;
+}
+
+async function requireIdentity(ctx: AnyCtx): Promise<UserIdentity> {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) throw membershipError("NOT_SIGNED_IN");
+  return identity;
+}
+
+// --- Resolution ------------------------------------------------------------
+
+/** What the caller holds, without writing anything. */
+export type Resolution = {
+  userId: string;
+  email: string | null;
+  platformAdmin: boolean;
+  membershipId: Id<"memberships"> | null;
+  workspaceId: Id<"workspaces"> | null;
+  role: Role | null;
+  /** Platform admin with no membership yet; the next mutation creates it. */
+  needsBootstrap: boolean;
+};
+
+export async function activeMembershipFor(
+  ctx: DbCtx,
+  userId: string,
+): Promise<Doc<"memberships"> | null> {
+  // Deterministic: the oldest active seat. activateSeat keeps it to one.
+  return await ctx.db
+    .query("memberships")
+    .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "active"))
+    .first();
+}
+
+/**
+ * The single writer for active seats. Runs inside the caller's mutation, so
+ * the check and the write commit together (Convex mutations are
+ * serializable). Reuses only a seat with the same subject in the same
+ * workspace; a same-email seat under another subject is never rebound.
+ */
+export async function activateSeat(
+  ctx: MutationCtx,
+  seat: {
+    workspaceId: Id<"workspaces">;
+    userId: string;
+    email: string;
+    name?: string;
+    role: Role;
+  },
+): Promise<Doc<"memberships">> {
+  const now = Date.now();
+  const email = normalizeEmail(seat.email);
+  const current = await activeMembershipFor(ctx, seat.userId);
+  if (current) {
+    if (current.workspaceId !== seat.workspaceId) {
+      throw appError(
+        "ALREADY_IN_WORKSPACE",
+        "You already belong to another Service Company workspace. Leave it before joining this one.",
+      );
+    }
+    return current;
+  }
+  const sameEmail = await ctx.db
+    .query("memberships")
+    .withIndex("by_workspace_email", (q) =>
+      q.eq("workspaceId", seat.workspaceId).eq("email", email),
+    )
+    .take(100);
+  if (sameEmail.some((row) => row.status === "active" && row.userId !== seat.userId)) {
+    throw appError(
+      "EMAIL_SEAT_TAKEN",
+      "Another account with this email already has a seat in this workspace.",
+    );
+  }
+  const prior = sameEmail.find((row) => row.userId === seat.userId);
+  if (prior) {
+    await ctx.db.patch(prior._id, { role: seat.role, status: "active", updatedAt: now });
+    return (await ctx.db.get(prior._id))!;
+  }
+  const membershipId = await ctx.db.insert("memberships", {
+    workspaceId: seat.workspaceId,
+    userId: seat.userId,
+    email,
+    ...(seat.name ? { name: seat.name } : {}),
+    role: seat.role,
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+  });
+  return (await ctx.db.get(membershipId))!;
+}
+
+export async function platformWorkspace(
+  ctx: DbCtx,
+): Promise<Doc<"workspaces"> | null> {
+  return await ctx.db
+    .query("workspaces")
+    .withIndex("by_kind", (q) => q.eq("kind", "platform"))
+    .first();
+}
+
+/**
+ * The verified primary email the Clerk webhook mirrored for this subject,
+ * or null. Clerk's plain Convex session token carries no email claim, so
+ * this row, not the token, is the source of a person's address.
+ */
+export async function mirroredPrimaryEmail(
+  ctx: DbCtx,
+  subject: string,
+): Promise<string | null> {
+  const row = await ctx.db
+    .query("clerkUsers")
+    .withIndex("by_subject", (q) => q.eq("subject", subject))
+    .first();
+  if (!row || row.deleted || !row.primaryEmailVerified || !row.primaryEmail) return null;
+  return normalizeEmail(row.primaryEmail);
+}
+
+function tokenName(identity: UserIdentity): string | undefined {
+  const name =
+    [identity.givenName, identity.familyName].filter(Boolean).join(" ") || identity.name;
+  return typeof name === "string" && name.trim() !== "" ? name.trim() : undefined;
+}
+
+/**
+ * Best known email and name for labels and notifications (not for
+ * enrollment, which uses confirmedEmailFor). Clerk's plain Convex session
+ * token has no email or name claims, so this reads, in order: the
+ * webhook-mirrored clerkUsers row, the caller's active seat, then any token
+ * claims.
+ */
+export async function profileFor(
+  ctx: DbCtx,
+  identity: UserIdentity,
+): Promise<{ email: string | null; name: string | undefined }> {
+  const row = await ctx.db
+    .query("clerkUsers")
+    .withIndex("by_subject", (q) => q.eq("subject", identity.subject))
+    .first();
+  const live = row && !row.deleted ? row : null;
+  const seat = await activeMembershipFor(ctx, identity.subject);
+  const tokenEmail =
+    typeof identity.email === "string" && identity.email.trim() !== ""
+      ? normalizeEmail(identity.email)
+      : null;
+  return {
+    email:
+      (live?.primaryEmailVerified && live.primaryEmail ? normalizeEmail(live.primaryEmail) : null) ??
+      seat?.email ??
+      tokenEmail,
+    name: live?.name ?? seat?.name ?? tokenName(identity),
+  };
+}
+
+export async function resolveIdentity(
+  ctx: DbCtx,
+  identity: UserIdentity,
+): Promise<Resolution> {
+  const userId = identity.subject;
+  const email = verifiedEmail(identity);
+  const platformAdmin = isPlatformAdmin(identity);
+  const membership = await activeMembershipFor(ctx, userId);
+  if (membership) {
+    return {
+      userId,
+      email: email ?? membership.email,
+      platformAdmin,
+      membershipId: membership._id,
+      workspaceId: membership.workspaceId,
+      role: membership.role,
+      needsBootstrap: false,
+    };
+  }
+  if (platformAdmin) {
+    const workspace = await platformWorkspace(ctx);
+    return {
+      userId,
+      email: email ?? (await mirroredPrimaryEmail(ctx, userId)),
+      platformAdmin,
+      membershipId: null,
+      workspaceId: workspace?._id ?? null,
+      role: "owner",
+      needsBootstrap: true,
+    };
+  }
+  return {
+    userId,
+    email,
+    platformAdmin,
+    membershipId: null,
+    workspaceId: null,
+    role: null,
+    needsBootstrap: false,
+  };
+}
+
+/**
+ * Gives a platform admin their owner seat in the Roopairs workspace,
+ * creating the workspace if needed. Idempotent. If the user already holds an
+ * active membership anywhere, that one is returned (one seat per user).
+ */
+export async function ensureOwnerSeat(
+  ctx: MutationCtx,
+  user: { userId: string; email: string; name?: string },
+): Promise<Doc<"memberships">> {
+  if (!isPlatformAdminUserId(user.userId)) throw membershipError("FORBIDDEN");
+  const existing = await activeMembershipFor(ctx, user.userId);
+  if (existing) return existing;
+  let workspace = await platformWorkspace(ctx);
+  if (!workspace) {
+    const workspaceId = await ctx.db.insert("workspaces", {
+      name: PLATFORM_WORKSPACE_NAME,
+      ownerUserId: user.userId,
+      createdAt: Date.now(),
+      kind: "platform",
+    });
+    workspace = (await ctx.db.get(workspaceId))!;
+  }
+  return await activateSeat(ctx, {
+    workspaceId: workspace._id,
+    userId: user.userId,
+    email: user.email,
+    name: user.name,
+    role: "owner",
+  });
+}
+
+async function bootstrapFromIdentity(
+  ctx: MutationCtx,
+  identity: UserIdentity,
+): Promise<Doc<"memberships">> {
+  // Admin is decided by subject only; the email is just the seat's label.
+  if (!isPlatformAdmin(identity)) throw membershipError("NOT_A_MEMBER");
+  const profile = await profileFor(ctx, identity);
+  return await ensureOwnerSeat(ctx, {
+    userId: identity.subject,
+    email: profile.email ?? "",
+    name: profile.name,
+  });
+}
+
+/** Internal: the action path reads membership through this query. */
+export const resolveForAction = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<Resolution | null> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    return await resolveIdentity(ctx, identity);
+  },
+});
+
+/** Internal: actions create a platform admin's seat through this mutation. */
+export const bootstrapSelfForAction = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<Resolution | null> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    if (isPlatformAdmin(identity)) await bootstrapFromIdentity(ctx, identity);
+    return await resolveIdentity(ctx, identity);
+  },
+});
+
+const resolveForActionRef = makeFunctionReference<
+  "query",
+  Record<string, never>,
+  Resolution | null
+>("membership/guard:resolveForAction");
+const bootstrapSelfForActionRef = makeFunctionReference<
+  "mutation",
+  Record<string, never>,
+  Resolution | null
+>("membership/guard:bootstrapSelfForAction");
+
+/**
+ * Current caller's resolution. Mutations and actions create a platform
+ * admin's owner seat on first use; queries only report it.
+ */
+async function resolveCaller(
+  ctx: AnyCtx,
+  identity: UserIdentity,
+): Promise<Resolution> {
+  if (isActionCtx(ctx)) {
+    let resolved = await ctx.runQuery(resolveForActionRef, {});
+    if (resolved?.needsBootstrap) {
+      resolved = await ctx.runMutation(bootstrapSelfForActionRef, {});
+    }
+    if (!resolved) throw membershipError("NOT_SIGNED_IN");
+    return resolved;
+  }
+  const resolved = await resolveIdentity(ctx, identity);
+  if (resolved.needsBootstrap && isMutationCtx(ctx)) {
+    await bootstrapFromIdentity(ctx, identity);
+    return await resolveIdentity(ctx, identity);
+  }
+  return resolved;
+}
+
+// --- Public helpers ----------------------------------------------------------
+
+/**
+ * Requires an active workspace member (or a platform admin, who is an owner
+ * of Roopairs). Works for query, mutation and action ctx.
+ */
+export async function requireMember(
+  ctx: AnyCtx,
+  opts?: { minRole?: Role },
+): Promise<MemberContext> {
+  const identity = await requireIdentity(ctx);
+  const resolved = await resolveCaller(ctx, identity);
+  if (!resolved.role) throw membershipError("NOT_A_MEMBER");
+  if (!resolved.workspaceId) {
+    // Platform admin before their seat exists, seen from a query.
+    throw membershipError("NOT_A_MEMBER");
+  }
+  if (opts?.minRole && !roleAtLeast(resolved.role, opts.minRole)) {
+    throw membershipError("FORBIDDEN");
+  }
+  return {
+    userId: resolved.userId,
+    workspaceId: resolved.workspaceId,
+    role: resolved.role,
+    email: resolved.email ?? "",
+  };
+}
+
+/** Requires a Clerk subject in FES_PLATFORM_ADMIN_USER_IDS. */
+export async function requirePlatformAdmin(
+  ctx: AnyCtx,
+): Promise<{ userId: string; email: string }> {
+  const identity = await requireIdentity(ctx);
+  if (!isPlatformAdmin(identity)) throw membershipError("FORBIDDEN");
+  return { userId: identity.subject, email: verifiedEmail(identity) ?? "" };
+}
+
+/**
+ * invite_only: same as requireMember. explicit public: only requires
+ * sign-in and reports the membership when there is one.
+ */
+export async function requireAccess(ctx: AnyCtx): Promise<AccessContext> {
+  if (accessMode() === "invite_only") {
+    const member = await requireMember(ctx);
+    return {
+      userId: member.userId,
+      workspaceId: member.workspaceId,
+      role: member.role,
+    };
+  }
+  const identity = await requireIdentity(ctx);
+  const resolved = isActionCtx(ctx)
+    ? await ctx.runQuery(resolveForActionRef, {})
+    : await resolveIdentity(ctx, identity);
+  return {
+    userId: identity.subject,
+    workspaceId: resolved?.workspaceId ?? null,
+    role: resolved?.role ?? null,
+  };
+}
+
+/** Shared sign-in check for handlers: enforces access, returns the user id. */
+export async function requireUserId(ctx: AnyCtx): Promise<string> {
+  if (accessMode() === "invite_only") return (await requireMember(ctx)).userId;
+  return (await requireIdentity(ctx)).subject;
+}
+
+/**
+ * The gate every guarded builder runs before the handler. A no-op in public
+ * mode, so production behaves exactly as before. In invite_only mode it
+ * rejects signed-out callers and signed-in non-members. Platform admins pass
+ * even before their seat exists.
+ */
+export async function enforceAccess(ctx: AnyCtx): Promise<void> {
+  if (accessMode() !== "invite_only") return;
+  const identity = await requireIdentity(ctx);
+  const resolved = await resolveCaller(ctx, identity);
+  if (!resolved.role && !resolved.platformAdmin) {
+    throw membershipError("NOT_A_MEMBER");
+  }
+}
+
+/** Marks a function built by a guarded builder; the coverage test reads it. */
+export const GUARD_MARKER = "__membershipGuarded";
+
+function markGuarded<T extends object>(registered: T): T {
+  Object.defineProperty(registered, GUARD_MARKER, { value: true });
+  return registered;
+}
+
+export function isGuarded(registered: unknown): boolean {
+  return (
+    (typeof registered === "object" || typeof registered === "function") &&
+    registered !== null &&
+    (registered as unknown as Record<string, unknown>)[GUARD_MARKER] === true
+  );
+}
+
+const HTTP_DENIED_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Cache-Control": "no-cache, no-transform",
+  "Content-Type": "application/x-ndjson; charset=utf-8",
+  Vary: "Origin",
+} as const;
+
+/** The gate for HTTP actions: null to proceed, or the refusal to send. */
+export async function httpAccessDenied(ctx: ActionCtx): Promise<Response | null> {
+  try {
+    await enforceAccess(ctx);
+    return null;
+  } catch (error) {
+    const data = error instanceof ConvexError ? error.data : null;
+    const code =
+      data && typeof data === "object" && "code" in data ? String(data.code) : null;
+    if (code !== "NOT_SIGNED_IN" && code !== "NOT_A_MEMBER" && code !== "FORBIDDEN") {
+      throw error;
+    }
+    const message = (data as { message: string }).message;
+    return new Response(`${JSON.stringify({ t: "error", code, message })}\n`, {
+      status: code === "NOT_SIGNED_IN" ? 401 : 403,
+      headers: HTTP_DENIED_HEADERS,
+    });
+  }
+}
+
+// --- Guarded builders --------------------------------------------------------
+
+/* Drop-in replacements for the builders in _generated/server and
+   convex/server, with identical types. Modules import these instead, and
+   tests/membershipCoverage.test.ts fails on any public function built
+   another way unless membership/publicAllowlist.ts names it. */
+
+type AnyDefinition =
+  | ((ctx: any, args: any) => any)
+  | { handler: (ctx: any, args: any) => any; [key: string]: unknown };
+
+function guardDefinition(definition: AnyDefinition) {
+  const def =
+    typeof definition === "function" ? { handler: definition } : definition;
+  const inner = def.handler;
+  return {
+    ...def,
+    handler: async (ctx: AnyCtx, args: unknown) => {
+      await enforceAccess(ctx);
+      return await inner(ctx, args);
+    },
+  };
+}
+
+export const query = ((definition: AnyDefinition) =>
+  markGuarded(baseQuery(guardDefinition(definition) as never))) as typeof baseQuery;
+export const mutation = ((definition: AnyDefinition) =>
+  markGuarded(
+    baseMutation(guardDefinition(definition) as never),
+  )) as typeof baseMutation;
+export const action = ((definition: AnyDefinition) =>
+  markGuarded(baseAction(guardDefinition(definition) as never))) as typeof baseAction;
+export const queryGeneric = ((definition: AnyDefinition) =>
+  markGuarded(
+    baseQueryGeneric(guardDefinition(definition) as never),
+  )) as typeof baseQueryGeneric;
+export const mutationGeneric = ((definition: AnyDefinition) =>
+  markGuarded(
+    baseMutationGeneric(guardDefinition(definition) as never),
+  )) as typeof baseMutationGeneric;
+export const actionGeneric = ((definition: AnyDefinition) =>
+  markGuarded(
+    baseActionGeneric(guardDefinition(definition) as never),
+  )) as typeof baseActionGeneric;
+
+type HttpHandler = (ctx: ActionCtx, request: Request) => Promise<Response>;
+
+function guardHttp(handler: HttpHandler): HttpHandler {
+  return async (ctx, request) => {
+    const denied = await httpAccessDenied(ctx);
+    return denied ?? (await handler(ctx, request));
+  };
+}
+
+export const httpAction = ((handler: HttpHandler) =>
+  markGuarded(baseHttpAction(guardHttp(handler)))) as typeof baseHttpAction;

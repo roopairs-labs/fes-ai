@@ -67,6 +67,12 @@ jobs:
           bun test tests convex/lockedPolicy.test.ts
           bunx vitest run
 
+      - name: Test private workspace flows
+        working-directory: packages/backend
+        env:
+          FES_ACCESS_MODE: invite_only
+        run: bunx vitest run convex/membership convex/procurement convex/serviceRequests
+
       - name: Test connectors
         working-directory: packages/connectors
         run: bun test

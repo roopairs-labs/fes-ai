@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "skills": [
+    {
+      "name": "clerk-nextjs-patterns",
+      "repo": "clerk/skills",
+      "commit": "2daa3320d35ce7093159b0abbd7bef37fd2da871",
+      "path": "skills/clerk-nextjs-patterns",
+      "mode": "install",
+      "license": "MIT (SKILL.md frontmatter; repo has no LICENSE file)",
+      "why": "Next 16 proxy.ts plus server-side auth()/auth.protect() patterns for the beta gate UX",
+      "files": {
+        "evals/evals.json": "sha256:0fd34522a789e075bd4348043856c0a461ba3888c36292ac3429a5f5a69b87e7",
+        "references/api-routes.md": "sha256:2cc6a01c4ba2d6d36d0bed341c658abec00c57b4511d0baddba67f9c197c5902",
+        "references/caching-auth.md": "sha256:257db86a384a47e1e3c30b2076b64788d4e1bb5fb6ecf7acecec3aaacc8e2882",
+        "references/middleware-strategies.md": "sha256:41b7a947389ecc4bf4f068df421e1c3f405ed3bb1e27d24c76296e2a167aecb5",
+        "references/server-actions.md": "sha256:eb74d0aa9dfed5ff38e0d1f56f3470434e0cd1be70fa4b7600b47427f55b5c67",
+        "references/server-vs-client.md": "sha256:d70f97f555990ab7a9e2c3dcefe965422c595b4ae71ad4f3fd2bb71baa714ad6",
+        "SKILL.md": "sha256:383e2ebaf2831d324a9de58f7b0a9be06efd080e25fe5f88666492caf395ad24",
+        "templates/nextjs-basic-auth/app/layout.tsx": "sha256:6bb508885bf225e90f2b342dee741809df514a36c73873230d9a903463826928",
+        "templates/nextjs-basic-auth/app/page.tsx": "sha256:1bb49c33a007de7405bc342e4a8efcd36b6573a76ffc48cb85c17b11a4804980",
+        "templates/nextjs-basic-auth/next.config.ts": "sha256:aa0d56003dcb9ae705ab05d21521c92b6110bf38963de14e15530a916ad2ea58",
+        "templates/nextjs-basic-auth/package.json": "sha256:55ab88596ca9eafb40b54c7a2a19837f32fbc2739ad23d4010cdb0692b13d49a",
+        "templates/nextjs-basic-auth/proxy.ts": "sha256:3f3d57175d003288cb831b4aa57cc63b6a1d4fdc7af09abe8a785814534fe71f",
+        "templates/nextjs-basic-auth/tsconfig.json": "sha256:8bb20ac87b40721a3ca19cf3cd80d7d0b6c97e74477d67f70ef0559f1d076f4c"
+      }
+    },
+    {
+      "name": "clerk-testing",
+      "repo": "clerk/skills",
+      "commit": "2daa3320d35ce7093159b0abbd7bef37fd2da871",
+      "path": "skills/clerk-testing",
+      "mode": "install",
+      "license": "MIT (SKILL.md frontmatter; repo has no LICENSE file)",
+      "why": "Playwright sign-in E2E with dev-instance keys only",
+      "files": {
+        "SKILL.md": "sha256:5932f6b3bf8c4a1b9b6dca311025e83d57138ab5a633bf731484077fbf91ae9a"
+      }
+    },
+    {
+      "name": "convex-test",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-test",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "convex-test withIdentity permutations for admission and tenant authorization",
+      "files": {
+        "SKILL.md": "sha256:c8f1244d35c934cb04da3cde2502ab50d3641d84f4ad2b867e65c3c8207d9f94"
+      }
+    },
+    {
+      "name": "convex-authz",
+      "repo": "convex/agent-skills",
+      "commit": "d06f2e4ec07e4db6369b23977b979fcbc16eba62",
+      "path": "skills/convex-authz",
+      "mode": "install",
+      "license": "Apache-2.0",
+      "why": "deterministic scan for identity-from-arg, missing ownership, PII-by-id and parent-reference writes",
+      "files": {
+        "SKILL.md": "sha256:e5026d4f3b1367ef9444ae1fb08210367e230546367c5427db12feba603b10ed"
+      }
+    },
+    {
+      "name": "next-dev-loop",
+      "repo": "vercel/next.js",
+      "commit": "46c033cb2c37951619da504119372750b0b1e67d",
+      "path": "skills/next-dev-loop",
+      "mode": "reference",
+      "license": "MIT",
+      "why": "reference only: requires a running next dev and a global agent-browser install, both forbidden here",
+      "files": {
+        "SKILL.md": "sha256:6aca861be03febd70a4fde2ef2c11628893f644da28dad7ebd5ac00948cd7d5b"
+      }
+    },
+    {
+      "name": "ai-sdk",
+      "repo": "vercel/ai",
+      "commit": "824f1f5723836014d0774dc78e60d89ec3521067",
+      "path": "skills/ai-sdk",
+      "mode": "reference",
+      "license": "Apache-2.0",
+      "why": "reference only: AI SDK API lookups; FES routes models through OpenRouter, not AI Gateway",
+      "files": {
+        "SKILL.md": "sha256:409516114c9f41a66f7dc637808368c0f8be830ee736950c752f6cb414823bdb"
+      }
+    },
+    {
+      "name": "composio",
+      "repo": "ComposioHQ/composio",
+      "commit": "6751e8affdeca1f95626d22ece7a2957d8314c03",
+      "path": "skills/composio",
+      "mode": "reference",
+      "license": "MIT",
+      "why": "reference only: Platform sessions guidance for the existing Composio integration; no CLI",
+      "files": {
+        "references/errors.md": "sha256:dc2ee29455f89951680345963920975b307b3d5fb6ecb4325d4d5e2d9f33fed3",
+        "references/for-you.md": "sha256:df3e5dbd08fc191b231c8e6834d1fd3acdc04a84c7b3a0f698fe750fd97c8595",
+        "references/platform.md": "sha256:92b3f495ec34ef09c45d84638a59519f46924544463b3034697b6d1250535811",
+        "SKILL.md": "sha256:1989abfaad2b3af6ec2a0060ed7461230d99f300e48ccfdb814a8c76816910bf"
+      }
+    },
+    {
+      "name": "universal-checkout",
+      "repo": "zincio/skills",
+      "commit": "58312f95ad6d4bded8e56423369521e8a2c38131",
+      "path": "skills/universal-checkout",
+      "mode": "reference",
+      "license": "MIT",
+      "why": "reference only: Zinc API shapes; the skill mints keys and places real orders, so never run its steps",
+      "files": {
+        "references/errors.md": "sha256:77dbbb170eaf47e8b28191776659f31311d4d3aaf26c1806be11b57986b2a2eb",
+        "SKILL.md": "sha256:505c4e6a3a7f77b1c9d3e87868f2c5a8f242b66fec9de7d9f85fe50deab06ba5"
+      }
+    }
+  ]
+}

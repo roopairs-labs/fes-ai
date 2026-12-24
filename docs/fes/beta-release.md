@@ -1,0 +1,29 @@
+# Private beta release
+
+The public page accepts requests, not chats. Clerk verifies identity; Convex decides access. A Clerk account alone does not grant a seat. Approval creates a separate company workspace. Workspace owners and admins share single-use invitations with their own team. Platform administration is a separate privilege from the operator's seat in the platform workspace.
+
+## Before the push
+
+1. Check the deployment, issuer, site URL and exact production Clerk instance. Resolve the verified operator's primary address to its immutable Clerk subject. Confirm current login methods against the instance. Do not expose Google sign-in if the production OAuth connection is off. Keep email enrollment open for verified access requests.
+2. Confirm the integration owner and a second reviewer agree on the exact SHA, current main ancestry and environment plan. From a clean checkout run the commands in `.github/workflows/ci.yml` with pinned Bun, including Vitest with `FES_ACCESS_MODE=invite_only`, plus `gitleaks detect --redact --no-banner`. Test the browser separately. Do not deploy a branch on its own.
+3. On Convex production set `FES_ACCESS_MODE=invite_only` and `FES_PLATFORM_ADMIN_USER_IDS`. Keep the existing `CLERK_JWT_ISSUER_DOMAIN` and `SITE_URL`. No new Vercel variables. No Clerk API secret, Zinc credentials or test-user override on Convex. The old code ignores the new access flag: setting it alone does not close access.
+4. In Clerk production, check for an existing endpoint before adding one. Use `https://<prod-name>.convex.site/api/clerk-webhook` and only `user.created`, `user.updated`, `user.deleted`. Pipe its signing secret to `convex env set CLERK_WEBHOOK_SECRET` via stdin, not shell arguments, logs or files. Confirm the receiver is the correct deployment and the secret matches without printing it. Do not send test deliveries to the legacy handler. Verify early failures and replay missed real events after cutover. A new endpoint does not backfill older users. Until a matching signed row exists, new enrollment stays closed. Platform bootstrap is by subject, not name or email.
+5. Fast-forward `main` once. CI success on that push triggers the production workflow, which invokes Convex deployment during Vercel's build. The separate Convex workflow skips this repository. Check the CI head SHA, deployment run and live domain independently. Do not start a second deploy while the first is in flight.
+
+The native Clerk integration can issue a session with an audience of `convex` and no email or name. Do not assume that adding claims to a template will affect it. Check the subject-bound signed primary record and test a session with no optional claims. Keep the operator bootstrap separate: run `membership/members:bootstrapOwner` with the verified operator's subject, name and email, then verify both the platform role and the active Roopairs seat.
+
+## Acceptance
+
+- In a signed-out browser, verify Request beta access and Sign in on `/`, `/orders` and deep links. Verify direct unauthenticated chat/API requests cannot initiate inference. Inspect responses, not just rendered screens.
+- Verify real Clerk login and platform owner seat. Verify signed webhook delivery, verified primary address binding, duplicate rejection or safe replay and no marketing sync. Never use a live customer as test data.
+- With isolated test accounts verify a pending user cannot chat, an approved owner gets a new workspace, and a same-email invite works once. Test wrong address, expired invite, removal, cross-company reads and writes, and restricted approvals. Check web, HTTP and direct Convex paths, including old clients.
+- In light/dark and phone/desktop layouts check chat listing review, team service requests, a purchase request, buyer assignment and tracking. Verify malformed currency is rejected and repeated submission does not duplicate. No real checkout, retailer credential or outbound service dispatch in QA. Public listings are not stock, fit or price guarantees. AI usage is unrelated to the purchase limit. See [Zinc test boundaries](zinc-integration.md).
+
+## Private recovery
+
+Local rehearsal: the release-3 web client (`d6fa2c3`) against the gated backend still served the operator's chats. A non-member saw an error instead of the new request form and received no chat data. This is a fallback only. Switching to the exact value `public` opened access immediately in the local test; removing it relocked an already-open non-member page within about five seconds. **Do not use public mode as a recovery step for a private beta.**
+
+- If CI fails, check the actual deployed revision. Until the gated backend lands, the previous public release may still be serving. Do not label the beta private based on an environment change or a failed web build.
+- If the web app fails, keep the gated Convex deployment and invite-only settings. Revert only to a known compatible, gated web build. On first cutover there may be none: ship a forward fix or show maintenance while preserving server checks. A web rollback does not revert Convex functions, environment or data. Hiding a domain does not stop API use.
+- If backend or auth breaks, preserve the guard, webhook handling, membership tables and new indexes. Restore only the affected behavior on the current schema, then repeat approval, CI and the signed-out, removed and member checks. Do not redeploy the pre-beta backend or switch to public. If necessary suspend the shared model key separately; this alone does not revoke access.
+- If enrollment stalls, inspect delivery status and signing configuration, correct the source, then replay only affected events. Never grant fallback access by email. Keep existing data and permissions intact. Confirm the deployed revision and retest access before declaring recovery.

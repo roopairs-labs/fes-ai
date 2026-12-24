@@ -1,0 +1,312 @@
+import { v } from "convex/values";
+
+import type { Doc, Id } from "../_generated/dataModel";
+import {
+  mutation,
+  query,
+  type MutationCtx,
+  type QueryCtx,
+} from "../_generated/server";
+import { confirmedEmailFor } from "./emailVerification";
+import {
+  accessMode,
+  activateSeat,
+  activeMembershipFor,
+  appError,
+  isPlatformAdminUserId,
+  isReservedEmail,
+  membershipError,
+  mirroredPrimaryEmail,
+  normalizeEmail,
+  PLATFORM_WORKSPACE_NAME,
+  requirePlatformAdmin,
+  resolveIdentity,
+} from "./guard";
+import { createInviteRow } from "./invites";
+import {
+  accessRequestStatusValidator,
+  decisionValidator,
+  placementValidator,
+} from "./validators";
+
+/* Access requests are platform level: anyone signed in with a verified
+   email can ask, platform admins decide. Approval either starts a new
+   Service Company workspace with the requester as owner, or seats them in
+   an existing one. */
+
+const REQUESTS_PER_DAY = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LIMITS = { name: 200, company: 200, role: 200, note: 2000, workspaceName: 120 };
+
+export function cleanText(
+  value: string | undefined,
+  field: string,
+  max: number,
+  required = false,
+): string | undefined {
+  const trimmed = value?.replace(/\s+/g, " ").trim();
+  if (!trimmed) {
+    if (required) throw appError("INVALID_INPUT", `Add your ${field}.`);
+    return undefined;
+  }
+  if (trimmed.length > max) {
+    throw appError("INVALID_INPUT", `Keep the ${field} under ${max} characters.`);
+  }
+  return trimmed;
+}
+
+async function latestRequest(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+  email: string | null,
+): Promise<Doc<"accessRequests"> | null> {
+  if (!email) return null;
+  return await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user_email", (q) => q.eq("userId", userId).eq("email", normalizeEmail(email)))
+    .order("desc")
+    .first();
+}
+
+/** How the UI decides what to show. Never throws for signed-in non-members. */
+export const me = query({
+  args: {},
+  handler: async (ctx) => {
+    const mode = accessMode();
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      return {
+        signedIn: false,
+        mode,
+        platformAdmin: false,
+        member: null,
+        pendingRequest: null,
+      };
+    }
+    const resolved = await resolveIdentity(ctx, identity);
+    let member: {
+      workspaceId: Id<"workspaces"> | null;
+      workspaceName: string;
+      role: "owner" | "admin" | "member";
+      email: string;
+    } | null = null;
+    if (resolved.role) {
+      const workspace = resolved.workspaceId
+        ? await ctx.db.get(resolved.workspaceId)
+        : null;
+      member = {
+        workspaceId: resolved.workspaceId,
+        workspaceName: workspace?.name ?? PLATFORM_WORKSPACE_NAME,
+        role: resolved.role,
+        email: resolved.email ?? "",
+      };
+    }
+    // The address comes from the webhook row, not the token (the plain
+    // Clerk session token has no email). A token email that disagrees with
+    // the row means a stale token: show no request rather than a guess.
+    const rowEmail = member ? null : await mirroredPrimaryEmail(ctx, identity.subject);
+    const tokenEmail =
+      typeof identity.email === "string" && identity.email.trim() !== ""
+        ? normalizeEmail(identity.email)
+        : null;
+    const request =
+      member || !rowEmail || (tokenEmail !== null && tokenEmail !== rowEmail)
+        ? null
+        : await latestRequest(ctx, identity.subject, rowEmail);
+    return {
+      signedIn: true,
+      mode,
+      platformAdmin: resolved.platformAdmin,
+      member,
+      pendingRequest: request
+        ? { status: request.status, createdAt: request.createdAt }
+        : null,
+    };
+  },
+});
+
+const requestFields = {
+  name: v.string(),
+  company: v.optional(v.string()),
+  role: v.optional(v.string()),
+  note: v.optional(v.string()),
+};
+
+/**
+ * Signed-in only. The email comes from the identity and must match the
+ * verified primary address mirrored from Clerk, never from args.
+ */
+export const requestAccess = mutation({
+  args: requestFields,
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw membershipError("NOT_SIGNED_IN");
+    const email = await confirmedEmailFor(ctx, identity.subject, identity.email);
+    return await recordRequest(ctx, { ...args, userId: identity.subject, email });
+  },
+});
+
+async function recordRequest(
+  ctx: MutationCtx,
+  {
+    userId,
+    email: rawEmail,
+    ...args
+  }: {
+    userId: string;
+    email: string;
+    name: string;
+    company?: string;
+    role?: string;
+    note?: string;
+  },
+) {
+  {
+    const email = normalizeEmail(rawEmail);
+    if (isPlatformAdminUserId(userId) || (await activeMembershipFor(ctx, userId))) {
+      throw appError("ALREADY_A_MEMBER", "You already have access.");
+    }
+    const fields = {
+      name: cleanText(args.name, "name", LIMITS.name, true)!,
+      company: cleanText(args.company, "company", LIMITS.company),
+      role: cleanText(args.role, "job title", LIMITS.role),
+      note: cleanText(args.note, "note", LIMITS.note),
+    };
+
+    const pending = await latestRequest(ctx, userId, email);
+    if (pending?.status === "pending") {
+      // A repeat updates what was given and keeps the rest.
+      const changes = Object.fromEntries(
+        Object.entries(fields).filter(([, value]) => value !== undefined),
+      );
+      await ctx.db.patch(pending._id, changes);
+      return { requestId: pending._id, status: "pending" as const };
+    }
+
+    const now = Date.now();
+    const recent = await ctx.db
+      .query("accessRequests")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .order("desc")
+      .take(REQUESTS_PER_DAY);
+    if (recent.filter((row) => row.createdAt > now - DAY_MS).length >= REQUESTS_PER_DAY) {
+      throw appError("RATE_LIMITED", "You have sent several requests today. Try again tomorrow.");
+    }
+
+    const requestId = await ctx.db.insert("accessRequests", {
+      email,
+      ...fields,
+      userId,
+      status: "pending",
+      createdAt: now,
+    });
+    return { requestId, status: "pending" as const };
+  }
+}
+
+export const listRequests = query({
+  args: { status: v.optional(accessRequestStatusValidator) },
+  handler: async (ctx, { status }) => {
+    await requirePlatformAdmin(ctx);
+    const rows = status
+      ? await ctx.db
+          .query("accessRequests")
+          .withIndex("by_status", (q) => q.eq("status", status))
+          .order("desc")
+          .take(200)
+      : await ctx.db.query("accessRequests").order("desc").take(200);
+    return rows.map((row) => ({
+      requestId: row._id,
+      email: row.email,
+      name: row.name,
+      company: row.company ?? null,
+      role: row.role ?? null,
+      note: row.note ?? null,
+      status: row.status,
+      decidedAt: row.decidedAt ?? null,
+      createdAt: row.createdAt,
+    }));
+  },
+});
+
+export const decideRequest = mutation({
+  args: {
+    requestId: v.id("accessRequests"),
+    decision: decisionValidator,
+    placement: v.optional(placementValidator),
+  },
+  handler: async (ctx, { requestId, decision, placement }) => {
+    const admin = await requirePlatformAdmin(ctx);
+    const request = await ctx.db.get(requestId);
+    if (!request) throw appError("NOT_FOUND", "That request no longer exists.");
+    if (request.status !== "pending") {
+      throw appError("ALREADY_DECIDED", "That request was already decided.");
+    }
+    const now = Date.now();
+    const decided = { decidedBy: admin.userId, decidedAt: now };
+
+    if (decision === "deny") {
+      await ctx.db.patch(requestId, { status: "denied", ...decided });
+      return { status: "denied" as const, workspaceId: null, inviteUrl: null };
+    }
+
+    if (
+      isReservedEmail(request.email) ||
+      (request.userId !== undefined && isPlatformAdminUserId(request.userId))
+    ) {
+      throw appError(
+        "PLATFORM_ADMIN_EMAIL",
+        "Platform admins are seated in the platform workspace automatically.",
+      );
+    }
+    if (request.userId && (await activeMembershipFor(ctx, request.userId))) {
+      throw appError("ALREADY_A_MEMBER", "This person already belongs to a workspace.");
+    }
+
+    // Approval can happen days after submission. Bind the seat to the
+    // still-verified primary identity, in this same transaction.
+    if (request.userId) await confirmedEmailFor(ctx, request.userId, request.email);
+
+    const target = placement ?? {
+      kind: "new_workspace" as const,
+      name: request.company ?? `${request.name} workspace`,
+    };
+    let workspaceId: Id<"workspaces">;
+    let role: "owner" | "admin" | "member";
+    if (target.kind === "new_workspace") {
+      const name = cleanText(target.name, "workspace name", LIMITS.workspaceName, true)!;
+      workspaceId = await ctx.db.insert("workspaces", {
+        name,
+        ownerUserId: request.userId ?? admin.userId,
+        createdAt: now,
+        kind: "company",
+      });
+      role = "owner";
+    } else {
+      const workspace = await ctx.db.get(target.workspaceId);
+      if (!workspace) throw appError("NOT_FOUND", "That workspace no longer exists.");
+      workspaceId = workspace._id;
+      role = target.role;
+    }
+
+    let inviteUrl: string | null = null;
+    if (request.userId) {
+      await activateSeat(ctx, {
+        workspaceId,
+        userId: request.userId,
+        email: request.email,
+        name: request.name,
+        role,
+      });
+    } else {
+      ({ inviteUrl } = await createInviteRow(ctx, {
+        workspaceId,
+        email: request.email,
+        role,
+        invitedBy: admin.userId,
+      }));
+    }
+    await ctx.db.patch(requestId, { status: "approved", ...decided });
+    return { status: "approved" as const, workspaceId, inviteUrl };
+  },
+});

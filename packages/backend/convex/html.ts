@@ -1,11 +1,6 @@
 import { ConvexError, v } from "convex/values";
 
-import {
-  internalMutation,
-  mutation,
-  query,
-  type MutationCtx,
-} from "./_generated/server";
+import { internalMutation, type MutationCtx } from "./_generated/server";
 import {
   applyFindReplaceEdits,
   findReplaceEditValidator,
@@ -16,6 +11,7 @@ import {
   setHtmlBody,
 } from "./artifactContent";
 import { artifactBindingValidator } from "./validators";
+import { query } from "./membership/guard";
 
 const MAX_TITLE_LENGTH = 120;
 

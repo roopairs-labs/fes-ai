@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { SharedTranscript } from "@/components/share/shared-transcript";
+import { ShareAccessGate } from "@/components/team/access-gate-connected";
 import { publicPageMetadata } from "@/lib/seo";
 
 /* The raw markdown transcript of a shared conversation — same public
@@ -26,5 +27,9 @@ export default async function SharedTranscriptPage({
   params: Promise<{ shareId: string }>;
 }) {
   const { shareId } = await params;
-  return <SharedTranscript shareId={shareId} />;
+  return (
+    <ShareAccessGate>
+      <SharedTranscript shareId={shareId} />
+    </ShareAccessGate>
+  );
 }

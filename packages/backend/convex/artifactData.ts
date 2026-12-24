@@ -3,7 +3,6 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
-  action,
   internalMutation,
   internalQuery,
   type ActionCtx,
@@ -20,6 +19,7 @@ import {
 import { isComposioReady } from "./connectors/state";
 import { applyChartBinding } from "./inference/chartBinding";
 import { resolveMcpServerConfigs, type StoredMcpServer } from "./inference/mcpResolve";
+import { action } from "./membership/guard";
 import type { ArtifactBinding } from "./validators";
 
 /**

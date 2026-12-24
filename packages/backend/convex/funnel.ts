@@ -25,7 +25,7 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, mutation } from "./_generated/server";
+import { internalAction, internalMutation } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import {
   fetchBillingCustomer,
@@ -33,6 +33,7 @@ import {
   snapshotIsPaid,
 } from "./inference/billing";
 import { captureServerEvent } from "./posthog";
+import { mutation } from "./membership/guard";
 
 /**
  * Funnel event names. The browser half of this list lives in

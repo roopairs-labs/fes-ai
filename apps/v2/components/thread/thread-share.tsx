@@ -22,6 +22,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { threadSharePath, threadShareUrl } from "@/lib/share";
+import { useTeamAccess } from "@/lib/team-context";
 import { useThreadActions, useThreads } from "@/lib/threads";
 import { runMutation as run, showToast } from "@/lib/toasts";
 import { TOOLBAR_PILL_CLASS } from "./toolbar-pill";
@@ -40,6 +41,9 @@ const COPY_FLASH_MS = 1600;
 
 export function ThreadShare({ threadId }: { threadId: string }) {
   /* Shares the sidebar's thread-list subscription. */
+  const audience = useTeamAccess()?.mode === "public"
+    ? "Anyone with the link can view this chat."
+    : "Any beta member with the link can view this chat, including people outside your company.";
   const threads = useThreads(true);
   const thread = threads?.find((entry) => entry.id === threadId);
   const { share, unshare } = useThreadActions();
@@ -112,7 +116,7 @@ export function ThreadShare({ threadId }: { threadId: string }) {
                 />
                 <div className="min-w-0">
                   <div className="text-[13.5px]/5 font-medium">
-                    Anyone with the link can view
+                    {audience}
                   </div>
                   <div className="mt-0.5 text-[12.5px]/4.5 text-muted-foreground">
                     A live, read-only copy of this conversation, with documents
@@ -184,9 +188,8 @@ export function ThreadShare({ threadId }: { threadId: string }) {
                 Share this conversation
               </div>
               <p className="mt-1 text-[12.5px]/4.5 text-muted-foreground">
-                Creates a public link to a live, read-only view: messages,
-                documents, and visualizations. Thinking, sources, and
-                attachments stay private.
+                {audience} The link shows live, read-only messages, documents and
+                visualizations. Thinking, sources and attachments stay private.
               </p>
               <Button
                 className="mt-3 w-full"

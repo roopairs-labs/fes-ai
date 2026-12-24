@@ -4,7 +4,10 @@ import { freeTierTables } from "./freeTier/tables";
 import { modelKeyTables } from "./modelKeys/tables";
 import { slotTables } from "./slots/tables";
 import { connectorTables } from "./connectors/tables";
+import { procurementTables } from "./procurement/tables";
 import { agentTables } from "./agentKit/tables";
+import { membershipTables } from "./membership/tables";
+import { serviceRequestTables } from "./serviceRequests/tables";
 import {
   composioInstallValidator,
   legacyComposioInstallValidator,
@@ -34,6 +37,9 @@ export default defineSchema({
   ...freeTierTables,
   ...connectorTables,
   ...agentTables,
+  ...procurementTables,
+  ...membershipTables,
+  ...serviceRequestTables,
   threads: defineTable({
     userId: v.string(),
     title: v.string(),

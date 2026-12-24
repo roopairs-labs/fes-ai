@@ -3,10 +3,9 @@ import { ConvexError, v } from "convex/values";
 import {
   internalMutation,
   internalQuery,
-  mutation,
   type MutationCtx,
-  query,
 } from "./_generated/server";
+import { mutation, query } from "./membership/guard";
 import type { Doc, Id } from "./_generated/dataModel";
 
 // Legacy local memory caps. New extraction/search is handled by Supermemory,

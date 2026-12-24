@@ -1,0 +1,96 @@
+import { defineTable } from "convex/server";
+import { v } from "convex/values";
+
+import {
+  accessRequestStatusValidator,
+  membershipStatusValidator,
+  roleValidator,
+  workspaceKindValidator,
+} from "./validators";
+
+/* Team beta membership. All four tables are new, so existing production
+   rows are untouched. One workspace per Service Company; the platform
+   owners (FES_OWNER_EMAILS) also hold an owner seat in "Roopairs". */
+export const membershipTables = {
+  workspaces: defineTable({
+    name: v.string(),
+    ownerUserId: v.string(),
+    createdAt: v.number(),
+    // "platform" marks the single workspace platform admins sit in. The
+    // display name is never used to find it. Optional so a row without it
+    // reads as a company workspace.
+    kind: v.optional(workspaceKindValidator),
+  }).index("by_kind", ["kind"]),
+
+  memberships: defineTable({
+    workspaceId: v.id("workspaces"),
+    userId: v.string(),
+    email: v.string(),
+    name: v.optional(v.string()),
+    role: roleValidator,
+    status: membershipStatusValidator,
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_status", ["userId", "status"])
+    .index("by_workspace", ["workspaceId"])
+    .index("by_workspace_email", ["workspaceId", "email"]),
+
+  accessRequests: defineTable({
+    email: v.string(),
+    name: v.string(),
+    company: v.optional(v.string()),
+    // Job title, not a workspace role.
+    role: v.optional(v.string()),
+    note: v.optional(v.string()),
+    userId: v.optional(v.string()),
+    status: accessRequestStatusValidator,
+    decidedBy: v.optional(v.string()),
+    decidedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_status", ["status"])
+    .index("by_user_email", ["userId", "email"])
+    .index("by_email", ["email"])
+    .index("by_user", ["userId"]),
+
+  invites: defineTable({
+    workspaceId: v.id("workspaces"),
+    email: v.string(),
+    role: roleValidator,
+    tokenHash: v.string(),
+    invitedBy: v.string(),
+    expiresAt: v.number(),
+    acceptedAt: v.optional(v.number()),
+    acceptedBy: v.optional(v.string()),
+    revokedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_token_hash", ["tokenHash"])
+    .index("by_open_grant", ["workspaceId", "email", "acceptedAt", "revokedAt", "expiresAt"])
+    .index("by_workspace", ["workspaceId"])
+    .index("by_email", ["email"]),
+
+  // Mirror of Clerk users from the Svix-verified webhook (convex/clerk.ts),
+  // so email checks never trust an unverifiable JWT claim.
+  clerkUsers: defineTable({
+    subject: v.string(),
+    primaryEmail: v.optional(v.string()),
+    primaryEmailVerified: v.boolean(),
+    // first_name plus last_name from Clerk, for seat and request labels.
+    name: v.optional(v.string()),
+    deleted: v.optional(v.boolean()),
+    eventAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_subject", ["subject"]),
+
+  // Svix message ids already processed, so a redelivery is a no-op.
+  // Pruned after 7 days by the hourly cron.
+  clerkWebhookEvents: defineTable({
+    svixId: v.string(),
+    receivedAt: v.number(),
+  })
+    .index("by_svix_id", ["svixId"])
+    .index("by_received_at", ["receivedAt"]),
+};

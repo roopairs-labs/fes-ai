@@ -1,0 +1,109 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation } from "convex/react";
+import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+
+import { showToast } from "@/lib/toasts";
+import { isTeamAdmin, teamErrorText, type TeamMemberRow } from "@/lib/team-access";
+import { teamApi, type MemberListRow } from "@/lib/team-api";
+import { useTeamAccess } from "@/lib/team-context";
+import { useOptionalQuery } from "@/lib/use-optional-query";
+import {
+  AccessRequestsPanel,
+  InviteForm,
+  InviteLinkResult,
+  MembersTable,
+  PendingInvites,
+  TeamPageFrame,
+} from "./team-parts";
+
+function toRow(row: MemberListRow): TeamMemberRow {
+  return {
+    membershipId: row.membershipId,
+    userId: row.userId,
+    email: row.email,
+    name: row.name ?? null,
+    role: row.role,
+  };
+}
+
+function fail(err: unknown) {
+  showToast(teamErrorText(err, "That didn't work. Try again."));
+}
+
+/** /team: the caller's own workspace, plus access requests for the
+ *  platform admin. Every call is checked again on the server. */
+export function TeamView() {
+  const access = useTeamAccess();
+  const member = access?.member ?? null;
+  const platformAdmin = access?.platformAdmin === true;
+  const admin = isTeamAdmin(member?.role);
+
+  const members = useOptionalQuery(teamApi.listMembers, member ? {} : "skip", "team-members");
+  const invites = useOptionalQuery(teamApi.listInvites, admin ? {} : "skip", "team-invites");
+  const requests = useOptionalQuery(teamApi.listRequests, platformAdmin ? { status: "pending" } : "skip", "access-requests");
+  const workspaces = useOptionalQuery(teamApi.listWorkspaces, platformAdmin ? {} : "skip", "workspaces");
+
+  const setRole = useMutation(teamApi.setRole);
+  const removeMember = useMutation(teamApi.removeMember);
+  const createInvite = useMutation(teamApi.createInvite);
+  const revokeInvite = useMutation(teamApi.revokeInvite);
+  const decideRequest = useMutation(teamApi.decideRequest);
+  /* Approving someone who never signed in returns an invite link instead
+     of seating them; the admin copies it to them (no email is sent). */
+  const [approvedLink, setApprovedLink] = useState<{ email: string; url: string } | null>(null);
+
+  const rows = (members ?? []).map(toRow);
+  // Role rules need to know which row is the caller: the server flags it.
+  const self = members?.find((row) => row.isYou);
+  const actor = { userId: self?.userId ?? "", role: member?.role ?? "member" };
+
+  return (
+    <TeamPageFrame
+      title={member ? member.workspaceName : "Team"}
+      description="Your Service Company's workspace: who's on it and what they can do."
+    >
+      {!member && !platformAdmin && (
+        <p className="text-sm text-muted-foreground">You&apos;re not on a team yet.</p>
+      )}
+      {member && members === undefined && <p className="text-sm text-muted-foreground">Loading members</p>}
+      {member && members && (
+        <MembersTable
+          members={rows}
+          actor={actor}
+          onSetRole={(row, role) => void setRole({ membershipId: row.membershipId as Id<"memberships">, role }).catch(fail)}
+          onRemove={(row) => void removeMember({ membershipId: row.membershipId as Id<"memberships"> }).catch(fail)}
+        />
+      )}
+      {admin && <InviteForm onCreate={(args) => createInvite(args)} />}
+      {admin && invites && (
+        <PendingInvites invites={invites} onRevoke={(invite) => void revokeInvite({ inviteId: invite.inviteId }).catch(fail)} />
+      )}
+      {platformAdmin && approvedLink && (
+        <section aria-label="Invite link for the approved request">
+          <p className="mb-2 px-1 text-[13px] text-muted-foreground">
+            {approvedLink.email} hasn&apos;t signed in yet. Send them this link to join:
+          </p>
+          <div className="rounded-lg border border-border">
+            <InviteLinkResult url={approvedLink.url} />
+          </div>
+        </section>
+      )}
+      {platformAdmin && (
+        <AccessRequestsPanel
+          requests={requests ?? []}
+          workspaces={workspaces ?? []}
+          onDecide={(request, decision, placement) =>
+            void decideRequest({ requestId: request.requestId, decision, ...(placement ? { placement } : {}) })
+              .then((result) => {
+                showToast(decision === "approve" ? `${request.email} approved` : `${request.email} denied`);
+                setApprovedLink(result.inviteUrl ? { email: request.email, url: result.inviteUrl } : null);
+              })
+              .catch(fail)
+          }
+        />
+      )}
+    </TeamPageFrame>
+  );
+}

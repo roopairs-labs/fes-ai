@@ -4,12 +4,10 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
-  action,
   internalAction,
   internalMutation,
   internalQuery,
   type MutationCtx,
-  query,
   type QueryCtx,
 } from "./_generated/server";
 import { isPaidCustomer } from "./inference/billing";
@@ -19,6 +17,7 @@ import {
   isSupermemoryConfigured,
   supermemoryContainerTagForUser,
 } from "./supermemory";
+import { action, query } from "./membership/guard";
 
 // One index per rolling 24h, per user, on paid plans.
 export const INDEX_COOLDOWN_MS = 24 * 60 * 60 * 1000;

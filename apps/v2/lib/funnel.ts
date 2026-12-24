@@ -7,6 +7,7 @@
    against the same distinct id, so PostHog reads them as one journey. */
 
 import { ANALYTICS_EVENTS, captureEvent, captureEventOnce } from "./posthog";
+import { redactTelemetryString } from "./telemetry";
 
 /** Where a person was standing when the paywall came into view. */
 export type PaywallSource =
@@ -40,10 +41,12 @@ export function captureVisitorLanded(path: string, signedIn: boolean) {
     // Storage can be denied outright (private mode, locked-down browsers).
     // Better a duplicate landing than a funnel with no first step.
   }
+  // The landing page is often an invitation link, whose path is the secret.
+  const referrer = typeof document === "undefined" ? "" : document.referrer;
   captureEvent(ANALYTICS_EVENTS.visitorLanded, {
-    path,
+    path: redactTelemetryString(path),
     signed_in: signedIn,
-    referrer: typeof document === "undefined" ? undefined : document.referrer,
+    referrer: referrer ? redactTelemetryString(referrer) : undefined,
   });
 }
 

@@ -68,3 +68,12 @@ describe("signed-out paths in test mode", () => {
     }
   });
 });
+
+describe("team beta paths", () => {
+  test("invite links and request access never sign in as the shared test user", () => {
+    expect(skipsDemoSignIn("/invite/abc123")).toBe(true);
+    expect(skipsDemoSignIn("/request-access")).toBe(true);
+    expect(skipsDemoSignIn("/team")).toBe(false);
+    expect(skipsDemoSignIn("/requests")).toBe(false);
+  });
+});

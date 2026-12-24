@@ -1,0 +1,309 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { describe, expect, test } from "vitest";
+import { api } from "../_generated/api";
+import schema from "../schema";
+import { readCatalog } from "./catalog";
+
+const modules = import.meta.glob("/convex/**/*.ts");
+function user(subject: string) {
+  return {
+    subject,
+    name: subject,
+    email: `${subject}@example.test`,
+    emailVerified: true,
+    issuer: "https://beta.test",
+    tokenIdentifier: `https://beta.test|${subject}`,
+  };
+}
+async function fixture() {
+  const t = convexTest(schema, modules);
+  const { workspaceId, elsewhere, seat } = await t.run(async (ctx) => {
+    const now = Date.now();
+    const workspaceId = await ctx.db.insert("workspaces", {
+      ownerUserId: "alice",
+      name: "North",
+      createdAt: now,
+    });
+    const elsewhere = await ctx.db.insert("workspaces", {
+      ownerUserId: "chris",
+      name: "South",
+      createdAt: now,
+    });
+    const add = async (
+      userId: string,
+      role: "owner" | "member" | "admin",
+      workspace = workspaceId,
+    ) =>
+      ctx.db.insert("memberships", {
+        workspaceId: workspace,
+        userId,
+        email: user(userId).email,
+        role,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+    await add("alice", "owner");
+    await add("chris", "owner", elsewhere);
+    await add("devon", "admin");
+    const seat = await add("bob", "member");
+    return { workspaceId, elsewhere, seat };
+  });
+  const args = {
+    workspaceId,
+    title: "Battery",
+    url: "https://www.homedepot.com/p/battery/123456789?tracking=removed",
+    shipTo: "Warehouse",
+    quantity: 2,
+    maxCents: 30000,
+    requestKey: "beta-order-0001",
+  };
+  return {
+    t,
+    seat,
+    workspaceId,
+    elsewhere,
+    args,
+    alice: t.withIdentity(user("alice")),
+    bob: t.withIdentity(user("bob")),
+    chris: t.withIdentity(user("chris")),
+    devon: t.withIdentity(user("devon")),
+  };
+}
+const { request, transition, overview, listOrders } = api.procurement;
+async function orders(client: Awaited<ReturnType<typeof fixture>>["bob"]) {
+  const { workspaceId } = await client.query(overview, {});
+  return (
+    await client.query(listOrders, {
+      workspaceId,
+      paginationOpts: { numItems: 25, cursor: null },
+    })
+  ).page;
+}
+describe("team procurement", () => {
+  test("receipt links resolve only for current team members, even off the first page", async () => {
+    const { t, seat, workspaceId, elsewhere, alice, bob, chris, args } = await fixture();
+    const id = await bob.mutation(request, args);
+    await bob.mutation(request, { ...args, requestKey: "next-order" });
+    const first = await alice.query(listOrders, {
+      workspaceId, paginationOpts: { numItems: 1, cursor: null },
+    });
+    expect(first.page[0]._id).not.toEqual(id);
+    const read = api.procurement.orderById;
+    expect((await alice.query(read, { workspaceId, id }))?._id).toBe(id);
+    expect(await alice.query(read, { workspaceId, id: "bad" })).toBeNull();
+    expect(await alice.query(read, { workspaceId, id: workspaceId })).toBeNull();
+    for (const ws of [workspaceId, elsewhere]) {
+      expect(await chris.query(read, { workspaceId: ws, id })).toBeNull();
+    }
+    await t.run((ctx) => ctx.db.patch(seat, { status: "removed" }));
+    await expect(bob.query(read, { workspaceId, id })).rejects.toThrow();
+    await expect(t.query(read, { workspaceId, id })).rejects.toThrow();
+  });
+  test("a retry cannot duplicate or silently change a request", async () => {
+    const { bob, args } = await fixture();
+    const id = await bob.mutation(request, args);
+    expect(await bob.mutation(request, args)).toEqual(id);
+    await expect(
+      bob.mutation(request, { ...args, quantity: 3 }),
+    ).rejects.toThrow();
+    const data = { orders: await orders(bob) };
+    expect(data.orders).toHaveLength(1);
+    expect(data.orders[0].url).not.toContain("?");
+  });
+  test("separate workspaces, logged out, unapproved and removed users", async () => {
+    const { t, seat, workspaceId, elsewhere, args, bob, chris } =
+      await fixture();
+    const id = await bob.mutation(request, args);
+    expect(await orders(chris)).toHaveLength(0);
+    for (const ws of [workspaceId, elsewhere])
+      await expect(
+        chris.mutation(transition, { workspaceId: ws, id, event: "approve" }),
+      ).rejects.toThrow();
+    await expect(chris.mutation(request, args)).rejects.toThrow();
+    await t.run(async (ctx) => ctx.db.patch(seat, { status: "removed" }));
+    for (const client of [t, t.withIdentity(user("stranger")), bob]) {
+      await expect(client.query(overview, {})).rejects.toThrow();
+      await expect(client.mutation(request, args)).rejects.toThrow();
+      await expect(
+        client.mutation(transition, { workspaceId, id, event: "cancel" }),
+      ).rejects.toThrow();
+    }
+  });
+  test("approving never places an order; receipts and tracking require authorized transitions", async () => {
+    const { workspaceId, args, alice, devon, bob } = await fixture();
+    const id = await bob.mutation(request, args);
+    const target = { workspaceId, id };
+    await expect(
+      bob.mutation(transition, { ...target, event: "approve" }),
+    ).rejects.toThrow();
+    await expect(
+      alice.mutation(transition, { ...target, event: "deliver" }),
+    ).rejects.toThrow();
+    await devon.mutation(transition, { ...target, event: "approve" });
+    expect((await orders(bob))[0].status).toBe("approved");
+    await expect(
+      bob.mutation(transition, { ...target, event: "cancel" }),
+    ).rejects.toThrow();
+    await expect(
+      devon.mutation(transition, { ...target, event: "approve" }),
+    ).rejects.toThrow();
+    await expect(
+      devon.mutation(transition, {
+        ...target,
+        event: "record",
+        orderNumber: "A",
+        totalCents: 30001,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      alice.mutation(transition, {
+        ...target,
+        event: "record",
+        orderNumber: "A",
+        totalCents: 20000,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      alice.mutation(transition, { ...target, event: "cancel" }),
+    ).rejects.toThrow();
+    await devon.mutation(transition, {
+      ...target,
+      event: "record",
+      orderNumber: "A",
+      totalCents: 20000,
+    });
+    await alice.mutation(transition, {
+      ...target,
+      event: "ship",
+      carrier: "UPS",
+      trackingNumber: "ABC",
+    });
+    await devon.mutation(transition, { ...target, event: "deliver" });
+    const order = (await orders(bob))[0];
+    expect(order.history.map((e) => e.status)).toEqual([
+      "requested",
+      "approved",
+      "ordered",
+      "shipped",
+      "delivered",
+    ]);
+    expect(order.trackingNumber).toEqual("ABC");
+  });
+  test("older approvals remain reachable and a foreign workspace cursor cannot choose another company", async () => {
+    const { bob, chris, args, workspaceId } = await fixture();
+    const first = await bob.mutation(request, {
+      ...args,
+      shipTo: "Front door\nUnit 12",
+    });
+    await bob.mutation(request, { ...args, requestKey: "order-002" });
+    const page1 = {
+      workspaceId,
+      paginationOpts: { numItems: 1, cursor: null },
+    };
+    const page = await bob.query(listOrders, page1);
+    expect(page.isDone).toBe(false);
+    const next = {
+      workspaceId,
+      paginationOpts: { numItems: 1, cursor: page.continueCursor },
+    };
+    expect((await bob.query(listOrders, next)).page[0]).toMatchObject({
+      _id: first,
+      shipTo: "Front door Unit 12",
+    });
+    await expect(chris.query(listOrders, next)).rejects.toThrow();
+  });
+  test("rejects untrusted links, invalid quantities and non-integer money", async () => {
+    const { bob, args } = await fixture();
+    for (const input of [
+      { url: "https://www.homedepot.com.example.test/p/123456789" },
+      { maxCents: 0.5 },
+      { quantity: 0 },
+      { quantity: 1.2 },
+    ])
+      await expect(
+        bob.mutation(request, { ...args, ...input }),
+      ).rejects.toThrow();
+  });
+  test("catalog only links to canonical product pages for the chosen store", () => {
+    const item = {
+      url: "https://www.amazon.com/dp/B012345678?tag=abc",
+      title: "Battery",
+      price_cents: 599,
+    };
+    const raw =
+      "data: " +
+      JSON.stringify({
+        result: {
+          structuredContent: {
+            results: [item, item, { ...item, url: "https://example.com" }],
+          },
+        },
+      });
+    expect(readCatalog(raw, "amazon")).toEqual([
+      {
+        title: "Battery",
+        priceCents: 599,
+        url: "https://www.amazon.com/dp/B012345678",
+      },
+    ]);
+    expect(readCatalog(raw, "lowes")).toEqual([]);
+  });
+});
+
+describe("manual checkout reconciliation", () => {
+  const { reconcile, orderById } = api.procurement;
+  const unpaid = { kind: "not_placed", confirmed: true } as const;
+  const paid = { kind: "paid", confirmed: true, orderNumber: "From receipt", totalCents: 30000 } as const;
+  test.each(["remove", "demote"])("%s: owner reconciles once without changing the buyer", async (change) => {
+    const { alice, bob, devon, chris, workspaceId, args } = await fixture();
+    const id = await bob.mutation(request, args);
+    const target = { workspaceId, id };
+    await devon.mutation(transition, { ...target, event: "approve" });
+    const seat = (await alice.query(api.membership.members.list, {})).find((row) => row.userId === "devon")!;
+    const membershipId = seat.membershipId;
+    if (change === "remove") await alice.mutation(api.membership.members.remove, { membershipId });
+    else await alice.mutation(api.membership.members.setRole, { membershipId, role: "member" });
+    expect((await alice.query(orderById, target))?.recovery).toBe("abandoned");
+    expect((await bob.query(orderById, target))?.recovery).toBeNull();
+    for (const other of [devon, chris, bob]) {
+      await expect(other.mutation(reconcile, { ...target, resolution: paid })).rejects.toThrow();
+    }
+    const resolution = change === "remove" ? paid : unpaid;
+    await alice.mutation(reconcile, { ...target, resolution });
+    await expect(alice.mutation(reconcile, { ...target, resolution })).rejects.toThrow();
+    const order = await bob.query(orderById, target);
+    expect(order?.status).toBe(change === "remove" ? "ordered" : "cancelled");
+    expect(order?.buyerId).toBe("devon");
+    expect(order?.history.at(-1)).toMatchObject({ by: "alice", reconciled: true });
+    expect(order?.recovery).toBeNull();
+  });
+  test("active buyer stays exclusive; only a confirmed overage can be logged as an exception", async () => {
+    const { alice, bob, devon, workspaceId, args } = await fixture();
+    const id = await bob.mutation(request, args);
+    const target = { id, workspaceId };
+    await devon.mutation(transition, { ...target, event: "approve" });
+    expect((await alice.query(orderById, target))?.recovery).toBe("over_limit");
+    expect((await devon.query(orderById, target))?.recovery).toBeNull();
+    const extra = { ...paid, totalCents: 30001 };
+    for (const resolution of [unpaid, paid, { ...extra, orderNumber: " " }, { ...extra, totalCents: 30000.1 }, { ...extra, totalCents: 100000001 }]) {
+      await expect(alice.mutation(reconcile, { ...target, resolution })).rejects.toThrow();
+    }
+    await expect(devon.mutation(reconcile, { ...target, resolution: extra })).rejects.toThrow();
+    await expect(alice.mutation(reconcile, { ...target, resolution: { ...extra, confirmed: false as never } })).rejects.toThrow();
+    await alice.mutation(reconcile, { ...target, resolution: extra });
+    expect(await bob.query(orderById, target)).toMatchObject({ status: "ordered", maxCents: 30000, totalCents: 30001, buyerId: "devon" });
+    await expect(devon.mutation(transition, { ...target, event: "cancel" })).rejects.toThrow();
+  });
+});
+
+test("plain Clerk sessions show who requested and who owns checkout", async () => {
+  const { t, workspaceId, seat, args } = await fixture();
+  await t.run((ctx) => ctx.db.patch(seat, { name: "Bob Example" }));
+  const id = await t.withIdentity({ subject: "bob" }).mutation(request, args);
+  await t.withIdentity({ subject: "devon" }).mutation(transition, { workspaceId, id, event: "approve" });
+  const order = await t.run((ctx) => ctx.db.get(id));
+  expect(order?.requesterName).toBe("Bob Example");
+  expect(order?.history.at(-1)?.by).toBe("devon@example.test");
+});

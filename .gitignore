@@ -32,3 +32,15 @@ apps/*/.output/
 # Per-machine agent state (shared skills under .claude/skills stay tracked)
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+
+# Third-party agent skills fetched locally by scripts/agent-skills/sync.ts.
+# The pinned manifest is tracked; the fetched copies are not redistributed.
+.agents/reference-skills/
+.agents/skills/clerk-nextjs-patterns/
+.agents/skills/clerk-testing/
+.agents/skills/convex-test/
+.agents/skills/convex-authz/
+.claude/skills/clerk-nextjs-patterns
+.claude/skills/clerk-testing
+.claude/skills/convex-test
+.claude/skills/convex-authz

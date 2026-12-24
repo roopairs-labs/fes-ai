@@ -48,9 +48,11 @@ export function demoUserId(env: Env): string | null {
 
 /* Paths a signed-out visitor reaches as they are, even in test mode: the
    sign-in flow itself, APIs, shared links, and public pages like /connect
-   that must read the same signed in or out. */
+   that must read the same signed in or out. Team beta invite links and the
+   request-access page must sign in as the real invitee, never the shared
+   test user. */
 const DEMO_SKIP =
-  /^\/(try|sso-callback|api|_next|share|doc|visual|artifact-frame|connect)(\/|$)/;
+  /^\/(try|sso-callback|api|_next|share|doc|visual|artifact-frame|connect|invite|request-access)(\/|$)/;
 
 /** True when test mode should leave this path alone instead of sending a
  *  signed-out visitor through /try. */

@@ -1,0 +1,235 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { IconCircleCheckFilled, IconPhoneFilled } from "@tabler/icons-react";
+import {
+  LIMITS,
+  normalizeServiceRequest,
+  SERVICE_REQUEST_URGENCIES,
+  URGENCY_LABELS,
+  type ServiceRequestCompany,
+  type ServiceRequestInput,
+  type ServiceRequestUrgency,
+} from "@whirl/backend/convex/serviceRequests/validators";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { telHref } from "@/components/thread/fes/fes-format";
+import { NOT_SENT_LINE, RECORDED_LINE } from "./request-copy";
+
+/* The Request service form. Prefilled from the card (company, phone, and
+   brand or ZIP when the search had them); the person fills the rest and
+   clicks Submit. Nothing here submits on its own: no effect calls onSubmit,
+   only the form's submit event does. */
+
+export type RequestPrefill = {
+  equipment?: string;
+  brand?: string;
+  model?: string;
+  zip?: string;
+};
+
+export type RequestFields = {
+  equipment: string;
+  brand: string;
+  model: string;
+  problem: string;
+  urgency: ServiceRequestUrgency | "";
+  siteName: string;
+  zip: string;
+  contactName: string;
+  contactPhone: string;
+};
+
+export function initialFields(prefill: RequestPrefill = {}, contactName = ""): RequestFields {
+  return {
+    equipment: prefill.equipment ?? "",
+    brand: prefill.brand ?? "",
+    model: prefill.model ?? "",
+    problem: "",
+    urgency: "",
+    siteName: "",
+    zip: prefill.zip ?? "",
+    contactName,
+    contactPhone: "",
+  };
+}
+
+/** The create args, or the first problem to show. Same rules as the server. */
+export function buildRequest(
+  fields: RequestFields,
+  company: ServiceRequestCompany,
+): { ok: true; value: ServiceRequestInput } | { ok: false; message: string } {
+  if (!fields.urgency) return { ok: false, message: "Pick how urgent it is." };
+  const checked = normalizeServiceRequest({
+    company,
+    equipment: fields.equipment,
+    brand: fields.brand,
+    model: fields.model,
+    problem: fields.problem,
+    urgency: fields.urgency,
+    siteName: fields.siteName,
+    zip: fields.zip,
+    contactName: fields.contactName,
+    contactPhone: fields.contactPhone,
+  });
+  return checked.ok ? checked : { ok: false, message: checked.message };
+}
+
+export function CallCompany({ company }: { company: ServiceRequestCompany }) {
+  const tel = telHref(company.phone ?? null);
+  if (!tel) return <span className="text-[13px] text-muted-foreground">No phone on file for {company.name}.</span>;
+  return (
+    <a href={tel} className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
+      <IconPhoneFilled size={14} />
+      Call {company.name}
+    </a>
+  );
+}
+
+export function RequestRecorded({ company, onDone }: { company: ServiceRequestCompany; onDone: () => void }) {
+  return (
+    <div className="flex flex-col items-start gap-2" role="status">
+      <IconCircleCheckFilled size={24} />
+      <p className="text-sm font-medium">{RECORDED_LINE}</p>
+      <p className="text-[13px] text-muted-foreground">{NOT_SENT_LINE}</p>
+      <CallCompany company={company} />
+      <Button onClick={onDone} className="mt-2 self-end">
+        Done
+      </Button>
+    </div>
+  );
+}
+
+const FIELD = "flex flex-col gap-1 text-[13px]";
+
+export function RequestServiceForm({
+  company,
+  prefill,
+  defaultContactName = "",
+  onSubmit,
+  onCancel,
+}: {
+  company: ServiceRequestCompany;
+  prefill?: RequestPrefill;
+  defaultContactName?: string;
+  onSubmit: (value: ServiceRequestInput) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [fields, setFields] = useState<RequestFields>(() => initialFields(prefill, defaultContactName));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (key: keyof RequestFields) => (event: { target: { value: string } }) =>
+    setFields((prev) => ({ ...prev, [key]: event.target.value }));
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const built = buildRequest(fields, company);
+    if (!built.ok) {
+      setError(built.message);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await onSubmit(built.value);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save that. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3" aria-label={`Request service from ${company.name}`}>
+      <div className="rounded-lg bg-foreground/[0.04] px-3 py-2">
+        <div className="text-sm font-medium">{company.name}</div>
+        {company.sourceLabel && <div className="text-[12px] text-muted-foreground">{company.sourceLabel}</div>}
+        <div className="mt-1">
+          <CallCompany company={company} />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className={FIELD + " col-span-2"}>
+          Equipment
+          <Input name="equipment" required maxLength={LIMITS.equipment} value={fields.equipment} onChange={set("equipment")} placeholder="Walk-in cooler" />
+        </label>
+        <label className={FIELD}>
+          Brand
+          <Input name="brand" maxLength={LIMITS.brand} value={fields.brand} onChange={set("brand")} />
+        </label>
+        <label className={FIELD}>
+          Model
+          <Input name="model" maxLength={LIMITS.model} value={fields.model} onChange={set("model")} />
+        </label>
+      </div>
+      <label className={FIELD}>
+        What&apos;s wrong?
+        <textarea
+          name="problem"
+          required
+          rows={3}
+          maxLength={LIMITS.problem}
+          value={fields.problem}
+          onChange={set("problem")}
+          className="w-full rounded-lg bg-transparent px-3 py-2 text-sm ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      </label>
+      <fieldset className="flex flex-col gap-1 text-[13px]">
+        <legend className="mb-1">How urgent?</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {SERVICE_REQUEST_URGENCIES.map((urgency) => (
+            <label
+              key={urgency}
+              className="flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ring-border has-checked:bg-foreground has-checked:text-surface"
+            >
+              <input
+                type="radio"
+                name="urgency"
+                value={urgency}
+                checked={fields.urgency === urgency}
+                onChange={set("urgency")}
+                className="sr-only"
+              />
+              {URGENCY_LABELS[urgency]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="grid grid-cols-2 gap-2">
+        <label className={FIELD}>
+          Site name
+          <Input name="siteName" maxLength={LIMITS.siteName} value={fields.siteName} onChange={set("siteName")} />
+        </label>
+        <label className={FIELD}>
+          ZIP
+          <Input name="zip" required inputMode="numeric" maxLength={10} value={fields.zip} onChange={set("zip")} />
+        </label>
+        <label className={FIELD}>
+          Contact name
+          <Input name="contactName" required maxLength={LIMITS.contactName} value={fields.contactName} onChange={set("contactName")} />
+        </label>
+        <label className={FIELD}>
+          Contact phone
+          <Input name="contactPhone" required type="tel" maxLength={LIMITS.contactPhone} value={fields.contactPhone} onChange={set("contactPhone")} />
+        </label>
+      </div>
+      <p className="text-[12.5px] text-muted-foreground">
+        Submitting records this request for your team. {NOT_SENT_LINE}
+      </p>
+      {error && (
+        <p role="alert" className="text-[13px] text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={busy}>
+          {busy ? "Saving" : "Submit request"}
+        </Button>
+      </div>
+    </form>
+  );
+}

@@ -1,0 +1,144 @@
+// @ts-expect-error Bun provides this module to its test runner; the Next app
+// intentionally does not include Bun's ambient types in its client tsconfig.
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import type { InvitePreview, InviteState, TeamMemberRow } from "@/lib/team-access";
+import { InviteCard } from "./invite-card";
+import { AccessRequestCard, InviteForm, InviteLinkResult, MembersTable, OWNER_RULES } from "./team-parts";
+
+const text = (markup: string) =>
+  markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+const noop = () => {};
+
+const preview: InvitePreview = { workspaceName: "Acme Kitchens", email: "jordan@acme.com", role: "admin", status: "valid" };
+const card = (state: InviteState, p: InvitePreview | null = preview) =>
+  renderToStaticMarkup(
+    <InviteCard state={state} preview={p} onAccept={noop} onSignIn={noop} onSignOut={noop} onContinue={noop} />,
+  );
+
+describe("invite page states", () => {
+  test("ready shows workspace, masked email, role and an Accept button", () => {
+    const out = text(card("ready"));
+    expect(out).toContain("Join Acme Kitchens");
+    expect(out).toContain("jo***@acme.com");
+    expect(out).not.toContain("jordan@acme.com");
+    expect(out).toContain("Admin");
+    expect(out).toContain("Accept invite");
+  });
+
+  test("signed out asks to sign in before accepting", () => {
+    const out = text(card("sign_in"));
+    expect(out).toContain("Sign in to accept");
+    expect(out).not.toContain("Accept invite");
+  });
+
+  for (const [state, line] of [
+    ["expired", "This invite expired"],
+    ["used", "This invite was already used"],
+    ["revoked", "This invite was cancelled"],
+    ["wrong_email", "Wrong account"],
+    ["unavailable", "Couldn't load this invite"],
+  ] as const) {
+    test(`${state} explains itself and offers no Accept`, () => {
+      const out = text(card(state));
+      expect(out).toContain(line);
+      expect(out).not.toContain("Accept invite");
+      expect(out).not.toContain("\u2014");
+    });
+  }
+
+  test("a bad token says not found without a workspace name", () => {
+    const out = text(card("missing", null));
+    expect(out).toContain("Invite not found");
+    expect(out).not.toContain("Join");
+  });
+});
+
+describe("team members table", () => {
+  const members: TeamMemberRow[] = [
+    { membershipId: "m1", userId: "o", email: "owner@acme.com", name: "Olive Owner", role: "owner" },
+    { membershipId: "m2", userId: "a", email: "admin@acme.com", name: "Adam Admin", role: "admin" },
+    { membershipId: "m3", userId: "m", email: "mem@acme.com", name: null, role: "member" },
+  ];
+  const table = (actor: { userId: string; role: "owner" | "admin" | "member" }) =>
+    renderToStaticMarkup(<MembersTable members={members} actor={actor} onSetRole={noop} onRemove={noop} />);
+
+  test("a member sees names, emails and roles but no controls", () => {
+    const markup = table({ userId: "m", role: "member" });
+    expect(markup).not.toContain("<select");
+    expect(text(markup)).not.toContain("Remove");
+    expect(text(markup)).toContain("owner@acme.com");
+    expect(text(markup)).toContain("mem"); // name falls back to the email's name part
+  });
+
+  test("an admin can change members but sees owners locked, with the rule", () => {
+    const markup = table({ userId: "a", role: "admin" });
+    expect(markup).toContain('aria-label="Role for mem@acme.com"');
+    expect(markup).not.toContain('aria-label="Role for owner@acme.com"');
+    expect(markup).not.toContain('aria-label="Role for admin@acme.com"'); // themself
+    expect(text(markup)).toContain("Only an owner can change an owner.");
+    expect(text(markup)).toContain("This is you.");
+    expect(text(markup)).toContain(OWNER_RULES);
+    // Nobody hands out owner from the table.
+    expect(markup).not.toContain('<option value="owner"');
+  });
+
+  test("an owner can change and remove everyone else", () => {
+    const markup = table({ userId: "o", role: "owner" });
+    expect(markup).toContain('aria-label="Role for admin@acme.com"');
+    expect(text(markup).match(/Remove/g)?.length).toBe(2);
+  });
+});
+
+describe("invites and access requests", () => {
+  test("the invite form says no email is sent and offers admin or member only", () => {
+    const markup = renderToStaticMarkup(<InviteForm onCreate={async () => ({ inviteUrl: "x" })} />);
+    expect(text(markup)).toContain("No email is sent");
+    expect(markup).toContain('<option value="member"');
+    expect(markup).toContain('<option value="admin"');
+    expect(markup).not.toContain('<option value="owner"');
+  });
+
+  test("an invite link is shown read-only with a copy button", () => {
+    const markup = renderToStaticMarkup(<InviteLinkResult url="https://fes.ai/invite/tok" />);
+    expect(markup).toContain('value="https://fes.ai/invite/tok"');
+    expect(markup).toMatch(/readonly/i);
+    expect(text(markup)).toContain("Copy link");
+  });
+
+  test("an access request offers new company (prefilled), existing workspace and deny", () => {
+    const markup = renderToStaticMarkup(
+      <AccessRequestCard
+        request={{
+          requestId: "r1" as never,
+          email: "new@bayco.com",
+          name: "Nia",
+          company: "Bay Co",
+          role: null,
+          note: null,
+          status: "pending",
+          decidedAt: null,
+          createdAt: 1,
+        }}
+        workspaces={[
+          {
+            workspaceId: "w1" as never,
+            name: "Acme Kitchens",
+            kind: "company",
+            ownerEmail: null,
+            memberCount: 1,
+            createdAt: 1,
+          },
+        ]}
+        onDecide={noop}
+      />,
+    );
+    const out = text(markup);
+    expect(out).toContain("New company");
+    expect(out).toContain("Existing workspace");
+    expect(out).toContain("Approve as owner");
+    expect(out).toContain("Deny");
+    expect(markup).toContain('value="Bay Co"');
+  });
+});
