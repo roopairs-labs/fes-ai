@@ -509,6 +509,9 @@ export const listAttachmentsPage = queryGeneric({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, { threadId, paginationOpts }) => {
+    /* Asks for "post" (owner only) on purpose, not "read": this list hands
+       out storage URLs. Readers see attachment names in the reader payload
+       and download through the access-checked /sharing/attachment route. */
     await getOwnedThread(ctx, threadId);
     const result = await ctx.db
       .query("messages")
