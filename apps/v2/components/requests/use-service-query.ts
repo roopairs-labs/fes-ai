@@ -11,7 +11,7 @@ export function useServiceQuery<Q extends FunctionReference<"query">>(
   query: Q, args: FunctionArgs<Q> | "skip",
 ): FunctionReturnType<Q> | Error | undefined {
   const key = optionalQueryKey(query, args);
-  const queries = useMemo<RequestForQueries>(() => {
+  const queries = useMemo((): RequestForQueries => {
     if (args === "skip") return {};
     return { service: { query, args } };
     // Convex references are proxies. The key tracks the function name and arguments.
