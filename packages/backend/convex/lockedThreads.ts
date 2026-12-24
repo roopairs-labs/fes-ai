@@ -1,7 +1,8 @@
 import { ConvexError, v } from "convex/values";
 
+import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
-import { mayDeleteStoredFile } from "./uploads/ownership";
+import { releaseThreadFiles } from "./uploads/ownership";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
@@ -235,19 +236,19 @@ async function scrubUnsealable(ctx: any, threadId: string) {
       .collect(),
   ]);
 
-  for (const message of messages) {
-    for (const attachment of message.attachments ?? []) {
-      if (!attachment.storageId) continue;
-      // Never deletes a file recorded as someone else's (uploads/ownership.ts).
-      if (!(await mayDeleteStoredFile(ctx, message.userId, attachment.storageId))) continue;
-      try {
-        await ctx.storage.delete(attachment.storageId);
-      } catch {
-        // Already gone, or shared with a branched copy — never block the lock
-        // on a stale blob id.
-      }
-    }
-  }
+  // Deletes the bytes only when they are this person's and no other chat
+  // (a branch, a re-send) still shows them; otherwise just drops this chat's
+  // reference (uploads/ownership.ts).
+  await releaseThreadFiles(
+    ctx,
+    threadId as Id<"threads">,
+    messages.flatMap((message: any) =>
+      (message.attachments ?? []).map((attachment: any) => ({
+        userId: message.userId,
+        storageId: attachment.storageId,
+      })),
+    ),
+  );
 
   await Promise.all([
     ...docs.map(async (doc: any) => {

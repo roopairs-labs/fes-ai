@@ -18,6 +18,15 @@ export const uploadTables = {
      *  sweep skips it; released on send, cancel, drop or chat delete. Unset
      *  (not 0) when the last hold goes, so the sweep index sees it again. */
     queuedHolds: v.optional(v.number()),
+    /** Every chat a message has put this file in (send, branch copy,
+     *  generated image), so a lock or purge in one chat can see the others.
+     *  Set to [] on rows written since this field shipped; a row without it
+     *  predates tracking and gets a bounded scan of the chat's branches
+     *  instead (releaseThreadFiles). Stale entries only keep bytes longer. */
+    threadIds: v.optional(v.array(v.id("threads"))),
+    /** Set once a file is in more than MAX_TRACKED_THREADS chats. A lock or
+     *  purge then never deletes its bytes. */
+    threadsOverflow: v.optional(v.boolean()),
   })
     .index("by_storage", ["storageId"])
     .index("by_sweepable", ["attachedAt", "queuedHolds", "claimedAt"]),

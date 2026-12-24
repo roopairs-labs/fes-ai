@@ -6,6 +6,7 @@ import {
 } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import {
   createDocumentBody,
   createHtmlBody,
@@ -24,7 +25,7 @@ import { modelKeyValidator } from "./validators";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
-import { mayDeleteStoredFile } from "./uploads/ownership";
+import { recordFileThreads, releaseThreadFiles } from "./uploads/ownership";
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -684,17 +685,19 @@ async function purgeThreadCompletely(ctx: any, threadId: string) {
       .collect(),
   ]);
 
+  // Attachment bytes go only when they are this person's and no other chat
+  // (a branch, a re-send) still shows them (uploads/ownership.ts).
+  await releaseThreadFiles(
+    ctx,
+    threadId as Id<"threads">,
+    messages.flatMap((message: any) =>
+      (message.attachments ?? []).map((attachment: any) => ({
+        userId: message.userId,
+        storageId: attachment.storageId,
+      })),
+    ),
+  );
   for (const message of messages) {
-    for (const attachment of message.attachments ?? []) {
-      // Never deletes a file recorded as someone else's (uploads/ownership.ts).
-      if (attachment.storageId && (await mayDeleteStoredFile(ctx, message.userId, attachment.storageId))) {
-        try {
-          await ctx.storage.delete(attachment.storageId);
-        } catch {
-          // The blob may already be gone — never let a stale id block the purge.
-        }
-      }
-    }
     if (message.streamId) {
       try {
         await persistentTextStreaming.deleteStream(
@@ -1181,8 +1184,9 @@ export const branchThread = mutationGeneric({
 
     // Copy the conversation. Original createdAt is kept so ordering holds and
     // fresh sends land after the copied history. Attachments ride along by
-    // reference (regular thread deletion never touches blobs, so sharing a
-    // storageId across threads is safe). Stream ids, usage costs and legacy
+    // reference: regular thread deletion never touches blobs, and a lock or
+    // incognito purge keeps bytes another chat still shows, so the branch is
+    // recorded on each file below (uploads/ownership.ts). Stream ids, usage costs and legacy
     // memory pointers stay behind — the branch never re-bills or re-streams.
     let copied = 0;
     for (const message of source) {
@@ -1227,6 +1231,13 @@ export const branchThread = mutationGeneric({
           : {}),
       });
       copied += 1;
+      if (hasAttachments) {
+        await recordFileThreads(
+          ctx,
+          newThreadId,
+          message.attachments.map((attachment: any) => attachment.storageId),
+        );
+      }
     }
 
     return { threadId: newThreadId, messageCount: copied };

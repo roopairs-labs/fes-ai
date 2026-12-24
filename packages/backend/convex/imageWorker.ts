@@ -9,6 +9,7 @@ import { captureServerEvent } from "./posthog";
 import { accessGateFor } from "./membership/accessGate";
 import { ACCESS_ENDED_NOTICE } from "./membership/guard";
 import { chargeUsage } from "./usageLedger";
+import { storeServerFileFromAction } from "./uploads/ownership";
 import {
   modelKeyProblemMessage,
   resolveOpenRouterKey,
@@ -109,14 +110,11 @@ export const paintImage = internalAction({
       const images: string[] = [];
       const storageIds: Id<"_storage">[] = [];
       for (const image of result.images) {
-        const storageId = await ctx.storage.store(image.blob);
+        // Owned by the person whose turn painted it, stored together with
+        // its pending row before its URL exists. Not attached until it lands;
+        // a dropped paint gets swept.
+        const storageId = await storeServerFileFromAction(ctx, args.userId, image.blob);
         storageIds.push(storageId);
-        // Owned by the person whose turn painted it, before its URL exists.
-        // Not attached until it lands; a dropped paint gets swept.
-        await ctx.runMutation(internal.uploads.ownership.registerServerFilesInternal, {
-          userId: args.userId,
-          storageIds: [storageId],
-        });
         const url = await ctx.storage.getUrl(storageId);
         if (!url) {
           throw new Error("stored image has no URL");

@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -16,6 +16,7 @@ import {
   UPLOAD_CLAIM_WINDOW_MS,
   UPLOAD_PATH,
   UPLOAD_TICKET_TTL_MS,
+  LINEAGE_SCAN_MAX_THREADS,
 } from "./ownership";
 
 /* Storage provenance: every storage id a client names must be the caller's
@@ -266,6 +267,7 @@ describe("upload route (server-side registration)", () => {
           return "x" as Id<"_storage">;
         },
         record: async () => {},
+        orphan: async () => {},
         discard: async () => {},
       },
       new Request(`https://upload.test${UPLOAD_PATH}?ticket=abc`, {
@@ -314,9 +316,10 @@ describe("upload route (server-side registration)", () => {
     }
   });
 
-  test("a stored file that can't be recorded is deleted again, even if the delete itself fails it still answers", async () => {
+  test("a stored file that can't be recorded gets a sweepable row, then is deleted; a failed delete still answers", async () => {
     const stored: string[] = [];
     const discarded: string[] = [];
+    const steps: string[] = [];
     vi.spyOn(console, "error").mockImplementation(() => {});
     const deps = (discardFails: boolean) => ({
       spend: async () => "ann",
@@ -328,7 +331,11 @@ describe("upload route (server-side registration)", () => {
       record: async () => {
         throw new Error("write conflict");
       },
+      orphan: async (id: Id<"_storage">, userId: string) => {
+        steps.push(`orphan ${id} ${userId}`);
+      },
       discard: async (id: Id<"_storage">) => {
+        steps.push(`discard ${id}`);
         discarded.push(id);
         if (discardFails) throw new Error("storage down");
       },
@@ -339,6 +346,25 @@ describe("upload route (server-side registration)", () => {
     expect((await handleUpload(deps(true), request())).status).toBe(500);
     expect(discarded).toEqual(stored);
     expect(stored).toHaveLength(2);
+    // The sweepable row is written before the delete is tried.
+    expect(steps).toEqual(["orphan file_0 ann", "discard file_0", "orphan file_1 ann", "discard file_1"]);
+  });
+
+  test("the row for a file that couldn't be recorded is never claimable, and the next sweep deletes the file", async () => {
+    const t = setup();
+    const storageId = await unrecorded(t);
+    await t.mutation(internal.uploads.ownership.recordOrphanUpload, { storageId, userId: "ann" });
+    expect(
+      await code(
+        t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, {
+          content: "send it",
+          attachments: [attachment(storageId)],
+        }),
+      ),
+    ).toBe("UPLOAD_EXPIRED");
+    await t.mutation(internal.uploads.ownership.sweepOrphans, {});
+    expect(await exists(t, storageId)).toBe(false);
+    expect(await uploadRows(t)).toHaveLength(0);
   });
 
   test("signed-out callers get no URL, and open tickets per person are capped", async () => {
@@ -1027,5 +1053,301 @@ describe("queued files are held against the sweep", () => {
     const sent = (await userMessages(t, "ann")).find((m) => m.content === "queued before deploy");
     expect(sent?.attachments?.[0]?.storageId).toBe(legacy);
     expect(await uploadRows(t)).toHaveLength(0);
+  });
+});
+
+describe("a lock or incognito purge keeps a file another chat still shows", () => {
+  // Sends schedule a reply turn; held so it can't rewrite a message between
+  // reading the chat and locking it.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const LOCK = {
+    version: 1,
+    salt: "salt",
+    iterations: 1,
+    passwordWrapped: "iv.wrapped",
+    recoveryWrapped: "iv.recovery",
+  };
+
+  /** Locks a chat the way the client does: every message re-sealed. */
+  async function lock(t: T, threadId: Id<"threads">) {
+    const messages = await t.run(async (ctx) =>
+      (await ctx.db.query("messages").collect()).filter((m) => m.threadId === threadId),
+    );
+    await t.withIdentity(as("ann")).mutation(api.lockedThreads.lockThread, {
+      threadId,
+      lock: LOCK,
+      lockedTitle: "sealed",
+      bodies: messages.map((m) => ({ messageId: m._id, content: `sealed ${m.content}`, updatedAt: m.updatedAt })),
+    });
+  }
+
+  /** Ann sends `storageId` in a new chat (incognito if asked); the reply is settled. */
+  async function send(t: T, storageId: Id<"_storage">, incognito = false) {
+    const sent = await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, {
+      content: "price this",
+      attachments: [attachment(storageId)],
+      ...(incognito ? { incognito: true } : {}),
+    });
+    await t.run(async (ctx) => ctx.db.patch(sent.assistantId, { status: "complete", content: "done" }));
+    return sent;
+  }
+
+  /** The attachment ids a chat's messages still carry, as the chat renders them. */
+  async function shown(t: T, threadId: Id<"threads">) {
+    const messages = await t.run(async (ctx) =>
+      (await ctx.db.query("messages").collect()).filter((m) => m.threadId === threadId),
+    );
+    return messages.flatMap((m) => (m.attachments ?? []).map((a) => a.storageId));
+  }
+
+  const rowOf = async (t: T, storageId: Id<"_storage">) =>
+    (await uploadRows(t)).find((row) => row.storageId === storageId);
+
+  /** A chat seeded the old way, with `storageId` on its first message. */
+  async function seededChat(t: T, storageId: Id<"_storage">) {
+    return await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Quote", createdAt: 1, updatedAt: 1 });
+      const messageId = await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "user",
+        content: "price this",
+        createdAt: 2,
+        updatedAt: 2,
+        attachments: [attachment(storageId)],
+      });
+      return { threadId, messageId };
+    });
+  }
+
+  test("branch shares a file: locking one branch leaves it in the other; locking the last deletes it", async () => {
+    const t = setup();
+    const storageId = await uploadAs(t, "ann");
+    const { threadId, userMessageId } = await send(t, storageId);
+    const branch = await t
+      .withIdentity(as("ann"))
+      .mutation(api.threads.branchThread, { threadId, messageId: userMessageId });
+    expect((await rowOf(t, storageId))?.threadIds).toEqual([threadId, branch.threadId]);
+
+    await lock(t, threadId);
+    expect(await shown(t, threadId)).toEqual([]);
+    expect(await shown(t, branch.threadId)).toEqual([storageId]);
+    expect(await exists(t, storageId)).toBe(true);
+    // Only the locked chat's reference was dropped.
+    expect((await rowOf(t, storageId))?.threadIds).toEqual([branch.threadId]);
+
+    await lock(t, branch.threadId);
+    expect(await exists(t, storageId)).toBe(false);
+    expect(await rowOf(t, storageId)).toBeUndefined();
+  });
+
+  test("the source can be locked too: a branch keeps the file when the chat it came from is locked", async () => {
+    const t = setup();
+    const storageId = await uploadAs(t, "ann");
+    const { threadId, userMessageId } = await send(t, storageId);
+    const branch = await t
+      .withIdentity(as("ann"))
+      .mutation(api.threads.branchThread, { threadId, messageId: userMessageId });
+    await lock(t, branch.threadId);
+    expect(await shown(t, threadId)).toEqual([storageId]);
+    expect(await exists(t, storageId)).toBe(true);
+  });
+
+  test("a file sent again in an incognito chat survives its purge; one only there is deleted", async () => {
+    const t = setup();
+    const shared = await uploadAs(t, "ann");
+    const kept = await send(t, shared);
+    const scratch = await send(t, shared, true);
+    await t.withIdentity(as("ann")).mutation(api.threads.purgeIncognito, { threadId: scratch.threadId });
+    expect(await t.run(async (ctx) => ctx.db.get(scratch.threadId))).toBeNull();
+    expect(await exists(t, shared)).toBe(true);
+    expect((await rowOf(t, shared))?.threadIds).toEqual([kept.threadId]);
+
+    const alone = await uploadAs(t, "ann");
+    const only = await send(t, alone, true);
+    await t.withIdentity(as("ann")).mutation(api.threads.purgeIncognito, { threadId: only.threadId });
+    expect(await exists(t, alone)).toBe(false);
+    expect(await rowOf(t, alone)).toBeUndefined();
+  });
+
+  test("a chat listed on the row that no longer shows the file doesn't keep it", async () => {
+    const t = setup();
+    const storageId = await uploadAs(t, "ann");
+    const first = await send(t, storageId);
+    const second = await send(t, storageId);
+    // The second chat is deleted the ordinary way (bytes left alone, row still lists it).
+    await t.withIdentity(as("ann")).mutation(api.threads.deleteThread, { threadId: second.threadId });
+    expect((await rowOf(t, storageId))?.threadIds).toEqual([first.threadId, second.threadId]);
+    await lock(t, first.threadId);
+    expect(await exists(t, storageId)).toBe(false);
+  });
+
+  test.each(["recorded before tracking", "unrecorded (pre-ship)"])(
+    "a %s file: the branch family is read instead, and a lone chat still deletes it",
+    async (kind) => {
+      const t = setup();
+      const storageId = await uploadAs(t, "ann");
+      const legacy = kind === "unrecorded (pre-ship)" ? await unrecorded(t) : storageId;
+      if (kind === "recorded before tracking") {
+        await t.run(async (ctx) => {
+          const row = (await ctx.db.query("uploads").collect())[0];
+          await ctx.db.replace(row._id, { storageId: row.storageId, userId: "ann", claimedAt: row.claimedAt, attachedAt: 1 });
+        });
+      }
+      const { threadId, messageId } = await seededChat(t, legacy);
+      const branch = await t.withIdentity(as("ann")).mutation(api.threads.branchThread, { threadId, messageId });
+      const grandchild = await t
+        .withIdentity(as("ann"))
+        .mutation(api.threads.branchThread, { threadId: branch.threadId, messageId: (await shownMessage(t, branch.threadId)) });
+
+      await lock(t, threadId);
+      expect(await exists(t, legacy)).toBe(true);
+      await lock(t, grandchild.threadId);
+      expect(await exists(t, legacy)).toBe(true);
+      expect(await shown(t, branch.threadId)).toEqual([legacy]);
+      await lock(t, branch.threadId);
+      expect(await exists(t, legacy)).toBe(false);
+    },
+  );
+
+  async function shownMessage(t: T, threadId: Id<"threads">) {
+    return await t.run(async (ctx) => {
+      const message = (await ctx.db.query("messages").collect()).find(
+        (m) => m.threadId === threadId && (m.attachments?.length ?? 0) > 0,
+      );
+      return message!._id;
+    });
+  }
+
+  test("an old file whose branch family can't be read within bounds is kept", async () => {
+    const t = setup();
+    const legacy = await unrecorded(t);
+    const { threadId } = await seededChat(t, legacy);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < LINEAGE_SCAN_MAX_THREADS + 1; i++) {
+        await ctx.db.insert("threads", { userId: "ann", title: `Chat ${i}`, createdAt: 10 + i, updatedAt: 10 + i });
+      }
+    });
+    await lock(t, threadId);
+    expect(await shown(t, threadId)).toEqual([]);
+    expect(await exists(t, legacy)).toBe(true);
+  });
+
+  test("someone else's file is still never deleted by a lock", async () => {
+    const t = setup();
+    const gusFile = await uploadAs(t, "gus");
+    const { threadId } = await seededChat(t, gusFile);
+    await lock(t, threadId);
+    expect(await exists(t, gusFile)).toBe(true);
+    expect(await rowOf(t, gusFile)).toEqual(expect.objectContaining({ userId: "gus" }));
+  });
+});
+
+describe("a generated image always has a row the sweep can see", () => {
+  const later = () => vi.spyOn(Date, "now").mockReturnValue(Date.now() + UPLOAD_CLAIM_WINDOW_MS + 60_000);
+  const png = () => new TextEncoder().encode("png bytes").buffer as ArrayBuffer;
+
+  async function reply(t: T) {
+    await seats(t);
+    return await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Art", createdAt: 1, updatedAt: 1 });
+      const assistantId = await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "",
+        status: "streaming",
+        createdAt: 2,
+        updatedAt: 2,
+      });
+      return { threadId, assistantId };
+    });
+  }
+
+  const imageAttachment = (storageId: Id<"_storage">) => ({
+    id: "img_1",
+    name: "generated-image.png",
+    size: 9,
+    type: "image/png",
+    storageId,
+  });
+
+  test("stored with a pending row in one step; landing keeps it and records the chat", async () => {
+    const t = setup();
+    const { threadId, assistantId } = await reply(t);
+    const storageId = await t.mutation(internal.inference.storeGeneratedImage, {
+      assistantId,
+      bytes: png(),
+      contentType: "image/png",
+    });
+    expect(storageId).not.toBeNull();
+    const pending = (await uploadRows(t))[0];
+    expect(pending).toEqual(expect.objectContaining({ storageId, userId: "ann", threadIds: [] }));
+    expect(pending.attachedAt).toBeUndefined();
+    await t.mutation(internal.inference.attachGeneratedImage, { assistantId, attachment: imageAttachment(storageId!) });
+    expect((await uploadRows(t))[0]).toEqual(
+      expect.objectContaining({ attachedAt: expect.any(Number), threadIds: [threadId] }),
+    );
+    later();
+    await t.mutation(internal.uploads.ownership.sweepOrphans, {});
+    expect(await exists(t, storageId!)).toBe(true);
+  });
+
+  test("a reply deleted or retried mid-paint: the stored image is swept, and attaching doesn't fail", async () => {
+    const t = setup();
+    const { assistantId } = await reply(t);
+    const storageId = await t.mutation(internal.inference.storeGeneratedImage, {
+      assistantId,
+      bytes: png(),
+      contentType: "image/png",
+    });
+    await t.run(async (ctx) => ctx.db.delete(assistantId));
+    await t.mutation(internal.inference.attachGeneratedImage, { assistantId, attachment: imageAttachment(storageId!) });
+    expect((await uploadRows(t))[0]?.attachedAt).toBeUndefined();
+    later();
+    await t.mutation(internal.uploads.ownership.sweepOrphans, {});
+    expect(await exists(t, storageId!)).toBe(false);
+    expect(await uploadRows(t)).toHaveLength(0);
+  });
+
+  test("a reply already gone stores nothing; a big image stored first is deleted at once", async () => {
+    const t = setup();
+    const { assistantId } = await reply(t);
+    await t.run(async (ctx) => ctx.db.delete(assistantId));
+    expect(
+      await t.mutation(internal.inference.storeGeneratedImage, { assistantId, bytes: png(), contentType: "image/png" }),
+    ).toBeNull();
+    const big = await t.run(async (ctx) => ctx.storage.store(new Blob(["big png"], { type: "image/png" })));
+    expect(await t.mutation(internal.inference.adoptGeneratedImage, { assistantId, storageId: big })).toBeNull();
+    expect(await exists(t, big)).toBe(false);
+    expect(await uploadRows(t)).toHaveLength(0);
+  });
+
+  test("a big image for a live reply gets a pending row right after it is stored", async () => {
+    const t = setup();
+    const { assistantId } = await reply(t);
+    const big = await t.run(async (ctx) => ctx.storage.store(new Blob(["big png"], { type: "image/png" })));
+    expect(await t.mutation(internal.inference.adoptGeneratedImage, { assistantId, storageId: big })).toBe(big);
+    expect((await uploadRows(t))[0]).toEqual(expect.objectContaining({ storageId: big, userId: "ann" }));
+    expect((await uploadRows(t))[0]?.attachedAt).toBeUndefined();
+  });
+
+  test("image worker files are stored with their pending row in one step", async () => {
+    const t = setup();
+    const storageId = await t.mutation(internal.uploads.ownership.storeServerFileInternal, {
+      userId: "ann",
+      bytes: png(),
+      contentType: "image/png",
+    });
+    expect(await exists(t, storageId)).toBe(true);
+    expect((await uploadRows(t))[0]).toEqual(expect.objectContaining({ storageId, userId: "ann", threadIds: [] }));
+    later();
+    await t.mutation(internal.uploads.ownership.sweepOrphans, {});
+    expect(await exists(t, storageId)).toBe(false);
   });
 });

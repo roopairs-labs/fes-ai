@@ -27,6 +27,7 @@ import {
   holdForQueue,
   markAttached,
   missingStoredFiles,
+  recordFileThreads,
   releaseQueueHold,
   UPLOAD_UNAVAILABLE_MESSAGE,
 } from "./uploads/ownership";
@@ -294,6 +295,11 @@ async function failQueuedTurn(
   await markAttached(
     ctx,
     next.userId,
+    attachments.map((attachment) => attachment.storageId),
+  );
+  await recordFileThreads(
+    ctx,
+    next.threadId,
     attachments.map((attachment) => attachment.storageId),
   );
   await ctx.db.patch(next.threadId, { updatedAt: now, model });

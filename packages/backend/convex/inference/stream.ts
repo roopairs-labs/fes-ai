@@ -80,6 +80,7 @@ import {
 } from "../freeTier/policy";
 import { APP_NAME } from "../site";
 import { streamFlushIntervalMs } from "../streamFlush";
+import { INLINE_STORE_MAX_BYTES } from "../uploads/ownership";
 import {
   createBatchCalculatorTool,
   createCalculatorTool,
@@ -1833,7 +1834,16 @@ export async function runAssistantTurn(
           // while it ran gets no stored image and no attachment.
           const keepImages = await access.allowed();
           for (const [index, image] of keepImages ? result.images.entries() : []) {
-            const storageId = await ctx.storage.store(image.blob);
+            // Stored with its pending uploads row, so the orphan sweep covers
+            // it if the reply vanishes before it lands; null when it already has.
+            const storageId = await storeGeneratedImageFile(
+              ctx,
+              runMutation,
+              requestInfo.assistantId,
+              image.blob,
+              image.mediaType,
+            );
+            if (!storageId) continue;
             const extension =
               image.mediaType.split("/")[1]?.split("+")[0] || "png";
             await runMutation(internal.inference.attachGeneratedImage, {
@@ -3723,4 +3733,28 @@ export function streamAssistantOptionsResponse() {
     status: 204,
     headers: STREAM_CORS_HEADERS,
   });
+}
+
+/**
+ * Stores one painted image together with its pending uploads row
+ * (inference:storeGeneratedImage), or, when it is too big for a mutation,
+ * stores it and writes the row in the very next call
+ * (inference:adoptGeneratedImage). Null when the reply is already gone.
+ */
+async function storeGeneratedImageFile(
+  ctx: ActionCtx,
+  runMutation: ReturnType<typeof createMutationQueue>,
+  assistantId: Id<"messages">,
+  blob: Blob,
+  mediaType: string,
+): Promise<Id<"_storage"> | null> {
+  if (blob.size <= INLINE_STORE_MAX_BYTES) {
+    return await runMutation(internal.inference.storeGeneratedImage, {
+      assistantId,
+      bytes: await blob.arrayBuffer(),
+      contentType: blob.type || mediaType,
+    });
+  }
+  const storageId = await ctx.storage.store(blob);
+  return await runMutation(internal.inference.adoptGeneratedImage, { assistantId, storageId });
 }

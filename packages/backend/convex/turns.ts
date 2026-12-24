@@ -11,6 +11,7 @@ import {
   MESSAGE_TOO_LONG_ERROR,
   messageByteLength,
 } from "./messageLimits";
+import { recordFileThreads } from "./uploads/ownership";
 import type {
   attachmentValidator,
   integrationMentionValidator,
@@ -214,6 +215,12 @@ export async function appendUserTurn(
     ...(skillMentions ? { skills: skillMentions } : {}),
     ...(approvalId ? { approvalContinuation: approvalId } : {}),
   });
+  // A lock or purge elsewhere must see this chat holds these files.
+  await recordFileThreads(
+    ctx,
+    threadId,
+    (attachments ?? []).map((attachment) => attachment.storageId),
+  );
 
   const assistantId = await ctx.db.insert("messages", {
     threadId,

@@ -3,8 +3,13 @@ import type { UserContent } from "ai";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import { markAttached, registerServerFiles } from "./uploads/ownership";
-import type { Id } from "./_generated/dataModel";
+import {
+  markAttached,
+  recordFileThreads,
+  registerServerFiles,
+  storeServerFile,
+} from "./uploads/ownership";
+import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
 import { readCompactionSummary } from "./threadCompaction";
 import {
@@ -12,6 +17,7 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  type MutationCtx,
 } from "./_generated/server";
 import {
   assistantHistoryEvents,
@@ -668,20 +674,67 @@ export const attachGeneratedImage = internalMutation({
   },
   handler: async (ctx, { assistantId, attachment }) => {
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant) {
-      throw new Error("Assistant message not found");
-    }
+    // The reply was deleted or retried while the picture was painting. Its
+    // file was stored with a pending row (storeGeneratedImage), so leaving it
+    // unattached lets the orphan sweep delete it.
+    if (!assistant) return;
 
     // The picture belongs to the chat's owner from the moment it is
-    // published, so no one else can ever claim its storage id.
+    // published, so no one else can ever claim its storage id. Kept from
+    // here on, and recorded on this chat so a lock elsewhere keeps it.
     if (attachment.storageId) {
-      const chat = await ctx.db.get(assistant.threadId);
-      await registerServerFiles(ctx, chat?.userId ?? assistant.userId, [attachment.storageId], { attached: true });
+      const owner = await generatedImageOwner(ctx, assistant);
+      await registerServerFiles(ctx, owner, [attachment.storageId], { attached: true });
+      await markAttached(ctx, owner, [attachment.storageId]);
+      await recordFileThreads(ctx, assistant.threadId, [attachment.storageId]);
     }
     await ctx.db.patch(assistantId, {
       attachments: [...(assistant.attachments ?? []), attachment],
       updatedAt: Date.now(),
     });
+  },
+});
+
+/** Who a generated image belongs to: the chat's owner. */
+async function generatedImageOwner(ctx: MutationCtx, assistant: Doc<"messages">) {
+  const chat = await ctx.db.get(assistant.threadId);
+  return chat?.userId ?? assistant.userId;
+}
+
+// Stores a painted image and its pending uploads row in one step, before the
+// attachment is published (attachGeneratedImage), so the orphan sweep covers
+// it even if the reply vanishes in between. Returns null, storing nothing,
+// when the reply is already gone. Images up to INLINE_STORE_MAX_BYTES only;
+// bigger ones go through adoptGeneratedImage.
+export const storeGeneratedImage = internalMutation({
+  args: {
+    assistantId: v.id("messages"),
+    bytes: v.bytes(),
+    contentType: v.string(),
+  },
+  returns: v.union(v.id("_storage"), v.null()),
+  handler: async (ctx, { assistantId, bytes, contentType }) => {
+    const assistant = await ctx.db.get(assistantId);
+    if (!assistant) return null;
+    const file = new Blob([bytes], contentType ? { type: contentType } : {});
+    return await storeServerFile(ctx, await generatedImageOwner(ctx, assistant), file);
+  },
+});
+
+// For an image too big to store in a mutation: the action stored it, and this
+// writes its pending row right after. When the reply is already gone the
+// file is deleted at once (its id was never published) and null comes back.
+export const adoptGeneratedImage = internalMutation({
+  args: { assistantId: v.id("messages"), storageId: v.id("_storage") },
+  returns: v.union(v.id("_storage"), v.null()),
+  handler: async (ctx, { assistantId, storageId }) => {
+    const assistant = await ctx.db.get(assistantId);
+    if (!assistant) {
+      if (await ctx.db.system.get(storageId)) await ctx.storage.delete(storageId);
+      return null;
+    }
+    await registerServerFiles(ctx, await generatedImageOwner(ctx, assistant), [storageId], { attached: false });
+    return storageId;
   },
 });
 

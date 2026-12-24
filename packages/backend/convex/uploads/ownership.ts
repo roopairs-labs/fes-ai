@@ -1,8 +1,8 @@
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
-import { httpAction, internalMutation, type MutationCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import { httpAction, internalMutation, type ActionCtx, type MutationCtx } from "../_generated/server";
 import { appError, isStillAllowed } from "../membership/guard";
 
 /* Storage provenance for every file a client names by id: message and queued
@@ -15,8 +15,12 @@ import { appError, isStillAllowed } from "../membership/guard";
      spends the ticket, stores the bytes and records the ticket's owner in the
      uploads table, all server side. Clients, old tabs included, keep doing
      what they did: POST the file, read back { storageId }, send.
-   - Server-made files (generated images) are recorded to their owner in the
-     step that creates or publishes them (registerServerFiles).
+   - Server-made files (generated images) are stored together with their
+     pending row in one mutation (storeServerFile), or, above
+     INLINE_STORE_MAX_BYTES, registered right after storing. The upload route
+     can't store in a mutation (its 20 MiB cap is over a mutation's 16 MiB
+     file limit), so when recording fails it writes a sweepable row
+     (recordOrphanUpload) before discarding the bytes.
    - claimUploads, run wherever a client names a storage id: the file must
      have an uploads row naming the caller. A row never attached must be used
      within UPLOAD_CLAIM_WINDOW_MS; after that it is an orphan (sweep below).
@@ -24,7 +28,10 @@ import { appError, isStillAllowed } from "../membership/guard";
      reuse a file already in the caller's chat (edit, retry, branch) don't
      claim, so they keep working.
    - Deletes (purge, lock, replaced logos, removed listings) never delete a
-     file recorded as someone else's.
+     file recorded as someone else's. A lock or incognito purge also keeps a
+     file another chat still shows (a branch copy, a re-send): rows list the
+     chats holding the file (recordFileThreads) and releaseThreadFiles checks
+     them, within bounds, before deleting.
    - sweepOrphans (cron) deletes files never attached within the window, and
      spent or expired tickets. Bounded per run. */
 
@@ -51,6 +58,24 @@ export const UPLOAD_PATH = "/uploads/file";
 /** Orphan files (and old tickets) deleted per sweep run, and how often it runs (crons.ts). */
 export const SWEEP_BATCH = 200;
 export const SWEEP_INTERVAL_MINUTES = 15;
+
+/** Server-made files up to this size are stored in the same mutation that
+ *  writes their row (a mutation may store 16 MiB in total). */
+export const INLINE_STORE_MAX_BYTES = 8 * 1024 * 1024;
+
+/** A file put in more chats than this stops being tracked per chat, and a
+ *  lock or purge never deletes it. */
+export const MAX_TRACKED_THREADS = 50;
+/** Bounds on releaseThreadFiles' reference check (chats, messages, and the
+ *  read budget it leaves the transaction). Past any of them it keeps the
+ *  files it couldn't clear. */
+export const REF_SCAN_MAX_THREADS = 50;
+export const REF_SCAN_MAX_MESSAGES = 2000;
+const REF_SCAN_MIN_READ_LEFT = 4 * 1024 * 1024;
+/** Chats of the owner read to find the branches of a chat whose files
+ *  predate tracking, and how far up its branch sources are followed. */
+export const LINEAGE_SCAN_MAX_THREADS = 500;
+const LINEAGE_MAX_DEPTH = 20;
 
 /** The friendly text behind UPLOAD_NOT_AVAILABLE, also used when a queued turn fails. */
 export const UPLOAD_UNAVAILABLE_MESSAGE = "That file isn't available. Attach it again.";
@@ -145,7 +170,13 @@ export async function registerServerFiles(
   for (const storageId of storageIds) {
     const row = await uploadRow(ctx, storageId);
     if (!row) {
-      await ctx.db.insert("uploads", { storageId, userId, claimedAt: now, ...(attached ? { attachedAt: now } : {}) });
+      await ctx.db.insert("uploads", {
+        storageId,
+        userId,
+        claimedAt: now,
+        threadIds: [],
+        ...(attached ? { attachedAt: now } : {}),
+      });
     }
   }
 }
@@ -245,6 +276,212 @@ export async function missingStoredFiles(
   return missing;
 }
 
+/**
+ * Stores server-made bytes and writes their pending row (attachedAt unset)
+ * in one transaction, so no stored copy is ever left without a row the
+ * orphan sweep can see, even if the message it was made for is gone by the
+ * time it would land. At most INLINE_STORE_MAX_BYTES per call.
+ */
+export async function storeServerFile(ctx: MutationCtx, userId: string, file: Blob): Promise<Id<"_storage">> {
+  const storageId = await ctx.storage.store(file);
+  await ctx.db.insert("uploads", { storageId, userId, claimedAt: Date.now(), threadIds: [] });
+  return storageId;
+}
+
+/**
+ * For actions: stores a server-made file as `userId`'s pending file. Up to
+ * INLINE_STORE_MAX_BYTES the bytes and the row are written in one mutation;
+ * a bigger file is stored first and registered in the very next call.
+ */
+export async function storeServerFileFromAction(
+  ctx: Pick<ActionCtx, "storage" | "runMutation">,
+  userId: string,
+  file: Blob,
+): Promise<Id<"_storage">> {
+  if (file.size <= INLINE_STORE_MAX_BYTES) {
+    return await ctx.runMutation(internal.uploads.ownership.storeServerFileInternal, {
+      userId,
+      bytes: await file.arrayBuffer(),
+      contentType: file.type,
+    });
+  }
+  const storageId = await ctx.storage.store(file);
+  await ctx.runMutation(internal.uploads.ownership.registerServerFilesInternal, { userId, storageIds: [storageId] });
+  return storageId;
+}
+
+/**
+ * Notes that a message in `threadId` now carries these files (a send, a
+ * branch copy, a generated image), so a lock or purge in another chat keeps
+ * their bytes. Any owner: this records where a file is shown, not who may
+ * use it. Rows from before tracking, and files with no row, are skipped.
+ */
+export async function recordFileThreads(
+  ctx: MutationCtx,
+  threadId: Id<"threads">,
+  storageIds: ReadonlyArray<Id<"_storage"> | undefined>,
+): Promise<void> {
+  for (const storageId of new Set(storageIds)) {
+    if (!storageId) continue;
+    const row = await uploadRow(ctx, storageId);
+    if (!row?.threadIds || row.threadsOverflow || row.threadIds.includes(threadId)) continue;
+    if (row.threadIds.length >= MAX_TRACKED_THREADS) {
+      await ctx.db.patch(row._id, { threadsOverflow: true });
+    } else {
+      await ctx.db.patch(row._id, { threadIds: [...row.threadIds, threadId] });
+    }
+  }
+}
+
+/** The storage ids each chat's messages carry. `scanned` lists the chats
+ *  read to the end (or gone); `complete` is false when a bound cut it short. */
+async function scanThreadFiles(ctx: MutationCtx, threadIds: ReadonlyArray<Id<"threads">>) {
+  const found = new Map<Id<"threads">, Set<Id<"_storage">>>();
+  const scanned = new Set<Id<"threads">>();
+  let read = 0;
+  let complete = true;
+  for (const threadId of threadIds) {
+    if (scanned.size >= REF_SCAN_MAX_THREADS) {
+      complete = false;
+      break;
+    }
+    if (!(await ctx.db.get(threadId))) {
+      scanned.add(threadId);
+      continue;
+    }
+    let finished = true;
+    const messages = ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId));
+    for await (const message of messages) {
+      read += 1;
+      const lowOnReads =
+        read % 50 === 0 && (await ctx.meta.getTransactionMetrics()).bytesRead.remaining < REF_SCAN_MIN_READ_LEFT;
+      if (read > REF_SCAN_MAX_MESSAGES || lowOnReads) {
+        finished = false;
+        break;
+      }
+      for (const attachment of message.attachments ?? []) {
+        if (!attachment.storageId) continue;
+        const ids = found.get(threadId) ?? new Set<Id<"_storage">>();
+        ids.add(attachment.storageId);
+        found.set(threadId, ids);
+      }
+    }
+    if (!finished) {
+      complete = false;
+      break;
+    }
+    scanned.add(threadId);
+  }
+  return { found, scanned, complete };
+}
+
+/** The other chats in `threadId`'s branch family (its branch sources, and
+ *  every branch of them or of it), for files that predate tracking. */
+async function branchFamily(ctx: MutationCtx, threadId: Id<"threads">) {
+  const start = await ctx.db.get(threadId);
+  if (!start) return { threadIds: [] as Id<"threads">[], complete: true };
+  const family = new Set<Id<"threads">>([threadId]);
+  let complete = true;
+  let cursor: Doc<"threads"> = start;
+  for (let depth = 0; cursor.branchedFromThreadId; depth += 1) {
+    if (depth >= LINEAGE_MAX_DEPTH) {
+      complete = false;
+      break;
+    }
+    const source = await ctx.db.get(cursor.branchedFromThreadId);
+    if (!source) break;
+    family.add(source._id);
+    cursor = source;
+  }
+  const owned = await ctx.db
+    .query("threads")
+    .withIndex("by_user_updated_at", (q) => q.eq("userId", start.userId))
+    .take(LINEAGE_SCAN_MAX_THREADS + 1);
+  if (owned.length > LINEAGE_SCAN_MAX_THREADS) complete = false;
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const thread of owned) {
+      if (thread.branchedFromThreadId && family.has(thread.branchedFromThreadId) && !family.has(thread._id)) {
+        family.add(thread._id);
+        grew = true;
+      }
+    }
+  }
+  family.delete(threadId);
+  return { threadIds: [...family], complete };
+}
+
+/**
+ * Lets go of the files a lock or incognito purge strips from `threadId`
+ * (`files`: each attachment with its message's userId). A file is deleted,
+ * bytes and row, only when mayDeleteStoredFile's rule allows it for one of
+ * those userIds and no other chat still has a message carrying it.
+ * Otherwise only this chat's reference is dropped. The check reads the chats
+ * the row lists, or, for a file that predates tracking, the chat's branch
+ * family. A file the check can't clear within its bounds is kept: keeping
+ * bytes too long is the safe way to fail.
+ */
+export async function releaseThreadFiles(
+  ctx: MutationCtx,
+  threadId: Id<"threads">,
+  files: ReadonlyArray<{ userId: string; storageId?: Id<"_storage"> }>,
+): Promise<void> {
+  const holders = new Map<Id<"_storage">, Set<string>>();
+  for (const { userId, storageId } of files) {
+    if (!storageId) continue;
+    holders.set(storageId, (holders.get(storageId) ?? new Set<string>()).add(userId));
+  }
+  const plans: { storageId: Id<"_storage">; row: Doc<"uploads"> | null; others?: Id<"threads">[] }[] = [];
+  const candidates = new Set<Id<"threads">>();
+  let lineage: { threadIds: Id<"threads">[]; complete: boolean } | null = null;
+  for (const [storageId, userIds] of holders) {
+    const row = await uploadRow(ctx, storageId);
+    // Someone else's file, or one in too many chats to track: never deleted here.
+    if (row && (!userIds.has(row.userId) || row.threadsOverflow)) continue;
+    if (row?.threadIds) {
+      const others = row.threadIds.filter((id) => id !== threadId);
+      for (const id of others) candidates.add(id);
+      plans.push({ storageId, row, others });
+    } else {
+      lineage ??= await branchFamily(ctx, threadId);
+      for (const id of lineage.threadIds) candidates.add(id);
+      plans.push({ storageId, row });
+    }
+  }
+  if (plans.length === 0) return;
+  candidates.delete(threadId);
+  const scan = await scanThreadFiles(ctx, [...candidates]);
+  const shownElsewhere = (storageId: Id<"_storage">) =>
+    [...scan.found.values()].some((ids) => ids.has(storageId));
+
+  for (const { storageId, row, others } of plans) {
+    if (others) {
+      const unchecked = others.some((id) => !scan.scanned.has(id));
+      if (shownElsewhere(storageId) || unchecked) {
+        // Keep it. Drop this chat, and chats read to the end without it.
+        await ctx.db.patch(row!._id, {
+          threadIds: others.filter((id) => !scan.scanned.has(id) || scan.found.get(id)?.has(storageId)),
+        });
+        continue;
+      }
+    } else if (shownElsewhere(storageId) || !lineage?.complete || !scan.complete) {
+      continue;
+    }
+    if (row) await ctx.db.delete(row._id);
+    if (await ctx.db.system.get(storageId)) await ctx.storage.delete(storageId);
+  }
+}
+
+/** Internal: storeServerFile for actions (storeServerFileFromAction). */
+export const storeServerFileInternal = internalMutation({
+  args: { userId: v.string(), bytes: v.bytes(), contentType: v.string() },
+  returns: v.id("_storage"),
+  handler: async (ctx, { userId, bytes, contentType }) =>
+    await storeServerFile(ctx, userId, new Blob([bytes], contentType ? { type: contentType } : {})),
+});
+
 /** Internal: read check for actions (document conversion, voice clips). Doesn't mark attached. */
 export const claimForCaller = internalMutation({
   args: { storageIds: v.array(v.id("_storage")) },
@@ -315,7 +552,25 @@ export const recordUpload = internalMutation({
     // Access could end while the body streamed in; the route then deletes the file.
     if (!(await isStillAllowed(ctx, userId))) throw appError("NOT_A_MEMBER", "Your account does not have access yet.");
     if (!(await uploadRow(ctx, storageId))) {
-      await ctx.db.insert("uploads", { storageId, userId, claimedAt: Date.now() });
+      await ctx.db.insert("uploads", { storageId, userId, claimedAt: Date.now(), threadIds: [] });
+    }
+    return null;
+  },
+});
+
+/**
+ * Internal: the upload route stored a file it then couldn't record. Writes a
+ * row the next sweep deletes (claimed at 0, so already past the claim window
+ * and never claimable), before the route tries to discard the bytes. If the
+ * discard fails too, the sweep still finds the file. No seat check: the row
+ * grants nothing.
+ */
+export const recordOrphanUpload = internalMutation({
+  args: { storageId: v.id("_storage"), userId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { storageId, userId }) => {
+    if (!(await uploadRow(ctx, storageId))) {
+      await ctx.db.insert("uploads", { storageId, userId, claimedAt: 0, threadIds: [] });
     }
     return null;
   },
@@ -375,6 +630,8 @@ export type UploadDeps = {
   spend(token: string): Promise<string | null>;
   store(file: Blob): Promise<Id<"_storage">>;
   record(storageId: Id<"_storage">, userId: string): Promise<void>;
+  /** Writes a sweepable row for a stored file that couldn't be recorded. */
+  orphan(storageId: Id<"_storage">, userId: string): Promise<void>;
   discard(storageId: Id<"_storage">): Promise<void>;
 };
 
@@ -405,8 +662,9 @@ export async function readBounded(request: Request, limit: number): Promise<Blob
 /**
  * POST /uploads/file?ticket=...: stores the body as the ticket owner's file
  * and answers { storageId }, the same reply as a storage upload URL. If the
- * file can't be recorded after it was stored, it is deleted again, so no
- * stored file is ever left without an owner row.
+ * file can't be recorded after it was stored, a row the sweep deletes is
+ * written first and then the bytes are discarded, so a failed discard still
+ * leaves nothing the sweep can't see.
  */
 export async function handleUpload(deps: UploadDeps, request: Request): Promise<Response> {
   const token = new URL(request.url).searchParams.get("ticket");
@@ -424,6 +682,9 @@ export async function handleUpload(deps: UploadDeps, request: Request): Promise<
     await deps.record(storageId, userId);
   } catch (error) {
     console.error("upload_record_failed", { storageId, error: String(error) });
+    await deps.orphan(storageId, userId).catch((orphanError: unknown) => {
+      console.error("upload_orphan_record_failed", { storageId, error: String(orphanError) });
+    });
     await deps.discard(storageId).catch((discardError: unknown) => {
       console.error("upload_discard_failed", { storageId, error: String(discardError) });
     });
@@ -439,6 +700,9 @@ export const uploadFile = httpAction(async (ctx, request) =>
       store: (file) => ctx.storage.store(file),
       record: async (storageId, userId) => {
         await ctx.runMutation(internal.uploads.ownership.recordUpload, { storageId, userId });
+      },
+      orphan: async (storageId, userId) => {
+        await ctx.runMutation(internal.uploads.ownership.recordOrphanUpload, { storageId, userId });
       },
       discard: (storageId) => ctx.storage.delete(storageId),
     },
