@@ -64,6 +64,24 @@ describe("guardToolsWithAccess", () => {
     expect(denied).toBe(1);
   });
 
+  test("a delayed grant cannot start a tool after another check ends the turn", async () => {
+    const calls: string[] = [];
+    let denied = 0;
+    let checks = 0;
+    let grant!: (value: boolean) => void;
+    const delayed = new Promise<boolean>((resolve) => { grant = resolve; });
+    const tools = guardToolsWithAccess(
+      { a: fakeTool(calls, "a"), b: fakeTool(calls, "b") },
+      { check: async () => (++checks === 1 ? delayed : false), onDenied: () => void denied++ },
+    );
+    const pending = tools.a!.execute!({}, callOptions);
+    expect(await tools.b!.execute!({}, callOptions)).toBe(ACCESS_ENDED_TOOL_RESULT);
+    grant(true);
+    expect(await pending).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(calls).toEqual([]);
+    expect(denied).toBe(1);
+  });
+
   test("a failed check counts as denied, never as allowed", async () => {
     const calls: string[] = [];
     let denied = 0;
