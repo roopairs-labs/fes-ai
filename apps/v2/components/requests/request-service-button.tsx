@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useAuth } from "@clerk/nextjs";
+import { useAuth, useUser } from "@clerk/nextjs";
 import { usePathname } from "next/navigation";
 import { IconTool } from "@tabler/icons-react";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
@@ -178,6 +178,10 @@ function CardJob({
   setSaving: (value: boolean) => void;
 }) {
   const create = useMutation(api.serviceRequests.requests.createBound);
+  // The signed-in person's own name, already loaded with the session. Never a
+  // phone, never another account's details; the field stays editable.
+  const { user } = useUser();
+  const ownName = user?.id === creator ? (user.fullName?.trim() ?? "") : "";
   // Pin this draft to the job it opened on, even if another tab submits first.
   const [job, setJob] = useState(attempt);
   if (job.receipt) {
@@ -195,6 +199,7 @@ function CardJob({
       key={job.key}
       company={company}
       prefill={prefill}
+      defaultContactName={ownName}
       saving={saving}
       onCancel={onClose}
       onSubmit={async (value) => {

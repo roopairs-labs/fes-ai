@@ -19,9 +19,10 @@ import { telHref } from "@/components/thread/fes/fes-format";
 import { NOT_SENT_LINE, RECORDED_LINE } from "./request-copy";
 
 /* The Request service form. Prefilled from the card (company, phone, and
-   brand or ZIP when the search had them); the person fills the rest and
-   clicks Submit. Nothing here submits on its own: no effect calls onSubmit,
-   only the form's submit event does. */
+   brand or ZIP when the search itself was given them, plus the signed-in
+   person's own name); the person reviews, fills the rest and clicks
+   Submit. Nothing here submits on its own: no effect calls onSubmit, only
+   the form's submit event does. */
 
 export type RequestPrefill = {
   equipment?: string;
@@ -108,6 +109,16 @@ export function RequestRecorded({ company, onDone, onAnother }: {
 
 const FIELD = "flex flex-col gap-1 text-[13px]";
 
+/** A visible mark for a field the request can't go without. The input's own
+ *  `required` tells assistive tech and the browser, so this stays hidden from it. */
+function Needed() {
+  return (
+    <span aria-hidden="true" className="text-muted-foreground">
+      {" *"}
+    </span>
+  );
+}
+
 export function RequestServiceForm({
   company,
   prefill,
@@ -161,7 +172,7 @@ export function RequestServiceForm({
         </div>
         <div className="grid grid-cols-2 gap-2">
           <label className={FIELD + " col-span-2"}>
-            Equipment
+            <span>Equipment<Needed /></span>
             <Input name="equipment" required maxLength={LIMITS.equipment} value={fields.equipment} onChange={set("equipment")} placeholder="Walk-in cooler" />
           </label>
           <label className={FIELD}>
@@ -174,11 +185,12 @@ export function RequestServiceForm({
           </label>
         </div>
         <label className={FIELD}>
-          What&apos;s wrong?
+          <span>What&apos;s wrong?<Needed /></span>
           <textarea
             name="problem"
             required
             rows={3}
+            minLength={LIMITS.problemMin}
             maxLength={LIMITS.problem}
             value={fields.problem}
             onChange={set("problem")}
@@ -186,17 +198,18 @@ export function RequestServiceForm({
           />
         </label>
         <fieldset className="flex flex-col gap-1 text-[13px]">
-          <legend className="mb-1">How urgent?</legend>
+          <legend className="mb-1">How urgent?<Needed /></legend>
           <div className="flex flex-wrap gap-1.5">
             {SERVICE_REQUEST_URGENCIES.map((urgency) => (
               <label
                 key={urgency}
-                className="flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ring-border has-checked:bg-foreground has-checked:text-surface"
+                className="relative flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ring-border transition-colors duration-150 has-checked:bg-foreground has-checked:text-surface has-focus-visible:ring-2 has-focus-visible:ring-ring"
               >
                 <input
                   type="radio"
                   name="urgency"
                   value={urgency}
+                  required
                   checked={fields.urgency === urgency}
                   onChange={set("urgency")}
                   className="sr-only"
@@ -212,20 +225,20 @@ export function RequestServiceForm({
             <Input name="siteName" maxLength={LIMITS.siteName} value={fields.siteName} onChange={set("siteName")} />
           </label>
           <label className={FIELD}>
-            ZIP
+            <span>Service ZIP<Needed /></span>
             <Input name="zip" required inputMode="numeric" maxLength={10} value={fields.zip} onChange={set("zip")} />
           </label>
           <label className={FIELD}>
-            Contact name
+            <span>Contact name<Needed /></span>
             <Input name="contactName" required maxLength={LIMITS.contactName} value={fields.contactName} onChange={set("contactName")} />
           </label>
           <label className={FIELD}>
-            Contact phone
+            <span>Contact phone<Needed /></span>
             <Input name="contactPhone" required type="tel" maxLength={LIMITS.contactPhone} value={fields.contactPhone} onChange={set("contactPhone")} />
           </label>
         </div>
         <p className="text-[12.5px] text-muted-foreground">
-          Submitting records this request for your team. {NOT_SENT_LINE}
+          * Required. Submitting records this request for your team. {NOT_SENT_LINE}
         </p>
         {error && (
           <p role="alert" className="text-[13px] text-destructive">
