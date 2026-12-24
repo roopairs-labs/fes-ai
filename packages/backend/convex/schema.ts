@@ -236,6 +236,12 @@ export default defineSchema({
     // and the BM25 index below is meaningless for it (locked threads are
     // filtered out of search results by thread, not by row).
     sealed: v.optional(v.boolean()),
+    // Locked replies only: a random id for the current attempt at this reply,
+    // minted by sendLockedMessage and resetLockedTurn. The turn handler and
+    // the tab's own seal write only while it still matches, so a stale
+    // producer or tab can't overwrite a newer attempt (lockedThreads.ts).
+    // Absent on rows from before it existed.
+    lockedAttemptId: v.optional(v.string()),
     // Legacy local memory: ids of `memories` rows this assistant turn saved
     // before Supermemory took over extraction. Still drives old "N memory
     // added" indicators. Cleared when the message is reset/retried so the

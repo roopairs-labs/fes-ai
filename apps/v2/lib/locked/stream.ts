@@ -101,7 +101,10 @@ type TurnEvent =
   | { t: "delta"; v: string }
   | { t: "reasoning"; v: string }
   | { t: "done"; outputTokens: number; durationMs: number }
-  | { t: "error"; message: string };
+  | { t: "error"; message: string }
+  /* The attempt is over elsewhere (another tab retried it, or it already
+     settled). Terminal, and the caller writes nothing. */
+  | { t: "settled" };
 
 export type LockedTurnResult = {
   text: string;
@@ -111,6 +114,8 @@ export type LockedTurnResult = {
    *  a cut-off reply is kept, not thrown away. */
   error?: string;
   stopped?: boolean;
+  /** The server said this attempt is no longer the row's: write nothing. */
+  settled?: boolean;
 };
 
 /** Where Convex's HTTP actions live. `NEXT_PUBLIC_CONVEX_SITE_URL` is the
@@ -144,6 +149,8 @@ export type LockedTurnRequest = {
   /** A Clerk token for the Convex audience — the HTTP action has no session
    *  of its own to read. */
   token: string;
+  /** The attempt this tab runs (sendLockedMessage / resetLockedTurn). */
+  attemptId?: string;
 };
 
 /**
@@ -162,6 +169,7 @@ export async function runLockedTurn(
   let outputTokens: number | undefined;
   let durationMs: number | undefined;
   let error: string | undefined;
+  let settled = false;
 
   /* A locked turn is driven from this tab, so a connection that opens and
      then says nothing has nobody else to notice it — the reply would sit on
@@ -192,6 +200,7 @@ export async function runLockedTurn(
         model: request.model,
         thinking: request.thinking,
         messages: request.messages,
+        ...(request.attemptId ? { attemptId: request.attemptId } : {}),
       }),
       signal: controller.signal,
     });
@@ -252,6 +261,10 @@ export async function runLockedTurn(
             error = event.message;
             finished = true;
             break;
+          case "settled":
+            settled = true;
+            finished = true;
+            break;
         }
       }
     }
@@ -284,5 +297,6 @@ export async function runLockedTurn(
     ...(durationMs !== undefined ? { durationMs } : {}),
     ...(error ? { error } : {}),
     ...(stopped ? { stopped: true } : {}),
+    ...(settled ? { settled: true } : {}),
   };
 }

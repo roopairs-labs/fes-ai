@@ -108,7 +108,10 @@ type TurnEvent =
   | { t: "delta"; v: string }
   | { t: "reasoning"; v: string }
   | { t: "done"; outputTokens: number; durationMs: number }
-  | { t: "error"; message: string };
+  | { t: "error"; message: string }
+  /* This attempt is over somewhere else (the tab stopped or finished it, a
+     retry replaced it, the watchdog reaped it). The tab writes nothing. */
+  | { t: "settled" };
 
 /** One event, as the line that carries it. */
 function line(event: TurnEvent): string {
@@ -166,6 +169,7 @@ function parseBody(raw: unknown) {
     model?: string;
     thinking?: boolean;
     messages?: WireMessage[];
+    attemptId?: string;
   };
   if (
     typeof body?.threadId !== "string" ||
@@ -181,6 +185,9 @@ function parseBody(raw: unknown) {
     model: typeof body.model === "string" ? body.model : "Auto",
     thinking: body.thinking === true,
     messages: body.messages,
+    // Sent by tabs that know their attempt (sendLockedMessage /
+    // resetLockedTurn); older tabs omit it.
+    attemptId: typeof body.attemptId === "string" ? body.attemptId : undefined,
   };
 }
 
@@ -207,14 +214,21 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       }),
     );
   }
-  const { threadId, assistantId, model: wireModel, thinking, messages } = parsed;
+  const {
+    threadId,
+    assistantId,
+    model: wireModel,
+    thinking,
+    messages,
+    attemptId: requestedAttempt,
+  } = parsed;
 
   // Ownership, lock state and the assistant row are checked against the
   // database before a single token is spent — never against the request.
   let userName: string | undefined;
-  let attempt: number;
+  let attemptId: string | null;
   try {
-    ({ userName, attempt } = await ctx.runQuery(internal.lockedThreads.turnPreflight, {
+    ({ userName, attemptId } = await ctx.runQuery(internal.lockedThreads.turnPreflight, {
       userId: identity.subject,
       threadId,
       assistantId,
@@ -227,6 +241,12 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     );
   }
 
+  // A tab running an attempt that is no longer the row's (another tab
+  // retried it): nothing to generate, and the tab writes nothing.
+  if (requestedAttempt !== undefined && requestedAttempt !== attemptId) {
+    return withCors(new Response(line({ t: "settled" }), { status: 409 }));
+  }
+
   // Anything that stops the turn before it starts settles the message row
   // too, so the thread never sits shimmering at a reply that will never come.
   const fail = async (message: string, status: number) => {
@@ -234,7 +254,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     await ctx.runMutation(internal.lockedThreads.failTurn, {
       assistantId,
       message,
-      attempt,
+      attemptId,
     });
     return withCors(new Response(line({ t: "error", message }), { status }));
   };
@@ -320,7 +340,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
           userId: identity.subject,
           threadId,
           assistantId,
-          attempt,
+          attemptId,
         }),
       );
       if (state === "settled") turnSettled = true;
@@ -477,10 +497,13 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         durationMs: Date.now() - startedAt,
       });
     } catch (error) {
-      if (turnSettled || clientGone) {
+      if (clientGone) return;
+      if (turnSettled) {
         // The tab stopped or finished this reply (and saved it), the
-        // watchdog reaped it, a retry replaced it, or the tab went away.
-        // Nothing to write and nobody to tell.
+        // watchdog reaped it, or a retry replaced it. Nothing to write; a
+        // tab still reading is told so it writes nothing either (a plain
+        // close would read as a finished reply and seal over the newer one).
+        await emit({ t: "settled" });
         return;
       }
       if (accessEnded || access.denied || error instanceof AccessEndedError) {
@@ -493,7 +516,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
           .runMutation(internal.lockedThreads.failTurn, {
             assistantId,
             message: ACCESS_ENDED_NOTICE,
-            attempt,
+            attemptId,
           })
           .catch(() => {});
         await emit({ t: "error", message: ACCESS_ENDED_NOTICE });

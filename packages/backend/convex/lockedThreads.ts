@@ -7,6 +7,11 @@ import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
 import { threadLockValidator } from "./validators";
 import {
+  MAX_MESSAGE_BYTES,
+  MESSAGE_TOO_LONG_ERROR,
+  messageByteLength,
+} from "./messageLimits";
+import {
   appError,
   isStillAllowed,
   mirroredName,
@@ -53,6 +58,19 @@ export const TRANSCRIPT_CHANGED = "TRANSCRIPT_CHANGED";
 
 /** A frontend too old to send per-row versions; reloading fixes it. */
 export const PAGE_OUT_OF_DATE = "PAGE_OUT_OF_DATE";
+
+/** A fresh id for one attempt at a locked reply (messages.lockedAttemptId). */
+function newAttemptId(): string {
+  return crypto.randomUUID();
+}
+
+/** Refuse a sealed body over the row limit before it reaches storage. The
+ *  composer checks the same sealed size first (apps/v2/lib/message-limits). */
+function assertSealedFits(content: string) {
+  if (messageByteLength(content) > MAX_MESSAGE_BYTES) {
+    throw new ConvexError(MESSAGE_TOO_LONG_ERROR);
+  }
+}
 
 /**
  * Refuse a lock or unlock whose bodies don't match the thread as it stands
@@ -409,8 +427,10 @@ export const sendLockedMessage = mutationGeneric({
   handler: async (ctx, { threadId, content, model, thinking, lockedTitle }) => {
     const { thread, userId } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
+    assertSealedFits(content);
 
     const now = Date.now();
+    const attemptId = newAttemptId();
     const userMessageId = await ctx.db.insert("messages", {
       threadId,
       userId,
@@ -438,6 +458,7 @@ export const sendLockedMessage = mutationGeneric({
       // handler here, and a closed tab has to be reaped like any other dead
       // turn rather than shimmering forever.
       heartbeatAt: now,
+      lockedAttemptId: attemptId,
     });
 
     await ctx.db.patch(threadId, {
@@ -446,7 +467,7 @@ export const sendLockedMessage = mutationGeneric({
       ...(lockedTitle && !thread.lockedTitle ? { lockedTitle } : {}),
     });
 
-    return { userMessageId, assistantId };
+    return { userMessageId, assistantId, attemptId };
   },
 });
 
@@ -470,10 +491,22 @@ export const finishLockedTurn = mutationGeneric({
     errorMessage: v.optional(v.string()),
     outputTokens: v.optional(v.number()),
     durationMs: v.optional(v.number()),
+    /** The attempt this tab ran (sendLockedMessage / resetLockedTurn).
+     *  Optional only so an older tab's call still validates. */
+    attemptId: v.optional(v.string()),
   },
   handler: async (
     ctx,
-    { threadId, assistantId, content, status, errorMessage, outputTokens, durationMs },
+    {
+      threadId,
+      assistantId,
+      content,
+      status,
+      errorMessage,
+      outputTokens,
+      durationMs,
+      attemptId,
+    },
   ) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
@@ -481,6 +514,16 @@ export const finishLockedTurn = mutationGeneric({
     if (!message || message.threadId !== threadId) {
       throw new Error("Message not found");
     }
+    // A stale tab must not overwrite a newer attempt (a retry from another
+    // tab) or a reply that already settled. With an attempt id: it must be
+    // the row's current one. Without (a tab from before attempt ids): only
+    // a reply that is still writing.
+    const sameAttempt =
+      attemptId !== undefined
+        ? message.lockedAttemptId === attemptId
+        : LIVE_STATUSES.has(message.status ?? "");
+    if (!sameAttempt) return { written: false };
+    assertSealedFits(content);
 
     const now = Date.now();
     const failed = status === "error";
@@ -499,7 +542,7 @@ export const finishLockedTurn = mutationGeneric({
       ...(durationMs !== undefined ? { durationMs } : {}),
     });
     await ctx.db.patch(threadId, { updatedAt: now });
-    return null;
+    return { written: true };
   },
 });
 
@@ -521,6 +564,7 @@ export const editLockedMessage = mutationGeneric({
     if (!message || message.threadId !== threadId || message.role !== "user") {
       throw new Error("Message not found");
     }
+    assertSealedFits(content);
     await ctx.db.patch(messageId, {
       content,
       sealed: true,
@@ -550,6 +594,7 @@ export const resetLockedTurn = mutationGeneric({
     }
 
     const now = Date.now();
+    const attemptId = newAttemptId();
     await ctx.db.patch(assistantId, {
       content: "",
       sealed: undefined,
@@ -558,9 +603,10 @@ export const resetLockedTurn = mutationGeneric({
       usageCost: 0,
       heartbeatAt: now,
       updatedAt: now,
+      lockedAttemptId: attemptId,
     });
     await ctx.db.patch(threadId, { updatedAt: now });
-    return { assistantId };
+    return { assistantId, attemptId };
   },
 });
 
@@ -602,7 +648,7 @@ export const turnPreflight = internalQuery({
       thinking: message.thinking ?? false,
       status: message.status ?? "complete",
       // Identifies this attempt for turnState and failTurn (isLiveAttempt).
-      attempt: message.updatedAt,
+      attemptId: message.lockedAttemptId ?? null,
       // For the system prompt. The plain Clerk session token has no name
       // claim, so the name comes from the webhook mirror.
       userName: await mirroredName(ctx, userId),
@@ -612,22 +658,27 @@ export const turnPreflight = internalQuery({
 
 /**
  * Whether one attempt at a locked reply is still live: the row is still a
- * reply in this thread, still writing, and still the same attempt. The
- * attempt is the row's `updatedAt` as turnPreflight read it: every settle
- * (finishLockedTurn, failTurn, the watchdog) and every reset bumps it, and
- * the heartbeat does not.
+ * reply in this thread, still writing, and still the same attempt
+ * (`lockedAttemptId`, null on rows from before it existed, where only the
+ * status check applies). Every reset mints a new id; every settle ends the
+ * live status.
  */
 function isLiveAttempt(
-  message: { threadId: string; role: string; status?: string; updatedAt: number } | null,
+  message: {
+    threadId: string;
+    role: string;
+    status?: string;
+    lockedAttemptId?: string;
+  } | null,
   threadId: string,
-  attempt: number,
+  attemptId: string | null,
 ): boolean {
   return (
     message !== null &&
     message.threadId === threadId &&
     message.role === "assistant" &&
     LIVE_STATUSES.has(message.status ?? "") &&
-    message.updatedAt === attempt
+    (message.lockedAttemptId ?? null) === attemptId
   );
 }
 
@@ -645,12 +696,12 @@ export const turnState = internalQuery({
     userId: v.string(),
     threadId: v.id("threads"),
     assistantId: v.id("messages"),
-    attempt: v.number(),
+    attemptId: v.union(v.string(), v.null()),
   },
   returns: v.union(v.literal("ok"), v.literal("settled"), v.literal("denied")),
-  handler: async (ctx, { userId, threadId, assistantId, attempt }) => {
+  handler: async (ctx, { userId, threadId, assistantId, attemptId }) => {
     const message = await ctx.db.get(assistantId);
-    if (!isLiveAttempt(message, threadId, attempt)) return "settled";
+    if (!isLiveAttempt(message, threadId, attemptId)) return "settled";
     if (!(await isStillAllowed(ctx, userId))) return "denied";
     const thread = await ctx.db.get(threadId);
     if (!thread || thread.userId !== userId || !thread.lock) return "denied";
@@ -674,7 +725,8 @@ export const beat = internalMutation({
  * a gate rejection, a provider error, a missing key, ended access. Written
  * in the clear because it's our copy, not the conversation.
  *
- * Only onto the same live attempt in a thread that is still locked. A row
+ * Only onto the same live attempt (lockedAttemptId) in a thread that is
+ * still locked. A row
  * the tab already settled (a stopped reply it sealed and saved), one a retry
  * replaced, or one in a chat that was unlocked since, is left exactly as it
  * is: a late producer must never overwrite a saved reply.
@@ -683,11 +735,14 @@ export const failTurn = internalMutation({
   args: {
     assistantId: v.id("messages"),
     message: v.string(),
-    attempt: v.number(),
+    /** Null for a row from before attempt ids: then nothing is written
+     *  (fail closed) and the tab, which got the error line, settles it. */
+    attemptId: v.union(v.string(), v.null()),
   },
-  handler: async (ctx, { assistantId, message, attempt }) => {
+  handler: async (ctx, { assistantId, message, attemptId }) => {
+    if (attemptId === null) return null;
     const row = await ctx.db.get(assistantId);
-    if (!row || !isLiveAttempt(row, row.threadId, attempt)) return null;
+    if (!row || !isLiveAttempt(row, row.threadId, attemptId)) return null;
     const thread = await ctx.db.get(row.threadId);
     if (!thread || !thread.lock) return null;
     await ctx.db.patch(assistantId, {

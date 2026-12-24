@@ -2,13 +2,20 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
 
+import { seal } from "./locked/crypto";
 import {
   isOverMessageLimit,
   MAX_MESSAGE_BYTES,
   MESSAGE_TOO_LONG_ERROR,
-  pasteMustBeFile,
+  sealedMessageBytes,
 } from "./message-limits";
 import { MAX_MESSAGE_BYTES as SERVER_MAX } from "@whirl/backend/convex/turns";
+
+const newKey = () =>
+  crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+    "encrypt",
+    "decrypt",
+  ]) as Promise<CryptoKey>;
 
 describe("the composer's message size limit", () => {
   test("is the server's limit and wording", () => {
@@ -24,11 +31,24 @@ describe("the composer's message size limit", () => {
     expect(isOverMessageLimit("\u{1F9CA}".repeat(MAX_MESSAGE_BYTES / 4 + 1))).toBe(true);
   });
 
-  test("a paste that would push the draft over the limit must become a file", () => {
-    const half = "b".repeat(MAX_MESSAGE_BYTES / 2 + 10);
-    expect(pasteMustBeFile(half, half, { start: half.length, end: half.length })).toBe(true);
-    // Replacing the whole draft with the paste keeps it under.
-    expect(pasteMustBeFile(half, half, { start: 0, end: half.length })).toBe(false);
-    expect(pasteMustBeFile("", "short paste", { start: 0, end: 0 })).toBe(false);
+  test("the sealed size formula matches what seal() really produces", async () => {
+    const key = await newKey();
+    for (const n of [0, 1, 2, 3, 47, 1000, 4097]) {
+      const envelope = await seal(key, "x".repeat(n));
+      expect(sealedMessageBytes(n)).toBe(envelope.length);
+    }
+  });
+
+  test("a locked chat counts the sealed envelope, so it hits the limit near 0.75x", () => {
+    const fitsPlain = "a".repeat(800_000);
+    expect(isOverMessageLimit(fitsPlain)).toBe(false);
+    expect(isOverMessageLimit(fitsPlain, { sealed: true })).toBe(true);
+    const fitsSealed = "a".repeat(740_000);
+    expect(isOverMessageLimit(fitsSealed, { sealed: true })).toBe(false);
+    // The largest locked draft that fits seals to at most the limit.
+    let n = Math.floor((MAX_MESSAGE_BYTES * 3) / 4);
+    while (sealedMessageBytes(n) > MAX_MESSAGE_BYTES) n -= 1;
+    expect(isOverMessageLimit("a".repeat(n), { sealed: true })).toBe(false);
+    expect(isOverMessageLimit("a".repeat(n + 1), { sealed: true })).toBe(true);
   });
 });

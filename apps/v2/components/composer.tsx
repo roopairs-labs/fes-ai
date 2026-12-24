@@ -73,11 +73,7 @@ import { ModelSelect } from "./model-select";
 import { ComposerQueue, type QueuedTurn } from "./composer-queue";
 import { PasteChoiceDialog, type PasteChoice } from "./paste-choice-dialog";
 import { shouldSendOnEnter } from "@/lib/composer-keys";
-import {
-  isOverMessageLimit,
-  MESSAGE_TOO_LONG_ERROR,
-  pasteMustBeFile,
-} from "@/lib/message-limits";
+import { isOverMessageLimit, MESSAGE_TOO_LONG_ERROR } from "@/lib/message-limits";
 import { showToast } from "@/lib/toasts";
 import { SendButton } from "./send-button";
 import { VoiceFace } from "./voice-face";
@@ -103,8 +99,6 @@ const COLLAPSE_BUFFER_PX = 40;
 /* Pastes longer than this offer to become a .md attachment instead of a
    wall of composer text — same threshold as v1. */
 const PASTE_AS_FILE_THRESHOLD = 300;
-const LONG_PASTE_AS_FILE =
-  "That paste is too long for a message, so FES AI attached it as a file.";
 
 /* One spring for the whole morph: the textarea's height, its clearing
    margins, and therefore the pill's own height all move on this together.
@@ -456,9 +450,10 @@ export function Composer({
      one funnel; only the handler differs. */
   const dispatch = async (handler: typeof onSubmit, text = value) => {
     if (!canSendText(text)) return;
-    /* Same byte limit as the server (lib/message-limits.ts): refuse here,
-       with the reason, instead of a send that can only fail. */
-    if (isOverMessageLimit(text)) {
+    /* Same byte limit as the server (lib/message-limits.ts), on the body as
+       it will be stored: sealed in a locked chat. Refuse here, with the
+       reason, instead of a send that can only fail. */
+    if (isOverMessageLimit(text, { sealed: isLocked })) {
       showToast(MESSAGE_TOO_LONG_ERROR);
       return;
     }
@@ -545,12 +540,7 @@ export function Composer({
     const pending = pendingPaste;
     setPendingPaste(null);
     if (!pending) return;
-    /* Inline would put the draft over the message limit: it goes in as a
-       file whatever was picked, and says so. */
-    const forceFile =
-      choice !== "attachment" && pasteMustBeFile(value, pending.text, pending);
-    if (forceFile) showToast(LONG_PASTE_AS_FILE);
-    if (choice === "attachment" || forceFile) {
+    if (choice === "attachment") {
       attachments.addFiles([
         new File([pending.text], "pasted-text.md", { type: "text/markdown" }),
       ]);
@@ -993,24 +983,14 @@ export function Composer({
                         return;
                       }
                       const text = event.clipboardData?.getData("text") ?? "";
-                      const el = event.currentTarget;
-                      const selection = {
-                        start: el.selectionStart ?? value.length,
-                        end: el.selectionEnd ?? el.selectionStart ?? value.length,
-                      };
-                      /* Over the message limit once placed: it can only go
-                         as a file, so no dialog and no inline option. */
-                      if (pasteMustBeFile(value, text, selection)) {
-                        event.preventDefault();
-                        attachments.addFiles([
-                          new File([text], "pasted-text.md", { type: "text/markdown" }),
-                        ]);
-                        showToast(LONG_PASTE_AS_FILE);
-                        return;
-                      }
                       if (text.length > PASTE_AS_FILE_THRESHOLD && askBeforeBigPaste) {
                         event.preventDefault();
-                        setPendingPaste({ text, ...selection });
+                        const el = event.currentTarget;
+                        setPendingPaste({
+                          text,
+                          start: el.selectionStart ?? value.length,
+                          end: el.selectionEnd ?? el.selectionStart ?? value.length,
+                        });
                       }
                     }}
                     placeholder={placeholder}

@@ -223,9 +223,13 @@ export function useLockedMessageActions() {
       thinking,
       messages,
       images,
+      attemptId,
     }: {
       threadId: string;
       assistantId: string;
+      /** This tab's attempt at the reply; the seal is refused once another
+       *  attempt (a retry elsewhere) has replaced it. */
+      attemptId?: string;
       key: CryptoKey;
       model: string;
       thinking: boolean;
@@ -236,6 +240,7 @@ export function useLockedMessageActions() {
       let text = "";
       let failure: string | undefined = rejection ?? undefined;
       let stopped = false;
+      let settledElsewhere = false;
       let outputTokens: number | undefined;
       let durationMs: number | undefined;
 
@@ -257,7 +262,9 @@ export function useLockedMessageActions() {
           thinking,
           messages: wire,
           token,
+          ...(attemptId ? { attemptId } : {}),
         });
+        settledElsewhere = result.settled === true;
         text = result.text;
         failure = result.error;
         stopped = result.stopped === true;
@@ -280,10 +287,18 @@ export function useLockedMessageActions() {
             ? "stopped"
             : "complete";
 
+      /* Another tab retried this reply, or it already settled: the row is
+         not this attempt's any more, so there is nothing to write. */
+      if (settledElsewhere) {
+        clearLockedTurn(assistantId);
+        return { text, error: undefined, stopped: false };
+      }
+
       try {
         await finishLockedTurn({
           threadId: threadId as Id<"threads">,
           assistantId: assistantId as Id<"messages">,
+          ...(attemptId ? { attemptId } : {}),
           content: hasText ? await seal(key, text) : "",
           status,
           ...(status === "error"
@@ -319,7 +334,7 @@ export function useLockedMessageActions() {
       if (!key) throw new Error("This chat is locked. Unlock it first.");
 
       const isFirst = history.length === 0;
-      const { assistantId } = await sendLockedMessage({
+      const { assistantId, attemptId } = await sendLockedMessage({
         threadId: threadId as Id<"threads">,
         content: await seal(key, text),
         model,
@@ -350,6 +365,7 @@ export function useLockedMessageActions() {
       void drive({
         threadId,
         assistantId,
+        attemptId,
         key,
         model,
         thinking,
@@ -365,13 +381,14 @@ export function useLockedMessageActions() {
     async (threadId: string, message: ChatMessage, history: ChatMessage[]) => {
       const key = readKey(threadId);
       if (!key) throw new Error("This chat is locked. Unlock it first.");
-      await resetLockedTurn({
+      const { attemptId } = await resetLockedTurn({
         threadId: threadId as Id<"threads">,
         assistantId: message.id as Id<"messages">,
       });
       await drive({
         threadId,
         assistantId: message.id,
+        attemptId,
         key,
         /* Whatever the row was written with. A row with no model recorded
            is refused by the check in `drive` rather than guessed at. */
@@ -412,13 +429,14 @@ export function useLockedMessageActions() {
       const rewritten = history.map((row) =>
         row.id === messageId ? { ...row, content } : row,
       );
-      await resetLockedTurn({
+      const { attemptId } = await resetLockedTurn({
         threadId: threadId as Id<"threads">,
         assistantId: reply.id as Id<"messages">,
       });
       await drive({
         threadId,
         assistantId: reply.id,
+        attemptId,
         key,
         model: reply.model ?? "",
         thinking: reply.thinking ?? false,

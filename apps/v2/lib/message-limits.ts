@@ -5,26 +5,20 @@ import {
   MAX_MESSAGE_BYTES,
   MESSAGE_TOO_LONG_ERROR,
   messageByteLength,
+  sealedMessageBytes,
 } from "@whirl/backend/convex/messageLimits";
 
-export { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR, messageByteLength };
-
-/** Whether a draft is over the limit as it would be sent (trimmed). */
-export function isOverMessageLimit(text: string): boolean {
-  return messageByteLength(text.trim()) > MAX_MESSAGE_BYTES;
-}
+export { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR, messageByteLength, sealedMessageBytes };
 
 /**
- * Whether a paste has to become a file attachment: placing it in the draft
- * (replacing the selection) would put the message over the limit. Inline is
- * not offered then, whatever the "ask before big paste" setting says,
- * because a draft over the limit can't be sent.
+ * Whether a draft is over the limit as it would be stored: the trimmed text
+ * for a normal chat, its sealed envelope (about 1.33 times larger) for a
+ * locked one, whose server check counts the envelope.
  */
-export function pasteMustBeFile(
-  draft: string,
-  pasted: string,
-  selection: { start: number; end: number },
+export function isOverMessageLimit(
+  text: string,
+  { sealed = false }: { sealed?: boolean } = {},
 ): boolean {
-  const next = draft.slice(0, selection.start) + pasted + draft.slice(selection.end);
-  return isOverMessageLimit(next);
+  const bytes = messageByteLength(text.trim());
+  return (sealed ? sealedMessageBytes(bytes) : bytes) > MAX_MESSAGE_BYTES;
 }

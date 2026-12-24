@@ -2,7 +2,9 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR } from "../messageLimits";
 import { encryptSecret } from "../inference/crypto";
 import { MODEL_IDS } from "../inference/billing";
 import schema from "../schema";
@@ -32,7 +34,7 @@ function randomKeyB64() {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 }
 
-async function seed(t: T) {
+async function seed(t: T, { legacyRow = false }: { legacyRow?: boolean } = {}) {
   const keyCipher = await encryptSecret(USER_KEY, "modelKeys");
   return await t.run(async (ctx) => {
     const now = Date.now();
@@ -91,6 +93,7 @@ async function seed(t: T) {
       thinking: false,
       search: false,
       heartbeatAt: now,
+      ...(legacyRow ? {} : { lockedAttemptId: "attempt-1" }),
     });
     return { seat, threadId, assistantId };
   });
@@ -132,6 +135,8 @@ function fakeOpenRouter(during: () => Promise<void>) {
 async function runLockedTurn(
   t: T,
   ids: { threadId: Id<"threads">; assistantId: Id<"messages"> },
+  /** null: an older tab that sends no attempt id. */
+  attemptId: string | null = "attempt-1",
 ) {
   const res = await t.withIdentity(BOB).fetch("/locked-stream", {
     method: "POST",
@@ -142,6 +147,7 @@ async function runLockedTurn(
       model: "Fast",
       thinking: false,
       messages: [{ role: "user", content: "check the walk-in" }],
+      ...(attemptId !== null ? { attemptId } : {}),
     }),
   });
   const text = await res.text();
@@ -235,6 +241,8 @@ describe("a late producer never overwrites a settled reply", () => {
     expect(row?.sealed).toBe(true);
     expect(events.some((event) => event.t === "done")).toBe(false);
     expect(events.some((event) => event.message === ACCESS_ENDED_NOTICE)).toBe(false);
+    // An explicit end, so a tab still reading writes nothing.
+    expect(events.at(-1)).toEqual({ t: "settled" });
     expect(requests).toHaveLength(1);
   }, 60_000);
 
@@ -243,16 +251,121 @@ describe("a late producer never overwrites a settled reply", () => {
     const ids = await seed(t);
     fakeOpenRouter(async () => {
       await t.run(async (ctx) => {
-        // resetLockedTurn: same row, live again, a new attempt.
-        await ctx.db.patch(ids.assistantId, { status: "streaming", content: "", updatedAt: Date.now() + 5 });
+        // resetLockedTurn from another tab: same row, live again, a new
+        // attempt id (updatedAt untouched: it is not the attempt id).
+        await ctx.db.patch(ids.assistantId, { status: "streaming", content: "", lockedAttemptId: "attempt-2" });
         await ctx.db.patch(ids.seat, { status: "removed", updatedAt: Date.now() });
       });
     });
     const { events, row } = await runLockedTurn(t, ids);
     expect(row?.status).toBe("streaming");
     expect(row?.content).toBe("");
+    expect(row?.lockedAttemptId).toBe("attempt-2");
     expect(events.some((event) => event.t === "done")).toBe(false);
+    expect(events.at(-1)).toEqual({ t: "settled" });
   }, 60_000);
+
+  test("a stale tab asking to run an old attempt gets settled and nothing is sent", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const { status, events, row } = await runLockedTurn(t, ids, "attempt-0");
+    expect(status).toBe(409);
+    expect(events).toEqual([{ t: "settled" }]);
+    expect(requests).toHaveLength(0);
+    expect(row?.status).toBe("streaming");
+  }, 60_000);
+
+  test("a row from before attempt ids: ended access writes nothing (fail closed)", async () => {
+    const t = setup();
+    const ids = await seed(t, { legacyRow: true });
+    fakeOpenRouter(async () => {
+      await t.run((ctx) => ctx.db.patch(ids.seat, { status: "removed", updatedAt: Date.now() }));
+    });
+    const { events, row } = await runLockedTurn(t, ids, null);
+    expect(events.at(-1)).toEqual({ t: "error", message: ACCESS_ENDED_NOTICE });
+    expect(row?.status).toBe("streaming");
+    expect(row?.content).toBe("");
+  }, 60_000);
+});
+
+describe("the tab's own seal checks the attempt", () => {
+  const finish = (
+    t: T,
+    ids: { threadId: Id<"threads">; assistantId: Id<"messages"> },
+    attemptId?: string,
+  ) =>
+    t.withIdentity(BOB).mutation(api.lockedThreads.finishLockedTurn, {
+      threadId: ids.threadId,
+      assistantId: ids.assistantId,
+      content: "wlk1.aXY.c3RhbGU",
+      status: "complete",
+      ...(attemptId !== undefined ? { attemptId } : {}),
+    });
+
+  test("the current attempt writes", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    expect(await finish(t, ids, "attempt-1")).toEqual({ written: true });
+    expect((await t.run((ctx) => ctx.db.get(ids.assistantId)))?.content).toBe("wlk1.aXY.c3RhbGU");
+  });
+
+  test("a stale attempt writes nothing over a retry", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    await t.run((ctx) => ctx.db.patch(ids.assistantId, { lockedAttemptId: "attempt-2" }));
+    expect(await finish(t, ids, "attempt-1")).toEqual({ written: false });
+    const row = await t.run((ctx) => ctx.db.get(ids.assistantId));
+    expect(row?.content).toBe("");
+    expect(row?.status).toBe("streaming");
+  });
+
+  test("an older tab (no attempt id) writes only while the reply is still writing", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    expect(await finish(t, ids)).toEqual({ written: true });
+    await t.run((ctx) =>
+      ctx.db.patch(ids.assistantId, { status: "stopped", content: "wlk1.saved.reply" }),
+    );
+    expect(await finish(t, ids)).toEqual({ written: false });
+    expect((await t.run((ctx) => ctx.db.get(ids.assistantId)))?.content).toBe("wlk1.saved.reply");
+  });
+
+  test("send and reset mint a fresh attempt id each time", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const asBob = t.withIdentity(BOB);
+    const sent = await asBob.mutation(api.lockedThreads.sendLockedMessage, {
+      threadId: ids.threadId,
+      content: "wlk1.aXY.cHJvbXB0",
+      model: "Fast",
+      thinking: false,
+    });
+    const first = await asBob.mutation(api.lockedThreads.resetLockedTurn, {
+      threadId: ids.threadId,
+      assistantId: sent.assistantId,
+    });
+    const second = await asBob.mutation(api.lockedThreads.resetLockedTurn, {
+      threadId: ids.threadId,
+      assistantId: sent.assistantId,
+    });
+    expect(new Set([sent.attemptId, first.attemptId, second.attemptId]).size).toBe(3);
+    const row = await t.run((ctx) => ctx.db.get(sent.assistantId));
+    expect(row?.lockedAttemptId).toBe(second.attemptId);
+  });
+
+  test("a sealed body over the row limit is refused before storage", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    await expect(
+      t.withIdentity(BOB).mutation(api.lockedThreads.sendLockedMessage, {
+        threadId: ids.threadId,
+        content: `wlk1.aXY.${"A".repeat(MAX_MESSAGE_BYTES)}`,
+        model: "Fast",
+        thinking: false,
+      }),
+    ).rejects.toThrow(MESSAGE_TOO_LONG_ERROR);
+  });
 });
 
 describe("each re-check works on its own", () => {

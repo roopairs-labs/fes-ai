@@ -14,3 +14,14 @@ export const MESSAGE_TOO_LONG_ERROR =
 export function messageByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
+
+/**
+ * Size of a locked chat's sealed body for `plainBytes` of plaintext:
+ * "wlk1." + base64url(12-byte IV) + "." + base64url(ciphertext plus the
+ * 16-byte GCM tag), unpadded (apps/v2/lib/locked/crypto.ts `seal`). About
+ * 1.33 times the plaintext, so a locked message hits the limit at roughly
+ * 750 KB of text.
+ */
+export function sealedMessageBytes(plainBytes: number): number {
+  return 5 + 16 + 1 + Math.ceil((4 * (plainBytes + 16)) / 3);
+}
