@@ -8,9 +8,11 @@ import { requireModule } from "../workspaceModules";
 import {
   LIMITS,
   normalizeServiceRequest,
+  requestRevision,
   serviceRequestInputFields,
   serviceRequestStatusValidator,
   statusChangeProblem,
+  statusChangeVersion,
   type ServiceRequestStatus,
 } from "./validators";
 
@@ -22,8 +24,9 @@ import {
    in must still be the caller's workspace (a submission queued before a
    reassignment must not land in the new team), and the form's request key
    makes a retried Submit return the first row instead of adding another.
-   Status changes need no such binding: the row carries its workspace and
-   loadInWorkspace refuses any other. */
+   Status changes need no workspace binding (the row carries its workspace
+   and loadInWorkspace refuses any other) but are bound to the row version
+   they were made against (changeStatus). */
 
 const LIST_LIMIT = 200;
 
@@ -241,46 +244,74 @@ export const get = query({
   },
 });
 
+const STALE_MESSAGE =
+  "Someone changed this request while you had it open. Nothing was saved. Check its latest status, then try again.";
+const RELOAD_MESSAGE =
+  "This page is out of date and someone has already changed this request. Nothing was saved. Reload the page, then try again.";
+
+/** A status change applies only to the version of the row the caller acted
+ *  on (`expectedRevision`, the status history length it showed). A late
+ *  change never silently overrides a newer one, admin reopen included. */
 async function changeStatus(
   ctx: MutationCtx,
   id: Id<"serviceRequests">,
   to: ServiceRequestStatus,
   rawNote: string | undefined,
-  expectedActorUserId?: string,
+  expectedActorUserId: string | undefined,
+  expectedRevision: number | undefined,
 ): Promise<void> {
   const member = await requireMember(ctx);
   await requireModule(ctx, member, "requests", expectedActorUserId);
   const row = await loadInWorkspace(ctx, id, member.workspaceId);
   if (!row) throw new ConvexError({ code: "NOT_FOUND", message: "That request isn't here." });
-  const problem = statusChangeProblem({
-    role: member.role,
-    isCreator: row.createdBy === member.userId,
-    from: row.status,
-    to,
-  });
+  if (expectedRevision !== undefined && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0)) {
+    throw invalid("Invalid request version. Reload the page, then try again.");
+  }
+  const note = cleanNote(rawNote);
+  const isCreator = row.createdBy === member.userId;
+  const history = row.statusHistory;
+  const version = statusChangeVersion({ history, expected: expectedRevision, to, by: member.userId, note });
+  if (version === "replay") {
+    // The caller's own change already landed; it must still be one they may make.
+    const before = history[history.length - 2]?.status;
+    if (before && !statusChangeProblem({ role: member.role, isCreator, from: before, to })) return;
+  }
+  if (version === "reload") throw new ConvexError({ code: "RELOAD", message: RELOAD_MESSAGE });
+  if (version !== "apply") {
+    throw new ConvexError({ code: "STALE", message: STALE_MESSAGE, revision: requestRevision(row) });
+  }
+  const problem = statusChangeProblem({ role: member.role, isCreator, from: row.status, to });
   if (problem) {
     const code = problem.startsWith("Only") ? "FORBIDDEN" : "INVALID";
     throw new ConvexError({ code, message: problem });
   }
-  const note = cleanNote(rawNote);
   const now = Date.now();
   await ctx.db.patch(id, {
     status: to,
-    statusHistory: [...row.statusHistory, { status: to, at: now, by: member.userId, ...(note ? { note } : {}) }],
+    statusHistory: [...history, { status: to, at: now, by: member.userId, ...(note ? { note } : {}) }],
     updatedAt: now,
   });
 }
 
+// `expectedRevision` stays optional so tabs opened before it existed get a
+// reload message instead of a validator error (see statusChangeVersion).
+const changeArgs = {
+  id: v.id("serviceRequests"),
+  note: v.optional(v.string()),
+  expectedActorUserId: v.optional(v.string()),
+  expectedRevision: v.optional(v.number()),
+};
+
 export const updateStatus = mutation({
-  args: { id: v.id("serviceRequests"), status: serviceRequestStatusValidator, note: v.optional(v.string()), expectedActorUserId: v.optional(v.string()) },
-  handler: async (ctx, { id, status, note, expectedActorUserId }) => {
-    await changeStatus(ctx, id, status, note, expectedActorUserId);
+  args: { ...changeArgs, status: serviceRequestStatusValidator },
+  handler: async (ctx, { id, status, note, expectedActorUserId, expectedRevision }) => {
+    await changeStatus(ctx, id, status, note, expectedActorUserId, expectedRevision);
   },
 });
 
 export const cancel = mutation({
-  args: { id: v.id("serviceRequests"), note: v.optional(v.string()), expectedActorUserId: v.optional(v.string()) },
-  handler: async (ctx, { id, note, expectedActorUserId }) => {
-    await changeStatus(ctx, id, "cancelled", note, expectedActorUserId);
+  args: changeArgs,
+  handler: async (ctx, { id, note, expectedActorUserId, expectedRevision }) => {
+    await changeStatus(ctx, id, "cancelled", note, expectedActorUserId, expectedRevision);
   },
 });

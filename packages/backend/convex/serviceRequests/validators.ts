@@ -213,3 +213,43 @@ export function statusChangeProblem({
   }
   return null;
 }
+
+type HistoryEntry = { status: ServiceRequestStatus; by: string; note?: string };
+
+/** A request's version is its status history length: every change appends
+ *  exactly one entry, so the count moves even when the status goes away and
+ *  back. A status change names the version it was made against. */
+export function requestRevision(row: { statusHistory: readonly unknown[] }): number {
+  return row.statusHistory.length;
+}
+
+/** Whether a status change still applies to the row as it is now.
+ *  - `apply`: the caller acted on the current version.
+ *  - `replay`: the caller's own identical change is already the latest entry
+ *    (a retry after a lost response); report success, write nothing.
+ *  - `stale`: someone changed the request after the caller loaded it.
+ *  - `reload`: an old tab sent no version and the row has moved since it was
+ *    created, so there is no telling what the caller saw. A row still at its
+ *    first entry is unambiguous: any tab that showed it saw that version. */
+export function statusChangeVersion({
+  history,
+  expected,
+  to,
+  by,
+  note,
+}: {
+  history: readonly HistoryEntry[];
+  expected: number | undefined;
+  to: ServiceRequestStatus;
+  by: string;
+  note: string | undefined;
+}): "apply" | "replay" | "stale" | "reload" {
+  const current = history.length;
+  if (expected === undefined) return current <= 1 ? "apply" : "reload";
+  if (expected === current) return "apply";
+  const last = history[current - 1];
+  if (expected === current - 1 && last && last.status === to && last.by === by && last.note === note) {
+    return "replay";
+  }
+  return "stale";
+}

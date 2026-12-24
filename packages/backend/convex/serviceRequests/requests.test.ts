@@ -227,19 +227,111 @@ for (const mode of ["public", "invite_only"] as const) {
       await expect(
         t.withIdentity(who("bob")).mutation(api.serviceRequests.requests.updateStatus, { id, status: "contacted" }),
       ).rejects.toThrow(/Only the person who made this request or an admin/);
-      await alice.mutation(api.serviceRequests.requests.updateStatus, { id, status: "contacted", note: "Left a voicemail" });
-      await t.withIdentity(who("admin")).mutation(api.serviceRequests.requests.updateStatus, { id, status: "scheduled" });
-      await expect(alice.mutation(api.serviceRequests.requests.updateStatus, { id, status: "draft" })).rejects.toThrow(/draft/);
-      await alice.mutation(api.serviceRequests.requests.cancel, { id });
-      await expect(alice.mutation(api.serviceRequests.requests.updateStatus, { id, status: "submitted" })).rejects.toThrow(
+      const { updateStatus, cancel } = api.serviceRequests.requests;
+      await alice.mutation(updateStatus, { id, status: "contacted", note: "Left a voicemail", expectedRevision: 1 });
+      await t.withIdentity(who("admin")).mutation(updateStatus, { id, status: "scheduled", expectedRevision: 2 });
+      await expect(alice.mutation(updateStatus, { id, status: "draft", expectedRevision: 3 })).rejects.toThrow(/draft/);
+      await alice.mutation(cancel, { id, expectedRevision: 3 });
+      await expect(alice.mutation(updateStatus, { id, status: "submitted", expectedRevision: 4 })).rejects.toThrow(
         /Only an admin can reopen/,
       );
-      await t.withIdentity(who("owner")).mutation(api.serviceRequests.requests.updateStatus, { id, status: "submitted" });
+      await t.withIdentity(who("owner")).mutation(updateStatus, { id, status: "submitted", expectedRevision: 4 });
       const row = await alice.query(api.serviceRequests.requests.get, { id });
       expect(row?.statusHistory.map((h) => h.status)).toEqual(["submitted", "contacted", "scheduled", "cancelled", "submitted"]);
       expect(row?.statusHistory[1]).toMatchObject({ by: "alice", note: "Left a voicemail" });
       const cancelled = await alice.query(api.serviceRequests.requests.list, { status: "submitted" });
       expect(cancelled).toHaveLength(1);
+    });
+
+    test("Ann's late Completed can't override Ben's cancel, and Ben's late cancel can't undo Ann's Completed", async () => {
+      const t = convexTest(schema, modules);
+      const { acme } = await seed(t);
+      const { create, get, updateStatus, cancel } = api.serviceRequests.requests;
+      const ben = t.withIdentity(who("alice")); // the creator, a member
+      const ann = t.withIdentity(who("admin"));
+      const history = async (id: Id<"serviceRequests">) =>
+        (await ann.query(get, { id }))?.statusHistory.map((h) => `${h.status}:${h.by}`);
+
+      // Both open the request at version 1; Ben cancels first.
+      const first = await ben.mutation(create, form(acme));
+      const seen = (await ann.query(get, { id: first }))!.statusHistory.length;
+      await ben.mutation(cancel, { id: first, expectedRevision: seen, note: "Fixed it ourselves" });
+      await expect(
+        ann.mutation(updateStatus, { id: first, status: "completed", expectedRevision: seen, note: "Tech came out" }),
+      ).rejects.toThrow(/changed this request while you had it open/);
+      expect(await history(first)).toEqual(["submitted:alice", "cancelled:alice"]);
+      // Having seen the cancel, Ann may still reopen it on purpose.
+      await ann.mutation(updateStatus, { id: first, status: "completed", expectedRevision: seen + 1 });
+      expect(await history(first)).toEqual(["submitted:alice", "cancelled:alice", "completed:admin"]);
+
+      // Ann completes first; Ben's cancel from the same version is refused.
+      const second = await ben.mutation(create, form(acme));
+      await ann.mutation(updateStatus, { id: second, status: "completed", expectedRevision: 1 });
+      const late = await ben.mutation(cancel, { id: second, expectedRevision: 1 }).catch((error: unknown) => error);
+      expect((late as { data?: unknown }).data).toMatchObject({ code: "STALE", revision: 2 });
+      expect(await history(second)).toEqual(["submitted:alice", "completed:admin"]);
+    });
+
+    test("a status that changed away and back still counts as changed", async () => {
+      const t = convexTest(schema, modules);
+      const { acme } = await seed(t);
+      const { create, get, updateStatus } = api.serviceRequests.requests;
+      const alice = t.withIdentity(who("alice"));
+      const admin = t.withIdentity(who("admin"));
+      const id = await alice.mutation(create, form(acme));
+      await alice.mutation(updateStatus, { id, status: "contacted", expectedRevision: 1 });
+      // Owner's tab shows Contacted at version 2 while the admin moves it away and back.
+      await admin.mutation(updateStatus, { id, status: "scheduled", expectedRevision: 2 });
+      await admin.mutation(updateStatus, { id, status: "contacted", expectedRevision: 3, note: "Rescheduling" });
+      expect((await alice.query(get, { id }))?.status).toBe("contacted");
+      const owner = t.withIdentity(who("owner"));
+      await expect(owner.mutation(updateStatus, { id, status: "cancelled", expectedRevision: 2 })).rejects.toThrow(
+        /Nothing was saved/,
+      );
+      await expect(owner.mutation(api.serviceRequests.requests.cancel, { id, expectedRevision: 2 })).rejects.toThrow(
+        /Nothing was saved/,
+      );
+      expect((await alice.query(get, { id }))?.statusHistory).toHaveLength(4);
+    });
+
+    test("tabs from before versions: the first change works, later ones ask for a reload", async () => {
+      const t = convexTest(schema, modules);
+      const { acme } = await seed(t);
+      const { create, get, updateStatus, cancel } = api.serviceRequests.requests;
+      const alice = t.withIdentity(who("alice"));
+      const owner = t.withIdentity(who("owner"));
+      const id = await alice.mutation(create, form(acme));
+      // Still at its first entry, so any tab that showed it saw this version.
+      await owner.mutation(updateStatus, { id, status: "contacted" });
+      await expect(alice.mutation(cancel, { id })).rejects.toThrow(/out of date.*Reload/);
+      await expect(owner.mutation(updateStatus, { id, status: "scheduled" })).rejects.toThrow(/Reload the page/);
+      const refused = await owner.mutation(updateStatus, { id, status: "scheduled" }).catch((error: unknown) => error);
+      expect((refused as { data?: unknown }).data).toMatchObject({ code: "RELOAD" });
+      expect((await alice.query(get, { id }))?.statusHistory.map((h) => h.status)).toEqual(["submitted", "contacted"]);
+      await expect(owner.mutation(updateStatus, { id, status: "scheduled", expectedRevision: 1.5 })).rejects.toThrow(
+        /Invalid request version/,
+      );
+    });
+
+    test("a retry of a change that already landed succeeds once; a different change does not", async () => {
+      const t = convexTest(schema, modules);
+      const { acme } = await seed(t);
+      const { create, get, updateStatus, cancel } = api.serviceRequests.requests;
+      const alice = t.withIdentity(who("alice"));
+      const id = await alice.mutation(create, form(acme));
+      const change = { id, status: "contacted" as const, note: " Left a voicemail ", expectedRevision: 1 };
+      await alice.mutation(updateStatus, change);
+      await alice.mutation(updateStatus, change); // the response was lost; the tab tries again
+      const after = await alice.query(get, { id });
+      expect(after?.statusHistory.map((h) => h.status)).toEqual(["submitted", "contacted"]);
+      expect(after?.statusHistory[1].note).toBe("Left a voicemail");
+      // Same version, but not the same change: someone else, another note, another status.
+      await expect(t.withIdentity(who("admin")).mutation(updateStatus, change)).rejects.toThrow(/Nothing was saved/);
+      await expect(alice.mutation(updateStatus, { ...change, note: "Different" })).rejects.toThrow(/Nothing was saved/);
+      await expect(alice.mutation(cancel, { id, expectedRevision: 1 })).rejects.toThrow(/Nothing was saved/);
+      // A replay still needs permission: Bob can't read success off Alice's change.
+      await expect(t.withIdentity(who("bob")).mutation(updateStatus, change)).rejects.toThrow(/Nothing was saved/);
+      expect((await alice.query(get, { id }))?.statusHistory).toHaveLength(2);
     });
 
     test("a thread link is kept only for the caller's own chat", async () => {

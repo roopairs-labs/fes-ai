@@ -133,9 +133,10 @@ function DetailDialog({
           <RequestDetail
             row={row}
             role={role}
-            onUpdate={async (status, note) => {
+            onUpdate={async (status, note, expectedRevision) => {
               await updateStatus({
                 expectedActorUserId: scope.expectedActorUserId,
+                expectedRevision,
                 id,
                 status,
                 ...(note ? { note } : {}),
