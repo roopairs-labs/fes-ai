@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
   internalMutation,
@@ -186,36 +187,109 @@ export const setAttempt = internalMutation({
 });
 
 /**
+ * Queue best-effort deletion of the provider account a denied sign-in made.
+ *
+ * Composio sessions here are not pinned to an account, so at execution time
+ * they pick the user's newest ACTIVE account for the toolkit. An account the
+ * callback refused would otherwise stay active and could be picked up by the
+ * row's session after a re-seat, invisible to disconnect. The account id
+ * always comes from the attempt stored server-side, never from callback
+ * input, and the row's committed account (or a newer attempt's) is never
+ * queued. The delete runs in a scheduled internal action, off the public
+ * request.
+ */
+async function queueOrphanCleanup(
+  ctx: MutationCtx,
+  install: ComposioInstall | null,
+  connectedAccountId: string,
+  attemptId: string,
+): Promise<boolean> {
+  if (connectedAccountId === install?.connectedAccountId) return false;
+  const current = install?.attempt;
+  if (current && current.id !== attemptId && current.connectedAccountId === connectedAccountId) {
+    return false;
+  }
+  await ctx.scheduler.runAfter(0, internal.connectors.flow.deleteOrphanedAccount, {
+    connectedAccountId,
+  });
+  return true;
+}
+
+/**
  * Spend an attempt on its first callback, atomically.
  *
- * - "fresh": this callback may go on to finish the connection.
+ * - "fresh": this callback may go on to finish the connection. Carries the
+ *   account id stored on the attempt, for cleanup if a later step refuses.
  * - "spent": another callback already used it (a replayed or double-fired
- *   link) or it was replaced. Nothing changes.
- * - "access-ended": the row owner's seat has ended. The attempt is still
- *   spent in this same write, so a later replay (even after a re-seat) can't
- *   use it, and the caller connects nothing. No provider cleanup happens on
- *   this path: the callback is unauthenticated, so it makes no destructive
- *   call. The orphaned Composio account is left for the owner (disconnect)
- *   or a later cleanup job.
+ *   link) or it was replaced. Nothing changes and nothing is queued.
+ * - "access-ended": the row owner's seat has ended. The attempt is spent in
+ *   this same write, so a later replay (even after a re-seat) can't use it,
+ *   and cleanup of its provider account is queued here, once. The callback
+ *   itself makes no provider call.
  */
 export const useAttempt = internalMutation({
   args: { serverId: v.id("mcpServers"), attemptId: v.string() },
   handler: async (
     ctx,
     args,
-  ): Promise<"fresh" | "spent" | "access-ended"> => {
+  ): Promise<
+    | { status: "fresh"; connectedAccountId: string }
+    | { status: "spent" }
+    | { status: "access-ended" }
+  > => {
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
     const attempt = install?.attempt;
     if (!row || !install || attempt?.id !== args.attemptId || attempt.usedAt) {
-      return "spent";
+      return { status: "spent" };
     }
-    const allowed = await isStillAllowed(ctx, row.userId);
+    const now = Date.now();
+    if (await isStillAllowed(ctx, row.userId)) {
+      await patchInstall(ctx, row, { ...install, attempt: { ...attempt, usedAt: now } });
+      return { status: "fresh", connectedAccountId: attempt.connectedAccountId };
+    }
+    const queued = await queueOrphanCleanup(ctx, install, attempt.connectedAccountId, attempt.id);
     await patchInstall(ctx, row, {
       ...install,
-      attempt: { ...attempt, usedAt: Date.now() },
+      attempt: { ...attempt, usedAt: now, ...(queued ? { cleanupQueuedAt: now } : {}) },
     });
-    return allowed ? "fresh" : "access-ended";
+    return { status: "access-ended" };
+  },
+});
+
+/**
+ * After a "fresh" spend, a later step refused the sign-in (the seat ended
+ * before markConnected, or the row went stale). Queue cleanup of the spent
+ * attempt's provider account, once.
+ *
+ * When the attempt is still on the row, its stored account id is used and
+ * `cleanupQueuedAt` is the claim. When it is gone (replaced, or the row was
+ * deleted), `connectedAccountId` is the one useAttempt returned from the
+ * stored attempt; only the single callback that spent the attempt can get
+ * here, so it still runs at most once.
+ */
+export const cleanupSpentAttempt = internalMutation({
+  args: {
+    serverId: v.id("mcpServers"),
+    attemptId: v.string(),
+    connectedAccountId: v.string(),
+  },
+  handler: async (ctx, args): Promise<boolean> => {
+    const row = await ctx.db.get(args.serverId);
+    const install = currentInstall(row);
+    const attempt = install?.attempt;
+    if (row && install && attempt?.id === args.attemptId) {
+      if (attempt.usedAt === undefined || attempt.cleanupQueuedAt !== undefined) return false;
+      if (!(await queueOrphanCleanup(ctx, install, attempt.connectedAccountId, attempt.id))) {
+        return false;
+      }
+      await patchInstall(ctx, row, {
+        ...install,
+        attempt: { ...attempt, cleanupQueuedAt: Date.now() },
+      });
+      return true;
+    }
+    return await queueOrphanCleanup(ctx, install, args.connectedAccountId, args.attemptId);
   },
 });
 

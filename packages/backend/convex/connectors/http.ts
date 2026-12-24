@@ -72,13 +72,27 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
     serverId: row._id,
     attemptId: check.attemptId,
   });
-  if (spend === "access-ended") return respond({ ok: false, error: ACCESS_ENDED });
-  if (spend !== "fresh") {
+  if (spend.status === "access-ended") return respond({ ok: false, error: ACCESS_ENDED });
+  if (spend.status !== "fresh") {
     return respond({
       ok: false,
       error: "This connect link doesn't match a pending connection.",
     });
   }
+
+  // A refused sign-in after the spend: queue cleanup of the account stored
+  // on the spent attempt (rows.cleanupSpentAttempt). Never an inline delete.
+  const queueCleanup = async () => {
+    try {
+      await ctx.runMutation(internal.connectors.rows.cleanupSpentAttempt, {
+        serverId: row._id,
+        attemptId: check.attemptId,
+        connectedAccountId: spend.connectedAccountId,
+      });
+    } catch (error) {
+      console.warn("[connectors] couldn't queue cleanup for a refused sign-in", error);
+    }
+  };
 
   try {
     const client = requireComposioClient();
@@ -121,7 +135,10 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
         connectedAccountId: check.connectedAccountId,
       },
     );
-    if (marked.status !== "connected") return respond({ ok: false, error: STALE });
+    if (marked.status !== "connected") {
+      await queueCleanup();
+      return respond({ ok: false, error: STALE });
+    }
     // A reconnect made a fresh account; the old one is dead weight. This
     // delete runs only after this callback's attempt was spent and the row
     // was flipped to the new account for its seated owner, in one
@@ -133,7 +150,10 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
   } catch (error) {
     // Seat ended between spending the attempt and connecting: connect
     // nothing and make no provider call.
-    if (isAccessDenial(error)) return respond({ ok: false, error: ACCESS_ENDED });
+    if (isAccessDenial(error)) {
+      await queueCleanup();
+      return respond({ ok: false, error: ACCESS_ENDED });
+    }
     return respond({
       ok: false,
       error:

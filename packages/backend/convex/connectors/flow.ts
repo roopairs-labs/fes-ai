@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { type ActionCtx } from "../_generated/server";
+import { internalAction, type ActionCtx } from "../_generated/server";
 import { curatedToolkit, normalizeToolkitSlug } from "./catalog";
 import {
   callbackVerifierEnabled,
@@ -20,6 +20,26 @@ import { action, membershipError } from "../membership/guard";
 // and the callback in http.ts finishes the job.
 
 export const CALLBACK_PATH = "/composio/oauth/callback";
+
+/**
+ * Delete a provider account a refused sign-in left behind (queued by
+ * connectors/rows queueOrphanCleanup, never called from a public route).
+ * Best effort: a failure is logged and the account is left as it was.
+ */
+export const deleteOrphanedAccount = internalAction({
+  args: { connectedAccountId: v.string() },
+  handler: async (_ctx, { connectedAccountId }): Promise<null> => {
+    try {
+      await requireComposioClient().deleteConnectedAccount(connectedAccountId, false);
+    } catch (error) {
+      console.warn(
+        `[connectors] couldn't delete orphaned Composio account ${connectedAccountId}:`,
+        error instanceof Error ? error.message : error,
+      );
+    }
+    return null;
+  },
+});
 
 async function requireUserId(ctx: ActionCtx): Promise<string> {
   const identity = await ctx.auth.getUserIdentity();
