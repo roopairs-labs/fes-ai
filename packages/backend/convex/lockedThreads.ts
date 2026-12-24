@@ -65,6 +65,27 @@ export const PAGE_OUT_OF_DATE = "PAGE_OUT_OF_DATE";
 export const LOCKED_PAGE_OUT_OF_DATE =
   "This page is out of date. Reload FES AI to keep using this locked chat.";
 
+/** The reply an edit of this prompt regenerates: the first assistant row
+ *  after it in the thread (the tab's own pick, use-locked-thread.ts). */
+async function replyAfter(
+  ctx: any,
+  prompt: { _id: string; threadId: string; createdAt: number; _creationTime: number },
+) {
+  const rows = ctx.db
+    .query("messages")
+    .withIndex("by_thread_created_at", (q: any) =>
+      q.eq("threadId", prompt.threadId).gte("createdAt", prompt.createdAt),
+    );
+  for await (const row of rows) {
+    if (row._id === prompt._id || row.role !== "assistant") continue;
+    if (row.createdAt === prompt.createdAt && row._creationTime < prompt._creationTime) {
+      continue;
+    }
+    return row;
+  }
+  return null;
+}
+
 function newAttemptId(): string {
   return crypto.randomUUID();
 }
@@ -569,13 +590,25 @@ export const editLockedMessage = mutationGeneric({
     messageId: v.id("messages"),
     /** The new text, sealed. */
     content: v.string(),
+    /** Sent by tabs that track attempts (as sendLockedMessage). */
+    attempts: v.optional(v.boolean()),
   },
-  handler: async (ctx, { threadId, messageId, content }) => {
+  handler: async (ctx, { threadId, messageId, content, attempts }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
     const message = await ctx.db.get(messageId);
     if (!message || message.threadId !== threadId || message.role !== "user") {
       throw new Error("Message not found");
+    }
+    // A tab from before attempt ids saves the edit, then resets the reply
+    // after it, and that reset is refused on a row with an attempt id. The
+    // edited prompt would then sit over the old reply. Refuse the edit up
+    // front in that case, writing nothing.
+    if (!attempts) {
+      const reply = await replyAfter(ctx, message);
+      if (reply?.lockedAttemptId !== undefined) {
+        throw new ConvexError(LOCKED_PAGE_OUT_OF_DATE);
+      }
     }
     assertSealedFits(content);
     await ctx.db.patch(messageId, {

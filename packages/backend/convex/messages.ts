@@ -1067,6 +1067,10 @@ export const updateAssistantMessage = mutationGeneric({
     const { threadId, messageId, content, status, phases } = args;
     const now = Date.now();
 
+    // A locked reply is written only through lockedThreads.ts (sealed, and
+    // checked against its attempt). No client calls this for a locked chat.
+    const { thread } = await getOwnedThread(ctx, threadId);
+    refuseIfLocked(thread);
     const message = await getOwnedMessage(ctx, threadId, messageId, "assistant");
 
     // Stop that lands after the reply already settled (the click raced the

@@ -421,6 +421,7 @@ export function useLockedMessageActions() {
         threadId: threadId as Id<"threads">,
         messageId: messageId as Id<"messages">,
         content: await seal(key, content),
+        attempts: true,
       });
 
       const index = history.findIndex((row) => row.id === messageId);

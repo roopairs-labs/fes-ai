@@ -187,6 +187,27 @@ describe("retry and stop races", () => {
   });
 });
 
+describe("updateAssistantMessage on a locked chat", () => {
+  test("is refused and writes nothing (locked replies use lockedThreads.ts)", async () => {
+    const t = setup();
+    const { threadId, assistantId } = await seedThread(
+      t,
+      { status: "streaming", content: "" },
+      { title: "Locked", locked: true },
+    );
+    const before = await t.run((ctx) => ctx.db.get(assistantId));
+    await expect(
+      t.withIdentity(BOB).mutation(api.messages.updateAssistantMessage, {
+        threadId,
+        messageId: assistantId,
+        content: "in the clear",
+        status: "complete",
+      }),
+    ).rejects.toThrow(/locked/i);
+    expect(await t.run((ctx) => ctx.db.get(assistantId))).toEqual(before);
+  });
+});
+
 describe("locked thread titles", () => {
   test("a blank title never falls back to the sealed first message", async () => {
     const t = setup();

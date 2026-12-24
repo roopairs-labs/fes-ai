@@ -451,6 +451,64 @@ describe("the tab's own seal checks the attempt", () => {
     ).toEqual({ written: true });
   });
 
+  const addPrompt = (t: T, ids: { threadId: Id<"threads">; assistantId: Id<"messages"> }) =>
+    t.run(async (ctx) => {
+      const reply = await ctx.db.get(ids.assistantId);
+      return await ctx.db.insert("messages", {
+        threadId: ids.threadId,
+        userId: "bob",
+        role: "user",
+        content: "wlk1.aXY.b2xk",
+        sealed: true,
+        createdAt: (reply?.createdAt ?? Date.now()) - 1,
+        updatedAt: (reply?.createdAt ?? Date.now()) - 1,
+      });
+    });
+  const edit = (
+    t: T,
+    ids: { threadId: Id<"threads"> },
+    messageId: Id<"messages">,
+    attempts?: boolean,
+  ) =>
+    t.withIdentity(BOB).mutation(api.lockedThreads.editLockedMessage, {
+      threadId: ids.threadId,
+      messageId,
+      content: "wlk1.aXY.ZWRpdGVk",
+      ...(attempts !== undefined ? { attempts } : {}),
+    });
+
+  test("an older tab's edit is refused when the reply it regenerates has an id: reload, nothing written", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    const before = await t.run(async (ctx) => [
+      await ctx.db.get(promptId),
+      await ctx.db.get(ids.assistantId),
+    ]);
+    await expect(edit(t, ids, promptId)).rejects.toThrow(/out of date.*reload/i);
+    const after = await t.run(async (ctx) => [
+      await ctx.db.get(promptId),
+      await ctx.db.get(ids.assistantId),
+    ]);
+    expect(after).toEqual(before);
+  });
+
+  test("an older tab's edit over a legacy reply still saves", async () => {
+    const t = setup();
+    const ids = await seed(t, { legacyRow: true });
+    const promptId = await addPrompt(t, ids);
+    await edit(t, ids, promptId);
+    expect((await t.run((ctx) => ctx.db.get(promptId)))?.content).toBe("wlk1.aXY.ZWRpdGVk");
+  });
+
+  test("a current tab's edit (attempts) over a reply with an id saves", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await edit(t, ids, promptId, true);
+    expect((await t.run((ctx) => ctx.db.get(promptId)))?.content).toBe("wlk1.aXY.ZWRpdGVk");
+  });
+
   test("an older tab's reset of a row with an id is refused: reload, nothing written, its stale seal still can't match", async () => {
     const t = setup();
     const ids = await seed(t);
