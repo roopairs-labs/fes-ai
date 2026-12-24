@@ -274,11 +274,16 @@ export async function findSentTurn(
     .take(CLIENT_SEND_SCAN);
   const userRow = recent.find((row) => row.clientSendId === clientSendId);
   if (!userRow) return null;
-  // Its reply: the first assistant row after this user row in index order
-  // (as prepareAssistantRetryFromUser finds it). Rows sharing the user
-  // row's timestamp, another turn sent in the same millisecond included,
-  // sort by creation time, so walk past the user row by id first.
-  let reply: Doc<"messages"> | null = null;
+  // Its reply: the assistant row after this user row that carries the same
+  // id (appendUserTurn stamps both). Two sends in the same ms interleave
+  // (A user, B user, A reply, B reply), so the first assistant row is not
+  // enough. Walk from the user row's timestamp, past the user row by id
+  // (rows sharing a timestamp sort by creation time). A reply written
+  // before replies were stamped has no id: then the first assistant row
+  // after the user row, as prepareAssistantRetryFromUser finds it.
+  let matched: Doc<"messages"> | null = null;
+  let unstamped: Doc<"messages"> | null = null;
+  let firstAssistantSeen = false;
   let pastUser = false;
   let read = 0;
   for await (const row of ctx.db
@@ -292,12 +297,15 @@ export async function findSentTurn(
       pastUser = row._id === userRow._id;
       continue;
     }
-    if (row.role === "assistant") {
-      reply = row;
+    if (row.role !== "assistant") continue;
+    if (row.clientSendId === clientSendId) {
+      matched = row;
       break;
     }
+    if (!firstAssistantSeen && row.clientSendId === undefined) unstamped = row;
+    firstAssistantSeen = true;
   }
-  return { userRow, reply };
+  return { userRow, reply: matched ?? unstamped };
 }
 
 /**
@@ -374,6 +382,10 @@ export async function appendUserTurn(
     model,
     thinking: options?.thinking ?? false,
     search: options?.search ?? false,
+    // The reply carries its send's id too: findSentTurn matches on it,
+    // since two sends in the same ms interleave their rows (user rows at
+    // `now`, replies at `now + 1`).
+    ...(sentAs?.clientSendId ? { clientSendId: sentAs.clientSendId } : {}),
   });
 
   await scheduleAssistantTurn(ctx, { streamId, userId, userName });

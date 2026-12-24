@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
-import { CLIENT_SEND_SCAN, CLIENT_SEND_WINDOW_MS } from "../turns";
+import { appendUserTurn, CLIENT_SEND_SCAN, CLIENT_SEND_WINDOW_MS } from "../turns";
 
 /* Send idempotency (docs/fes/convex-standard.md section 8): a send or an
    enqueue repeated with the same clientSendId (a retry after a dropped
@@ -81,8 +81,9 @@ describe("sendUserMessage with a clientSendId", () => {
 
   test("turns sent in the same millisecond: each repeat gets its own reply and stream", async () => {
     const t = setup();
-    // Two turns written in the same ms (user row and reply share it, as a
-    // send writes them), then one a ms later. Index order is creation order.
+    // Written as a send writes them (appendUserTurn: user row at `now`,
+    // reply at `now + 1`), both in the same ms, so the rows interleave:
+    // A user, B user, A reply, B reply. Then one a ms later.
     const { threadId, turns } = await t.run(async (ctx) => {
       const now = Date.now();
       const threadId = await ctx.db.insert("threads", {
@@ -94,29 +95,29 @@ describe("sendUserMessage with a clientSendId", () => {
       });
       const turns: Record<string, { userMessageId: string; assistantId: string; streamId: string }> = {};
       for (const [sendId, at] of [["same-a", now], ["same-b", now], ["later-c", now + 1]] as const) {
-        const userMessageId = await ctx.db.insert("messages", {
+        turns[sendId] = await appendUserTurn(ctx, {
           threadId,
           userId: "bob",
-          role: "user",
           content: sendId,
-          clientSendId: sendId,
-          createdAt: at,
-          updatedAt: at,
+          attachments: undefined,
+          mentions: undefined,
+          skillMentions: undefined,
+          options: undefined,
+          model: "auto",
+          userName: undefined,
+          now: at,
+          sentAs: { clientSendId: sendId },
         });
-        const assistantId = await ctx.db.insert("messages", {
-          threadId,
-          userId: "bob",
-          role: "assistant",
-          content: "",
-          status: "complete",
-          streamId: `stream-${sendId}`,
-          createdAt: at,
-          updatedAt: at,
-        });
-        turns[sendId] = { userMessageId, assistantId, streamId: `stream-${sendId}` };
       }
       return { threadId, turns };
     });
+    const order = await t.run(async (ctx) =>
+      (await ctx.db.query("messages").withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId)).collect()).map(
+        (row) => row._id as string,
+      ),
+    );
+    const [a, b] = [turns["same-a"], turns["same-b"]];
+    expect(order.slice(0, 4)).toEqual([a.userMessageId, b.userMessageId, a.assistantId, b.assistantId]);
     const before = await counts(t);
     for (const sendId of ["same-a", "same-b", "later-c"]) {
       const again = await t
@@ -125,6 +126,14 @@ describe("sendUserMessage with a clientSendId", () => {
       expect(again).toEqual({ threadId, ...turns[sendId] });
     }
     expect(await counts(t)).toEqual(before);
+  });
+
+  test("a reply written before replies carried the id is still found (the first one after the user row)", async () => {
+    const t = setup();
+    const first = await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "one", clientSendId: "old" });
+    await t.run((ctx) => ctx.db.patch(first.assistantId as Id<"messages">, { clientSendId: undefined }));
+    const again = await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "one", clientSendId: "old" });
+    expect(again).toEqual(first);
   });
 
   test("into an existing thread: the repeat names the same rows", async () => {
@@ -265,7 +274,8 @@ describe("messageQueue.enqueue with a clientSendId", () => {
     const sentRows = await t.run(async (ctx) =>
       (await ctx.db.query("messages").collect()).filter((row) => row.clientSendId === "q-2"),
     );
-    expect(sentRows).toHaveLength(1);
+    // One turn: its user row (with queuedFrom) and its reply, both stamped.
+    expect(sentRows.map((row) => row.role)).toEqual(["user", "assistant"]);
     expect(sentRows[0].queuedFrom).toBe(first.queuedId);
     const before = await counts(t);
     const again = await t
