@@ -33,7 +33,7 @@ export type SendReconcile = (resolution: ReconcileResolution) => Promise<void>;
 
 const OUTCOMES: { value: ReconcileOutcome; label: string }[] = [
   { value: "not_placed", label: "Nothing was placed" },
-  { value: "paid", label: "It was paid" },
+  { value: "paid", label: "I have the receipt" },
 ];
 
 export function ReconcilePanel({
@@ -98,7 +98,7 @@ export function ReconcilePanel({
           onChange={(event) => set("confirmed", event.target.checked)}
           className="mt-0.5 size-3.5 shrink-0 accent-[var(--primary)] coarse:mt-0 coarse:size-5"
         />
-        <span>I checked with the buyer or the store whether this was paid.</span>
+        <span>I confirmed what happened with the buyer or the store.</span>
       </label>
       {!overLimit && (
         <div role="radiogroup" aria-label="What happened" className="flex flex-wrap gap-x-4 gap-y-2">
@@ -151,7 +151,7 @@ export function ReconcilePanel({
           ) : (
             <>
               <IconChecks data-icon="inline-start" />
-              {paid ? "Record paid order" : "Close request"}
+              {paid ? "Record receipt" : "Close request"}
             </>
           )}
         </Button>
@@ -179,8 +179,8 @@ export function ReconcilePanel({
     <Panel title="Reconcile checkout">
       <p className="text-[12.5px]/5 text-muted-foreground">
         The buyer can&apos;t finish this purchase anymore, and nobody else should order it yet. Check
-        with them or the store first: close it only if nothing was placed, or record the receipt if it
-        was paid.
+        with them or the store first: close it only if nothing was placed, or record the receipt, even if
+        the total was $0.00.
       </p>
       {form}
     </Panel>

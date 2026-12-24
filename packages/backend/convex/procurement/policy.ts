@@ -48,15 +48,15 @@ export function text(value: string | undefined, field: string, max: number) {
   }
   return result;
 }
-export function cents(value: number | undefined, max: number) {
+export function cents(value: number | undefined, max: number, min: 0 | 1 = 1) {
   if (
     value === undefined ||
     !Number.isSafeInteger(value) ||
-    value < 1 ||
+    value < min ||
     value > max
   ) {
     throw new ConvexError(
-      `Enter an amount between $0.01 and $${(max / 100).toFixed(2)}.`,
+      `Enter an amount between $${(min / 100).toFixed(2)} and $${(max / 100).toFixed(2)}.`,
     );
   }
   return value;

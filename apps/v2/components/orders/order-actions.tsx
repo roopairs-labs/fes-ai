@@ -35,6 +35,7 @@ import type { PurchaseOrder } from "./use-orders";
    double tap can't approve or record twice. */
 
 export type EventExtras = {
+  confirmedNotPlaced?: boolean;
   orderNumber?: string;
   totalCents?: number;
   carrier?: string;
@@ -289,7 +290,7 @@ function CheckoutPanel({
             confirmLabel="Cancel it?"
             busy={busy === "cancel"}
             disabled={busy !== null || !nothingPlaced}
-            onConfirm={() => void onEvent("cancel")}
+            onConfirm={() => void onEvent("cancel", { confirmedNotPlaced: nothingPlaced })}
           />
         </div>
       )}

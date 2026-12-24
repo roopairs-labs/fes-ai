@@ -434,10 +434,23 @@ describe("reconciling a stuck checkout", () => {
     expect(validateReconcile({ ...EMPTY_RECONCILE, confirmed: true }, "abandoned", 45_000).ok).toBe(false);
   });
 
+  test("zero requires an explicit total and a store receipt, not an empty form", () => {
+    const receipt = { orderNumber: "A1", total: "$0.00" };
+    expect(validateRecord(receipt, 45_000)).toEqual({ ok: true, orderNumber: "A1", totalCents: 0 });
+    expect(validateRecord({ ...receipt, orderNumber: " " }, 45_000).ok).toBe(false);
+    const paid = { ...receipt, confirmed: true, outcome: "paid" as const };
+    expect(validateReconcile(paid, "abandoned", 45_000)).toEqual({
+      ok: true,
+      resolution: { kind: "paid", confirmed: true, orderNumber: "A1", totalCents: 0 },
+      overage: false,
+    });
+    expect(validateReconcile(paid, "over_limit", 45_000).ok).toBe(false);
+  });
+
   test("a paid abandoned checkout needs a real receipt and flags overages", () => {
     const paid = { ...EMPTY_RECONCILE, confirmed: true, outcome: "paid" as const };
     expect(validateReconcile({ ...paid, total: "10" }, "abandoned", 45_000).ok).toBe(false);
-    for (const total of ["", "0", "1,25", "-5", "1000000.01"]) {
+    for (const total of ["", "1,25", "-5", "1000000.01"]) {
       expect(validateReconcile({ ...paid, orderNumber: "A1", total }, "abandoned", 45_000).ok).toBe(false);
     }
     expect(validateReconcile({ ...paid, orderNumber: " A1 ", total: "450" }, "abandoned", 45_000)).toEqual({
@@ -465,9 +478,9 @@ describe("reconciling a stuck checkout", () => {
       expect(shown).not.toContain("Open on");
       expect(shown).not.toMatch(/is buying|You.re the buyer|Buyer/);
       expect(shown).toContain("Reconcile checkout");
-      expect(shown).toContain("I checked with the buyer or the store whether this was paid.");
+      expect(shown).toContain("I confirmed what happened with the buyer or the store.");
       expect(shown).toContain("Nothing was placed");
-      expect(shown).toContain("It was paid");
+      expect(shown).toContain("I have the receipt");
     }
   });
 
@@ -482,7 +495,7 @@ describe("reconciling a stuck checkout", () => {
       ),
     );
     expect(exception).toContain("Already paid over the limit?");
-    expect(exception).toContain("Record paid order");
+    expect(exception).toContain("Record receipt");
     expect(exception).not.toMatch(/Nothing was placed|Close request|Cancel/);
   });
 

@@ -1,7 +1,7 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-const status = v.union(
+export const orderStatus = v.union(
   v.literal("requested"),
   v.literal("approved"),
   v.literal("declined"),
@@ -47,9 +47,9 @@ export const procurementTables = {
     requestedBy: v.string(),
     requesterName: v.string(),
     buyerId: v.optional(v.string()),
-    status,
+    status: orderStatus,
     history: v.array(v.object({
-      at: v.number(), by: v.string(), status,
+      at: v.number(), by: v.string(), status: orderStatus,
       reconciled: v.optional(v.boolean()),
       reconciledBy: v.optional(v.string()),
     })),

@@ -256,12 +256,13 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
         expectedActorUserId: overview.userId,
         id: order._id as Id<"purchaseOrders">,
         event,
+        expectedStatus: order.status,
         ...extras,
       });
-      showToast(EVENT_TOASTS[event]);
+      if (liveOwner.current === owner) showToast(EVENT_TOASTS[event]);
       return true;
     } catch (error) {
-      showToast(orderErrorText(error, ACTION_FALLBACK));
+      if (liveOwner.current === owner) showToast(orderErrorText(error, ACTION_FALLBACK));
       return false;
     } finally {
       inFlight.current.delete(order._id);
@@ -285,7 +286,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
         id: order._id as Id<"purchaseOrders">,
         resolution,
       });
-      showToast(resolution.kind === "paid" ? "Paid order recorded." : "Request closed.");
+      if (liveOwner.current === owner) showToast(resolution.kind === "paid" ? "Order recorded." : "Request closed.");
     } finally {
       inFlight.current.delete(order._id);
       setBusy((current) => {

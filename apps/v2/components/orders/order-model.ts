@@ -139,7 +139,7 @@ export function formatCents(cents: number): string {
 const DOLLARS = /^\$?(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$/;
 
 /** "$1,234.5" or "1234.50" to 123450. Null for anything that isn't a
- *  well-formed positive USD amount with at most two decimals. Spaces are
+ *  well-formed nonnegative USD amount with at most two decimals. Spaces are
  *  allowed only around the amount, never inside it. */
 export function parseDollars(input: string): number | null {
   const match = DOLLARS.exec(input.trim());
@@ -337,7 +337,7 @@ export function validateRecord(
   if (orderNumber.length > ORDER_LIMITS.orderNumber)
     return { ok: false, error: `Order numbers stop at ${ORDER_LIMITS.orderNumber} characters.` };
   const totalCents = parseDollars(draft.total);
-  if (totalCents === null || totalCents < ORDER_LIMITS.minCents)
+  if (totalCents === null)
     return { ok: false, error: "Enter the total you paid, like 249.99." };
   if (totalCents > maxCents)
     return {
@@ -472,7 +472,7 @@ export function validateReconcile(
   maxCents: number,
 ): { ok: true; resolution: ReconcileResolution; overage: boolean } | { ok: false; error: string } {
   if (!draft.confirmed)
-    return { ok: false, error: "Check with the buyer or the store whether it was paid, then tick the box." };
+    return { ok: false, error: "Check with the buyer or the store what happened, then tick the box." };
   const outcome = recovery === "over_limit" ? "paid" : draft.outcome;
   if (!outcome) return { ok: false, error: "Pick what happened." };
   if (outcome === "not_placed")
@@ -483,7 +483,7 @@ export function validateReconcile(
   if (orderNumber.length > ORDER_LIMITS.orderNumber)
     return { ok: false, error: `Order numbers stop at ${ORDER_LIMITS.orderNumber} characters.` };
   const totalCents = parseDollars(draft.total);
-  if (totalCents === null || totalCents < ORDER_LIMITS.minCents)
+  if (totalCents === null)
     return { ok: false, error: "Enter the total that was paid, like 249.99." };
   if (totalCents > ORDER_LIMITS.maxCents)
     return { ok: false, error: `That's over the ${formatCents(ORDER_LIMITS.maxCents)} most any order can record.` };

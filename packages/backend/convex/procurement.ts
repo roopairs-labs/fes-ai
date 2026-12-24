@@ -6,6 +6,7 @@ import { activeMembershipFor, mutation, query, requireMember } from "./membershi
 import { cents, nextStatus, text } from "./procurement/policy";
 import { parseProductItem } from "./procurement/productUrl";
 import {
+  orderStatus,
   receiptFields,
   requestFields,
   transitionEvent,
@@ -158,6 +159,8 @@ export const transition = mutation({
     id: v.id("purchaseOrders"),
     expectedActorUserId: v.optional(v.string()),
     event: transitionEvent,
+    expectedStatus: v.optional(orderStatus),
+    confirmedNotPlaced: v.optional(v.boolean()),
     ...receiptFields,
   },
   handler: async (ctx, args) => {
@@ -175,11 +178,20 @@ export const transition = mutation({
       userId,
       canApprove: canApprove(role),
     });
+    if (args.expectedStatus !== undefined && order.status !== args.expectedStatus)
+      throw new ConvexError("Order status changed. Check its history before continuing.");
+    // Old tabs send the same cancellation for pending requests and active checkouts.
+    if (args.event === "cancel" && order.status === "approved") {
+      if (args.expectedStatus === undefined)
+        throw new ConvexError("Reload Orders and check with the store before cancelling this checkout.");
+      if (!args.confirmedNotPlaced)
+        throw new ConvexError("Confirm that nothing was placed with the store before cancelling.");
+    }
     const receipt =
       args.event === "record"
         ? {
             orderNumber: text(args.orderNumber, "vendor order number", 96),
-            totalCents: cents(args.totalCents, order.maxCents),
+            totalCents: cents(args.totalCents, order.maxCents, 0),
           }
         : {};
     const shipment =
@@ -262,7 +274,7 @@ export const reconcile = mutation({
     const status = resolution.kind === "paid" ? "ordered" as const : "cancelled" as const;
     const receipt = resolution.kind === "paid" ? {
       orderNumber: text(resolution.orderNumber, "vendor order number", 96),
-      totalCents: cents(resolution.totalCents, 100_000_000),
+      totalCents: cents(resolution.totalCents, 100_000_000, 0),
     } : {};
     await ctx.db.patch(id, {
       ...receipt,

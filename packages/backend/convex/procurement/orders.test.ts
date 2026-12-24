@@ -408,3 +408,62 @@ test("a plain Clerk session uses the mirrored Clerk name for the requester", asy
   expect(order?.history.at(-1)?.by).toBe("Bob Builder");
 });
 
+
+describe("checkout changes queued on another device", () => {
+  test("an old pending cancellation cannot close a checkout the same buyer has since approved", async () => {
+    const { bob, devon, alice, args, workspaceId } = await fixture();
+    const id = await bob.mutation(request, args);
+    const target = { workspaceId, id };
+    const cancel = { ...target, event: "cancel" } as const;
+    await devon.mutation(transition, { ...target, event: "approve" });
+    await expect(devon.mutation(transition, cancel)).rejects.toThrow(/reload/i);
+    await expect(devon.mutation(transition, { ...cancel, expectedStatus: "requested" })).rejects.toThrow(/status changed/i);
+    const approved = { ...cancel, expectedStatus: "approved" } as const;
+    await expect(devon.mutation(transition, approved)).rejects.toThrow(/nothing was placed/i);
+    const confirmed = { ...approved, confirmedNotPlaced: true } as const;
+    await expect(alice.mutation(transition, confirmed)).rejects.toThrow(/only the person/i);
+    expect((await orders(bob))[0].history.map((entry) => entry.status)).toEqual(["requested", "approved"]);
+    await devon.mutation(transition, confirmed);
+    await expect(devon.mutation(transition, confirmed)).rejects.toThrow();
+    expect((await orders(bob))[0].status).toBe("cancelled");
+  });
+
+  test("a requester can still withdraw an unapproved request from a new or older tab", async () => {
+    const { bob, args, workspaceId } = await fixture();
+    for (const expectedStatus of ["requested", undefined] as const) {
+      const id = await bob.mutation(request, { ...args, requestKey: `pending-${expectedStatus}` });
+      await bob.mutation(transition, { workspaceId, id, event: "cancel", expectedStatus });
+      expect((await bob.query(api.procurement.orderById, { workspaceId, id }))?.status).toBe("cancelled");
+    }
+  });
+
+  test("a fully discounted receipt is a placed order, not a zero spending limit", async () => {
+    const { bob, devon, args, workspaceId } = await fixture();
+    await expect(bob.mutation(request, { ...args, maxCents: 0 })).rejects.toThrow();
+    const id = await bob.mutation(request, args);
+    const target = { workspaceId, id };
+    await devon.mutation(transition, { ...target, event: "approve" });
+    const receipt = { ...target, event: "record", orderNumber: "DISCOUNT", totalCents: 0 } as const;
+    for (const totalCents of [undefined, -1, 0.1, args.maxCents + 1]) {
+      await expect(devon.mutation(transition, { ...receipt, totalCents })).rejects.toThrow();
+    }
+    await expect(devon.mutation(transition, { ...receipt, orderNumber: " " })).rejects.toThrow();
+    await devon.mutation(transition, receipt);
+    expect((await orders(bob))[0]).toMatchObject({ status: "ordered", totalCents: 0, orderNumber: "DISCOUNT" });
+  });
+
+  test("only an abandoned checkout allows owner reconciliation at zero", async () => {
+    const { bob, devon, alice, args, workspaceId } = await fixture();
+    const id = await bob.mutation(request, args);
+    const target = { workspaceId, id };
+    await devon.mutation(transition, { ...target, event: "approve" });
+    const resolution = { kind: "paid", confirmed: true, orderNumber: "DISCOUNT", totalCents: 0 } as const;
+    await expect(alice.mutation(api.procurement.reconcile, { ...target, resolution })).rejects.toThrow();
+    const seat = (await alice.query(api.membership.members.list, {})).find((row) => row.userId === "devon")!;
+    await alice.mutation(api.membership.members.remove, { membershipId: seat.membershipId });
+    await alice.mutation(api.procurement.reconcile, { ...target, resolution });
+    const order = (await orders(bob))[0];
+    expect(order).toMatchObject({ status: "ordered", totalCents: 0, buyerId: "devon" });
+    expect(order.history.at(-1)).toMatchObject({ reconciled: true, reconciledBy: "alice" });
+  });
+});
