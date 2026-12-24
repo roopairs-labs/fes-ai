@@ -285,6 +285,47 @@ describe("seat removal ends team grants", () => {
   });
 });
 
+describe("owner count ignores removed rows", () => {
+  test("an owner can leave when the other owner sits behind 1,000 removed seats", async () => {
+    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    const { t, acme, seats } = await world();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 1000; i += 1) {
+        await ctx.db.insert("memberships", {
+          workspaceId: acme,
+          userId: `gone_${i}`,
+          email: `gone_${i}@example.test`,
+          role: "member",
+          status: "removed",
+          createdAt: 2,
+          updatedAt: 2,
+        });
+      }
+      await ctx.db.insert("memberships", {
+        workspaceId: acme,
+        userId: "zoe",
+        email: "zoe@example.test",
+        role: "owner",
+        status: "active",
+        createdAt: 3,
+        updatedAt: 3,
+      });
+    });
+    await t.withIdentity(as("ann")).mutation(api.membership.members.remove, { membershipId: seats.ann! });
+    expect((await t.run(async (ctx) => ctx.db.get(seats.ann!)))?.status).toBe("removed");
+  });
+
+  test("the last active owner still can't leave", async () => {
+    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    const { t, seats } = await world();
+    const error = await t
+      .withIdentity(as("ann"))
+      .mutation(api.membership.members.remove, { membershipId: seats.ann! })
+      .catch((e: { data?: { code?: string } }) => e.data?.code);
+    expect(error).toBe("LAST_OWNER");
+  });
+});
+
 describe("legacy share links", () => {
   test("an incognito chat cannot get a public link", async () => {
     const { t } = await world();
@@ -380,19 +421,25 @@ describe("download hardening", () => {
     expect(contentDisposition("/\r\n")).toBe(`attachment; filename="attachment"; filename*=UTF-8''attachment`);
   });
 
-  test("a per-person rate limit answers 429 past the window budget", async () => {
+  test("a per-person rate limit: GET spends, HEAD only checks and never writes", async () => {
     vi.stubEnv("FES_THREAD_AUDIENCES", "on");
     const { t, userMessage } = await world();
     vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
     const cat = t.withIdentity(as("cat"));
+    const counters = () => t.run(async (ctx) => ctx.db.query("sharingDownloadWindows").collect());
+    expect((await cat.fetch(path(userMessage), { method: "HEAD" })).status).toBe(200);
+    expect(await counters()).toHaveLength(0);
     for (let i = 0; i < DOWNLOADS_PER_WINDOW; i += 1) {
-      expect((await cat.fetch(path(userMessage), { method: "HEAD" })).status).toBe(200);
+      expect((await cat.fetch(path(userMessage))).status).toBe(200);
     }
+    const before = JSON.stringify(await counters());
     const limited = await cat.fetch(path(userMessage));
     expect(limited.status).toBe(429);
     expect(limited.headers.get("Retry-After")).toBe("60");
+    expect((await cat.fetch(path(userMessage), { method: "HEAD" })).status).toBe(429);
+    expect(JSON.stringify(await counters())).toBe(before);
     // Someone else has their own budget.
-    expect((await t.withIdentity(as("ann")).fetch(path(userMessage), { method: "HEAD" })).status).toBe(200);
+    expect((await t.withIdentity(as("ann")).fetch(path(userMessage))).status).toBe(200);
   });
 });
 

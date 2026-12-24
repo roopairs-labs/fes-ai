@@ -159,8 +159,9 @@ export const transcribe = action({
       return { text };
     } finally {
       /* The clip has served its purpose whichever way this went. A failed
-         delete is not worth failing a good transcription over. */
-      await ctx.storage.delete(clip).catch((error: unknown) => {
+         delete is not worth failing a good transcription over. Deletes only
+         when the caller is the clip's recorded owner (uploads/ownership.ts). */
+      await ctx.runMutation(internal.uploads.ownership.deleteOwnedFile, { storageId: clip }).catch((error: unknown) => {
         console.warn(
           "Could not delete a dictation clip.",
           error instanceof Error ? error.message : error,

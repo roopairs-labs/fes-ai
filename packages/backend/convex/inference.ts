@@ -3,6 +3,7 @@ import type { UserContent } from "ai";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
+import { registerServerFiles } from "./uploads/ownership";
 import type { Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
 import { readCompactionSummary } from "./threadCompaction";
@@ -659,6 +660,12 @@ export const attachGeneratedImage = internalMutation({
       throw new Error("Assistant message not found");
     }
 
+    // The picture belongs to the chat's owner from the moment it is
+    // published, so no one else can ever claim its storage id.
+    if (attachment.storageId) {
+      const chat = await ctx.db.get(assistant.threadId);
+      await registerServerFiles(ctx, chat?.userId ?? assistant.userId, [attachment.storageId]);
+    }
     await ctx.db.patch(assistantId, {
       attachments: [...(assistant.attachments ?? []), attachment],
       updatedAt: Date.now(),
