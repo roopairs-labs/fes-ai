@@ -1472,17 +1472,14 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     // Older code sent it into another chat without recording that chat.
     const other = await seededChat(t, id);
     const old = await recordedLegacy(t);
-    expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual({
-      tracked: 1,
-      legacy: 1,
-      truncated: false,
-      cursor: null,
-    });
+    expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual(
+      expect.objectContaining({ tracked: 1, legacy: 1, isDone: true }),
+    );
     expect(await t.mutation(internal.uploads.migrate.untrackAfterRollback, {})).toEqual(
       expect.objectContaining({ untracked: 1, done: true }),
     );
     expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual(
-      expect.objectContaining({ tracked: 0, legacy: 2, truncated: false }),
+      expect.objectContaining({ tracked: 0, legacy: 2, isDone: true }),
     );
     expect((await rowOf(t, id))?.threadIds).toBeUndefined();
     await lock(t, source.threadId);
@@ -1727,12 +1724,9 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     });
     expect((await rowOf(t, before))?.threadIds).toBeUndefined();
     expect((await rowOf(t, after))?.threadIds).toEqual([]);
-    expect(await t.query(internal.uploads.migrate.trackingHealth, { before: cutoff })).toEqual({
-      tracked: 0,
-      legacy: 1,
-      truncated: false,
-      cursor: null,
-    });
+    expect(await t.query(internal.uploads.migrate.trackingHealth, { before: cutoff })).toEqual(
+      expect.objectContaining({ tracked: 0, legacy: 1, isDone: true }),
+    );
     expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual(
       expect.objectContaining({ tracked: 1, legacy: 1 }),
     );
@@ -2431,35 +2425,49 @@ describe("rollback reconcile runs in batches", () => {
       }
     });
     expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual(
-      expect.objectContaining({ tracked: 300, legacy: 150, truncated: false }),
+      expect.objectContaining({ tracked: 300, legacy: 150, isDone: true }),
     );
     expect(await t.mutation(internal.uploads.migrate.untrackAfterRollback, {})).toEqual(
       expect.objectContaining({ done: false }),
     );
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual(
-      expect.objectContaining({ tracked: 0, legacy: 450, truncated: false }),
+      expect.objectContaining({ tracked: 0, legacy: 450, isDone: true }),
     );
     expect((await uploadRows(t)).some((row) => row.threadsOverflow !== undefined)).toBe(false);
   });
 
-  test("trackingHealth reads bounded pages and continues from its cursor", async () => {
+  test("trackingHealth pages by Convex's cursor: rows written in one mutation across page boundaries are all counted", async () => {
     const t = setup();
-    const total = 10 * TRACKING_HEALTH_PAGE + 300;
-    for (let start = 0; start < total; start += 2000) {
-      await t.run(async (ctx) => {
-        const storageId = await ctx.storage.store(new Blob(["f"]));
-        for (let i = start; i < Math.min(start + 2000, total); i += 1) {
-          await ctx.db.insert("uploads", { storageId, userId: "ann", claimedAt: 1, ...(i % 2 ? { threadIds: [] } : {}) });
-        }
-      });
+    const total = 2 * TRACKING_HEALTH_PAGE + 300;
+    // One mutation, so their creation times sit as close together as they can.
+    await t.run(async (ctx) => {
+      const storageId = await ctx.storage.store(new Blob(["f"]));
+      for (let i = 0; i < total; i += 1) {
+        await ctx.db.insert("uploads", { storageId, userId: "ann", claimedAt: 1, ...(i % 2 ? { threadIds: [] } : {}) });
+      }
+    });
+    const cutoff = Date.now() + 1;
+    for (const before of [undefined, cutoff]) {
+      let tracked = 0;
+      let legacy = 0;
+      let calls = 0;
+      let cursor: string | null = null;
+      for (;;) {
+        const page: { tracked: number; legacy: number; isDone: boolean; continueCursor: string } = await t.query(
+          internal.uploads.migrate.trackingHealth,
+          { cursor, ...(before === undefined ? {} : { before }) },
+        );
+        expect(page.tracked + page.legacy).toBeLessThanOrEqual(TRACKING_HEALTH_PAGE);
+        tracked += page.tracked;
+        legacy += page.legacy;
+        calls += 1;
+        if (page.isDone) break;
+        cursor = page.continueCursor;
+      }
+      expect(calls).toBeGreaterThanOrEqual(3);
+      expect(tracked).toBe(total / 2);
+      expect(legacy).toBe(total / 2);
     }
-    const first = await t.query(internal.uploads.migrate.trackingHealth, {});
-    expect(first.truncated).toBe(true);
-    expect(first.tracked + first.legacy).toBe(10 * TRACKING_HEALTH_PAGE);
-    const rest = await t.query(internal.uploads.migrate.trackingHealth, { after: first.cursor! });
-    expect(rest).toEqual(expect.objectContaining({ truncated: false, cursor: null }));
-    expect(first.tracked + rest.tracked).toBe(total / 2);
-    expect(first.legacy + rest.legacy).toBe(total / 2);
   });
 });
