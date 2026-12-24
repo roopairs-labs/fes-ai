@@ -16,7 +16,10 @@
         explicit keys, block scalars or nesting), or with an `img` from
         another origin (lib/image-safety.ts decides);
       - any fetching tag (`<img`, `<image`, ...), a fetching attribute inside
-        a tag, CSS `url(`/`@import`/`image-set(`, or the theme CSS keys.
+        a tag, CSS `url(`/`@import`/`image-set(`, or the theme CSS keys;
+      - sequence `properties` other than a plain object without `icon`
+        (Mermaid draws the icon as an <image>), and `details`, `links` and
+        `link` statements.
       A refused diagram shows its source as text, like one that fails to
       parse.
    2. MERMAID_SANITIZE is Mermaid's label sanitizer config, and
@@ -130,9 +133,31 @@ function shapeDataIsSafe(code: string, allowedOrigins: readonly string[]): boole
   }
 }
 
+/* Sequence actor statements (`properties`, `details`, `links`, `link`),
+   which start a line or follow a `;` separator, any case. `properties` is
+   JSON whose `icon` Mermaid draws as an <image> during render; it is run
+   through Mermaid's sanitizer first, which decodes HTML entities, so only a
+   plain `class`-style object passes. `details` copies a page element's text
+   into those properties. `links`/`link` add a menu of links that skip the
+   link-safety dialog. */
+const ACTOR_STATEMENT = /(?:^|[\n;])[ \t]*(properties|details|links?)\b([^\n;]*)/gi;
+const PLAIN_PROPERTIES = /^[^:]*:\s*\{[\w\s":,.-]*\}\s*$/;
+
+function actorStatementsAreSafe(code: string): boolean {
+  // Only sequence diagrams have these statements; elsewhere a node may be
+  // called "details" or "links".
+  if (!/sequenceDiagram/i.test(code)) return true;
+  for (const [, keyword, rest] of code.matchAll(ACTOR_STATEMENT)) {
+    if (keyword.toLowerCase() !== "properties") return false;
+    if (!PLAIN_PROPERTIES.test(rest) || /icon/i.test(rest)) return false;
+  }
+  return true;
+}
+
 /** Whether a Mermaid source may be rendered at all. */
 export function mermaidSourceIsSafe(code: string, allowedOrigins: readonly string[]): boolean {
   if (!backslashesAreSafe(code)) return false;
+  if (!actorStatementsAreSafe(code)) return false;
   if (TAG_PATTERN.test(code) || ATTR_IN_TAG_PATTERN.test(code) || CSS_PATTERN.test(code)) return false;
   return shapeDataIsSafe(code, allowedOrigins);
 }

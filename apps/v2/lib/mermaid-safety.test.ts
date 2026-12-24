@@ -33,6 +33,15 @@ describe("mermaidSourceIsSafe", () => {
     expect(safe('flowchart LR\n  A["C:\\Temp"] --> B')).toBe(false);
   });
 
+  test("sequence diagrams without icons or links render", () => {
+    expect(safe("sequenceDiagram\n  participant T as Tech\n  T->>O: Check the properties of the unit\n  Note over O: link to PO later")).toBe(true);
+    expect(safe('sequenceDiagram\nparticipant a as Alice\nproperties a: {"class": "internal-service-actor"}')).toBe(true);
+  });
+
+  test("a flowchart node may be called links or details", () => {
+    expect(safe("flowchart LR\nlinks --> details")).toBe(true);
+  });
+
   test("ordinary shape data renders", () => {
     expect(safe('flowchart TD\n  A@{ shape: rounded, label: "Hot, fast" }\n  B@{ shape: diam }')).toBe(true);
     expect(safe("flowchart TD\n  A@{\n    shape: rect\n    label: Compressor check\n  }")).toBe(true);
@@ -70,6 +79,14 @@ describe("mermaidSourceIsSafe", () => {
     ["YAML tag", 'flowchart TD\n  A@{ img: !!str https://attacker.example/p.png }'],
     ["nested braces in shape data", 'flowchart TD\n  A@{ img: "https://ai.fes.directory/a.png", x: { img: "https://attacker.example/p.png" } }'],
     ["input image", 'flowchart LR\n  A["<input type=image src=https://attacker.example/i>"]'],
+    // Grok review of 7629b0f: sequence participant icons are drawn as <image>.
+    ["sequence participant icon", 'sequenceDiagram\nparticipant a as Alice\nproperties a: {"icon":"https://attacker.example/x.png"}'],
+    ["icon key as an HTML entity", 'sequenceDiagram\nparticipant a as Alice\nproperties a: {"&#105;con":"https://attacker.example/x.png"}'],
+    ["properties after a ; separator", 'sequenceDiagram\nparticipant a as Alice; properties a: {"icon":"//attacker.example/x.png"}'],
+    ["PROPERTIES in capitals", 'sequenceDiagram\nparticipant a\nPROPERTIES a: {"icon":"https://attacker.example/x.png"}'],
+    ["details reads page elements", "sequenceDiagram\nparticipant a\ndetails a: some-element-id"],
+    ["actor links menu", 'sequenceDiagram\nparticipant a\nlinks a: {"Docs":"https://attacker.example/"}'],
+    ["actor link", "sequenceDiagram\nparticipant a\nlink a: Docs @ https://attacker.example/"],
   ]) {
     test(`refused: ${why}`, () => {
       expect(safe(code)).toBe(false);
