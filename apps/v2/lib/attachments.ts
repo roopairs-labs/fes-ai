@@ -1,6 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 
 import type { api } from "@whirl/backend/convex/_generated/api";
+import { MAX_UPLOAD_BYTES, uploadTooLargeMessage } from "@whirl/backend/convex/uploads/limits";
 import {
   DOCUMENT_MIME_TYPES_BY_EXTENSION,
   isExtractableDocument,
@@ -26,8 +27,9 @@ export const MB = 1024 * 1024;
    enforces it too; this is the friendly front door. */
 export const FREE_MAX_FILE_BYTES = 1 * MB;
 
-/* Per-file ceiling on any plan, matching v1's per-model caps (all 20 MB). */
-const MAX_FILE_BYTES = 20 * MB;
+/* Per-file ceiling on any plan: the upload route's own limit (20 MiB), shared
+   so the two can't drift. */
+const MAX_FILE_BYTES = MAX_UPLOAD_BYTES;
 
 const TARGET_COMPRESSED_BYTES = 4 * MB;
 
@@ -186,6 +188,11 @@ export function attachmentRejectionReason(
   if (!isImage && file.size > MAX_FILE_BYTES) {
     return `Attachments top out at ${formatSize(MAX_FILE_BYTES)}.`;
   }
+  /* An image the composer can't shrink (GIF, SVG, HEIC...) goes up as is,
+     so the byte cap applies to it too. */
+  if (isImage && !COMPRESSIBLE_IMAGE_TYPES.has(type) && file.size > MAX_FILE_BYTES) {
+    return uploadTooLargeMessage(file.size);
+  }
   if (isTextAttachment(file)) return null;
   if (isImage) {
     return model.vision ? null : `${model.name} doesn't read images.`;
@@ -261,6 +268,11 @@ async function compressImage(file: File): Promise<File> {
   return new File([blob], newName, { type: blob.type });
 }
 
+/** What the composer chip says when the upload POST fails. */
+export function uploadFailureMessage(status: number, bytes: number): string {
+  return status === 413 ? uploadTooLargeMessage(bytes) : `Upload failed (${status})`;
+}
+
 /* fetch() can't report upload progress, so the POST to Convex storage goes
    through XHR — that's the only reason this isn't a one-liner. */
 function uploadToStorage(
@@ -284,7 +296,7 @@ function uploadToStorage(
           reject(new Error("Malformed upload response"));
         }
       } else {
-        reject(new Error(`Upload failed (${xhr.status})`));
+        reject(new Error(uploadFailureMessage(xhr.status, body.size)));
       }
     };
     xhr.onerror = () => reject(new Error("Upload failed"));
@@ -392,6 +404,9 @@ export async function prepareAttachment({
   const rawType = getAttachmentType(raw);
   const file = rawType.startsWith("image/") ? await compressImage(raw) : raw;
   const type = getAttachmentType(file);
+  /* Checked on what actually goes up (after compression), before asking for
+     an upload URL: the route would answer 413 anyway. */
+  if (file.size > MAX_UPLOAD_BYTES) throw new Error(uploadTooLargeMessage(file.size));
 
   /* Reading a text file and uploading its bytes are independent — run them
      together so neither waits on the other. */

@@ -44,8 +44,9 @@ export const UPLOAD_CLAIM_WINDOW_MS = 24 * 60 * 60 * 1000;
  *  below the sweep's hourly capacity (SWEEP_BATCH * runs per hour), so one
  *  person's never-sent uploads can't outpace cleanup. */
 export const MAX_OPEN_UPLOAD_TICKETS = 200;
-/** Largest body the upload route stores. The composer's per-file cap is 20 MB. */
-export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+/** Largest body the upload route stores (20 MiB), shared with the composer. */
+export { MAX_UPLOAD_BYTES } from "./limits";
+import { MAX_UPLOAD_BYTES } from "./limits";
 export const UPLOAD_PATH = "/uploads/file";
 /** Orphan files (and old tickets) deleted per sweep run, and how often it runs (crons.ts). */
 export const SWEEP_BATCH = 200;
@@ -127,16 +128,44 @@ export async function claimUploads(
   }
 }
 
-/** Records server-made files as owned by `userId`. Call before the id is published anywhere. */
+/**
+ * Records server-made files as owned by `userId`. Call before the id is
+ * published anywhere. `attached: true` only in the same write that puts the
+ * file on a message; otherwise the file stays sweepable until markAttached.
+ */
 export async function registerServerFiles(
   ctx: MutationCtx,
   userId: string,
   storageIds: ReadonlyArray<Id<"_storage">>,
+  { attached }: { attached: boolean },
 ): Promise<void> {
   const now = Date.now();
   for (const storageId of storageIds) {
     const row = await uploadRow(ctx, storageId);
-    if (!row) await ctx.db.insert("uploads", { storageId, userId, claimedAt: now, attachedAt: now });
+    if (!row) {
+      await ctx.db.insert("uploads", { storageId, userId, claimedAt: now, ...(attached ? { attachedAt: now } : {}) });
+    }
+  }
+}
+
+/**
+ * Marks `userId`'s recorded files as attached. Call in the same write that
+ * makes something keep them (a queued turn actually sent, a generated image
+ * landing on its message). Rows naming someone else, and files with no row,
+ * are left alone.
+ */
+export async function markAttached(
+  ctx: MutationCtx,
+  userId: string,
+  storageIds: ReadonlyArray<Id<"_storage"> | undefined>,
+): Promise<void> {
+  const now = Date.now();
+  for (const storageId of new Set(storageIds)) {
+    if (!storageId) continue;
+    const row = await uploadRow(ctx, storageId);
+    if (row && row.userId === userId && row.attachedAt === undefined) {
+      await ctx.db.patch(row._id, { attachedAt: now });
+    }
   }
 }
 
@@ -179,12 +208,13 @@ export const claimForCaller = internalMutation({
   },
 });
 
-/** Internal: registerServerFiles for actions that store files (image worker). */
+/** Internal: registerServerFiles for actions that store files (image worker).
+ *  Not attached: the image is attached when it lands (inference:finalizeLastPendingImage). */
 export const registerServerFilesInternal = internalMutation({
   args: { userId: v.string(), storageIds: v.array(v.id("_storage")) },
   returns: v.null(),
   handler: async (ctx, { userId, storageIds }) => {
-    await registerServerFiles(ctx, userId, storageIds);
+    await registerServerFiles(ctx, userId, storageIds, { attached: false });
     return null;
   },
 });

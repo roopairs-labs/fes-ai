@@ -715,3 +715,174 @@ describe("legacy flows that reuse a file already in the chat", () => {
     },
   );
 });
+
+describe("attached only when something keeps the file", () => {
+  const later = () => vi.spyOn(Date, "now").mockReturnValue(Date.now() + UPLOAD_CLAIM_WINDOW_MS + 60_000);
+  const sweep = (t: T) => t.mutation(internal.uploads.ownership.sweepOrphans, {});
+  const attachedAt = async (t: T, storageId: Id<"_storage">) =>
+    (await uploadRows(t)).find((row) => row.storageId === storageId)?.attachedAt;
+
+  /** Ann's chat with a reply still being written, so enqueue waits. */
+  async function busyThread(t: T) {
+    return await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Busy", createdAt: 1, updatedAt: 1 });
+      const assistantId = await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "",
+        status: "streaming",
+        createdAt: 2,
+        updatedAt: 2,
+      });
+      return { threadId, assistantId };
+    });
+  }
+
+  async function enqueue(t: T, threadId: Id<"threads">, storageId: Id<"_storage">) {
+    return await t.withIdentity(as("ann")).mutation(api.messageQueue.enqueue, {
+      threadId,
+      content: "queued",
+      attachments: [attachment(storageId)],
+    });
+  }
+
+  test("queue cancel: the file was never kept, so the sweep reclaims it", async () => {
+    const t = setup();
+    const storageId = await uploadAs(t, "ann");
+    const { threadId } = await busyThread(t);
+    const { queuedId, sentNow } = await enqueue(t, threadId, storageId);
+    expect(sentNow).toBe(false);
+    expect(await attachedAt(t, storageId)).toBeUndefined();
+    await t.withIdentity(as("ann")).mutation(api.messageQueue.remove, { queuedId });
+    later();
+    await sweep(t);
+    expect(await exists(t, storageId)).toBe(false);
+  });
+
+  test("queue send: drain marks the file attached in the write that sends it, and the sweep keeps it", async () => {
+    const t = setup();
+    const storageId = await uploadAs(t, "ann");
+    const { threadId, assistantId } = await busyThread(t);
+    await enqueue(t, threadId, storageId);
+    await t.run(async (ctx) => ctx.db.patch(assistantId, { status: "complete" }));
+    expect(await t.mutation(internal.messageQueue.drain, { threadId })).toBe(true);
+    expect(await attachedAt(t, storageId)).toEqual(expect.any(Number));
+    later();
+    await sweep(t);
+    expect(await exists(t, storageId)).toBe(true);
+  });
+
+  test("queue send right away on an idle chat marks it attached", async () => {
+    const t = setup();
+    const storageId = await uploadAs(t, "ann");
+    const threadId = await t.run(async (ctx) =>
+      ctx.db.insert("threads", { userId: "ann", title: "Idle", createdAt: 1, updatedAt: 1 }),
+    );
+    expect((await enqueue(t, threadId, storageId)).sentNow).toBe(true);
+    expect(await attachedAt(t, storageId)).toEqual(expect.any(Number));
+  });
+
+  test("queue failure: a queued row dropped because its chat is gone keeps nothing", async () => {
+    const t = setup();
+    const storageId = await uploadAs(t, "ann");
+    const { threadId } = await busyThread(t);
+    await enqueue(t, threadId, storageId);
+    await t.run(async (ctx) => ctx.db.delete(threadId));
+    expect(await t.mutation(internal.messageQueue.drain, { threadId })).toBe(false);
+    expect(await t.run(async (ctx) => ctx.db.query("queuedMessages").collect())).toHaveLength(0);
+    expect(await attachedAt(t, storageId)).toBeUndefined();
+    later();
+    await sweep(t);
+    expect(await exists(t, storageId)).toBe(false);
+  });
+
+  test("a file already sent stays kept when a later queued copy is cancelled", async () => {
+    const t = setup();
+    const storageId = await uploadAs(t, "ann");
+    const { threadId } = await busyThread(t);
+    await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, {
+      content: "first",
+      attachments: [attachment(storageId)],
+    });
+    const { queuedId } = await enqueue(t, threadId, storageId);
+    await t.withIdentity(as("ann")).mutation(api.messageQueue.remove, { queuedId });
+    later();
+    await sweep(t);
+    expect(await exists(t, storageId)).toBe(true);
+  });
+
+  async function paintedImage(t: T) {
+    const storageId = await unrecorded(t);
+    await t.mutation(internal.uploads.ownership.registerServerFilesInternal, { userId: "ann", storageIds: [storageId] });
+    const assistantId = await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Art", createdAt: 1, updatedAt: 1 });
+      return await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "",
+        status: "streaming",
+        streamId: "stream_now",
+        phases: [{ kind: "image", pending: true, prompt: "a van" }],
+        createdAt: 2,
+        updatedAt: 2,
+      });
+    });
+    return { storageId, assistantId };
+  }
+
+  test("a generated image is not kept until it lands; a late paint for a retried reply is swept", async () => {
+    const t = setup();
+    const { storageId, assistantId } = await paintedImage(t);
+    expect(await attachedAt(t, storageId)).toBeUndefined();
+    await t.mutation(internal.inference.finalizeLastPendingImage, {
+      assistantId,
+      prompt: "a van",
+      images: ["https://files.test/van.png"],
+      ok: true,
+      expectedStreamId: "stream_before_retry",
+      storageIds: [storageId],
+      ownerUserId: "ann",
+    });
+    expect(await attachedAt(t, storageId)).toBeUndefined();
+    later();
+    await sweep(t);
+    expect(await exists(t, storageId)).toBe(false);
+  });
+
+  test("a generated image that lands on its message is kept in the same write", async () => {
+    const t = setup();
+    const { storageId, assistantId } = await paintedImage(t);
+    await t.mutation(internal.inference.finalizeLastPendingImage, {
+      assistantId,
+      prompt: "a van",
+      images: ["https://files.test/van.png"],
+      ok: true,
+      expectedStreamId: "stream_now",
+      storageIds: [storageId],
+      ownerUserId: "ann",
+    });
+    const message = await t.run(async (ctx) => ctx.db.get(assistantId));
+    expect(message?.phases?.[0]).toEqual(expect.objectContaining({ images: ["https://files.test/van.png"] }));
+    expect(await attachedAt(t, storageId)).toEqual(expect.any(Number));
+    later();
+    await sweep(t);
+    expect(await exists(t, storageId)).toBe(true);
+  });
+
+  test("a paint for a deleted reply keeps nothing", async () => {
+    const t = setup();
+    const { storageId, assistantId } = await paintedImage(t);
+    await t.run(async (ctx) => ctx.db.delete(assistantId));
+    await t.mutation(internal.inference.finalizeLastPendingImage, {
+      assistantId,
+      prompt: "a van",
+      images: ["https://files.test/van.png"],
+      ok: true,
+      storageIds: [storageId],
+      ownerUserId: "ann",
+    });
+    expect(await attachedAt(t, storageId)).toBeUndefined();
+  });
+});

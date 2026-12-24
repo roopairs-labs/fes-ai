@@ -3,7 +3,7 @@ import type { UserContent } from "ai";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import { registerServerFiles } from "./uploads/ownership";
+import { markAttached, registerServerFiles } from "./uploads/ownership";
 import type { Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
 import { readCompactionSummary } from "./threadCompaction";
@@ -664,7 +664,7 @@ export const attachGeneratedImage = internalMutation({
     // published, so no one else can ever claim its storage id.
     if (attachment.storageId) {
       const chat = await ctx.db.get(assistant.threadId);
-      await registerServerFiles(ctx, chat?.userId ?? assistant.userId, [attachment.storageId]);
+      await registerServerFiles(ctx, chat?.userId ?? assistant.userId, [attachment.storageId], { attached: true });
     }
     await ctx.db.patch(assistantId, {
       attachments: [...(assistant.attachments ?? []), attachment],
@@ -1361,10 +1361,26 @@ export const finalizeLastPendingImage = internalMutation({
     // When set, the paint only lands if the message still belongs to this
     // stream — a retry resets phases and mints a new streamId.
     expectedStreamId: v.optional(v.string()),
+    // The stored files behind `images` and who they were recorded to. Marked
+    // attached only when the paint actually lands below; a dropped paint
+    // stays sweepable (uploads/ownership.ts).
+    storageIds: v.optional(v.array(v.id("_storage"))),
+    ownerUserId: v.optional(v.string()),
   },
   handler: async (
     ctx,
-    { assistantId, prompt, count, images, ok, error, contentOffset, expectedStreamId },
+    {
+      assistantId,
+      prompt,
+      count,
+      images,
+      ok,
+      error,
+      contentOffset,
+      expectedStreamId,
+      storageIds,
+      ownerUserId,
+    },
   ) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
@@ -1385,8 +1401,12 @@ export const finalizeLastPendingImage = internalMutation({
       ...(offset !== undefined ? { contentOffset: offset } : {}),
     });
 
+    const keepFiles = async () => {
+      if (storageIds && ownerUserId) await markAttached(ctx, ownerUserId, storageIds);
+    };
     const settle = async (index: number) => {
       phases[index] = buildPhase(phases[index].contentOffset);
+      await keepFiles();
       await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
     };
 
@@ -1406,6 +1426,7 @@ export const finalizeLastPendingImage = internalMutation({
     }
 
     phases.push(buildPhase(contentOffset));
+    await keepFiles();
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
   },
 });

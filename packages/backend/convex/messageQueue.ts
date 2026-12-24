@@ -21,7 +21,7 @@ import {
   skillMentionValidator,
 } from "./validators";
 import { mutation, query } from "./membership/guard";
-import { claimUploads } from "./uploads/ownership";
+import { claimUploads, markAttached } from "./uploads/ownership";
 import { canUseThread, type ThreadCapability } from "./sharing/threadAccess";
 
 /* Messages queued behind a reply that's still being written.
@@ -110,7 +110,9 @@ export const enqueue = mutation({
   ) => {
     const { thread, userId } = await ownedThread(ctx, threadId);
     // Every attached file must be the caller's own upload (uploads/ownership.ts).
-    await claimUploads(ctx, userId, (attachments ?? []).map((a) => a.storageId));
+    // Not marked attached yet: a cancelled or dropped queue row keeps nothing,
+    // so the file stays sweepable until drain actually sends it.
+    await claimUploads(ctx, userId, (attachments ?? []).map((a) => a.storageId), { attach: false });
     // A locked chat's replies are written by the tab holding the key, and
     // nothing server-side can start one — so nothing server-side can wait
     // for one either.
@@ -201,6 +203,8 @@ export async function drainQueuedMessages(
   if (await isThreadRunning(ctx, threadId)) return false;
 
   await ctx.db.delete(next._id);
+  // Sent now, so the files are kept from here on (uploads/ownership.ts).
+  await markAttached(ctx, next.userId, (next.attachments ?? []).map((a) => a.storageId));
   const now = Date.now();
   // Same resolution a fresh send gets: a catalog model removed while this
   // waited quietly rides as Auto rather than failing the turn.

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { internalAction } from "./_generated/server";
 import { AI_COST_FEATURE_ID, IMAGE_COST_MARKUP } from "./inference/billing";
 import { callOpenRouterImageGeneration } from "./inference/image";
@@ -38,6 +39,7 @@ export const paintImage = internalAction({
     const settle = async (result: {
       count?: number;
       images?: string[];
+      storageIds?: Id<"_storage">[];
       ok: boolean;
       error?: string;
       costDollars?: number;
@@ -48,6 +50,8 @@ export const paintImage = internalAction({
         prompt: args.prompt,
         ...(result.count !== undefined ? { count: result.count } : {}),
         ...(result.images !== undefined ? { images: result.images } : {}),
+        // Attached only if the paint lands on the message (uploads/ownership.ts).
+        ...(result.storageIds?.length ? { storageIds: result.storageIds, ownerUserId: args.userId } : {}),
         ok: result.ok,
         ...(result.error ? { error: result.error } : {}),
         expectedStreamId: args.streamId,
@@ -103,9 +107,12 @@ export const paintImage = internalAction({
       });
 
       const images: string[] = [];
+      const storageIds: Id<"_storage">[] = [];
       for (const image of result.images) {
         const storageId = await ctx.storage.store(image.blob);
+        storageIds.push(storageId);
         // Owned by the person whose turn painted it, before its URL exists.
+        // Not attached until it lands; a dropped paint gets swept.
         await ctx.runMutation(internal.uploads.ownership.registerServerFilesInternal, {
           userId: args.userId,
           storageIds: [storageId],
@@ -120,6 +127,7 @@ export const paintImage = internalAction({
       await settle({
         count: images.length,
         images,
+        storageIds,
         ok: true,
         model: result.model,
         ...(typeof result.cost === "number"
