@@ -78,6 +78,27 @@ export const orderById = query({
   },
 });
 
+function requestByKey(ctx: QueryCtx, workspaceId: Doc<"workspaces">["_id"], userId: string, key: string) {
+  return ctx.db.query("purchaseOrders")
+    .withIndex("by_workspaceId_and_requestedBy_and_requestKey", (q) =>
+      q.eq("workspaceId", workspaceId).eq("requestedBy", userId).eq("requestKey", key),
+    ).unique();
+}
+
+// A refresh can interrupt confirmation. The tab remembers only the opaque
+// request key. Never look up a different person's receipt or guess by item.
+export const manualReceipt = query({
+  args: { workspaceId: v.id("workspaces"), expectedActorUserId: v.string(), requestKey: v.string() },
+  handler: async (ctx, args) => {
+    const member = await requireMember(ctx);
+    await requireModule(ctx, member, "orders", args.expectedActorUserId);
+    if (args.workspaceId !== member.workspaceId) throw new ConvexError("Workspace changed. Reopen Orders.");
+    if (!/^po_[a-zA-Z0-9_-]{5,69}$/.test(args.requestKey)) throw new ConvexError("Invalid request identifier.");
+    const row = await requestByKey(ctx, member.workspaceId, member.userId, args.requestKey);
+    return row?._id ?? null;
+  },
+});
+
 export const request = mutation({
   args: { ...requestFields, expectedActorUserId: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -107,15 +128,7 @@ export const request = mutation({
       shipTo: text(args.shipTo.replace(/[\r\n]+/g, " "), "destination", 240),
       po: args.po?.trim() ? text(args.po, "PO number", 80) : undefined,
     };
-    const previous = await ctx.db
-      .query("purchaseOrders")
-      .withIndex("by_workspaceId_and_requestedBy_and_requestKey", (q) =>
-        q
-          .eq("workspaceId", workspaceId)
-          .eq("requestedBy", userId)
-          .eq("requestKey", args.requestKey),
-      )
-      .unique();
+    const previous = await requestByKey(ctx, workspaceId, userId, args.requestKey);
     if (previous) {
       const fieldsMatch = (["title", "quantity", "maxCents", "shipTo", "po"] as const)
         .every((key) => previous[key] === fields[key]);

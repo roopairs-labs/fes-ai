@@ -101,6 +101,25 @@ describe("team procurement", () => {
     await expect(bob.query(read, { workspaceId, id })).rejects.toThrow();
     await expect(t.query(read, { workspaceId, id })).rejects.toThrow();
   });
+  test("a reload finds only this account’s manual receipt on this team", async () => {
+    const { alice, bob, chris, workspaceId, elsewhere, args, t, seat } = await fixture();
+    const lookup = api.procurement.manualReceipt;
+    const key = "po_test_receipt_1";
+    const probe = { workspaceId, expectedActorUserId: "bob", requestKey: key };
+    expect(await bob.query(lookup, probe)).toBeNull();
+    const id = await bob.mutation(request, { ...args, requestKey: key });
+    expect(await bob.query(lookup, probe)).toBe(id);
+    expect(await alice.query(lookup, { ...probe, expectedActorUserId: "alice" })).toBeNull();
+    expect(await chris.query(lookup, { ...probe, workspaceId: elsewhere, expectedActorUserId: "chris" })).toBeNull();
+    await expect(alice.query(lookup, probe)).rejects.toThrow(/account changed/);
+    await expect(bob.query(lookup, { ...probe, workspaceId: elsewhere })).rejects.toThrow(/Workspace changed/);
+    await expect(t.query(lookup, probe)).rejects.toThrow();
+    await alice.mutation(api.workspaceModules.setMember, {
+      expectedWorkspaceId: workspaceId, expectedActorUserId: "alice", targetUserId: "bob",
+      targetMembershipId: seat, module: "orders", enabled: false,
+    });
+    await expect(bob.query(lookup, probe)).rejects.toThrow(/turned off/);
+  });
   test("a retry cannot duplicate or silently change a request", async () => {
     const { bob, args } = await fixture();
     const id = await bob.mutation(request, args);
