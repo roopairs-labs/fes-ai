@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { SERVICE_REQUEST_STATUSES, TERMINAL_STATUSES } from "@whirl/backend/convex/serviceRequests/validators";
 import { mergeLogPages, statusStreams, type LogRow, type LogStream } from "./log-pages";
+import { LockedStatus } from "./locked-status";
 import { nextStatuses, RequestDetail, RequestFilters, RequestsList, type RequestRow } from "./requests-parts";
 
 const text = (markup: string) =>
@@ -155,5 +156,23 @@ describe("requests page", () => {
     expect(nextStatuses(row({ status: "completed" }), "member")).toEqual([]);
     expect(nextStatuses(row({ status: "completed", mine: false }), "owner")).toContain("submitted");
     expect(nextStatuses(row({}), "owner")).not.toContain("draft");
+  });
+
+  test("a creator whose request a teammate finished keeps the unsent note to copy and can't send it", () => {
+    const stale = "Someone changed this request while you had it open. Nothing was saved.";
+    const markup = renderToStaticMarkup(
+      <LockedStatus status="completed" mine note="Tech is on the way" error={stale} />,
+    );
+    expect(text(markup)).toContain("This request is completed. Only an admin can reopen it.");
+    expect(text(markup)).toContain("Your note wasn’t saved. Copy it if you still need it.");
+    expect(markup).toMatch(/<textarea[^>]*aria-label="Unsent note"[^>]*readOnly/i);
+    expect(markup).toContain("Tech is on the way");
+    expect(markup).toContain('role="alert"');
+    expect(markup).not.toContain("<button");
+    expect(markup).not.toContain("<select");
+    // A member who never could change it sees the ownership rule, and no empty note box.
+    const theirs = text(renderToStaticMarkup(<LockedStatus status="scheduled" mine={false} note="" error={null} />));
+    expect(theirs).toContain("Only the person who made this request or an admin can change it.");
+    expect(theirs).not.toContain("note");
   });
 });

@@ -3,6 +3,7 @@
 import { teamErrorText } from "@/lib/team-access";
 import { useState } from "react";
 import {
+  requestRevision,
   SERVICE_REQUEST_STATUSES,
   STATUS_LABELS,
   statusChangeProblem,
@@ -17,7 +18,17 @@ import { Button } from "@/components/ui/button";
 import type { LogRow, StatusFilter } from "./log-pages";
 import { cn } from "@/lib/utils";
 import { NOT_SENT_LINE } from "./request-copy";
+import { LockedStatus } from "./locked-status";
 import { CallCompany } from "./request-service-form";
+import {
+  conflictRevision,
+  editDraft,
+  EMPTY_DRAFT,
+  isStale,
+  planSend,
+  rebaseDraft,
+  type StatusDraft,
+} from "./status-draft";
 
 /* The Requests page's pieces, presentational so tests render them. */
 
@@ -171,22 +182,37 @@ export function RequestDetail({
 }: {
   row: RequestRow;
   role: TeamRole;
-  onUpdate: (status: ServiceRequestStatus, note?: string) => Promise<void>;
+  /** `expectedRevision` is the version the person acted on. The server refuses the change if the request moved since. */
+  onUpdate: (status: ServiceRequestStatus, note: string | undefined, expectedRevision: number) => Promise<void>;
 }) {
   const options = nextStatuses(row, role);
-  const [next, setNext] = useState<ServiceRequestStatus | "">("");
-  const [note, setNote] = useState("");
+  const revision = requestRevision(row);
+  const [draft, setDraft] = useState<StatusDraft>(EMPTY_DRAFT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { next, note } = draft;
+  // Our own change lands before the mutation resolves; that is not someone else's edit.
+  const changed = !busy && isStale(draft, revision);
+  const edit = (patch: Partial<Pick<StatusDraft, "next" | "note">>) =>
+    setDraft((current) => editDraft(current, patch, revision));
 
   const apply = async (status: ServiceRequestStatus) => {
+    const plan = planSend(draft, revision);
+    if (plan.kind === "changed") {
+      setDraft(plan.draft);
+      setError(
+        `This request changed to ${STATUS_LABELS[row.status]} while you were editing. Nothing was saved. Your note is kept; choose again.`,
+      );
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await onUpdate(status, note.trim() || undefined);
-      setNext("");
-      setNote("");
+      await onUpdate(status, note.trim() || undefined, plan.expectedRevision);
+      setDraft(EMPTY_DRAFT);
     } catch (err) {
+      const conflict = conflictRevision(err);
+      if (conflict) setDraft(rebaseDraft(draft, conflict.revision ?? plan.expectedRevision));
       setError(teamErrorText(err, "Couldn't update. Try again."));
     } finally {
       setBusy(false);
@@ -244,7 +270,7 @@ export function RequestDetail({
               aria-label="New status"
               disabled={busy}
               value={next}
-              onChange={(event) => setNext(event.target.value as ServiceRequestStatus)}
+              onChange={(event) => edit({ next: event.target.value as ServiceRequestStatus })}
               className="h-9 rounded-lg bg-transparent px-2 text-[13px] ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">Change status</option>
@@ -269,9 +295,14 @@ export function RequestDetail({
             placeholder="Note (optional)"
             maxLength={500}
             value={note}
-            onChange={(event) => setNote(event.target.value)}
+            onChange={(event) => edit({ note: event.target.value })}
             className="h-9 rounded-lg bg-transparent px-3 text-[13px] ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
+          {changed && (
+            <p role="status" className="text-[13px] text-muted-foreground">
+              Someone changed this request while you were editing. Check its history before you save.
+            </p>
+          )}
           {error && (
             <p role="alert" className="text-[13px] text-destructive">
               {error}
@@ -279,9 +310,7 @@ export function RequestDetail({
           )}
         </section>
       ) : (
-        <p className="border-t border-border pt-3 text-[12.5px] text-muted-foreground">
-          Only the person who made this request or an admin can change it.
-        </p>
+        <LockedStatus status={row.status} mine={row.mine} note={note} error={error} />
       )}
     </div>
   );
