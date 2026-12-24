@@ -12,7 +12,8 @@ import {
   type ComposioClient,
 } from "./composioApi";
 import { currentInstall, type ConnectConfig } from "./rows";
-import { action } from "../membership/guard";
+import { accessGateFor, isAccessDenial } from "../membership/accessGate";
+import { action, membershipError } from "../membership/guard";
 
 // Connect and disconnect. Connecting never waits for OAuth inside the action
 // (it can outlast the action time limit): it mints a hosted link and returns,
@@ -61,8 +62,17 @@ export async function beginConnect(
   const siteUrl = process.env.CONVEX_SITE_URL;
   if (!siteUrl) throw new ConvexError("CONVEX_SITE_URL is not configured.");
 
+  // Asked before each Composio request, so a member removed mid-connect
+  // doesn't mint a session or a sign-in link. The row writes below re-check
+  // the seat again inside their own transactions (connectors/rows.ts).
+  const access = accessGateFor(ctx, userId);
+  const requireSeat = async () => {
+    if (!(await access.allowed())) throw membershipError("NOT_A_MEMBER");
+  };
+
   let sessionId = config.sessionId;
   if (!sessionId) {
+    await requireSeat();
     const session = await client.createSession({
       userId,
       toolkit: config.toolkit,
@@ -84,6 +94,7 @@ export async function beginConnect(
     return { redirectUrl: null };
   }
 
+  await requireSeat();
   const attemptId = newAttemptId();
   const callback = new URL(CALLBACK_PATH, siteUrl);
   callback.searchParams.set("server", serverId);
@@ -169,8 +180,11 @@ export const completeVerifiedAuth = action({
       throw new ConvexError("Sign-in verification isn't turned on for connectors.");
     }
     try {
-      const { connectedAccountId, toolkit } =
-        await requireComposioClient().completeAuth(sessionUri, userId);
+      const client = requireComposioClient();
+      const { connectedAccountId, toolkit } = await client.completeAuth(
+        sessionUri,
+        userId,
+      );
       const match = await ctx.runQuery(internal.connectors.rows.findAttemptRow, {
         userId,
         toolkit,
@@ -179,11 +193,20 @@ export const completeVerifiedAuth = action({
       if (!match) {
         throw new ConvexError("This sign-in doesn't match a connection you started.");
       }
-      await ctx.runMutation(internal.connectors.rows.markConnected, {
-        serverId: match.serverId,
-        attemptId: match.attemptId,
-        connectedAccountId,
-      });
+      try {
+        await ctx.runMutation(internal.connectors.rows.markConnected, {
+          serverId: match.serverId,
+          attemptId: match.attemptId,
+          connectedAccountId,
+        });
+      } catch (error) {
+        // The seat ended during sign-in: the account Composio just made
+        // belongs to nobody who may use it, so it goes too (best effort).
+        if (isAccessDenial(error)) {
+          await client.deleteConnectedAccount(connectedAccountId, false).catch(() => {});
+        }
+        throw error;
+      }
       return { name: match.name };
     } catch (error) {
       throw userFacing(error);

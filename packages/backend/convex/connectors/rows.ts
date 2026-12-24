@@ -7,6 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { assertStillAllowed } from "../membership/guard";
 import { curatedToolkit } from "./catalog";
 import { COMPOSIO_API_BASE } from "./composioApi";
 import { isLegacyComposio } from "./state";
@@ -15,6 +16,13 @@ import { connectAttemptValidator, type ComposioInstall } from "./validators";
 // Internal reads and writes on `mcpServers` rows that carry a Composio
 // connector. The actions in flow.ts and http.ts call these; nothing here
 // talks to Composio.
+//
+// Every write that starts or advances a connection (the row, the session,
+// the attempt and its spend, "connected") re-reads the row owner's seat in
+// its own transaction (assertStillAllowed) and throws NOT_A_MEMBER when it
+// has ended. A member removed mid-OAuth therefore never gets a session or a
+// live connection, whichever action or callback drives the step. Failure
+// and removal writes (markError, deleteRow) are not gated.
 
 /** Until a session exists the row has no MCP URL; runtime skips it anyway. */
 export const PENDING_URL = COMPOSIO_API_BASE;
@@ -87,6 +95,7 @@ export const getRow = internalQuery({
 export const ensureConnectorRow = internalMutation({
   args: { userId: v.string(), toolkit: v.string(), name: v.string() },
   handler: async (ctx, args): Promise<Id<"mcpServers">> => {
+    await assertStillAllowed(ctx, args.userId);
     const existing = await findConnectorRow(ctx, args.userId, args.toolkit);
     if (existing) return existing._id;
     const now = Date.now();
@@ -153,6 +162,7 @@ export const setSession = internalMutation({
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
     if (!row || !install) return null;
+    await assertStillAllowed(ctx, row.userId);
     await patchInstall(
       ctx,
       row,
@@ -169,6 +179,7 @@ export const setAttempt = internalMutation({
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
     if (!row || !install) return null;
+    await assertStillAllowed(ctx, row.userId);
     await patchInstall(ctx, row, { ...install, attempt: args.attempt });
     return null;
   },
@@ -187,6 +198,7 @@ export const useAttempt = internalMutation({
     if (!row || !install || attempt?.id !== args.attemptId || attempt.usedAt) {
       return false;
     }
+    await assertStillAllowed(ctx, row.userId);
     await patchInstall(ctx, row, {
       ...install,
       attempt: { ...attempt, usedAt: Date.now() },
@@ -213,6 +225,7 @@ export const markConnected = internalMutation({
     if (args.attemptId && install.attempt?.id !== args.attemptId) {
       return { replaced: null };
     }
+    await assertStillAllowed(ctx, row.userId);
     const previous = install.connectedAccountId;
     const now = Date.now();
     await patchInstall(

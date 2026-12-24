@@ -1,0 +1,217 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import schema from "../schema";
+
+/* The Composio connect flow writes in several steps: the connector row, the
+   session, the attempt, and finally "connected" (on the callback, or right
+   away for a no-auth toolkit). Each of those writes re-reads the seat in its
+   own transaction, so a member removed at any point during OAuth or connect
+   ends up with no session and no live connection. */
+
+const modules = import.meta.glob("/convex/**/*.ts");
+const ISSUER = "https://test.fes.ai";
+const ALICE = { subject: "alice", issuer: ISSUER, tokenIdentifier: `${ISSUER}|alice` };
+const SITE = "https://fes-test.convex.site";
+const MCP_URL = "https://backend.composio.dev/tool_router/trs_1/mcp";
+
+function setup() {
+  return convexTest(schema, modules);
+}
+type T = ReturnType<typeof setup>;
+
+async function seat(t: T) {
+  return await t.run(async (ctx) => {
+    const now = Date.now();
+    const workspaceId = await ctx.db.insert("workspaces", {
+      name: "Acme HVAC",
+      ownerUserId: "alice",
+      createdAt: now,
+      kind: "company",
+    });
+    return await ctx.db.insert("memberships", {
+      workspaceId,
+      userId: "alice",
+      email: "alice@acme.test",
+      role: "owner",
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+}
+
+const removeSeat = (t: T, id: Id<"memberships">) =>
+  t.run((ctx) => ctx.db.patch(id, { status: "removed", updatedAt: Date.now() }));
+
+/** A fake Composio REST API. `onSession` runs as the session is created. */
+function fakeComposio(onSession: () => Promise<void> = async () => {}) {
+  const calls: { method: string; path: string }[] = [];
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? "GET";
+      const path = url.pathname.replace("/api/v3.1", "");
+      calls.push({ method, path });
+      if (method === "POST" && path === "/tool_router/session") {
+        await onSession();
+        return json({ session_id: "trs_1", mcp: { type: "http", url: MCP_URL } });
+      }
+      if (method === "POST" && path === "/tool_router/session/trs_1/link") {
+        return json({
+          link_token: "ln_1",
+          redirect_url: "https://connect.composio.dev/link/ln_1",
+          connected_account_id: "ca_1",
+        });
+      }
+      if (method === "GET" && path === "/connected_accounts") {
+        const id = url.searchParams.get("connected_account_ids");
+        return json({
+          items: id
+            ? [{ id, status: "ACTIVE", user_id: "alice", is_disabled: false, toolkit: { slug: "gmail" } }]
+            : [],
+        });
+      }
+      if (method === "GET" && path.startsWith("/connected_accounts/")) {
+        return json({ id: path.split("/").pop(), status: "ACTIVE", toolkit: { slug: "gmail" } });
+      }
+      if (method === "DELETE" && path.startsWith("/connected_accounts/")) {
+        return json({ success: true });
+      }
+      if (method === "GET" && path.startsWith("/toolkits")) return json({ items: [] });
+      return json({ error: { message: "not faked" } }, 404);
+    }),
+  );
+  return calls;
+}
+
+async function connectorRows(t: T) {
+  return await t.run((ctx) => ctx.db.query("mcpServers").collect());
+}
+
+function callbackUrl(params: Record<string, string>) {
+  return `/composio/oauth/callback?${new URLSearchParams(params)}`;
+}
+
+async function code(promise: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await promise;
+  } catch (error) {
+    const data = (error as { data?: { code?: unknown } }).data;
+    return data?.code ? String(data.code) : `UNCODED: ${(error as Error).message}`;
+  }
+  return undefined;
+}
+
+beforeEach(() => {
+  vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+  vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "");
+  vi.stubEnv("COMPOSIO_API_KEY", "org-test-key");
+  vi.stubEnv("CONVEX_SITE_URL", SITE);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe("Composio connect and the seat", () => {
+  test("a seated member connects end to end", async () => {
+    const t = setup();
+    await seat(t);
+    fakeComposio();
+    const { serverId, redirectUrl } = await t
+      .withIdentity(ALICE)
+      .action(api.connectors.flow.connect, { toolkit: "gmail" });
+    expect(redirectUrl).toBe("https://connect.composio.dev/link/ln_1");
+    const pending = await t.run((ctx) => ctx.db.get(serverId));
+    const attempt = (pending?.composio as { attempt?: { id: string } }).attempt!;
+    const res = await t.fetch(
+      callbackUrl({ server: serverId, attempt: attempt.id, status: "success", connected_account_id: "ca_1" }),
+    );
+    expect(await res.text()).toContain('"ok":true');
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_1" });
+  });
+
+  test("removed before start: no Composio call, no row, no session", async () => {
+    const t = setup();
+    const seatId = await seat(t);
+    await removeSeat(t, seatId);
+    const calls = fakeComposio();
+    expect(
+      await code(t.withIdentity(ALICE).action(api.connectors.flow.connect, { toolkit: "gmail" })),
+    ).toBe("NOT_A_MEMBER");
+    expect(calls).toEqual([]);
+    expect(await connectorRows(t)).toEqual([]);
+  });
+
+  test("the row write itself refuses a removed member", async () => {
+    const t = setup();
+    const seatId = await seat(t);
+    await removeSeat(t, seatId);
+    expect(
+      await code(
+        t.mutation(internal.connectors.rows.ensureConnectorRow, {
+          userId: "alice",
+          toolkit: "gmail",
+          name: "Gmail",
+        }),
+      ),
+    ).toBe("NOT_A_MEMBER");
+    expect(await connectorRows(t)).toEqual([]);
+  });
+
+  test("removed while the session is being created: no session stored, no link minted", async () => {
+    const t = setup();
+    const seatId = await seat(t);
+    const calls = fakeComposio(() => removeSeat(t, seatId));
+    expect(
+      await code(t.withIdentity(ALICE).action(api.connectors.flow.connect, { toolkit: "gmail" })),
+    ).toBe("NOT_A_MEMBER");
+    expect(calls.some((c) => c.path.endsWith("/link"))).toBe(false);
+    const [row] = await connectorRows(t);
+    expect((row?.composio as { sessionId?: string } | undefined)?.sessionId).toBeUndefined();
+    expect(row?.url).not.toBe(MCP_URL);
+  });
+
+  test("removed between createSession and markConnected: the callback connects nothing", async () => {
+    const t = setup();
+    const seatId = await seat(t);
+    const calls = fakeComposio();
+    const { serverId } = await t
+      .withIdentity(ALICE)
+      .action(api.connectors.flow.connect, { toolkit: "gmail" });
+    const pending = await t.run((ctx) => ctx.db.get(serverId));
+    const attempt = (pending?.composio as { attempt?: { id: string } }).attempt!;
+    await removeSeat(t, seatId);
+    const res = await t.fetch(
+      callbackUrl({ server: serverId, attempt: attempt.id, status: "success", connected_account_id: "ca_1" }),
+    );
+    expect(await res.text()).not.toContain('"ok":true');
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).not.toMatchObject({ status: "connected" });
+    expect((row?.composio as { connectedAccountId?: string }).connectedAccountId).toBeUndefined();
+    // The account Composio made for the removed member is cleaned up.
+    expect(calls.some((c) => c.method === "DELETE" && c.path === "/connected_accounts/ca_1")).toBe(true);
+  });
+
+  test("markConnected itself refuses a removed member", async () => {
+    const t = setup();
+    const seatId = await seat(t);
+    fakeComposio();
+    const { serverId } = await t
+      .withIdentity(ALICE)
+      .action(api.connectors.flow.connect, { toolkit: "gmail" });
+    await removeSeat(t, seatId);
+    expect(await code(t.mutation(internal.connectors.rows.markConnected, { serverId }))).toBe(
+      "NOT_A_MEMBER",
+    );
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    expect(row?.composio).toMatchObject({ status: "pending" });
+  });
+});

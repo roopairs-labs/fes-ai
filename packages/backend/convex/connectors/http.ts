@@ -1,6 +1,7 @@
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { httpAction as publicHttpAction } from "../_generated/server";
+import { isAccessDenial } from "../membership/accessGate";
 import { callbackHtml } from "../mcpOAuthFlow";
 import { callbackVerifierEnabled, requireComposioClient } from "./composioApi";
 import { currentInstall } from "./rows";
@@ -18,6 +19,16 @@ import {
  * must match the attempt stored when the link was minted, and Composio itself
  * must list that account ACTIVE for the row owner and this toolkit.
  */
+/** Removed between starting and finishing: the account Composio made for
+ *  this sign-in goes too (best effort), and the row stays unconnected. */
+async function dropAccountForEndedAccess(connectedAccountId: string) {
+  try {
+    await requireComposioClient().deleteConnectedAccount(connectedAccountId, false);
+  } catch {
+    // Best effort: the row was never marked connected either way.
+  }
+}
+
 export const composioCallback = publicHttpAction(async (ctx, request) => {
   const respond = (payload: { ok: boolean; error?: string; name?: string }) =>
     new Response(callbackHtml(payload), {
@@ -60,10 +71,19 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
   if (!check.ok || !row || !install) {
     return respond({ ok: false, error: check.ok ? undefined : check.error });
   }
-  const fresh = await ctx.runMutation(internal.connectors.rows.useAttempt, {
-    serverId: row._id,
-    attemptId: check.attemptId,
-  });
+  // Every connect write re-checks the row owner's seat (connectors/rows.ts).
+  const ACCESS_ENDED = "Your FES AI access has ended, so this connection wasn't finished.";
+  let fresh: boolean;
+  try {
+    fresh = await ctx.runMutation(internal.connectors.rows.useAttempt, {
+      serverId: row._id,
+      attemptId: check.attemptId,
+    });
+  } catch (error) {
+    if (!isAccessDenial(error)) throw error;
+    await dropAccountForEndedAccess(check.connectedAccountId);
+    return respond({ ok: false, error: ACCESS_ENDED });
+  }
   if (!fresh) {
     return respond({
       ok: false,
@@ -118,6 +138,10 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
     }
     return respond({ ok: true, name: row.name });
   } catch (error) {
+    if (isAccessDenial(error)) {
+      await dropAccountForEndedAccess(check.connectedAccountId);
+      return respond({ ok: false, error: ACCESS_ENDED });
+    }
     return respond({
       ok: false,
       error:
