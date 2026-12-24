@@ -25,7 +25,6 @@ import {
   beginSave,
   canEditMemberAccess,
   CHANGED_TEXT,
-  closedFailureText,
   endSave,
   LOAD_ERROR,
   memberAccessView,
@@ -161,7 +160,7 @@ function MemberAccessBody({ target, name }: { target: AccessTarget; name: string
           return teamErrorText(error, SAVE_ERROR);
         }
       },
-      (failure) => showToast(closedFailureText(name, module, failure)),
+      (notice) => showToast(notice),
     );
     if (!started) return; // that module is already saving
     setSaves((current) => beginSave(current, module, enabled));

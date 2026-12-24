@@ -10,7 +10,6 @@ import {
   beginSave,
   canEditMemberAccess,
   CHANGED_TEXT,
-  closedFailureText,
   endSave,
   isSaving,
   memberAccessView,
@@ -255,19 +254,19 @@ describe("saves that outlive the dialog", () => {
     expect(toasts).toEqual([]);
   });
 
-  test("a failure after the dialog closed becomes a toast naming person and module", async () => {
+  test("after closing or switching accounts, the notice never includes a person, module or server details", async () => {
     const save = deferred();
     const toasts: string[] = [];
     const inline: (string | undefined)[] = [];
     const entry = runSave("k3:requests", false, () => save.promise, (failure) =>
-      toasts.push(closedFailureText("Nia", "requests", failure)),
+      toasts.push(failure),
     )!;
     const stop = watchSave(entry, (failure) => inline.push(failure));
     stop(); // dialog closed
-    save.resolve("Your workspace changed.");
+    save.resolve("Nia cannot use Requests in Acme.");
     await new Promise((done) => setTimeout(done, 0));
     expect(inline).toEqual([]);
-    expect(toasts).toEqual(["Nia's Requests access didn't change. Your workspace changed."]);
+    expect(toasts).toEqual(["An access change didn't save. Check Team before trying again."]);
   });
 
   test("a reopened dialog picks the save back up; success stays quiet", async () => {

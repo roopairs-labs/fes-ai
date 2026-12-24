@@ -33,7 +33,10 @@ export function runSave(
      the result lands. */
   void entry.result.then((failure) => {
     pending.delete(key);
-    if (failure && entry.watchers === 0) onUnwatchedFailure(failure);
+    // Global toasts can outlive sign-out. Only the scoped dialog gets details.
+    if (failure && entry.watchers === 0) {
+      onUnwatchedFailure("An access change didn't save. Check Team before trying again.");
+    }
   });
   return entry;
 }
