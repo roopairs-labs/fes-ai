@@ -178,3 +178,24 @@ describe("text joined by Mermaid's directive removal", () => {
     expect(safe('%%{init: {"theme":"base"}}%%\nsequenceDiagram\nAlice->>Bob: hi')).toBe(true);
   });
 });
+
+describe("Mermaid's preprocessing order", () => {
+  // Grok review of 45dcf18: front matter is removed before directives, so an
+  // unclosed %%{ inside it changes what a raw directive-strip sees.
+  test("an unclosed directive in front matter is refused", () => {
+    const code = '---\nx: "%%{init"\n---\nsequenceDiagram\nparticipant Alice\nproperti%%{wrap}%%es Alice: {"icon":"https://attacker.example/a.png"}';
+    expect(safe(code)).toBe(false);
+  });
+  test("an unclosed directive anywhere is refused", () => {
+    expect(safe("flowchart LR\nA-->B\n%%{init: {\"theme\":\"base\"}")).toBe(false);
+  });
+  test("links statements are refused without the sequenceDiagram word", () => {
+    expect(safe('---\ntitle: t\n---\nsequence%%{x}%%Diagram\nlinks a: {"x":"https://attacker.example"}')).toBe(false);
+  });
+  test("front matter with a title and an init directive still renders", () => {
+    expect(safe('---\ntitle: Orders\n---\n%%{init: {"theme":"base"}}%%\nsequenceDiagram\n%% a comment\nAlice->>Bob: hi')).toBe(true);
+  });
+  test("a flowchart node named links still renders", () => {
+    expect(safe("flowchart LR\nlinks --> details\ndetails --> properties")).toBe(true);
+  });
+});

@@ -152,9 +152,9 @@ const ACTOR_STATEMENT = /\b(properties|details|links?)[^\S\n\r]+[^\n\r:;]+?:([^\
 const PLAIN_PROPERTIES = /^[^:]*:\s*\{[\w\s":,.-]*\}\s*$/;
 
 function actorStatementsAreSafe(code: string): boolean {
-  // Only sequence diagrams have these statements; elsewhere a node may be
-  // called "details" or "links".
-  if (!/sequenceDiagram/i.test(code)) return true;
+  // Checked in every diagram type: Mermaid detects the type after its own
+  // preprocessing, so a literal "sequenceDiagram" test can be fooled. Other
+  // types rarely have "links x:"; refusing those is an accepted false refusal.
   for (const [, keyword, rest] of code.matchAll(ACTOR_STATEMENT)) {
     if (keyword.toLowerCase() !== "properties") return false;
     if (!PLAIN_PROPERTIES.test(`:${rest}`) || /icon/i.test(rest)) return false;
@@ -162,14 +162,29 @@ function actorStatementsAreSafe(code: string): boolean {
   return true;
 }
 
-/* Mermaid 11.16 removes `%%{...}%%` directives (this exact regex, from
-   src/diagram-api/regexes.ts) before it detects the diagram type and lexes
-   it, which can join the text around a directive into a new token, for
-   example `properties%%{wrap}%% a: ...` or `sequence%%{wrap}%%Diagram`. So
-   every check runs on that stripped form as well as the original. */
+/* Mermaid 11.16 preprocesses a diagram before it detects the type and lexes
+   it (src/preprocess.ts): CRLF to LF, front matter removed, then `%%{...}%%`
+   directives removed with this exact regex (src/diagram-api/regexes.ts), then
+   `%%` comment lines removed. Removing a directive can join the text around
+   it into a new token (`properties%%{wrap}%% a:`, `sequence%%{wrap}%%Diagram`),
+   and front matter can hide an unclosed `%%{` that changes what a
+   directive-strip of the raw text sees. So every check runs on the raw text,
+   the raw text without directives, and Mermaid's own preprocessed form, and a
+   directive without its closing `}%%` is refused outright. */
+// Mermaid's regex uses the `s` flag; `[\s\S]` is the same without it.
+const MERMAID_FRONT_MATTER = /^([^\S\n\r]*)-{3}\s*[\n\r]([\s\S]*?)[\n\r]\1-{3}\s*[\n\r]+/;
 const MERMAID_DIRECTIVE = /%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?/gi;
+const MERMAID_COMMENT_LINE = /^\s*%%(?!{)[^\n]+\n?/gm;
+
+function directivesAreClosed(code: string): boolean {
+  for (const [directive] of code.matchAll(MERMAID_DIRECTIVE)) {
+    if (!directive.endsWith("}%%")) return false;
+  }
+  return true;
+}
 
 function formIsSafe(code: string, allowedOrigins: readonly string[]): boolean {
+  if (!directivesAreClosed(code)) return false;
   if (!backslashesAreSafe(code)) return false;
   if (!actorStatementsAreSafe(code)) return false;
   if (TAG_PATTERN.test(code) || ATTR_IN_TAG_PATTERN.test(code) || CSS_PATTERN.test(code)) return false;
@@ -178,8 +193,14 @@ function formIsSafe(code: string, allowedOrigins: readonly string[]): boolean {
 
 /** Whether a Mermaid source may be rendered at all. */
 export function mermaidSourceIsSafe(code: string, allowedOrigins: readonly string[]): boolean {
-  const stripped = code.replace(/\r\n?/g, "\n").replace(MERMAID_DIRECTIVE, "");
-  return formIsSafe(code, allowedOrigins) && formIsSafe(stripped, allowedOrigins);
+  const normalized = code.replace(/\r\n?/g, "\n");
+  const withoutDirectives = normalized.replace(MERMAID_DIRECTIVE, "");
+  const preprocessed = normalized
+    .replace(MERMAID_FRONT_MATTER, "")
+    .replace(MERMAID_DIRECTIVE, "")
+    .replace(MERMAID_COMMENT_LINE, "")
+    .trimStart();
+  return [code, withoutDirectives, preprocessed].every((form) => formIsSafe(form, allowedOrigins));
 }
 
 /** Mermaid's label sanitizer config (DOMPurify). */
