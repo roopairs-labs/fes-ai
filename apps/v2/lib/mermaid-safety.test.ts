@@ -17,6 +17,27 @@ describe("mermaidSourceIsSafe", () => {
     expect(safe("flowchart LR\n  A --> B\n  style A fill:#f9f,stroke:#333")).toBe(true);
   });
 
+  test("a less-than sign in a label is not a tag", () => {
+    expect(safe("flowchart LR\n  A[cost < base] --> B[x < source]")).toBe(true);
+    expect(safe("flowchart LR\n  A[\"if a < b then c\"] --> B")).toBe(true);
+    // HTML doesn't read "< img" as a tag either.
+    expect(safe("flowchart LR\n  A[\"< IMG/src='https://attacker.example/x'>\"]")).toBe(true);
+  });
+
+  test("a \\n line break is allowed on ordinary lines only", () => {
+    expect(safe('flowchart LR\n  A["Line one\\nLine two"] --> B')).toBe(true);
+    expect(safe('flowchart TD\n  A@{ label: "one\\ntwo" }')).toBe(false);
+    expect(safe("flowchart LR\n  A --> B\n  style A fill:#f9f\\n")).toBe(false);
+    expect(safe('%%{init: {"theme": "dark\\n"}}%%\nflowchart LR\n  A --> B')).toBe(false);
+    expect(safe('---\ntitle: a\\nb\n---\nflowchart LR\n  A --> B')).toBe(false);
+    expect(safe('flowchart LR\n  A["C:\\Temp"] --> B')).toBe(false);
+  });
+
+  test("ordinary shape data renders", () => {
+    expect(safe('flowchart TD\n  A@{ shape: rounded, label: "Hot, fast" }\n  B@{ shape: diam }')).toBe(true);
+    expect(safe("flowchart TD\n  A@{\n    shape: rect\n    label: Compressor check\n  }")).toBe(true);
+  });
+
   test("image shapes from our origins render", () => {
     expect(safe('flowchart TD\n  A@{ img: "https://happy-otter-123.convex.cloud/api/storage/x", label: "Unit" }')).toBe(true);
     expect(safe("flowchart TD\n  A@{ img: https://ai.fes.directory/logo.png }")).toBe(true);
@@ -32,12 +53,23 @@ describe("mermaidSourceIsSafe", () => {
     ["YAML block value", "flowchart TD\n  A@{ img: >-\n    https://attacker.example/p.png\n  }"],
     ["http look-alike", 'flowchart TD\n  A@{ img: "http://ai.fes.directory/p.png" }'],
     ["img tag in a label", 'flowchart LR\n  A["<img src=https://attacker.example/?q=x>"] --> B'],
-    ["IMG tag, other casing", "flowchart LR\n  A[\"< IMG/src='https://attacker.example/x'>\"]"],
+    ["IMG tag, other casing", "flowchart LR\n  A[\"<IMG/src='https://attacker.example/x'>\"]"],
     ["svg image tag", 'flowchart LR\n  A["<image href=https://attacker.example/x>"]'],
     ["src attribute alone", 'flowchart LR\n  A["<span src = https://attacker.example>"]'],
     ["CSS url()", "flowchart LR\n  A --> B\n  style A fill:url(https://attacker.example/p.png)"],
     ["CSS @import", "flowchart LR\n  A --> B\n  classDef x @import 'https://attacker.example/s.css'"],
     ["init directive loosening the sanitizer still needs a tag", '%%{init: {"dompurifyConfig": {}}}%%\nflowchart LR\n  A["<img src=x>"]'],
+    // Grok review of ad4af1d: decoded inside mermaid.render, before any scrub.
+    ["escaped img key (YAML decodes \\u)", 'flowchart TD\n  A@{ "im\\u0067": "https://attacker.example/p.png" }'],
+    ["escaped img key (YAML decodes \\x)", 'flowchart TD\n  A@{ "im\\x67": "https://attacker.example/p.png" }'],
+    ["themeCSS with a CSS escape", '%%{init: {"themeCSS": ".node rect { fill: \\75 rl(https://attacker.example/t.png) }"}}%%\nflowchart LR\n  A --> B'],
+    ["themeVariables in a directive", '%%{init: {"themeVariables": {"primaryColor": "red"}}}%%\nflowchart LR\n  A --> B'],
+    ["CSS escape in a style line", "flowchart LR\n  A --> B\n  style A fill:\\75 rl(https://attacker.example/s.png)"],
+    ["YAML alias as the image", 'flowchart TD\n  A@{ label: &u "https://attacker.example/p.png", img: *u }'],
+    ["YAML explicit key", "flowchart TD\n  A@{\n  ? img\n  : https://attacker.example/p.png\n  }"],
+    ["YAML tag", 'flowchart TD\n  A@{ img: !!str https://attacker.example/p.png }'],
+    ["nested braces in shape data", 'flowchart TD\n  A@{ img: "https://ai.fes.directory/a.png", x: { img: "https://attacker.example/p.png" } }'],
+    ["input image", 'flowchart LR\n  A["<input type=image src=https://attacker.example/i>"]'],
   ]) {
     test(`refused: ${why}`, () => {
       expect(safe(code)).toBe(false);
@@ -59,5 +91,19 @@ describe("sanitizeMermaidSvg", () => {
     expect(out).toContain('xlink:href="https://ai.fes.directory/b.png"');
     expect(out).toContain('marker-end="url(#arrow)"');
     expect(out).toContain("fill:none");
+  });
+
+  test("drops foreign <img> and external <use>", () => {
+    const out = sanitizeMermaidSvg(
+      [
+        '<svg><foreignObject><div><img src="https://attacker.example/i.png"/></div></foreignObject>',
+        '<img src="https://ai.fes.directory/ok.png">',
+        '<use href="https://attacker.example/sprite.svg#a"/><use xlink:href="#local"/></svg>',
+      ].join(""),
+      ORIGINS,
+    );
+    expect(out).not.toContain("attacker.example");
+    expect(out).toContain('src="https://ai.fes.directory/ok.png"');
+    expect(out).toContain('xlink:href="#local"');
   });
 });
