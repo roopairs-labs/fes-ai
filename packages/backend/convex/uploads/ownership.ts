@@ -79,7 +79,6 @@ const MAX_DOCUMENT_BYTES = 1024 * 1024;
 const REF_SCAN_DOCUMENTS_RESERVE = 1000;
 /** Chats of the owner read to find the branches of a chat whose files
  *  predate tracking. More than this and those files are kept. */
-export const LINEAGE_SCAN_MAX_THREADS = 500;
 
 /** The friendly text behind UPLOAD_NOT_AVAILABLE, also used when a queued turn fails. */
 export const UPLOAD_UNAVAILABLE_MESSAGE = "That file isn't available. Attach it again.";
@@ -237,10 +236,14 @@ export async function deleteStoredFileIfOwned(
 }
 
 /**
- * Reserves never-attached files for a queued turn so the sweep can't take
- * them while it waits (an enqueue near the end of the claim window). Call in
- * the enqueue write, after claimUploads. Attached and pre-ship (no row)
- * files need no hold.
+ * Holds every recorded file of `userId`'s that a queued turn names, attached
+ * or not, until the turn is sent, cancelled or dropped (releaseQueueHold).
+ * The sweep skips a held file that was never attached (an enqueue near the
+ * end of the claim window), and a lock or purge never deletes a held file:
+ * the queued turn is a reference no chat's messages show yet. One hold per
+ * queued turn, so two turns naming one file hold it twice. Call in the
+ * enqueue write, after claimUploads. Pre-ship files (no row) are never
+ * deleted by a lock or purge anyway, so they need no hold.
  */
 export async function holdForQueue(
   ctx: MutationCtx,
@@ -250,7 +253,7 @@ export async function holdForQueue(
   for (const storageId of new Set(storageIds)) {
     if (!storageId) continue;
     const row = await uploadRow(ctx, storageId);
-    if (row && row.userId === userId && row.attachedAt === undefined) {
+    if (row && row.userId === userId) {
       await ctx.db.patch(row._id, { queuedHolds: (row.queuedHolds ?? 0) + 1 });
     }
   }
@@ -352,7 +355,9 @@ export async function storeThenRegister<R>(
  * Notes that a message in `threadId` now carries these files (a send, a
  * branch copy, a generated image), so a lock or purge in another chat keeps
  * their bytes. Any owner: this records where a file is shown, not who may
- * use it. Rows from before tracking, and files with no row, are skipped.
+ * use it. Rows from before tracking, and files with no row, are skipped:
+ * a list holding only this chat would hide the chats that already show
+ * them, so they stay untracked and are never deleted by a lock or purge.
  */
 export async function recordFileThreads(
   ctx: MutationCtx,
@@ -378,8 +383,9 @@ type FileRefMessage = {
 };
 
 /** The stored files a message shows: its attachments and the generated
- *  images in its image phases. `unknownImages`: an image phase written
- *  before phases carried storage ids, so which files it shows is unknown. */
+ *  images in its image phases. `unknownImages`: an image phase with more
+ *  images than storage ids (written before phases carried them, or with an
+ *  empty list), so which files it shows is unknown. */
 export function messageFileRefs(message: FileRefMessage) {
   const ids: Id<"_storage">[] = [];
   let unknownImages = false;
@@ -388,8 +394,9 @@ export function messageFileRefs(message: FileRefMessage) {
   }
   for (const phase of message.phases ?? []) {
     if (phase.kind !== "image") continue;
-    if (phase.storageIds) ids.push(...phase.storageIds);
-    else if ((phase.images?.length ?? 0) > 0) unknownImages = true;
+    const named = phase.storageIds ?? [];
+    ids.push(...named);
+    if ((phase.images?.length ?? 0) > named.length) unknownImages = true;
   }
   return { ids, unknownImages };
 }
@@ -443,18 +450,17 @@ async function readRange<D>(
 }
 
 /** The stored files each chat's messages show. `scanned` lists the chats
- *  read to the end (or gone); `complete` is false when a bound cut it short;
- *  `unknownIn` lists the chats with an image phase that names no storage
- *  ids (written before phases carried them), which may show any image. */
+ *  read to the end (or gone; a bound can stop it before the rest);
+ *  `unknownIn` lists the chats with an image phase that names fewer
+ *  storage ids than it has images (messageFileRefs), which may show any
+ *  image. */
 async function scanThreadFiles(ctx: MutationCtx, threadIds: ReadonlyArray<Id<"threads">>) {
   const found = new Map<Id<"threads">, Set<Id<"_storage">>>();
   const scanned = new Set<Id<"threads">>();
   let read = 0;
-  let complete = true;
   const unknownIn = new Set<Id<"threads">>();
   for (const threadId of threadIds) {
     if (scanned.size >= REF_SCAN_MAX_THREADS || !(await hasReadRoom(ctx, 1))) {
-      complete = false;
       break;
     }
     if (!(await ctx.db.get(threadId))) {
@@ -474,10 +480,7 @@ async function scanThreadFiles(ctx: MutationCtx, threadIds: ReadonlyArray<Id<"th
       (message) => message.createdAt,
       REF_SCAN_MAX_MESSAGES - read,
     );
-    if (!messages) {
-      complete = false;
-      break;
-    }
+    if (!messages) break;
     read += messages.length;
     const ids = new Set<Id<"_storage">>();
     for (const message of messages) {
@@ -488,99 +491,25 @@ async function scanThreadFiles(ctx: MutationCtx, threadIds: ReadonlyArray<Id<"th
     found.set(threadId, ids);
     scanned.add(threadId);
   }
-  return { found, scanned, complete, unknownIn };
-}
-
-/**
- * The other chats in `threadId`'s branch family (its branch sources, and
- * every branch of them or of it), for files that predate tracking. Reads
- * all of the owner's chats; `complete` only when that read finished and no
- * chat names a branch source that is gone, since a deleted source could
- * have linked a surviving branch to this family.
- */
-async function branchFamily(ctx: MutationCtx, threadId: Id<"threads">) {
-  const incomplete = { threadIds: [] as Id<"threads">[], complete: false };
-  const start = await ctx.db.get(threadId);
-  if (!start) return incomplete;
-  const owned = await readRange(
-    ctx,
-    (from, count) =>
-      ctx.db
-        .query("threads")
-        .withIndex("by_user_updated_at", (q) => {
-          const mine = q.eq("userId", start.userId);
-          return from === undefined ? mine : mine.gte("updatedAt", from);
-        })
-        .take(count),
-    (thread) => thread.updatedAt,
-    LINEAGE_SCAN_MAX_THREADS,
-  );
-  if (!owned) return incomplete;
-  const byId = new Map(owned.map((thread) => [thread._id, thread]));
-  if (!byId.has(threadId)) return incomplete;
-  const gap = owned.some((thread) => thread.branchedFromThreadId && !byId.has(thread.branchedFromThreadId));
-  const family = new Set<Id<"threads">>([threadId]);
-  for (let source = start.branchedFromThreadId; source && !family.has(source); ) {
-    family.add(source);
-    source = byId.get(source)?.branchedFromThreadId;
-  }
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const thread of owned) {
-      if (thread.branchedFromThreadId && family.has(thread.branchedFromThreadId) && !family.has(thread._id)) {
-        family.add(thread._id);
-        grew = true;
-      }
-    }
-  }
-  family.delete(threadId);
-  return { threadIds: [...family].filter((id) => byId.has(id)), complete: !gap };
-}
-
-/** Storage ids `userId`'s own integrations and skills use as a logo or
- *  banner, for rows recorded before the branding flag. Null when the read
- *  budget stops it first (the caller keeps the file). Claims only accept a
- *  caller's own upload, so a recorded file can brand only its owner's rows. */
-async function brandingFilesOf(ctx: MutationCtx, userId: string) {
-  const ids = new Set<Id<"_storage">>();
-  for (const table of ["integrations", "skills"] as const) {
-    const rows = await readRange(
-      ctx,
-      (from, count) =>
-        ctx.db
-          .query(table)
-          .withIndex("by_user", (q) => {
-            const mine = q.eq("userId", userId);
-            return from === undefined ? mine : mine.gte("_creationTime", from);
-          })
-          .take(count),
-      (row) => row._creationTime,
-      LINEAGE_SCAN_MAX_THREADS,
-    );
-    if (!rows) return null;
-    for (const row of rows) {
-      if (row.logoId) ids.add(row.logoId);
-      if (row.bannerId) ids.add(row.bannerId);
-    }
-  }
-  return ids;
+  return { found, scanned, unknownIn };
 }
 
 /**
  * Lets go of the files a lock or incognito purge strips from `threadId`
  * (`files`: threadFilesOf its messages). A file is deleted, bytes and row,
- * only when it has an uploads row naming one of those userIds, is not an
- * integration or skill logo or banner, and no other chat still shows it (an
- * attachment or an image phase). Otherwise only this chat's reference is
- * dropped. A file with no row is never deleted here: nothing proves whose
- * it is (before upload records, a client could name any id). A tracked file (row with
- * threadIds) is checked against the chats its row lists. A file from before
- * tracking is checked against the chat's branch family and kept unless that
- * check is provably complete: every owner chat read, no branch gap, every
- * family chat read, and (for an image) no family chat with an image phase
- * from before phases carried storage ids. A legacy file re-sent into an
- * unrelated chat is not seen (convex-standard section 8). Anything the
- * check can't clear within its bounds is kept.
+ * only when its uploads row names one of those userIds, lists the chats it
+ * was sent or shown in (threadIds, complete: no overflow), is not an
+ * integration or skill logo or banner, no queued turn holds it, and none of
+ * the other chats the row lists still shows it (an attachment or an image
+ * phase, or for an image, a phase that names fewer files than it shows).
+ * Otherwise it is kept and only the chats read to the end without it are
+ * dropped from the row. Never deleted here:
+ * - a file with no row: nothing proves whose it is (before upload records,
+ *   a client could name any id);
+ * - a row from before chats were tracked (no threadIds): it may have been
+ *   re-sent into any chat or queued turn of the owner's, and only a read of
+ *   all of them could prove otherwise (convex-standard section 8);
+ * - anything the check can't clear within its bounds.
  */
 export async function releaseThreadFiles(
   ctx: MutationCtx,
@@ -592,63 +521,37 @@ export async function releaseThreadFiles(
     if (!storageId) continue;
     holders.set(storageId, (holders.get(storageId) ?? new Set<string>()).add(userId));
   }
-  const plans: { storageId: Id<"_storage">; row: Doc<"uploads">; others?: Id<"threads">[] }[] = [];
+  const plans: { storageId: Id<"_storage">; row: Doc<"uploads">; others: Id<"threads">[] }[] = [];
   const candidates = new Set<Id<"threads">>();
-  let lineage: { threadIds: Id<"threads">[]; complete: boolean } | null = null;
-  const branding = new Map<string, Set<Id<"_storage">> | null>();
   for (const [storageId, userIds] of holders) {
     const row = await uploadRow(ctx, storageId);
-    // No row (unproven owner), someone else's file, or one in too many chats
-    // to track: never deleted here.
-    if (!row || !userIds.has(row.userId) || row.threadsOverflow) continue;
-    if (row.branding) {
-      // A logo or banner: kept. This chat no longer shows it.
-      if (row.threadIds?.includes(threadId)) {
-        await ctx.db.patch(row._id, { threadIds: row.threadIds.filter((id) => id !== threadId) });
-      }
+    // No row (unproven owner), someone else's file, one from before chats
+    // were tracked, or one in too many chats to track: never deleted here.
+    if (!row || !userIds.has(row.userId) || !row.threadIds || row.threadsOverflow) continue;
+    const others = row.threadIds.filter((id) => id !== threadId);
+    if (row.branding || row.queuedHolds) {
+      // A logo or banner, or named by a queued turn: kept. This chat no
+      // longer shows it.
+      if (others.length < row.threadIds.length) await ctx.db.patch(row._id, { threadIds: others });
       continue;
     }
-    if (row.threadIds) {
-      const others = row.threadIds.filter((id) => id !== threadId);
-      for (const id of others) candidates.add(id);
-      plans.push({ storageId, row, others });
-    } else {
-      // Recorded before tracking and before the branding flag.
-      if (!branding.has(row.userId)) branding.set(row.userId, await brandingFilesOf(ctx, row.userId));
-      const used = branding.get(row.userId);
-      if (!used || used.has(storageId)) {
-        if (used) await ctx.db.patch(row._id, { branding: true });
-        continue;
-      }
-      lineage ??= await branchFamily(ctx, threadId);
-      // Unprovable: kept, and nothing more to read for it.
-      if (!lineage.complete) continue;
-      for (const id of lineage.threadIds) candidates.add(id);
-      plans.push({ storageId, row });
-    }
+    for (const id of others) candidates.add(id);
+    plans.push({ storageId, row, others });
   }
   if (plans.length === 0) return;
-  candidates.delete(threadId);
   const scan = await scanThreadFiles(ctx, [...candidates]);
-  const shownElsewhere = (storageId: Id<"_storage">) =>
-    [...scan.found.values()].some((ids) => ids.has(storageId));
 
   for (const { storageId, row, others } of plans) {
     const stored = await ctx.db.system.get(storageId);
     const maybeImage = !stored?.contentType || stored.contentType.startsWith("image/");
-    // A chat that still shows it, or may (an image phase naming no files).
+    // A chat that still shows it, or may (an image phase naming fewer files).
     const mayShow = (id: Id<"threads">) =>
       Boolean(scan.found.get(id)?.has(storageId)) || (maybeImage && scan.unknownIn.has(id));
-    if (others) {
-      const unchecked = others.some((id) => !scan.scanned.has(id));
-      if (unchecked || shownElsewhere(storageId) || others.some(mayShow)) {
-        // Keep it. Drop this chat, and chats read to the end without it.
-        await ctx.db.patch(row._id, {
-          threadIds: others.filter((id) => !scan.scanned.has(id) || mayShow(id)),
-        });
-        continue;
-      }
-    } else if (shownElsewhere(storageId) || !scan.complete || (maybeImage && scan.unknownIn.size > 0)) {
+    if (others.some((id) => !scan.scanned.has(id) || mayShow(id))) {
+      // Keep it. Drop this chat, and chats read to the end without it.
+      await ctx.db.patch(row._id, {
+        threadIds: others.filter((id) => !scan.scanned.has(id) || mayShow(id)),
+      });
       continue;
     }
     await ctx.db.delete(row._id);

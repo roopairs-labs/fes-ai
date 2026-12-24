@@ -16,7 +16,6 @@ import {
   UPLOAD_CLAIM_WINDOW_MS,
   UPLOAD_PATH,
   UPLOAD_TICKET_TTL_MS,
-  LINEAGE_SCAN_MAX_THREADS,
   storeThenRegister,
 } from "./ownership";
 
@@ -1176,6 +1175,183 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     });
   }
 
+  /** A chat of Ann's whose reply is still being written, so a send queues. */
+  async function busyChat(t: T) {
+    return await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Queue", createdAt: 3, updatedAt: 3 });
+      const assistantId = await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "",
+        status: "streaming",
+        createdAt: 4,
+        updatedAt: 4,
+      });
+      return { assistantId, threadId };
+    });
+  }
+
+  async function enqueue(t: T, threadId: Id<"threads">, storageId: Id<"_storage">) {
+    const queued = await t
+      .withIdentity(as("ann"))
+      .mutation(api.messageQueue.enqueue, { threadId, content: "Next", attachments: [attachment(storageId)] });
+    expect(queued.sentNow).toBe(false);
+    return queued;
+  }
+
+  /** The busy chat's reply settles and its queue drains. */
+  async function settleAndDrain(t: T, busy: { assistantId: Id<"messages">; threadId: Id<"threads"> }) {
+    await t.run(async (ctx) => ctx.db.patch(busy.assistantId, { status: "complete" }));
+    await t.mutation(internal.messageQueue.drain, { threadId: busy.threadId });
+  }
+
+  // Release owner's repro fixtures for e80e2f8 (all failed there).
+  test("a file from before chats were tracked, re-sent into an unrelated chat, survives locking the first", async () => {
+    const t = setup();
+    const id = await recordedLegacy(t);
+    const a = await seededChat(t, id);
+    const b = await send(t, id);
+    expect((await rowOf(t, id))?.threadIds).toBeUndefined();
+    await lock(t, a.threadId);
+    expect(await shown(t, b.threadId)).toEqual([id]);
+    expect(await exists(t, id)).toBe(true);
+  });
+
+  test("a file from before chats were tracked survives purging an incognito chat it was re-sent in", async () => {
+    const t = setup();
+    const id = await recordedLegacy(t);
+    const a = await seededChat(t, id);
+    const b = await send(t, id, true);
+    await t.withIdentity(as("ann")).mutation(api.threads.purgeIncognito, { threadId: b.threadId });
+    expect(await shown(t, a.threadId)).toEqual([id]);
+    expect(await exists(t, id)).toBe(true);
+  });
+
+  test("a queued send survives locking the only chat that showed the file, then sends it", async () => {
+    const t = setup();
+    const id = await uploadAs(t, "ann");
+    const a = await send(t, id);
+    const busy = await busyChat(t);
+    await enqueue(t, busy.threadId, id);
+    expect((await rowOf(t, id))?.queuedHolds).toBe(1);
+    await lock(t, a.threadId);
+    expect(await exists(t, id)).toBe(true);
+    await settleAndDrain(t, busy);
+    expect(await shown(t, busy.threadId)).toEqual([id]);
+    expect(await rowOf(t, id)).toEqual(expect.objectContaining({ threadIds: [busy.threadId] }));
+    expect((await rowOf(t, id))?.queuedHolds).toBeUndefined();
+  });
+
+  test("a branch keeps a file through locking its source and purging a separate incognito copy", async () => {
+    const t = setup();
+    const id = await uploadAs(t, "ann");
+    const a = await send(t, id);
+    const b = await send(t, id, true);
+    const branch = await t
+      .withIdentity(as("ann"))
+      .mutation(api.threads.branchThread, { threadId: a.threadId, messageId: a.userMessageId });
+    await lock(t, a.threadId);
+    await t.withIdentity(as("ann")).mutation(api.threads.purgeIncognito, { threadId: b.threadId });
+    expect(await shown(t, branch.threadId)).toEqual([id]);
+    expect(await exists(t, id)).toBe(true);
+  });
+
+  test("an image shown only in a phase survives a queued re-send and locking its chat", async () => {
+    const t = setup();
+    await seats(t);
+    const id = await t.mutation(internal.uploads.ownership.storeServerFileInternal, {
+      userId: "ann",
+      bytes: png(),
+      contentType: "image/png",
+    });
+    const a = await paintedReply(t, id);
+    const busy = await busyChat(t);
+    await enqueue(t, busy.threadId, id);
+    await lock(t, a.threadId);
+    expect(await exists(t, id)).toBe(true);
+    await settleAndDrain(t, busy);
+    expect(await shown(t, busy.threadId)).toEqual([id]);
+  });
+
+  test("a queued turn from before this build (no hold) keeps a file from before tracking", async () => {
+    const t = setup();
+    const id = await recordedLegacy(t);
+    const a = await seededChat(t, id);
+    const busy = await busyChat(t);
+    await enqueue(t, busy.threadId, id);
+    const row = await rowOf(t, id);
+    await t.run(async (ctx) => ctx.db.patch(row!._id, { queuedHolds: undefined, threadIds: undefined }));
+    await lock(t, a.threadId);
+    expect(await exists(t, id)).toBe(true);
+    await settleAndDrain(t, busy);
+    expect(await shown(t, busy.threadId)).toEqual([id]);
+  });
+
+  test("an image phase with URLs and an empty storage id list still may show any image", async () => {
+    const t = setup();
+    await seats(t);
+    const id = await t.mutation(internal.uploads.ownership.storeServerFileInternal, {
+      userId: "ann",
+      bytes: png(),
+      contentType: "image/png",
+    });
+    const a = await paintedReply(t, id);
+    const b = await send(t, id);
+    await t.run(async (ctx) =>
+      ctx.db.patch(a.assistantId, {
+        phases: [{ kind: "image", images: ["https://files.test/van.png"], storageIds: [], ok: true }],
+      }),
+    );
+    await lock(t, b.threadId);
+    expect(await exists(t, id)).toBe(true);
+  });
+
+  test("two queued turns hold a file twice: it survives the lock, one cancel and one send", async () => {
+    const t = setup();
+    const id = await uploadAs(t, "ann");
+    const a = await send(t, id);
+    const first = await busyChat(t);
+    const second = await busyChat(t);
+    const cancelled = await enqueue(t, first.threadId, id);
+    await enqueue(t, second.threadId, id);
+    expect((await rowOf(t, id))?.queuedHolds).toBe(2);
+    await lock(t, a.threadId);
+    expect(await exists(t, id)).toBe(true);
+    await t.withIdentity(as("ann")).mutation(api.messageQueue.remove, { queuedId: cancelled.queuedId });
+    expect((await rowOf(t, id))?.queuedHolds).toBe(1);
+    await settleAndDrain(t, second);
+    expect((await rowOf(t, id))?.queuedHolds).toBeUndefined();
+    expect(await shown(t, second.threadId)).toEqual([id]);
+    // The chat that sent it is now the only one showing it.
+    for (const m of await messagesIn(t, second.threadId)) {
+      await t.run(async (ctx) => ctx.db.patch(m._id, { status: "complete" }));
+    }
+    await lock(t, second.threadId);
+    expect(await exists(t, id)).toBe(false);
+  });
+
+  test("purging an incognito chat drops its own queued copy first, so the file goes with it", async () => {
+    const t = setup();
+    const id = await uploadAs(t, "ann");
+    const b = await send(t, id, true);
+    await t.run(async (ctx) =>
+      ctx.db.insert("messages", {
+        threadId: b.threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "",
+        status: "streaming",
+        createdAt: Date.now() + 1,
+        updatedAt: Date.now() + 1,
+      }),
+    );
+    await enqueue(t, b.threadId, id);
+    await t.withIdentity(as("ann")).mutation(api.threads.purgeIncognito, { threadId: b.threadId });
+    expect(await exists(t, id)).toBe(false);
+    expect(await rowOf(t, id)).toBeUndefined();
+  });
+
   test("branch shares a file: locking one branch leaves it in the other; locking the last deletes it", async () => {
     const t = setup();
     const storageId = await uploadAs(t, "ann");
@@ -1239,7 +1415,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
   });
 
   test.each(["recorded before tracking", "unrecorded (pre-ship)"])(
-    "a %s file: the branch family is read instead; the last lock deletes it only if it has a row",
+    "a %s file is never deleted by a lock, even when the last branch showing it is locked",
     async (kind) => {
       const t = setup();
       const storageId = await uploadAs(t, "ann");
@@ -1262,8 +1438,9 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
       expect(await exists(t, legacy)).toBe(true);
       expect(await shown(t, branch.threadId)).toEqual([legacy]);
       await lock(t, branch.threadId);
-      // No row proves whose a pre-ship file is, so it is never deleted here.
-      expect(await exists(t, legacy)).toBe(kind === "unrecorded (pre-ship)");
+      // No row proves whose a pre-ship file is, and a row with no threadIds
+      // can't say which other chats or queued turns name it.
+      expect(await exists(t, legacy)).toBe(true);
     },
   );
 
@@ -1281,7 +1458,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     const legacy = await recordedLegacy(t);
     const { threadId } = await seededChat(t, legacy);
     await t.run(async (ctx) => {
-      for (let i = 0; i < LINEAGE_SCAN_MAX_THREADS + 1; i++) {
+      for (let i = 0; i < 501; i++) {
         await ctx.db.insert("threads", { userId: "ann", title: `Chat ${i}`, createdAt: 10 + i, updatedAt: 10 + i });
       }
     });
@@ -1340,9 +1517,9 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
       });
     });
     await lock(t, branch.threadId);
-    // The old phase might be showing the image; a PDF can't be one.
+    // Rows from before chats were tracked are never deleted by a lock.
     expect(await exists(t, oldImage)).toBe(true);
-    expect(await exists(t, oldPdf)).toBe(false);
+    expect(await exists(t, oldPdf)).toBe(true);
   });
 
   test("a deleted chat in the middle of a branch chain keeps an old file for the branch past it", async () => {
@@ -1522,7 +1699,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     expect((await rowOf(t, painted))?.threadIds).toEqual([]);
   });
 
-  test("an old file already used as an integration logo before the flag is found and kept", async () => {
+  test("an old file already used as an integration logo before the flag is kept", async () => {
     const t = setup();
     const logo = await uploadAs(t, "ann", "branding");
     await t.withIdentity(as("ann")).mutation(api.integrations.create, integrationArgs(logo));
@@ -1534,7 +1711,6 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     const { threadId } = await seededChat(t, logo);
     await lock(t, threadId);
     expect(await exists(t, logo)).toBe(true);
-    expect((await rowOf(t, logo))?.branding).toBe(true);
   });
 
   test("someone else's file is still never deleted by a lock", async () => {

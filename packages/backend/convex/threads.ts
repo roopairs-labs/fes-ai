@@ -685,8 +685,11 @@ async function purgeThreadCompletely(ctx: any, threadId: string) {
       .collect(),
   ]);
 
+  // Its queued turns go first, releasing their holds: a file queued only
+  // here is not a reason to keep the bytes.
+  await deleteQueuedForThread(ctx, threadId as any);
   // Attachment and generated-image bytes go only when they are this person's
-  // and no other chat (a branch, a re-send) still shows them
+  // and no other chat (a branch, a re-send) or queued turn still names them
   // (uploads/ownership.ts).
   await releaseThreadFiles(
     ctx,
@@ -724,7 +727,6 @@ async function purgeThreadCompletely(ctx: any, threadId: string) {
   // This helper takes the id loosely (the file is queryGeneric-based), so the
   // cast is just re-stating what the caller already guaranteed.
   await clearCompactionSummary(ctx, threadId as any);
-  await deleteQueuedForThread(ctx, threadId as any);
   // Approval rows hold plaintext tool arguments; nothing of an incognito
   // chat may survive the purge.
   await deleteApprovalsForThread(ctx, threadId as any);

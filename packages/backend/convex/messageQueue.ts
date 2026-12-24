@@ -121,7 +121,8 @@ export const enqueue = mutation({
     const { thread, userId } = await ownedThread(ctx, threadId);
     // Every attached file must be the caller's own upload (uploads/ownership.ts).
     // Not marked attached yet: drain marks it when the turn really sends.
-    // Held instead (below), so the sweep can't take it while it waits.
+    // Held instead (below), so the sweep can't take it while it waits and
+    // a lock or purge elsewhere can't delete it before it sends.
     await claimUploads(ctx, userId, (attachments ?? []).map((a) => a.storageId), { attach: false });
     // A locked chat's replies are written by the tab holding the key, and
     // nothing server-side can start one — so nothing server-side can wait

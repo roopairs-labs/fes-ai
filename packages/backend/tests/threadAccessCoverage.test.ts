@@ -96,9 +96,7 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   // Seats, not chats. compare 3: list (the caller's own seat always lists;
   // isYou), remove (leaving is a self removal).
   "membership/members.ts": { tag: "RESOURCE", compare: 3 },
-  // threadsByUser 1: releaseThreadFiles reads the locked or purged chat's
-  // owner's own chats to find its branches (files from before tracking).
-  "uploads/ownership.ts": { tag: "RESOURCE", compare: 6, threadsByUser: 1 }, // who owns a stored file (claim, mark attached, queue hold and release, delete guards)
+  "uploads/ownership.ts": { tag: "RESOURCE", compare: 6 }, // who owns a stored file (claim, mark attached, queue hold and release, delete guards)
 };
 
 const PATTERNS: Record<keyof Counts, RegExp> = {
