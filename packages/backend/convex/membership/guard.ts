@@ -282,18 +282,12 @@ export async function mirroredName(ctx: DbCtx, subject: string): Promise<string 
   return row.name?.trim() || undefined;
 }
 
-function tokenName(identity: UserIdentity): string | undefined {
-  const name =
-    [identity.givenName, identity.familyName].filter(Boolean).join(" ") || identity.name;
-  return typeof name === "string" && name.trim() !== "" ? name.trim() : undefined;
-}
-
 /**
  * Best known email and name for labels and notifications (not for
  * enrollment, which uses confirmedEmailFor). Clerk's plain Convex session
- * token has no email or name claims, so this reads, in order: the
- * webhook-mirrored clerkUsers row, the caller's active seat, then any token
- * claims.
+ * token has no email or name claims, so this reads the webhook-mirrored
+ * clerkUsers row, then the caller's active seat. Token claims are never
+ * read: a JWT template's email is unverified and its name is self-set.
  */
 export async function profileFor(
   ctx: DbCtx,
@@ -305,16 +299,12 @@ export async function profileFor(
     .first();
   const live = row && !row.deleted ? row : null;
   const seat = await activeMembershipFor(ctx, identity.subject);
-  const tokenEmail =
-    typeof identity.email === "string" && identity.email.trim() !== ""
-      ? normalizeEmail(identity.email)
-      : null;
   return {
     email:
       (live?.primaryEmailVerified && live.primaryEmail ? normalizeEmail(live.primaryEmail) : null) ??
       seat?.email ??
-      tokenEmail,
-    name: live?.name ?? seat?.name ?? tokenName(identity),
+      null,
+    name: live?.name ?? seat?.name ?? undefined,
   };
 }
 

@@ -102,7 +102,7 @@ export async function verifyMentions(
 /**
  * The caller's display name. Clerk's plain Convex session token has no name
  * claims, so this reads the webhook-mirrored clerkUsers name first, then the
- * caller's seat, then any token claims (membership/guard.ts profileFor).
+ * caller's seat (membership/guard.ts profileFor). Token claims are never read.
  */
 export async function displayNameFromIdentity(
   ctx: MutationCtx,

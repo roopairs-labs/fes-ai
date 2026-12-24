@@ -1,8 +1,37 @@
 import { Autumn } from "@useautumn/convex";
+import { v } from "convex/values";
 
-import { components } from "./_generated/api";
-import type { ActionCtx } from "./_generated/server";
-import { accessMode, enforceAccess } from "./membership/guard";
+import { components, internal } from "./_generated/api";
+import { internalQuery, type ActionCtx } from "./_generated/server";
+import {
+  accessMode,
+  enforceAccess,
+  mirroredName,
+  mirroredPrimaryEmail,
+} from "./membership/guard";
+
+/**
+ * The billing contact for a subject, from the Svix-verified Clerk webhook
+ * mirror. Clerk's plain Convex session token has no email or name claims,
+ * and a JWT template's email is unverified unless checked, so the token is
+ * never asked. The address is the verified primary email only (the same
+ * source confirmedEmailFor uses), so a receipt or checkout link never goes
+ * to an address the person hasn't proven.
+ */
+export const customerProfile = internalQuery({
+  args: { subject: v.string() },
+  returns: v.object({
+    email: v.union(v.string(), v.null()),
+    name: v.optional(v.string()),
+  }),
+  handler: async (ctx, { subject }) => {
+    const [email, name] = await Promise.all([
+      mirroredPrimaryEmail(ctx, subject),
+      mirroredName(ctx, subject),
+    ]);
+    return { email, ...(name ? { name } : {}) };
+  },
+});
 
 /**
  * Who Autumn bills. The client billing actions below come from the Autumn
@@ -10,7 +39,7 @@ import { accessMode, enforceAccess } from "./membership/guard";
  * here instead. In invite_only mode a non-member is anonymous to Autumn,
  * which refuses every billing call.
  */
-export async function identifyCustomer(ctx: Pick<ActionCtx, "auth">) {
+export async function identifyCustomer(ctx: Pick<ActionCtx, "auth" | "runQuery">) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
   if (accessMode() !== "public") {
@@ -21,13 +50,16 @@ export async function identifyCustomer(ctx: Pick<ActionCtx, "auth">) {
     }
   }
 
+  const profile = await ctx.runQuery(internal.autumn.customerProfile, {
+    subject: identity.subject,
+  });
   // Keep the existing Autumn customer key. Changing this to tokenIdentifier
   // would create a second billing customer for every current user.
   return {
     customerId: identity.subject,
     customerData: {
-      email: typeof identity.email === "string" ? identity.email : undefined,
-      name: typeof identity.name === "string" ? identity.name : undefined,
+      email: profile.email ?? undefined,
+      name: profile.name,
     },
   };
 }

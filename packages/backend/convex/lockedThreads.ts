@@ -5,7 +5,7 @@ import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
 import { threadLockValidator } from "./validators";
-import { mutationGeneric, queryGeneric } from "./membership/guard";
+import { mirroredName, mutationGeneric, queryGeneric } from "./membership/guard";
 
 /* Locked threads: end-to-end encrypted chats.
 
@@ -520,6 +520,9 @@ export const turnPreflight = internalQuery({
       model: message.model ?? "Auto",
       thinking: message.thinking ?? false,
       status: message.status ?? "complete",
+      // For the system prompt. The plain Clerk session token has no name
+      // claim, so the name comes from the webhook mirror.
+      userName: await mirroredName(ctx, userId),
     };
   },
 });
