@@ -145,7 +145,10 @@ type WireMessage = {
   images?: string[];
 };
 
-function toModelMessages(messages: WireMessage[]): ModelMessage[] {
+/** The provider's messages. A user turn may be images with no text (a
+ *  photo sent on its own); assistant turns are text only, and parseBody
+ *  refuses images on one rather than drop them here. */
+export function toModelMessages(messages: WireMessage[]): ModelMessage[] {
   return messages.map((message): ModelMessage => {
     if (message.role === "assistant") {
       return { role: "assistant", content: message.content };
@@ -230,7 +233,13 @@ function parseBody(raw: unknown) {
     typeof body?.threadId !== "string" ||
     typeof body?.assistantId !== "string" ||
     !Array.isArray(body?.messages) ||
-    body.messages.length === 0
+    body.messages.length === 0 ||
+    // Images only ever ride on a user turn: on any other role they would
+    // never reach the model, so the request is refused, not answered
+    // without the photo.
+    body.messages.some(
+      (message) => message?.images !== undefined && message?.role !== "user",
+    )
   ) {
     return null;
   }

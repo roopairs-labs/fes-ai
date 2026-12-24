@@ -199,24 +199,40 @@ export function useLockedTranscript(
 
 /** What the model is handed for one turn. The reply in flight is an empty
  *  row until it lands, so blank messages drop out rather than reaching the
- *  provider as a turn with nothing in it. */
-function toWireMessages(messages: ChatMessage[]): LockedTurnRequest["messages"] {
+ *  provider as a turn with nothing in it. The one exception is this turn's
+ *  own prompt when it carries images: a photo sent with no words is still a
+ *  prompt, so it stays as a user turn with empty text. */
+function toWireMessages(messages: ChatMessage[], keepLast: boolean): LockedTurnRequest["messages"] {
+  const lastIndex = messages.length - 1;
   return messages
-    .filter((message) => message.content.trim().length > 0)
+    .filter(
+      (message, index) =>
+        message.content.trim().length > 0 || (keepLast && index === lastIndex),
+    )
     .map((message) => ({
       role: message.role,
       content: message.content,
     }));
 }
 
+/** This turn's images only ever ride on its own prompt. */
+const LOCKED_IMAGES_NEED_PROMPT =
+  "FES AI cannot attach the photo to this turn. Send the photo again.";
+
 /** The wire messages for one turn: the opened history plus this turn's
- *  images on its last message. The send's size check and the stream build
- *  it the same way, so the check measures what actually goes out. */
+ *  images on its own prompt, the last message, which must be the user's.
+ *  Images never move to another role or an earlier turn (the server drops
+ *  images on an assistant turn), so anything else is refused, not sent
+ *  without the photo. The send's size check and the stream build it the
+ *  same way, so the check measures what actually goes out. */
 export function lockedWireMessages(messages: ChatMessage[], images?: string[]): LockedTurnRequest["messages"] {
-  const wire = toWireMessages(messages);
-  const last = wire[wire.length - 1];
-  if (last && images && images.length > 0) {
-    wire[wire.length - 1] = { ...last, images };
+  const hasImages = images !== undefined && images.length > 0;
+  if (hasImages && messages[messages.length - 1]?.role !== "user") {
+    throw new Error(LOCKED_IMAGES_NEED_PROMPT);
+  }
+  const wire = toWireMessages(messages, hasImages);
+  if (hasImages) {
+    wire[wire.length - 1] = { ...wire[wire.length - 1]!, images };
   }
   return wire;
 }
@@ -249,6 +265,49 @@ export function lockedTurnRequestRejection(args: {
       ...(attemptId ? { attemptId } : {}),
     }),
   );
+}
+
+/** A run with no model recorded on its reply row is refused, not guessed. */
+export const LOCKED_NO_MODEL_MESSAGE =
+  "FES AI does not know which model wrote this reply, so it cannot run it again. Send the prompt as a new message.";
+/** Photos in a locked chat are never stored, so a prompt that was only a
+ *  photo has nothing left to run on: refused, never rerun without it. */
+export const LOCKED_PROMPT_GONE_MESSAGE =
+  "This prompt was only a photo, and locked chats never keep photos. Send the photo again.";
+
+/** Why this run (send, retry or edit) would be refused, or null: checked
+ *  on the transcript it would send, BEFORE anything is written, so a
+ *  refusal leaves the prompt and the reply exactly as they were. `drive`
+ *  runs it again on the real request as a backstop. */
+export function lockedRunProblem(args: {
+  threadId: string;
+  model: string;
+  thinking: boolean;
+  /** Everything the model is handed, ending with the prompt. */
+  messages: ChatMessage[];
+  images?: string[];
+  assistantId?: string;
+  attemptId?: string | null;
+}): string | null {
+  if (!args.model) return LOCKED_NO_MODEL_MESSAGE;
+  const images = args.images ?? [];
+  const prompt = args.messages[args.messages.length - 1];
+  if (prompt?.role !== "user") {
+    return images.length > 0 ? LOCKED_IMAGES_NEED_PROMPT : LOCKED_PROMPT_GONE_MESSAGE;
+  }
+  if (prompt.content.trim().length === 0 && images.length === 0) {
+    return LOCKED_PROMPT_GONE_MESSAGE;
+  }
+  const tooBig = inlineImagesRejection(images);
+  if (tooBig) return tooBig;
+  return lockedTurnRequestRejection({
+    threadId: args.threadId,
+    model: args.model,
+    thinking: args.thinking,
+    messages: lockedWireMessages(args.messages, images),
+    ...(args.assistantId !== undefined ? { assistantId: args.assistantId } : {}),
+    ...(args.attemptId !== undefined ? { attemptId: args.attemptId } : {}),
+  });
 }
 
 export type LockedSendArgs = {
@@ -321,18 +380,20 @@ export function useLockedMessageActions() {
 
       try {
         if (rejection) throw new Error(rejection);
-        const wire = lockedWireMessages(messages, images);
-        /* Every run (send, retry, edit) is checked on its real request
-           before it goes: the server's 413, as a plain reply error. */
-        const tooLarge = lockedTurnRequestRejection({
+        /* Every run (send, retry, edit) was checked before anything was
+           written; checked again here on its real request (real ids) as a
+           backstop: the server's 413, as a plain reply error. */
+        const problem = lockedRunProblem({
           threadId,
           assistantId,
           attemptId: attemptId ?? null,
           model,
           thinking,
-          messages: wire,
+          messages,
+          ...(images ? { images } : {}),
         });
-        if (tooLarge) throw new Error(tooLarge);
+        if (problem) throw new Error(problem);
+        const wire = lockedWireMessages(messages, images);
 
         const result = await runLockedTurnWhenReady({
           assistantId,
@@ -425,23 +486,19 @@ export function useLockedMessageActions() {
     }: LockedSendArgs) => {
       const key = readKey(threadId);
       if (!key) throw new Error("This chat is locked. Unlock it first.");
-      /* The server refuses the same (lockedInference.ts); checked here so
-         nothing is sealed or sent for a turn that can't run. */
-      const tooBig = inlineImagesRejection(images ?? []);
-      if (tooBig) throw new Error(tooBig);
-      /* The whole request, opened transcript and framing included, the way
-         the server measures it: refused here with the same plain message
-         instead of a 413 after sealing. */
-      const requestProblem = lockedTurnRequestRejection({
+      /* The server refuses the same (lockedInference.ts): the image caps,
+         then the whole request, opened transcript and framing included, the
+         way the server measures it. Checked here so nothing is sealed or
+         sent for a turn that can't run, with the same plain message instead
+         of a 413 after sealing. A photo with no words is a prompt too. */
+      const problem = lockedRunProblem({
         threadId,
         model,
         thinking,
-        messages: lockedWireMessages(
-          [...history, { id: "pending:check", role: "user", content: text, createdAt: Date.now() }],
-          images,
-        ),
+        messages: [...history, { id: "pending:check", role: "user", content: text, createdAt: Date.now() }],
+        ...(images ? { images } : {}),
       });
-      if (requestProblem) throw new Error(requestProblem);
+      if (problem) throw new Error(problem);
 
       const isFirst = history.length === 0;
       /* Rechecked after sealing, right before the mutation: a relock while
@@ -511,6 +568,25 @@ export function useLockedMessageActions() {
       if (!key) throw new Error("This chat is locked. Unlock it first.");
       if (snapshot.revision === undefined) throw new Error(LOCKED_HISTORY_LOADING);
       const history = snapshot.messages;
+      // Everything up to (not including) the reply being regenerated.
+      const index = history.findIndex((row) => row.id === message.id);
+      if (index < 0) throw new Error(LOCKED_HISTORY_LOADING);
+      const prompt = history.slice(0, index);
+      /* Whatever the row was written with. */
+      const model = message.model ?? "";
+      const thinking = message.thinking ?? false;
+      /* Checked before the reply is reopened: a run that can't go (too
+         large, no model recorded, a photo-only prompt whose photo is gone)
+         is refused here and the reply stays exactly as it was. */
+      const problem =
+        lockedRunProblem({
+          threadId,
+          assistantId: message.id,
+          model,
+          thinking,
+          messages: prompt,
+        }) ?? lockedSendRejection(model, policy);
+      if (problem) throw new Error(problem);
       /* The revision of the very transcript on screen: if anything was
          written since, the server refuses rather than answer old text. */
       const { attemptId } = await resetLockedTurn({
@@ -524,18 +600,12 @@ export function useLockedMessageActions() {
         assistantId: message.id,
         attemptId,
         key,
-        /* Whatever the row was written with. A row with no model recorded
-           is refused by the check in `drive` rather than guessed at. */
-        model: message.model ?? "",
-        thinking: message.thinking ?? false,
-        // Everything up to (not including) the reply being regenerated.
-        messages: history.slice(
-          0,
-          history.findIndex((row) => row.id === message.id),
-        ),
+        model,
+        thinking,
+        messages: prompt,
       });
     },
-    [resetLockedTurn, drive],
+    [resetLockedTurn, drive, policy],
   );
 
   /** Rewrite a prompt and regenerate the reply that followed it. */
@@ -554,8 +624,29 @@ export function useLockedMessageActions() {
       const history = snapshot.messages;
       const index = history.findIndex((row) => row.id === messageId);
       const seen = opened ?? snapshotLockedEdit(snapshot, messageId);
-      if (seen.transcriptRevision === undefined) {
+      if (seen.transcriptRevision === undefined || index < 0) {
         throw new Error(LOCKED_HISTORY_LOADING);
+      }
+      const rewritten = history.map((row) =>
+        row.id === messageId ? { ...row, content } : row,
+      );
+      /* The reply the save reopens, checked on the transcript it would
+         send BEFORE the edit is written: a refusal leaves both the prompt
+         and the reply as they were (the editor keeps the typed text). */
+      const replyRow = seen.replyId
+        ? history.find((row) => row.id === seen.replyId)
+        : undefined;
+      if (seen.replyId) {
+        const model = replyRow?.model ?? "";
+        const problem =
+          lockedRunProblem({
+            threadId,
+            assistantId: seen.replyId,
+            model,
+            thinking: replyRow?.thinking ?? false,
+            messages: rewritten.slice(0, index + 1),
+          }) ?? lockedSendRejection(model, policy);
+        if (problem) throw new Error(problem);
       }
       /* One server step saves the edit and reopens the reply after it under
          a fresh attempt, so another tab can't land between the two. It names
@@ -579,9 +670,6 @@ export function useLockedMessageActions() {
       if (!reopened.assistantId) return;
 
       const reply = history.find((row) => row.id === reopened.assistantId);
-      const rewritten = history.map((row) =>
-        row.id === messageId ? { ...row, content } : row,
-      );
       await drive({
         threadId,
         assistantId: reopened.assistantId,
@@ -592,7 +680,7 @@ export function useLockedMessageActions() {
         messages: rewritten.slice(0, index + 1),
       });
     },
-    [editLockedMessage, drive],
+    [editLockedMessage, drive, policy],
   );
 
   /** Cut the running reply off. The turn's own promise settles the row with

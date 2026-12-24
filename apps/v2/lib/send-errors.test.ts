@@ -2,10 +2,12 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
 import { ConvexError } from "convex/values";
+import { EDIT_TOO_LONG_ERROR } from "@whirl/backend/convex/messageLimits";
 
 import {
   draftAfterFailedSend,
   lockedDraftAfterFailedSend,
+  GENERIC_EDIT_FAILURE,
   GENERIC_SEND_FAILURE,
   sendFailureMessage,
 } from "./send-errors";
@@ -17,6 +19,11 @@ describe("send failures", () => {
         new ConvexError("This message is too long to send. Attach it as a file instead."),
       ),
     ).toBe("This message is too long to send. Attach it as a file instead.");
+  });
+
+  test("a refused edit says why in the server's words, else the edit's own retry line", () => {
+    expect(sendFailureMessage(new ConvexError(EDIT_TOO_LONG_ERROR), GENERIC_EDIT_FAILURE)).toBe(EDIT_TOO_LONG_ERROR);
+    expect(sendFailureMessage(new Error("offline"), GENERIC_EDIT_FAILURE)).toBe(GENERIC_EDIT_FAILURE);
   });
 
   test("anything else gets the generic retry line", () => {

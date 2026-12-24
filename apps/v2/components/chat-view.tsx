@@ -104,6 +104,7 @@ import {
 } from "@/lib/locked/send-history";
 import {
   type ComposerPlace,
+  GENERIC_EDIT_FAILURE,
   lockedDraftAfterFailedSend,
   sendFailureMessage,
 } from "@/lib/send-errors";
@@ -970,8 +971,16 @@ const LiveThread = memo(function LiveThread({
     [retryAssistant, threadId],
   );
   const handleEdit = useCallback(
-    (message: ChatMessage, content: string) =>
-      run(editUserMessage(threadId, message.id, content)),
+    async (message: ChatMessage, content: string) => {
+      try {
+        await editUserMessage(threadId, message.id, content);
+      } catch (error) {
+        // The server's own words for a refusal ("too long to save").
+        showToast(sendFailureMessage(error, GENERIC_EDIT_FAILURE));
+        // Rejecting reopens the editor with the typed text (UserMessage).
+        throw error;
+      }
+    },
     [editUserMessage, threadId],
   );
   const handleBranch = useCallback(

@@ -1245,3 +1245,59 @@ describe("a locked request's shape is checked before it is parsed", () => {
     expect(jsonShapeProblem(tricky)).toBe("containers");
   });
 });
+
+describe("a photo sent with no words reaches the model on the user's turn", () => {
+  const photo = "data:image/png;base64,AAAA";
+  /** Fake provider that keeps what it was sent. */
+  function recordingOpenRouter() {
+    const sent: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === CHAT_COMPLETIONS) {
+          sent.push(JSON.parse(String(init?.body)));
+          return textStep("A capacitor.");
+        }
+        return new Response("not expected", { status: 400 });
+      }),
+    );
+    return sent;
+  }
+  const turn = (t: T, ids: { threadId: Id<"threads">; assistantId: Id<"messages"> }, messages: unknown[]) =>
+    t.withIdentity(BOB).fetch("/locked-stream", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ threadId: ids.threadId, assistantId: ids.assistantId, model: "Fast", thinking: false, messages, attemptId: "attempt-1" }),
+    });
+
+  test.each([
+    ["first turn", []],
+    ["after earlier turns", [{ role: "user", content: "identify a part" }, { role: "assistant", content: "please send a photo" }]],
+  ])("%s: empty text plus an image is accepted and the image goes out on the last user message", async (_label, prior) => {
+    const t = setup();
+    const ids = await seed(t);
+    const sent = recordingOpenRouter();
+    const res = await turn(t, ids, [...prior, { role: "user", content: "", images: [photo] }]);
+    expect(res.status).toBe(200);
+    await res.text();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toHaveLength(1);
+    const last = sent[0]!.messages.at(-1)!;
+    expect(last.role).toBe("user");
+    expect(JSON.stringify(last.content)).toContain(photo);
+    // Only the user's own turn carries it.
+    expect(sent[0]!.messages.slice(0, -1).some((message) => JSON.stringify(message.content).includes(photo))).toBe(false);
+  }, 60_000);
+
+  test("images on an assistant turn are refused (400), never answered without the photo", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const sent = recordingOpenRouter();
+    const res = await turn(t, ids, [
+      { role: "user", content: "identify a part" },
+      { role: "assistant", content: "please send a photo", images: [photo] },
+    ]);
+    expect(res.status).toBe(400);
+    expect(sent).toHaveLength(0);
+  }, 60_000);
+});

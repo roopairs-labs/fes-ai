@@ -19,6 +19,7 @@ import {
   QUEUED_TOO_LARGE_MESSAGE,
 } from "../messageLimits";
 import { failedQueuedReplyRow, failedQueuedUserRow, SHORTENED_NOTE } from "../messageQueue";
+import { UPLOAD_UNAVAILABLE_MESSAGE } from "../uploads/ownership";
 import { EMPTY_MESSAGE_ERROR, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR } from "../turns";
 
 /* Chat send path hardening (docs/fes/convex-standard.md section 8):
@@ -475,7 +476,7 @@ describe("a failed queued turn's row always fits, and the queue always moves on"
   const next = (content: string) => ({ threadId: "t" as Id<"threads">, userId: "bob", content });
   const fits = (row: object) => messageRowBytes(row) <= MAX_DOCUMENT_BYTES;
 
-  test("degrades in steps: as is, then stubs, then a shortened body, then no files", () => {
+  test("degrades in steps: as is, then without text, then links, then a shortened body (links kept), then stubs, then no files", () => {
     const reply = QUEUED_TOO_LARGE_MESSAGE;
     const small = failedQueuedUserRow(next("hi"), { attachments: [file(1, { skippedReason: reply })], reply }, 1);
     expect(small.attachments[0]).toMatchObject({ name: "file-1.txt" });
@@ -485,6 +486,22 @@ describe("a failed queued turn's row always fits, and the queue always moves on"
     const withUrl = failedQueuedUserRow(next("hi"), { attachments: [file(1, { url: "u".repeat(MAX_DOCUMENT_BYTES) })], reply }, 1);
     expect(withUrl.attachments[0]).toEqual({ id: "att_1", name: "file-1.txt", size: 1, type: "text/plain", skippedReason: reply });
     expect(withUrl.content).toBe("hi");
+
+    // The text read from a file goes first; its stored copy stays linked.
+    const stored = "kg2storedfile00000000000000000a" as Id<"_storage">;
+    const withText = failedQueuedUserRow(
+      next("a".repeat(MAX_DOCUMENT_BYTES - 50_000)),
+      { attachments: [file(1, { storageId: stored, text: "t".repeat(60_000) })], reply },
+      1,
+    );
+    expect(withText.attachments[0]).toEqual({ id: "att_1", name: "file-1.txt", size: 1, type: "text/plain", storageId: stored });
+    expect(withText.content).toBe("a".repeat(MAX_DOCUMENT_BYTES - 50_000));
+
+    // The body is cut short before a stored copy is let go.
+    const keptLink = failedQueuedUserRow(next("a".repeat(MAX_DOCUMENT_BYTES)), { attachments: [file(1, { storageId: stored })], reply }, 1);
+    expect(keptLink.content.endsWith(SHORTENED_NOTE)).toBe(true);
+    expect(keptLink.attachments[0]).toMatchObject({ storageId: stored });
+    expect(fits(keptLink)).toBe(true);
 
     // A body at the document limit is cut short, with the note.
     const longBody = failedQueuedUserRow(next("a".repeat(MAX_DOCUMENT_BYTES)), { attachments: [file(1)], reply }, 1);
@@ -538,5 +555,65 @@ describe("a failed queued turn's row always fits, and the queue always moves on"
     expect(rows.some((row) => row.role === "assistant" && row.status === "error" && row.content === QUEUED_TOO_LARGE_MESSAGE)).toBe(true);
     expect(rows.some((row) => row.role === "user" && row.content === "and the walk-in?")).toBe(true);
     expect((await counts(t)).queued).toBe(0);
+  });
+
+  test("a near-limit legacy queued row with one missing file keeps the two valid files linked, attached and safe from the sweep", async () => {
+    const t = setup();
+    const { threadId } = await seedThread(t, { status: "complete", content: "done" });
+    const { valid, lost } = await t.run(async (ctx) => {
+      const valid = [
+        await ctx.storage.store(new Blob(["first"])),
+        await ctx.storage.store(new Blob(["second"])),
+      ];
+      const lost = await ctx.storage.store(new Blob(["gone"]));
+      await ctx.storage.delete(lost);
+      for (const storageId of valid) {
+        await ctx.db.insert("uploads", { storageId, userId: "bob", claimedAt: 1, queuedHolds: 1, threadIds: [] });
+      }
+      const attachments: Array<ReturnType<typeof file> & { storageId: Id<"_storage">; text?: string }> = [
+        file(1, { storageId: valid[0], size: 30_000, text: "" }) as never,
+        file(2, { storageId: lost, size: 5 }) as never,
+        file(3, { storageId: valid[1], size: 30_000, text: "" }) as never,
+      ];
+      const base = { threadId, userId: "bob", content: "a".repeat(960_000), attachments, createdAt: Date.now() };
+      // About 58 KB of text read from the two valid files takes the queued
+      // row to just under the limit; written back with its failure reason,
+      // the row would not fit.
+      const room = MAX_DOCUMENT_BYTES - messageRowBytes(base) - 10;
+      attachments[0]!.text = "b".repeat(Math.floor(room / 2));
+      attachments[2]!.text = "c".repeat(Math.floor(room / 2));
+      expect(messageRowBytes(base)).toBeLessThanOrEqual(MAX_DOCUMENT_BYTES);
+      expect(messageRowBytes(base)).toBeGreaterThan(MAX_DOCUMENT_BYTES - 100);
+      await ctx.db.insert("queuedMessages", base);
+      return { valid, lost };
+    });
+
+    await t.mutation(internal.messageQueue.drain, { threadId });
+    expect((await counts(t)).queued).toBe(0);
+    const rows = await t.run((ctx) =>
+      ctx.db.query("messages").withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId)).collect(),
+    );
+    const failedUser = rows.find((row) => row.role === "user" && row.attachments?.length === 3)!;
+    // Nothing had to be cut from the body: dropping the read text was enough.
+    expect(failedUser.content).toBe("a".repeat(960_000));
+    expect(failedUser.attachments).toEqual([
+      { id: "att_1", name: "file-1.txt", size: 30_000, type: "text/plain", storageId: valid[0] },
+      { id: "att_2", name: "file-2.txt", size: 5, type: "text/plain", skippedReason: UPLOAD_UNAVAILABLE_MESSAGE },
+      { id: "att_3", name: "file-3.txt", size: 30_000, type: "text/plain", storageId: valid[1] },
+    ]);
+    expect(failedUser.attachments!.some((attachment) => attachment.storageId === lost)).toBe(false);
+    expect(rows.some((row) => row.role === "assistant" && row.status === "error" && row.content === UPLOAD_UNAVAILABLE_MESSAGE)).toBe(true);
+    const uploads = await t.run((ctx) => ctx.db.query("uploads").collect());
+    for (const storageId of valid) {
+      const upload = uploads.find((row) => row.storageId === storageId)!;
+      expect(upload.attachedAt).toBeTypeOf("number");
+      expect(upload.threadIds).toEqual([threadId]);
+      expect(upload.queuedHolds ?? 0).toBe(0);
+    }
+
+    // The sweep keeps both valid files: the chat's message links them.
+    await t.mutation(internal.uploads.ownership.sweepOrphans, {});
+    const kept = await t.run(async (ctx) => Promise.all(valid.map((id) => ctx.db.system.get(id))));
+    expect(kept.every((row) => row !== null)).toBe(true);
   });
 });

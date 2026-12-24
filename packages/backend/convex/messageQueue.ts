@@ -345,13 +345,25 @@ function tooLargeFiles(next: Doc<"queuedMessages">): QueuedFailure {
 
 export const SHORTENED_NOTE = "\n\n[Shortened: this message was too long to save in full.]";
 
+/** Longest link kept on a still-linked file once the row has to shrink. */
+const MAX_KEPT_URL = 2048;
+
 /**
  * The person's message for a queued turn that failed, always small enough to
- * write (MAX_DOCUMENT_BYTES, measured as Convex does). Degrades in steps
- * until it fits: the failure's attachments as they are; then each file as a
- * stub (id, name, size, type and the reason; no stored copy, no text);
- * then the body cut short with SHORTENED_NOTE; and, if even the stubs don't
- * leave room for that, no attachments at all.
+ * write (MAX_DOCUMENT_BYTES, measured as Convex does). The files whose bytes
+ * are gone are already stubs (missingFiles); every other file keeps its
+ * stored copy for as long as the row can hold it. Degrades in steps until it
+ * fits:
+ *   1. the failure's attachments as they are;
+ *   2. without the text read from the files (and any inline data);
+ *   3. each still-linked file down to its link (id, name, size, type,
+ *      storageId, a short url, the reason);
+ *   4. those links kept and the body cut short with SHORTENED_NOTE;
+ *   5. only then, as a last resort, every file as a stub with no stored
+ *      copy, and the body cut short; and, if even the stubs don't leave
+ *      room for that, no attachments at all.
+ * A file the returned row doesn't link is not kept (failQueuedTurn marks
+ * only the links it writes), so the sweep stays consistent with the row.
  */
 export function failedQueuedUserRow(
   next: Pick<Doc<"queuedMessages">, "threadId" | "userId" | "content">,
@@ -368,16 +380,28 @@ export function failedQueuedUserRow(
     updatedAt: now,
   };
   if (copiedRowFits(row)) return row;
-  const stubs = failure.attachments.map((attachment) => ({
+  const withoutText = failure.attachments.map(({ text: _text, data: _data, ...attachment }) => attachment);
+  const textless = { ...row, attachments: withoutText };
+  if (copiedRowFits(textless)) return textless;
+  const stub = (attachment: (typeof failure.attachments)[number]) => ({
     id: attachment.id.slice(0, 64),
     name: attachment.name.slice(0, 200),
     size: attachment.size,
     type: attachment.type.slice(0, 100),
+  });
+  const links = failure.attachments.map((attachment) => ({
+    ...stub(attachment),
+    ...(attachment.storageId ? { storageId: attachment.storageId } : {}),
+    ...(attachment.url && attachment.url.length <= MAX_KEPT_URL ? { url: attachment.url } : {}),
+    skippedReason: (attachment.skippedReason ?? failure.reply).slice(0, 500),
+  }));
+  const linked = { ...row, attachments: links };
+  if (copiedRowFits(linked)) return linked;
+  const stubs = failure.attachments.map((attachment) => ({
+    ...stub(attachment),
     skippedReason: failure.reply,
   }));
-  const stubbed = { ...row, attachments: stubs };
-  if (copiedRowFits(stubbed)) return stubbed;
-  for (const attachments of [stubs, []]) {
+  for (const attachments of [links, stubs, []]) {
     const shell = { ...row, attachments, content: SHORTENED_NOTE };
     // Room left for the body, in UTF-8 bytes.
     const room = MAX_DOCUMENT_BYTES - messageRowBytes(shell);

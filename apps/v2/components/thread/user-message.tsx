@@ -81,7 +81,10 @@ export function UserMessage({
             setEditing(false);
             setKeptText(null);
             const saved = onEdit(content, openedRef.current);
-            if (onEditStart && saved instanceof Promise) {
+            /* Refused (too long to save, chat changed elsewhere, offline):
+               the editor comes back with what was typed, in every chat.
+               The caller has already said why. */
+            if (saved instanceof Promise) {
               saved.catch(() => {
                 setKeptText(content);
                 setEditing(true);
