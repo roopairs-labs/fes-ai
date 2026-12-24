@@ -16,7 +16,7 @@ import {
   type FormKeeper,
 } from "./kept-form";
 import { EMPTY_DRAFT, type RequestDraft } from "./order-model";
-import { afterConfirmation, forgetSends, linkedReview, newSession, openRequest, retryInterrupted, trackSend, type RequestSession } from "./request-session";
+import { afterConfirmation, dismissRequest, forgetSends, linkedReview, newSession, openRequest, retryInterrupted, trackSend, type RequestSession } from "./request-session";
 
 /* A failed overview read throws into the Orders error screen and unmounts
    the panel. OrdersView, above that screen, keeps the half-typed request
@@ -232,6 +232,26 @@ describe("no second copy of a send", () => {
     const interruptedKey = "po_interrupted";
     expect(linkedReview({ ...link, interruptedKey })).toEqual(link);
     expect(linkedReview({ ...newSession(), interruptedKey })).toBeNull();
+  });
+
+  test("cancelling a retry returns to the check with the linked product and original receipt key", () => {
+    const link = newSession({ title: "Fan B", url: "https://www.grainger.com/product/123", quantity: "3", rejectedUrl: false });
+    const check = { ...link, interruptedKey: "po_first_send" };
+    const retry = retryInterrupted(check);
+    const back = dismissRequest({ ...retry, draft: TYPED }, retry.requestKey);
+    expect(back).toEqual(check);
+    expect(back?.draft.shipTo).toBe(EMPTY_DRAFT.shipTo);
+    expect(retryInterrupted(back!)).toEqual(retry);
+    expect(dismissRequest(back, back!.requestKey)).toBeNull();
+    expect(dismissRequest(link, retry.requestKey)).toBe(link);
+    expect(dismissRequest(null, retry.requestKey)).toBeNull();
+  });
+
+  test("a plain retry closes normally and a pending send is not turned into a receipt check", () => {
+    const retry = retryInterrupted({ ...newSession(), interruptedKey: "po_first_send" });
+    expect(dismissRequest(retry, retry.requestKey)).toBeNull();
+    const another = newSession({ title: "Fan B", url: "https://www.grainger.com/product/123", quantity: "3", rejectedUrl: false });
+    expect(dismissRequest({ ...retry, another, pending: new Promise<void>(() => {}) }, retry.requestKey)).toBeNull();
   });
 
   test("a receipt retry keeps the new link separate, even if Orders fails during the retry", () => {

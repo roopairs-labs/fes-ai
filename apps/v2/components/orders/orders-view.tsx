@@ -57,6 +57,7 @@ import { markReceipt } from "./receipt-journal";
 import { RequestForm } from "./request-form";
 import {
   afterConfirmation,
+  dismissRequest,
   forgetSends,
   linkedReview,
   newSession,
@@ -218,6 +219,11 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
 
   const stopSending = (requestKey: string) =>
     setSendingKey((current) => (current === requestKey ? null : current));
+
+  const dismissForm = () => {
+    if (!session) return;
+    setSession((current) => dismissRequest(current, session.requestKey));
+  };
 
   const closeSession = (requestKey: string) => {
     stopSending(requestKey);
@@ -388,11 +394,13 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
           team's workspace is known. */}
       <Dialog
         open={ordersOpen && !showDetail && session !== null && overview !== undefined}
-        onOpenChange={(open) => !open && !showDetail && sendingKey !== session?.requestKey && setSession(null)}
+        onOpenChange={(open) => !open && !showDetail && sendingKey !== session?.requestKey && dismissForm()}
       >
         <DialogContent className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{session?.interruptedKey ? "Check your last request" : "New purchase request"}</DialogTitle>
+            <DialogTitle>
+              {session?.interruptedKey ? "Check your last request" : session?.retrying ? "Retry purchase request" : "New purchase request"}
+            </DialogTitle>
             <DialogDescription>
               {session?.interruptedKey ? "Nothing is sent by checking." : "Sends this to your team’s approvers. Nothing is bought yet."}
             </DialogDescription>
@@ -424,7 +432,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                 droppedUrl={session.droppedUrl}
                 pending={session.pending}
                 onSubmit={submit}
-                onCancel={() => setSession(null)}
+                onCancel={dismissForm}
                 onDraftChange={(draft) => {
                   latestDraft.current = { requestKey: session.requestKey, draft };
                 }}
