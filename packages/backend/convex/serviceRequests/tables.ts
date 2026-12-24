@@ -37,6 +37,7 @@ export const serviceRequestTables = {
     updatedAt: v.number(),
   })
     .index("by_workspace_updated", ["workspaceId", "updatedAt"])
+    .index("by_workspace_status_updated", ["workspaceId", "status", "updatedAt"])
     .index("by_creator", ["createdBy"])
     .index("by_workspace_creator_key", ["workspaceId", "createdBy", "requestKey"]),
 };

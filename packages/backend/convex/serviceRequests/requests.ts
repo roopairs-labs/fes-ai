@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v, type ObjectType } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
@@ -160,26 +161,80 @@ export const cardAttempt = query({
   },
 });
 
+function orderedLog(ctx: QueryCtx, workspaceId: Id<"workspaces">, status?: ServiceRequestStatus) {
+  const requests = ctx.db.query("serviceRequests");
+  return (
+    status === undefined
+      ? requests.withIndex("by_workspace_updated", (q) => q.eq("workspaceId", workspaceId))
+      : requests.withIndex("by_workspace_status_updated", (q) => q.eq("workspaceId", workspaceId).eq("status", status))
+  ).order("desc");
+}
+
+function checkWorkspace(expected: Id<"workspaces"> | undefined, current: Id<"workspaces">) {
+  if (expected !== undefined && expected !== current) throw invalid("Your workspace changed. Reopen Requests.");
+}
+
+export const listPage = query({
+  args: {
+    workspaceId: v.id("workspaces"),
+    expectedActorUserId: v.string(),
+    status: v.optional(serviceRequestStatusValidator),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, { workspaceId, expectedActorUserId, status, paginationOpts }) => {
+    const member = await requireMember(ctx);
+    await requireModule(ctx, member, "requests", expectedActorUserId);
+    checkWorkspace(workspaceId, member.workspaceId);
+    if (
+      !Number.isSafeInteger(paginationOpts.numItems) ||
+      paginationOpts.numItems < 1 ||
+      paginationOpts.numItems > 100
+    ) {
+      throw invalid("Request between 1 and 100 service requests per page.");
+    }
+    const result = await orderedLog(ctx, member.workspaceId, status).paginate({
+      ...paginationOpts,
+      maximumRowsRead: 100,
+      maximumBytesRead: 2 * 1024 * 1024,
+    });
+    return {
+      ...result,
+      page: result.page.map(({ _id, _creationTime, company, equipment, brand, status, urgency, zip, updatedAt }) => ({
+        _id,
+        _creationTime,
+        companyName: company.name,
+        equipment,
+        brand,
+        status,
+        urgency,
+        zip,
+        updatedAt,
+      })),
+    };
+  },
+});
+
+// Older tabs expect an array, not a pagination envelope.
 export const list = query({
   args: { status: v.optional(serviceRequestStatusValidator) },
   handler: async (ctx, { status }) => {
     const member = await requireMember(ctx);
     await requireModule(ctx, member, "requests");
-    const rows = await ctx.db
-      .query("serviceRequests")
-      .withIndex("by_workspace_updated", (q) => q.eq("workspaceId", member.workspaceId))
-      .order("desc")
-      .take(LIST_LIMIT);
-    const shown = status ? rows.filter((row) => row.status === status) : rows;
-    return shown.map((row) => ({ ...row, mine: row.createdBy === member.userId }));
+    const rows = await orderedLog(ctx, member.workspaceId, status).take(LIST_LIMIT);
+    return rows.map((row) => ({ ...row, mine: row.createdBy === member.userId }));
   },
 });
 
 export const get = query({
-  args: { id: v.id("serviceRequests") },
-  handler: async (ctx, { id }) => {
+  args: {
+    id: v.id("serviceRequests"),
+    workspaceId: v.optional(v.id("workspaces")),
+    expectedActorUserId: v.optional(v.string()),
+  },
+  handler: async (ctx, { id, workspaceId, expectedActorUserId }) => {
     const member = await requireMember(ctx);
-    await requireModule(ctx, member, "requests");
+    await requireModule(ctx, member, "requests", expectedActorUserId);
+    checkWorkspace(workspaceId, member.workspaceId);
     const row = await loadInWorkspace(ctx, id, member.workspaceId);
     if (!row) return null;
     return { ...row, mine: row.createdBy === member.userId };

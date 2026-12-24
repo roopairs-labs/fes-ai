@@ -3,10 +3,16 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { filterRequests, nextStatuses, ownedId, RequestDetail, RequestsList, type RequestRow } from "./requests-parts";
+import { SERVICE_REQUEST_STATUSES, TERMINAL_STATUSES } from "@whirl/backend/convex/serviceRequests/validators";
+import { mergeLogPages, statusStreams, type LogRow, type LogStream } from "./log-pages";
+import { nextStatuses, RequestDetail, RequestFilters, RequestsList, type RequestRow } from "./requests-parts";
 
 const text = (markup: string) =>
-  markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+  markup
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ");
 
 const row = (over: Partial<RequestRow>): RequestRow => ({
   _id: "r1",
@@ -30,24 +36,102 @@ const row = (over: Partial<RequestRow>): RequestRow => ({
 });
 
 describe("requests page", () => {
-  const rows = [row({}), row({ _id: "r2", status: "completed", equipment: "Fryer" })];
+  const summary = (n: number): LogRow => ({
+    _id: String(n) as LogRow["_id"],
+    _creationTime: n,
+    equipment: "Walk-in cooler",
+    brand: "True",
+    companyName: "Bay Cold Service",
+    status: "submitted",
+    urgency: "today",
+    zip: "94122",
+    updatedAt: 42,
+  });
+  const base = { more: false, loadingMore: false, loadMore: () => {}, onOpen: () => {} };
 
-  test("lists requests with status chips and filters, open by default", () => {
-    const markup = renderToStaticMarkup(<RequestsList rows={rows} filter="open" onFilter={() => {}} onOpen={() => {}} />);
+  test("lists a request summary, status chips and filters", () => {
+    const markup = renderToStaticMarkup(
+      <>
+        <RequestFilters filter="open" onFilter={() => {}} />
+        <RequestsList rows={[summary(1)]} filter="open" {...base} />
+      </>,
+    );
     const out = text(markup);
     expect(out).toContain("Walk-in cooler · True");
-    expect(out).not.toContain("Fryer");
     expect(markup).toContain('data-status="submitted"');
-    for (const label of ["Open", "All", "Submitted", "Contacted", "Scheduled", "Completed", "Cancelled"]) {
+    for (const label of ["Open", "All", "Submitted", "Contacted", "Scheduled", "Completed", "Cancelled"])
       expect(out).toContain(label);
-    }
-    expect(filterRequests(rows, "all")).toHaveLength(2);
-    expect(filterRequests(rows, "completed").map((r) => r._id)).toEqual(["r2"]);
   });
 
-  test("empty state points to the Request service button", () => {
-    const out = text(renderToStaticMarkup(<RequestsList rows={[]} filter="open" onFilter={() => {}} onOpen={() => {}} />));
-    expect(out).toContain("No service requests yet");
+  test("only exhausted filters claim no matches; an unfinished empty page still offers Load more", () => {
+    const empty = (filter: "open" | "all" | "completed", more = false) =>
+      text(renderToStaticMarkup(<RequestsList rows={[]} filter={filter} {...base} more={more} />));
+    expect(empty("all")).toContain("No service requests yet");
+    expect(empty("open")).toContain("No open service requests");
+    expect(empty("completed")).toContain("No service requests with this status");
+    for (const filter of ["open", "all", "completed"] as const) {
+      expect(empty(filter, true)).toContain("Load more");
+      expect(empty(filter, true)).not.toContain("No ");
+    }
+  });
+
+  test("Open reads exactly the unfinished status indexes; other tabs read only the chosen index", () => {
+    expect(new Set(statusStreams("open"))).toEqual(
+      new Set(SERVICE_REQUEST_STATUSES.filter((s) => !TERMINAL_STATUSES.includes(s))),
+    );
+    for (const status of [...SERVICE_REQUEST_STATUSES, "all"] as const) expect(statusStreams(status)).toEqual([status]);
+  });
+
+  test("each Open page is a chronological prefix across all statuses, including timestamp ties", () => {
+    // All updatedAt values tie. One busy status has many more pages than its neighbors.
+    const jobs = Array.from({ length: 246 }, (_, i) => summary(246 - i));
+    const buckets = [
+      jobs.filter((r) => r._creationTime % 7 > 1),
+      jobs.filter((r) => r._creationTime % 7 === 1),
+      jobs.filter((r) => r._creationTime % 7 === 0),
+      [],
+    ];
+    const loaded = [3, 3, 3, 3];
+    const prefixes: number[] = [];
+    for (let turn = 0; turn < 20; turn++) {
+      const streams: LogStream[] = buckets.map((rows, i) => ({
+        data: rows.slice(0, loaded[i]),
+        status: "success",
+        canLoadMore: loaded[i] < rows.length,
+        loadMore: (n) => {
+          loaded[i] += n;
+        },
+      }));
+      const merged = mergeLogPages(streams);
+      if (merged.kind !== "ready") throw new Error("Expected ready");
+      expect(merged.rows.map((r) => r._id)).toEqual(jobs.slice(0, merged.rows.length).map((r) => r._id));
+      prefixes.push(merged.rows.length);
+      if (!merged.more) break;
+      merged.loadMore();
+    }
+    expect(prefixes.at(-1)).toBe(jobs.length);
+    expect(prefixes.every((n, i) => i === 0 || n - prefixes[i - 1] >= 25 || n === jobs.length)).toBe(true);
+  });
+
+  test("loading, errors and partial empty pages do not appear as a complete Open log", () => {
+    const stream: LogStream = { data: [summary(1)], status: "success", canLoadMore: false, loadMore: () => {} };
+    expect(mergeLogPages([stream, { ...stream, data: undefined, status: "pending" }]).kind).toBe("loading");
+    expect(mergeLogPages([stream, { ...stream, data: [], status: "error" }]).kind).toBe("error");
+    let loads = 0;
+    const partial = mergeLogPages([
+      stream,
+      {
+        ...stream,
+        data: [],
+        canLoadMore: true,
+        loadMore: () => {
+          loads++;
+        },
+      },
+    ]);
+    expect(partial).toMatchObject({ kind: "ready", rows: [], more: true });
+    if (partial.kind === "ready") partial.loadMore();
+    expect(loads).toBe(1);
   });
 
   test("detail shows history, the honest not-sent line, and controls for the creator", () => {
@@ -64,25 +148,12 @@ describe("requests page", () => {
   test("another member sees no controls; an admin does; finished requests reopen for admins only", () => {
     const theirs = row({ mine: false });
     expect(nextStatuses(theirs, "member")).toEqual([]);
-    expect(text(renderToStaticMarkup(<RequestDetail row={theirs} role="member" onUpdate={async () => {}} />))).toContain(
-      "Only the person who made this request or an admin can change it.",
-    );
+    expect(
+      text(renderToStaticMarkup(<RequestDetail row={theirs} role="member" onUpdate={async () => {}} />)),
+    ).toContain("Only the person who made this request or an admin can change it.");
     expect(nextStatuses(theirs, "admin")).toEqual(["contacted", "scheduled", "completed", "cancelled"]);
     expect(nextStatuses(row({ status: "completed" }), "member")).toEqual([]);
     expect(nextStatuses(row({ status: "completed", mine: false }), "owner")).toContain("submitted");
     expect(nextStatuses(row({}), "owner")).not.toContain("draft");
-  });
-});
-
-describe("an opened request on a shared tablet", () => {
-  const opened = { id: "r1", owner: "w:subject-a" };
-  test("stays open for the person and workspace that opened it", () => {
-    expect(ownedId(opened, "w:subject-a")).toBe("r1");
-  });
-  test("is forgotten on sign-out, a new person, or a workspace switch", () => {
-    expect(ownedId(opened, null)).toBeNull();
-    expect(ownedId(opened, "w:subject-b")).toBeNull();
-    expect(ownedId(opened, "w2:subject-a")).toBeNull();
-    expect(ownedId(null, "w:subject-a")).toBeNull();
   });
 });

@@ -70,6 +70,100 @@ for (const mode of ["public", "invite_only"] as const) {
     });
     afterEach(() => vi.unstubAllEnvs());
 
+    test("finds unfinished jobs behind 210 closed ones and pages all matching history without gaps", async () => {
+      const t = convexTest(schema, modules);
+      const { acme, other } = await seed(t);
+      const alice = t.withIdentity(who("alice"));
+      const { list, listPage, get, updateStatus } = api.serviceRequests.requests;
+      const scope = { workspaceId: acme, expectedActorUserId: "alice" };
+      const opts = { numItems: 25, cursor: null };
+      const { old, closed } = await t.run(async (ctx) => {
+        const insert = (workspaceId: Id<"workspaces">, status: "completed" | "scheduled", updatedAt: number) =>
+          ctx.db.insert("serviceRequests", {
+            ...request,
+            workspaceId,
+            createdBy: "alice",
+            status,
+            createdAt: 1,
+            updatedAt,
+            statusHistory: [{ status, by: "alice", at: 1 }],
+          });
+        const old = await insert(acme, "scheduled", 1);
+        const closed = [];
+        for (let n = 0; n < 210; n++) closed.push(await insert(acme, "completed", 2));
+        await insert(other, "scheduled", 3);
+        return { old, closed };
+      });
+      expect(await alice.query(list, {})).toHaveLength(200); // Compatibility contract for old tabs.
+      expect((await alice.query(list, { status: "scheduled" })).map((r) => r._id)).toEqual([old]);
+      const slice = await alice.query(listPage, { ...scope, status: "scheduled", paginationOpts: opts });
+      expect(slice.page.map((r) => r._id)).toEqual([old]);
+      expect(slice.page[0]).not.toHaveProperty("contactPhone");
+      expect(slice.page[0]).not.toHaveProperty("statusHistory");
+      for (const status of [undefined, "completed"] as const) {
+        let cursor: string | null = null;
+        const ids = [];
+        for (let n = 0; n < 12; n++) {
+          const page: typeof slice = await alice.query(listPage, {
+            ...scope,
+            status,
+            paginationOpts: { ...opts, cursor },
+          });
+          expect(page.page.length).toBeLessThanOrEqual(25);
+          ids.push(...page.page.map((r) => r._id));
+          if (page.isDone) break;
+          expect(page.continueCursor).not.toBe(cursor);
+          cursor = page.continueCursor;
+        }
+        expect(ids.length).toBe(status ? 210 : 211);
+        expect(new Set(ids)).toEqual(new Set(status ? closed : [old, ...closed]));
+      }
+      await alice.mutation(updateStatus, {
+        id: old,
+        expectedActorUserId: "alice",
+        status: "completed",
+        note: "Repair finished",
+      });
+      expect((await alice.query(listPage, { ...scope, status: "scheduled", paginationOpts: opts })).page).toEqual([]);
+      expect((await alice.query(listPage, { ...scope, status: "completed", paginationOpts: opts })).page[0]._id).toBe(
+        old,
+      );
+      const selected = await alice.query(get, { ...scope, id: old });
+      expect(selected?.statusHistory.map((e) => e.status)).toEqual(["scheduled", "completed"]);
+      expect(selected?.statusHistory.at(-1)?.note).toBe("Repair finished");
+      await expect(alice.query(listPage, { ...scope, paginationOpts: { ...opts, numItems: 10000 } })).rejects.toThrow(
+        /1 and 100/,
+      );
+    });
+
+    test("cached page and detail addresses cannot be reused after user, workspace or Requests access changes", async () => {
+      const t = convexTest(schema, modules);
+      const { acme, other } = await seed(t);
+      const alice = t.withIdentity(who("alice")),
+        bob = t.withIdentity(who("bob"));
+      const { create, listPage, get } = api.serviceRequests.requests;
+      const id = await alice.mutation(create, form(acme));
+      const scope = { workspaceId: acme, expectedActorUserId: "alice" };
+      const args = { ...scope, paginationOpts: { cursor: null, numItems: 10 } };
+      await expect(bob.query(listPage, args)).rejects.toThrow(/account changed/i);
+      await expect(bob.query(get, { ...scope, id })).rejects.toThrow(/account changed/i);
+      await expect(alice.query(listPage, { ...args, workspaceId: other })).rejects.toThrow(/workspace changed/i);
+      await expect(alice.query(get, { ...scope, workspaceId: other, id })).rejects.toThrow(/workspace changed/i);
+      await expect(t.query(listPage, args)).rejects.toThrow(/sign in/i);
+      await t.run((ctx) =>
+        ctx.db.insert("workspaceModules", {
+          workspaceId: acme,
+          userId: "alice",
+          orders: true,
+          requests: false,
+          updatedBy: "owner",
+          updatedAt: 2,
+        }),
+      );
+      await expect(alice.query(listPage, args)).rejects.toThrow(/turned off/);
+      await expect(alice.query(get, { ...scope, id })).rejects.toThrow(/turned off/);
+    });
+
     test("a non-member can't create, list or read", async () => {
       const t = convexTest(schema, modules);
       const { acme } = await seed(t);
