@@ -163,6 +163,57 @@ describe("cached and stale binding data", () => {
   });
 });
 
+describe("cached data and the connector's current state", () => {
+  test("a cache entry is not served once the connector is disabled or not ready", async () => {
+    const t = setup();
+    const { serverId, messageId } = await seed(t);
+    fakeMcp();
+    expect((await chart(t, messageId)).ok).toBe(true);
+    // Disabled between the server snapshot and the cache read: simulated by
+    // reading the cache directly with the snapshot's revision.
+    const revision = await t.run(async (ctx) => mcpServerRevision((await ctx.db.get(serverId))!));
+    const entry = await t.run((ctx) => ctx.db.query("artifactBindingCache").first());
+    const read = () =>
+      t.query(internal.artifactData.readCachedBinding, {
+        scope: entry!.scope,
+        bindingId: entry!.bindingId,
+        argsKey: entry!.argsKey,
+        userId: "bob",
+        serverId,
+        revision,
+      });
+    expect(await read()).not.toBeNull();
+    await t.run((ctx) => ctx.db.patch(serverId, { enabled: false }));
+    expect(await read()).toBeNull();
+    await t.run((ctx) =>
+      ctx.db.patch(serverId, {
+        enabled: true,
+        composio: { toolkit: "tracker", status: "needs_reconnect", sessionId: "trs_1" },
+      }),
+    );
+    expect(await read()).toBeNull();
+  });
+
+  test("a write for a disabled connector writes nothing", async () => {
+    const t = setup();
+    const { serverId } = await seed(t);
+    const revision = await t.run(async (ctx) => mcpServerRevision((await ctx.db.get(serverId))!));
+    await t.run((ctx) => ctx.db.patch(serverId, { enabled: false }));
+    expect(
+      await t.mutation(internal.artifactData.writeCachedBinding, {
+        scope: "chart:x:0",
+        bindingId: "chart",
+        argsKey: "k",
+        value: "[]",
+        ok: true,
+        userId: "bob",
+        serverId,
+        revision,
+      }),
+    ).toEqual({ written: false, reason: "changed" });
+  });
+});
+
 describe("cache writes", () => {
   async function write(t: T, serverId: Id<"mcpServers">, revision: string) {
     return await t.mutation(internal.artifactData.writeCachedBinding, {

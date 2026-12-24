@@ -6,6 +6,7 @@ import {
   internalMutation,
   internalQuery,
   type ActionCtx,
+  type QueryCtx,
 } from "./_generated/server";
 import {
   argsCacheKey,
@@ -141,15 +142,45 @@ export const chartBinding = internalQuery({
   },
 });
 
+/** The connector row a binding read went to is still that row: same owner,
+ *  same config revision, still enabled and ready to use. */
+async function connectorStillCurrent(
+  ctx: QueryCtx,
+  userId: string,
+  serverId: Id<"mcpServers">,
+  revision: string,
+): Promise<boolean> {
+  const server = await ctx.db.get(serverId);
+  return (
+    !!server &&
+    server.userId === userId &&
+    server.enabled &&
+    isComposioReady(server) &&
+    (await mcpServerRevision(server)) === revision
+  );
+}
+
+/** A cached result, only while its connector row is still current (read in
+ *  the same query, so a disable or reconnect since the action's server
+ *  snapshot serves nothing). */
 export const readCachedBinding = internalQuery({
-  args: { scope: v.string(), bindingId: v.string(), argsKey: v.string() },
-  handler: async (ctx, { scope, bindingId, argsKey }) =>
-    await ctx.db
+  args: {
+    scope: v.string(),
+    bindingId: v.string(),
+    argsKey: v.string(),
+    userId: v.string(),
+    serverId: v.id("mcpServers"),
+    revision: v.string(),
+  },
+  handler: async (ctx, { scope, bindingId, argsKey, userId, serverId, revision }) => {
+    if (!(await connectorStillCurrent(ctx, userId, serverId, revision))) return null;
+    return await ctx.db
       .query("artifactBindingCache")
       .withIndex("by_binding", (q) =>
         q.eq("scope", scope).eq("bindingId", bindingId).eq("argsKey", argsKey),
       )
-      .unique(),
+      .unique();
+  },
 });
 
 /**
@@ -178,8 +209,7 @@ export const writeCachedBinding = internalMutation({
     if (!(await isStillAllowed(ctx, userId))) {
       return { written: false as const, reason: "access" as const };
     }
-    const server = await ctx.db.get(serverId);
-    if (!server || server.userId !== userId || (await mcpServerRevision(server)) !== revision) {
+    if (!(await connectorStillCurrent(ctx, userId, serverId, revision))) {
       return { written: false as const, reason: "changed" as const };
     }
     const existing = await ctx.db
@@ -456,6 +486,9 @@ async function runDeclaredBinding(
     scope,
     bindingId,
     argsKey,
+    userId,
+    serverId: row.id as Id<"mcpServers">,
+    revision: row.revision,
   });
   const cacheAge = cached ? Date.now() - cached.fetchedAt : Infinity;
   const cacheTtl = cached?.ok ? CACHE_TTL_MS : FAILURE_CACHE_TTL_MS;
