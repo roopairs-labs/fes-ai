@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { httpAction, internalMutation, type MutationCtx } from "../_generated/server";
-import { appError } from "../membership/guard";
+import { appError, isStillAllowed } from "../membership/guard";
 
 /* Storage provenance for every file a client names by id: message and queued
    attachments, document conversion, voice clips, integration and skill logos
@@ -28,12 +28,20 @@ import { appError } from "../membership/guard";
    - sweepOrphans (cron) deletes files never attached within the window, and
      spent or expired tickets. Bounded per run. */
 
-/** How long an upload ticket stays valid, matching Convex's own upload URLs. */
+/** How long an upload ticket stays valid, matching Convex's own upload URLs.
+ *  Short on purpose: a ticket is a bearer credential for writing a file, and
+ *  the composer asks for one right before each upload. */
 export const UPLOAD_TICKET_TTL_MS = 60 * 60 * 1000;
-/** How long a recorded, never attached upload can still be attached. */
+/** How long a recorded, never attached upload can still be attached. Longer
+ *  than the ticket on purpose: the file is already stored and owned, and a
+ *  composer draft can sit in an open tab for hours before send (main never
+ *  expired drafts). A day keeps those drafts sendable while letting the
+ *  sweep reclaim files nobody sent. */
 export const UPLOAD_CLAIM_WINDOW_MS = 24 * 60 * 60 * 1000;
-/** Unexpired tickets one person may hold (volume limit on upload URLs). */
-export const MAX_OPEN_UPLOAD_TICKETS = 200;
+/** Tickets one person may be issued per ticket lifetime (volume limit on
+ *  upload URLs). Expired tickets don't count. Each composer file, voice clip
+ *  or logo uses one, so 500 an hour is far above heavy normal use. */
+export const MAX_OPEN_UPLOAD_TICKETS = 500;
 /** Largest body the upload route stores. The composer's per-file cap is 20 MB. */
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const UPLOAD_PATH = "/uploads/file";
@@ -101,12 +109,12 @@ export async function claimUploads(
     if (!storageId || seen.has(storageId)) continue;
     seen.add(storageId);
     const row = await uploadRow(ctx, storageId);
-    if (!row || row.userId !== userId) throw appError("ATTACHMENT_UNAVAILABLE", UNAVAILABLE);
-    if (!(await ctx.db.system.get(storageId))) throw appError("ATTACHMENT_UNAVAILABLE", UNAVAILABLE);
+    if (!row || row.userId !== userId) throw appError("UPLOAD_NOT_AVAILABLE", UNAVAILABLE);
+    if (!(await ctx.db.system.get(storageId))) throw appError("UPLOAD_NOT_AVAILABLE", UNAVAILABLE);
     if (row.attachedAt === undefined) {
       if (row.claimedAt < now - UPLOAD_CLAIM_WINDOW_MS) {
         throw appError(
-          "ATTACHMENT_EXPIRED",
+          "UPLOAD_EXPIRED",
           "This attachment was uploaded too long ago and can't be sent now. Remove it and attach the file again.",
         );
       }
@@ -208,6 +216,10 @@ export const spendTicket = internalMutation({
     const now = Date.now();
     if (!row || row.usedAt !== undefined || row.expiresAt <= now) return null;
     await ctx.db.patch(row._id, { usedAt: now });
+    // The owner must still have access at redemption, not just at issue:
+    // a member removed after asking for the URL gets nothing stored. The
+    // ticket is spent either way.
+    if (!(await isStillAllowed(ctx, row.userId))) return null;
     return row.userId;
   },
 });
@@ -217,6 +229,8 @@ export const recordUpload = internalMutation({
   args: { storageId: v.id("_storage"), userId: v.string() },
   returns: v.null(),
   handler: async (ctx, { storageId, userId }) => {
+    // Access could end while the body streamed in; the route then deletes the file.
+    if (!(await isStillAllowed(ctx, userId))) throw appError("NOT_A_MEMBER", "Your account does not have access yet.");
     if (!(await uploadRow(ctx, storageId))) {
       await ctx.db.insert("uploads", { storageId, userId, claimedAt: Date.now() });
     }
@@ -269,26 +283,81 @@ function reply(status: number, body: Record<string, string>): Response {
   });
 }
 
+/** What the upload route needs from Convex, so its failure paths can be tested directly. */
+export type UploadDeps = {
+  spend(token: string): Promise<string | null>;
+  store(file: Blob): Promise<Id<"_storage">>;
+  record(storageId: Id<"_storage">, userId: string): Promise<void>;
+  discard(storageId: Id<"_storage">): Promise<void>;
+};
+
+/**
+ * Reads a request body, refusing more than `limit` bytes while reading so an
+ * oversized or unlabelled (chunked) body never sits whole in memory. Returns
+ * null at limit + 1.
+ */
+export async function readBounded(request: Request, limit: number): Promise<Blob | null> {
+  const type = request.headers.get("content-type") ?? "";
+  if (!request.body) return new Blob([], { type });
+  const reader = request.body.getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value as Uint8Array<ArrayBuffer>);
+  }
+  return new Blob(chunks, { type });
+}
+
 /**
  * POST /uploads/file?ticket=...: stores the body as the ticket owner's file
- * and answers { storageId }, the same reply as a storage upload URL.
+ * and answers { storageId }, the same reply as a storage upload URL. If the
+ * file can't be recorded after it was stored, it is deleted again, so no
+ * stored file is ever left without an owner row.
  */
-export const uploadFile = httpAction(async (ctx, request) => {
+export async function handleUpload(deps: UploadDeps, request: Request): Promise<Response> {
   const token = new URL(request.url).searchParams.get("ticket");
   if (!token || token.length > 128) return reply(403, { error: "Upload link is missing or expired." });
-  const declared = Number(request.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
+  const declared = request.headers.get("content-length");
+  if (declared !== null && !(Number(declared) <= MAX_UPLOAD_BYTES)) {
     return reply(413, { error: "File is too large." });
   }
-  const userId = await ctx.runMutation(internal.uploads.ownership.spendTicket, { token });
+  const userId = await deps.spend(token);
   if (!userId) return reply(403, { error: "Upload link is missing or expired." });
-  const body = await request.blob();
-  if (body.size > MAX_UPLOAD_BYTES) return reply(413, { error: "File is too large." });
-  const type = request.headers.get("content-type") ?? "";
-  const storageId = await ctx.storage.store(body.type || !type ? body : new Blob([body], { type }));
-  await ctx.runMutation(internal.uploads.ownership.recordUpload, { storageId, userId });
+  const body = await readBounded(request, MAX_UPLOAD_BYTES);
+  if (!body) return reply(413, { error: "File is too large." });
+  const storageId = await deps.store(body);
+  try {
+    await deps.record(storageId, userId);
+  } catch (error) {
+    console.error("upload_record_failed", { storageId, error: String(error) });
+    await deps.discard(storageId).catch((discardError: unknown) => {
+      console.error("upload_discard_failed", { storageId, error: String(discardError) });
+    });
+    return reply(500, { error: "Upload failed. Try again." });
+  }
   return reply(200, { storageId });
-});
+}
+
+export const uploadFile = httpAction(async (ctx, request) =>
+  handleUpload(
+    {
+      spend: (token) => ctx.runMutation(internal.uploads.ownership.spendTicket, { token }),
+      store: (file) => ctx.storage.store(file),
+      record: async (storageId, userId) => {
+        await ctx.runMutation(internal.uploads.ownership.recordUpload, { storageId, userId });
+      },
+      discard: (storageId) => ctx.storage.delete(storageId),
+    },
+    request,
+  ),
+);
 
 /** CORS preflight for the upload route; browsers send no credentials on it. */
 export const uploadFileOptions = httpAction(async () => new Response(null, { status: 204, headers: CORS }));

@@ -41,6 +41,7 @@ import {
   type QuestionSpec,
 } from "@/lib/questions";
 import { runMutation as run, showToast } from "@/lib/toasts";
+import { uploadErrorMessage } from "@/lib/upload-errors";
 import { cn } from "@/lib/utils";
 import { useView } from "@/lib/view";
 import { useThreadActions, useThreadExists, type ThreadSummary } from "@/lib/threads";
@@ -457,7 +458,7 @@ export function ChatView({
       if (incognito.enabled) latchIncognitoThread(targetThreadId);
       else if (!threadId) openThread(targetThreadId);
     } catch (error) {
-      showToast("That message didn't send. Try again?");
+      showToast(uploadErrorMessage(error) ?? "That message didn't send. Try again?");
       throw error;
     }
   };
@@ -496,9 +497,10 @@ export function ChatView({
       setComposerDraft("");
     } catch (error) {
       showToast(
-        error instanceof ConvexError && typeof error.data === "string"
-          ? error.data
-          : "That message didn't queue. Try again?",
+        uploadErrorMessage(error) ??
+          (error instanceof ConvexError && typeof error.data === "string"
+            ? error.data
+            : "That message didn't queue. Try again?"),
       );
       throw error;
     }

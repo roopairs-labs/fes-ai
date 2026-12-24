@@ -7,7 +7,9 @@ import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import streaming from "@convex-dev/persistent-text-streaming/test";
 import {
+  handleUpload,
   MAX_OPEN_UPLOAD_TICKETS,
+  readBounded,
   MAX_UPLOAD_BYTES,
   UPLOAD_CLAIM_WINDOW_MS,
   UPLOAD_PATH,
@@ -194,6 +196,149 @@ describe("upload route (server-side registration)", () => {
     expect(await uploadRows(t)).toHaveLength(0);
   });
 
+  test("a chunked body with no length is counted while reading: over the cap is 413, under is stored", async () => {
+    const t = setup();
+    await seats(t);
+    const ann = t.withIdentity(as("ann"));
+    const chunked = (bytes: number) => {
+      let sent = 0;
+      const chunk = new Uint8Array(1024 * 1024);
+      return new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent >= bytes) return controller.close();
+          const size = Math.min(chunk.byteLength, bytes - sent);
+          sent += size;
+          controller.enqueue(chunk.subarray(0, size));
+        },
+      });
+    };
+    for (const [bytes, status] of [
+      [MAX_UPLOAD_BYTES + 1, 413],
+      [3 * 1024 * 1024, 200],
+    ] as const) {
+      const url = await ann.mutation(api.messages.generateAttachmentUploadUrl, {});
+      const request = new Request(`https://upload.test${routeOf(url)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/pdf" },
+        body: chunked(bytes),
+        duplex: "half",
+      } as RequestInit);
+      expect(request.headers.get("content-length")).toBeNull();
+      const response = await t.fetch(routeOf(url), {
+        method: "POST",
+        headers: { "Content-Type": "application/pdf" },
+        body: request.body,
+        duplex: "half",
+      } as RequestInit);
+      expect(response.status).toBe(status);
+    }
+    expect(await uploadRows(t)).toHaveLength(1);
+    const stored = await t.run(async (ctx) => ctx.db.system.query("_storage").collect());
+    expect(stored.map((file) => file.size)).toEqual([3 * 1024 * 1024]);
+  });
+
+  test("reading stops at the cap: a huge unlabelled stream is never read past cap + one chunk", async () => {
+    let pulled = 0;
+    const chunk = new Uint8Array(1024 * 1024);
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    const request = new Request(`https://upload.test${UPLOAD_PATH}`, {
+      method: "POST",
+      body: endless,
+      duplex: "half",
+    } as RequestInit);
+    expect(request.headers.get("content-length")).toBeNull();
+    expect(await readBounded(request, MAX_UPLOAD_BYTES)).toBeNull();
+    expect(pulled).toBeLessThanOrEqual(MAX_UPLOAD_BYTES + 3 * chunk.byteLength);
+    // The whole route answers 413 for it without storing anything.
+    const stores: unknown[] = [];
+    const response = await handleUpload(
+      {
+        spend: async () => "ann",
+        store: async (file) => {
+          stores.push(file);
+          return "x" as Id<"_storage">;
+        },
+        record: async () => {},
+        discard: async () => {},
+      },
+      new Request(`https://upload.test${UPLOAD_PATH}?ticket=abc`, {
+        method: "POST",
+        body: new ReadableStream<Uint8Array>({ pull: (c) => c.enqueue(chunk) }),
+        duplex: "half",
+      } as RequestInit),
+    );
+    expect(response.status).toBe(413);
+    expect(stores).toHaveLength(0);
+  });
+
+  test("two redemptions of one ticket at once: exactly one stores a file", async () => {
+    const t = setup();
+    await seats(t);
+    const url = await t.withIdentity(as("ann")).mutation(api.messages.generateAttachmentUploadUrl, {});
+    const statuses = (await Promise.all([post(t, url), post(t, url)])).map((r) => r.status).sort();
+    expect(statuses).toEqual([200, 403]);
+    expect(await uploadRows(t)).toHaveLength(1);
+    expect(await t.run(async (ctx) => ctx.db.system.query("_storage").collect())).toHaveLength(1);
+  });
+
+  test("a member removed after getting the URL can't redeem it (invite_only)", async () => {
+    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    try {
+      const t = setup();
+      await seats(t);
+      const url = await t.withIdentity(as("ann")).mutation(api.messages.generateAttachmentUploadUrl, {});
+      await t.run(async (ctx) => {
+        const seat = await ctx.db
+          .query("memberships")
+          .withIndex("by_user_status", (q) => q.eq("userId", "ann").eq("status", "active"))
+          .first();
+        await ctx.db.patch(seat!._id, { status: "removed" });
+      });
+      expect((await post(t, url)).status).toBe(403);
+      expect(await uploadRows(t)).toHaveLength(0);
+      expect(await t.run(async (ctx) => ctx.db.system.query("_storage").collect())).toHaveLength(0);
+      // Recording also re-checks, for access that ends while the body streams in.
+      const storageId = await t.run(async (ctx) => ctx.storage.store(new Blob(["x"])));
+      expect(
+        await code(t.mutation(internal.uploads.ownership.recordUpload, { storageId, userId: "ann" })),
+      ).toBe("NOT_A_MEMBER");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test("a stored file that can't be recorded is deleted again, even if the delete itself fails it still answers", async () => {
+    const stored: string[] = [];
+    const discarded: string[] = [];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const deps = (discardFails: boolean) => ({
+      spend: async () => "ann",
+      store: async () => {
+        const id = `file_${stored.length}` as Id<"_storage">;
+        stored.push(id);
+        return id;
+      },
+      record: async () => {
+        throw new Error("write conflict");
+      },
+      discard: async (id: Id<"_storage">) => {
+        discarded.push(id);
+        if (discardFails) throw new Error("storage down");
+      },
+    });
+    const request = () =>
+      new Request(`https://upload.test${UPLOAD_PATH}?ticket=abc`, { method: "POST", body: "bytes" });
+    expect((await handleUpload(deps(false), request())).status).toBe(500);
+    expect((await handleUpload(deps(true), request())).status).toBe(500);
+    expect(discarded).toEqual(stored);
+    expect(stored).toHaveLength(2);
+  });
+
   test("signed-out callers get no URL, and open tickets per person are capped", async () => {
     const t = setup();
     await seats(t);
@@ -210,6 +355,17 @@ describe("upload route (server-side registration)", () => {
     expect(await code(t.withIdentity(as("gus")).mutation(api.integrations.generateUploadUrl, {}))).toBeNull();
   });
 
+  test("expired tickets don't count toward the cap", async () => {
+    const t = setup();
+    await seats(t);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < MAX_OPEN_UPLOAD_TICKETS; i++) {
+        await ctx.db.insert("uploadTickets", { userId: "ann", tokenHash: `old${i}`, expiresAt: Date.now() - 1 });
+      }
+    });
+    expect(await code(t.withIdentity(as("ann")).mutation(api.messages.generateAttachmentUploadUrl, {}))).toBeNull();
+  });
+
   test("the file belongs to whoever the ticket was issued to, not whoever POSTs it", async () => {
     const t = setup();
     const gusFile = await uploadAs(t, "gus", "branding");
@@ -220,7 +376,7 @@ describe("upload route (server-side registration)", () => {
           attachments: [attachment(gusFile)],
         }),
       ),
-    ).toBe("ATTACHMENT_UNAVAILABLE");
+    ).toBe("UPLOAD_NOT_AVAILABLE");
   });
 });
 
@@ -236,7 +392,7 @@ describe("a stranger naming another user's storage id is refused everywhere", ()
     const { t, annFile, gus } = await setupWithAnnFile();
     expect(
       await code(gus.mutation(api.messages.sendUserMessage, { content: "steal", attachments: [attachment(annFile)] })),
-    ).toBe("ATTACHMENT_UNAVAILABLE");
+    ).toBe("UPLOAD_NOT_AVAILABLE");
     expect(await userMessages(t, "gus")).toHaveLength(0);
   });
 
@@ -253,34 +409,34 @@ describe("a stranger naming another user's storage id is refused everywhere", ()
           attachments: [attachment(annFile)],
         }),
       ),
-    ).toBe("ATTACHMENT_UNAVAILABLE");
+    ).toBe("UPLOAD_NOT_AVAILABLE");
     expect(await t.run(async (ctx) => ctx.db.query("queuedMessages").collect())).toHaveLength(0);
   });
 
   test("document conversion and voice transcription", async () => {
     const { t, annFile, gus } = await setupWithAnnFile();
     expect(await code(gus.action(api.attachmentMarkdown.convert, { storageId: annFile, name: "quote.pdf" }))).toBe(
-      "ATTACHMENT_UNAVAILABLE",
+      "UPLOAD_NOT_AVAILABLE",
     );
     expect(await code(gus.action(api.transcription.transcribe, { clip: annFile, mimeType: "audio/webm" }))).toBe(
-      "ATTACHMENT_UNAVAILABLE",
+      "UPLOAD_NOT_AVAILABLE",
     );
     expect(await exists(t, annFile)).toBe(true);
   });
 
   test("integration logo and banner, on create and update", async () => {
     const { t, annFile, gusLogo, gus } = await setupWithAnnFile();
-    expect(await code(gus.mutation(api.integrations.create, integrationArgs(annFile)))).toBe("ATTACHMENT_UNAVAILABLE");
+    expect(await code(gus.mutation(api.integrations.create, integrationArgs(annFile)))).toBe("UPLOAD_NOT_AVAILABLE");
     expect(await code(gus.mutation(api.integrations.create, integrationArgs(gusLogo, annFile)))).toBe(
-      "ATTACHMENT_UNAVAILABLE",
+      "UPLOAD_NOT_AVAILABLE",
     );
     const { id } = await gus.mutation(api.integrations.create, integrationArgs(gusLogo));
     expect(await code(gus.mutation(api.integrations.update, { id, ...integrationArgs(annFile) }))).toBe(
-      "ATTACHMENT_UNAVAILABLE",
+      "UPLOAD_NOT_AVAILABLE",
     );
     expect(
       await code(gus.mutation(api.integrations.update, { id, ...integrationArgs(gusLogo), bannerId: annFile })),
-    ).toBe("ATTACHMENT_UNAVAILABLE");
+    ).toBe("UPLOAD_NOT_AVAILABLE");
     // Keeping the file already on the row needs no new claim.
     expect(await code(gus.mutation(api.integrations.update, { id, ...integrationArgs(gusLogo) }))).toBeNull();
     expect(await exists(t, annFile)).toBe(true);
@@ -288,12 +444,12 @@ describe("a stranger naming another user's storage id is refused everywhere", ()
 
   test("skill logo and banner, on create and update", async () => {
     const { t, annFile, gusLogo, gus } = await setupWithAnnFile();
-    expect(await code(gus.mutation(api.skills.create, skillArgs(annFile)))).toBe("ATTACHMENT_UNAVAILABLE");
-    expect(await code(gus.mutation(api.skills.create, skillArgs(gusLogo, annFile)))).toBe("ATTACHMENT_UNAVAILABLE");
+    expect(await code(gus.mutation(api.skills.create, skillArgs(annFile)))).toBe("UPLOAD_NOT_AVAILABLE");
+    expect(await code(gus.mutation(api.skills.create, skillArgs(gusLogo, annFile)))).toBe("UPLOAD_NOT_AVAILABLE");
     const { id } = (await gus.mutation(api.skills.create, skillArgs(gusLogo))) as { id: Id<"skills"> };
-    expect(await code(gus.mutation(api.skills.update, { id, ...skillArgs(annFile) }))).toBe("ATTACHMENT_UNAVAILABLE");
+    expect(await code(gus.mutation(api.skills.update, { id, ...skillArgs(annFile) }))).toBe("UPLOAD_NOT_AVAILABLE");
     expect(await code(gus.mutation(api.skills.update, { id, ...skillArgs(gusLogo), bannerId: annFile }))).toBe(
-      "ATTACHMENT_UNAVAILABLE",
+      "UPLOAD_NOT_AVAILABLE",
     );
     expect(await exists(t, annFile)).toBe(true);
   });
@@ -309,7 +465,7 @@ describe("a stranger naming another user's storage id is refused everywhere", ()
             attachments: [attachment(old)],
           }),
         ),
-      ).toBe("ATTACHMENT_UNAVAILABLE");
+      ).toBe("UPLOAD_NOT_AVAILABLE");
     }
     expect(await uploadRows(t)).toHaveLength(0);
   });
@@ -341,7 +497,7 @@ describe("a stranger naming another user's storage id is refused everywhere", ()
           attachments: [attachment(storageId)],
         }),
       ),
-    ).toBe("ATTACHMENT_UNAVAILABLE");
+    ).toBe("UPLOAD_NOT_AVAILABLE");
   });
 });
 
@@ -355,7 +511,7 @@ describe("claim window and deleted files", () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + UPLOAD_CLAIM_WINDOW_MS + 60_000);
     expect(
       await code(ann.mutation(api.messages.sendUserMessage, { content: "late", attachments: [attachment(draft)] })),
-    ).toBe("ATTACHMENT_EXPIRED");
+    ).toBe("UPLOAD_EXPIRED");
     expect(
       await code(ann.mutation(api.messages.sendUserMessage, { content: "again", attachments: [attachment(sent)] })),
     ).toBeNull();
@@ -372,7 +528,7 @@ describe("claim window and deleted files", () => {
           attachments: [attachment(storageId)],
         }),
       ),
-    ).toBe("ATTACHMENT_UNAVAILABLE");
+    ).toBe("UPLOAD_NOT_AVAILABLE");
   });
 
   test("conversion reads the owner's file without marking it attached", async () => {
