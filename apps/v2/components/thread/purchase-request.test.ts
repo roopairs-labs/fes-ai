@@ -173,6 +173,15 @@ describe("parts specifications are not order quantities", () => {
     });
   }
 
+  for (const rating of ["12V-battery", "12 V-battery", "100W/120V bulb", "100 W/120 V bulb", "100 W / 120 V bulb"]) {
+    test(`electrical rating: ${rating}`, () => {
+      const phrase = `buy ${rating}`;
+      expect(reviewQty(parseQuantity(phrase))).toBe(1);
+      expect(findPurchaseRequests(`${phrase} ${HD}`)[0].qty).toBe(1);
+      expect(findPurchaseRequests(`buy 3 of these ${rating} ${HD}`)[0].qty).toBe(3);
+    });
+  }
+
   test("a separate explicit count still wins", () => {
     expect(parseQuantity("buy 2 24-inch hoses")).toBe(2);
     expect(parseQuantity("order 3 of these 1/2 HP motors")).toBe(3);

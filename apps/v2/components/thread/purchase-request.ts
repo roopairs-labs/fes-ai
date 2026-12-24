@@ -91,7 +91,9 @@ type QuantityHit = { value: number; /** Just "a"/"an": a count, not intent. */ w
 // Keep a placeholder so removing a measurement cannot join a verb to a
 // different number. A partial match on "2.5 of these" would otherwise give 5.
 const COMPOUND_NUMBER = /\b\d+(?:(?:[.,]|\s*(?:[/×x\u2013\u2014-]|to)\s*)\d+)+/gi;
-const MEASUREMENT = /\b\d+\s*(?:-\s*)?(?:["'′″]|(?:inches|inch|in|feet|foot|ft|mm|cm|volts?|amps?|watts?|hp|hz|psi|btu|lbs?|oz|gal|µf|uf|v(?!-)|w(?!\/))\b)/gi;
+// Keep counts in “2 V-belts” and “2 w/ case”, but mask “12 V-battery”
+// and “100 W/120 V bulb” even when a space separates the number and unit.
+const MEASUREMENT = /\b\d+\s*(?:-\s*)?(?:["'′″]|(?:inches|inch|in|feet|foot|ft|mm|cm|volts?|amps?|watts?|hp|hz|psi|btu|lbs?|oz|gal|µf|uf|v(?!-belts?\b)|w(?!\/(?!\s*\d)))\b)/gi;
 const PRICE_OR_SIGNED = /[$+−-]\s*\d+/g;
 
 function findQuantity(text: string): QuantityHit | null {
