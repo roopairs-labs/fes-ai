@@ -14,6 +14,7 @@ import {
 } from "@whirl/backend/convex/serviceRequests/validators";
 
 import { Button } from "@/components/ui/button";
+import type { LogRow, StatusFilter } from "./log-pages";
 import { cn } from "@/lib/utils";
 import { NOT_SENT_LINE } from "./request-copy";
 import { CallCompany } from "./request-service-form";
@@ -39,14 +40,6 @@ export type RequestRow = {
   mine: boolean;
 };
 
-/** The request still open for `owner` (person and workspace), or null once
- *  someone else is signed in, nobody is, or the workspace changed. */
-export function ownedId(opened: { id: string; owner: string } | null, owner: string | null): string | null {
-  return opened !== null && opened.owner === owner ? opened.id : null;
-}
-
-export type StatusFilter = ServiceRequestStatus | "all" | "open";
-
 export const FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "open", label: "Open" },
   { value: "all", label: "All" },
@@ -55,12 +48,6 @@ export const FILTERS: { value: StatusFilter; label: string }[] = [
     label: STATUS_LABELS[status],
   })),
 ];
-
-export function filterRequests(rows: RequestRow[], filter: StatusFilter): RequestRow[] {
-  if (filter === "all") return rows;
-  if (filter === "open") return rows.filter((row) => row.status !== "completed" && row.status !== "cancelled");
-  return rows.filter((row) => row.status === filter);
-}
 
 /** Statuses this person may move the request to (same rule as the server). */
 export function nextStatuses(row: RequestRow, role: TeamRole): ServiceRequestStatus[] {
@@ -89,50 +76,68 @@ export function StatusChip({ status }: { status: ServiceRequestStatus }) {
 const when = (at: number) =>
   new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
+export function RequestFilters({
+  filter,
+  onFilter,
+}: {
+  filter: StatusFilter;
+  onFilter: (filter: StatusFilter) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter by status">
+      {FILTERS.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="tab"
+          aria-selected={filter === option.value}
+          onClick={() => onFilter(option.value)}
+          className={cn(
+            "rounded-full px-2.5 py-1 text-[12.5px] ring-1 ring-border transition-colors",
+            filter === option.value ? "bg-foreground text-surface" : "hover:bg-foreground/[0.05]",
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function RequestsList({
   rows,
   filter,
-  onFilter,
   onOpen,
+  more,
+  loadingMore,
+  loadMore,
 }: {
-  rows: RequestRow[];
+  rows: LogRow[];
   filter: StatusFilter;
-  onFilter: (filter: StatusFilter) => void;
-  onOpen: (row: RequestRow) => void;
+  onOpen: (id: LogRow["_id"]) => void;
+  more: boolean;
+  loadingMore: boolean;
+  loadMore: () => void;
 }) {
-  const shown = filterRequests(rows, filter);
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter by status">
-        {FILTERS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            role="tab"
-            aria-selected={filter === option.value}
-            onClick={() => onFilter(option.value)}
-            className={cn(
-              "rounded-full px-2.5 py-1 text-[12.5px] ring-1 ring-border transition-colors",
-              filter === option.value ? "bg-foreground text-surface" : "hover:bg-foreground/[0.05]",
-            )}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-      {shown.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="rounded-lg border border-border p-6 text-center text-sm text-muted-foreground">
-          {rows.length === 0
-            ? "No service requests yet. Use Request service on a Service Company in a chat to record one."
-            : "Nothing with this status."}
+          {more
+            ? "The log hasn’t reached the end yet. Load more to continue."
+            : filter === "all"
+              ? "No service requests yet. Use Request service on a Service Company in a chat to record one."
+              : filter === "open"
+                ? "No open service requests."
+                : "No service requests with this status."}
         </p>
       ) : (
         <ul className="divide-y divide-border rounded-lg border border-border">
-          {shown.map((row) => (
+          {rows.map((row) => (
             <li key={row._id}>
               <button
                 type="button"
-                onClick={() => onOpen(row)}
+                onClick={() => onOpen(row._id)}
                 className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <span className="min-w-0 flex-1">
@@ -141,7 +146,7 @@ export function RequestsList({
                     {row.brand ? ` · ${row.brand}` : ""}
                   </span>
                   <span className="block truncate text-[12.5px] text-muted-foreground">
-                    {row.company.name} · {URGENCY_LABELS[row.urgency]} · {row.zip} · {when(row.updatedAt)}
+                    {row.companyName} · {URGENCY_LABELS[row.urgency]} · {row.zip} · {when(row.updatedAt)}
                   </span>
                 </span>
                 <StatusChip status={row.status} />
@@ -149,6 +154,11 @@ export function RequestsList({
             </li>
           ))}
         </ul>
+      )}
+      {more && (
+        <Button variant="outline" disabled={loadingMore} onClick={loadMore}>
+          {loadingMore ? "Loading more…" : "Load more"}
+        </Button>
       )}
     </div>
   );
