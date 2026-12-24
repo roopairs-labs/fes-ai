@@ -21,6 +21,7 @@ import { orderErrorText } from "./order-errors";
 import { showToast } from "@/lib/toasts";
 import { useView } from "@/lib/view";
 import { ManualCheckoutNote } from "./checkout-notice";
+import { formOwner, rebindForm } from "./form-owner";
 import type { EventExtras } from "./order-actions";
 import { OrderDetail } from "./order-detail";
 import { OrderFilters } from "./order-filters";
@@ -131,17 +132,19 @@ function OrdersPanel() {
     }
   }
 
-  /* Switching workspaces closes whatever was open from the old one, in the
-     same render, so nothing can be sent against the wrong team. A form
-     opened before the first answer binds to the first workspace seen. */
+  /* Signing out, or another person or workspace showing up, closes whatever
+     was open, in the same render, so an unsent request never follows its
+     author to the next person on a shared tablet or to the wrong team. */
   const workspaceId = overview?.workspaceId ?? null;
+  const signedOut = !authLoading && !isAuthenticated;
   const [bound, setBound] = useState<string | null>(null);
-  if (workspaceId !== null && workspaceId !== bound) {
-    if (bound !== null) {
+  const binding = rebindForm(bound, formOwner(overview), signedOut);
+  if (binding.bound !== bound) {
+    if (binding.close) {
       setSelectedId(null);
       setSession(null);
     }
-    setBound(workspaceId);
+    setBound(binding.bound);
   }
 
   const orders = list.results;
@@ -229,8 +232,6 @@ function OrdersPanel() {
       });
     }
   };
-
-  const signedOut = !authLoading && !isAuthenticated;
 
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6">

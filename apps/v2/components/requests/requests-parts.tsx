@@ -38,6 +38,12 @@ export type RequestRow = {
   mine: boolean;
 };
 
+/** The request still open for `owner` (person and workspace), or null once
+ *  someone else is signed in, nobody is, or the workspace changed. */
+export function ownedId(opened: { id: string; owner: string } | null, owner: string | null): string | null {
+  return opened !== null && opened.owner === owner ? opened.id : null;
+}
+
 export type StatusFilter = ServiceRequestStatus | "all" | "open";
 
 export const FILTERS: { value: StatusFilter; label: string }[] = [

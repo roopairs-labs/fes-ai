@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { filterRequests, nextStatuses, RequestDetail, RequestsList, type RequestRow } from "./requests-parts";
+import { filterRequests, nextStatuses, ownedId, RequestDetail, RequestsList, type RequestRow } from "./requests-parts";
 
 const text = (markup: string) =>
   markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
@@ -71,5 +71,18 @@ describe("requests page", () => {
     expect(nextStatuses(row({ status: "completed" }), "member")).toEqual([]);
     expect(nextStatuses(row({ status: "completed", mine: false }), "owner")).toContain("submitted");
     expect(nextStatuses(row({}), "owner")).not.toContain("draft");
+  });
+});
+
+describe("an opened request on a shared tablet", () => {
+  const opened = { id: "r1", owner: "w:ann@acme.com" };
+  test("stays open for the person and workspace that opened it", () => {
+    expect(ownedId(opened, "w:ann@acme.com")).toBe("r1");
+  });
+  test("is forgotten on sign-out, a new person, or a workspace switch", () => {
+    expect(ownedId(opened, null)).toBeNull();
+    expect(ownedId(opened, "w:ben@acme.com")).toBeNull();
+    expect(ownedId(opened, "w2:ann@acme.com")).toBeNull();
+    expect(ownedId(null, "w:ann@acme.com")).toBeNull();
   });
 });
