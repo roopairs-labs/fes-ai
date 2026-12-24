@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "@whirl/backend/convex/_generated/api";
@@ -47,6 +47,15 @@ export const LockedThread = memo(function LockedThread({
      whatever an edit or retry names come from the same snapshot. */
   const snapshot = useLockedTranscript(threadId);
   const messages = snapshot?.messages;
+  /* The snapshot on screen, for the row handlers. Written in a layout
+     effect, so it is always the committed (rendered) one by the time a
+     click can land. Reading it here, rather than closing over `snapshot`,
+     keeps the handlers' identity stable, so the memoized rows don't all
+     re-render whenever any row changes (thread-view.tsx MessageRow). */
+  const committed = useRef(snapshot);
+  useLayoutEffect(() => {
+    committed.current = snapshot;
+  }, [snapshot]);
   const actions = useLockedMessageActions();
   /* Rollback only ever deletes rows, so it reads nothing and works on
      ciphertext exactly as it does on prose — a locked thread keeps its
@@ -61,19 +70,20 @@ export const LockedThread = memo(function LockedThread({
      like a send does (lib/locked/send-history.ts). */
   const handleRetry = useCallback(
     (message: ChatMessage) => {
-      if (!snapshot) {
+      const rendered = committed.current;
+      if (!rendered) {
         showToast(LOCKED_HISTORY_LOADING);
         return;
       }
       void actions
-        .retry(threadId, message, snapshot)
+        .retry(threadId, message, rendered)
         .catch((error: unknown) =>
           showToast(
             error instanceof Error ? error.message : "FES AI cannot retry.",
           ),
         );
     },
-    [actions, threadId, snapshot],
+    [actions, threadId],
   );
 
   /* The editor snapshots what it is editing as it opens; the save names
@@ -81,13 +91,17 @@ export const LockedThread = memo(function LockedThread({
      instead of overwritten. */
   const handleEditStart = useCallback(
     (message: ChatMessage): LockedEditSnapshot =>
-      snapshotLockedEdit(snapshot ?? { messages: [], revision: undefined }, message.id),
-    [snapshot],
+      snapshotLockedEdit(
+        committed.current ?? { messages: [], revision: undefined },
+        message.id,
+      ),
+    [],
   );
 
   const handleEdit = useCallback(
     async (message: ChatMessage, content: string, opened?: unknown) => {
-      if (!snapshot) {
+      const rendered = committed.current;
+      if (!rendered) {
         showToast(LOCKED_HISTORY_LOADING);
         throw new Error("Locked transcript still loading");
       }
@@ -96,7 +110,7 @@ export const LockedThread = memo(function LockedThread({
           threadId,
           message.id,
           content,
-          snapshot,
+          rendered,
           opened as LockedEditSnapshot | undefined,
         );
       } catch (error) {
@@ -113,7 +127,7 @@ export const LockedThread = memo(function LockedThread({
         throw error;
       }
     },
-    [actions, threadId, snapshot],
+    [actions, threadId],
   );
 
   const handleRollback = useCallback(

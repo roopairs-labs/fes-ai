@@ -6,6 +6,7 @@ import type { ChatMessage } from "@/lib/messages";
 
 import {
   type LockedSnapshot,
+  keepIfUnchanged,
   openTranscriptSnapshot,
   reuseOpenedRow,
   snapshotLockedEdit,
@@ -135,5 +136,44 @@ describe("an opened row is reused only when nothing about it changed", () => {
   test("same opened content and same fields: the previous object is handed back", () => {
     const before = row("u", "user", "hi", 5);
     expect(reuseOpenedRow(before, { ...before, content: "sealed" }, "hi")).toBe(before);
+  });
+});
+
+describe("unchanged rows keep their identity across a new page array", () => {
+  test("fresh nested objects with the same values still reuse the opened row", () => {
+    const before = {
+      ...row("a", "assistant", "opened", 5),
+      status: "complete",
+      attachments: [{ name: "plan.png" }],
+    } as unknown as ChatMessage;
+    // The subscription re-delivered the page: new objects, same values.
+    const delivered = {
+      ...row("a", "assistant", "sealed", 5),
+      status: "complete",
+      attachments: [{ name: "plan.png" }],
+    } as unknown as ChatMessage;
+    expect(reuseOpenedRow(before, delivered, "opened")).toBe(before);
+  });
+
+  test("a page update that changed nothing keeps the very same snapshot", () => {
+    const a = row("u", "user", "hi", 1);
+    const b = row("a", "assistant", "yo", 2);
+    const previous: LockedSnapshot = Object.freeze({ messages: [a, b], revision: 4 });
+    const same: LockedSnapshot = Object.freeze({ messages: [a, b], revision: 4 });
+    expect(keepIfUnchanged(previous, same)).toBe(previous);
+  });
+
+  test("one row changed, or the revision moved: the new snapshot, other rows still shared", () => {
+    const a = row("u", "user", "hi", 1);
+    const b = row("a", "assistant", "yo", 2);
+    const previous: LockedSnapshot = Object.freeze({ messages: [a, b], revision: 4 });
+    const changed: LockedSnapshot = Object.freeze({
+      messages: [a, row("a", "assistant", "yo!", 3)],
+      revision: 5,
+    });
+    const next = keepIfUnchanged(previous, changed);
+    expect(next).toBe(changed);
+    expect(next.messages[0]).toBe(a);
+    expect(keepIfUnchanged(previous, Object.freeze({ messages: [a, b], revision: 5 }))).not.toBe(previous);
   });
 });

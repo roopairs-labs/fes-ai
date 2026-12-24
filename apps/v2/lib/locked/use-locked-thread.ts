@@ -22,6 +22,7 @@ import {
 } from "./keyring";
 import {
   clearLockedTurn,
+  beginLockedTurn,
   runLockedTurn,
   stopLockedTurn,
   useLockedTurns,
@@ -32,6 +33,7 @@ import { titleFromPrompt } from "./thread-lock";
 import {
   type LockedEditSnapshot,
   type LockedSnapshot,
+  keepIfUnchanged,
   openTranscriptSnapshot,
   reuseOpenedRow,
   snapshotLockedEdit,
@@ -131,7 +133,7 @@ export function useOpenedMessages(
           return reuseOpenedRow(byId.get(message.id), message, content);
         },
       });
-      if (next) setSnapshot(next);
+      if (next) setSnapshot((current) => keepIfUnchanged(current, next));
     })();
 
     return () => {
@@ -269,6 +271,9 @@ export function useLockedMessageActions() {
       let settledElsewhere = false;
       let outputTokens: number | undefined;
       let durationMs: number | undefined;
+      /* Running from here, before the token is fetched, so Stop pressed
+         while it is on its way aborts the turn before any request. */
+      const controller = beginLockedTurn(assistantId);
 
       try {
         if (rejection) throw new Error(rejection);
@@ -289,7 +294,7 @@ export function useLockedMessageActions() {
           messages: wire,
           token,
           ...(attemptId ? { attemptId } : {}),
-        });
+        }, controller);
         settledElsewhere = result.settled === true;
         text = result.text;
         failure = result.error;
@@ -297,10 +302,15 @@ export function useLockedMessageActions() {
         outputTokens = result.outputTokens;
         durationMs = result.durationMs;
       } catch (cause) {
-        failure =
-          cause instanceof Error
-            ? cause.message
-            : "FES AI cannot generate this reply. Try again.";
+        if (controller.signal.aborted) {
+          // Stopped while getting ready: a stop, not a failure.
+          stopped = true;
+        } else {
+          failure =
+            cause instanceof Error
+              ? cause.message
+              : "FES AI cannot generate this reply. Try again.";
+        }
       }
 
       const hasText = text.trim().length > 0;

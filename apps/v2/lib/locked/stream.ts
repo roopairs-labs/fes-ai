@@ -91,6 +91,19 @@ export function stopLockedTurn(assistantId: string): string {
   return turns.get(assistantId)?.text ?? "";
 }
 
+/**
+ * Register a turn as running before anything is awaited (the token, the
+ * policy check), so Stop pressed during that wait has a controller to
+ * abort. Hand the result to runLockedTurn, which then sends nothing if it
+ * was already stopped.
+ */
+export function beginLockedTurn(assistantId: string): AbortController {
+  const controller = new AbortController();
+  controllers.set(assistantId, controller);
+  patch(assistantId, { text: "", reasoning: "", started: false });
+  return controller;
+}
+
 export function isLockedTurnRunning(assistantId: string): boolean {
   return controllers.has(assistantId);
 }
@@ -160,11 +173,17 @@ export type LockedTurnRequest = {
  */
 export async function runLockedTurn(
   request: LockedTurnRequest,
+  /** From beginLockedTurn, when the caller had to wait before this. */
+  begun?: AbortController,
 ): Promise<LockedTurnResult> {
   const { assistantId } = request;
-  const controller = new AbortController();
-  controllers.set(assistantId, controller);
-  patch(assistantId, { text: "", reasoning: "", started: false });
+  const controller = begun ?? beginLockedTurn(assistantId);
+  /* Stopped while the caller was still getting ready (a token on its way):
+     nothing has been sent, and nothing will be. */
+  if (controller.signal.aborted) {
+    controllers.delete(assistantId);
+    return { text: turns.get(assistantId)?.text ?? "", stopped: true };
+  }
 
   let outputTokens: number | undefined;
   let durationMs: number | undefined;

@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
+import { jsonEqual } from "@/lib/json-equal";
 import type { ChatMessage } from "@/lib/messages";
 
 /* A locked thread's transcript revision (threads.transcriptRevision) as this
@@ -71,17 +72,43 @@ export function reuseOpenedRow(
   return { ...delivered, content };
 }
 
+/* By value, not by reference: Convex hands back fresh objects (phases,
+   attachments) for every row of a page on any update, and those must not
+   count as changes, or every row of the page re-renders. */
 function sameExceptContent(a: ChatMessage, b: ChatMessage): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   keys.delete("content");
   for (const key of keys) {
     if (
-      (a as Record<string, unknown>)[key] !== (b as Record<string, unknown>)[key]
+      !jsonEqual(
+        (a as Record<string, unknown>)[key],
+        (b as Record<string, unknown>)[key],
+      )
     ) {
       return false;
     }
   }
   return true;
+}
+
+/**
+ * The previous snapshot itself when the new one holds the very same row
+ * objects in the same order and the same revision, so a page update that
+ * changed nothing hands React nothing new to render.
+ */
+export function keepIfUnchanged(
+  previous: LockedSnapshot | undefined,
+  next: LockedSnapshot,
+): LockedSnapshot {
+  if (
+    previous &&
+    previous.revision === next.revision &&
+    previous.messages.length === next.messages.length &&
+    previous.messages.every((row, index) => row === next.messages[index])
+  ) {
+    return previous;
+  }
+  return next;
 }
 
 /** What a locked edit names as "the chat I edited", taken from the rendered

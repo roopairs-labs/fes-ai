@@ -2,7 +2,12 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { runLockedTurn } from "./stream";
+import {
+  beginLockedTurn,
+  isLockedTurnRunning,
+  runLockedTurn,
+  stopLockedTurn,
+} from "./stream";
 
 /* The tab's reading of /locked-stream. A "settled" line means another tab
    retried this reply (or it already settled): the turn reports it so the
@@ -58,5 +63,47 @@ describe("locked stream terminal events", () => {
     const result = await runLockedTurn({ ...request, assistantId: "a3" });
     expect(result.settled).toBeUndefined();
     expect(result.text).toBe("Hello");
+  });
+});
+
+describe("Stop while the token is still on its way", () => {
+  test("the turn is running (stoppable) before the token arrives", () => {
+    const controller = beginLockedTurn("early");
+    expect(isLockedTurnRunning("early")).toBe(true);
+    stopLockedTurn("early");
+    expect(controller.signal.aborted).toBe(true);
+    expect(isLockedTurnRunning("early")).toBe(false);
+  });
+
+  test("stopped during token acquisition: no request is sent, the turn reports stopped", async () => {
+    let fetched = 0;
+    globalThis.fetch = (async () => {
+      fetched += 1;
+      return new Response("");
+    }) as unknown as typeof fetch;
+    // What drive does: register the turn, then wait for the token.
+    const controller = beginLockedTurn("a-stop");
+    let deliver!: (token: string) => void;
+    const token = new Promise<string>((resolve) => {
+      deliver = resolve;
+    });
+    const running = (async () =>
+      runLockedTurn({ ...request, assistantId: "a-stop", token: await token }, controller))();
+    stopLockedTurn("a-stop"); // Stop pressed while the token is pending
+    deliver("token");
+    const result = await running;
+    expect(fetched).toBe(0);
+    expect(result.stopped).toBe(true);
+    expect(result.error).toBeUndefined();
+    expect(isLockedTurnRunning("a-stop")).toBe(false);
+  });
+
+  test("not stopped: the begun controller carries the request as before", async () => {
+    serve([{ t: "delta", v: "hi" }, { t: "done", outputTokens: 1, durationMs: 2 }]);
+    const controller = beginLockedTurn("a-go");
+    const result = await runLockedTurn({ ...request, assistantId: "a-go" }, controller);
+    expect(result.text).toBe("hi");
+    expect(result.stopped).toBeUndefined();
+    expect(sentBodies).toHaveLength(1);
   });
 });
