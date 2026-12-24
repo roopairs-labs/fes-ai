@@ -92,6 +92,17 @@ async function orders(client: Awaited<ReturnType<typeof fixture>>["bob"]) {
   ).page;
 }
 describe("team procurement", () => {
+  test("a page never returns more than 100 orders, however many a caller asks for", async () => {
+    const { workspaceId, bob, args } = await fixture();
+    for (let i = 0; i < 101; i++) await bob.mutation(request, { ...args, requestKey: `bulk-order-${i}` });
+    for (const numItems of [1000, 101]) {
+      const page = await bob.query(listOrders, { workspaceId, paginationOpts: { numItems, cursor: null } });
+      expect([numItems, page.page.length, page.isDone]).toEqual([numItems, 100, false]);
+    }
+    const one = await bob.query(listOrders, { workspaceId, paginationOpts: { numItems: 0, cursor: null } });
+    expect(one.page.length).toBeLessThanOrEqual(1);
+  });
+
   test("receipt links resolve only for current team members, even off the first page", async () => {
     const { t, seat, workspaceId, elsewhere, alice, bob, chris, args } = await fixture();
     const id = await bob.mutation(request, args);

@@ -27,6 +27,12 @@ async function actorName(ctx: MutationCtx, userId: string) {
   return seat?.name?.trim().slice(0, 100) || seat?.email || "Team member";
 }
 
+/** Orders pages hold 1 to 100 rows, whatever a caller asks for. */
+const MAX_ORDERS_PAGE = 100;
+function pageSize(requested: number): number {
+  return Number.isFinite(requested) ? Math.min(MAX_ORDERS_PAGE, Math.max(1, Math.floor(requested))) : MAX_ORDERS_PAGE;
+}
+
 export const overview = query({
   args: {},
   handler: async (ctx) => {
@@ -52,7 +58,7 @@ export const listOrders = query({
       .query("purchaseOrders")
       .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
       .order("desc")
-      .paginate(args.paginationOpts);
+      .paginate({ ...args.paginationOpts, numItems: pageSize(args.paginationOpts.numItems) });
     const abandoned = role === "owner" ? await abandonedOn(ctx, result.page) : new Set<string>();
     return {
       ...result,

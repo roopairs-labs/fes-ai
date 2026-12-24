@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
-import { nextServiceJobKey } from "./validators";
+import { MAX_STATUS_HISTORY, nextServiceJobKey } from "./validators";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 
@@ -270,6 +270,34 @@ for (const mode of ["public", "invite_only"] as const) {
       const late = await ben.mutation(cancel, { id: second, expectedRevision: 1 }).catch((error: unknown) => error);
       expect((late as { data?: unknown }).data).toMatchObject({ code: "STALE", revision: 2 });
       expect(await history(second)).toEqual(["submitted:alice", "completed:admin"]);
+    });
+
+    test("status history stops growing at its cap with a plain message, and nothing is saved", async () => {
+      const t = convexTest(schema, modules);
+      const { acme } = await seed(t);
+      const { create, get, updateStatus } = api.serviceRequests.requests;
+      const alice = t.withIdentity(who("alice"));
+      const id = await alice.mutation(create, form(acme));
+      // Fill the history to one below the cap directly, then take the last allowed step.
+      await t.run(async (ctx) => {
+        const row = (await ctx.db.get(id!))!;
+        const filler = Array.from({ length: MAX_STATUS_HISTORY - 2 }, (_, i) => ({
+          status: (i % 2 ? "contacted" : "scheduled") as "contacted" | "scheduled",
+          at: Date.now(),
+          by: "alice",
+          note: "x".repeat(500),
+        }));
+        await ctx.db.patch(id!, { statusHistory: [...row.statusHistory, ...filler], status: filler.at(-1)!.status });
+      });
+      const before = (await alice.query(get, { id: id! }))!;
+      const next = before.status === "contacted" ? "scheduled" : "contacted";
+      await alice.mutation(updateStatus, { id: id!, status: next, expectedRevision: MAX_STATUS_HISTORY - 1 });
+      await expect(
+        alice.mutation(updateStatus, { id: id!, status: "completed", expectedRevision: MAX_STATUS_HISTORY }),
+      ).rejects.toThrow(/too many status changes/);
+      const after = (await alice.query(get, { id: id! }))!;
+      expect(after.statusHistory).toHaveLength(MAX_STATUS_HISTORY);
+      expect(after.status).toBe(next);
     });
 
     test("a status that changed away and back still counts as changed", async () => {

@@ -189,6 +189,14 @@ export function isAdminRole(role: TeamRole): boolean {
   return role === "owner" || role === "admin";
 }
 
+/** A request's status history stops growing here, so a long-lived request
+ *  (or a scripted toggle loop) can't push its row toward the 1 MiB document
+ *  limit, where every later write would fail. 100 entries with 500-character
+ *  notes stay far below it. */
+export const MAX_STATUS_HISTORY = 100;
+export const STATUS_HISTORY_FULL_MESSAGE =
+  "This request has too many status changes to save another. Start a new request for this job.";
+
 export const TERMINAL_STATUSES: readonly ServiceRequestStatus[] = ["completed", "cancelled"];
 
 /** Who may move a request to a new status. The creator and admins+ may;

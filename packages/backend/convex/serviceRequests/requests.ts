@@ -14,6 +14,8 @@ import {
   statusChangeProblem,
   statusChangeVersion,
   type ServiceRequestStatus,
+  MAX_STATUS_HISTORY,
+  STATUS_HISTORY_FULL_MESSAGE,
 } from "./validators";
 
 /* Service requests for a team workspace. Every function requires a member
@@ -279,6 +281,9 @@ async function changeStatus(
   if (version === "reload") throw new ConvexError({ code: "RELOAD", message: RELOAD_MESSAGE });
   if (version !== "apply") {
     throw new ConvexError({ code: "STALE", message: STALE_MESSAGE, revision: requestRevision(row) });
+  }
+  if (history.length >= MAX_STATUS_HISTORY) {
+    throw new ConvexError({ code: "INVALID", message: STATUS_HISTORY_FULL_MESSAGE });
   }
   const problem = statusChangeProblem({ role: member.role, isCreator, from: row.status, to });
   if (problem) {
