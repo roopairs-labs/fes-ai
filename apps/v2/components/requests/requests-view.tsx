@@ -5,6 +5,7 @@ import { useMutation } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
+import { WorkspaceModulePage } from "@/components/workspace-module-page";
 import { TeamPageFrame } from "@/components/team/team-parts";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useTeamMember } from "@/lib/team-context";
@@ -13,6 +14,14 @@ import { RequestDetail, RequestsList, type RequestRow, type StatusFilter } from 
 
 /** /requests: the team's service requests, newest activity first. */
 export function RequestsView() {
+  return (
+    <WorkspaceModulePage module="requests">
+      <RequestsPanel />
+    </WorkspaceModulePage>
+  );
+}
+
+function RequestsPanel() {
   const member = useTeamMember();
   const rows = useOptionalQuery(api.serviceRequests.requests.list, member ? {} : "skip", "service-requests") as
     | RequestRow[]

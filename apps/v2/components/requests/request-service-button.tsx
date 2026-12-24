@@ -10,6 +10,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import { ICON_ACTION } from "@/components/thread/fes/listing-row";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { threadIdFromPath } from "@/lib/team-access";
+import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { useTeamMember } from "@/lib/team-context";
 import { RequestRecorded, RequestServiceForm, type RequestPrefill } from "./request-service-form";
 
@@ -25,18 +26,20 @@ export function newRequestKey(): string {
   return crypto.randomUUID();
 }
 
+type RequestServiceProps = { company: ServiceRequestCompany; prefill?: RequestPrefill };
+
 /* "Request service" on a Service Company row. Only team members see it
    (no provider or no workspace, no button: shared transcripts and tests
    stay as they were). The dialog and its mutation mount only once it's opened, bound to
    the workspace it opened in; a workspace change closes it, and the server
    refuses a submission that arrives after one. */
-export function RequestServiceButton({
-  company,
-  prefill,
-}: {
-  company: ServiceRequestCompany;
-  prefill?: RequestPrefill;
-}) {
+export function RequestServiceButton(props: RequestServiceProps) {
+  const access = useWorkspaceModules();
+  if (access.kind !== "ready" || !access.requests) return null;
+  return <GrantedRequestServiceButton {...props} />;
+}
+
+function GrantedRequestServiceButton({ company, prefill }: RequestServiceProps) {
   const member = useTeamMember();
   const [openedIn, setOpenedIn] = useState<string | null>(null);
   const workspaceId = boundWorkspace(openedIn, member);
