@@ -7,6 +7,7 @@ import {
 } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
 import { drainQueuedMessages } from "./messageQueue";
@@ -25,6 +26,7 @@ import {
   messageStatusValidator,
   phaseValidator,
   questionAnswerValidator,
+  type MessagePhase,
   sendOptionsValidator,
   skillMentionValidator,
 } from "./validators";
@@ -1055,6 +1057,27 @@ export const answerQuestionPhase = mutationGeneric({
   },
 });
 
+/**
+ * An image phase's `storageIds` say which stored files it shows, and a lock
+ * or purge trusts them (uploads/ownership.ts releaseThreadFiles), so only
+ * the server writes them. A client's are dropped; an image phase that keeps
+ * the same images as one already on the row keeps that phase's ids.
+ */
+function withServerImageFiles(phases: MessagePhase[], current: MessagePhase[] | undefined): MessagePhase[] {
+  const known = new Map<string, Id<"_storage">[]>();
+  for (const phase of current ?? []) {
+    if (phase.kind === "image" && phase.images && phase.storageIds) {
+      known.set(JSON.stringify(phase.images), phase.storageIds);
+    }
+  }
+  return phases.map((phase) => {
+    if (phase.kind !== "image") return phase;
+    const { storageIds: _fromClient, ...rest } = phase;
+    const kept = phase.images ? known.get(JSON.stringify(phase.images)) : undefined;
+    return kept ? { ...rest, storageIds: kept } : rest;
+  });
+}
+
 export const updateAssistantMessage = mutationGeneric({
   args: {
     threadId: v.id("threads"),
@@ -1095,7 +1118,7 @@ export const updateAssistantMessage = mutationGeneric({
       patch.status = status;
     }
     if (phases !== undefined) {
-      patch.phases = phases;
+      patch.phases = withServerImageFiles(phases, message.phases);
     }
 
     await ctx.db.patch(messageId, patch);

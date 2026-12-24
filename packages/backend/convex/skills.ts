@@ -161,7 +161,7 @@ export const create = mutation({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
     // Branding files must be the caller's own uploads (uploads/ownership.ts).
-    await claimUploads(ctx, identity.subject, [args.logoId, args.bannerId]);
+    await claimUploads(ctx, identity.subject, [args.logoId, args.bannerId], { branding: true });
     const author = normalizeAuthor(args.author);
     const verified =
       author.toLowerCase() === VERIFIED_AUTHOR &&
@@ -223,7 +223,7 @@ export const update = mutation({
     await claimUploads(ctx, identity.subject, [
       args.logoId !== row.logoId ? args.logoId : undefined,
       args.bannerId !== row.bannerId ? args.bannerId : undefined,
-    ]);
+    ], { branding: true });
     let logoId = row.logoId;
     if (args.logoId && args.logoId !== row.logoId) {
       if (row.logoId) await deleteStoredFileIfOwned(ctx, row.userId, row.logoId);

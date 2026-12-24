@@ -27,6 +27,10 @@ export const uploadTables = {
     /** Set once a file is in more than MAX_TRACKED_THREADS chats. A lock or
      *  purge then never deletes its bytes. */
     threadsOverflow: v.optional(v.boolean()),
+    /** Set once the file is claimed as an integration or skill logo or
+     *  banner. A lock or purge never deletes it (releaseThreadFiles); the
+     *  branding code frees it when the logo or banner is replaced. */
+    branding: v.optional(v.boolean()),
   })
     .index("by_storage", ["storageId"])
     .index("by_sweepable", ["attachedAt", "queuedHolds", "claimedAt"]),
