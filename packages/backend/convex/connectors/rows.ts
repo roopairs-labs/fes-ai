@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -8,6 +8,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { MAX_MCP_SERVERS_PER_USER, SERVER_LIMIT_MESSAGE } from "../mcpServers";
 import { assertStillAllowed, isStillAllowed } from "../membership/guard";
 import { curatedToolkit } from "./catalog";
 import { COMPOSIO_API_BASE } from "./composioApi";
@@ -103,13 +104,40 @@ export const getRow = internalQuery({
   handler: async (ctx, { serverId }) => ctx.db.get(serverId),
 });
 
-/** Create (or find) the user's row for a toolkit picked in Settings. */
+/** Whether a new row fits under the per-user server cap. Counts every one
+ *  of the user's rows (custom servers, store installs, connectors), the same
+ *  count `mcpServers.addServer` uses. */
+async function hasRoomForNewRow(ctx: QueryCtx, userId: string): Promise<boolean> {
+  const rows = await ctx.db
+    .query("mcpServers")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .take(MAX_MCP_SERVERS_PER_USER);
+  return rows.length < MAX_MCP_SERVERS_PER_USER;
+}
+
+/**
+ * Read-only pre-check for `flow.connect`, run before any Composio call: true
+ * when the user already has a row for this toolkit (a reconnect, never new)
+ * or a new row fits under the cap. `ensureConnectorRow` checks again in its
+ * own transaction.
+ */
+export const connectorRowAllowed = internalQuery({
+  args: { userId: v.string(), toolkit: v.string() },
+  handler: async (ctx, { userId, toolkit }): Promise<boolean> =>
+    (await findConnectorRow(ctx, userId, toolkit)) !== null || (await hasRoomForNewRow(ctx, userId)),
+});
+
+/** Create (or find) the user's row for a toolkit picked in Settings. An
+ *  existing row is returned as is; a new one must fit under the cap. */
 export const ensureConnectorRow = internalMutation({
   args: { userId: v.string(), toolkit: v.string(), name: v.string() },
   handler: async (ctx, args): Promise<Id<"mcpServers">> => {
     await assertStillAllowed(ctx, args.userId);
     const existing = await findConnectorRow(ctx, args.userId, args.toolkit);
     if (existing) return existing._id;
+    if (!(await hasRoomForNewRow(ctx, args.userId))) {
+      throw new ConvexError(SERVER_LIMIT_MESSAGE);
+    }
     const now = Date.now();
     return ctx.db.insert("mcpServers", {
       userId: args.userId,

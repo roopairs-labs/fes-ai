@@ -369,10 +369,12 @@ export const installInternal = internalMutation({
       throw new Error("That integration isn't available right now.");
     }
 
+    // Bounded like addServer: below the cap this reads every row, so the
+    // duplicate check is complete; at the cap the install is refused anyway.
     const servers = await ctx.db
       .query("mcpServers")
       .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
+      .take(MAX_MCP_SERVERS_PER_USER);
     if (servers.some((s) => s.integrationId === args.id)) {
       throw new Error("You already have this integration installed.");
     }
