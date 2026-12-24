@@ -1,6 +1,6 @@
 import { jsonSchema, tool } from "ai";
 
-import type { SearchSource } from "./search";
+import { frameWebData, type SearchSource } from "./search";
 
 export type ExaContentResult = {
   id?: string;
@@ -163,7 +163,22 @@ export function createWebFetchTool({
         callIdx,
       });
 
-      return { pages };
+      return frameWebData(
+        "fetchUrl",
+        pages
+          .map((page, index) =>
+            [
+              `[${index + 1}] ${page.title}`,
+              `URL: ${page.url}`,
+              page.author ? `Author: ${page.author}` : "",
+              page.publishedDate ? `Published: ${page.publishedDate}` : "",
+              page.error ? `Error: ${page.error}` : page.text || "(no readable text)",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          )
+          .join("\n\n"),
+      );
     },
   });
 }

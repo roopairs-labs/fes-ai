@@ -3,9 +3,15 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { code } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";
-import { Streamdown, type PluginConfig, type StreamdownProps } from "streamdown";
+import {
+  defaultRehypePlugins,
+  Streamdown,
+  type PluginConfig,
+  type StreamdownProps,
+} from "streamdown";
 import "katex/dist/katex.min.css";
 
+import { firstPartyImageOrigins, rehypeImageGate } from "@/lib/image-safety";
 import { cn } from "@/lib/utils";
 import { LinkSafetyDialog } from "./link-safety-dialog";
 import { TABLE_COMPONENTS } from "./markdown-table";
@@ -39,6 +45,17 @@ const CONTROLS: NonNullable<StreamdownProps["controls"]> = {
   table: false,
   mermaid: false,
 };
+
+/* Streamdown's own raw/sanitize/harden chain, then the image gate: an image
+   loads on render with no click, so only our own origins may load; any
+   other image becomes a "Image from host" link through link safety
+   (lib/image-safety.ts). */
+const REHYPE_PLUGINS: NonNullable<StreamdownProps["rehypePlugins"]> = [
+  defaultRehypePlugins.raw,
+  defaultRehypePlugins.sanitize,
+  defaultRehypePlugins.harden,
+  [rehypeImageGate, { allowedOrigins: firstPartyImageOrigins() }],
+];
 
 /* Link safety is on by Streamdown default — we only swap its built-in
    modal (broken backdrop, invalid DOM nesting) for the app's Dialog. */
@@ -112,6 +129,7 @@ export const Markdown = memo(function Markdown({
       controls={CONTROLS}
       components={TABLE_COMPONENTS}
       linkSafety={LINK_SAFETY}
+      rehypePlugins={REHYPE_PLUGINS}
       lineNumbers={false}
       className={cn(
         /* w-full matters: the message column aligns items-start, so without
