@@ -8,6 +8,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { closeArtifactPanel } from "@/lib/artifact-panel";
 import type { AttachmentUpload } from "@/lib/attachments";
 import { setComposerDraft } from "@/lib/composer-draft";
+import { chatFaceOffersSetup } from "@/lib/module-preferences";
 import {
   finishComposerPrefill,
   stashComposerPrefill,
@@ -51,6 +52,7 @@ import type {
 } from "./composer";
 import { HomeFooter } from "./home-footer";
 import { HomeGreeting, HomeSuggestions } from "./home-intro";
+import { ModuleSetupOffer } from "./module-setup/module-setup-offer";
 import { IncognitoToggle } from "./incognito-toggle";
 import { QuoteSelectionPopover } from "./quote-selection";
 import { ThreadPrefetcher } from "./thread-prefetcher";
@@ -696,6 +698,18 @@ export function ChatView({
                   {...TRIM_FADE}
                   className="pointer-events-auto"
                 >
+                  {/* Signed-in members who never picked their sidebar get
+                      one quiet chip here; it never stands in the composer's
+                      way and is gone for good once they choose. */}
+                  {chatFaceOffersSetup({
+                    inThread,
+                    incognito: incognito.enabled,
+                    signedIn: isAuthenticated,
+                  }) && (
+                    <SectionErrorBoundary label="Sidebar setup" variant="compact">
+                      <ModuleSetupOffer />
+                    </SectionErrorBoundary>
+                  )}
                   <SectionErrorBoundary label="Suggestions" variant="compact">
                     <HomeSuggestions onPick={sendStarter} />
                   </SectionErrorBoundary>

@@ -21,6 +21,7 @@ import { ToggleSwitch } from "../toggle-switch";
 import { ChoiceCapsules } from "./choice-capsules";
 import { PreferencesField } from "./preferences-field";
 import { SettingsCard, SettingsHeader, SettingsRow } from "./settings-rows";
+import { SidebarModulesCard } from "./sidebar-modules-card";
 
 const THEME_OPTIONS: { value: Theme; label: string; icon: Icon }[] = [
   { value: "light", label: "Light", icon: IconSunFilled },
@@ -79,6 +80,8 @@ export function GeneralSection() {
             />
           </SettingsRow>
         </SettingsCard>
+
+        <SidebarModulesCard />
 
         <SettingsCard>
           <SettingsRow
