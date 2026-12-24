@@ -9,7 +9,7 @@ import { TeamPageFrame } from "@/components/team/team-parts";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useTeamMember } from "@/lib/team-context";
 import { useOptionalQuery } from "@/lib/use-optional-query";
-import { RequestDetail, RequestsList, type RequestRow, type StatusFilter } from "./requests-parts";
+import { ownedId, RequestDetail, RequestsList, type RequestRow, type StatusFilter } from "./requests-parts";
 
 /** /requests: the team's service requests, newest activity first. */
 export function RequestsView() {
@@ -19,7 +19,13 @@ export function RequestsView() {
     | undefined;
   const updateStatus = useMutation(api.serviceRequests.requests.updateStatus);
   const [filter, setFilter] = useState<StatusFilter>("open");
-  const [openId, setOpenId] = useState<string | null>(null);
+  /* An opened request belongs to the person and workspace that opened it.
+     Signing out, a new person on a shared tablet or a workspace switch
+     forgets it, so it never pops back open for someone else. */
+  const owner = member ? `${member.workspaceId}:${member.email}` : null;
+  const [opened, setOpened] = useState<{ id: string; owner: string } | null>(null);
+  const openId = ownedId(opened, owner);
+  if (opened !== null && openId === null) setOpened(null);
   const open = rows?.find((row) => row._id === openId) ?? null;
 
   return (
@@ -30,12 +36,12 @@ export function RequestsView() {
       {rows === undefined ? (
         <p className="text-sm text-muted-foreground">Loading requests</p>
       ) : (
-        <RequestsList rows={rows} filter={filter} onFilter={setFilter} onOpen={(row) => setOpenId(row._id)} />
+        <RequestsList rows={rows} filter={filter} onFilter={setFilter} onOpen={(row) => owner && setOpened({ id: row._id, owner })} />
       )}
       <Dialog
         open={open !== null}
         onOpenChange={(next) => {
-          if (!next) setOpenId(null);
+          if (!next) setOpened(null);
         }}
       >
         <DialogContent className="top-0 right-0 left-auto h-dvh w-full max-w-md translate-x-0 overflow-y-auto rounded-none p-5 data-open:zoom-in-100 data-closed:zoom-out-100">

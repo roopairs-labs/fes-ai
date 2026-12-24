@@ -27,7 +27,8 @@ import {
   type Viewer,
 } from "./order-model";
 import { ReconcilePanel } from "./reconcile-panel";
-import { RequestForm } from "./request-form";
+import { formOwner, rebindForm } from "./form-owner";
+import { editDraft, RequestForm } from "./request-form";
 import type { PurchaseOrder } from "./use-orders";
 
 /* What purchasing promises a person: only the moves they're allowed, a
@@ -523,5 +524,75 @@ describe("reconciling a stuck checkout", () => {
       ),
     );
     expect(shown).toContain("Cancelled by Olive Owner Reconciled");
+  });
+});
+
+/* The panel's own render step: rebind, and close whatever was open when the
+   owner changes. Each step is one overview answer plus the sign-in state. */
+type Seen = { overview?: { workspaceId: string; userId: string }; signedOut?: boolean };
+
+function replay(steps: Seen[], formOpen = true) {
+  let bound: string | null = null;
+  let open = formOpen;
+  const trail: boolean[] = [];
+  for (const step of steps) {
+    const next = rebindForm(bound, formOwner(step.overview), step.signedOut ?? false);
+    if (next.bound !== bound) {
+      if (next.close) open = false;
+      bound = next.bound;
+    }
+    trail.push(open);
+  }
+  return trail;
+}
+
+describe("an unsent request on a shared tablet", () => {
+  const ann = { workspaceId: "ws_1", userId: "user_ann" };
+  const ben = { workspaceId: "ws_1", userId: "user_ben" };
+
+  test("signing out closes Ann's form, so Ben signing in on the same team never sees it", () => {
+    expect(replay([{ overview: ann }, { signedOut: true }, {}, { overview: ben }])).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  test("a direct switch to someone else on the same team closes it", () => {
+    expect(replay([{ overview: ann }, { overview: ben }])).toEqual([true, false]);
+  });
+
+  test("a workspace switch still closes it", () => {
+    expect(replay([{ overview: ann }, { overview: { ...ann, workspaceId: "ws_2" } }])).toEqual([true, false]);
+  });
+
+  test("a query that is only loading keeps the draft", () => {
+    expect(replay([{ overview: ann }, {}, {}, { overview: ann }])).toEqual([true, true, true, true]);
+  });
+
+  test("a chat handoff that lands before sign-in waits for whoever signs in", () => {
+    expect(replay([{ signedOut: true }, {}, { overview: ann }, { overview: ann }])).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+});
+
+describe("a request that is sending", () => {
+  test("its fields hold still until the answer comes back", () => {
+    const draft = { ...EMPTY_DRAFT, url: HOME_DEPOT, title: "Drill" };
+    expect(editDraft(draft, "title", "Drill bits", true)).toBe(draft);
+    expect(editDraft(draft, "title", "Drill bits", false)).toEqual({ ...draft, title: "Drill bits" });
+  });
+
+  test("an idle form is editable", () => {
+    const html = renderToStaticMarkup(
+      <RequestForm initial={EMPTY_DRAFT} onSubmit={async () => {}} onCancel={() => {}} />,
+    );
+    expect(html).not.toContain("readOnly");
+    expect(html).not.toContain("readonly");
   });
 });

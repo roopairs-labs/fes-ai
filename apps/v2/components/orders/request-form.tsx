@@ -23,6 +23,16 @@ import {
    only files the request. Nobody is charged and nothing is ordered until an
    approver buys it by hand on the store's site. */
 
+/** The draft after one field edit. A locked draft (a send in flight) stays put. */
+export function editDraft<K extends keyof RequestDraft>(
+  draft: RequestDraft,
+  key: K,
+  value: RequestDraft[K],
+  locked: boolean,
+): RequestDraft {
+  return locked ? draft : { ...draft, [key]: value };
+}
+
 export function RequestForm({
   initial,
   droppedUrl,
@@ -42,8 +52,10 @@ export function RequestForm({
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  /* Once sent, the fields hold still until the answer comes back, so what's
+     on screen is exactly what was filed, even after a quick Enter. */
   const set = <K extends keyof RequestDraft>(key: K, value: RequestDraft[K]) => {
-    setDraft((current) => ({ ...current, [key]: value }));
+    setDraft((current) => editDraft(current, key, value, saving));
     if (errors[key]) setErrors((current) => ({ ...current, [key]: undefined }));
   };
 
@@ -91,6 +103,7 @@ export function RequestForm({
           onChange={(event) => set("url", event.target.value)}
           placeholder="https://www.homedepot.com/p/..."
           maxLength={ORDER_LIMITS.url}
+          readOnly={saving}
           aria-invalid={errors.url ? true : undefined}
         />
       </Field>
@@ -101,6 +114,7 @@ export function RequestForm({
           onChange={(event) => set("title", event.target.value)}
           placeholder="Replacement door gasket, 24 x 30"
           maxLength={ORDER_LIMITS.title}
+          readOnly={saving}
           aria-invalid={errors.title ? true : undefined}
         />
       </Field>
@@ -111,6 +125,7 @@ export function RequestForm({
             inputMode="numeric"
             value={draft.quantity}
             onChange={(event) => set("quantity", event.target.value.replace(/\D/g, "").slice(0, 3))}
+            readOnly={saving}
             aria-invalid={errors.quantity ? true : undefined}
           />
         </Field>
@@ -120,6 +135,7 @@ export function RequestForm({
             value={draft.maxPrice}
             onChange={(event) => set("maxPrice", event.target.value)}
             placeholder="$0.00"
+            readOnly={saving}
             aria-invalid={errors.maxPrice ? true : undefined}
           />
         </Field>
@@ -132,6 +148,7 @@ export function RequestForm({
           onChange={(event) => set("shipTo", event.target.value.slice(0, ORDER_LIMITS.shipTo))}
           placeholder="Store name, street, city, state, ZIP"
           maxLength={ORDER_LIMITS.shipTo}
+          readOnly={saving}
           aria-invalid={errors.shipTo ? true : undefined}
           className={TEXTAREA_CLASS}
         />
@@ -142,6 +159,7 @@ export function RequestForm({
           value={draft.po}
           onChange={(event) => set("po", event.target.value)}
           maxLength={ORDER_LIMITS.po}
+          readOnly={saving}
           aria-invalid={errors.po ? true : undefined}
         />
       </Field>
