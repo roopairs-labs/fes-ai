@@ -147,6 +147,7 @@ Each moves to `decideThreadAccess` (or a viewer-specific variant) with an owner/
 
 - Anyone but the owner gets `sharing/viewer.ts` `formatMessageForViewer`: id, role, text, time, status and attachment names, sizes and types. No phases (reasoning, tools, search, artifact internals), no model, cost, token, memory or stream metadata, no mention chips, no storage URL, inline data or extracted text.
 - Attachments download through `GET /sharing/attachment?messageId&attachmentId` with the Clerk bearer token. Every request re-runs the membership gate and `decideThreadAccess`, and the file streams as a download with `Cache-Control: no-store`, `nosniff` and no referrer. No reusable Convex storage URL reaches a reader. The route answers 404 while the flag is off, owner included.
+- Hardening: HEAD (which Convex routes to the GET handler) answers from storage metadata without loading the file; files over 25 MB get 413 (the composer caps uploads at 20 MB); `Content-Type` comes from an allowlist and falls back to `application/octet-stream` (HTML, SVG, XML and scripts always do); `filename` is an ASCII fallback with quotes, semicolons, backslashes, CR/LF, control characters and any path stripped, and `filename*` is RFC 5987 encoded; a per-person fixed window allows 60 requests a minute, then 429 with `Retry-After` (counter table `sharingDownloadWindows`, pruned as it goes; no rate limiter component is installed).
 
 ## 5. Existing share links
 
@@ -160,7 +161,7 @@ How legacy links are revoked today, and the gap:
 - There is no per-artifact revoke: only deleting the artifact or the chat kills its token.
 - Mitigation on this branch: audience responses never include these tokens (readers get `shortId: null`).
 - [proposal] Make `unshareThread` also clear the artifact tokens `shareThread` minted, and add a per-artifact "stop sharing". This changes owner behavior, so it needs David.
-- Fixed here (pre-existing bug): `shareThread` checked `lock` but not `incognito`; it now refuses incognito chats.
+- Fixed here (pre-existing bug): `shareThread` checked `lock` but not `incognito`; it now refuses incognito chats. Tokens minted on incognito chats before this fix no longer redeem (`getSharedThread` returns null) or fork (`forkSharedThread` refuses).
 
 ## 6. Announcement before admin read turns on
 
@@ -229,3 +230,21 @@ Before later slices:
 - **Guest token handling.** Raw tokens in logs, referrers or analytics. Mitigation: hash at rest, no logging, `Referrer-Policy: no-referrer` on the accept page, tests from beta-core-sources P0 rows.
 - **Stale identity.** Webhook mirror lag after an email change lets a guest keep access briefly. Mitigation: re-check the mirror on each guest read; documented freshness window.
 - **Merge collisions.** Schema spreads and `_generated` are merged at integration by the lead. Mitigation: all additions optional and in `sharing/tables.ts` plus three thread fields; new thread indexes staged.
+
+## 12. Storage provenance (pre-existing gap, fixed on this branch)
+
+Convex upload URLs carry no owner, and `sendUserMessage`, `messageQueue.enqueue`, `attachmentMarkdown.convert` and `transcription.transcribe` accepted any storage id. Storage URLs embed the id and share pages hand some out, so a caller could attach, read back as markdown, or (through transcription, which deletes the clip) delete another person's file.
+- New table `uploads` (storageId, userId, claimedAt; index `by_storage`) in `uploads/tables.ts`; `uploads/ownership.ts` `claimUploads` runs in all four entry points before any read or write.
+- A file with a row must belong to the caller. A file with no row is claimed by the first caller only while it is fresh (created within 24 hours, from `_storage` metadata). Older unclaimed files are refused (`ATTACHMENT_EXPIRED`), so ids learned from old links can't be claimed.
+- Grace path: no client change. The composer uploads, converts and sends in one session, so current and old clients keep working; a draft older than 24 hours has to attach its file again. Server-generated images are never sent back by clients; one learned from a share page could be claimed within its first day, which exposes nothing that page didn't.
+- Attachments with no storage id (inline data, external URLs) are untouched.
+
+## 13. Intentional behavior changes that ship with the flag off
+
+Everything else on this branch is inert until `FES_THREAD_AUDIENCES` is on. These five change live behavior on purpose:
+1. `threads:shareThread` refuses incognito chats, and old tokens on incognito chats stop redeeming and forking (section 5).
+2. `membership/members:remove` deactivates the person's team rows in the same mutation (no teams exist in production yet, so nothing changes until teams ship).
+3. Storage provenance checks in send, enqueue, document conversion and transcription (section 12).
+4. `GET`/`HEAD`/`OPTIONS /sharing/attachment` exist but answer 404 (preflight 204) while the flag is off.
+5. The message queue asks for `manage` instead of `post`; both are owner only today, so this is a label, not a change in who can use it.
+

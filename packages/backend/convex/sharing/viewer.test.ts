@@ -6,6 +6,12 @@ import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { addTeamMember, isTeamMember, teamIdsFor } from "./teams";
+import {
+  DOWNLOADS_PER_WINDOW,
+  MAX_DOWNLOAD_BYTES,
+  contentDisposition,
+  safeContentType,
+} from "./viewer";
 
 /* Review fixes (GPT-6.2 on 1fc9b46): what a non-owner reader receives, the
    attachment download route, legacy /visual tokens, team grants on seat
@@ -129,6 +135,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("reader payload", () => {
@@ -294,5 +301,121 @@ describe("legacy share links", () => {
       await failure(t.withIdentity(as("ann")).mutation(api.threads.shareThread, { threadId })),
     ).toContain("You cannot share an incognito chat.");
     expect((await t.run(async (ctx) => ctx.db.get(threadId)))?.shareId).toBeUndefined();
+  });
+});
+
+describe("download hardening", () => {
+  const path = (messageId: string, attachmentId = "att_1") =>
+    `/sharing/attachment?messageId=${messageId}&attachmentId=${attachmentId}`;
+
+  async function addAttachment(
+    t: T,
+    threadId: Id<"threads">,
+    file: { name: string; type: string; bytes: BlobPart },
+  ) {
+    return await t.run(async (ctx) => {
+      const storageId = await ctx.storage.store(new Blob([file.bytes]));
+      return await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "user",
+        content: "see file",
+        createdAt: 5,
+        updatedAt: 5,
+        attachments: [{ id: "att_1", name: file.name, size: 1, type: file.type, storageId }],
+      });
+    });
+  }
+
+  test("HEAD answers from metadata with no body", async () => {
+    vi.stubEnv("FES_THREAD_AUDIENCES", "on");
+    const { t, userMessage } = await world();
+    const head = await t.withIdentity(as("cat")).fetch(path(userMessage), { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("Content-Length")).toBe("21");
+    expect(await head.text()).toBe("");
+  });
+
+  test("files over the size bound are refused", async () => {
+    vi.stubEnv("FES_THREAD_AUDIENCES", "on");
+    const { t, threadId } = await world();
+    const big = await addAttachment(t, threadId, {
+      name: "huge.bin",
+      type: "application/pdf",
+      bytes: new Uint8Array(MAX_DOWNLOAD_BYTES + 1),
+    });
+    expect((await t.withIdentity(as("cat")).fetch(path(big))).status).toBe(413);
+  });
+
+  test("unknown or runnable types go out as octet-stream, with a safe filename", async () => {
+    vi.stubEnv("FES_THREAD_AUDIENCES", "on");
+    const { t, threadId } = await world();
+    const html = await addAttachment(t, threadId, {
+      name: '../a"b\r\nX-Evil: 1;.html',
+      type: "text/html",
+      bytes: "<script>alert(1)</script>",
+    });
+    const response = await t.withIdentity(as("cat")).fetch(path(html));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/octet-stream");
+    const disposition = response.headers.get("Content-Disposition")!;
+    expect(disposition).not.toMatch(/[\r\n]/);
+    expect(disposition).toBe(
+      `attachment; filename="a_bX-Evil: 1_.html"; filename*=UTF-8''a%22bX-Evil%3A%201%3B.html`,
+    );
+  });
+
+  test("safeContentType and contentDisposition", () => {
+    expect(safeContentType("text/csv; charset=utf-8")).toBe("text/csv");
+    expect(safeContentType("IMAGE/PNG")).toBe("image/png");
+    for (const risky of ["text/html", "image/svg+xml", "application/javascript", "text/xml", ""]) {
+      expect(safeContentType(risky)).toBe("application/octet-stream");
+    }
+    expect(contentDisposition("C:\\docs\\report (final)*.pdf")).toBe(
+      `attachment; filename="report (final)*.pdf"; filename*=UTF-8''report%20%28final%29%2A.pdf`,
+    );
+    expect(contentDisposition("Devis été.pdf")).toBe(
+      `attachment; filename="Devis _t_.pdf"; filename*=UTF-8''Devis%20%C3%A9t%C3%A9.pdf`,
+    );
+    expect(contentDisposition("/\r\n")).toBe(`attachment; filename="attachment"; filename*=UTF-8''attachment`);
+  });
+
+  test("a per-person rate limit answers 429 past the window budget", async () => {
+    vi.stubEnv("FES_THREAD_AUDIENCES", "on");
+    const { t, userMessage } = await world();
+    vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    const cat = t.withIdentity(as("cat"));
+    for (let i = 0; i < DOWNLOADS_PER_WINDOW; i += 1) {
+      expect((await cat.fetch(path(userMessage), { method: "HEAD" })).status).toBe(200);
+    }
+    const limited = await cat.fetch(path(userMessage));
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    // Someone else has their own budget.
+    expect((await t.withIdentity(as("ann")).fetch(path(userMessage), { method: "HEAD" })).status).toBe(200);
+  });
+});
+
+describe("legacy tokens on incognito chats", () => {
+  test("an old token on an incognito chat no longer redeems or forks", async () => {
+    const { t } = await world();
+    await t.run(async (ctx) =>
+      ctx.db.insert("threads", {
+        userId: "ann",
+        title: "Scratch",
+        createdAt: 1,
+        updatedAt: 1,
+        incognito: true,
+        shareId: "oldincognito1",
+      }),
+    );
+    expect(
+      await t.withIdentity(as("gus")).query(api.threads.getSharedThread, { shareId: "oldincognito1" }),
+    ).toBeNull();
+    expect(
+      await failure(
+        t.withIdentity(as("gus")).mutation(api.threads.forkSharedThread, { shareId: "oldincognito1" }),
+      ),
+    ).toContain("This shared conversation isn't available.");
   });
 });

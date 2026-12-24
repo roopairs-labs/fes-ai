@@ -75,6 +75,8 @@ export const transcribe = action({
   handler: async (ctx, { clip, mimeType }): Promise<{ text: string }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
+    // Only the caller's own fresh clip can be read and deleted (uploads/ownership.ts).
+    await ctx.runMutation(internal.uploads.ownership.claimForCaller, { storageIds: [clip] });
 
     const openRouterKey = await resolveOpenRouterKey(ctx, identity.subject);
     if (!openRouterKey.ok) {

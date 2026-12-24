@@ -54,6 +54,7 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "folders.ts": { tag: "OWNER", compare: 1 },
   "serviceRequests/requests.ts": { tag: "OWNER", threadUserId: 1 }, // links a request to the creator's own chat
 
+  "uploads/ownership.ts": { tag: "RESOURCE", compare: 1 }, // who uploaded a stored file
   "memory.ts": { tag: "RESOURCE", compare: 3 },
   "customSkills.ts": { tag: "RESOURCE", compare: 1 },
   "skills.ts": { tag: "RESOURCE", compare: 1 },
