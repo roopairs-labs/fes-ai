@@ -195,16 +195,26 @@ async function getOwnedThread(ctx: any, threadId: string) {
   return { thread, userId };
 }
 
-/** Most rows the deprecated array-shaped sidebar query returns. */
-const LEGACY_SIDEBAR_LIMIT = 500;
+/**
+ * Most threads one sidebar or folder page reads, whatever the client asks
+ * for (the client asks for 100 or 50). A fixed read budget per page: each
+ * row is a small thread document plus its formatThread lookups. A page a
+ * reactive subscription has already journaled keeps its range (endCursor)
+ * and can grow past this as threads land inside it.
+ */
+export const THREAD_PAGE_MAX = 100;
+
+function cappedPage<T extends { numItems: number }>(opts: T): T {
+  return { ...opts, numItems: Math.max(1, Math.min(opts.numItems, THREAD_PAGE_MAX)) };
+}
 
 /**
- * DEPRECATED: the pre-pagination sidebar shape (`{}` in, every thread out as
- * an array), kept so a frontend built before `listPage` keeps working: tabs
- * left open across a deploy, and Vercel Instant Rollback, which repoints the
- * web app at an older build while this Convex deployment stays live. Now
- * bounded to the LEGACY_SIDEBAR_LIMIT most recently active threads. The
- * current frontend uses `listPage`. Remove in a later release, once no
+ * DEPRECATED: the pre-pagination sidebar (`{}` in, every thread out as an
+ * array), kept byte-for-byte as it was before `listPage` so a frontend built
+ * before it keeps working: tabs left open across a deploy, and Vercel
+ * Instant Rollback, which repoints the web app at an older build while this
+ * Convex deployment stays live. Deliberately unbounded, exactly as before.
+ * The current frontend uses `listPage`. Remove in a later release, once no
  * deployed frontend calls it.
  */
 export const listForCurrentUser = queryGeneric({
@@ -214,12 +224,15 @@ export const listForCurrentUser = queryGeneric({
     const threads = await ctx.db
       .query("threads")
       .withIndex("by_user_updated_at", (q: any) => q.eq("userId", userId))
-      .order("desc")
-      .take(LEGACY_SIDEBAR_LIMIT);
+      .collect();
+
+    // Incognito threads never surface in history: they exist only to back the
+    // live ephemeral session and are purged on exit / next load.
+    const sorted = threads
+      .filter((thread: any) => !thread.incognito)
+      .sort((a: any, b: any) => b.updatedAt - a.updatedAt);
     return await Promise.all(
-      threads
-        .filter((thread: any) => !thread.incognito)
-        .map((thread: any) => formatThread(ctx, thread)),
+      sorted.map((thread: any) => formatThread(ctx, thread)),
     );
   },
 });
@@ -250,7 +263,7 @@ export const listPage = queryGeneric({
       .query("threads")
       .withIndex("by_user_updated_at", (q: any) => q.eq("userId", userId))
       .order("desc")
-      .paginate(paginationOpts);
+      .paginate(cappedPage(paginationOpts));
 
     // Incognito threads never surface in history: they exist only to back the
     // live ephemeral session and are purged on exit / next load.
@@ -316,7 +329,7 @@ export const listFolderPage = queryGeneric({
       .query("threads")
       .withIndex("by_folder_updated_at", (q: any) => q.eq("folderId", folderId))
       .order("desc")
-      .paginate(paginationOpts);
+      .paginate(cappedPage(paginationOpts));
     const visible = result.page.filter(
       (thread: any) => thread.userId === userId && !thread.incognito,
     );
@@ -367,6 +380,15 @@ export const getManyForCurrentUser = queryGeneric({
 
 /** Most title hits searchTitles returns. */
 const TITLE_SEARCH_LIMIT = 50;
+/**
+ * Rows searchTitles reads before filtering. Locked and incognito threads
+ * can't be excluded inside the search index (a search filter only does
+ * equality, and "no lock" / "not incognito" each span several stored
+ * values), so it over-fetches and filters afterward. Up to
+ * TITLE_SEARCH_SCAN - TITLE_SEARCH_LIMIT hidden rows can outrank real hits
+ * without crowding any out; a fixed read budget either way.
+ */
+const TITLE_SEARCH_SCAN = 250;
 
 /**
  * The caller's threads whose title matches, best match first, off the
@@ -374,6 +396,12 @@ const TITLE_SEARCH_LIMIT = 50;
  * history, without paging the sidebar through it. Locked threads are
  * skipped (the server only holds their placeholder title; a tab with the
  * key matches their real title locally), as are incognito ones.
+ *
+ * Matching is Convex full-text: whole words, the last one as a prefix
+ * ("comp" finds "Compressor warranty", "ressor" does not). The search modal
+ * also substring-matches the threads the sidebar has already loaded and
+ * shows the union of both, so a mid-word fragment still finds recent
+ * threads; older ones answer to word prefixes only.
  */
 export const searchTitles = queryGeneric({
   args: { query: v.string() },
@@ -386,10 +414,11 @@ export const searchTitles = queryGeneric({
       .withSearchIndex("search_title", (q: any) =>
         q.search("title", text).eq("userId", userId),
       )
-      .take(TITLE_SEARCH_LIMIT);
+      .take(TITLE_SEARCH_SCAN);
     return await Promise.all(
       hits
         .filter((thread: any) => !thread.incognito && !thread.lock)
+        .slice(0, TITLE_SEARCH_LIMIT)
         .map((thread: any) => formatThread(ctx, thread)),
     );
   },

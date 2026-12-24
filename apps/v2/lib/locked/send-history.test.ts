@@ -6,7 +6,6 @@ import type { ChatMessage } from "../messages";
 import { lockedSendHistory } from "./send-history";
 import {
   isTranscriptChanged,
-  latestUpdatedAt,
   retryWhileTranscriptChanges,
 } from "./transcript-retry";
 
@@ -33,11 +32,6 @@ describe("a locked send waits for the whole history", () => {
 });
 
 describe("lock and unlock retry a stale read", () => {
-  test("latestUpdatedAt takes the newest write, falling back to createdAt", () => {
-    expect(latestUpdatedAt([message("a", 5, 9), message("b", 12), message("c", 3, 4)])).toBe(12);
-    expect(latestUpdatedAt([])).toBe(0);
-  });
-
   test("retries only on TRANSCRIPT_CHANGED, at most three attempts", async () => {
     const changed = Object.assign(new Error("x"), { data: { code: "TRANSCRIPT_CHANGED" } });
     let calls = 0;

@@ -65,10 +65,11 @@ export function ThreadFilesMenu({ threadId }: { threadId: string }) {
   const artifacts = useQuery(api.threads.getThreadArtifacts, {
     threadId: threadId as Id<"threads">,
   }) as ThreadArtifacts | undefined;
-  /* Recent uploads from the live transcript plus older ones from a bounded
-     server scan (lib/thread-attachments.ts), so the pill doesn't depend on
-     how far the transcript has been scrolled. */
-  const attachments = useThreadAttachments(threadId);
+  /* Uploads from the server, a page of messages at a time, newest first
+     (lib/thread-attachments.ts): not tied to how far the transcript has
+     scrolled. Older pages load on "Load older files". */
+  const { attachments, canLoadOlder, loadingOlder, loadOlder } =
+    useThreadAttachments(threadId);
 
   const openAttachment = (attachment: {
     name: string;
@@ -86,7 +87,9 @@ export function ThreadFilesMenu({ threadId }: { threadId: string }) {
   const documents = artifacts?.documents ?? [];
   const visualizations = artifacts?.visualizations ?? [];
   const count = documents.length + visualizations.length + attachments.length;
-  if (count === 0) return null;
+  /* A long thread whose recent messages hold no files still offers the
+     pill, so older uploads stay one click away. */
+  if (count === 0 && !canLoadOlder) return null;
 
   return (
     <>
@@ -97,9 +100,11 @@ export function ThreadFilesMenu({ threadId }: { threadId: string }) {
         >
           <IconStack2 size={15} stroke={2} />
           Files
-          <span className="text-[11.5px]/4 text-muted-foreground/70">
-            {count}
-          </span>
+          {count > 0 && (
+            <span className="text-[11.5px]/4 text-muted-foreground/70">
+              {count}
+            </span>
+          )}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" sideOffset={6} className="w-64 p-1">
           {visualizations.length > 0 && (
@@ -183,6 +188,19 @@ export function ThreadFilesMenu({ threadId }: { threadId: string }) {
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>
+          )}
+          {canLoadOlder && (
+            <DropdownMenuItem
+              className={`${ITEM} text-muted-foreground`}
+              disabled={loadingOlder}
+              closeOnClick={false}
+              onClick={loadOlder}
+            >
+              <IconPaperclip size={15} className="text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">
+                {loadingOlder ? "Loading older files" : "Load older files"}
+              </span>
+            </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>

@@ -798,6 +798,18 @@ describe("folders, pins, attachments and title search", () => {
     const hits = await t.withIdentity(ANN).query(api.threads.searchTitles, { query: "compressor" });
     expect(hits.map((x: { id: string }) => x.id)).toEqual([ids.old]);
 
+    // More hidden matches than a page of results: the real hit still shows.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 60; i += 1) {
+        await ctx.db.insert("threads", {
+          userId: "ann", title: "Compressor", createdAt: BASE, updatedAt: BASE,
+          ...(i % 2 === 0 ? { incognito: true } : { lock }),
+        });
+      }
+    });
+    const crowded = await t.withIdentity(ANN).query(api.threads.searchTitles, { query: "compressor" });
+    expect(crowded.map((x: { id: string }) => x.id)).toEqual([ids.old]);
+
     const many = await t.withIdentity(ANN).query(api.threads.getManyForCurrentUser, {
       threadIds: [ids.cats, ids.old, ids.hidden],
     });
@@ -821,102 +833,174 @@ describe("lock and unlock refuse a transcript that changed mid-read", () => {
         lock: LOCK,
         lockedTitle: "sealed-title",
       });
-      const m1 = await ctx.db.insert("messages", {
-        threadId, userId: "ann", role: "user", content: "c1", sealed: true, createdAt: BASE, updatedAt: BASE,
+      const a = await ctx.db.insert("messages", {
+        threadId, userId: "ann", role: "user", content: "cA", sealed: true, createdAt: BASE, updatedAt: 100,
       });
-      const m2 = await ctx.db.insert("messages", {
-        threadId, userId: "ann", role: "assistant", content: "c2", sealed: true, status: "complete",
-        createdAt: BASE, updatedAt: BASE + 5,
+      const b = await ctx.db.insert("messages", {
+        threadId, userId: "ann", role: "assistant", content: "cB", sealed: true, status: "complete",
+        createdAt: BASE + 1, updatedAt: 100,
       });
-      return { threadId, m1, m2 };
+      return { threadId, a, b };
     });
   }
 
-  test("removeLock: a turn added after the read is refused and nothing is written", async () => {
+  test("removeLock: a row edited between two page reads is refused even though a later row is newer", async () => {
     const t = setup();
     await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
-    const { threadId, m1, m2 } = await seedLocked(t);
-    const bodies = [
-      { messageId: m1, content: "plain 1" },
-      { messageId: m2, content: "plain 2" },
-    ];
-    // Another tab adds a turn after this client read the two rows.
+    const { threadId, a, b } = await seedLocked(t);
+    // Page 1 reads A at updatedAt 100.
+    const readA = 100;
+    // A is edited at 200, then B at 300, before page 2 is read.
     await t.run(async (ctx) => {
-      await ctx.db.insert("messages", {
-        threadId, userId: "ann", role: "user", content: "c3", sealed: true, createdAt: BASE + 10, updatedAt: BASE + 10,
-      });
+      await ctx.db.patch(a, { content: "cA-edited", updatedAt: 200 });
+      await ctx.db.patch(b, { content: "cB-edited", updatedAt: 300 });
     });
-    expect(
-      await code(t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, { threadId, title: "T", bodies, latestUpdatedAt: BASE + 5 })),
-    ).toBe("TRANSCRIPT_CHANGED");
-    const after = await t.run(async (ctx) => ({ thread: await ctx.db.get(threadId), m1: await ctx.db.get(m1) }));
-    expect(after.thread?.lock).toBeDefined();
-    expect(after.m1).toMatchObject({ content: "c1", sealed: true });
-  });
-
-  test("removeLock: a row edited after the read is refused; a current read succeeds", async () => {
-    const t = setup();
-    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
-    const { threadId, m1, m2 } = await seedLocked(t);
-    const bodies = [
-      { messageId: m1, content: "plain 1" },
-      { messageId: m2, content: "plain 2" },
-    ];
-    await t.run(async (ctx) => ctx.db.patch(m1, { content: "c1-edited", updatedAt: BASE + 50 }));
-    expect(
-      await code(t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, { threadId, title: "T", bodies, latestUpdatedAt: BASE + 5 })),
-    ).toBe("TRANSCRIPT_CHANGED");
-
-    await t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, {
-      threadId,
-      title: "Real title",
-      bodies: [{ messageId: m1, content: "plain 1 edited" }, { messageId: m2, content: "plain 2" }],
-      latestUpdatedAt: BASE + 50,
-    });
-    const after = await t.run(async (ctx) => ({ thread: await ctx.db.get(threadId), m1: await ctx.db.get(m1) }));
-    expect(after.thread?.lock).toBeUndefined();
-    expect(after.thread?.title).toBe("Real title");
-    expect(after.m1).toMatchObject({ content: "plain 1 edited" });
-    expect(after.m1?.sealed).toBeUndefined();
-  });
-
-  test("removeLock: an old client without latestUpdatedAt still gets the coverage check", async () => {
-    const t = setup();
-    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
-    const { threadId, m1 } = await seedLocked(t);
+    // Page 2 reads B at 300. The newest write the client saw is 300, so a
+    // max-based check would pass and overwrite A with stale text.
+    const readB = 300;
     expect(
       await code(
         t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, {
           threadId,
           title: "T",
-          bodies: [{ messageId: m1, content: "plain 1" }],
+          bodies: [
+            { messageId: a, content: "plain A (stale)", updatedAt: readA },
+            { messageId: b, content: "plain B", updatedAt: readB },
+          ],
         }),
       ),
     ).toBe("TRANSCRIPT_CHANGED");
+    const after = await t.run(async (ctx) => ({ thread: await ctx.db.get(threadId), a: await ctx.db.get(a) }));
+    expect(after.thread?.lock).toBeDefined();
+    expect(after.a).toMatchObject({ content: "cA-edited", sealed: true });
   });
 
-  test("lockThread: an edit after the read is refused", async () => {
+  test("lockThread: the same edit between page reads is refused", async () => {
     const t = setup();
     await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
-    const { threadId, m1 } = await t.run(async (ctx) => {
+    const { threadId, a, b } = await t.run(async (ctx) => {
       const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Plain", createdAt: BASE, updatedAt: BASE });
-      const m1 = await ctx.db.insert("messages", {
-        threadId, userId: "ann", role: "user", content: "hello", createdAt: BASE, updatedAt: BASE,
+      const a = await ctx.db.insert("messages", {
+        threadId, userId: "ann", role: "user", content: "A", createdAt: BASE, updatedAt: 100,
       });
-      return { threadId, m1 };
+      const b = await ctx.db.insert("messages", {
+        threadId, userId: "ann", role: "user", content: "B", createdAt: BASE + 1, updatedAt: 100,
+      });
+      return { threadId, a, b };
     });
-    await t.run(async (ctx) => ctx.db.patch(m1, { content: "hello again", updatedAt: BASE + 9 }));
+    await t.run(async (ctx) => {
+      await ctx.db.patch(a, { content: "A edited", updatedAt: 200 });
+      await ctx.db.patch(b, { content: "B edited", updatedAt: 300 });
+    });
     expect(
       await code(
         t.withIdentity(ANN).mutation(api.lockedThreads.lockThread, {
           threadId,
           lock: LOCK,
           lockedTitle: "sealed",
-          bodies: [{ messageId: m1, content: "sealed-hello" }],
-          latestUpdatedAt: BASE,
+          bodies: [
+            { messageId: a, content: "sealed-A-stale", updatedAt: 100 },
+            { messageId: b, content: "sealed-B", updatedAt: 300 },
+          ],
         }),
       ),
     ).toBe("TRANSCRIPT_CHANGED");
-    expect((await t.run(async (ctx) => ctx.db.get(threadId)))?.lock).toBeUndefined();
+    const after = await t.run(async (ctx) => ({ thread: await ctx.db.get(threadId), a: await ctx.db.get(a) }));
+    expect(after.thread?.lock).toBeUndefined();
+    expect(after.a).toMatchObject({ content: "A edited" });
+  });
+
+  test("removeLock: a turn added after the read is refused and nothing is written", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
+    const { threadId, a, b } = await seedLocked(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("messages", {
+        threadId, userId: "ann", role: "user", content: "cC", sealed: true, createdAt: BASE + 10, updatedAt: 400,
+      });
+    });
+    expect(
+      await code(
+        t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, {
+          threadId,
+          title: "T",
+          bodies: [
+            { messageId: a, content: "plain A", updatedAt: 100 },
+            { messageId: b, content: "plain B", updatedAt: 100 },
+          ],
+        }),
+      ),
+    ).toBe("TRANSCRIPT_CHANGED");
+    expect((await t.run(async (ctx) => ctx.db.get(threadId)))?.lock).toBeDefined();
+  });
+
+  test("removeLock: a current read succeeds, and an old client without versions still gets coverage", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
+    const { threadId, a, b } = await seedLocked(t);
+    expect(
+      await code(
+        t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, {
+          threadId,
+          title: "T",
+          bodies: [{ messageId: a, content: "plain A" }],
+        }),
+      ),
+    ).toBe("TRANSCRIPT_CHANGED");
+
+    await t.withIdentity(ANN).mutation(api.lockedThreads.removeLock, {
+      threadId,
+      title: "Real title",
+      bodies: [
+        { messageId: a, content: "plain A", updatedAt: 100 },
+        { messageId: b, content: "plain B", updatedAt: 100 },
+      ],
+    });
+    const after = await t.run(async (ctx) => ({ thread: await ctx.db.get(threadId), a: await ctx.db.get(a) }));
+    expect(after.thread?.lock).toBeUndefined();
+    expect(after.thread?.title).toBe("Real title");
+    expect(after.a).toMatchObject({ content: "plain A" });
+    expect(after.a?.sealed).toBeUndefined();
+  });
+});
+
+describe("team roster: removed seats never crowd out active ones", () => {
+  test("1,001 removed seats ahead of them, the caller (isYou) and a teammate still list", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      const workspaceId = await ctx.db.insert("workspaces", {
+        name: "Acme HVAC",
+        ownerUserId: "ann",
+        createdAt: BASE,
+        kind: "company",
+      });
+      // Historical removed seats, all older than the active ones.
+      for (let i = 0; i < 1001; i += 1) {
+        await ctx.db.insert("memberships", {
+          workspaceId,
+          userId: `gone-${i}`,
+          email: `gone${i}@acme.test`,
+          role: "member",
+          status: "removed",
+          createdAt: BASE,
+          updatedAt: BASE,
+        });
+      }
+      for (const [userId, email, role] of [
+        ["ann", "ann@acme.test", "owner"],
+        ["cat", "cat@acme.test", "member"],
+      ] as const) {
+        await ctx.db.insert("memberships", {
+          workspaceId, userId, email, role, status: "active", createdAt: BASE + 1, updatedAt: BASE + 1,
+        });
+      }
+    });
+    const roster = await t.withIdentity(ANN).query(api.membership.members.list, {});
+    expect(roster.map((row: { email: string; isYou: boolean }) => [row.email, row.isYou])).toEqual([
+      ["ann@acme.test", true],
+      ["cat@acme.test", false],
+    ]);
+    const asCat = await t.withIdentity(CAT).query(api.membership.members.list, {});
+    expect(asCat.find((row: { isYou: boolean }) => row.isYou)?.email).toBe("cat@acme.test");
   });
 });

@@ -69,8 +69,8 @@ export function UsageSection() {
         </div>
         <UsageTable rows={rows} />
         <p className="px-1 text-[12.5px] text-muted-foreground">
-          The charts and request list cover your {USAGE_WINDOW} most recent
-          requests, not your full history.
+          The charts and request list cover up to your {USAGE_WINDOW} most
+          recent requests, not your full history.
         </p>
       </div>
     </>

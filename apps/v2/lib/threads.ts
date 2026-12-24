@@ -158,12 +158,20 @@ export const FOLDER_PAGE_SIZE = 50;
 /* One folder's threads: whatever of it the main listing has loaded, plus
    the folder's own pages (threads:listFolderPage), so it fills without the
    sidebar being scrolled that far. Subscribes only while `enabled` (the
-   folder is open). `loadMore` asks for the folder's next page. */
+   folder is open). `loadMore` asks for the folder's next page.
+   `complete` says `threads` is the folder's whole contents: its own pages
+   ran out, or the main listing has every page loaded. */
 export function useFolderThreads(
   folderId: string,
   listed: ThreadSummary[],
   enabled: boolean,
-): { threads: ThreadSummary[]; canLoadMore: boolean; loadMore: () => void } {
+): {
+  threads: ThreadSummary[];
+  complete: boolean;
+  canLoadMore: boolean;
+  loadMore: () => void;
+} {
+  const { exhausted: listingExhausted } = useThreadList(true);
   const { results, status, loadMore } = usePaginatedQuery(
     api.threads.listFolderPage,
     enabled ? { folderId: folderId as Id<"folders"> } : "skip",
@@ -182,6 +190,7 @@ export function useFolderThreads(
   );
   return {
     threads,
+    complete: listingExhausted || (enabled && status === "Exhausted"),
     canLoadMore: enabled && status === "CanLoadMore",
     loadMore: () => loadMore(FOLDER_PAGE_SIZE),
   };

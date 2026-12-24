@@ -136,3 +136,11 @@ export function mergeAttachments(
   }
   return out;
 }
+
+/** The count beside a folder: exact once its whole contents are known,
+ *  otherwise what has loaded so far with a "+", and nothing for a folder
+ *  that may hold threads none of which have loaded yet. */
+export function folderCountLabel(loaded: number, complete: boolean): string {
+  if (complete) return String(loaded);
+  return loaded > 0 ? `${loaded}+` : "";
+}

@@ -258,7 +258,10 @@ export function SearchModal({
           .includes(query),
       );
     /* Server title hits on threads the sidebar hasn't loaded join after
-       the local ones. */
+       the local ones. The two match differently: locally a substring of the
+       title, on the server Convex full-text (whole words, last one as a
+       prefix). The union keeps both: a mid-word fragment still finds any
+       loaded thread, and every thread answers to a word prefix. */
     const remote = (freshTitleHits ?? []).filter(
       (thread) => !pendingDeleteIds.has(thread.id),
     );

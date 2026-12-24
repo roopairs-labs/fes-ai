@@ -7,7 +7,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import type { ChatMessage } from "../messages";
 import { inReadingOrder } from "../paged-lists";
-import { latestUpdatedAt, retryWhileTranscriptChanges } from "./transcript-retry";
+import { retryWhileTranscriptChanges } from "./transcript-retry";
 import { clearThreadMessageCache } from "../message-cache";
 import { ANALYTICS_EVENTS, captureEvent } from "../posthog";
 import {
@@ -232,6 +232,7 @@ export function useLockActions() {
           read.map(async (message) => ({
             messageId: message.id as Id<"messages">,
             content: await seal(minted.contentKey, message.content),
+            updatedAt: message.updatedAt,
           })),
         );
         await lockThread({
@@ -239,7 +240,6 @@ export function useLockActions() {
           lock: minted.envelope,
           lockedTitle: await seal(minted.contentKey, title),
           bodies,
-          latestUpdatedAt: latestUpdatedAt(read),
         });
         return read;
       });
@@ -318,7 +318,7 @@ export function useLockActions() {
       const key = readKey(threadId);
       if (!key) throw new Error("Unlock this chat first.");
       /* Read, open, write; read again if another tab added or edited a
-         turn mid-read (the mutation checks coverage and the newest write). */
+         turn mid-read (the mutation checks coverage and each row's version). */
       const messages = await retryWhileTranscriptChanges(async () => {
         const [read, lockRow] = await Promise.all([
           readWholeTranscript(convex, threadId),
@@ -330,6 +330,7 @@ export function useLockActions() {
           read.map(async (message) => ({
             messageId: message.id as Id<"messages">,
             content: await openBody(key, message),
+            updatedAt: message.updatedAt,
           })),
         );
         const title = lockRow?.lockedTitle
@@ -341,7 +342,6 @@ export function useLockActions() {
           threadId: threadId as Id<"threads">,
           title,
           bodies,
-          latestUpdatedAt: latestUpdatedAt(read),
         });
         return read;
       });

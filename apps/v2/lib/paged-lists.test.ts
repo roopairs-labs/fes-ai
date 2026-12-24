@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   inReadingOrder,
+  folderCountLabel,
   keepThroughCheckpoint,
   mergeAttachments,
   loadedRows,
@@ -123,5 +124,14 @@ describe("Files pill rows", () => {
       { id: "a", name: "a.png", type: "image/png", url: "u-a" },
       { id: "b", name: "b.pdf", type: "application/pdf", url: "u-b" },
     ]);
+  });
+});
+
+describe("folder count", () => {
+  test("exact when complete, N+ while more may exist, blank when unknown", () => {
+    expect(folderCountLabel(7, true)).toBe("7");
+    expect(folderCountLabel(0, true)).toBe("0");
+    expect(folderCountLabel(7, false)).toBe("7+");
+    expect(folderCountLabel(0, false)).toBe("");
   });
 });

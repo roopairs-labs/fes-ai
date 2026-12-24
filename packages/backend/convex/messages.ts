@@ -519,19 +519,15 @@ export const listAttachmentsPage = queryGeneric({
   },
 });
 
-/** Most messages the deprecated array-shaped transcript query returns. */
-const LEGACY_TRANSCRIPT_LIMIT = 1000;
-
 /**
- * DEPRECATED: the pre-pagination transcript shape (`{ threadId }` in, the
- * messages oldest first as an array), kept so a frontend built before
- * `listPage` keeps working: tabs left open across a deploy, and Vercel
- * Instant Rollback, which repoints the web app at an older build while this
- * Convex deployment stays live. Now bounded to the newest
- * LEGACY_TRANSCRIPT_LIMIT messages. An old lock or unlock on a longer thread
- * is refused by the coverage checks in lockedThreads.ts rather than applied
- * partially. The current frontend uses `listPage`. Remove in a later
- * release, once no deployed frontend calls it.
+ * DEPRECATED: the pre-pagination transcript (`{ threadId }` in, every
+ * message oldest first as an array), kept exactly as it was before
+ * `listPage` so a frontend built before it keeps working: tabs left open
+ * across a deploy, and Vercel Instant Rollback, which repoints the web app
+ * at an older build while this Convex deployment stays live. Deliberately
+ * unbounded: an old locked send or retry must see the whole history. The
+ * current frontend uses `listPage`. Remove in a later release, once no
+ * deployed frontend calls it.
  */
 export const listForThread = queryGeneric({
   args: {
@@ -540,20 +536,27 @@ export const listForThread = queryGeneric({
   handler: async (ctx, { threadId }) => {
     await getOwnedThread(ctx, threadId);
 
-    const newestFirst = await ctx.db
+    const messages = await ctx.db
       .query("messages")
       .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .order("desc")
-      .take(LEGACY_TRANSCRIPT_LIMIT);
+      .collect();
     const hydrationCache = createMessageHydrationCache();
 
     return await Promise.all(
-      newestFirst
-        .reverse()
-        .map((message: any) => formatMessage(ctx, message, hydrationCache)),
+      messages.map((message: any) =>
+        formatMessage(ctx, message, hydrationCache),
+      ),
     );
   },
 });
+
+/**
+ * Most messages one transcript page reads, whatever the client asks for
+ * (the thread view asks for 100, a lock or unlock read for up to this).
+ * A fixed read budget per page; a journaled reactive page keeps its range
+ * (endCursor) and can grow past it as turns land inside it.
+ */
+export const MESSAGE_PAGE_MAX = 200;
 
 /**
  * A thread's messages, one page at a time, NEWEST FIRST.
@@ -575,7 +578,10 @@ export const listPage = queryGeneric({
       .query("messages")
       .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
       .order("desc")
-      .paginate(paginationOpts);
+      .paginate({
+        ...paginationOpts,
+        numItems: Math.max(1, Math.min(paginationOpts.numItems, MESSAGE_PAGE_MAX)),
+      });
     const hydrationCache = createMessageHydrationCache();
 
     return {

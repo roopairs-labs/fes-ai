@@ -1,21 +1,11 @@
 /* Lock and unlock read a thread's whole transcript across several pages,
    then rewrite every body in one mutation. The mutation refuses (code
    TRANSCRIPT_CHANGED) when the thread changed while the client read it, and
-   the client reads it again. */
+   the client reads it again. Each body carries the `updatedAt` its row had
+   when read, and the server checks every row against it. */
 
 export const TRANSCRIPT_CHANGED = "TRANSCRIPT_CHANGED";
 export const TRANSCRIPT_ATTEMPTS = 3;
-
-/** The newest write among the rows read, sent so the server can tell. */
-export function latestUpdatedAt(
-  messages: readonly { createdAt: number; updatedAt?: number }[],
-): number {
-  let latest = 0;
-  for (const message of messages) {
-    latest = Math.max(latest, message.updatedAt ?? message.createdAt);
-  }
-  return latest;
-}
 
 export function isTranscriptChanged(error: unknown): boolean {
   const data = (error as { data?: unknown } | null)?.data;

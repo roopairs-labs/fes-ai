@@ -47,23 +47,29 @@ export const TRANSCRIPT_CHANGED = "TRANSCRIPT_CHANGED";
 /**
  * Refuse a lock or unlock whose bodies don't match the thread as it stands
  * now. The client reads the transcript across several paginated snapshots,
- * so another tab can add or edit a turn while it reads. Every current row
- * must arrive in `bodies`, and none may have been written after the newest
- * `updatedAt` the client read (when it sent one). Runs before any write, so
- * a refusal leaves the thread untouched and the client simply reads again.
+ * so another tab can add or edit a turn while it reads. Two checks, both
+ * against the rows as they are inside this mutation:
+ *  - coverage: every current row arrived in `bodies`;
+ *  - per-row version: a body that carries the `updatedAt` the client read
+ *    for that row must still match it exactly. Checked row by row, because
+ *    a single "newest write" can't see an early page's row being edited
+ *    before a later page was read.
+ * Older clients send no versions and get the coverage check only. Runs
+ * before any write, so a refusal leaves the thread untouched and the client
+ * simply reads again.
  */
 function assertTranscriptCovered(
   current: any[],
-  bodies: { messageId: string }[],
-  latestUpdatedAt: number | undefined,
+  bodies: { messageId: string; updatedAt?: number }[],
   verb: "lock" | "unlock",
 ) {
-  const sent = new Set(bodies.map((body) => body.messageId));
-  const missing = current.some((message) => !sent.has(message._id));
-  const newer =
-    latestUpdatedAt !== undefined &&
-    current.some((message) => (message.updatedAt ?? 0) > latestUpdatedAt);
-  if (missing || newer) {
+  const sent = new Map(bodies.map((body) => [body.messageId, body]));
+  const stale = current.some((message) => {
+    const body = sent.get(message._id);
+    if (!body) return true;
+    return body.updatedAt !== undefined && body.updatedAt !== message.updatedAt;
+  });
+  if (stale) {
     throw appError(
       TRANSCRIPT_CHANGED,
       `This chat changed during the ${verb} operation. Try again.`,
@@ -86,7 +92,13 @@ async function getOwnedThread(ctx: any, threadId: string) {
 
 /** Every message body the client re-sealed (or opened), by row. */
 const bodiesValidator = v.array(
-  v.object({ messageId: v.id("messages"), content: v.string() }),
+  v.object({
+    messageId: v.id("messages"),
+    content: v.string(),
+    /** The row's `updatedAt` when the client read it. Absent from older
+     *  clients, which get the row-coverage check only. */
+    updatedAt: v.optional(v.number()),
+  }),
 );
 
 /**
@@ -167,11 +179,8 @@ export const lockThread = mutationGeneric({
      *  this list means the client read a different thread than the one
      *  being locked, and the lock is refused rather than guessed at. */
     bodies: bodiesValidator,
-    /** Newest `updatedAt` among the rows the client read and sealed. Absent
-     *  from older clients, which get the row-coverage check only. */
-    latestUpdatedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { threadId, lock, lockedTitle, bodies, latestUpdatedAt }) => {
+  handler: async (ctx, { threadId, lock, lockedTitle, bodies }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (thread.lock) throw new ConvexError("This chat is already locked.");
     if (thread.incognito) {
@@ -211,7 +220,7 @@ export const lockThread = mutationGeneric({
       .query("messages")
       .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
       .collect();
-    assertTranscriptCovered(preScrub, bodies, latestUpdatedAt, "lock");
+    assertTranscriptCovered(preScrub, bodies, "lock");
 
     const messages = await scrubUnsealable(ctx, threadId);
 
@@ -286,11 +295,8 @@ export const removeLock = mutationGeneric({
     /** The thread's real title, opened. */
     title: v.string(),
     bodies: bodiesValidator,
-    /** Newest `updatedAt` among the rows the client read and opened. Absent
-     *  from older clients, which get the row-coverage check only. */
-    latestUpdatedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { threadId, title, bodies, latestUpdatedAt }) => {
+  handler: async (ctx, { threadId, title, bodies }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) return null;
 
@@ -316,7 +322,7 @@ export const removeLock = mutationGeneric({
       .query("messages")
       .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
       .collect();
-    assertTranscriptCovered(current, bodies, latestUpdatedAt, "unlock");
+    assertTranscriptCovered(current, bodies, "unlock");
 
     const now = Date.now();
     for (const body of bodies) {
