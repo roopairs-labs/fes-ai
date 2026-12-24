@@ -6,10 +6,12 @@
    rows that are themselves the click target. */
 export function ToggleSwitch({
   checked,
+  disabled,
   onCheckedChange,
   "aria-label": ariaLabel,
 }: {
   checked: boolean;
+  disabled?: boolean;
   onCheckedChange?: (checked: boolean) => void;
   "aria-label"?: string;
 }) {
@@ -36,10 +38,11 @@ export function ToggleSwitch({
     <button
       type="button"
       role="switch"
+      disabled={disabled}
       aria-checked={checked}
       aria-label={ariaLabel}
       onClick={() => onCheckedChange(!checked)}
-      className={`${track} cursor-pointer ${
+      className={`${track} cursor-pointer disabled:cursor-wait disabled:opacity-60 ${
         checked ? "" : "hover:bg-black/[0.2] dark:hover:bg-white/[0.25]"
       }`}
     >

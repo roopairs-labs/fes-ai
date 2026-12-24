@@ -14,6 +14,7 @@ import {
   shouldOfferSetup,
   type ModuleKey,
   type ModulePrefs,
+  type ModulePrefsState,
 } from "@/lib/module-preferences";
 import { useModulePrefsState, useSaveModulePrefs } from "@/lib/module-preferences-data";
 import { dismissalKey, useModuleSetupDismissed } from "@/lib/module-setup-dismissal";
@@ -57,7 +58,7 @@ export function ModuleSetupOfferView({
      instead of falling back to the page. */
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (expanded) headingRef.current?.focus({ preventScroll: true });
+    if (expanded) headingRef.current?.focus();
   }, [expanded]);
 
   return (
@@ -66,6 +67,7 @@ export function ModuleSetupOfferView({
         <motion.section
           key="choice"
           {...EXPAND}
+          data-sidebar-setup-expanded
           aria-labelledby="module-setup-title"
           className="mt-4 rounded-2xl border border-border bg-surface p-4 text-left"
         >
@@ -98,7 +100,7 @@ export function ModuleSetupOfferView({
           )}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[12px] text-muted-foreground">Change it anytime in Settings.</span>
-            <div className="flex gap-2">
+            <div className="flex max-w-full flex-wrap gap-2">
               <Button variant="ghost" disabled={pending} onClick={onDismiss}>
                 Not now
               </Button>
@@ -109,7 +111,7 @@ export function ModuleSetupOfferView({
           </div>
         </motion.section>
       ) : (
-        <motion.div key="chip" {...rise(0.04)} className="mt-4 flex justify-center">
+        <motion.div key="chip" {...rise(0.04)} data-sidebar-setup-chip className="mt-4 flex justify-center">
           <div className="flex h-8 items-center rounded-full bg-well text-[13px] text-foreground-soft">
             <button
               type="button"
@@ -138,16 +140,27 @@ export function ModuleSetupOfferView({
  *  for itself whether the member has anything to set up. */
 export function ModuleSetupOffer() {
   const state = useModulePrefsState();
-  const save = useSaveModulePrefs();
   const { userId } = useAuth();
-  const workspaceId = state.kind === "ineligible" ? null : state.workspaceId;
-  const [dismissed, dismiss] = useModuleSetupDismissed(dismissalKey(userId, workspaceId));
+  const scope = dismissalKey(userId, state.kind === "ineligible" ? null : state.workspaceId);
+  if (!scope) return null;
+  return <ScopedSetupOffer key={scope} scope={scope} state={state} />;
+}
+
+function ScopedSetupOffer({ scope, state }: { scope: string; state: ModulePrefsState }) {
+  const save = useSaveModulePrefs();
+  const [dismissed, dismiss] = useModuleSetupDismissed(scope);
   const draft = useComposerDraft();
   const [expanded, setExpanded] = useState(false);
   /* Starts chat only: the person adds what they use. */
   const [choice, setChoice] = useState<ModulePrefs>(NO_MODULES);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   if (!shouldOfferSetup({ state, dismissed, draft, expanded })) return null;
 
@@ -157,7 +170,7 @@ export function ModuleSetupOffer() {
     try {
       await save(choice);
       /* The saved choice arrives through the query and this offer leaves. */
-      showToast(savedMessage(choice));
+      if (mounted.current) showToast(savedMessage(choice));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {

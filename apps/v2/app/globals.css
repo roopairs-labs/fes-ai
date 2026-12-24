@@ -25,6 +25,29 @@
    as lib/coarse-pointer.ts; keep the two in step. */
 @custom-variant coarse (@media (hover: none) and (pointer: coarse));
 
+.home-setup-column:has([data-has-draft-files]) [data-sidebar-setup-chip] {
+  display: none;
+}
+
+/* While setup is open, the dock scrolls between the incognito toggle and
+   the actual footer height. Safe centering keeps its start reachable. */
+.home-setup-column:has([data-sidebar-setup-expanded]) {
+  > .chat-transcript { flex: none; }
+  > .chat-home-footer { position: static; flex: none; }
+  > .chat-dock {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    margin-top: calc(max(0.75rem, env(safe-area-inset-top)) + 2.5rem);
+    padding-block: 0.5rem 1rem;
+    justify-content: safe center;
+    overflow-y: auto;
+    pointer-events: auto;
+
+    > div { flex: none; }
+  }
+}
+
 /* Content riding the sidebar collapse: the same duration/curve as the width
    glide in sidebar.tsx, so padding/margin shifts move as one piece with the
    sliding edge instead of jumping when the attribute flips. Pair with a

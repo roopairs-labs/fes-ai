@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useAuth } from "@clerk/nextjs";
 
 import {
   ALL_MODULES,
@@ -21,16 +22,18 @@ import { SettingsCard, SettingsGroupHeader, SettingsRow } from "./settings-rows"
 export function SidebarModulesCardView({
   value,
   configured,
+  busy,
   error,
   onChange,
 }: {
   value: ModulePrefs;
   configured: boolean;
+  busy: boolean;
   error: string | null;
   onChange: (module: ModuleKey, on: boolean) => void;
 }) {
   return (
-    <div>
+    <div aria-busy={busy}>
       <SettingsGroupHeader
         title="Sidebar"
         description={
@@ -49,6 +52,7 @@ export function SidebarModulesCardView({
             control={
               <ToggleSwitch
                 checked={value[module]}
+                disabled={busy}
                 onCheckedChange={(on) => onChange(module, on)}
                 aria-label={`Show ${MODULE_COPY[module].label} in the sidebar`}
               />
@@ -69,13 +73,23 @@ export function SidebarModulesCardView({
  *  while the saved choice is still loading (no switch that might lie). */
 export function SidebarModulesCard() {
   const state = useModulePrefsState();
+  const { userId } = useAuth();
+  if (!userId || (state.kind !== "configured" && state.kind !== "unconfigured")) return null;
+  return (
+    <SidebarModulesEditor
+      key={`${userId}:${state.workspaceId}`}
+      saved={state.kind === "configured" ? state.prefs : ALL_MODULES}
+      configured={state.kind === "configured"}
+    />
+  );
+}
+
+function SidebarModulesEditor({ saved, configured }: { saved: ModulePrefs; configured: boolean }) {
   const save = useSaveModulePrefs();
   /* The choice on its way to the server, shown until the query has it. */
   const [pendingPrefs, setPendingPrefs] = useState<ModulePrefs | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (state.kind !== "configured" && state.kind !== "unconfigured") return null;
-  const saved = state.kind === "configured" ? state.prefs : ALL_MODULES;
   const value = pendingPrefs ?? saved;
 
   const onChange = async (module: ModuleKey, on: boolean) => {
@@ -95,7 +109,8 @@ export function SidebarModulesCard() {
   return (
     <SidebarModulesCardView
       value={value}
-      configured={state.kind === "configured"}
+      configured={configured}
+      busy={pendingPrefs !== null}
       error={error}
       onChange={(module, on) => void onChange(module, on)}
     />
