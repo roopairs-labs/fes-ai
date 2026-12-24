@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { TeamAccessContext } from "@/lib/team-context";
+import { WorkspaceModulesContext } from "@/lib/workspace-modules";
 import type { AccessMe } from "@/lib/team-access";
 import { NOT_SENT_LINE } from "./request-copy";
 import { boundWorkspace, newRequestKey, RequestServiceButton } from "./request-service-button";
@@ -41,10 +42,23 @@ describe("request service button", () => {
     ).toBe("");
   });
 
-  test("visible to members, and opening it is a click, not a render", () => {
+  test("membership alone does not grant access to Requests", () => {
+    const html = renderToStaticMarkup(
+      <TeamAccessContext.Provider value={member}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", orders: true, requests: false }}>
+          <RequestServiceButton company={company} />
+        </WorkspaceModulesContext.Provider>
+      </TeamAccessContext.Provider>,
+    );
+    expect(html).toBe("");
+  });
+
+  test("visible with a Requests grant, and opening it is a click, not a render", () => {
     const markup = renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <RequestServiceButton company={company} />
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", orders: false, requests: true }}>
+          <RequestServiceButton company={company} />
+        </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
     );
     expect(markup).toContain('aria-label="Request service from Bay Cold Service"');

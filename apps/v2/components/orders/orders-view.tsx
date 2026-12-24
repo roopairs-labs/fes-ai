@@ -6,6 +6,7 @@ import { IconPlus, IconSearch, IconShoppingCartFilled } from "@tabler/icons-reac
 import { useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+import { WorkspaceModulePage } from "@/components/workspace-module-page";
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import {
@@ -393,10 +394,19 @@ function EmptyState({
   );
 }
 
+// Consume blocked links without opening anything. A later grant must not
+// resurrect a prefill or order link that arrived under the old access.
+function DiscardOrderLink() {
+  useRequestPrefill(() => {}, () => {});
+  return null;
+}
+
 export function OrdersView() {
   return (
-    <OrdersBoundary>
-      <OrdersPanel />
-    </OrdersBoundary>
+    <WorkspaceModulePage module="orders" blockedContent={<DiscardOrderLink />}>
+      <OrdersBoundary>
+        <OrdersPanel />
+      </OrdersBoundary>
+    </WorkspaceModulePage>
   );
 }

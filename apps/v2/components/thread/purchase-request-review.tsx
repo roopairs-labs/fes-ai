@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore, t
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { IconCircleCheckFilled, IconX } from "@tabler/icons-react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import { parseProductUrl } from "@whirl/backend/convex/procurement/productUrl";
@@ -21,7 +21,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { useIncognitoState } from "@/lib/incognito";
 import { useIsThreadOpen } from "@/lib/locked/keyring";
 import { useKnownLocked } from "@/lib/locked/locked-ids";
-import { useView } from "@/lib/view";
+import { useWorkspaceModules } from "@/lib/workspace-modules";
+import { threadIdFromPath } from "@/lib/team-access";
 import { dismissReceipt, reviewScope, sendOnce, submissionFor, subscribeToReviews } from "./review-submission";
 
 /* Review a purchase request right in the chat. The trigger only opens the
@@ -33,34 +34,25 @@ import { dismissReceipt, reviewScope, sendOnce, submissionFor, subscribeToReview
    form binds to the workspace and member the overview names when it opens,
    and closes itself if the route, the user or the workspace changes. */
 
-/** Signed in, in a saved thread on its own route, and not incognito or
- *  locked. Anything unknown counts as no. */
-export function purchaseRequestsAllowed(context: {
-  isAuthenticated: boolean;
-  incognito: boolean;
-  threadId: string | null;
-  locked: boolean;
-}): boolean {
-  return (
-    context.isAuthenticated === true &&
-    context.incognito === false &&
-    typeof context.threadId === "string" &&
-    context.threadId.length > 0 &&
-    context.locked === false
-  );
+type ThreadContext = { incognito: boolean; threadId: string | null; locked: boolean };
+
+function isSavedPrivateThread({ incognito, threadId, locked }: ThreadContext): boolean {
+  return incognito === false && typeof threadId === "string" && threadId.length > 0 && locked === false;
+}
+
+/** Store browsing needs a signed-in, saved thread, not an Orders grant. */
+export function purchaseRequestsAllowed(context: ThreadContext & { isAuthenticated: boolean }): boolean {
+  return context.isAuthenticated === true && isSavedPrivateThread(context);
 }
 
 export function usePurchaseRequestsAllowed(): boolean {
-  const { isAuthenticated } = useConvexAuth();
+  const modules = useWorkspaceModules();
   const incognito = useIncognitoState();
-  const { threadId } = useView();
+  const threadId = threadIdFromPath(usePathname() ?? "");
   const knownLocked = useKnownLocked(threadId);
   const lockOpen = useIsThreadOpen(threadId);
-  return purchaseRequestsAllowed({
-    isAuthenticated,
-    incognito: incognito.enabled,
-    threadId,
-    locked: knownLocked || lockOpen,
+  return modules.kind === "ready" && modules.orders && isSavedPrivateThread({
+    incognito: incognito.enabled, threadId, locked: knownLocked || lockOpen,
   });
 }
 
