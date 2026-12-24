@@ -4,9 +4,10 @@ import { discoverAuthServer, exchangeCode, registerClient } from "../convex/infe
 
 /* OAuth discovery, client registration and the token request fetch URLs a
    server chose. fetch never follows their redirects: discovery follows up
-   to three by hand, re-checking each hop as a public https host, and
-   registration and token requests refuse any redirect. Every answer is read
-   with a byte cap. Nothing here touches the network. */
+   to three by hand, re-checking each hop as a public https host;
+   registration follows only a same-origin 307 or 308 (up to three), which
+   keep the POST body; token requests refuse any redirect. Every answer is
+   read with a byte cap. Nothing here touches the network. */
 
 const MCP = "https://mcp.example.com/mcp";
 const originalFetch = globalThis.fetch;
@@ -137,6 +138,68 @@ describe("registration and token requests refuse redirects", () => {
       }),
     ).rejects.toThrow(/redirected \(HTTP 307\)/);
     expect(seen).toEqual([{ url: "https://auth.example.com/register", redirect: "manual" }]);
+  });
+
+  const REG = "https://auth.example.com/register";
+  const registerArgs = {
+    registrationEndpoint: REG,
+    redirectUri: "https://app.example.com/mcp/oauth/callback",
+  };
+
+  test("a same-origin 308 to a trailing-slash path registers once", async () => {
+    const seen = serve({
+      [REG]: redirect(`${REG}/`, 308),
+      [`${REG}/`]: (init) => {
+        const sent = JSON.parse(String(init?.body)) as { client_name?: string };
+        return sent.client_name === "FES AI"
+          ? Response.json({ client_id: "client-1" })
+          : new Response("bad", { status: 400 });
+      },
+    });
+    const client = await registerClient(registerArgs);
+    expect(client.clientId).toBe("client-1");
+    expect(seen).toEqual([
+      { url: REG, redirect: "manual" },
+      { url: `${REG}/`, redirect: "manual" },
+    ]);
+  });
+
+  test("a cross-origin 307 to a public host is refused, not re-posted", async () => {
+    const seen = serve({
+      [REG]: redirect("https://other.example.org/register", 307),
+      "https://other.example.org/register": () => Response.json({ client_id: "client-1" }),
+    });
+    await expect(registerClient(registerArgs)).rejects.toThrow(/redirected \(HTTP 307\)/);
+    expect(seen.map((s) => s.url)).toEqual([REG]);
+  });
+
+  for (const status of [301, 302, 303]) {
+    test(`a same-origin ${status} is refused`, async () => {
+      const seen = serve({
+        [REG]: redirect(`${REG}/`, status),
+        [`${REG}/`]: () => Response.json({ client_id: "client-1" }),
+      });
+      await expect(registerClient(registerArgs)).rejects.toThrow(
+        new RegExp(`redirected \\(HTTP ${status}\\)`),
+      );
+      expect(seen.map((s) => s.url)).toEqual([REG]);
+    });
+  }
+
+  test("four same-origin 307 hops are refused; three still register", async () => {
+    const chain = (hops: number) => {
+      const routes: Record<string, Route> = {};
+      for (let i = 0; i < hops; i += 1) {
+        routes[i === 0 ? REG : `${REG}/h${i}`] = redirect(`${REG}/h${i + 1}`, 307);
+      }
+      routes[`${REG}/h${hops}`] = () => Response.json({ client_id: "client-1" });
+      return routes;
+    };
+    const longSeen = serve(chain(4));
+    await expect(registerClient(registerArgs)).rejects.toThrow(/redirected \(HTTP 307\)/);
+    expect(longSeen.some((s) => s.url === `${REG}/h4`)).toBe(false);
+    serve(chain(3));
+    expect((await registerClient(registerArgs)).clientId).toBe("client-1");
   });
 
   test("registration still works without a redirect", async () => {

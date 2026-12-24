@@ -17,7 +17,8 @@ import { assertSafeFetchUrl, readTextCapped, ResponseTooLargeError } from "./url
 const DISCOVERY_TIMEOUT_MS = 8_000;
 /** OAuth metadata, registration and token answers are small JSON. */
 const MAX_OAUTH_BODY_BYTES = 1024 * 1024;
-/** Discovery follows at most this many redirects, each one re-checked. */
+/** Discovery and registration follow at most this many redirects, each one
+ *  re-checked. */
 const MAX_DISCOVERY_REDIRECTS = 3;
 
 export type AuthServerMetadata = {
@@ -234,30 +235,47 @@ export async function registerClient({
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DISCOVERY_TIMEOUT_MS);
   try {
-    const register = (requestScope?: string) =>
-      fetch(registrationEndpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          client_name: "FES AI",
-          redirect_uris: [redirectUri],
-          grant_types: ["authorization_code", "refresh_token"],
-          response_types: ["code"],
-          token_endpoint_auth_method: "none",
-          ...(requestScope ? { scope: requestScope } : {}),
-        }),
-        // Never follow: a redirect could point the POST at a host that was
-        // never checked.
-        redirect: "manual",
-      }).then((res) => {
-        if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+    // Redirects are followed by hand: only a same-origin 307 or 308 (which
+    // keep the method and body, e.g. a trailing-slash fix), at most
+    // MAX_DISCOVERY_REDIRECTS hops, each re-checked. Anything else (301, 302,
+    // 303, another site, an opaque redirect) is refused, never re-posted.
+    const register = async (requestScope?: string) => {
+      const body = JSON.stringify({
+        client_name: "FES AI",
+        redirect_uris: [redirectUri],
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+        ...(requestScope ? { scope: requestScope } : {}),
+      });
+      let target = assertSafeFetchUrl(registrationEndpoint);
+      for (let hop = 0; ; hop += 1) {
+        const res = await fetch(target.toString(), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          signal: controller.signal,
+          body,
+          redirect: "manual",
+        });
+        if (res.type !== "opaqueredirect" && (res.status < 300 || res.status >= 400)) {
+          return res;
+        }
+        await res.body?.cancel().catch(() => {});
+        const location = res.headers.get("location");
+        const next = location ? new URL(location, target) : null;
+        if (
+          (res.status !== 307 && res.status !== 308) ||
+          !next ||
+          next.origin !== target.origin ||
+          hop >= MAX_DISCOVERY_REDIRECTS
+        ) {
           throw new Error(
             `Client registration redirected (HTTP ${res.status}) instead of answering.`,
           );
         }
-        return res;
-      });
+        target = assertSafeFetchUrl(next.toString());
+      }
+    };
     const readBody = (res: Response) =>
       readTextCapped(res, MAX_OAUTH_BODY_BYTES).catch(() => "");
 
