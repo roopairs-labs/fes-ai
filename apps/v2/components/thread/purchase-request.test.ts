@@ -2,6 +2,7 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
 
+import { reviewQty } from "./store-search";
 import {
   findPurchaseRequests,
   ordersHref,
@@ -156,4 +157,35 @@ test("two links for one retailer item keep the requested quantity and one review
   const requests = findPurchaseRequests("buy 3 https://homedepot.com/p/Drill/123456789 https://homedepot.com/p/123456789");
   expect(requests).toHaveLength(1);
   expect(requests[0]?.qty).toBe(3);
+});
+
+describe("parts specifications are not order quantities", () => {
+  for (const phrase of [
+    "buy a 24-inch hose", "order 12 volt charger", "order 3/4 inch hose", "get a 45/5 capacitor",
+    "buy 208V heater", "buy 20×30 filter", "buy 24 x 36 filters", "buy a 48\" hose", "order 1/2 HP motor",
+    "buy 2.5 of these", "buy 1,200 of these", "order 10-12 of these", "order -3 of these",
+    "order 3–5 of these", "qty: 2.5", "order 3 to 5 of these", "buy $25 of these",
+  ]) {
+    test(phrase, () => {
+      expect(reviewQty(parseQuantity(phrase))).toBe(1);
+      const [request] = findPurchaseRequests(`${phrase} ${HD}`);
+      if (request) expect(request.qty).toBe(1);
+    });
+  }
+
+  test("a separate explicit count still wins", () => {
+    expect(parseQuantity("buy 2 24-inch hoses")).toBe(2);
+    expect(parseQuantity("order 3 of these 1/2 HP motors")).toBe(3);
+    expect(parseQuantity("buy a 24-inch hose, qty: 4")).toBe(4);
+    expect(parseQuantity("order 2 of these, $12.75 each")).toBe(2);
+    expect(parseQuantity("order 12 gaskets")).toBe(12);
+    expect(parseQuantity("qty: 8. Thanks!")).toBe(8);
+    expect(parseQuantity("buy 2 of these, 12 x 24 x 1 inch filters")).toBe(2);
+  });
+
+  test("an explicit instruction not to buy does not suggest a purchase request", () => {
+    for (const phrase of ["do not buy 2 of these", "don't order these", "don’t purchase this", "never reorder this"]) {
+      expect(findPurchaseRequests(`${phrase} ${HD}`)).toEqual([]);
+    }
+  });
 });

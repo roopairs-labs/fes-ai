@@ -84,8 +84,18 @@ function countValue(token: string): number | null {
 
 type QuantityHit = { value: number; /** Just "a"/"an": a count, not intent. */ weak: boolean };
 
+// Keep a placeholder so removing a measurement cannot join a verb to a
+// different number. A partial match on "2.5 of these" would otherwise give 5.
+const COMPOUND_NUMBER = /\b\d+(?:(?:[.,]|\s*(?:[/×x\u2013\u2014-]|to)\s*)\d+)+/gi;
+const MEASUREMENT = /\b\d+\s*(?:-\s*)?(?:["'′″]|(?:inches|inch|feet|foot|ft|mm|cm|volts?|amps?|watts?|hp|hz|psi|btu|lbs?|oz|gal|µf|uf|v|w)\b)/gi;
+const PRICE_OR_SIGNED = /[$+−-]\s*\d+/g;
+
 function findQuantity(text: string): QuantityHit | null {
-  const prose = text.replace(LINK_PATTERN, " ");
+  const prose = text
+    .replace(LINK_PATTERN, " ")
+    .replace(COMPOUND_NUMBER, "#")
+    .replace(MEASUREMENT, "#")
+    .replace(PRICE_OR_SIGNED, "#");
   for (const pattern of QTY_PATTERNS) {
     const m = pattern.exec(prose);
     if (!m) continue;
@@ -109,6 +119,7 @@ function hasBuyIntent(text: string): boolean {
   const prose = text
     .replace(LINK_PATTERN, " ")
     .replace(/\bin order to\b/gi, " ");
+  if (/\b(?:do\s+not|don['’]t|never)\s+(?:buy|purchase|order|re-?order|restock|procure)\b/i.test(prose)) return false;
   if (BUY_VERB.test(prose)) return true;
   const hit = findQuantity(text);
   return hit !== null && !hit.weak;
