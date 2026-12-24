@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { addTeamMember, isTeamMember, teamIdsFor } from "./teams";
@@ -510,5 +510,83 @@ describe("legacy tokens on incognito chats", () => {
         t.withIdentity(as("gus")).mutation(api.threads.forkSharedThread, { shareId: "oldincognito1" }),
       ),
     ).toContain("This shared conversation isn't available.");
+  });
+
+  test("document and visual tokens from an incognito chat don't open; normal chats unchanged", async () => {
+    const { t, threadId } = await world();
+    const scratch = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("threads", { userId: "ann", title: "Scratch", createdAt: 1, updatedAt: 1, incognito: true });
+      const documentId = await ctx.db.insert("documents", {
+        threadId: id,
+        userId: "ann",
+        title: "Notes",
+        content: "secret notes",
+        hasContent: true,
+        status: "complete",
+        shortId: "olddocincog1",
+        updatedAt: 1,
+      });
+      await ctx.db.insert("documents", {
+        threadId,
+        userId: "ann",
+        title: "Spec",
+        content: "public spec",
+        hasContent: true,
+        status: "complete",
+        shortId: "docnormal001",
+        updatedAt: 1,
+      });
+      await ctx.db.insert("htmlArtifacts", {
+        threadId: id,
+        userId: "ann",
+        kind: "full",
+        title: "Chart",
+        content: "<p>secret</p>",
+        status: "complete",
+        shortId: "oldvizincog1",
+        updatedAt: 1,
+      });
+      const legacyDoc = await ctx.db.insert("documents", {
+        threadId: id,
+        userId: "ann",
+        title: "Legacy",
+        content: "no token yet",
+        hasContent: true,
+        status: "complete",
+        updatedAt: 1,
+      });
+      return { id, documentId, legacyDoc };
+    });
+    for (const who of ["gus", "ann"]) {
+      const c = t.withIdentity(as(who));
+      expect(await c.query(api.documents.getSharedDocument, { shortId: "olddocincog1" })).toBeNull();
+      expect(await c.query(api.html.getSharedArtifact, { shortId: "oldvizincog1" })).toBeNull();
+    }
+    expect(await t.query(api.documents.getSharedDocument, { shortId: "docnormal001" })).toMatchObject({ title: "Spec" });
+    expect(await t.query(api.html.getSharedArtifact, { shortId: "legacyvisual1" })).toMatchObject({ title: "Options chart" });
+    // No new tokens on incognito chats: the panel's mint is refused...
+    expect(
+      await failure(t.withIdentity(as("ann")).mutation(api.documents.ensureDocumentShareId, { documentId: scratch.legacyDoc })),
+    ).toContain("You cannot share an incognito chat.");
+    // ...and artifacts created in one get none at creation.
+    const assistantId = await t.run(async (ctx) =>
+      ctx.db.insert("messages", { threadId: scratch.id, userId: "ann", role: "assistant", content: "", createdAt: 2, updatedAt: 2 }),
+    );
+    const doc = await t.mutation(internal.documents.openStreamingDocument, {
+      threadId: scratch.id,
+      userId: "ann",
+      assistantId,
+      format: "markdown",
+    });
+    const viz = await t.mutation(internal.html.createStreamingHtml, { threadId: scratch.id, userId: "ann", kind: "full" });
+    const normalViz = await t.mutation(internal.html.createStreamingHtml, { threadId, userId: "ann", kind: "full" });
+    const rows = await t.run(async (ctx) => ({
+      doc: await ctx.db.get((doc as { documentId: Id<"documents"> }).documentId),
+      viz: await ctx.db.get(viz.htmlId),
+      normalViz: await ctx.db.get(normalViz.htmlId),
+    }));
+    expect(rows.doc?.shortId).toBeUndefined();
+    expect(rows.viz?.shortId).toBeUndefined();
+    expect(rows.normalViz?.shortId).toEqual(expect.any(String));
   });
 });

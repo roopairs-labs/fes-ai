@@ -83,6 +83,8 @@ export const getSharedArtifact = query({
       .withIndex("by_short_id", (q) => q.eq("shortId", shortId))
       .first();
     if (!row || row.status !== "complete") return null;
+    // Incognito chats leave no record, so their visuals never open by link.
+    if ((await ctx.db.get(row.threadId))?.incognito) return null;
     if ((row.bindings?.length ?? 0) > 0) {
       return { dataLocked: true as const };
     }
@@ -117,6 +119,8 @@ export const createStreamingHtml = internalMutation({
     // Streamed straight off the model, outside any tool call: the seat is
     // re-read here, in the same transaction as the insert.
     await assertStillAllowed(ctx, args.userId);
+    // Incognito chats get no share token: nothing in them opens by link.
+    const incognito = (await ctx.db.get(args.threadId))?.incognito === true;
     const htmlId = await ctx.db.insert("htmlArtifacts", {
       threadId: args.threadId,
       userId: args.userId,
@@ -126,7 +130,7 @@ export const createStreamingHtml = internalMutation({
       contentId: await createHtmlBody(ctx, ""),
       hasContent: false,
       status: "streaming",
-      shortId: await uniqueShortId(ctx),
+      ...(incognito ? {} : { shortId: await uniqueShortId(ctx) }),
       ...(args.createdByMessageId
         ? { createdByMessageId: args.createdByMessageId }
         : {}),

@@ -79,6 +79,8 @@ export const getSharedDocument = query({
       .withIndex("by_short_id", (q) => q.eq("shortId", shortId))
       .first();
     if (!doc || doc.status === "streaming") return null;
+    // Incognito chats leave no record, so their documents never open by link.
+    if ((await ctx.db.get(doc.threadId))?.incognito) return null;
     const content = await readDocumentBody(ctx, doc);
     if (!content.trim()) return null;
     return {
@@ -107,6 +109,10 @@ export const ensureDocumentShareId = mutation({
       throw new Error("Document not found");
     }
     if (doc.shortId) return { shortId: doc.shortId };
+    // No share links for incognito chats (the panel treats this as best-effort).
+    if ((await ctx.db.get(doc.threadId))?.incognito) {
+      throw new ConvexError("You cannot share an incognito chat.");
+    }
 
     const shortId = await uniqueDocumentShortId(ctx);
     await ctx.db.patch(documentId, { shortId });
@@ -159,6 +165,8 @@ export const openStreamingDocument = internalMutation({
       throw new Error("Assistant message not found");
     }
 
+    // Incognito chats get no share token: nothing in them opens by link.
+    const incognito = (await ctx.db.get(args.threadId))?.incognito === true;
     const documentId = await ctx.db.insert("documents", {
       threadId: args.threadId,
       userId: args.userId,
@@ -167,7 +175,7 @@ export const openStreamingDocument = internalMutation({
       hasContent: false,
       format: args.format,
       status: "streaming",
-      shortId: await uniqueDocumentShortId(ctx),
+      ...(incognito ? {} : { shortId: await uniqueDocumentShortId(ctx) }),
       createdByMessageId: args.assistantId,
       updatedAt: Date.now(),
     });

@@ -246,8 +246,18 @@ Leaning A for new clients, with B as the bridge for old clients; David and the l
 ## 13. Intentional behavior changes that ship with the flag off
 
 Everything else on this branch is inert until `FES_THREAD_AUDIENCES` is on. These change live behavior on purpose:
-1. `threads:shareThread` refuses incognito chats, and old tokens on incognito chats stop redeeming and forking (section 5).
+1. `threads:shareThread` refuses incognito chats, and old tokens on incognito chats stop redeeming and forking (section 5). The same goes for an incognito chat's documents and visuals: `getSharedDocument`/`getSharedArtifact` (behind `/doc` and `/visual`) return null, new ones get no token at creation, and `ensureDocumentShareId` refuses.
 2. `membership/members:remove` deactivates the person's team rows in the same mutation (no teams exist in production yet, so nothing changes until teams ship).
-3. `GET`/`HEAD`/`OPTIONS /sharing/attachment` exist but answer 404 (preflight 204) while the flag is off. The route checks the flag before anything else and never uses the bootstrapping guard, so a seatless platform admin gets no seat from it. With the flag on: 401 without a token, 403 without an existing active seat. `HEAD` checks the rate limit without writing; only `GET` spends it, pruning old counter rows (at most 20) only after the quota check passes. Artifact tokens (`/doc`, `/visual` short ids) are unchanged.
+3. `GET`/`HEAD`/`OPTIONS /sharing/attachment` exist but answer 404 (preflight 204) while the flag is off. The route checks the flag before anything else and never uses the bootstrapping guard, so a seatless platform admin gets no seat from it. With the flag on: 401 without a token, 403 without an existing active seat. `HEAD` checks the rate limit without writing; only `GET` spends it, pruning old counter rows (at most 20) only after the quota check passes. Artifact tokens on normal chats (`/doc`, `/visual` short ids) are unchanged.
 4. The message queue asks for `manage` instead of `post`; both are owner only today, so this is a label, not a change in who can use it.
 5. `membership/members` last-owner check reads the new `memberships.by_workspace_status_role` index (active owners, `take(2)`) instead of the first 1,000 seats, so removed rows can no longer hide an owner and wrongly refuse a removal or downgrade. The index definition is identical to the one on `fes/paginate-lists`.
+
+**Incognito, flag off: what can be newly created or opened, compared with main?** Nothing new; four things main allowed are now refused.
+- Thread share link: create refused (main minted one); an old token no longer opens (main opened it).
+- Document and visual links: no token minted at creation or by `ensureDocumentShareId` (main minted both); old tokens no longer open (main opened them).
+- Fork from a share link: refused (main forked it). Branching was already refused on main.
+- Downloads: `/sharing/attachment` answers 404 to everyone; main has no such route. The owner's own attachment URLs are unchanged.
+- Queue: owner only, same as main.
+- Team and audience: nothing can create a team, add a member or set `audience`/`teamId` (no public function writes them), so nothing to open.
+- Admin read: off (`ADMIN_READ_SHIPPED` false, no public function); no audit rows are written.
+The rollout matrix (`convex/sharing/rolloutMatrix.test.ts`) checks this: against core-next, only the three incognito token reads change, from data to null.

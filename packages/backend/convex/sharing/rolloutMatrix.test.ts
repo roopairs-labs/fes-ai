@@ -16,7 +16,8 @@ import schema from "../schema";
    wall-clock times become placeholders) and written as deterministic JSON to
    $ROLLOUT_MATRIX_OUT when set, so the two runs can be diffed. The intended
    difference is the incognito share token, which stops redeeming on the
-   sharing branch. Rerun steps: the rollout-matrix README. */
+   sharing branch, along with that chat's document and visual tokens.
+   Rerun steps: the rollout-matrix README. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
@@ -332,11 +333,12 @@ test("flag-off access matrix: owners keep everything, nobody else gains anything
           const incognito = probeName.endsWith("incognitoShared");
           if (mode === "invite_only" && anonymousGated) {
             expect(result.outcome, where).toBe("error");
-          } else if (incognito && probeName.startsWith("threads:")) {
-            // The intended change: old incognito share tokens stop redeeming.
+          } else if (incognito) {
+            // The intended change: thread, document and visual tokens from an
+            // incognito chat stop redeeming.
             expect(result.outcome, where).toBe(SHARING ? "empty" : "data");
           } else {
-            // Document and artifact tokens are unchanged by this branch.
+            // Tokens on normal chats are unchanged by this branch.
             expect(result.outcome, where).toBe("data");
           }
           continue;
