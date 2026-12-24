@@ -19,6 +19,7 @@ import { uniqueDocumentShortId } from "./documents";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary } from "./threadCompaction";
+import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 
@@ -347,12 +348,36 @@ export const listFolderPage = queryGeneric({
  * share menu, the lock flow reading the title it seals.
  */
 export const getForCurrentUser = queryGeneric({
-  args: { threadId: v.id("threads") },
-  handler: async (ctx, { threadId }) => {
+  /* A string, not v.id: it is fed straight from the /thread/<id> URL, and
+     a typo or a truncated link must read as "not found" (null), not throw
+     a validator error into the app shell. */
+  args: { threadId: v.string() },
+  handler: async (ctx, { threadId: raw }) => {
     const userId = await getCurrentUserId(ctx);
+    const threadId = ctx.db.normalizeId("threads", raw);
+    if (!threadId) return null;
     const thread = await ctx.db.get(threadId);
     if (!thread || thread.userId !== userId || thread.incognito) return null;
     return await formatThread(ctx, thread);
+  },
+});
+
+/**
+ * Whether a /thread/<id> URL points at one of the caller's chats: what the
+ * chat view's "Chat not found" pane is decided from. Unlike
+ * getForCurrentUser this counts incognito chats (the caller's own, just
+ * never listed), so an owned incognito chat opened by URL stays usable.
+ * Takes a string and answers false for a malformed or truncated id, a
+ * deleted row or another account's thread, never throwing.
+ */
+export const existsForCurrentUser = queryGeneric({
+  args: { threadId: v.string() },
+  handler: async (ctx, { threadId: raw }) => {
+    const userId = await getCurrentUserId(ctx);
+    const threadId = ctx.db.normalizeId("threads", raw);
+    if (!threadId) return false;
+    const thread = await ctx.db.get(threadId);
+    return thread !== null && thread.userId === userId;
   },
 });
 
@@ -407,7 +432,8 @@ export const searchTitles = queryGeneric({
   args: { query: v.string() },
   handler: async (ctx, { query }) => {
     const userId = await getCurrentUserId(ctx);
-    const text = query.trim();
+    // At most 16 terms reach the index (see searchTerms.ts).
+    const text = clampSearchTerms(query).text;
     if (!text) return [];
     const hits = await ctx.db
       .query("threads")

@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery } from "./_generated/server";
 import { query } from "./membership/guard";
+import { clampSearchTerms } from "./searchTerms";
 
 // How many raw search hits we consider before thread filtering, and how many
 // survive into the tool result. The search index scores by BM25, so the best
@@ -157,7 +158,8 @@ export const deepSearch = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
-    const searchQuery = args.query.trim();
+    // At most 16 terms reach the index (see searchTerms.ts).
+    const searchQuery = clampSearchTerms(args.query).text;
     if (!searchQuery) return [];
 
     const hits = await ctx.db

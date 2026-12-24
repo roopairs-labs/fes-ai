@@ -59,3 +59,30 @@ export function settleOptional<T>(result: T | Error | undefined, region: string)
   }
   return undefined;
 }
+
+/* Like useOptionalQuery, but a failure is reported as `failed` instead of
+   reading as "still loading", so a caller can settle (search: keep the
+   local matches, stop the "Searching" notice) rather than wait forever. */
+export function useQueryResult<Query extends FunctionReference<"query">>(
+  query: Query,
+  args: FunctionArgs<Query> | "skip",
+  region: string,
+): { data: FunctionReturnType<Query> | undefined; failed: boolean } {
+  const key = optionalQueryKey(query, args);
+  const queries = useMemo<RequestForQueries>(
+    () => {
+      const request: RequestForQueries = {};
+      if (args !== "skip") request.value = { query, args };
+      return request;
+    },
+    // Keyed on `key` for the same reason as useOptionalQuery above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [key],
+  );
+  const result = useQueries(queries).value;
+  if (result instanceof Error) {
+    settleOptional(result, region);
+    return { data: undefined, failed: true };
+  }
+  return { data: result as FunctionReturnType<Query> | undefined, failed: false };
+}

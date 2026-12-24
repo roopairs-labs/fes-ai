@@ -7,6 +7,7 @@ import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { ADMIN_WORKSPACE_PAGE_MAX, MEMBER_COUNT_CAP } from "./admin";
+import { clampSearchTerms } from "../searchTerms";
 
 /* Paginated list views (docs/fes/convex-standard.md R1): every page boundary
    and cursor, more rows than a page, and the access isolation each list had
@@ -261,6 +262,27 @@ describe("sidebar companions", () => {
     expect(
       await code(t.withIdentity(STRANGER).query(api.threads.getForCurrentUser, { threadId: annThread! })),
     ).toBe("NOT_A_MEMBER");
+    // From the /thread/<id> URL: none of these throw; each is simply not found.
+    const deleted = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("threads", { userId: "ann", title: "gone", createdAt: BASE, updatedAt: BASE });
+      await ctx.db.delete(id);
+      return id;
+    });
+    for (const threadId of ["typo", annThread!.slice(0, -3), deleted, ""]) {
+      expect(await t.withIdentity(ANN).query(api.threads.getForCurrentUser, { threadId })).toBeNull();
+    }
+
+    // existsForCurrentUser decides the not-found pane: incognito is the
+    // caller's own chat (exists), everything else above is not.
+    const exists = (who: typeof ANN, threadId: string) =>
+      t.withIdentity(who).query(api.threads.existsForCurrentUser, { threadId });
+    expect(await exists(ANN, annThread!)).toBe(true);
+    expect(await exists(ANN, hidden!)).toBe(true);
+    expect(await exists(CAT, annThread!)).toBe(false);
+    expect(await exists(CAT, hidden!)).toBe(false);
+    for (const threadId of ["typo", annThread!.slice(0, -3), deleted, ""]) {
+      expect(await exists(ANN, threadId)).toBe(false);
+    }
   });
 
   test("runningThreadIds reads only the recent updatedAt range, and only the caller's", async () => {
@@ -1091,5 +1113,32 @@ describe("team roster: removed seats never crowd out active ones", () => {
     ]);
     const asCat = await t.withIdentity(CAT).query(api.membership.members.list, {});
     expect(asCat.find((row: { isYou: boolean }) => row.isYou)?.email).toBe("cat@acme.test");
+  });
+});
+
+describe("search queries past Convex's 16-term limit", () => {
+  test("a 20+ term query and a punctuation-heavy model number search their first 16 terms", async () => {
+    const t = setup();
+    await seedCompany(t, "Acme HVAC", [["ann", "ann@acme.test", "owner"]]);
+    const threadId = await t.run(async (ctx) =>
+      ctx.db.insert("threads", { userId: "ann", title: "RTU-48C/3.5 ton (R410A) compressor", createdAt: BASE, updatedAt: BASE }),
+    );
+    const asAnn = t.withIdentity(ANN);
+    const long = ["rtu", ...Array.from({ length: 24 }, (_, i) => `word${i}`)].join(" ");
+    expect(clampSearchTerms(long)).toEqual({
+      text: ["rtu", ...Array.from({ length: 15 }, (_, i) => `word${i}`)].join(" "),
+      clamped: true,
+    });
+    // Must not throw; the clamp is what reaches the index.
+    await asAnn.query(api.threads.searchTitles, { query: long });
+    await asAnn.query(api.historySearch.deepSearch, { query: long });
+
+    const model = "RTU-48C/3.5 (R410A) #7; [x]{y} -- 12/24/36/48/60/72/84/96/108/120/132/144";
+    expect(clampSearchTerms(model).clamped).toBe(true);
+    expect(clampSearchTerms("RTU-48C/3.5").text).toBe("RTU 48C 3 5");
+    const hits = await asAnn.query(api.threads.searchTitles, { query: "RTU-48C/3.5" });
+    expect(hits.map((x: { id: string }) => x.id)).toEqual([threadId]);
+    await asAnn.query(api.historySearch.deepSearch, { query: model });
+    expect(await asAnn.query(api.threads.searchTitles, { query: "/// --- ;;;" })).toEqual([]);
   });
 });
