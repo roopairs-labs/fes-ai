@@ -112,7 +112,8 @@ export function filterSkillsForAgent<T extends { name: string }>(
  * `preset: ["exact_tool_name"]` here with a comment naming that evidence; add
  * a test in tests/agentGate.test.ts; get a reviewer to sign off. A tool safe
  * enough for BINDING_READ_ALLOWLIST (unattended) is safe here too; list it in
- * both.
+ * both. Never list a dispatcher such as Composio's COMPOSIO_MULTI_EXECUTE_TOOL:
+ * it runs whatever toolkit action its arguments name, writes included.
  */
 export const CHAT_AUTO_APPROVE_ALLOWLIST: Readonly<
   Record<string, readonly string[]>

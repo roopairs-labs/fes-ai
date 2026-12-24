@@ -11,6 +11,7 @@
 import { ConvexError } from "convex/values";
 
 import { isAccessDenial } from "../membership/accessGate";
+import { decryptSecret } from "./crypto";
 import { assertSafeFetchUrl } from "./urlSafety";
 
 const DISCOVERY_TIMEOUT_MS = 8_000;
@@ -361,6 +362,27 @@ export class TokenRequestRejectedError extends Error {
       }`,
     );
     this.name = "TokenRequestRejectedError";
+  }
+}
+
+/**
+ * Whether two stored ciphers hold the same refresh token. Every write
+ * re-encrypts with a fresh IV, so equal plaintext, not equal cipher, is what
+ * "the row still holds the grant this refresh started from" means: a refresh
+ * whose provider kept the same refresh token re-saves it under a new cipher,
+ * and an overlapping refresh that did rotate must still be allowed to save
+ * over it. A cipher that won't decrypt never matches.
+ */
+export async function sameStoredRefreshToken(
+  stored: string | undefined,
+  expected: string | undefined,
+): Promise<boolean> {
+  if (!stored || !expected) return false;
+  if (stored === expected) return true;
+  try {
+    return (await decryptSecret(stored)) === (await decryptSecret(expected));
+  } catch {
+    return false;
   }
 }
 

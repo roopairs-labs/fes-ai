@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { encryptSecret } from "../inference/crypto";
+import { decryptSecret, encryptSecret } from "../inference/crypto";
 import schema from "../schema";
 
 /* OAuth grant writes are compare-and-set. A silent refresh saves its new
@@ -163,6 +163,58 @@ describe("updateOAuthTokens (silent refresh)", () => {
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.oauth?.connected).toBe(false);
     expect(row?.oauth?.accessTokenCipher).toBeUndefined();
+  });
+});
+
+describe("overlapping refreshes from the same grant", () => {
+  /* Two turns refresh the same stored refresh token R at once. A answers
+     without a new refresh token, so the old one is re-saved (under a new
+     cipher). B rotates it to R2, which makes R dead at the provider. R2 must
+     end up stored whichever save lands first. */
+  async function overlap(order: "A then B" | "B then A") {
+    const t = setup();
+    const started = await encryptSecret("refresh-R");
+    const { serverId } = await seed(t, started);
+    const saveA = () =>
+      encryptSecret("refresh-R").then((refreshTokenCipher) =>
+        t.mutation(internal.mcpOAuthFlow.updateOAuthTokens, {
+          serverId,
+          accessTokenCipher: "access-A",
+          refreshTokenCipher,
+          expectedRefreshTokenCipher: started,
+        }),
+      );
+    const saveB = () =>
+      encryptSecret("refresh-R2").then((refreshTokenCipher) =>
+        t.mutation(internal.mcpOAuthFlow.updateOAuthTokens, {
+          serverId,
+          accessTokenCipher: "access-B",
+          refreshTokenCipher,
+          expectedRefreshTokenCipher: started,
+        }),
+      );
+    const results =
+      order === "A then B" ? [await saveA(), await saveB()] : [await saveB(), await saveA()];
+    const row = await t.run((ctx) => ctx.db.get(serverId));
+    return {
+      results,
+      refreshToken: await decryptSecret(row!.oauth!.refreshTokenCipher!),
+      accessToken: row!.oauth!.accessTokenCipher,
+    };
+  }
+
+  test("the access-only answer saves first: the rotated token still saves over it", async () => {
+    const { results, refreshToken, accessToken } = await overlap("A then B");
+    expect(results).toEqual(["updated", "updated"]);
+    expect(refreshToken).toBe("refresh-R2");
+    expect(accessToken).toBe("access-B");
+  });
+
+  test("the rotated token saves first: the access-only answer is stale", async () => {
+    const { results, refreshToken, accessToken } = await overlap("B then A");
+    expect(results).toEqual(["updated", "stale"]);
+    expect(refreshToken).toBe("refresh-R2");
+    expect(accessToken).toBe("access-B");
   });
 });
 

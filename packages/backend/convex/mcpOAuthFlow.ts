@@ -16,6 +16,7 @@ import {
   discoverAndRegister,
   exchangeCode,
   randomToken,
+  sameStoredRefreshToken,
 } from "./inference/mcpOAuth";
 import { siteUrl } from "./site";
 import { action, isStillAllowed, mutation } from "./membership/guard";
@@ -159,12 +160,18 @@ export const completeOAuth = internalMutation({
  * holds the grant that was refreshed and its owner is still seated.
  *
  * `expectedRefreshTokenCipher` is the stored refresh token cipher the
- * refresh started from. Every grant write (a reconnect, a disconnect,
- * another refresh) stores a fresh cipher (encryptSecret uses a random IV),
- * so an equal cipher means nothing replaced the grant in between. Otherwise,
- * or when the owner's seat has ended, nothing is written and the answer is
- * "stale": the caller drops the new tokens and sits that use out. A call
- * without `expectedRefreshTokenCipher` (an older caller) is always stale.
+ * refresh started from. The write goes ahead while the row's refresh token
+ * is still that same token (sameStoredRefreshToken compares plaintext,
+ * because every write re-encrypts with a fresh IV). So when two refreshes
+ * overlap and one comes back without a new refresh token (it re-saves the
+ * old one), the other, which did rotate, still saves over it in either
+ * order, and the rotated token is never lost; once the rotated token is
+ * stored, a later save from the old token is stale. A reconnect or a
+ * disconnect changes the token, so a late refresh never overwrites them.
+ * When the token changed, or the owner's seat has ended, nothing is written
+ * and the answer is "stale": the caller drops the new tokens and sits that
+ * use out. A call without `expectedRefreshTokenCipher` (an older caller) is
+ * always stale.
  */
 export const updateOAuthTokens = internalMutation({
   args: {
@@ -188,8 +195,10 @@ export const updateOAuthTokens = internalMutation({
     const server = await ctx.db.get(serverId);
     if (!server?.oauth) return "stale" as const;
     if (
-      !expectedRefreshTokenCipher ||
-      server.oauth.refreshTokenCipher !== expectedRefreshTokenCipher
+      !(await sameStoredRefreshToken(
+        server.oauth.refreshTokenCipher,
+        expectedRefreshTokenCipher,
+      ))
     ) {
       return "stale" as const;
     }

@@ -10,6 +10,7 @@ import { mcpListTools, type McpHeader } from "./inference/mcp";
 import {
   GrantChangedError,
   resolveBearer,
+  sameStoredRefreshToken,
   TokenRequestUnknownError,
 } from "./inference/mcpOAuth";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
@@ -313,9 +314,9 @@ export const recordConnectionResult = internalMutation({
  * the credential failed so "expired 3 days ago" stays true.
  *
  * `expectedRefreshTokenCipher` is the grant a provider just rejected. When
- * the row no longer holds it (a reconnect or another turn's refresh landed
- * first), the rejection is about a grant that is already gone and nothing is
- * written.
+ * the row no longer holds that refresh token (a reconnect, or another turn's
+ * refresh that rotated it, landed first), the rejection is about a grant
+ * that is already gone and nothing is written.
  */
 export const markAuthExpired = internalMutation({
   args: {
@@ -329,7 +330,7 @@ export const markAuthExpired = internalMutation({
     if (!row) return null;
     if (
       expectedRefreshTokenCipher !== undefined &&
-      row.oauth?.refreshTokenCipher !== expectedRefreshTokenCipher
+      !(await sameStoredRefreshToken(row.oauth?.refreshTokenCipher, expectedRefreshTokenCipher))
     ) {
       return null;
     }
