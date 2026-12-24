@@ -50,7 +50,7 @@ export function OrderRow({
           {abandoned && (
             <span className="flex min-w-0 items-center gap-1 text-[12px] font-medium text-amber-700 dark:text-amber-300">
               <IconAlertTriangleFilled size={12} className="shrink-0" />
-              <span className="truncate">Buyer no longer assigned. Check whether the order was placed.</span>
+              <span>Buyer no longer assigned. Check whether the order was placed.</span>
             </span>
           )}
           {buyer && (
