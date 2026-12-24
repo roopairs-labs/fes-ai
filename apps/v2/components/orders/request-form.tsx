@@ -43,6 +43,7 @@ export function RequestForm({
   onCancel,
   onSent,
   onStartAnother,
+  onDraftChange,
 }: {
   initial: RequestDraft;
   /** A prefilled link was refused, so the field starts empty on purpose. */
@@ -55,6 +56,8 @@ export function RequestForm({
   onSent?: () => void;
   /** Leaves the waiting send alone and opens a fresh form with a new key. */
   onStartAnother?: () => void;
+  /** Every edit, so the panel can keep the draft if Orders falls over. */
+  onDraftChange?: (draft: RequestDraft) => void;
 }) {
   const [draft, setDraft] = useState<RequestDraft>(initial);
   const [errors, setErrors] = useState<DraftErrors>(
@@ -94,7 +97,9 @@ export function RequestForm({
   /* Once sent, the fields hold still until the answer comes back, so what's
      on screen is exactly what was filed, even after a quick Enter. */
   const set = <K extends keyof RequestDraft>(key: K, value: RequestDraft[K]) => {
-    setDraft((current) => editDraft(current, key, value, saving));
+    const next = editDraft(draft, key, value, saving);
+    setDraft(next);
+    onDraftChange?.(next);
     if (errors[key]) setErrors((current) => ({ ...current, [key]: undefined }));
   };
 

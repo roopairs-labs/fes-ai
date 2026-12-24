@@ -95,6 +95,14 @@ export function trackSend(owner: string, requestKey: string, draft: RequestDraft
   send.then(evict, evict);
 }
 
+/** This owner's send of exactly this key, reopened, if it still waits. */
+export function resumeSend(owner: string, requestKey: string): RequestSession | null {
+  const waiting = pendingByOwner.get(owner)?.find((item) => item.requestKey === requestKey);
+  return waiting
+    ? { draft: waiting.draft, droppedUrl: false, requestKey, pending: waiting.settled }
+    : null;
+}
+
 /** Drops everything remembered for an owner who is no longer signed in. */
 export function forgetSends(owner: string): void {
   pendingByOwner.delete(owner);

@@ -8,6 +8,7 @@ import { useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { WorkspaceModulePage } from "@/components/workspace-module-page";
+import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +42,7 @@ import {
 import { OrderRow } from "./order-row";
 import { OrdersBoundary } from "./orders-boundary";
 import { InterruptedRequest } from "./interrupted-request";
+import { clearKeptForms, forgetForm, keepOnUnmount, keptForm } from "./kept-form";
 import { markReceipt } from "./receipt-journal";
 import { RequestForm } from "./request-form";
 import {
@@ -145,12 +147,37 @@ function OrdersPanel() {
       setSelectedId(null);
       setSession(null);
       if (bound !== null) forgetSends(bound);
+      clearKeptForms();
     } else if (session !== null) {
       // A form opened before its owner was known (it wasn't on screen yet).
       setSession(pickUp(session, binding.bound));
+    } else if (binding.bound !== null) {
+      // Orders fell over with this person's form open: it comes back now that
+      // a fresh overview names the same person in the same workspace.
+      setSession(keptForm(binding.bound));
     }
     setBound(binding.bound);
   }
+
+  /* The kept form is on screen now (or there wasn't one for this person):
+     drop everything kept, so nobody else's draft lingers in memory. */
+  useEffect(() => {
+    if (bound !== null) clearKeptForms();
+  }, [bound]);
+
+  /* Hand the open form over as the panel unmounts. A thrown read keeps it;
+     leaving Orders on purpose closes it, as it always has. */
+  const latestDraft = useRef<{ requestKey: string; draft: RequestDraft } | null>(null);
+  const unmounting = useRef({ bound, session });
+  useEffect(() => {
+    unmounting.current = { bound, session };
+  });
+  useEffect(() => () => {
+    const { bound: keptOwner, session: open } = unmounting.current;
+    const edit = latestDraft.current;
+    const draft = open && edit?.requestKey === open.requestKey ? edit.draft : null;
+    keepOnUnmount(keptOwner, open, draft, window.location.pathname === "/orders");
+  }, []);
 
   const orders = list.results;
   const firstPageLoading = !overview || list.status === "LoadingFirstPage";
@@ -198,6 +225,7 @@ function OrdersPanel() {
       stopSending(requestKey);
       throw error;
     }
+    forgetForm(owner, requestKey);
     closeSession(requestKey);
     if (liveOwner.current !== owner) return;
     markReceipt(owner, requestKey, false);
@@ -380,8 +408,14 @@ function OrdersPanel() {
                 pending={session.pending}
                 onSubmit={submit}
                 onCancel={() => setSession(null)}
+                onDraftChange={(draft) => {
+                  latestDraft.current = { requestKey: session.requestKey, draft };
+                }}
                 onSent={() => {
-                  if (owner) markReceipt(owner, session.requestKey, false);
+                  if (owner) {
+                    markReceipt(owner, session.requestKey, false);
+                    forgetForm(owner, session.requestKey);
+                  }
                   closeSession(session.requestKey);
                   showToast("Sent for approval.");
                 }}
@@ -447,6 +481,13 @@ function EmptyState({
 // resurrect a prefill or order link that arrived under the old access.
 function DiscardOrderLink() {
   useRequestPrefill(() => {}, () => {});
+  /* A confirmed loss of Orders drops a kept draft too. A grant check that
+     merely failed keeps it for the same person's return. */
+  const access = useWorkspaceModules();
+  const denied = access.kind === "ineligible" || (access.kind === "ready" && !access.orders);
+  useEffect(() => {
+    if (denied) clearKeptForms();
+  }, [denied]);
   return null;
 }
 
