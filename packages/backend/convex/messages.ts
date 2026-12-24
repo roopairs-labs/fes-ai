@@ -31,6 +31,7 @@ import {
   type ThreadCapability,
 } from "./sharing/threadAccess";
 import { formatMessageForViewer } from "./sharing/viewer";
+import { claimUploads } from "./uploads/ownership";
 
 const TITLE_INPUT_MAX_CHARS = 250;
 const TITLE_FALLBACK = "New thread";
@@ -540,6 +541,8 @@ export const sendUserMessage = mutationGeneric({
     },
   ) => {
     const userId = await getCurrentUserId(ctx);
+    // Every attached file must be the caller's own upload (uploads/ownership.ts).
+    await claimUploads(ctx, userId, (attachments ?? []).map((a) => a.storageId));
     const now = Date.now();
     const agent =
       !threadId && agentId

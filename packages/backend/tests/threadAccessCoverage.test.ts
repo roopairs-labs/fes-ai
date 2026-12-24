@@ -68,6 +68,7 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "membership/admin.ts": { tag: "RESOURCE", compare: 1 },
   "membership/guard.ts": { tag: "RESOURCE", compare: 2 },
   "membership/members.ts": { tag: "RESOURCE", compare: 2 },
+  "uploads/ownership.ts": { tag: "RESOURCE", compare: 3 }, // who owns a stored file (claim, delete guards)
 };
 
 const PATTERNS: Record<keyof Counts, RegExp> = {
