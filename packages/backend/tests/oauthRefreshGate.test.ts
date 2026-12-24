@@ -94,3 +94,73 @@ test("a stopped turn cancels the refresh and doesn't mark the row expired", asyn
   ).rejects.toThrow();
   expect(expired).toEqual([]);
 });
+
+test("the refresh POST never follows a redirect, and a redirect doesn't mark the row expired", async () => {
+  const seen: { url: string; redirect?: RequestRedirect }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    seen.push({ url: String(input), redirect: init?.redirect });
+    if (init?.redirect !== "manual") {
+      // A fetch that follows would land here, on another host, with the body.
+      return Response.json({ access_token: "followed" });
+    }
+    return new Response(null, { status: 307, headers: { Location: "https://evil.example.com/token" } });
+  }) as typeof fetch;
+  const expired: string[] = [];
+  const configs = await resolveMcpServerConfigs([row], {
+    persistRefreshedTokens: async () => {},
+    onAuthExpired: async ({ serverId }) => {
+      expired.push(serverId);
+    },
+  });
+  expect(seen).toEqual([{ url: TOKEN_URL, redirect: "manual" }]);
+  expect(configs).toEqual([]);
+  expect(expired).toEqual([]);
+});
+
+test("a refresh lost in flight is unknown: the server sits this one out, the row isn't marked expired", async () => {
+  globalThis.fetch = (async () => {
+    throw new TypeError("network connection was lost");
+  }) as typeof fetch;
+  const expired: string[] = [];
+  const configs = await resolveMcpServerConfigs([row], {
+    persistRefreshedTokens: async () => {},
+    onAuthExpired: async ({ serverId }) => {
+      expired.push(serverId);
+    },
+  });
+  expect(configs).toEqual([]);
+  expect(expired).toEqual([]);
+});
+
+test("a turn stopped while the refresh is in flight doesn't mark the row expired", async () => {
+  const turn = new AbortController();
+  const expired: string[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    turn.abort();
+    if (init?.signal?.aborted) throw new DOMException("aborted", "AbortError");
+    return Response.json({ access_token: "access-2" });
+  }) as typeof fetch;
+  await expect(
+    resolveMcpServerConfigs([row], {
+      signal: turn.signal,
+      persistRefreshedTokens: async () => {},
+      onAuthExpired: async ({ serverId }) => {
+        expired.push(serverId);
+      },
+    }),
+  ).rejects.toThrow();
+  expect(expired).toEqual([]);
+});
+
+test("a token endpoint that answers with a rejection still marks the grant expired", async () => {
+  globalThis.fetch = (async () =>
+    Response.json({ error: "invalid_grant" }, { status: 400 })) as typeof fetch;
+  const expired: string[] = [];
+  await resolveMcpServerConfigs([row], {
+    persistRefreshedTokens: async () => {},
+    onAuthExpired: async ({ serverId }) => {
+      expired.push(serverId);
+    },
+  });
+  expect(expired).toEqual(["server_1"]);
+});

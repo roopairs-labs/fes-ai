@@ -10,6 +10,7 @@
 
 import { ConvexError } from "convex/values";
 
+import { isAccessDenial } from "../membership/accessGate";
 import { assertSafeFetchUrl } from "./urlSafety";
 
 const DISCOVERY_TIMEOUT_MS = 8_000;
@@ -326,6 +327,20 @@ export function buildAuthorizationUrl({
  *  gatedFetch) and the caller's abort signal, when there is a user to gate. */
 export type TokenTransport = { fetch?: typeof fetch; signal?: AbortSignal };
 
+/**
+ * A token request whose outcome we can't know: it was lost in flight (a
+ * network error or abort after it was handed to fetch, so the provider may
+ * have rotated the refresh token) or the endpoint answered with a redirect
+ * instead of an answer. Not proof the grant is dead, so callers must not
+ * mark the sign-in expired; they skip this use and revalidate next time.
+ */
+export class TokenRequestUnknownError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "TokenRequestUnknownError";
+  }
+}
+
 async function postToken(
   tokenEndpoint: string,
   params: Record<string, string | undefined>,
@@ -348,12 +363,30 @@ async function postToken(
   }
 
   const send = transport.fetch ?? fetch;
-  const res = await send(tokenEndpoint, {
-    method: "POST",
-    headers,
-    body: body.toString(),
-    ...(transport.signal ? { signal: transport.signal } : {}),
-  });
+  let res: Response;
+  try {
+    res = await send(tokenEndpoint, {
+      method: "POST",
+      headers,
+      body: body.toString(),
+      // Never follow: a redirect would carry the grant and client secret to
+      // a host that was never checked (assertSafeFetchUrl, the access gate).
+      redirect: "manual",
+      ...(transport.signal ? { signal: transport.signal } : {}),
+    });
+  } catch (error) {
+    // An access denial from the gate fires before anything is sent and keeps
+    // its own meaning; the turn's own abort is rethrown as-is for the caller.
+    if (isAccessDenial(error) || transport.signal?.aborted) throw error;
+    throw new TokenRequestUnknownError("Token request didn't get an answer.", {
+      cause: error,
+    });
+  }
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+    throw new TokenRequestUnknownError(
+      `Token endpoint redirected (HTTP ${res.status}) instead of answering.`,
+    );
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(

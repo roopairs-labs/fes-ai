@@ -2,7 +2,12 @@ import { isComposioMcpUrl } from "../connectors/composioApi";
 import { decryptSecret, encryptSecret } from "./crypto";
 import type { McpHeader, McpServerConfig } from "./mcp";
 import { isAccessDenial } from "../membership/accessGate";
-import { resolveBearer, type OAuthTokens, type TokenTransport } from "./mcpOAuth";
+import {
+  resolveBearer,
+  TokenRequestUnknownError,
+  type OAuthTokens,
+  type TokenTransport,
+} from "./mcpOAuth";
 
 /**
  * Turning the user's stored MCP server rows into callable configs — decrypting
@@ -142,6 +147,10 @@ export async function resolveMcpServerConfigs(
           // Access ended or the turn stopped: not a dead grant. Say nothing
           // about the row and stop resolving.
           if (isAccessDenial(error) || signal?.aborted) throw error;
+          // Lost in flight or redirected: outcome unknown, not a dead
+          // grant. Sit this use out and leave the row; the next use
+          // revalidates (and a truly dead grant fails then, with an answer).
+          if (error instanceof TokenRequestUnknownError) return null;
           // The refresh itself was rejected — the grant is gone for good.
           await onAuthExpired?.({
             serverId: server.id,
