@@ -87,6 +87,7 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   // Seats, not chats. compare 3: list (the caller's own seat always lists;
   // isYou), remove (leaving is a self removal).
   "membership/members.ts": { tag: "RESOURCE", compare: 3 },
+  "uploads/ownership.ts": { tag: "RESOURCE", compare: 3 }, // who owns a stored file (claim, delete guards)
 };
 
 const PATTERNS: Record<keyof Counts, RegExp> = {
