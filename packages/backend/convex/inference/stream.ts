@@ -23,6 +23,7 @@ import {
   applyAgentToolPolicy,
   withAgentPrompt,
   createApprovalGate,
+  isAuditedBindingRead,
 } from "../agentKit/policy";
 import {
   checkAutumnGate,
@@ -122,7 +123,11 @@ import {
   ImageReferenceError,
   resolveImageReferences,
 } from "./image";
-import { readDeclaredSource } from "./bindingRead";
+import {
+  BINDING_ACCESS_ENDED_ERROR,
+  bindingNotReadOnlyError,
+  readDeclaredSource,
+} from "./bindingRead";
 import {
   createMcpGatewayTools,
   isMcpToolName,
@@ -132,7 +137,7 @@ import {
   type McpServerConfig,
 } from "./mcp";
 import { resolveMcpLifecycleMetadata } from "./mcpMetadata";
-import { resolveMcpServerConfigs } from "./mcpResolve";
+import { findMcpServer, resolveMcpServerConfigs } from "./mcpResolve";
 import { createExaAnswerTool } from "./search";
 import { findBuiltinSkill, withBuiltinSkills } from "../builtinSkills";
 import { createLoadSkillTool, LOAD_SKILL_NAME } from "./skills";
@@ -685,6 +690,21 @@ export async function runAssistantTurn(
         globalDailyLimit: freeTier.globalDailyLimit,
       },
     );
+    if (!claim.ok && claim.reason === "access") {
+      // The seat went between the turn's first check and this claim. The
+      // claim counted nothing; settle the reply with the access notice
+      // unconditionally (a re-read could see a quick re-seat and leave the
+      // reply pending), and send no model request.
+      access.deny();
+      console.warn("assistant_turn_access_ended", { streamId });
+      await retryTransient(() =>
+        ctx.runMutation(internal.membership.turnAccess.settleAccessEnded, {
+          streamId,
+          userId,
+        }),
+      );
+      return;
+    }
     if (!claim.ok) {
       console.warn("free_tier_cap_reached", { streamId, reason: claim.reason });
       await captureServerEvent({
@@ -2107,11 +2127,46 @@ export async function runAssistantTurn(
             };
           }
         }
+        // Refused before anything is resolved: an unaudited binding (every
+        // one, while BINDING_READ_ALLOWLIST is empty) never decrypts a grant,
+        // refreshes an OAuth token or opens a session. The same check runs
+        // again on the resolved server in readDeclaredSource.
+        const stored = findMcpServer(requestInfo.mcpServers, integration);
+        if (!stored) {
+          return {
+            ok: false as const,
+            error: `"${integration}" isn't connected right now.`,
+          };
+        }
+        if (!isAuditedBindingRead(stored.preset, toolName)) {
+          return {
+            ok: false as const,
+            error: bindingNotReadOnlyError(stored.name, toolName),
+          };
+        }
+        // The turn's gate and abort signal, like any gateway call.
+        if (!(await access.allowed())) {
+          return { ok: false as const, error: BINDING_ACCESS_ENDED_ERROR };
+        }
+        let servers: McpServerConfig[];
+        try {
+          servers = await resolveMcpConfigs();
+        } catch (error) {
+          if (isAccessDenial(error)) {
+            return { ok: false as const, error: BINDING_ACCESS_ENDED_ERROR };
+          }
+          return {
+            ok: false as const,
+            error: "The user's integrations could not be reached right now.",
+          };
+        }
         return await readDeclaredSource({
-          servers: await resolveMcpConfigs(),
+          servers,
           integration,
           tool: toolName,
           args: parsedArgs,
+          beforeRequest: () => access.allowed(),
+          signal: abortController.signal,
         });
       };
       // @mentioned integrations get their toolsets fetched ahead of the model
@@ -2133,6 +2188,10 @@ export async function runAssistantTurn(
         // refresh fails drops out rather than failing the turn.
         const resolveConfigs = (): Promise<McpServerConfig[]> =>
           resolveMcpServerConfigs(requestInfo.mcpServers, {
+            // An OAuth refresh is a provider request like any other: it goes
+            // through the turn's access gate and stops with the turn.
+            fetch: gatedFetch(access),
+            signal: abortController.signal,
             persistRefreshedTokens: async (tokens) => {
               await runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
                 serverId: tokens.serverId as Id<"mcpServers">,
@@ -2163,6 +2222,8 @@ export async function runAssistantTurn(
           authorize: approvalGate,
           // Including the @mention preload, which runs outside any tool call.
           beforeDispatch: () => access.allowed(),
+          // A stop or ended access aborts requests already in flight.
+          signal: abortController.signal,
           onToolsListed: async ({ server, toolCount }) => {
             await captureServerEvent({
               event: "mcp_tools_listed",
@@ -2679,12 +2740,6 @@ export async function runAssistantTurn(
                     // tool name costs the model a retry instead of costing
                     // the user a page of empty states.
                     readBinding: readIntegrationSource,
-                    warmBindings: async (htmlId, entries) => {
-                      await runMutation(
-                        internal.artifactData.seedArtifactBindings,
-                        { htmlId, entries },
-                      );
-                    },
                     // A rejected call never reaches finalize, so the row and
                     // card opened on tool-input-start have to be settled here
                     // or they hang for the rest of the turn.

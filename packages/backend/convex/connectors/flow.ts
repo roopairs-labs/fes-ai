@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { type ActionCtx } from "../_generated/server";
+import { internalAction, type ActionCtx } from "../_generated/server";
 import { curatedToolkit, normalizeToolkitSlug } from "./catalog";
 import {
   callbackVerifierEnabled,
@@ -12,13 +12,71 @@ import {
   type ComposioClient,
 } from "./composioApi";
 import { currentInstall, type ConnectConfig } from "./rows";
-import { action } from "../membership/guard";
+import { accessGateFor } from "../membership/accessGate";
+import { action, membershipError } from "../membership/guard";
 
 // Connect and disconnect. Connecting never waits for OAuth inside the action
 // (it can outlast the action time limit): it mints a hosted link and returns,
 // and the callback in http.ts finishes the job.
 
 export const CALLBACK_PATH = "/composio/oauth/callback";
+
+/** Waits before each retry of a transient cleanup failure. */
+export const ORPHAN_CLEANUP_RETRY_DELAYS_MS = [30_000, 2 * 60_000, 10 * 60_000];
+
+/**
+ * Delete a provider account a refused sign-in left behind (queued by
+ * connectors/rows queueOrphanCleanup, never called from a public route).
+ *
+ * Right before each try it re-checks that nothing uses the account
+ * (rows.orphanStillReferenced: committed on any row, or a live attempt) and
+ * skips if something does. A network error, 429 or 5xx is retried after
+ * 30s, 2m and 10m; a 404 means it's already gone; anything else is logged
+ * and left. Best effort throughout.
+ */
+export const deleteOrphanedAccount = internalAction({
+  args: {
+    connectedAccountId: v.string(),
+    userId: v.string(),
+    retry: v.optional(v.number()),
+  },
+  handler: async (ctx, { connectedAccountId, userId, retry = 0 }): Promise<null> => {
+    const referenced = await ctx.runQuery(internal.connectors.rows.orphanStillReferenced, {
+      connectedAccountId,
+      userId,
+    });
+    if (referenced) {
+      console.warn(
+        `[connectors] kept Composio account ${connectedAccountId}: a connector row still uses it`,
+      );
+      return null;
+    }
+    try {
+      await requireComposioClient().deleteConnectedAccount(connectedAccountId, false);
+      return null;
+    } catch (error) {
+      const status = error instanceof ComposioApiError ? error.status : undefined;
+      if (status === 404) return null;
+      const transient =
+        !(error instanceof ComposioNotConfiguredError) &&
+        (status === undefined || status === 429 || status >= 500);
+      const delay = ORPHAN_CLEANUP_RETRY_DELAYS_MS[retry];
+      if (transient && delay !== undefined) {
+        await ctx.scheduler.runAfter(delay, internal.connectors.flow.deleteOrphanedAccount, {
+          connectedAccountId,
+          userId,
+          retry: retry + 1,
+        });
+        return null;
+      }
+      console.warn(
+        `[connectors] couldn't delete orphaned Composio account ${connectedAccountId}:`,
+        error instanceof Error ? error.message : error,
+      );
+      return null;
+    }
+  },
+});
 
 async function requireUserId(ctx: ActionCtx): Promise<string> {
   const identity = await ctx.auth.getUserIdentity();
@@ -61,8 +119,17 @@ export async function beginConnect(
   const siteUrl = process.env.CONVEX_SITE_URL;
   if (!siteUrl) throw new ConvexError("CONVEX_SITE_URL is not configured.");
 
+  // Asked before each Composio request, so a member removed mid-connect
+  // doesn't mint a session or a sign-in link. The row writes below re-check
+  // the seat again inside their own transactions (connectors/rows.ts).
+  const access = accessGateFor(ctx, userId);
+  const requireSeat = async () => {
+    if (!(await access.allowed())) throw membershipError("NOT_A_MEMBER");
+  };
+
   let sessionId = config.sessionId;
   if (!sessionId) {
+    await requireSeat();
     const session = await client.createSession({
       userId,
       toolkit: config.toolkit,
@@ -78,12 +145,16 @@ export async function beginConnect(
   }
 
   if (config.noAuth) {
-    await ctx.runMutation(internal.connectors.rows.markConnected, {
+    const marked = await ctx.runMutation(internal.connectors.rows.markConnected, {
       serverId,
     });
+    if (marked.status !== "connected") {
+      throw new ConvexError("This connector changed while connecting. Try again.");
+    }
     return { redirectUrl: null };
   }
 
+  await requireSeat();
   const attemptId = newAttemptId();
   const callback = new URL(CALLBACK_PATH, siteUrl);
   callback.searchParams.set("server", serverId);
@@ -93,6 +164,10 @@ export async function beginConnect(
     config.toolkit,
     callback.toString(),
   );
+  // If this write is refused (the seat ended after the link was minted), no
+  // attempt is stored, so the link can never connect: its callback carries an
+  // attempt id that matches nothing and is rejected as a mismatch. Composio
+  // expires the unused link on its own; nothing is left pending here.
   await ctx.runMutation(internal.connectors.rows.setAttempt, {
     serverId,
     attempt: {
@@ -169,8 +244,11 @@ export const completeVerifiedAuth = action({
       throw new ConvexError("Sign-in verification isn't turned on for connectors.");
     }
     try {
-      const { connectedAccountId, toolkit } =
-        await requireComposioClient().completeAuth(sessionUri, userId);
+      const client = requireComposioClient();
+      const { connectedAccountId, toolkit } = await client.completeAuth(
+        sessionUri,
+        userId,
+      );
       const match = await ctx.runQuery(internal.connectors.rows.findAttemptRow, {
         userId,
         toolkit,
@@ -179,11 +257,17 @@ export const completeVerifiedAuth = action({
       if (!match) {
         throw new ConvexError("This sign-in doesn't match a connection you started.");
       }
-      await ctx.runMutation(internal.connectors.rows.markConnected, {
+      // Throws NOT_A_MEMBER if the seat ended during sign-in. No provider
+      // delete follows: any orphaned account is left to the owner or a later
+      // cleanup job, the same as the callback route.
+      const marked = await ctx.runMutation(internal.connectors.rows.markConnected, {
         serverId: match.serverId,
         attemptId: match.attemptId,
         connectedAccountId,
       });
+      if (marked.status !== "connected") {
+        throw new ConvexError("This sign-in doesn't match a connection you started.");
+      }
       return { name: match.name };
     } catch (error) {
       throw userFacing(error);

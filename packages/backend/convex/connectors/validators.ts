@@ -24,6 +24,8 @@ export const connectAttemptValidator = v.object({
   connectedAccountId: v.string(),
   startedAt: v.number(),
   usedAt: v.optional(v.number()),
+  /** Set once, when cleanup of this attempt's provider account is queued. */
+  cleanupQueuedAt: v.optional(v.number()),
 });
 export type ConnectAttempt = Infer<typeof connectAttemptValidator>;
 

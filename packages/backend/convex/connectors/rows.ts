@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
   internalMutation,
@@ -7,6 +8,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { assertStillAllowed, isStillAllowed } from "../membership/guard";
 import { curatedToolkit } from "./catalog";
 import { COMPOSIO_API_BASE } from "./composioApi";
 import { isLegacyComposio } from "./state";
@@ -15,6 +17,13 @@ import { connectAttemptValidator, type ComposioInstall } from "./validators";
 // Internal reads and writes on `mcpServers` rows that carry a Composio
 // connector. The actions in flow.ts and http.ts call these; nothing here
 // talks to Composio.
+//
+// Every write that starts or advances a connection (the row, the session,
+// the attempt and its spend, "connected") re-reads the row owner's seat in
+// its own transaction (assertStillAllowed) and throws NOT_A_MEMBER when it
+// has ended. A member removed mid-OAuth therefore never gets a session or a
+// live connection, whichever action or callback drives the step. Failure
+// and removal writes (markError, deleteRow) are not gated.
 
 /** Until a session exists the row has no MCP URL; runtime skips it anyway. */
 export const PENDING_URL = COMPOSIO_API_BASE;
@@ -87,6 +96,7 @@ export const getRow = internalQuery({
 export const ensureConnectorRow = internalMutation({
   args: { userId: v.string(), toolkit: v.string(), name: v.string() },
   handler: async (ctx, args): Promise<Id<"mcpServers">> => {
+    await assertStillAllowed(ctx, args.userId);
     const existing = await findConnectorRow(ctx, args.userId, args.toolkit);
     if (existing) return existing._id;
     const now = Date.now();
@@ -153,6 +163,7 @@ export const setSession = internalMutation({
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
     if (!row || !install) return null;
+    await assertStillAllowed(ctx, row.userId);
     await patchInstall(
       ctx,
       row,
@@ -169,36 +180,234 @@ export const setAttempt = internalMutation({
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
     if (!row || !install) return null;
+    await assertStillAllowed(ctx, row.userId);
     await patchInstall(ctx, row, { ...install, attempt: args.attempt });
     return null;
   },
 });
 
 /**
- * Spend an attempt on its first callback. Returns false when another callback
- * already used it (a replayed or double-fired link) or it was replaced.
+ * Queue best-effort deletion of the provider account a denied sign-in made.
+ *
+ * Composio sessions here are not pinned to an account, so at execution time
+ * they pick the user's newest ACTIVE account for the toolkit. An account the
+ * callback refused would otherwise stay active and could be picked up by the
+ * row's session after a re-seat, invisible to disconnect. The account id
+ * always comes from the attempt stored server-side, never from callback
+ * input, and the row's committed account (or a newer attempt's) is never
+ * queued. The delete runs in a scheduled internal action, off the public
+ * request.
  */
-export const useAttempt = internalMutation({
-  args: { serverId: v.id("mcpServers"), attemptId: v.string() },
-  handler: async (ctx, args): Promise<boolean> => {
-    const row = await ctx.db.get(args.serverId);
-    const install = currentInstall(row);
-    const attempt = install?.attempt;
-    if (!row || !install || attempt?.id !== args.attemptId || attempt.usedAt) {
-      return false;
-    }
-    await patchInstall(ctx, row, {
-      ...install,
-      attempt: { ...attempt, usedAt: Date.now() },
+async function queueOrphanCleanup(
+  ctx: MutationCtx,
+  install: ComposioInstall | null,
+  connectedAccountId: string,
+  attemptId: string,
+  userId: string,
+): Promise<boolean> {
+  if (connectedAccountId === install?.connectedAccountId) return false;
+  const current = install?.attempt;
+  if (current && current.id !== attemptId && current.connectedAccountId === connectedAccountId) {
+    return false;
+  }
+  await ctx.scheduler.runAfter(0, internal.connectors.flow.deleteOrphanedAccount, {
+    connectedAccountId,
+    userId,
+  });
+  return true;
+}
+
+/**
+ * Whether a provider account is still in use anywhere, checked by the
+ * cleanup worker right before each delete: the committed account of ANY
+ * connector row (index lookup), or the account of an attempt that hasn't
+ * been handed to cleanup (a live sign-in, or one spent and still
+ * finishing). Attempt accounts are minted for the row owner's own session,
+ * so only that owner's rows can hold such an attempt; there is no index on
+ * the attempt, so it's a bounded scan of the owner's rows (by_user).
+ */
+export const orphanStillReferenced = internalQuery({
+  args: { connectedAccountId: v.string(), userId: v.string() },
+  handler: async (ctx, { connectedAccountId, userId }): Promise<boolean> => {
+    const committed = await ctx.db
+      .query("mcpServers")
+      .withIndex("by_composio_connectedAccountId", (q) =>
+        q.eq("composio.connectedAccountId", connectedAccountId),
+      )
+      .first();
+    if (committed) return true;
+    const rows = await ctx.db
+      .query("mcpServers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .take(500);
+    return rows.some((row) => {
+      const attempt = currentInstall(row)?.attempt;
+      return (
+        attempt?.connectedAccountId === connectedAccountId &&
+        attempt.cleanupQueuedAt === undefined
+      );
     });
-    return true;
   },
 });
 
 /**
+ * Fail closed after a refused reconnect. The Composio session is not pinned
+ * to an account, so once a refused sign-in has activated another account at
+ * Composio, the session could pick it before cleanup deletes it. A row that
+ * already has a committed account is therefore put in "needs_reconnect"
+ * (isComposioReady false), which keeps it out of chat (inference.ts),
+ * bindings (artifactData.ts) and every other MCP use until the user
+ * reconnects and the next committed account is chosen on purpose. A row
+ * with no committed account is still pending and already unusable.
+ */
+function failClosed(
+  row: Doc<"mcpServers">,
+  install: ComposioInstall,
+  rejectedAccountId: string,
+  now: number,
+): { install: ComposioInstall; extra: Partial<Doc<"mcpServers">> } {
+  if (!install.connectedAccountId || install.connectedAccountId === rejectedAccountId) {
+    return { install, extra: {} };
+  }
+  return {
+    install: { ...install, status: "needs_reconnect", lastCheckedAt: now },
+    extra: {
+      authExpiredAt: row.authExpiredAt ?? now,
+      lastError: "A sign-in for this connector was refused. Reconnect to keep using it.",
+    },
+  };
+}
+
+/**
+ * Spend an attempt on its first callback, atomically.
+ *
+ * - "fresh": this callback may go on to finish the connection. Carries the
+ *   account id stored on the attempt, for cleanup if a later step refuses.
+ * - "spent": another callback already used it (a replayed or double-fired
+ *   link) or it was replaced. Nothing changes and nothing is queued.
+ * - "access-ended": the row owner's seat has ended. The attempt is spent in
+ *   this same write, so a later replay (even after a re-seat) can't use it,
+ *   and cleanup of its provider account is queued here, once. A row with a
+ *   committed account is put in "needs_reconnect" in the same write
+ *   (failClosed). The callback itself makes no provider call.
+ */
+export const useAttempt = internalMutation({
+  args: { serverId: v.id("mcpServers"), attemptId: v.string() },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<
+    | { status: "fresh"; connectedAccountId: string }
+    | { status: "spent" }
+    | { status: "access-ended" }
+  > => {
+    const row = await ctx.db.get(args.serverId);
+    const install = currentInstall(row);
+    const attempt = install?.attempt;
+    if (!row || !install || attempt?.id !== args.attemptId || attempt.usedAt) {
+      return { status: "spent" };
+    }
+    const now = Date.now();
+    if (await isStillAllowed(ctx, row.userId)) {
+      await patchInstall(ctx, row, { ...install, attempt: { ...attempt, usedAt: now } });
+      return { status: "fresh", connectedAccountId: attempt.connectedAccountId };
+    }
+    const queued = await queueOrphanCleanup(
+      ctx,
+      install,
+      attempt.connectedAccountId,
+      attempt.id,
+      row.userId,
+    );
+    const closed = failClosed(row, install, attempt.connectedAccountId, now);
+    await patchInstall(
+      ctx,
+      row,
+      {
+        ...closed.install,
+        attempt: { ...attempt, usedAt: now, ...(queued ? { cleanupQueuedAt: now } : {}) },
+      },
+      closed.extra,
+    );
+    return { status: "access-ended" };
+  },
+});
+
+/**
+ * After a "fresh" spend, a later step refused the sign-in (the seat ended
+ * before markConnected, or the row went stale). Queue cleanup of the spent
+ * attempt's provider account, once.
+ *
+ * When the attempt is still on the row, its stored account id is used and
+ * `cleanupQueuedAt` is the claim. When it is gone (replaced, or the row was
+ * deleted), `connectedAccountId` is the one useAttempt returned from the
+ * stored attempt; only the single callback that spent the attempt can get
+ * here, so it still runs at most once.
+ *
+ * Either way, a row that still exists with a committed account is put in
+ * "needs_reconnect" here (failClosed): the row is identified by the server
+ * id the callback read and the attempt this callback itself spent.
+ */
+export const cleanupSpentAttempt = internalMutation({
+  args: {
+    serverId: v.id("mcpServers"),
+    attemptId: v.string(),
+    connectedAccountId: v.string(),
+    /** The row owner, from the row the callback read (the row may be gone). */
+    userId: v.string(),
+  },
+  handler: async (ctx, args): Promise<boolean> => {
+    const row = await ctx.db.get(args.serverId);
+    const install = currentInstall(row);
+    const attempt = install?.attempt;
+    const now = Date.now();
+    if (row && install && attempt?.id === args.attemptId) {
+      if (attempt.usedAt === undefined || attempt.cleanupQueuedAt !== undefined) return false;
+      const queued = await queueOrphanCleanup(
+        ctx,
+        install,
+        attempt.connectedAccountId,
+        attempt.id,
+        row.userId,
+      );
+      const closed = failClosed(row, install, attempt.connectedAccountId, now);
+      await patchInstall(
+        ctx,
+        row,
+        { ...closed.install, attempt: { ...attempt, ...(queued ? { cleanupQueuedAt: now } : {}) } },
+        closed.extra,
+      );
+      return queued;
+    }
+    // The attempt was replaced or the row deleted after this callback spent it.
+    const queued = await queueOrphanCleanup(
+      ctx,
+      install,
+      args.connectedAccountId,
+      args.attemptId,
+      row?.userId ?? args.userId,
+    );
+    if (row && install) {
+      const closed = failClosed(row, install, args.connectedAccountId, now);
+      if (closed.install !== install) await patchInstall(ctx, row, closed.install, closed.extra);
+    }
+    return queued;
+  },
+});
+
+/** What markConnected did. "stale": the row, its install or the attempt is
+ *  gone or replaced, so nothing was connected and callers must not report
+ *  success. */
+export type MarkConnectedResult =
+  | { status: "connected"; replaced: string | null }
+  | { status: "stale" };
+
+/**
  * Flip a row live. With an `attemptId`, only if that attempt is still the
  * current one, so a stale callback can't overwrite a newer connect. Returns
- * the account this replaced, for best-effort cleanup at Composio.
+ * the account this replaced (for best-effort cleanup at Composio), or
+ * `stale` when nothing was connected. Throws NOT_A_MEMBER once the owner's
+ * seat has ended.
  */
 export const markConnected = internalMutation({
   args: {
@@ -206,13 +415,14 @@ export const markConnected = internalMutation({
     attemptId: v.optional(v.string()),
     connectedAccountId: v.optional(v.string()),
   },
-  handler: async (ctx, args): Promise<{ replaced: string | null }> => {
+  handler: async (ctx, args): Promise<MarkConnectedResult> => {
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
-    if (!row || !install) return { replaced: null };
+    if (!row || !install) return { status: "stale" };
     if (args.attemptId && install.attempt?.id !== args.attemptId) {
-      return { replaced: null };
+      return { status: "stale" };
     }
+    await assertStillAllowed(ctx, row.userId);
     const previous = install.connectedAccountId;
     const now = Date.now();
     await patchInstall(
@@ -235,7 +445,7 @@ export const markConnected = internalMutation({
       previous && args.connectedAccountId && previous !== args.connectedAccountId
         ? previous
         : null;
-    return { replaced };
+    return { status: "connected", replaced };
   },
 });
 

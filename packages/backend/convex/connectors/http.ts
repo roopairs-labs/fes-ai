@@ -1,6 +1,7 @@
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { httpAction as publicHttpAction } from "../_generated/server";
+import { isAccessDenial } from "../membership/accessGate";
 import { callbackHtml } from "../mcpOAuthFlow";
 import { callbackVerifierEnabled, requireComposioClient } from "./composioApi";
 import { currentInstall } from "./rows";
@@ -17,6 +18,10 @@ import {
  * for the row owner, good for one callback) and the connected account id
  * must match the attempt stored when the link was minted, and Composio itself
  * must list that account ACTIVE for the row owner and this toolkit.
+ *
+ * Because it is unauthenticated, this route never makes a destructive
+ * provider call for an ended seat: it connects nothing, spends the attempt
+ * and leaves any orphaned Composio account to the owner or a later job.
  */
 export const composioCallback = publicHttpAction(async (ctx, request) => {
   const respond = (payload: { ok: boolean; error?: string; name?: string }) =>
@@ -60,16 +65,35 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
   if (!check.ok || !row || !install) {
     return respond({ ok: false, error: check.ok ? undefined : check.error });
   }
-  const fresh = await ctx.runMutation(internal.connectors.rows.useAttempt, {
+  // Every connect write re-checks the row owner's seat (connectors/rows.ts).
+  const ACCESS_ENDED = "Your FES AI access has ended, so this connection wasn't finished.";
+  const STALE = "This connection changed while you were signing in. Try connecting again.";
+  const spend = await ctx.runMutation(internal.connectors.rows.useAttempt, {
     serverId: row._id,
     attemptId: check.attemptId,
   });
-  if (!fresh) {
+  if (spend.status === "access-ended") return respond({ ok: false, error: ACCESS_ENDED });
+  if (spend.status !== "fresh") {
     return respond({
       ok: false,
       error: "This connect link doesn't match a pending connection.",
     });
   }
+
+  // A refused sign-in after the spend: queue cleanup of the account stored
+  // on the spent attempt (rows.cleanupSpentAttempt). Never an inline delete.
+  const queueCleanup = async () => {
+    try {
+      await ctx.runMutation(internal.connectors.rows.cleanupSpentAttempt, {
+        serverId: row._id,
+        attemptId: check.attemptId,
+        connectedAccountId: spend.connectedAccountId,
+        userId: row.userId,
+      });
+    } catch (error) {
+      console.warn("[connectors] couldn't queue cleanup for a refused sign-in", error);
+    }
+  };
 
   try {
     const client = requireComposioClient();
@@ -104,7 +128,7 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
       return respond({ ok: false, error });
     }
 
-    const { replaced } = await ctx.runMutation(
+    const marked = await ctx.runMutation(
       internal.connectors.rows.markConnected,
       {
         serverId: row._id,
@@ -112,12 +136,25 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
         connectedAccountId: check.connectedAccountId,
       },
     );
-    // A reconnect made a fresh account; the old one is dead weight.
-    if (replaced) {
-      await client.deleteConnectedAccount(replaced, false).catch(() => {});
+    if (marked.status !== "connected") {
+      await queueCleanup();
+      return respond({ ok: false, error: STALE });
+    }
+    // A reconnect made a fresh account; the old one is dead weight. This
+    // delete runs only after this callback's attempt was spent and the row
+    // was flipped to the new account for its seated owner, in one
+    // transaction, so it only ever drops that owner's superseded account.
+    if (marked.replaced) {
+      await client.deleteConnectedAccount(marked.replaced, false).catch(() => {});
     }
     return respond({ ok: true, name: row.name });
   } catch (error) {
+    // Seat ended between spending the attempt and connecting: connect
+    // nothing and make no provider call.
+    if (isAccessDenial(error)) {
+      await queueCleanup();
+      return respond({ ok: false, error: ACCESS_ENDED });
+    }
     return respond({
       ok: false,
       error:

@@ -10,7 +10,7 @@ import {
   utcDay,
   type FreeModelKey,
 } from "./policy";
-import { query } from "../membership/guard";
+import { isStillAllowed, query } from "../membership/guard";
 
 /* The free tier's counters (rules in ./policy.ts). One mutation checks and
    bumps both the user's and the global count, so two tabs racing can't both
@@ -38,12 +38,15 @@ const claimResult = v.union(
   v.object({ ok: v.literal(true), used: v.number() }),
   v.object({
     ok: v.literal(false),
-    reason: v.union(v.literal("user"), v.literal("global")),
+    reason: v.union(v.literal("user"), v.literal("global"), v.literal("access")),
   }),
 );
 
 /** Take one free message for `userId` today, or say which cap stops it.
- *  A refused claim counts toward nothing. */
+ *  A refused claim counts toward nothing. The seat is re-read in this same
+ *  transaction (membership/guard isStillAllowed), so a member removed
+ *  after the turn was queued is refused with reason "access" and no
+ *  counter moves: the check and the bump commit together or not at all. */
 export const claimFreeMessage = internalMutation({
   args: {
     userId: v.string(),
@@ -53,6 +56,9 @@ export const claimFreeMessage = internalMutation({
   },
   returns: claimResult,
   handler: async (ctx, args) => {
+    if (!(await isStillAllowed(ctx, args.userId))) {
+      return { ok: false as const, reason: "access" as const };
+    }
     const day = utcDay(args.now);
     const [userRow, globalRow] = await Promise.all([
       readCounter(ctx.db, day, userCounter(args.userId)),

@@ -177,3 +177,56 @@ describe("status", () => {
     });
   });
 });
+
+describe("claimFreeMessage access re-check", () => {
+  async function seat(t: ReturnType<typeof convexTest>, userId: string) {
+    return await t.run(async (ctx) => {
+      const now = Date.now();
+      const workspaceId = await ctx.db.insert("workspaces", {
+        name: "Acme HVAC",
+        ownerUserId: userId,
+        createdAt: now,
+        kind: "company",
+      });
+      return await ctx.db.insert("memberships", {
+        workspaceId,
+        userId,
+        email: `${userId}@acme.test`,
+        role: "owner",
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+  }
+  const counters = (t: ReturnType<typeof convexTest>) =>
+    t.run((ctx) => ctx.db.query("freeUsageDaily").collect());
+
+  beforeEach(() => {
+    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "");
+  });
+
+  test("a seated member's claim counts", async () => {
+    const t = convexTest(schema, modules);
+    await seat(t, "alice");
+    expect(await claim(t, "alice", DAY_1)).toEqual({ ok: true, used: 1 });
+  });
+
+  test("access ended before preflight: refused, and nothing is counted", async () => {
+    const t = convexTest(schema, modules);
+    const seatId = await seat(t, "alice");
+    expect(await claim(t, "alice", DAY_1)).toEqual({ ok: true, used: 1 });
+    const before = await counters(t);
+    await t.run((ctx) => ctx.db.patch(seatId, { status: "removed", updatedAt: Date.now() }));
+    expect(await claim(t, "alice", DAY_1)).toEqual({ ok: false, reason: "access" });
+    // Neither the user's nor the global counter moved.
+    expect(await counters(t)).toEqual(before);
+  });
+
+  test("never seated: refused with no counter rows at all", async () => {
+    const t = convexTest(schema, modules);
+    expect(await claim(t, "mallory", DAY_1)).toEqual({ ok: false, reason: "access" });
+    expect(await counters(t)).toEqual([]);
+  });
+});

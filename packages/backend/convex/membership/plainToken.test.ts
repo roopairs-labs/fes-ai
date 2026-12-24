@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
+import { identifyCustomer } from "../autumn";
 import schema from "../schema";
 
 /* Clerk's native Convex integration sends the plain session token
@@ -327,6 +328,124 @@ describe("names and profiles without token claims", () => {
         .first(),
     );
     expect(seat?.name).toBe("Zed");
+  });
+});
+
+describe("billing and locked chats read the mirror, never token claims", () => {
+  type Identity = Parameters<T["withIdentity"]>[0];
+  type AnyRef = Parameters<T["query"]>[0];
+  /** An action-shaped ctx for identifyCustomer: auth plus runQuery/runMutation
+   *  under the same identity, the way Autumn's actions call it. */
+  function actionCtx(t: T, identity: Identity) {
+    const as = t.withIdentity(identity);
+    return {
+      auth: { getUserIdentity: async () => identity },
+      runQuery: (ref: AnyRef, args: Record<string, unknown>) =>
+        as.query(ref, args as never),
+      runMutation: (ref: Parameters<T["mutation"]>[0], args: Record<string, unknown>) =>
+        as.mutation(ref, args as never),
+    } as unknown as Parameters<typeof identifyCustomer>[0];
+  }
+
+  test("Autumn gets the mirrored email and name with the plain token", async () => {
+    const t = setup();
+    await seedAcme(t);
+    await mirror(t, "ann", "ann@acme.test", { name: "Ann Alvarez" });
+    expect(await identifyCustomer(actionCtx(t, ANN))).toEqual({
+      customerId: "ann",
+      customerData: { email: "ann@acme.test", name: "Ann Alvarez" },
+    });
+  });
+
+  test("Autumn never gets token claims: no mirror row means no email or name", async () => {
+    const t = setup();
+    await seedAcme(t);
+    const claims = {
+      ...plain("ann"),
+      email: "someone-else@evil.test",
+      emailVerified: false,
+      name: "Token Name",
+      givenName: "Token",
+      familyName: "Name",
+    };
+    expect(await identifyCustomer(actionCtx(t, claims))).toEqual({
+      customerId: "ann",
+      customerData: { email: undefined, name: undefined },
+    });
+  });
+
+  test("Autumn never gets an unverified mirrored address", async () => {
+    const t = setup();
+    await seedAcme(t);
+    await mirror(t, "ann", "ann@acme.test", { verified: false, name: "Ann Alvarez" });
+    const result = await identifyCustomer(actionCtx(t, ANN));
+    expect(result?.customerData).toEqual({ email: undefined, name: "Ann Alvarez" });
+  });
+
+  test("a locked turn's preflight carries the mirrored name for the prompt", async () => {
+    const t = setup();
+    await seedAcme(t);
+    await mirror(t, "ann", "ann@acme.test", { name: "Ann Alvarez" });
+    const { threadId, assistantId } = await t.run(async (ctx) => {
+      const now = Date.now();
+      const threadId = await ctx.db.insert("threads", {
+        userId: "ann",
+        title: "Locked",
+        createdAt: now,
+        updatedAt: now,
+        lock: { version: 1, salt: "s", iterations: 1, passwordWrapped: "p", recoveryWrapped: "r" },
+      });
+      const assistantId = await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "",
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { threadId, assistantId };
+    });
+    const preflight = await t.query(internal.lockedThreads.turnPreflight, {
+      userId: "ann",
+      threadId,
+      assistantId,
+    });
+    expect(preflight.userName).toBe("Ann Alvarez");
+  });
+
+  test("profiles for review labels ignore token name and email claims", async () => {
+    const t = setup();
+    // No mirror row and no seat: only the token knows a name and address.
+    const claims = {
+      ...plain("zoe"),
+      email: "zoe@unverified.test",
+      name: "Zoe Token",
+    };
+    const profile = await t.run(async (ctx) => {
+      const { profileFor } = await import("./guard");
+      return await profileFor(ctx, claims as never);
+    });
+    expect(profile).toEqual({ email: null, name: undefined });
+  });
+});
+
+describe("a token email never outranks the seat or the mirror", () => {
+  test("a seated member's email comes from the seat, not a verified token claim", async () => {
+    const t = setup();
+    await seedAcme(t);
+    const me = await t
+      .withIdentity(templated("ann", "someone-else@evil.test"))
+      .query(api.membership.access.me, {});
+    expect(me.member?.email).toBe("ann@acme.test");
+  });
+
+  test("a platform admin's label comes from the mirror, not a verified token claim", async () => {
+    const t = setup();
+    await mirror(t, "user_david", "david@roopairs.com");
+    const me = await t
+      .withIdentity(templated("user_david", "spoof@evil.test"))
+      .query(api.membership.access.me, {});
+    expect(me.member?.email).toBe("david@roopairs.com");
   });
 });
 

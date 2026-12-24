@@ -94,21 +94,6 @@ export function ownerEmails(): Set<string> {
   );
 }
 
-/**
- * Display only, never for enrollment: the plain Clerk session token has no
- * email claim, so this is usually null. Enrollment uses confirmedEmailFor.
- * The identity's email, only when Clerk marks it verified (the "convex" JWT
- * template carries email and email_verified; a missing flag counts as not
- * verified). Never taken from args.
- */
-export function verifiedEmail(identity: UserIdentity): string | null {
-  if (typeof identity.email !== "string" || identity.email.trim() === "") {
-    return null;
-  }
-  if (identity.emailVerified !== true) return null;
-  return normalizeEmail(identity.email);
-}
-
 export function platformAdminUserIds(): Set<string> {
   return new Set(
     (process.env.FES_PLATFORM_ADMIN_USER_IDS ?? "")
@@ -282,18 +267,12 @@ export async function mirroredName(ctx: DbCtx, subject: string): Promise<string 
   return row.name?.trim() || undefined;
 }
 
-function tokenName(identity: UserIdentity): string | undefined {
-  const name =
-    [identity.givenName, identity.familyName].filter(Boolean).join(" ") || identity.name;
-  return typeof name === "string" && name.trim() !== "" ? name.trim() : undefined;
-}
-
 /**
  * Best known email and name for labels and notifications (not for
  * enrollment, which uses confirmedEmailFor). Clerk's plain Convex session
- * token has no email or name claims, so this reads, in order: the
- * webhook-mirrored clerkUsers row, the caller's active seat, then any token
- * claims.
+ * token has no email or name claims, so this reads the webhook-mirrored
+ * clerkUsers row, then the caller's active seat. Token claims are never
+ * read: a JWT template's email is unverified and its name is self-set.
  */
 export async function profileFor(
   ctx: DbCtx,
@@ -305,16 +284,12 @@ export async function profileFor(
     .first();
   const live = row && !row.deleted ? row : null;
   const seat = await activeMembershipFor(ctx, identity.subject);
-  const tokenEmail =
-    typeof identity.email === "string" && identity.email.trim() !== ""
-      ? normalizeEmail(identity.email)
-      : null;
   return {
     email:
       (live?.primaryEmailVerified && live.primaryEmail ? normalizeEmail(live.primaryEmail) : null) ??
       seat?.email ??
-      tokenEmail,
-    name: live?.name ?? seat?.name ?? tokenName(identity),
+      null,
+    name: live?.name ?? seat?.name ?? undefined,
   };
 }
 
@@ -323,13 +298,15 @@ export async function resolveIdentity(
   identity: UserIdentity,
 ): Promise<Resolution> {
   const userId = identity.subject;
-  const email = verifiedEmail(identity);
+  // Labels come from the seat, then the Clerk webhook mirror. A token email,
+  // even one marked verified, never outranks them (convex-standard R9); the
+  // token is only ever compared against the mirror (confirmedEmailFor).
   const platformAdmin = isPlatformAdmin(identity);
   const membership = await activeMembershipFor(ctx, userId);
   if (membership) {
     return {
       userId,
-      email: email ?? membership.email,
+      email: membership.email || (await mirroredPrimaryEmail(ctx, userId)),
       platformAdmin,
       membershipId: membership._id,
       workspaceId: membership.workspaceId,
@@ -341,7 +318,7 @@ export async function resolveIdentity(
     const workspace = await platformWorkspace(ctx);
     return {
       userId,
-      email: email ?? (await mirroredPrimaryEmail(ctx, userId)),
+      email: await mirroredPrimaryEmail(ctx, userId),
       platformAdmin,
       membershipId: null,
       workspaceId: workspace?._id ?? null,
@@ -351,7 +328,7 @@ export async function resolveIdentity(
   }
   return {
     userId,
-    email,
+    email: await mirroredPrimaryEmail(ctx, userId),
     platformAdmin,
     membershipId: null,
     workspaceId: null,
@@ -517,7 +494,10 @@ export async function requirePlatformAdmin(
 ): Promise<{ userId: string; email: string }> {
   const identity = await requireIdentity(ctx);
   if (!isPlatformAdmin(identity)) throw membershipError("FORBIDDEN");
-  return { userId: identity.subject, email: verifiedEmail(identity) ?? "" };
+  const email = isActionCtx(ctx)
+    ? null
+    : await mirroredPrimaryEmail(ctx, identity.subject);
+  return { userId: identity.subject, email: email ?? "" };
 }
 
 /**

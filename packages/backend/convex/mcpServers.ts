@@ -7,8 +7,9 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { isPaidCustomer } from "./inference/billing";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
-import { resolveBearer } from "./inference/mcpOAuth";
+import { resolveBearer, TokenRequestUnknownError } from "./inference/mcpOAuth";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
+import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, mutation, query } from "./membership/guard";
 
 // Caps so a user can't bloat a single row. Headers are small pairs (e.g.
@@ -378,6 +379,19 @@ export const testConnection = action({
       }
     }
 
+    // Every outbound request below (the OAuth refresh POST and each MCP
+    // request) asks the caller's access gate first. A member removed mid-test
+    // sends nothing further, and a denial records no connection result and
+    // no expired mark. A refresh that already succeeded before the denial
+    // has still saved its new tokens (updateOAuthTokens).
+    const access = accessGateFor(ctx, customerId);
+    const accessEnded = {
+      ok: false,
+      toolCount: 0,
+      tools: [],
+      error: "Your FES AI access has ended.",
+    };
+
     const resolved: McpHeader[] = [];
     if (row?.authMode === "oauth") {
       // OAuth server: test with the stored grant, refreshing if it's stale.
@@ -418,9 +432,19 @@ export const testConnection = action({
               expiresAt: tokens.expiresAt,
             });
           },
+          { fetch: gatedFetch(access) },
         );
         if (bearer) resolved.push({ key: "Authorization", value: `Bearer ${bearer}` });
       } catch (error) {
+        if (isAccessDenial(error)) return accessEnded;
+        if (error instanceof TokenRequestUnknownError) {
+          return {
+            ok: false,
+            toolCount: 0,
+            tools: [],
+            error: "Couldn't reach the sign-in server. Try again.",
+          };
+        }
         return {
           ok: false,
           toolCount: 0,
@@ -457,7 +481,9 @@ export const testConnection = action({
 
     const at = Date.now();
     try {
-      const tools = await mcpListTools(normalizedUrl, resolved);
+      const tools = await mcpListTools(normalizedUrl, resolved, {
+        beforeRequest: () => access.allowed(),
+      });
       if (id) {
         await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
           id,
@@ -474,6 +500,7 @@ export const testConnection = action({
         })),
       };
     } catch (error) {
+      if (isAccessDenial(error)) return accessEnded;
       const message =
         error instanceof Error ? error.message : "Connection failed";
       if (id) {

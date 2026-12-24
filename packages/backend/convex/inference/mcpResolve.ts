@@ -1,7 +1,13 @@
 import { isComposioMcpUrl } from "../connectors/composioApi";
 import { decryptSecret, encryptSecret } from "./crypto";
 import type { McpHeader, McpServerConfig } from "./mcp";
-import { resolveBearer, type OAuthTokens } from "./mcpOAuth";
+import { isAccessDenial } from "../membership/accessGate";
+import {
+  resolveBearer,
+  TokenRequestUnknownError,
+  type OAuthTokens,
+  type TokenTransport,
+} from "./mcpOAuth";
 
 /**
  * Turning the user's stored MCP server rows into callable configs — decrypting
@@ -58,6 +64,8 @@ export async function resolveMcpServerConfigs(
   {
     persistRefreshedTokens,
     onAuthExpired,
+    fetch: tokenFetch,
+    signal,
   }: {
     persistRefreshedTokens: (args: {
       serverId: string;
@@ -70,8 +78,19 @@ export async function resolveMcpServerConfigs(
       serverId: string;
       reason: string;
     }) => Promise<void>;
+    /** Sends an OAuth refresh: the user's gated fetch (membership/accessGate
+     *  gatedFetch), so a removed member's grant is never refreshed. A denial
+     *  (or an abort) throws out of this call instead of reading as an
+     *  expired sign-in, and the row is left alone. */
+    fetch?: typeof fetch;
+    /** Cancels a refresh in flight (the chat turn's abort signal). */
+    signal?: AbortSignal;
   },
 ): Promise<McpServerConfig[]> {
+  const transport: TokenTransport | undefined =
+    tokenFetch || signal
+      ? { ...(tokenFetch ? { fetch: tokenFetch } : {}), ...(signal ? { signal } : {}) }
+      : undefined;
   const configs = await Promise.all(
     servers.map(async (server) => {
       if (server.authMode === "oauth") {
@@ -107,6 +126,7 @@ export async function resolveMcpServerConfigs(
                 expiresAt: tokens.expiresAt,
               });
             },
+            transport,
           );
           if (!bearer) {
             await onAuthExpired?.({
@@ -124,6 +144,13 @@ export async function resolveMcpServerConfigs(
             headers: [{ key: "Authorization", value: `Bearer ${bearer}` }],
           } satisfies McpServerConfig;
         } catch (error) {
+          // Access ended or the turn stopped: not a dead grant. Say nothing
+          // about the row and stop resolving.
+          if (isAccessDenial(error) || signal?.aborted) throw error;
+          // Lost in flight or redirected: outcome unknown, not a dead
+          // grant. Sit this use out and leave the row; the next use
+          // revalidates (and a truly dead grant fails then, with an answer).
+          if (error instanceof TokenRequestUnknownError) return null;
           // The refresh itself was rejected — the grant is gone for good.
           await onAuthExpired?.({
             serverId: server.id,
@@ -188,10 +215,10 @@ export async function resolveMcpServerConfigs(
 }
 
 /** Match an integration name the same way the model's gateway does. */
-export function findMcpServer(
-  servers: McpServerConfig[],
+export function findMcpServer<T extends { name: string }>(
+  servers: T[],
   name: string,
-): McpServerConfig | undefined {
+): T | undefined {
   const wanted = name.trim().toLowerCase();
   const slug = (value: string) =>
     value

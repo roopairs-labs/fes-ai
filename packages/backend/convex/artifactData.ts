@@ -6,6 +6,7 @@ import {
   internalMutation,
   internalQuery,
   type ActionCtx,
+  type QueryCtx,
 } from "./_generated/server";
 import {
   argsCacheKey,
@@ -14,11 +15,21 @@ import {
   parseArgsObject,
   parseBindingPayload,
   readDeclaredSource,
+  BINDING_ACCESS_ENDED_ERROR,
   BINDING_MAX_RESULT_CHARS,
+  bindingNotReadOnlyError,
 } from "./inference/bindingRead";
 import { isComposioReady } from "./connectors/state";
 import { applyChartBinding } from "./inference/chartBinding";
-import { resolveMcpServerConfigs, type StoredMcpServer } from "./inference/mcpResolve";
+import { mcpServerRevision } from "./agentKit/binding";
+import { isAuditedBindingRead } from "./agentKit/policy";
+import type { McpServerConfig } from "./inference/mcp";
+import {
+  findMcpServer,
+  resolveMcpServerConfigs,
+  type StoredMcpServer,
+} from "./inference/mcpResolve";
+import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, isStillAllowed } from "./membership/guard";
 import type { ArtifactBinding } from "./validators";
 
@@ -82,10 +93,15 @@ export const userServers = internalQuery({
       .query("mcpServers")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .collect();
-    return servers
+    return await Promise.all(
+      servers
       .filter((s) => s.enabled && isComposioReady(s))
-      .map((s) => ({
+      .map(async (s) => ({
         id: s._id as string,
+        revision: await mcpServerRevision(s),
+        ...(s.composio && "toolkit" in s.composio
+          ? { preset: s.composio.toolkit.toLowerCase() }
+          : {}),
         name: s.name,
         url: s.url,
         authMode: s.authMode ?? "headers",
@@ -95,7 +111,8 @@ export const userServers = internalQuery({
           valueCipher: h.valueCipher,
         })),
         oauth: s.oauth,
-      })) satisfies StoredMcpServer[];
+      }) satisfies StoredMcpServer & { revision: string }),
+    );
   },
 });
 
@@ -125,17 +142,54 @@ export const chartBinding = internalQuery({
   },
 });
 
+/** The connector row a binding read went to is still that row: same owner,
+ *  same config revision, still enabled and ready to use. */
+async function connectorStillCurrent(
+  ctx: QueryCtx,
+  userId: string,
+  serverId: Id<"mcpServers">,
+  revision: string,
+): Promise<boolean> {
+  const server = await ctx.db.get(serverId);
+  return (
+    !!server &&
+    server.userId === userId &&
+    server.enabled &&
+    isComposioReady(server) &&
+    (await mcpServerRevision(server)) === revision
+  );
+}
+
+/** A cached result, only while its connector row is still current (read in
+ *  the same query, so a disable or reconnect since the action's server
+ *  snapshot serves nothing). */
 export const readCachedBinding = internalQuery({
-  args: { scope: v.string(), bindingId: v.string(), argsKey: v.string() },
-  handler: async (ctx, { scope, bindingId, argsKey }) =>
-    await ctx.db
+  args: {
+    scope: v.string(),
+    bindingId: v.string(),
+    argsKey: v.string(),
+    userId: v.string(),
+    serverId: v.id("mcpServers"),
+    revision: v.string(),
+  },
+  handler: async (ctx, { scope, bindingId, argsKey, userId, serverId, revision }) => {
+    if (!(await connectorStillCurrent(ctx, userId, serverId, revision))) return null;
+    return await ctx.db
       .query("artifactBindingCache")
       .withIndex("by_binding", (q) =>
         q.eq("scope", scope).eq("bindingId", bindingId).eq("argsKey", argsKey),
       )
-      .unique(),
+      .unique();
+  },
 });
 
+/**
+ * Cache one binding result, only if, in this same transaction, the owner
+ * still holds access and the connector row is still the one the read went
+ * to (same owner, same config revision). Otherwise nothing is written and
+ * the caller is told why, so a read that finished after removal, a
+ * disconnect or a reconnect is never cached or served.
+ */
 export const writeCachedBinding = internalMutation({
   args: {
     scope: v.string(),
@@ -143,8 +197,21 @@ export const writeCachedBinding = internalMutation({
     argsKey: v.string(),
     value: v.string(),
     ok: v.boolean(),
+    userId: v.string(),
+    serverId: v.id("mcpServers"),
+    revision: v.string(),
   },
-  handler: async (ctx, { scope, bindingId, argsKey, value, ok }) => {
+  returns: v.union(
+    v.object({ written: v.literal(true), fetchedAt: v.number() }),
+    v.object({ written: v.literal(false), reason: v.union(v.literal("access"), v.literal("changed")) }),
+  ),
+  handler: async (ctx, { scope, bindingId, argsKey, value, ok, userId, serverId, revision }) => {
+    if (!(await isStillAllowed(ctx, userId))) {
+      return { written: false as const, reason: "access" as const };
+    }
+    if (!(await connectorStillCurrent(ctx, userId, serverId, revision))) {
+      return { written: false as const, reason: "changed" as const };
+    }
     const existing = await ctx.db
       .query("artifactBindingCache")
       .withIndex("by_binding", (q) =>
@@ -164,59 +231,7 @@ export const writeCachedBinding = internalMutation({
         fetchedAt,
       });
     }
-    return fetchedAt;
-  },
-});
-
-/**
- * Seed an artifact's cache with the reads its authoring pass already made.
- *
- * The tool runs every declared binding once before the artifact is finalized
- * (that's what keeps a wrong tool name from shipping), and throwing those
- * responses away would mean the very first paint refetches all of them. This
- * hands them straight to the frame instead: a dashboard with live data opens
- * showing it, rather than opening on five spinners.
- */
-export const seedArtifactBindings = internalMutation({
-  args: {
-    htmlId: v.id("htmlArtifacts"),
-    entries: v.array(
-      v.object({
-        bindingId: v.string(),
-        /** The binding's declared args, JSON-encoded, exactly as stored. */
-        args: v.optional(v.string()),
-        value: v.string(),
-      }),
-    ),
-  },
-  handler: async (ctx, { htmlId, entries }) => {
-    // Seeded off the stream; the owner's seat is re-read in this transaction.
-    const row = await ctx.db.get(htmlId);
-    if (!row || !(await isStillAllowed(ctx, row.userId))) return null;
-    const scope = artifactScope(htmlId);
-    const fetchedAt = Date.now();
-    for (const { bindingId, args, value } of entries) {
-      const argsKey = argsCacheKey(parseArgsObject(args));
-      const existing = await ctx.db
-        .query("artifactBindingCache")
-        .withIndex("by_binding", (q) =>
-          q.eq("scope", scope).eq("bindingId", bindingId).eq("argsKey", argsKey),
-        )
-        .unique();
-      if (existing) {
-        await ctx.db.patch(existing._id, { value, ok: true, fetchedAt });
-      } else {
-        await ctx.db.insert("artifactBindingCache", {
-          scope,
-          bindingId,
-          argsKey,
-          value,
-          ok: true,
-          fetchedAt,
-        });
-      }
-    }
-    return null;
+    return { written: true as const, fetchedAt };
   },
 });
 
@@ -402,8 +417,19 @@ function payloadOf(
 }
 
 /**
- * Cache, budget, call, cache. Every read an artifact or a chart makes goes
- * through here, so the two can't drift on limits or on failure copy.
+ * Access, server, cache, budget, call, access, cache. Every read an artifact
+ * or a chart makes goes through here, so the two can't drift on limits or on
+ * failure copy.
+ *
+ * The seat is read first and again before anything is written or returned
+ * from a live read (membership/accessGate), so a cached or stale result is
+ * never handed to someone whose access has ended, and a read that finishes
+ * after removal is neither cached nor returned. Cache entries are keyed on
+ * the connector row and its config revision (agentKit/binding
+ * mcpServerRevision): a reconnect or a changed account reads live, and a
+ * disconnected integration has no row, so nothing stale is served for it.
+ * Only the one server the binding names is resolved, so no other grant is
+ * refreshed, and that refresh goes out through the same gate.
  */
 async function runDeclaredBinding(
   ctx: ActionCtx,
@@ -422,6 +448,29 @@ async function runDeclaredBinding(
     skipCache?: boolean;
   },
 ): Promise<RawBindingResult> {
+  const accessEnded = { ok: false as const, error: BINDING_ACCESS_ENDED_ERROR };
+  const access = accessGateFor(ctx, userId);
+  if (!(await access.allowed())) return accessEnded;
+
+  const stored: (StoredMcpServer & { revision: string })[] = await ctx.runQuery(
+    internal.artifactData.userServers,
+    { userId },
+  );
+  const row = findMcpServer(stored, binding.integration);
+  if (!row) {
+    // Nothing connected under that name: a state of the account, never cached.
+    return {
+      ok: false,
+      error: `"${binding.integration}" isn't connected right now.`,
+    };
+  }
+
+  // Refused bindings cost nothing: no cache, no budget, no OAuth refresh,
+  // no request (agentKit/policy isAuditedBindingRead).
+  if (!isAuditedBindingRead(row.preset, binding.tool)) {
+    return { ok: false, error: bindingNotReadOnlyError(row.name, binding.tool) };
+  }
+
   const args = {
     ...parseArgsObject(binding.args),
     ...parseArgsObject(
@@ -430,17 +479,22 @@ async function runDeclaredBinding(
         : undefined,
     ),
   };
-  const argsKey = argsCacheKey(args);
+  const argsKey = `${argsCacheKey(args)}@${row.id}:${row.revision}`;
   const bindingId = binding.id;
 
   const cached = await ctx.runQuery(internal.artifactData.readCachedBinding, {
     scope,
     bindingId,
     argsKey,
+    userId,
+    serverId: row.id as Id<"mcpServers">,
+    revision: row.revision,
   });
   const cacheAge = cached ? Date.now() - cached.fetchedAt : Infinity;
   const cacheTtl = cached?.ok ? CACHE_TTL_MS : FAILURE_CACHE_TTL_MS;
   if (!skipCache && cached && cacheAge < cacheTtl) {
+    // A fresh seat read right before cached data leaves.
+    if (!(await access.allowed())) return accessEnded;
     return cached.ok
       ? {
           ok: true,
@@ -458,6 +512,7 @@ async function runDeclaredBinding(
     // Out of budget. A stale result beats an error message, so serve it and
     // let the caller say when it came from; only an empty cache fails.
     if (cached?.ok) {
+      if (!(await access.allowed())) return accessEnded;
       return {
         ok: true,
         text: cached.value,
@@ -471,29 +526,33 @@ async function runDeclaredBinding(
     };
   }
 
-  const stored = await ctx.runQuery(internal.artifactData.userServers, {
-    userId,
-  });
-  const servers = await resolveMcpServerConfigs(stored, {
-    persistRefreshedTokens: async (tokens) => {
-      await ctx.runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
-        serverId: tokens.serverId as Id<"mcpServers">,
-        accessTokenCipher: tokens.accessTokenCipher,
-        refreshTokenCipher: tokens.refreshTokenCipher,
-        expiresAt: tokens.expiresAt,
-      });
-    },
-    // A dashboard is often the first thing to notice a dead grant, hours
-    // after the chat that built it. Record it so the user is told where
-    // integrations live, instead of staring at an empty card.
-    onAuthExpired: async ({ serverId, reason }) => {
-      await ctx.runMutation(internal.mcpServers.markAuthExpired, {
-        id: serverId as Id<"mcpServers">,
-        reason,
-        at: Date.now(),
-      });
-    },
-  });
+  let servers: McpServerConfig[];
+  try {
+    servers = await resolveMcpServerConfigs([row], {
+      fetch: gatedFetch(access),
+      persistRefreshedTokens: async (tokens) => {
+        await ctx.runMutation(internal.mcpOAuthFlow.updateOAuthTokens, {
+          serverId: tokens.serverId as Id<"mcpServers">,
+          accessTokenCipher: tokens.accessTokenCipher,
+          refreshTokenCipher: tokens.refreshTokenCipher,
+          expiresAt: tokens.expiresAt,
+        });
+      },
+      // A dashboard is often the first thing to notice a dead grant, hours
+      // after the chat that built it. Record it so the user is told where
+      // integrations live, instead of staring at an empty card.
+      onAuthExpired: async ({ serverId, reason }) => {
+        await ctx.runMutation(internal.mcpServers.markAuthExpired, {
+          id: serverId as Id<"mcpServers">,
+          reason,
+          at: Date.now(),
+        });
+      },
+    });
+  } catch (error) {
+    if (isAccessDenial(error)) return accessEnded;
+    throw error;
+  }
 
   const result = await readDeclaredSource({
     servers,
@@ -501,34 +560,53 @@ async function runDeclaredBinding(
     tool: binding.tool,
     args,
     maxChars: BINDING_MAX_RESULT_CHARS,
+    beforeRequest: () => access.allowed(),
   });
 
+  const cacheTarget = {
+    scope,
+    bindingId,
+    argsKey,
+    userId,
+    serverId: row.id as Id<"mcpServers">,
+    revision: row.revision,
+  };
+  const changed = {
+    ok: false as const,
+    error: `${row.name} changed while it was being read. Try again.`,
+  };
+
   if (!result.ok) {
-    // A missing integration is a state of the account, not of the data: it
-    // flips the instant the user reconnects, so remembering it would just
-    // make the fix look like it didn't work. Everything else gets the short
-    // failure TTL, which is enough to absorb a remount storm.
+    // A missing integration or ended access is a state of the account, not
+    // of the data: it flips the instant the user reconnects or is seated
+    // again, so remembering it would just make the fix look like it didn't
+    // work. Everything else gets the short failure TTL, which is enough to
+    // absorb a remount storm.
+    if (result.kind === "access-ended") return accessEnded;
     if (result.kind !== "not-connected") {
-      await ctx.runMutation(internal.artifactData.writeCachedBinding, {
-        scope,
-        bindingId,
-        argsKey,
+      const write = await ctx.runMutation(internal.artifactData.writeCachedBinding, {
+        ...cacheTarget,
         value: result.error,
         ok: false,
       });
+      if (!write.written && write.reason === "access") return accessEnded;
     }
     return { ok: false, error: result.error };
   }
 
-  const fetchedAt = await ctx.runMutation(
-    internal.artifactData.writeCachedBinding,
-    { scope, bindingId, argsKey, value: result.text, ok: true },
-  );
+  // The write re-checks the seat and the connector revision in its own
+  // transaction; live data is returned only when it was cached.
+  const write = await ctx.runMutation(internal.artifactData.writeCachedBinding, {
+    ...cacheTarget,
+    value: result.text,
+    ok: true,
+  });
+  if (!write.written) return write.reason === "access" ? accessEnded : changed;
   return {
     ok: true,
     text: result.text,
     data: result.data,
-    fetchedAt,
+    fetchedAt: write.fetchedAt,
     cached: false,
   };
 }

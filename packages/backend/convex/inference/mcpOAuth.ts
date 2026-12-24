@@ -10,6 +10,7 @@
 
 import { ConvexError } from "convex/values";
 
+import { isAccessDenial } from "../membership/accessGate";
 import { assertSafeFetchUrl } from "./urlSafety";
 
 const DISCOVERY_TIMEOUT_MS = 8_000;
@@ -322,10 +323,29 @@ export function buildAuthorizationUrl({
   return url.toString();
 }
 
+/** How a token request goes out: a gated fetch (membership/accessGate
+ *  gatedFetch) and the caller's abort signal, when there is a user to gate. */
+export type TokenTransport = { fetch?: typeof fetch; signal?: AbortSignal };
+
+/**
+ * A token request whose outcome we can't know: it was lost in flight (a
+ * network error or abort after it was handed to fetch, so the provider may
+ * have rotated the refresh token) or the endpoint answered with a redirect
+ * instead of an answer. Not proof the grant is dead, so callers must not
+ * mark the sign-in expired; they skip this use and revalidate next time.
+ */
+export class TokenRequestUnknownError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "TokenRequestUnknownError";
+  }
+}
+
 async function postToken(
   tokenEndpoint: string,
   params: Record<string, string | undefined>,
   clientSecret?: string,
+  transport: TokenTransport = {},
 ): Promise<OAuthTokens> {
   assertSafeFetchUrl(tokenEndpoint);
   const body = new URLSearchParams();
@@ -342,11 +362,31 @@ async function postToken(
     headers.Authorization = `Basic ${btoa(`${params.client_id}:${clientSecret}`)}`;
   }
 
-  const res = await fetch(tokenEndpoint, {
-    method: "POST",
-    headers,
-    body: body.toString(),
-  });
+  const send = transport.fetch ?? fetch;
+  let res: Response;
+  try {
+    res = await send(tokenEndpoint, {
+      method: "POST",
+      headers,
+      body: body.toString(),
+      // Never follow: a redirect would carry the grant and client secret to
+      // a host that was never checked (assertSafeFetchUrl, the access gate).
+      redirect: "manual",
+      ...(transport.signal ? { signal: transport.signal } : {}),
+    });
+  } catch (error) {
+    // An access denial from the gate fires before anything is sent and keeps
+    // its own meaning; the turn's own abort is rethrown as-is for the caller.
+    if (isAccessDenial(error) || transport.signal?.aborted) throw error;
+    throw new TokenRequestUnknownError("Token request didn't get an answer.", {
+      cause: error,
+    });
+  }
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+    throw new TokenRequestUnknownError(
+      `Token endpoint redirected (HTTP ${res.status}) instead of answering.`,
+    );
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(
@@ -405,6 +445,7 @@ export async function refreshAccessToken({
   refreshToken,
   resource,
   scope,
+  transport,
 }: {
   tokenEndpoint: string;
   clientId: string;
@@ -412,6 +453,7 @@ export async function refreshAccessToken({
   refreshToken: string;
   resource?: string;
   scope?: string;
+  transport?: TokenTransport;
 }): Promise<OAuthTokens> {
   const tokens = await postToken(
     tokenEndpoint,
@@ -423,6 +465,7 @@ export async function refreshAccessToken({
       scope,
     },
     clientSecret,
+    transport,
   );
   // Some servers omit the refresh token on refresh; keep reusing the old one.
   return { ...tokens, refreshToken: tokens.refreshToken ?? refreshToken };
@@ -453,6 +496,8 @@ const REFRESH_SKEW_MS = 60_000;
 export async function resolveBearer(
   oauth: DecryptedOAuth,
   onRefreshed: (tokens: OAuthTokens) => Promise<void>,
+  /** The refresh POST goes out through this (gate plus abort signal). */
+  transport?: TokenTransport,
 ): Promise<string | null> {
   const valid =
     oauth.accessToken &&
@@ -467,6 +512,7 @@ export async function resolveBearer(
       refreshToken: oauth.refreshToken,
       resource: oauth.resource,
       scope: oauth.scope,
+      ...(transport ? { transport } : {}),
     });
     await onRefreshed(tokens);
     return tokens.accessToken;

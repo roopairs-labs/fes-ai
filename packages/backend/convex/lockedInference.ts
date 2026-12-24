@@ -192,12 +192,13 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
 
   // Ownership, lock state and the assistant row are checked against the
   // database before a single token is spent — never against the request.
+  let userName: string | undefined;
   try {
-    await ctx.runQuery(internal.lockedThreads.turnPreflight, {
+    ({ userName } = await ctx.runQuery(internal.lockedThreads.turnPreflight, {
       userId: identity.subject,
       threadId,
       assistantId,
-    });
+    }));
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "FES AI cannot find this chat.";
@@ -342,7 +343,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     try {
       const result = tracedStreamText({
         model: language,
-        system: buildLockedSystemPrompt(identity.name ?? undefined),
+        system: buildLockedSystemPrompt(userName),
         messages: toModelMessages(messages),
         abortSignal: abort.signal,
         providerOptions: {
