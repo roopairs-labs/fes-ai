@@ -21,7 +21,13 @@ import { internalMutation, internalQuery } from "../_generated/server";
 //      npx convex run uploads/migrate:trackingHealth '{"before": <cutoff>}'
 //    shows tracked 0 with isDone true (until isDone, pass continueCursor back
 //    as "cursor"; every call must show tracked 0). Rows written after the
-//    cutoff are this build's and track correctly. Creation time is not
+//    cutoff are this build's and track correctly. If the run has to be
+//    retried (it stopped partway, or a page reads tracked above 0), call it
+//    again with the cutoff it returned,
+//      npx convex run uploads/migrate:untrackAfterRollback '{"cutoff": <cutoff>}'
+//    and keep that same cutoff as trackingHealth's "before": a call without
+//    it fixes a new, later cutoff, and the checks would no longer match the
+//    run. Creation time is not
 //    commit order, so keep the switch off and drain old writers (old tabs,
 //    their queued and scheduled work) before starting the repair.
 //    Every row then counts as from before tracking, which a lock, purge or
