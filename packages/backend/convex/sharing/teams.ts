@@ -130,3 +130,26 @@ export async function removeTeamMember(
   if (!row || !row.active) return;
   await ctx.db.patch(row._id, { active: false, removedAt: Date.now(), removedBy });
 }
+
+/**
+ * Deactivates every active team membership `userId` holds in `workspaceId`.
+ * Called by membership/members.ts remove in the same mutation as the seat
+ * removal, so rejoining the workspace later restores no team grants. The
+ * active index plus the cap bound it: one read covers every active row.
+ */
+export async function deactivateTeamMembershipsFor(
+  ctx: MutationCtx,
+  { workspaceId, userId, removedBy }: { workspaceId: Id<"workspaces">; userId: string; removedBy: string },
+): Promise<number> {
+  const rows = await ctx.db
+    .query("teamMembers")
+    .withIndex("by_workspace_user_active", (q) =>
+      q.eq("workspaceId", workspaceId).eq("userId", userId).eq("active", true),
+    )
+    .take(MAX_ACTIVE_TEAMS_PER_MEMBER + 1);
+  const now = Date.now();
+  for (const row of rows) {
+    await ctx.db.patch(row._id, { active: false, removedAt: now, removedBy });
+  }
+  return rows.length;
+}

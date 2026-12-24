@@ -20,6 +20,7 @@ export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
   // HTTP endpoints that cannot carry a Convex session.
   "inference:streamAssistantOptions": "CORS preflight; browsers send no credentials.",
   "lockedInference:streamLockedTurnOptions": "CORS preflight; browsers send no credentials.",
+  "sharing/viewer:attachmentDownloadOptions": "CORS preflight; browsers send no credentials.",
   "clerk:clerkWebhook": "Clerk webhook, verified by its signing secret.",
   "connectors/http:composioWebhook": "Composio webhook, verified by its signature.",
   "connectors/http:composioCallback": "OAuth redirect back from Composio; bound to state from a guarded start action.",

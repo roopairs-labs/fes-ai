@@ -22,7 +22,7 @@ import { clearCompactionSummary } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
-import { canUseThread } from "./sharing/threadAccess";
+import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -773,6 +773,11 @@ export const shareThread = mutationGeneric({
     if (thread.lock) {
       throw new ConvexError("You cannot share a locked chat.");
     }
+    // Incognito chats are purged on exit; a public link to one would outlive
+    // the promise that it leaves no record.
+    if (thread.incognito) {
+      throw new ConvexError("You cannot share an incognito chat.");
+    }
 
     /* Every completed artifact gets its own public token alongside the
        thread's, so the shared page and the markdown transcript can hand
@@ -1348,9 +1353,14 @@ export const getThreadArtifacts = queryGeneric({
   handler: async (ctx, { threadId }) => {
     const userId = await getCurrentUserId(ctx);
     const thread = await ctx.db.get(threadId);
-    if (!thread || !(await canUseThread(ctx, thread, userId, "read"))) {
+    const access = await decideThreadAccess(ctx, thread, userId, "read");
+    if (!access.allowed) {
       return { documents: [], visualizations: [] };
     }
+    /* A reader never gets the legacy public /visual token: it opens for any
+       member with the link, outside the chat's audience, and unsharing the
+       thread does not clear it. Owners keep it. */
+    const owner = access.via === "owner";
 
     // Bounded: the Files pill reads this on every open thread. A thread with
     // more than ARTIFACT_LIST_LIMIT of either kind lists its most recent.
@@ -1390,7 +1400,7 @@ export const getThreadArtifacts = queryGeneric({
         id: h._id as string,
         title: h.title?.trim() || "Visualization",
         kind: h.kind as "inline" | "full",
-        shortId: (h.shortId ?? null) as string | null,
+        shortId: owner ? ((h.shortId ?? null) as string | null) : null,
         updatedAt: h.updatedAt as number,
       }));
 

@@ -11,6 +11,7 @@ import {
   roleAtLeast,
   type MemberContext,
 } from "./guard";
+import { deactivateTeamMembershipsFor } from "../sharing/teams";
 import { roleValidator } from "./validators";
 
 /* Workspace roster. Owners can change anything; admins manage members and
@@ -136,6 +137,12 @@ export const remove = mutation({
       throw appError("LAST_OWNER", "A workspace needs at least one owner.");
     }
     await revokeOutstanding(ctx, target);
+    // Team grants end with the seat, so rejoining later starts with none.
+    await deactivateTeamMembershipsFor(ctx, {
+      workspaceId: target.workspaceId,
+      userId: target.userId,
+      removedBy: actor.userId,
+    });
     await ctx.db.patch(membershipId, { status: "removed", updatedAt: Date.now() });
     return null;
   },

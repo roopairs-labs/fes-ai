@@ -177,6 +177,7 @@ import type * as sharing_tables from "../sharing/tables.js";
 import type * as sharing_teams from "../sharing/teams.js";
 import type * as sharing_threadAccess from "../sharing/threadAccess.js";
 import type * as sharing_validators from "../sharing/validators.js";
+import type * as sharing_viewer from "../sharing/viewer.js";
 import type * as site from "../site.js";
 import type * as skillStore from "../skillStore.js";
 import type * as skills from "../skills.js";
@@ -392,6 +393,7 @@ declare const fullApi: ApiFromModules<{
   "sharing/teams": typeof sharing_teams;
   "sharing/threadAccess": typeof sharing_threadAccess;
   "sharing/validators": typeof sharing_validators;
+  "sharing/viewer": typeof sharing_viewer;
   site: typeof site;
   skillStore: typeof skillStore;
   skills: typeof skills;

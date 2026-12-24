@@ -45,13 +45,14 @@ async function currentUserId(ctx: QueryCtx | MutationCtx) {
   return identity.subject;
 }
 
-/* Queued messages are the poster's own pending turns, so every caller,
-   listing included, needs "post". sharing/threadAccess.ts decides; today
-   that is owner only. */
+/* The queue stays owner only on purpose (design doc, section 4.1): queued
+   rows are the owner's typed-ahead turns, drained later as the owner. So
+   every caller asks for "manage", which sharing/threadAccess.ts never grants
+   to anyone but the owner. */
 async function ownedThread(
   ctx: QueryCtx | MutationCtx,
   threadId: Id<"threads">,
-  capability: ThreadCapability = "post",
+  capability: ThreadCapability = "manage",
 ) {
   const userId = await currentUserId(ctx);
   const thread = await ctx.db.get(threadId);
