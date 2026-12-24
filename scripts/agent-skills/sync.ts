@@ -98,6 +98,7 @@ async function install(manifest: Manifest, withReference: boolean) {
     await rename(temp, dest);
     if (pin.mode === "install") {
       const link = claudeLink(pin);
+      await mkdir(dirname(link), { recursive: true });
       await rm(link, { force: true });
       await symlink(relative(dirname(link), dest), link);
     }
