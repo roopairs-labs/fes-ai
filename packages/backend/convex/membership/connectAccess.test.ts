@@ -196,8 +196,58 @@ describe("Composio connect and the seat", () => {
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).not.toMatchObject({ status: "connected" });
     expect((row?.composio as { connectedAccountId?: string }).connectedAccountId).toBeUndefined();
-    // The account Composio made for the removed member is cleaned up.
-    expect(calls.some((c) => c.method === "DELETE" && c.path === "/connected_accounts/ca_1")).toBe(true);
+    // The unauthenticated callback makes no destructive provider call, and
+    // asks Composio nothing at all once the seat has ended.
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    expect(calls.some((c) => c.path.startsWith("/connected_accounts"))).toBe(false);
+    // The attempt is dead: spent atomically, so a replay can't use it later.
+    const attemptAfter = (row?.composio as { attempt?: { usedAt?: number } }).attempt;
+    expect(attemptAfter?.usedAt).toBeDefined();
+    await t.run((ctx) => ctx.db.patch(seatId, { status: "active", updatedAt: Date.now() }));
+    const replay = await t.fetch(
+      callbackUrl({ server: serverId, attempt: attempt.id, status: "success", connected_account_id: "ca_1" }),
+    );
+    expect(await replay.text()).not.toContain('"ok":true');
+    const afterReplay = await t.run((ctx) => ctx.db.get(serverId));
+    expect(afterReplay?.composio).not.toMatchObject({ status: "connected" });
+  });
+
+  test("markConnected reports a stale attempt instead of success", async () => {
+    const t = setup();
+    await seat(t);
+    fakeComposio();
+    const { serverId } = await t
+      .withIdentity(ALICE)
+      .action(api.connectors.flow.connect, { toolkit: "gmail" });
+    expect(
+      await t.mutation(internal.connectors.rows.markConnected, {
+        serverId,
+        attemptId: "not-the-current-attempt",
+        connectedAccountId: "ca_9",
+      }),
+    ).toEqual({ status: "stale" });
+    await t.run((ctx) => ctx.db.delete(serverId));
+    expect(await t.mutation(internal.connectors.rows.markConnected, { serverId })).toEqual({
+      status: "stale",
+    });
+  });
+
+  test("markConnected reports success with what it replaced", async () => {
+    const t = setup();
+    await seat(t);
+    fakeComposio();
+    const { serverId } = await t
+      .withIdentity(ALICE)
+      .action(api.connectors.flow.connect, { toolkit: "gmail" });
+    const pending = await t.run((ctx) => ctx.db.get(serverId));
+    const attempt = (pending?.composio as { attempt?: { id: string } }).attempt!;
+    expect(
+      await t.mutation(internal.connectors.rows.markConnected, {
+        serverId,
+        attemptId: attempt.id,
+        connectedAccountId: "ca_1",
+      }),
+    ).toEqual({ status: "connected", replaced: null });
   });
 
   test("markConnected itself refuses a removed member", async () => {

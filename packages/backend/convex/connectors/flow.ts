@@ -12,7 +12,7 @@ import {
   type ComposioClient,
 } from "./composioApi";
 import { currentInstall, type ConnectConfig } from "./rows";
-import { accessGateFor, isAccessDenial } from "../membership/accessGate";
+import { accessGateFor } from "../membership/accessGate";
 import { action, membershipError } from "../membership/guard";
 
 // Connect and disconnect. Connecting never waits for OAuth inside the action
@@ -88,9 +88,12 @@ export async function beginConnect(
   }
 
   if (config.noAuth) {
-    await ctx.runMutation(internal.connectors.rows.markConnected, {
+    const marked = await ctx.runMutation(internal.connectors.rows.markConnected, {
       serverId,
     });
+    if (marked.status !== "connected") {
+      throw new ConvexError("This connector changed while connecting. Try again.");
+    }
     return { redirectUrl: null };
   }
 
@@ -104,6 +107,10 @@ export async function beginConnect(
     config.toolkit,
     callback.toString(),
   );
+  // If this write is refused (the seat ended after the link was minted), no
+  // attempt is stored, so the link can never connect: its callback carries an
+  // attempt id that matches nothing and is rejected as a mismatch. Composio
+  // expires the unused link on its own; nothing is left pending here.
   await ctx.runMutation(internal.connectors.rows.setAttempt, {
     serverId,
     attempt: {
@@ -193,19 +200,16 @@ export const completeVerifiedAuth = action({
       if (!match) {
         throw new ConvexError("This sign-in doesn't match a connection you started.");
       }
-      try {
-        await ctx.runMutation(internal.connectors.rows.markConnected, {
-          serverId: match.serverId,
-          attemptId: match.attemptId,
-          connectedAccountId,
-        });
-      } catch (error) {
-        // The seat ended during sign-in: the account Composio just made
-        // belongs to nobody who may use it, so it goes too (best effort).
-        if (isAccessDenial(error)) {
-          await client.deleteConnectedAccount(connectedAccountId, false).catch(() => {});
-        }
-        throw error;
+      // Throws NOT_A_MEMBER if the seat ended during sign-in. No provider
+      // delete follows: any orphaned account is left to the owner or a later
+      // cleanup job, the same as the callback route.
+      const marked = await ctx.runMutation(internal.connectors.rows.markConnected, {
+        serverId: match.serverId,
+        attemptId: match.attemptId,
+        connectedAccountId,
+      });
+      if (marked.status !== "connected") {
+        throw new ConvexError("This sign-in doesn't match a connection you started.");
       }
       return { name: match.name };
     } catch (error) {

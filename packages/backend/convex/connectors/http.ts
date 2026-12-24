@@ -18,17 +18,11 @@ import {
  * for the row owner, good for one callback) and the connected account id
  * must match the attempt stored when the link was minted, and Composio itself
  * must list that account ACTIVE for the row owner and this toolkit.
+ *
+ * Because it is unauthenticated, this route never makes a destructive
+ * provider call for an ended seat: it connects nothing, spends the attempt
+ * and leaves any orphaned Composio account to the owner or a later job.
  */
-/** Removed between starting and finishing: the account Composio made for
- *  this sign-in goes too (best effort), and the row stays unconnected. */
-async function dropAccountForEndedAccess(connectedAccountId: string) {
-  try {
-    await requireComposioClient().deleteConnectedAccount(connectedAccountId, false);
-  } catch {
-    // Best effort: the row was never marked connected either way.
-  }
-}
-
 export const composioCallback = publicHttpAction(async (ctx, request) => {
   const respond = (payload: { ok: boolean; error?: string; name?: string }) =>
     new Response(callbackHtml(payload), {
@@ -73,18 +67,13 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
   }
   // Every connect write re-checks the row owner's seat (connectors/rows.ts).
   const ACCESS_ENDED = "Your FES AI access has ended, so this connection wasn't finished.";
-  let fresh: boolean;
-  try {
-    fresh = await ctx.runMutation(internal.connectors.rows.useAttempt, {
-      serverId: row._id,
-      attemptId: check.attemptId,
-    });
-  } catch (error) {
-    if (!isAccessDenial(error)) throw error;
-    await dropAccountForEndedAccess(check.connectedAccountId);
-    return respond({ ok: false, error: ACCESS_ENDED });
-  }
-  if (!fresh) {
+  const STALE = "This connection changed while you were signing in. Try connecting again.";
+  const spend = await ctx.runMutation(internal.connectors.rows.useAttempt, {
+    serverId: row._id,
+    attemptId: check.attemptId,
+  });
+  if (spend === "access-ended") return respond({ ok: false, error: ACCESS_ENDED });
+  if (spend !== "fresh") {
     return respond({
       ok: false,
       error: "This connect link doesn't match a pending connection.",
@@ -124,7 +113,7 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
       return respond({ ok: false, error });
     }
 
-    const { replaced } = await ctx.runMutation(
+    const marked = await ctx.runMutation(
       internal.connectors.rows.markConnected,
       {
         serverId: row._id,
@@ -132,16 +121,19 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
         connectedAccountId: check.connectedAccountId,
       },
     );
-    // A reconnect made a fresh account; the old one is dead weight.
-    if (replaced) {
-      await client.deleteConnectedAccount(replaced, false).catch(() => {});
+    if (marked.status !== "connected") return respond({ ok: false, error: STALE });
+    // A reconnect made a fresh account; the old one is dead weight. This
+    // delete runs only after this callback's attempt was spent and the row
+    // was flipped to the new account for its seated owner, in one
+    // transaction, so it only ever drops that owner's superseded account.
+    if (marked.replaced) {
+      await client.deleteConnectedAccount(marked.replaced, false).catch(() => {});
     }
     return respond({ ok: true, name: row.name });
   } catch (error) {
-    if (isAccessDenial(error)) {
-      await dropAccountForEndedAccess(check.connectedAccountId);
-      return respond({ ok: false, error: ACCESS_ENDED });
-    }
+    // Seat ended between spending the attempt and connecting: connect
+    // nothing and make no provider call.
+    if (isAccessDenial(error)) return respond({ ok: false, error: ACCESS_ENDED });
     return respond({
       ok: false,
       error:

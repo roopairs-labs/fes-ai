@@ -7,7 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
-import { assertStillAllowed } from "../membership/guard";
+import { assertStillAllowed, isStillAllowed } from "../membership/guard";
 import { curatedToolkit } from "./catalog";
 import { COMPOSIO_API_BASE } from "./composioApi";
 import { isLegacyComposio } from "./state";
@@ -186,31 +186,52 @@ export const setAttempt = internalMutation({
 });
 
 /**
- * Spend an attempt on its first callback. Returns false when another callback
- * already used it (a replayed or double-fired link) or it was replaced.
+ * Spend an attempt on its first callback, atomically.
+ *
+ * - "fresh": this callback may go on to finish the connection.
+ * - "spent": another callback already used it (a replayed or double-fired
+ *   link) or it was replaced. Nothing changes.
+ * - "access-ended": the row owner's seat has ended. The attempt is still
+ *   spent in this same write, so a later replay (even after a re-seat) can't
+ *   use it, and the caller connects nothing. No provider cleanup happens on
+ *   this path: the callback is unauthenticated, so it makes no destructive
+ *   call. The orphaned Composio account is left for the owner (disconnect)
+ *   or a later cleanup job.
  */
 export const useAttempt = internalMutation({
   args: { serverId: v.id("mcpServers"), attemptId: v.string() },
-  handler: async (ctx, args): Promise<boolean> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<"fresh" | "spent" | "access-ended"> => {
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
     const attempt = install?.attempt;
     if (!row || !install || attempt?.id !== args.attemptId || attempt.usedAt) {
-      return false;
+      return "spent";
     }
-    await assertStillAllowed(ctx, row.userId);
+    const allowed = await isStillAllowed(ctx, row.userId);
     await patchInstall(ctx, row, {
       ...install,
       attempt: { ...attempt, usedAt: Date.now() },
     });
-    return true;
+    return allowed ? "fresh" : "access-ended";
   },
 });
+
+/** What markConnected did. "stale": the row, its install or the attempt is
+ *  gone or replaced, so nothing was connected and callers must not report
+ *  success. */
+export type MarkConnectedResult =
+  | { status: "connected"; replaced: string | null }
+  | { status: "stale" };
 
 /**
  * Flip a row live. With an `attemptId`, only if that attempt is still the
  * current one, so a stale callback can't overwrite a newer connect. Returns
- * the account this replaced, for best-effort cleanup at Composio.
+ * the account this replaced (for best-effort cleanup at Composio), or
+ * `stale` when nothing was connected. Throws NOT_A_MEMBER once the owner's
+ * seat has ended.
  */
 export const markConnected = internalMutation({
   args: {
@@ -218,12 +239,12 @@ export const markConnected = internalMutation({
     attemptId: v.optional(v.string()),
     connectedAccountId: v.optional(v.string()),
   },
-  handler: async (ctx, args): Promise<{ replaced: string | null }> => {
+  handler: async (ctx, args): Promise<MarkConnectedResult> => {
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
-    if (!row || !install) return { replaced: null };
+    if (!row || !install) return { status: "stale" };
     if (args.attemptId && install.attempt?.id !== args.attemptId) {
-      return { replaced: null };
+      return { status: "stale" };
     }
     await assertStillAllowed(ctx, row.userId);
     const previous = install.connectedAccountId;
@@ -248,7 +269,7 @@ export const markConnected = internalMutation({
       previous && args.connectedAccountId && previous !== args.connectedAccountId
         ? previous
         : null;
-    return { replaced };
+    return { status: "connected", replaced };
   },
 });
 
