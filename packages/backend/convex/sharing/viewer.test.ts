@@ -207,10 +207,14 @@ describe("reader payload", () => {
   test("a reader never gets the legacy /visual token; the owner still does", async () => {
     vi.stubEnv("FES_THREAD_AUDIENCES", "on");
     const { t, threadId } = await world();
-    const reader = await t.withIdentity(as("cat")).query(api.threads.getThreadArtifacts, { threadId });
+    const reader = await t
+      .withIdentity(as("cat"))
+      .query(api.threads.getThreadArtifacts, { threadId, sandboxedPreview: true });
     expect(reader.visualizations).toEqual([
       expect.objectContaining({ title: "Options chart", shortId: null }),
     ]);
+    // An old client gets no visual it would have to open without a link.
+    expect((await t.withIdentity(as("cat")).query(api.threads.getThreadArtifacts, { threadId })).visualizations).toEqual([]);
     const owner = await t.withIdentity(as("ann")).query(api.threads.getThreadArtifacts, { threadId });
     expect(owner.visualizations[0]!.shortId).toBe("legacyvisual1");
   });
@@ -586,8 +590,9 @@ describe("artifacts need a live parent chat", () => {
       await ctx.db.patch(ids.documentId, { status: "complete" });
       await ctx.db.patch(ids.htmlId, { status: "complete" });
     });
-    expect(await t.query(api.documents.getSharedDocument, { shortId: "orphandoc001" })).toBeNull();
-    expect(await t.query(api.html.getSharedArtifact, { shortId: "orphanviz001" })).toBeNull();
+    const signedIn = t.withIdentity(as("ann"));
+    expect(await signedIn.query(api.documents.getSharedDocument, { shortId: "orphandoc001" })).toBeNull();
+    expect(await signedIn.query(api.html.getSharedArtifact, { shortId: "orphanviz001" })).toBeNull();
     // The mint denies before its early return for an existing token.
     expect(
       await failure(t.withIdentity(as("ann")).mutation(api.documents.ensureDocumentShareId, { documentId: ids.documentId })),
@@ -645,16 +650,77 @@ describe("owner views of incognito and orphaned artifacts", () => {
     const ann = t.withIdentity(as("ann"));
     const doc = await ann.query(api.documents.getDocument, { documentId: ids.documentId });
     expect(doc).toMatchObject({ title: "Notes", content: "owner notes", shortId: null });
-    const viz = await ann.query(api.html.getHtmlArtifact, { htmlId: ids.htmlId });
+    // Sandbox-aware client: content kept, no link.
+    const viz = await ann.query(api.html.getHtmlArtifact, { htmlId: ids.htmlId, sandboxedPreview: true });
     expect(viz).toMatchObject({ title: "Chart", content: "<p>owner chart</p>", shortId: null });
-    const listed = await ann.query(api.threads.getThreadArtifacts, { threadId: ids.scratch });
+    const listed = await ann.query(api.threads.getThreadArtifacts, { threadId: ids.scratch, sandboxedPreview: true });
     expect(listed.documents.map((d: { title: string }) => d.title)).toEqual(["Notes"]);
     expect(listed.visualizations).toEqual([expect.objectContaining({ title: "Chart", shortId: null })]);
+    // Old client (no capability): no incognito HTML at all.
+    expect(await ann.query(api.html.getHtmlArtifact, { htmlId: ids.htmlId })).toBeNull();
+    const legacyList = await ann.query(api.threads.getThreadArtifacts, { threadId: ids.scratch });
+    expect(legacyList.visualizations).toEqual([]);
+    expect(legacyList.documents.map((d: { title: string }) => d.title)).toEqual(["Notes"]);
     // A normal chat's owner keeps the token.
     const normal = await ann.query(api.threads.getThreadArtifacts, { threadId });
     expect(normal.visualizations[0]).toMatchObject({ shortId: "legacyvisual1" });
     expect(await ann.query(api.documents.getDocument, { documentId: ids.orphanDoc })).toBeNull();
     expect(await ann.query(api.html.getHtmlArtifact, { htmlId: ids.orphanViz })).toBeNull();
+    expect(await ann.query(api.html.getHtmlArtifact, { htmlId: ids.orphanViz, sandboxedPreview: true })).toBeNull();
+    // Manual edits: the incognito owner can still edit; an orphan can't be.
+    await ann.mutation(api.documents.updateDocumentContent, { documentId: ids.documentId, content: "edited" });
+    expect(await ann.query(api.documents.getDocument, { documentId: ids.documentId })).toMatchObject({ content: "edited" });
+    expect(
+      await failure(ann.mutation(api.documents.updateDocumentContent, { documentId: ids.orphanDoc, content: "x" })),
+    ).toMatch(/Document not found/);
+    const orphanBody = await t.run(async (ctx) => (await ctx.db.get(ids.orphanDoc))!);
+    expect(orphanBody.updatedAt).toBe(1);
+  });
+
+  test("old clients never get tokenless HTML; tokened visuals are unchanged for them", async () => {
+    const { t, threadId } = await world();
+    const ids = await t.run(async (ctx) => {
+      await ctx.db.patch(threadId, { shareId: "sharenormal1" });
+      const tokenless = await ctx.db.insert("htmlArtifacts", {
+        threadId,
+        userId: "ann",
+        kind: "full",
+        title: "Old chart",
+        content: "<script>alert(1)</script>",
+        status: "complete",
+        updatedAt: 2,
+      });
+      const tokened = (await ctx.db.query("htmlArtifacts").withIndex("by_short_id", (q) => q.eq("shortId", "legacyvisual1")).first())!._id;
+      return { tokenless, tokened };
+    });
+    const ann = t.withIdentity(as("ann"));
+    // html:getHtmlArtifact
+    expect(await ann.query(api.html.getHtmlArtifact, { htmlId: ids.tokenless })).toBeNull();
+    const capable = await ann.query(api.html.getHtmlArtifact, { htmlId: ids.tokenless, sandboxedPreview: true });
+    expect(capable).toMatchObject({ title: "Old chart", content: "<script>alert(1)</script>" });
+    expect(capable?.shortId).toBeUndefined();
+    const legacyTokened = await ann.query(api.html.getHtmlArtifact, { htmlId: ids.tokened });
+    expect(legacyTokened).toMatchObject({ shortId: "legacyvisual1", content: "<p>chart</p>" });
+    expect(await ann.query(api.html.getHtmlArtifact, { htmlId: ids.tokened, sandboxedPreview: true })).toEqual(legacyTokened);
+    // threads:getThreadArtifacts
+    const legacyList = await ann.query(api.threads.getThreadArtifacts, { threadId });
+    expect(legacyList.visualizations.map((h: { title: string }) => h.title)).toEqual(["Options chart"]);
+    const capableList = await ann.query(api.threads.getThreadArtifacts, { threadId, sandboxedPreview: true });
+    expect(capableList.visualizations.map((h: { title: string; shortId: string | null }) => [h.title, h.shortId]).sort()).toEqual([
+      ["Old chart", null],
+      ["Options chart", "legacyvisual1"],
+    ]);
+    // threads:getSharedThread (public share page)
+    const viewer = t.withIdentity(as("gus"));
+    const legacyShared = await viewer.query(api.threads.getSharedThread, { shareId: "sharenormal1" });
+    expect(Object.values(legacyShared!.visualizations).map((h: { title: string }) => h.title)).toEqual(["Options chart"]);
+    const capableShared = await viewer.query(api.threads.getSharedThread, { shareId: "sharenormal1", sandboxedPreview: true });
+    expect(
+      Object.values(capableShared!.visualizations).map((h: { title: string; shortId: string | null }) => [h.title, h.shortId]).sort(),
+    ).toEqual([
+      ["Old chart", null],
+      ["Options chart", "legacyvisual1"],
+    ]);
   });
 });
 
@@ -731,8 +797,13 @@ describe("legacy tokens on incognito chats", () => {
       expect(await c.query(api.documents.getSharedDocument, { shortId: "olddocincog1" })).toBeNull();
       expect(await c.query(api.html.getSharedArtifact, { shortId: "oldvizincog1" })).toBeNull();
     }
-    expect(await t.query(api.documents.getSharedDocument, { shortId: "docnormal001" })).toMatchObject({ title: "Spec" });
-    expect(await t.query(api.html.getSharedArtifact, { shortId: "legacyvisual1" })).toMatchObject({ title: "Options chart" });
+    const signedIn = t.withIdentity(as("gus"));
+    expect(await signedIn.query(api.documents.getSharedDocument, { shortId: "docnormal001" })).toMatchObject({ title: "Spec" });
+    expect(await signedIn.query(api.html.getSharedArtifact, { shortId: "legacyvisual1" })).toMatchObject({ title: "Options chart" });
+    // Anonymous: open in public mode, refused by the gate in invite_only.
+    const anonymous = await failure(t.query(api.html.getSharedArtifact, { shortId: "legacyvisual1" }));
+    if (process.env.FES_ACCESS_MODE === "invite_only") expect(anonymous).not.toBeNull();
+    else expect(anonymous).toBeNull();
     // No new tokens on incognito chats: the panel's mint is refused...
     expect(
       await failure(t.withIdentity(as("ann")).mutation(api.documents.ensureDocumentShareId, { documentId: scratch.legacyDoc })),

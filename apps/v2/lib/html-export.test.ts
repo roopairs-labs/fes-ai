@@ -62,6 +62,40 @@ describe("the artifact sandbox", () => {
   });
 });
 
+/* Visual HTML reads opt in with sandboxedPreview: true. Without it (a tab
+   from before this build) the server withholds HTML that has no usable
+   link, because that old UI opened it as a raw page with the app's origin. */
+describe("visual HTML reads", () => {
+  test("every app call of a visual HTML query passes sandboxedPreview: true", () => {
+    const appRoot = fileURLToPath(new URL("..", import.meta.url));
+    const calls: Array<[string, boolean]> = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (name === "node_modules") continue;
+        if (statSync(path).isDirectory()) walk(path);
+        else if (/\.(tsx?)$/.test(name) && !/\.test\.tsx?$/.test(name)) {
+          const source = readFileSync(path, "utf8");
+          const pattern = /api\.(html\.getHtmlArtifact|threads\.getThreadArtifacts|threads\.getSharedThread)\b/g;
+          for (const match of source.matchAll(pattern)) {
+            // The call's own arguments, comments removed, up to its close paren.
+            const window = source
+              .slice(match.index, match.index + 600)
+              .replace(/\/\*[\s\S]*?\*\//g, "")
+              .replace(/\/\/[^\n]*/g, "");
+            const close = window.indexOf(")");
+            calls.push([`${path}:${match[1]}`, /sandboxedPreview:\s*true/.test(window.slice(0, close < 0 ? window.length : close))]);
+          }
+        }
+      }
+    };
+    ["components", "lib", "app"].forEach((dir) => walk(join(appRoot, dir)));
+    // live-artifacts, files menu, shared thread, shared transcript, raw.md.
+    expect(calls.length).toBeGreaterThanOrEqual(5);
+    expect(calls.filter(([, ok]) => !ok).map(([where]) => where)).toEqual([]);
+  });
+});
+
 describe("the no-link new-tab fallback", () => {
   const realWindow = (globalThis as Record<string, unknown>).window;
   const realCreate = URL.createObjectURL;

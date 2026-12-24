@@ -154,6 +154,20 @@ async function seed(t: T) {
         `html:${thread}`,
       );
     }
+    // A visual from before share tokens, in the normal shared chat: old
+    // clients would open it as a raw page, so they stop receiving it.
+    name(
+      await ctx.db.insert("htmlArtifacts", {
+        threadId: threads.shared,
+        userId: "ann",
+        kind: "full",
+        title: "Chart tokenless",
+        content: "<p>tokenless</p>",
+        status: "complete",
+        updatedAt: BASE - 1,
+      }),
+      "html:tokenless",
+    );
     // A document and a visual whose chat was deleted afterwards (missing parent).
     const gone = await ctx.db.insert("threads", { userId: "ann", title: "Gone", createdAt: BASE, updatedAt: BASE });
     name(
@@ -298,6 +312,11 @@ test("flag-off access matrix: owners keep everything, nobody else gains anything
           labels,
         );
         row[`threads:getThreadArtifacts ${thread}`] = await probe(() => c.query(api.threads.getThreadArtifacts, { threadId }), labels);
+        // Sandbox-aware clients only (unknown argument on main).
+        row[`threads:getThreadArtifacts[capable] ${thread}`] = await probe(
+          () => c.query(api.threads.getThreadArtifacts, { threadId, sandboxedPreview: true } as never),
+          labels,
+        );
         row[`agents:threadAgent ${thread}`] = await probe(() => c.query(api.agents.threadAgent, { threadId }), labels);
         row[`messageQueue:listForThread ${thread}`] = await probe(() => c.query(api.messageQueue.listForThread, { threadId }), labels);
       }
@@ -322,6 +341,20 @@ test("flag-off access matrix: owners keep everything, nobody else gains anything
         () => c.query(api.threads.getSharedThread, { shareId: "shrI1" }),
         labels,
       );
+      for (const shareTag of ["shared", "incognitoShared"] as const) {
+        row[`threads:getSharedThread[capable] ${shareTag}`] = await probe(
+          () => c.query(api.threads.getSharedThread, { shareId: shareTag === "shared" ? "shrA1" : "shrI1", sandboxedPreview: true } as never),
+          labels,
+        );
+      }
+      for (const htmlTag of ["shared", "incognitoShared", "tokenless", "orphan"] as const) {
+        const htmlId = [...labels].find(([, l]) => l === `html:${htmlTag}`)![0] as never;
+        row[`html:getHtmlArtifact ${htmlTag}`] = await probe(() => c.query(api.html.getHtmlArtifact, { htmlId }), labels);
+        row[`html:getHtmlArtifact[capable] ${htmlTag}`] = await probe(
+          () => c.query(api.html.getHtmlArtifact, { htmlId, sandboxedPreview: true } as never),
+          labels,
+        );
+      }
       row["documents:getSharedDocument shared"] = await probe(() => c.query(api.documents.getSharedDocument, { shortId: "docA1" }), labels);
       row["documents:getSharedDocument incognitoShared"] = await probe(
         () => c.query(api.documents.getSharedDocument, { shortId: "docI1" }),
@@ -358,6 +391,11 @@ test("flag-off access matrix: owners keep everything, nobody else gains anything
         const where = `${mode} ${who} ${probeName}`;
         if (probeName.startsWith("http:")) {
           expect(result.error, where).toBe("404");
+          continue;
+        }
+        if (probeName.includes("[capable]") && !SHARING) {
+          // main has no sandboxedPreview argument.
+          expect(result.outcome, where).toBe("error");
           continue;
         }
         const sharedToken = /getShared/.test(probeName);
@@ -398,11 +436,34 @@ test("flag-off access matrix: owners keep everything, nobody else gains anything
     expect(owner["threads:listFolderPage"]!.outcome).toBe("data");
     expect(owner["threads:getManyForCurrentUser"]!.outcome).toBe("data");
     expect(owner["threads:getForCurrentUser incognito"]!.outcome).toBe("empty");
-    // The owner still lists an incognito chat's visual, but without its dead
-    // link on the sharing branch.
-    const ownerVisuals = (owner["threads:getThreadArtifacts incognitoShared"]!.value as { visualizations: Array<{ shortId: string | null; title: string }> })
-      .visualizations;
-    expect(ownerVisuals).toEqual([expect.objectContaining({ title: "Chart incognitoShared", shortId: SHARING ? null : "vizI1" })]);
+    type Listed = { visualizations: Array<{ shortId: string | null; title: string }> };
+    const titles = (probeName: string, from = owner) => {
+      const value = from[probeName]!.value as Listed | null;
+      return value ? Object.values(value.visualizations).map((h) => `${h.title}=${h.shortId ?? "null"}`).sort() : null;
+    };
+    // Old clients (no capability): an incognito chat's visual and a tokenless
+    // visual are withheld on the sharing branch; tokened visuals unchanged.
+    expect(titles("threads:getThreadArtifacts incognitoShared")).toEqual(SHARING ? [] : ["Chart incognitoShared=vizI1"]);
+    expect(titles("threads:getThreadArtifacts shared")).toEqual(
+      SHARING ? ["Chart shared=vizA1"] : ["Chart shared=vizA1", "Chart tokenless=null"],
+    );
+    expect(titles("threads:getSharedThread shared")).toEqual(
+      SHARING ? ["Chart shared=vizA1"] : ["Chart shared=vizA1", "Chart tokenless=null"],
+    );
+    expect(owner["html:getHtmlArtifact shared"]!.outcome).toBe("data");
+    expect(owner["html:getHtmlArtifact incognitoShared"]!.outcome).toBe(SHARING ? "empty" : "data");
+    expect(owner["html:getHtmlArtifact tokenless"]!.outcome).toBe(SHARING ? "empty" : "data");
+    expect(owner["html:getHtmlArtifact orphan"]!.outcome).toBe(SHARING ? "empty" : "data");
+    if (SHARING) {
+      // Sandbox-aware clients keep the content; links only where they work.
+      expect(titles("threads:getThreadArtifacts[capable] incognitoShared")).toEqual(["Chart incognitoShared=null"]);
+      expect(titles("threads:getThreadArtifacts[capable] shared")).toEqual(["Chart shared=vizA1", "Chart tokenless=null"]);
+      expect(titles("threads:getSharedThread[capable] shared")).toEqual(["Chart shared=vizA1", "Chart tokenless=null"]);
+      expect(owner["html:getHtmlArtifact[capable] incognitoShared"]!.value).toMatchObject({ shortId: null, content: "<p>chart</p>" });
+      expect(owner["html:getHtmlArtifact[capable] tokenless"]!.value).toMatchObject({ content: "<p>tokenless</p>" });
+      expect(owner["html:getHtmlArtifact[capable] shared"]!.value).toEqual(owner["html:getHtmlArtifact shared"]!.value);
+      expect(owner["html:getHtmlArtifact[capable] orphan"]!.outcome).toBe("empty");
+    }
   }
 
   const out = process.env.ROLLOUT_MATRIX_OUT;

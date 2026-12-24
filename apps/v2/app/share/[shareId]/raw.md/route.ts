@@ -30,6 +30,7 @@ export async function GET(
     const client = new ConvexHttpClient(convexUrl);
     thread = (await client.query(api.threads.getSharedThread, {
       shareId,
+      sandboxedPreview: true,
     })) as SharedThreadPayload | null;
   } catch (error) {
     /* Invite only mode: shared chats are for team members, and this route

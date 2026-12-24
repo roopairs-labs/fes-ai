@@ -40,7 +40,7 @@ import { showToast } from "@/lib/toasts";
 const COPY_FLASH_MS = 1600;
 
 export function SharedThread({ shareId }: { shareId: string }) {
-  const thread = useQuery(api.threads.getSharedThread, { shareId }) as
+  const thread = useQuery(api.threads.getSharedThread, { shareId, sandboxedPreview: true }) as
     | SharedThreadPayload
     | null
     | undefined;

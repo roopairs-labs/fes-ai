@@ -64,6 +64,8 @@ export function ThreadFilesMenu({ threadId }: { threadId: string }) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const artifacts = useQuery(api.threads.getThreadArtifacts, {
     threadId: threadId as Id<"threads">,
+    // Lists tokenless visuals too: they open in the sandboxed preview.
+    sandboxedPreview: true,
   }) as ThreadArtifacts | undefined;
   /* Uploads from the server, a page of messages at a time, newest first
      (lib/thread-attachments.ts): not tied to how far the transcript has

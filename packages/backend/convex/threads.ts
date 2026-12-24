@@ -1351,8 +1351,10 @@ const ARTIFACT_LIST_LIMIT = 200;
 export const getThreadArtifacts = queryGeneric({
   args: {
     threadId: v.id("threads"),
+    // Sent only by clients with the sandboxed preview (see html:getHtmlArtifact).
+    sandboxedPreview: v.optional(v.boolean()),
   },
-  handler: async (ctx, { threadId }) => {
+  handler: async (ctx, { threadId, sandboxedPreview }) => {
     const userId = await getCurrentUserId(ctx);
     const thread = await ctx.db.get(threadId);
     const access = await decideThreadAccess(ctx, thread, userId, "read");
@@ -1407,7 +1409,11 @@ export const getThreadArtifacts = queryGeneric({
         updatedAt: h.updatedAt as number,
       }));
 
-    return { documents, visualizations };
+    // Older clients get only visuals with a usable link (html:getHtmlArtifact).
+    return {
+      documents,
+      visualizations: sandboxedPreview ? visualizations : visualizations.filter((h) => h.shortId),
+    };
   },
 });
 
@@ -1454,8 +1460,10 @@ function publicArtifactPhases(phases: any[] | undefined) {
 export const getSharedThread = queryGeneric({
   args: {
     shareId: v.string(),
+    // Sent only by clients with the sandboxed preview (see html:getHtmlArtifact).
+    sandboxedPreview: v.optional(v.boolean()),
   },
-  handler: async (ctx, { shareId }) => {
+  handler: async (ctx, { shareId, sandboxedPreview }) => {
     const thread = await ctx.db
       .query("threads")
       .withIndex("by_share_id", (q: any) => q.eq("shareId", shareId))
@@ -1537,6 +1545,9 @@ export const getSharedThread = queryGeneric({
         };
         continue;
       }
+      // Older clients would open a tokenless body as a raw page with the
+      // app's origin: they get only visuals with a link (html:getHtmlArtifact).
+      if (!sandboxedPreview && !h.shortId) continue;
       const content = await readHtmlBody(ctx, h);
       if (!content) continue;
       visualizations[h._id as string] = {

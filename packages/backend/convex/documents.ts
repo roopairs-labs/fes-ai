@@ -149,6 +149,10 @@ export const updateDocumentContent = mutation({
     if (!doc || doc.userId !== identity.subject) {
       throw new Error("Document not found");
     }
+    // Gone with its chat (artifactParent.ts): an orphan can't be edited.
+    if (!(await liveParentThread(ctx, doc.threadId, doc.userId))) {
+      throw new Error("Document not found");
+    }
 
     await setDocumentBody(ctx, doc, content);
     await ctx.db.patch(documentId, {

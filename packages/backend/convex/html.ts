@@ -51,8 +51,13 @@ async function uniqueShortId(ctx: MutationCtx): Promise<string> {
  * it's gone (e.g. the thread was deleted) so the card/panel settles gracefully.
  */
 export const getHtmlArtifact = query({
-  args: { htmlId: v.id("htmlArtifacts") },
-  handler: async (ctx, { htmlId }) => {
+  args: {
+    htmlId: v.id("htmlArtifacts"),
+    // Sent only by clients that open a tokenless visual in the sandboxed
+    // wrapper (apps/v2 lib/html-frame buildSandboxedPreviewPage).
+    sandboxedPreview: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { htmlId, sandboxedPreview }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
 
@@ -61,9 +66,14 @@ export const getHtmlArtifact = query({
     // Gone with its chat (artifactParent.ts).
     const parent = await liveParentThread(ctx, row.threadId, row.userId);
     if (!parent) return null;
+    /* Clients from before the sandboxed preview open a visual with no usable
+       link as a raw page carrying the app's origin. They get no such visual
+       (incognito chats, rows from before tokens): fail closed. */
+    const usableLink = !parent.incognito && !!row.shortId;
+    if (!sandboxedPreview && !usableLink) return null;
     // The body lives in its own row now; the card/panel still wants one object.
     // shortId null: an incognito chat's link never opens, so the card opens
-    // its local copy and offers no Copy link.
+    // the sandboxed preview and offers no Copy link.
     return {
       ...row,
       content: await readHtmlBody(ctx, row),

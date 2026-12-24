@@ -111,7 +111,11 @@ export function useLiveHtmlArtifact(
   const fixtures = useContext(FixtureContext);
   const queried = useQuery(
     api.html.getHtmlArtifact,
-    !fixtures && htmlId ? { htmlId: htmlId as Id<"htmlArtifacts"> } : "skip",
+    // sandboxedPreview: this client opens tokenless visuals only in the
+    // sandboxed wrapper, so the server may send them (html:getHtmlArtifact).
+    !fixtures && htmlId
+      ? { htmlId: htmlId as Id<"htmlArtifacts">, sandboxedPreview: true }
+      : "skip",
   );
   if (fixtures) {
     if (!htmlId) return undefined;

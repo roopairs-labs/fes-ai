@@ -29,7 +29,7 @@ import { NotAvailable } from "./shared-thread";
 const COPY_FLASH_MS = 1600;
 
 export function SharedTranscript({ shareId }: { shareId: string }) {
-  const thread = useQuery(api.threads.getSharedThread, { shareId }) as
+  const thread = useQuery(api.threads.getSharedThread, { shareId, sandboxedPreview: true }) as
     | SharedThreadPayload
     | null
     | undefined;
