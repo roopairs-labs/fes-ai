@@ -7,6 +7,7 @@ import { decryptSecret } from "./inference/crypto";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
 import { action, mutation, profileFor, query } from "./membership/guard";
+import { claimUploads, deleteStoredFileIfOwned, issueUploadUrl } from "./uploads/ownership";
 
 // Backend for the Whirl Console (apps/console). An integration is an MCP
 // server registered for the store: branding, endpoint, auth recipe, and
@@ -228,12 +229,13 @@ export const listMine = query({
   },
 });
 
-/** One-shot upload ticket for logo/banner images (Convex storage). */
+/** One-shot upload ticket for logo/banner images. Legacy name and shape; the
+ *  URL records the caller as the uploader (uploads/ownership.ts). */
 export const generateUploadUrl = mutation({
   args: {},
   handler: async (ctx) => {
-    await requireUserId(ctx);
-    return await ctx.storage.generateUploadUrl();
+    const userId = await requireUserId(ctx);
+    return await issueUploadUrl(ctx, userId);
   },
 });
 
@@ -346,6 +348,8 @@ export const create = mutation({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
     const userId = identity.subject;
+    // Branding files must be the caller's own uploads (uploads/ownership.ts).
+    await claimUploads(ctx, userId, [args.logoId, args.bannerId]);
     const existing = await ctx.db
       .query("integrations")
       .withIndex("by_user", (q) => q.eq("userId", userId))
@@ -419,18 +423,24 @@ export const update = mutation({
     const verified = author.toLowerCase() === VERIFIED_AUTHOR && isAdmin;
     const auth = normalizeAuthConfig(args);
 
-    // Replaced branding files free their predecessors.
+    // A new branding file must be the caller's own upload; the one already
+    // on the row needs no claim. Replaced files free their predecessors, but
+    // never a file recorded as someone else's (uploads/ownership.ts).
+    await claimUploads(ctx, identity.subject, [
+      args.logoId !== row.logoId ? args.logoId : undefined,
+      args.bannerId !== row.bannerId ? args.bannerId : undefined,
+    ]);
     let logoId = row.logoId;
     if (args.logoId && args.logoId !== row.logoId) {
-      if (row.logoId) await ctx.storage.delete(row.logoId);
+      if (row.logoId) await deleteStoredFileIfOwned(ctx, row.userId, row.logoId);
       logoId = args.logoId;
     }
     let bannerId = row.bannerId;
     if (args.bannerId && args.bannerId !== row.bannerId) {
-      if (row.bannerId) await ctx.storage.delete(row.bannerId);
+      if (row.bannerId) await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
       bannerId = args.bannerId;
     } else if (args.clearBanner && row.bannerId) {
-      await ctx.storage.delete(row.bannerId);
+      await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
       bannerId = undefined;
     }
     const iconSvg =
@@ -498,8 +508,9 @@ export const remove = mutation({
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const row = await requireOwnedIntegration(ctx, userId, args.id);
-    if (row.logoId) await ctx.storage.delete(row.logoId);
-    if (row.bannerId) await ctx.storage.delete(row.bannerId);
+    // Never deletes a file recorded as someone else's (uploads/ownership.ts).
+    if (row.logoId) await deleteStoredFileIfOwned(ctx, row.userId, row.logoId);
+    if (row.bannerId) await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
     await ctx.db.delete(args.id);
     return null;
   },

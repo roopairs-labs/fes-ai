@@ -9,6 +9,7 @@ import {
 } from "./_generated/server";
 import { isAdminIdentity, requireAdmin } from "./admin";
 import { action, query } from "./membership/guard";
+import { deleteStoredFileIfOwned } from "./uploads/ownership";
 
 // Admin-curated Composio extensions. Rather than exposing Composio's entire
 // catalog to users, an admin hand-picks toolkits from the console's
@@ -586,8 +587,9 @@ export const removeListing = internalMutation({
     await requireAdmin(ctx);
     const row = await ctx.db.get(args.id);
     if (!row) return null;
-    if (row.logoId) await ctx.storage.delete(row.logoId);
-    if (row.bannerId) await ctx.storage.delete(row.bannerId);
+    // Never deletes a file recorded as someone else's (uploads/ownership.ts).
+    if (row.logoId) await deleteStoredFileIfOwned(ctx, row.userId, row.logoId);
+    if (row.bannerId) await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
     await ctx.db.delete(args.id);
     return null;
   },

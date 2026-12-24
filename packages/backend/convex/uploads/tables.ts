@@ -1,14 +1,32 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-/* Who uploaded a stored file. Convex upload URLs carry no owner, so the
-   first signed-in use of a fresh file claims it (uploads/ownership.ts) and
-   every later use must come from the same person. New table: existing rows
-   elsewhere are untouched. */
+/* Who uploaded a stored file, recorded by the server in the request that
+   stored it (uploads/ownership.ts). New tables: existing rows elsewhere are
+   untouched. */
 export const uploadTables = {
   uploads: defineTable({
     storageId: v.id("_storage"),
     userId: v.string(),
+    /** When the server recorded the file (upload route or server-made file). */
     claimedAt: v.number(),
-  }).index("by_storage", ["storageId"]),
+    /** First time it was attached to something its owner keeps (a message, a
+     *  queued turn, a logo or banner, a generated image). Unset rows older
+     *  than the claim window are orphans and the sweep deletes them. */
+    attachedAt: v.optional(v.number()),
+  })
+    .index("by_storage", ["storageId"])
+    .index("by_attached_claimed", ["attachedAt", "claimedAt"]),
+
+  /** One-use upload tickets behind the URL that generateUploadUrl returns.
+   *  Only a SHA-256 of the secret is stored. */
+  uploadTickets: defineTable({
+    userId: v.string(),
+    tokenHash: v.string(),
+    expiresAt: v.number(),
+    usedAt: v.optional(v.number()),
+  })
+    .index("by_token", ["tokenHash"])
+    .index("by_user_expires", ["userId", "expiresAt"])
+    .index("by_expires", ["expiresAt"]),
 };

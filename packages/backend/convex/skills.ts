@@ -4,6 +4,7 @@ import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { isAdminIdentity, requireAdmin } from "./admin";
 import { mutation, profileFor, query } from "./membership/guard";
+import { claimUploads, deleteStoredFileIfOwned } from "./uploads/ownership";
 
 // Backend for the Whirl Console (apps/console). A skill is a pasted block of
 // instructions destined for the store's Skills tab: branding plus the text
@@ -159,6 +160,8 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
+    // Branding files must be the caller's own uploads (uploads/ownership.ts).
+    await claimUploads(ctx, identity.subject, [args.logoId, args.bannerId]);
     const author = normalizeAuthor(args.author);
     const verified =
       author.toLowerCase() === VERIFIED_AUTHOR &&
@@ -214,18 +217,24 @@ export const update = mutation({
     const isAdmin = await isAdminIdentity(ctx);
     const verified = author.toLowerCase() === VERIFIED_AUTHOR && isAdmin;
 
-    // Replaced branding files free their predecessors.
+    // A new branding file must be the caller's own upload; the one already
+    // on the row needs no claim. Replaced files free their predecessors, but
+    // never a file recorded as someone else's (uploads/ownership.ts).
+    await claimUploads(ctx, identity.subject, [
+      args.logoId !== row.logoId ? args.logoId : undefined,
+      args.bannerId !== row.bannerId ? args.bannerId : undefined,
+    ]);
     let logoId = row.logoId;
     if (args.logoId && args.logoId !== row.logoId) {
-      if (row.logoId) await ctx.storage.delete(row.logoId);
+      if (row.logoId) await deleteStoredFileIfOwned(ctx, row.userId, row.logoId);
       logoId = args.logoId;
     }
     let bannerId = row.bannerId;
     if (args.bannerId && args.bannerId !== row.bannerId) {
-      if (row.bannerId) await ctx.storage.delete(row.bannerId);
+      if (row.bannerId) await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
       bannerId = args.bannerId;
     } else if (args.clearBanner && row.bannerId) {
-      await ctx.storage.delete(row.bannerId);
+      await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
       bannerId = undefined;
     }
     const iconSvg =
@@ -287,8 +296,9 @@ export const remove = mutation({
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const row = await requireOwnedSkill(ctx, userId, args.id);
-    if (row.logoId) await ctx.storage.delete(row.logoId);
-    if (row.bannerId) await ctx.storage.delete(row.bannerId);
+    // Never deletes a file recorded as someone else's (uploads/ownership.ts).
+    if (row.logoId) await deleteStoredFileIfOwned(ctx, row.userId, row.logoId);
+    if (row.bannerId) await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
     await ctx.db.delete(args.id);
     return null;
   },

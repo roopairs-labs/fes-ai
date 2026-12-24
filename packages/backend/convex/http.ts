@@ -11,6 +11,7 @@ import {
 } from "./lockedInference";
 import { mcpOAuthCallback } from "./mcpOAuthFlow";
 import { attachmentDownload, attachmentDownloadOptions } from "./sharing/viewer";
+import { uploadFile, uploadFileOptions } from "./uploads/ownership";
 
 const http = httpRouter();
 
@@ -27,6 +28,21 @@ http.route({
   path: "/sharing/attachment",
   method: "OPTIONS",
   handler: attachmentDownloadOptions,
+});
+
+// Every client upload lands here: generateUploadUrl hands out a one-use URL
+// to this route, which stores the file and records who uploaded it.
+// See convex/uploads/ownership.ts.
+http.route({
+  path: "/uploads/file",
+  method: "POST",
+  handler: uploadFile,
+});
+
+http.route({
+  path: "/uploads/file",
+  method: "OPTIONS",
+  handler: uploadFileOptions,
 });
 
 http.route({

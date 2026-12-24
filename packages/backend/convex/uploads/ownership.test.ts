@@ -6,11 +6,18 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import streaming from "@convex-dev/persistent-text-streaming/test";
-import { UPLOAD_CLAIM_WINDOW_MS } from "./ownership";
+import {
+  MAX_OPEN_UPLOAD_TICKETS,
+  MAX_UPLOAD_BYTES,
+  UPLOAD_CLAIM_WINDOW_MS,
+  UPLOAD_PATH,
+  UPLOAD_TICKET_TTL_MS,
+} from "./ownership";
 
-/* Storage provenance: a client can only attach, convert or transcribe its
-   own fresh upload. Pre-existing gap, fixed with a claim-on-first-use
-   grace path so current and old clients keep working. */
+/* Storage provenance: every storage id a client names must be the caller's
+   own upload, recorded server side by the upload route that
+   generateUploadUrl points at. A stranger naming someone else's id is
+   refused everywhere, and deletes never remove someone else's file. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
@@ -22,6 +29,8 @@ function setup() {
   return t;
 }
 
+const DAY = 24 * 60 * 60 * 1000;
+
 async function code(promise: Promise<unknown>): Promise<string | null> {
   try {
     await promise;
@@ -32,31 +41,63 @@ async function code(promise: Promise<unknown>): Promise<string | null> {
   }
 }
 
-async function upload(t: T): Promise<Id<"_storage">> {
-  return await t.run(async (ctx) => {
-    // Seats for both people, so the suite means the same in public and
+async function seats(t: T) {
+  await t.run(async (ctx) => {
+    if ((await ctx.db.query("memberships").first()) !== null) return;
+    // Seats for everyone, so the suite means the same in public and
     // invite_only mode.
-    if ((await ctx.db.query("memberships").first()) === null) {
-      for (const userId of ["ann", "gus"]) {
-        const workspaceId = await ctx.db.insert("workspaces", {
-          name: `${userId} co`,
-          ownerUserId: userId,
-          createdAt: 1,
-          kind: "company",
-        });
-        await ctx.db.insert("memberships", {
-          workspaceId,
-          userId,
-          email: `${userId}@example.test`,
-          role: "owner",
-          status: "active",
-          createdAt: 1,
-          updatedAt: 1,
-        });
-      }
+    for (const userId of ["ann", "gus"]) {
+      const workspaceId = await ctx.db.insert("workspaces", {
+        name: `${userId} co`,
+        ownerUserId: userId,
+        createdAt: 1,
+        kind: "company",
+      });
+      await ctx.db.insert("memberships", {
+        workspaceId,
+        userId,
+        email: `${userId}@example.test`,
+        role: "owner",
+        status: "active",
+        createdAt: 1,
+        updatedAt: 1,
+      });
     }
-    return await ctx.storage.store(new Blob(["quote.pdf bytes"], { type: "application/pdf" }));
   });
+}
+
+/** The path and query of an upload URL, for t.fetch. */
+function routeOf(url: string): string {
+  const parsed = new URL(url);
+  return `${parsed.pathname}${parsed.search}`;
+}
+
+async function post(t: T, url: string, body = "quote.pdf bytes", type = "application/pdf") {
+  return await t.fetch(routeOf(url), { method: "POST", headers: { "Content-Type": type }, body });
+}
+
+/** What every client does today (old tabs included): get a URL, POST the file. */
+async function uploadAs(
+  t: T,
+  userId: string,
+  via: "attachment" | "branding" = "attachment",
+): Promise<Id<"_storage">> {
+  await seats(t);
+  const who = t.withIdentity(as(userId));
+  const url =
+    via === "attachment"
+      ? await who.mutation(api.messages.generateAttachmentUploadUrl, {})
+      : await who.mutation(api.integrations.generateUploadUrl, {});
+  const response = await post(t, url);
+  expect(response.status).toBe(200);
+  const { storageId } = (await response.json()) as { storageId: Id<"_storage"> };
+  return storageId;
+}
+
+/** A file stored with no upload record (before this shipped, or a raw storage URL). */
+async function unrecorded(t: T): Promise<Id<"_storage">> {
+  await seats(t);
+  return await t.run(async (ctx) => ctx.storage.store(new Blob(["old bytes"], { type: "application/pdf" })));
 }
 
 const attachment = (storageId: Id<"_storage">) => ({
@@ -71,34 +112,228 @@ async function uploadRows(t: T) {
   return await t.run(async (ctx) => ctx.db.query("uploads").collect());
 }
 
+async function exists(t: T, storageId: Id<"_storage">) {
+  return (await t.run(async (ctx) => ctx.db.system.get(storageId))) !== null;
+}
+
 async function userMessages(t: T, userId: string) {
   return await t.run(async (ctx) =>
     (await ctx.db.query("messages").collect()).filter((m) => m.role === "user" && m.userId === userId),
   );
 }
 
+const integrationArgs = (logoId: Id<"_storage">, bannerId?: Id<"_storage">) => ({
+  name: "Quotes",
+  author: "Ann",
+  logoId,
+  ...(bannerId ? { bannerId } : {}),
+  mcpUrl: "https://mcp.example.com/mcp",
+  authMode: "none" as const,
+  tools: [{ name: "quote", description: "Price a job", completed: "Priced the job" }],
+});
+
+const skillArgs = (logoId: Id<"_storage">, bannerId?: Id<"_storage">) => ({
+  name: "Quoting",
+  author: "Ann",
+  logoId,
+  ...(bannerId ? { bannerId } : {}),
+  instructions: "Price the job.",
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("send", () => {
-  test("the uploader can send their fresh file, more than once", async () => {
+describe("upload route (server-side registration)", () => {
+  test("old client sequence: generateAttachmentUploadUrl, POST, send works with no other call", async () => {
     const t = setup();
-    const storageId = await upload(t);
+    const storageId = await uploadAs(t, "ann");
+    expect(await uploadRows(t)).toEqual([expect.objectContaining({ storageId, userId: "ann" })]);
+    expect((await uploadRows(t))[0]?.attachedAt).toBeUndefined();
     const ann = t.withIdentity(as("ann"));
     await ann.mutation(api.messages.sendUserMessage, { content: "price this", attachments: [attachment(storageId)] });
     await ann.mutation(api.messages.sendUserMessage, { content: "and again", attachments: [attachment(storageId)] });
-    expect(await uploadRows(t)).toEqual([expect.objectContaining({ storageId, userId: "ann" })]);
     expect(await userMessages(t, "ann")).toHaveLength(2);
+    expect((await uploadRows(t))[0]?.attachedAt).toEqual(expect.any(Number));
+    const meta = await t.run(async (ctx) => ctx.db.system.get(storageId));
+    expect(meta?.contentType).toBe("application/pdf");
   });
 
-  test("someone else's file is refused, and nothing is written", async () => {
+  test("the URL keeps the legacy shape and the route answers CORS preflight", async () => {
     const t = setup();
-    const storageId = await upload(t);
-    await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, {
-      content: "mine",
-      attachments: [attachment(storageId)],
+    await seats(t);
+    const url = await t.withIdentity(as("ann")).mutation(api.messages.generateAttachmentUploadUrl, {});
+    expect(typeof url).toBe("string");
+    expect(new URL(url).pathname).toBe(UPLOAD_PATH);
+    const preflight = await t.fetch(routeOf(url), { method: "OPTIONS" });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+  });
+
+  test("a ticket is one use, expires, and a made-up one is refused; nothing is stored", async () => {
+    const t = setup();
+    await seats(t);
+    const ann = t.withIdentity(as("ann"));
+    const url = await ann.mutation(api.messages.generateAttachmentUploadUrl, {});
+    expect((await post(t, url)).status).toBe(200);
+    expect((await post(t, url)).status).toBe(403);
+    expect((await t.fetch(`${UPLOAD_PATH}?ticket=made-up`, { method: "POST", body: "x" })).status).toBe(403);
+    expect((await t.fetch(UPLOAD_PATH, { method: "POST", body: "x" })).status).toBe(403);
+    const late = await ann.mutation(api.messages.generateAttachmentUploadUrl, {});
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + UPLOAD_TICKET_TTL_MS + 1000);
+    expect((await post(t, late)).status).toBe(403);
+    expect(await uploadRows(t)).toHaveLength(1);
+  });
+
+  test("a body over the cap is refused", async () => {
+    const t = setup();
+    await seats(t);
+    const url = await t.withIdentity(as("ann")).mutation(api.messages.generateAttachmentUploadUrl, {});
+    const response = await post(t, url, "x".repeat(MAX_UPLOAD_BYTES + 1));
+    expect(response.status).toBe(413);
+    expect(await uploadRows(t)).toHaveLength(0);
+  });
+
+  test("signed-out callers get no URL, and open tickets per person are capped", async () => {
+    const t = setup();
+    await seats(t);
+    expect(await code(t.mutation(api.messages.generateAttachmentUploadUrl, {}))).not.toBeNull();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < MAX_OPEN_UPLOAD_TICKETS; i++) {
+        await ctx.db.insert("uploadTickets", { userId: "ann", tokenHash: `h${i}`, expiresAt: Date.now() + 60_000 });
+      }
     });
+    expect(
+      await code(t.withIdentity(as("ann")).mutation(api.messages.generateAttachmentUploadUrl, {})),
+    ).toBe("UPLOAD_LIMIT");
+    // Someone else is unaffected.
+    expect(await code(t.withIdentity(as("gus")).mutation(api.integrations.generateUploadUrl, {}))).toBeNull();
+  });
+
+  test("the file belongs to whoever the ticket was issued to, not whoever POSTs it", async () => {
+    const t = setup();
+    const gusFile = await uploadAs(t, "gus", "branding");
+    expect(
+      await code(
+        t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, {
+          content: "not mine",
+          attachments: [attachment(gusFile)],
+        }),
+      ),
+    ).toBe("ATTACHMENT_UNAVAILABLE");
+  });
+});
+
+describe("a stranger naming another user's storage id is refused everywhere", () => {
+  async function setupWithAnnFile() {
+    const t = setup();
+    const annFile = await uploadAs(t, "ann");
+    const gusLogo = await uploadAs(t, "gus", "branding");
+    return { t, annFile, gusLogo, gus: t.withIdentity(as("gus")) };
+  }
+
+  test("message send", async () => {
+    const { t, annFile, gus } = await setupWithAnnFile();
+    expect(
+      await code(gus.mutation(api.messages.sendUserMessage, { content: "steal", attachments: [attachment(annFile)] })),
+    ).toBe("ATTACHMENT_UNAVAILABLE");
+    expect(await userMessages(t, "gus")).toHaveLength(0);
+  });
+
+  test("queued message", async () => {
+    const { t, annFile, gus } = await setupWithAnnFile();
+    const gusThread = await t.run(async (ctx) =>
+      ctx.db.insert("threads", { userId: "gus", title: "Mine", createdAt: 1, updatedAt: 1 }),
+    );
+    expect(
+      await code(
+        gus.mutation(api.messageQueue.enqueue, {
+          threadId: gusThread,
+          content: "steal",
+          attachments: [attachment(annFile)],
+        }),
+      ),
+    ).toBe("ATTACHMENT_UNAVAILABLE");
+    expect(await t.run(async (ctx) => ctx.db.query("queuedMessages").collect())).toHaveLength(0);
+  });
+
+  test("document conversion and voice transcription", async () => {
+    const { t, annFile, gus } = await setupWithAnnFile();
+    expect(await code(gus.action(api.attachmentMarkdown.convert, { storageId: annFile, name: "quote.pdf" }))).toBe(
+      "ATTACHMENT_UNAVAILABLE",
+    );
+    expect(await code(gus.action(api.transcription.transcribe, { clip: annFile, mimeType: "audio/webm" }))).toBe(
+      "ATTACHMENT_UNAVAILABLE",
+    );
+    expect(await exists(t, annFile)).toBe(true);
+  });
+
+  test("integration logo and banner, on create and update", async () => {
+    const { t, annFile, gusLogo, gus } = await setupWithAnnFile();
+    expect(await code(gus.mutation(api.integrations.create, integrationArgs(annFile)))).toBe("ATTACHMENT_UNAVAILABLE");
+    expect(await code(gus.mutation(api.integrations.create, integrationArgs(gusLogo, annFile)))).toBe(
+      "ATTACHMENT_UNAVAILABLE",
+    );
+    const { id } = await gus.mutation(api.integrations.create, integrationArgs(gusLogo));
+    expect(await code(gus.mutation(api.integrations.update, { id, ...integrationArgs(annFile) }))).toBe(
+      "ATTACHMENT_UNAVAILABLE",
+    );
+    expect(
+      await code(gus.mutation(api.integrations.update, { id, ...integrationArgs(gusLogo), bannerId: annFile })),
+    ).toBe("ATTACHMENT_UNAVAILABLE");
+    // Keeping the file already on the row needs no new claim.
+    expect(await code(gus.mutation(api.integrations.update, { id, ...integrationArgs(gusLogo) }))).toBeNull();
+    expect(await exists(t, annFile)).toBe(true);
+  });
+
+  test("skill logo and banner, on create and update", async () => {
+    const { t, annFile, gusLogo, gus } = await setupWithAnnFile();
+    expect(await code(gus.mutation(api.skills.create, skillArgs(annFile)))).toBe("ATTACHMENT_UNAVAILABLE");
+    expect(await code(gus.mutation(api.skills.create, skillArgs(gusLogo, annFile)))).toBe("ATTACHMENT_UNAVAILABLE");
+    const { id } = (await gus.mutation(api.skills.create, skillArgs(gusLogo))) as { id: Id<"skills"> };
+    expect(await code(gus.mutation(api.skills.update, { id, ...skillArgs(annFile) }))).toBe("ATTACHMENT_UNAVAILABLE");
+    expect(await code(gus.mutation(api.skills.update, { id, ...skillArgs(gusLogo), bannerId: annFile }))).toBe(
+      "ATTACHMENT_UNAVAILABLE",
+    );
+    expect(await exists(t, annFile)).toBe(true);
+  });
+
+  test("a file with no upload record can't be claimed by anyone", async () => {
+    const t = setup();
+    const old = await unrecorded(t);
+    for (const userId of ["ann", "gus"]) {
+      expect(
+        await code(
+          t.withIdentity(as(userId)).mutation(api.messages.sendUserMessage, {
+            content: "old id",
+            attachments: [attachment(old)],
+          }),
+        ),
+      ).toBe("ATTACHMENT_UNAVAILABLE");
+    }
+    expect(await uploadRows(t)).toHaveLength(0);
+  });
+
+  test("a generated image is its chat owner's and can't be claimed by another member", async () => {
+    const t = setup();
+    const storageId = await unrecorded(t);
+    const assistant = await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Art", createdAt: 1, updatedAt: 1 });
+      return await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "done",
+        status: "complete",
+        createdAt: 3,
+        updatedAt: 3,
+      });
+    });
+    await t.mutation(internal.inference.attachGeneratedImage, {
+      assistantId: assistant,
+      attachment: { id: "img_1", name: "generated-image.png", size: 3, type: "image/png", storageId },
+    });
+    expect(await uploadRows(t)).toEqual([expect.objectContaining({ storageId, userId: "ann" })]);
     expect(
       await code(
         t.withIdentity(as("gus")).mutation(api.messages.sendUserMessage, {
@@ -107,35 +342,28 @@ describe("send", () => {
         }),
       ),
     ).toBe("ATTACHMENT_UNAVAILABLE");
-    expect(await userMessages(t, "gus")).toHaveLength(0);
   });
+});
 
-  test("an unclaimed file older than the window is refused (old ids can't be claimed)", async () => {
+describe("claim window and deleted files", () => {
+  test("a never attached upload expires for its owner after the window; an attached one doesn't", async () => {
     const t = setup();
-    const storageId = await upload(t);
-    const later = Date.now() + UPLOAD_CLAIM_WINDOW_MS + 60_000;
-    vi.spyOn(Date, "now").mockReturnValue(later);
+    const draft = await uploadAs(t, "ann");
+    const sent = await uploadAs(t, "ann");
+    const ann = t.withIdentity(as("ann"));
+    await ann.mutation(api.messages.sendUserMessage, { content: "now", attachments: [attachment(sent)] });
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + UPLOAD_CLAIM_WINDOW_MS + 60_000);
     expect(
-      await code(
-        t.withIdentity(as("gus")).mutation(api.messages.sendUserMessage, {
-          content: "old link",
-          attachments: [attachment(storageId)],
-        }),
-      ),
+      await code(ann.mutation(api.messages.sendUserMessage, { content: "late", attachments: [attachment(draft)] })),
     ).toBe("ATTACHMENT_EXPIRED");
-    expect(await uploadRows(t)).toHaveLength(0);
-    const message = await t
-      .withIdentity(as("ann"))
-      .mutation(api.messages.sendUserMessage, { content: "old draft", attachments: [attachment(storageId)] })
-      .catch((error: { data?: { message?: string } }) => error.data?.message);
-    expect(message).toBe(
-      "This attachment was uploaded more than an hour ago and can't be sent now. Remove it and attach the file again.",
-    );
+    expect(
+      await code(ann.mutation(api.messages.sendUserMessage, { content: "again", attachments: [attachment(sent)] })),
+    ).toBeNull();
   });
 
-  test("a deleted file is refused", async () => {
+  test("a recorded file that was deleted is refused", async () => {
     const t = setup();
-    const storageId = await upload(t);
+    const storageId = await uploadAs(t, "ann");
     await t.run(async (ctx) => ctx.storage.delete(storageId));
     expect(
       await code(
@@ -147,9 +375,19 @@ describe("send", () => {
     ).toBe("ATTACHMENT_UNAVAILABLE");
   });
 
+  test("conversion reads the owner's file without marking it attached", async () => {
+    const t = setup();
+    const storageId = await uploadAs(t, "ann");
+    await t.withIdentity(as("ann")).mutation(internal.uploads.ownership.claimForCaller, { storageIds: [storageId] });
+    expect((await uploadRows(t))[0]?.attachedAt).toBeUndefined();
+    expect(await code(t.mutation(internal.uploads.ownership.claimForCaller, { storageIds: [storageId] }))).toBe(
+      "NOT_SIGNED_IN",
+    );
+  });
+
   test("attachments without a storage id (inline or external) are untouched", async () => {
     const t = setup();
-    await upload(t); // seats only; this file is never attached
+    await seats(t);
     await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, {
       content: "inline",
       attachments: [{ id: "att_2", name: "a.png", size: 3, type: "image/png", data: "AAAA" }],
@@ -159,161 +397,23 @@ describe("send", () => {
   });
 });
 
-describe("enqueue", () => {
-  test("someone else's file can't be queued on your own chat", async () => {
+describe("deletes never remove someone else's file", () => {
+  test("transcription", async () => {
     const t = setup();
-    const storageId = await upload(t);
-    await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, {
-      content: "mine",
-      attachments: [attachment(storageId)],
-    });
-    const gusThread = await t.run(async (ctx) =>
-      ctx.db.insert("threads", { userId: "gus", title: "Mine", createdAt: 1, updatedAt: 1 }),
+    const storageId = await uploadAs(t, "ann");
+    expect(await t.withIdentity(as("gus")).mutation(internal.uploads.ownership.deleteOwnedFile, { storageId })).toBe(
+      false,
     );
-    expect(
-      await code(
-        t.withIdentity(as("gus")).mutation(api.messageQueue.enqueue, {
-          threadId: gusThread,
-          content: "steal",
-          attachments: [attachment(storageId)],
-        }),
-      ),
-    ).toBe("ATTACHMENT_UNAVAILABLE");
-    expect(await t.run(async (ctx) => ctx.db.query("queuedMessages").collect())).toHaveLength(0);
-  });
-});
-
-describe("claimForCaller (document conversion, voice clips)", () => {
-  test("claims a fresh file for the caller and refuses everyone else", async () => {
-    const t = setup();
-    const storageId = await upload(t);
-    await t.withIdentity(as("ann")).mutation(internal.uploads.ownership.claimForCaller, { storageIds: [storageId] });
-    expect(
-      await code(
-        t.withIdentity(as("gus")).mutation(internal.uploads.ownership.claimForCaller, { storageIds: [storageId] }),
-      ),
-    ).toBe("ATTACHMENT_UNAVAILABLE");
-    expect(await code(t.mutation(internal.uploads.ownership.claimForCaller, { storageIds: [storageId] }))).toBe(
-      "NOT_SIGNED_IN",
+    expect(await exists(t, storageId)).toBe(true);
+    expect(await t.withIdentity(as("ann")).mutation(internal.uploads.ownership.deleteOwnedFile, { storageId })).toBe(
+      true,
     );
-  });
-});
-
-describe("register, generated files, deletes and legacy flows", () => {
-  const HOUR_AND_A_BIT = 61 * 60 * 1000;
-
-  async function seededThread(t: T, storageId: Id<"_storage">) {
-    return await t.run(async (ctx) => {
-      const threadId = await ctx.db.insert("threads", {
-        userId: "ann",
-        title: "Quote",
-        createdAt: 1,
-        updatedAt: 1,
-      });
-      const userMessage = await ctx.db.insert("messages", {
-        threadId,
-        userId: "ann",
-        role: "user",
-        content: "price this",
-        createdAt: 2,
-        updatedAt: 2,
-        attachments: [attachment(storageId)],
-      });
-      const assistant = await ctx.db.insert("messages", {
-        threadId,
-        userId: "ann",
-        role: "assistant",
-        content: "done",
-        status: "complete",
-        createdAt: 3,
-        updatedAt: 3,
-      });
-      return { threadId, userMessage, assistant };
-    });
-  }
-
-  test("the composer's register binds a fresh upload; nobody else can take it", async () => {
-    const t = setup();
-    const storageId = await upload(t);
-    await t.withIdentity(as("ann")).mutation(api.uploads.ownership.register, { storageId });
-    expect(
-      await code(t.withIdentity(as("gus")).mutation(api.uploads.ownership.register, { storageId })),
-    ).toBe("ATTACHMENT_UNAVAILABLE");
-    // Registered files never expire for their owner.
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3 * 24 * 60 * 60 * 1000);
-    await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, {
-      content: "days later",
-      attachments: [attachment(storageId)],
-    });
-    expect(await userMessages(t, "ann")).toHaveLength(1);
+    expect(await exists(t, storageId)).toBe(false);
   });
 
-  test("the unclaimed window is one hour", async () => {
+  test("an incognito purge", async () => {
     const t = setup();
-    const storageId = await upload(t);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + HOUR_AND_A_BIT);
-    expect(
-      await code(t.withIdentity(as("ann")).mutation(api.uploads.ownership.register, { storageId })),
-    ).toBe("ATTACHMENT_EXPIRED");
-  });
-
-  test("a generated image is owned by its chat's owner and can't be claimed by another member", async () => {
-    const t = setup();
-    const storageId = await upload(t);
-    const { assistant } = await seededThread(t, await upload(t));
-    await t.mutation(internal.inference.attachGeneratedImage, {
-      assistantId: assistant,
-      attachment: { id: "img_1", name: "generated-image.png", size: 3, type: "image/png", storageId },
-    });
-    expect(
-      (await uploadRows(t)).filter((row) => row.storageId === storageId),
-    ).toEqual([expect.objectContaining({ userId: "ann" })]);
-    for (const call of [
-      t.withIdentity(as("gus")).mutation(api.uploads.ownership.register, { storageId }),
-      t.withIdentity(as("gus")).mutation(api.messages.sendUserMessage, {
-        content: "steal",
-        attachments: [attachment(storageId)],
-      }),
-    ]) {
-      expect(await code(call)).toBe("ATTACHMENT_UNAVAILABLE");
-    }
-  });
-
-  test("the image worker's registration records the painter as owner", async () => {
-    const t = setup();
-    const storageId = await upload(t);
-    await t.mutation(internal.uploads.ownership.registerServerFilesInternal, {
-      userId: "ann",
-      storageIds: [storageId],
-    });
-    expect(
-      await code(t.withIdentity(as("gus")).mutation(api.uploads.ownership.register, { storageId })),
-    ).toBe("ATTACHMENT_UNAVAILABLE");
-  });
-
-  test("transcription can't delete someone else's file", async () => {
-    const t = setup();
-    const storageId = await upload(t);
-    await t.withIdentity(as("ann")).mutation(api.uploads.ownership.register, { storageId });
-    expect(
-      await code(
-        t.withIdentity(as("gus")).action(api.transcription.transcribe, { clip: storageId, mimeType: "audio/webm" }),
-      ),
-    ).toBe("ATTACHMENT_UNAVAILABLE");
-    expect(
-      await t.withIdentity(as("gus")).mutation(internal.uploads.ownership.deleteOwnedFile, { storageId }),
-    ).toBe(false);
-    expect(await t.run(async (ctx) => ctx.db.system.get(storageId))).not.toBeNull();
-    expect(
-      await t.withIdentity(as("ann")).mutation(internal.uploads.ownership.deleteOwnedFile, { storageId }),
-    ).toBe(true);
-    expect(await t.run(async (ctx) => ctx.db.system.get(storageId))).toBeNull();
-  });
-
-  test("an incognito purge never deletes a file recorded as someone else's", async () => {
-    const t = setup();
-    const gusFile = await upload(t);
-    await t.withIdentity(as("gus")).mutation(api.uploads.ownership.register, { storageId: gusFile });
+    const gusFile = await uploadAs(t, "gus");
     const threadId = await t.run(async (ctx) => {
       const id = await ctx.db.insert("threads", {
         userId: "ann",
@@ -336,30 +436,115 @@ describe("register, generated files, deletes and legacy flows", () => {
     });
     await t.withIdentity(as("ann")).mutation(api.threads.purgeIncognito, { threadId });
     expect(await t.run(async (ctx) => ctx.db.get(threadId))).toBeNull();
-    expect(await t.run(async (ctx) => ctx.db.system.get(gusFile))).not.toBeNull();
+    expect(await exists(t, gusFile)).toBe(true);
   });
 
-  test.each(["claimed", "legacy unclaimed"])(
+  test("integration and skill rows written before the check: remove and replace keep the other person's file", async () => {
+    const t = setup();
+    const annFile = await uploadAs(t, "ann");
+    const annBanner = await uploadAs(t, "ann");
+    const gusLogo = await uploadAs(t, "gus", "branding");
+    const gusOwnLogo = await uploadAs(t, "gus", "branding");
+    const gus = t.withIdentity(as("gus"));
+    const { id: integrationId } = await gus.mutation(api.integrations.create, integrationArgs(gusLogo));
+    const { id: skillId } = (await gus.mutation(api.skills.create, skillArgs(gusOwnLogo))) as { id: Id<"skills"> };
+    // Simulate rows saved before this check, pointing at ann's files.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(integrationId, { logoId: annFile, bannerId: annBanner });
+      await ctx.db.patch(skillId, { logoId: annFile, bannerId: annBanner });
+    });
+    const replacement = await uploadAs(t, "gus", "branding");
+    await gus.mutation(api.skills.update, { id: skillId, ...skillArgs(replacement), clearBanner: true });
+    await gus.mutation(api.integrations.remove, { id: integrationId });
+    await gus.mutation(api.skills.remove, { id: skillId });
+    expect(await exists(t, annFile)).toBe(true);
+    expect(await exists(t, annBanner)).toBe(true);
+    expect(await exists(t, replacement)).toBe(false);
+  });
+
+  test("an admin removing a store listing keeps a file recorded as someone else's", async () => {
+    const t = setup();
+    const annFile = await uploadAs(t, "ann");
+    const gusLogo = await uploadAs(t, "gus", "branding");
+    const { id } = await t.withIdentity(as("gus")).mutation(api.integrations.create, integrationArgs(gusLogo));
+    await t.run(async (ctx) => ctx.db.patch(id, { bannerId: annFile }));
+    const admin = t.withIdentity({ ...as("root"), role: "admin" });
+    await admin.mutation(internal.composio.removeListing, { id });
+    expect(await t.run(async (ctx) => ctx.db.get(id))).toBeNull();
+    expect(await exists(t, gusLogo)).toBe(false);
+    expect(await exists(t, annFile)).toBe(true);
+  });
+});
+
+describe("orphan sweep", () => {
+  test("deletes never attached uploads past the window and old tickets, keeps the rest, bounded per run", async () => {
+    const t = setup();
+    const orphan = await uploadAs(t, "ann");
+    const sent = await uploadAs(t, "ann");
+    await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, {
+      content: "keep",
+      attachments: [attachment(sent)],
+    });
+    const fresh = await t.run(async (ctx) => {
+      const id = await ctx.storage.store(new Blob(["new"]));
+      await ctx.db.insert("uploads", { storageId: id, userId: "ann", claimedAt: Date.now() + 2 * DAY });
+      return id;
+    });
+    // 150 more orphans, to check the batch bound.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 150; i++) {
+        const id = await ctx.storage.store(new Blob([`o${i}`]));
+        await ctx.db.insert("uploads", { storageId: id, userId: "gus", claimedAt: 1 });
+      }
+    });
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + UPLOAD_CLAIM_WINDOW_MS + 60_000);
+    const first = await t.mutation(internal.uploads.ownership.sweepOrphans, {});
+    expect(first.files).toBe(100);
+    expect(first.tickets).toBeGreaterThan(0);
+    const second = await t.mutation(internal.uploads.ownership.sweepOrphans, {});
+    expect(second.files).toBe(51);
+    expect(await exists(t, orphan)).toBe(false);
+    expect(await exists(t, sent)).toBe(true);
+    expect(await exists(t, fresh)).toBe(true);
+    expect((await uploadRows(t)).map((row) => row.storageId).sort()).toEqual([sent, fresh].sort());
+    expect(await t.run(async (ctx) => ctx.db.query("uploadTickets").collect())).toHaveLength(0);
+  });
+});
+
+describe("legacy flows that reuse a file already in the chat", () => {
+  test.each(["recorded", "unrecorded (pre-ship)"])(
     "edit, retry and branch still work on a chat with an older %s file",
     async (kind) => {
       const t = setup();
-      const storageId = await upload(t);
-      if (kind === "claimed") {
-        await t.withIdentity(as("ann")).mutation(api.uploads.ownership.register, { storageId });
-      }
-      const { threadId, userMessage } = await seededThread(t, storageId);
-      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 24 * 60 * 60 * 1000);
+      const storageId = kind === "recorded" ? await uploadAs(t, "ann") : await unrecorded(t);
+      const { threadId, userMessage } = await t.run(async (ctx) => {
+        const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Quote", createdAt: 1, updatedAt: 1 });
+        const userMessage = await ctx.db.insert("messages", {
+          threadId,
+          userId: "ann",
+          role: "user",
+          content: "price this",
+          createdAt: 2,
+          updatedAt: 2,
+          attachments: [attachment(storageId)],
+        });
+        await ctx.db.insert("messages", {
+          threadId,
+          userId: "ann",
+          role: "assistant",
+          content: "done",
+          status: "complete",
+          createdAt: 3,
+          updatedAt: 3,
+        });
+        return { threadId, userMessage };
+      });
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * DAY);
       const ann = t.withIdentity(as("ann"));
-      await ann.mutation(api.messages.updateUserMessage, { threadId, messageId: userMessage, content: "price this, edited" });
+      await ann.mutation(api.messages.updateUserMessage, { threadId, messageId: userMessage, content: "edited" });
       await ann.mutation(api.messages.prepareAssistantRetryFromUser, { threadId, userMessageId: userMessage });
       const branch = await ann.mutation(api.threads.branchThread, { threadId, messageId: userMessage });
       expect(branch).toBeTruthy();
-      const copies = await t.run(async (ctx) =>
-        (await ctx.db.query("messages").collect()).filter(
-          (m) => m.role === "user" && m.attachments?.[0]?.storageId === storageId,
-        ),
-      );
-      expect(copies.length).toBeGreaterThanOrEqual(2);
     },
   );
 });

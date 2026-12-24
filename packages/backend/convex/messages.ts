@@ -32,7 +32,7 @@ import {
   type ThreadCapability,
 } from "./sharing/threadAccess";
 import { formatMessageForViewer } from "./sharing/viewer";
-import { claimUploads } from "./uploads/ownership";
+import { claimUploads, issueUploadUrl } from "./uploads/ownership";
 
 const TITLE_INPUT_MAX_CHARS = 250;
 const TITLE_FALLBACK = "New thread";
@@ -633,11 +633,13 @@ export const listPage = queryGeneric({
   },
 });
 
+/** Legacy name and shape: a one-use URL that records the caller as the file's
+ *  uploader server side (uploads/ownership.ts). */
 export const generateAttachmentUploadUrl = mutationGeneric({
   args: {},
   handler: async (ctx) => {
-    await getCurrentUserId(ctx);
-    return await ctx.storage.generateUploadUrl();
+    const userId = await getCurrentUserId(ctx);
+    return await issueUploadUrl(ctx, userId);
   },
 });
 

@@ -111,4 +111,14 @@ crons.interval(
   {},
 );
 
+// Uploads never attached to anything within a day (a chip removed before
+// send, a tab closed mid-draft, a failed voice clip), plus spent upload
+// tickets. Bounded per run; see convex/uploads/ownership.ts.
+crons.interval(
+  "sweep orphan uploads",
+  { minutes: 15 },
+  internal.uploads.ownership.sweepOrphans,
+  {},
+);
+
 export default crons;
