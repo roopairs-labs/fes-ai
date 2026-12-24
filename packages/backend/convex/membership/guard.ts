@@ -94,21 +94,6 @@ export function ownerEmails(): Set<string> {
   );
 }
 
-/**
- * Display only, never for enrollment: the plain Clerk session token has no
- * email claim, so this is usually null. Enrollment uses confirmedEmailFor.
- * The identity's email, only when Clerk marks it verified (the "convex" JWT
- * template carries email and email_verified; a missing flag counts as not
- * verified). Never taken from args.
- */
-export function verifiedEmail(identity: UserIdentity): string | null {
-  if (typeof identity.email !== "string" || identity.email.trim() === "") {
-    return null;
-  }
-  if (identity.emailVerified !== true) return null;
-  return normalizeEmail(identity.email);
-}
-
 export function platformAdminUserIds(): Set<string> {
   return new Set(
     (process.env.FES_PLATFORM_ADMIN_USER_IDS ?? "")
@@ -313,13 +298,15 @@ export async function resolveIdentity(
   identity: UserIdentity,
 ): Promise<Resolution> {
   const userId = identity.subject;
-  const email = verifiedEmail(identity);
+  // Labels come from the seat, then the Clerk webhook mirror. A token email,
+  // even one marked verified, never outranks them (convex-standard R9); the
+  // token is only ever compared against the mirror (confirmedEmailFor).
   const platformAdmin = isPlatformAdmin(identity);
   const membership = await activeMembershipFor(ctx, userId);
   if (membership) {
     return {
       userId,
-      email: email ?? membership.email,
+      email: membership.email || (await mirroredPrimaryEmail(ctx, userId)),
       platformAdmin,
       membershipId: membership._id,
       workspaceId: membership.workspaceId,
@@ -331,7 +318,7 @@ export async function resolveIdentity(
     const workspace = await platformWorkspace(ctx);
     return {
       userId,
-      email: email ?? (await mirroredPrimaryEmail(ctx, userId)),
+      email: await mirroredPrimaryEmail(ctx, userId),
       platformAdmin,
       membershipId: null,
       workspaceId: workspace?._id ?? null,
@@ -341,7 +328,7 @@ export async function resolveIdentity(
   }
   return {
     userId,
-    email,
+    email: await mirroredPrimaryEmail(ctx, userId),
     platformAdmin,
     membershipId: null,
     workspaceId: null,
@@ -507,7 +494,10 @@ export async function requirePlatformAdmin(
 ): Promise<{ userId: string; email: string }> {
   const identity = await requireIdentity(ctx);
   if (!isPlatformAdmin(identity)) throw membershipError("FORBIDDEN");
-  return { userId: identity.subject, email: verifiedEmail(identity) ?? "" };
+  const email = isActionCtx(ctx)
+    ? null
+    : await mirroredPrimaryEmail(ctx, identity.subject);
+  return { userId: identity.subject, email: email ?? "" };
 }
 
 /**

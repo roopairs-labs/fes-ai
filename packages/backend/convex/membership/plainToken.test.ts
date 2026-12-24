@@ -429,3 +429,23 @@ describe("billing and locked chats read the mirror, never token claims", () => {
   });
 });
 
+describe("a token email never outranks the seat or the mirror", () => {
+  test("a seated member's email comes from the seat, not a verified token claim", async () => {
+    const t = setup();
+    await seedAcme(t);
+    const me = await t
+      .withIdentity(templated("ann", "someone-else@evil.test"))
+      .query(api.membership.access.me, {});
+    expect(me.member?.email).toBe("ann@acme.test");
+  });
+
+  test("a platform admin's label comes from the mirror, not a verified token claim", async () => {
+    const t = setup();
+    await mirror(t, "user_david", "david@roopairs.com");
+    const me = await t
+      .withIdentity(templated("user_david", "spoof@evil.test"))
+      .query(api.membership.access.me, {});
+    expect(me.member?.email).toBe("david@roopairs.com");
+  });
+});
+
