@@ -5,6 +5,7 @@ import { ConvexError } from "convex/values";
 
 import {
   draftAfterFailedSend,
+  lockedDraftAfterFailedSend,
   GENERIC_SEND_FAILURE,
   sendFailureMessage,
 } from "./send-errors";
@@ -28,5 +29,39 @@ describe("send failures", () => {
   test("a failed locked send puts the text back unless something new was typed", () => {
     expect(draftAfterFailedSend("", "check the fryer")).toBe("check the fryer");
     expect(draftAfterFailedSend("new draft", "check the fryer")).toBe("new draft");
+  });
+});
+
+describe("a failed locked send's text never lands in another chat", () => {
+  const from = { threadId: "locked-a", userId: "user_1" };
+  const restore = (
+    now: { threadId: string | null; userId: string | null },
+    stillUnlocked = true,
+    current = "",
+  ) => lockedDraftAfterFailedSend({ current, sent: "secret prompt", from, now, stillUnlocked });
+
+  test("same chat, same user, still unlocked: it comes back", () => {
+    expect(restore({ threadId: "locked-a", userId: "user_1" })).toBe("secret prompt");
+  });
+
+  test("the user typed something new meanwhile: that stays", () => {
+    expect(restore({ threadId: "locked-a", userId: "user_1" }, true, "new")).toBe("new");
+  });
+
+  test("moved to another chat (its composer is empty): dropped", () => {
+    expect(restore({ threadId: "plain-b", userId: "user_1" })).toBeNull();
+  });
+
+  test("moved home (no chat): dropped", () => {
+    expect(restore({ threadId: null, userId: "user_1" })).toBeNull();
+  });
+
+  test("a different user is signed in: dropped", () => {
+    expect(restore({ threadId: "locked-a", userId: "user_2" })).toBeNull();
+    expect(restore({ threadId: "locked-a", userId: null })).toBeNull();
+  });
+
+  test("the chat was locked again in this tab: dropped", () => {
+    expect(restore({ threadId: "locked-a", userId: "user_1" }, false)).toBeNull();
   });
 });

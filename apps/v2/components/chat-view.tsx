@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "@clerk/nextjs";
 import { useConvexAuth } from "convex/react";
 import { ConvexError } from "convex/values";
 import { AnimatePresence, motion } from "motion/react";
@@ -21,7 +22,7 @@ import {
   useIncognitoActions,
   useIncognitoState,
 } from "@/lib/incognito";
-import { forgetKey, useIsThreadOpen } from "@/lib/locked/keyring";
+import { forgetKey, readKey, useIsThreadOpen } from "@/lib/locked/keyring";
 import { requestLock, requestUnlock } from "@/lib/locked/lock-dialogs";
 import { useKnownLocked } from "@/lib/locked/locked-ids";
 import { useSuppressReplay } from "@/lib/replay-guard";
@@ -77,7 +78,11 @@ import {
   lockedSendHistory,
   type ReportedTranscript,
 } from "@/lib/locked/send-history";
-import { draftAfterFailedSend, sendFailureMessage } from "@/lib/send-errors";
+import {
+  type ComposerPlace,
+  lockedDraftAfterFailedSend,
+  sendFailureMessage,
+} from "@/lib/send-errors";
 
 /* The chat face: home and thread share it, and the composer is the one
    element that never remounts between them — a dock overlay holds it
@@ -166,6 +171,13 @@ export function ChatView({
   const knownLocked = useKnownLocked(threadId);
   const isLocked = activeThread ? activeThread.locked === true : knownLocked;
   const lockIsOpen = useIsThreadOpen(isLocked ? threadId : null);
+  /* Where the composer is right now, for a locked send that fails after
+     the user moved on (lockedDraftAfterFailedSend). */
+  const { userId: signedInUserId } = useAuth();
+  const composerPlaceRef = useRef<ComposerPlace>({ threadId: null, userId: null });
+  useEffect(() => {
+    composerPlaceRef.current = { threadId, userId: signedInUserId };
+  }, [threadId, signedInUserId]);
   /* Who answers: the chat's agent, or on home the pick for the next chat.
      Locked chats run in this tab with no server tools, so no agents there. */
   const chatAgent = useChatAgent(threadId, !isLocked && threadKnown);
@@ -413,6 +425,7 @@ export function ChatView({
         showToast(LOCKED_HISTORY_LOADING);
         throw new Error("Locked transcript still loading");
       }
+      const sentFrom: ComposerPlace = { threadId, userId: signedInUserId };
       try {
         setComposerDraft("");
         await lockedActions.send({
@@ -427,8 +440,19 @@ export function ChatView({
         });
       } catch (error) {
         /* The box was cleared before the send left; it didn't land, so the
-           text comes back rather than being lost (lib/send-errors.ts). */
-        setComposerDraft((current) => draftAfterFailedSend(current, text));
+           text comes back, but only into this same locked chat, still
+           unlocked, for the same user. Never into another chat's composer
+           (lib/send-errors.ts). */
+        setComposerDraft(
+          (current) =>
+            lockedDraftAfterFailedSend({
+              current,
+              sent: text,
+              from: sentFrom,
+              now: composerPlaceRef.current,
+              stillUnlocked: readKey(threadId) !== null,
+            }) ?? current,
+        );
         showToast(
           error instanceof Error
             ? error.message

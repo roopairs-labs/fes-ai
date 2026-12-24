@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useEffect } from "react";
 import { useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
@@ -80,9 +81,13 @@ export const LockedThread = memo(function LockedThread({
         .edit(threadId, message.id, content, messages)
         .catch((error: unknown) =>
           showToast(
-            error instanceof Error
-              ? error.message
-              : "FES AI cannot save the change.",
+            // A refusal (chat changed in another tab, page out of date)
+            // carries its own words.
+            error instanceof ConvexError && typeof error.data === "string"
+              ? error.data
+              : error instanceof Error
+                ? error.message
+                : "FES AI cannot save the change.",
           ),
         );
     },

@@ -383,10 +383,18 @@ export function useLockedMessageActions() {
     async (threadId: string, message: ChatMessage, history: ChatMessage[]) => {
       const key = readKey(threadId);
       if (!key) throw new Error("This chat is locked. Unlock it first.");
+      /* The prompt this reply answers, as this tab has it: if another tab
+         edited it since, the server refuses rather than answer old text. */
+      const index = history.findIndex((row) => row.id === message.id);
+      const prompt = history
+        .slice(0, Math.max(index, 0))
+        .reverse()
+        .find((row) => row.role === "user");
       const { attemptId } = await resetLockedTurn({
         threadId: threadId as Id<"threads">,
         assistantId: message.id as Id<"messages">,
         attempts: true,
+        ...(prompt?.updatedAt !== undefined ? { promptUpdatedAt: prompt.updatedAt } : {}),
       });
       await drive({
         threadId,
@@ -417,18 +425,28 @@ export function useLockedMessageActions() {
     ) => {
       const key = readKey(threadId);
       if (!key) throw new Error("This chat is locked. Unlock it first.");
+      const index = history.findIndex((row) => row.id === messageId);
+      const prompt = history[index];
+      const seen =
+        index >= 0
+          ? history.slice(index + 1).find((row) => row.role === "assistant")
+          : undefined;
       /* One server step saves the edit and reopens the reply after it under
-         a fresh attempt, so another tab can't land between the two. */
+         a fresh attempt, so another tab can't land between the two. It names
+         the prompt and reply as this tab saw them; if another tab changed
+         either, the server refuses and writes nothing. */
       const reopened = await editLockedMessage({
         threadId: threadId as Id<"threads">,
         messageId: messageId as Id<"messages">,
         content: await seal(key, content),
         attempts: true,
+        replyId: (seen?.id ?? null) as Id<"messages"> | null,
+        ...(prompt?.updatedAt !== undefined ? { promptUpdatedAt: prompt.updatedAt } : {}),
+        ...(seen?.updatedAt !== undefined ? { replyUpdatedAt: seen.updatedAt } : {}),
       });
       if (!reopened) return;
 
-      const index = history.findIndex((row) => row.id === messageId);
-      const reply = history.find((row) => row.id === reopened.assistantId);
+      const reply = seen;
       const rewritten = history.map((row) =>
         row.id === messageId ? { ...row, content } : row,
       );

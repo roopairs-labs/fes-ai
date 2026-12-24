@@ -86,6 +86,27 @@ async function replyAfter(
   return null;
 }
 
+/** The prompt a reply answers: the last user row before it in the thread. */
+async function promptBefore(
+  ctx: any,
+  reply: { _id: string; threadId: string; createdAt: number; _creationTime: number },
+) {
+  const rows = ctx.db
+    .query("messages")
+    .withIndex("by_thread_created_at", (q: any) =>
+      q.eq("threadId", reply.threadId).lte("createdAt", reply.createdAt),
+    )
+    .order("desc");
+  for await (const row of rows) {
+    if (row._id === reply._id || row.role !== "user") continue;
+    if (row.createdAt === reply.createdAt && row._creationTime > reply._creationTime) {
+      continue;
+    }
+    return row;
+  }
+  return null;
+}
+
 /** Wipe a locked reply back to pending under a new attempt (or none, for a
  *  legacy row reopened by an older tab). Callers check the attempt rules. */
 async function reopenReply(
@@ -109,6 +130,11 @@ async function reopenReply(
   });
   await ctx.db.patch(threadId, { updatedAt: now });
 }
+
+/** A locked edit or retry whose prompt or reply changed since the tab last saw them
+ *  (another tab edited, retried or sent). Nothing is written. */
+export const LOCKED_CHAT_CHANGED =
+  "This chat changed in another tab. Reload to continue.";
 
 function newAttemptId(): string {
   return crypto.randomUUID();
@@ -614,28 +640,43 @@ export const editLockedMessage = mutationGeneric({
     messageId: v.id("messages"),
     /** The new text, sealed. */
     content: v.string(),
-    /** Sent by tabs that track attempts (as sendLockedMessage). */
+    /** Sent by tabs that track attempts. A call without it comes from a tab
+     *  from before attempt ids and is refused: reload. */
     attempts: v.optional(v.boolean()),
+    /** What the tab saw: the prompt row's `updatedAt`, and the reply after
+     *  it (id and `updatedAt`), or no reply. Any difference means another
+     *  tab changed the chat, and nothing is written. */
+    promptUpdatedAt: v.optional(v.number()),
+    replyId: v.optional(v.union(v.id("messages"), v.null())),
+    replyUpdatedAt: v.optional(v.number()),
   },
-  /* Saving the edit and reopening the reply after it happen in this one
-     transaction, so no other tab can slip in between and leave the edited
-     prompt over a reply to the old text. Returns the reopened reply and its
-     attempt id (none for an older tab), or null when no reply follows. An
-     older tab still calls resetLockedTurn afterwards; that finds the legacy
-     row already pending and reopens it again, harmlessly. */
-  handler: async (ctx, { threadId, messageId, content, attempts }) => {
+  /* Saving the edit and reopening the reply the tab saw after it happen in
+     this one transaction, so no other tab can slip in between, and a reply
+     the tab never saw is never cleared. Returns the reopened reply and its
+     new attempt id, or null when no reply follows. */
+  handler: async (
+    ctx,
+    { threadId, messageId, content, attempts, promptUpdatedAt, replyId, replyUpdatedAt },
+  ) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
     const message = await ctx.db.get(messageId);
     if (!message || message.threadId !== threadId || message.role !== "user") {
       throw new Error("Message not found");
     }
-    // A tab from before attempt ids may only reopen a legacy reply (no
-    // id): a reply with an id belongs to a newer tab's attempt. Refuse the
-    // whole edit then, writing nothing.
+    // A tab from before attempt ids saves the edit and resets the reply in
+    // two steps, and can't say which reply it saw. Always refused: reload.
+    if (!attempts) throw new ConvexError(LOCKED_PAGE_OUT_OF_DATE);
+    // The chat must be as the tab saw it: same prompt version, and the same
+    // reply after it at the same version (or none).
     const reply = await replyAfter(ctx, message);
-    if (!attempts && reply?.lockedAttemptId !== undefined) {
-      throw new ConvexError(LOCKED_PAGE_OUT_OF_DATE);
+    if (
+      replyId === undefined ||
+      (reply?._id ?? null) !== replyId ||
+      message.updatedAt !== promptUpdatedAt ||
+      (reply !== null && replyUpdatedAt !== undefined && reply.updatedAt !== replyUpdatedAt)
+    ) {
+      throw new ConvexError(LOCKED_CHAT_CHANGED);
     }
     assertSealedFits(content);
     const now = Date.now();
@@ -644,7 +685,7 @@ export const editLockedMessage = mutationGeneric({
       await ctx.db.patch(threadId, { updatedAt: now });
       return null;
     }
-    const attemptId = attempts ? newAttemptId() : undefined;
+    const attemptId = newAttemptId();
     await reopenReply(ctx, threadId, reply, attemptId, now);
     return { assistantId: reply._id, attemptId };
   },
@@ -663,8 +704,12 @@ export const resetLockedTurn = mutationGeneric({
      *  An older tab (no flag) may reset only a legacy row, which stays
      *  without an id; on a row with an id it is told to reload. */
     attempts: v.optional(v.boolean()),
+    /** With attempts: the `updatedAt` of the prompt before this reply as the
+     *  tab saw it. If another tab edited that prompt since, the retry would
+     *  answer the old text, so it is refused and nothing is written. */
+    promptUpdatedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { threadId, assistantId, attempts }) => {
+  handler: async (ctx, { threadId, assistantId, attempts, promptUpdatedAt }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
     const message = await ctx.db.get(assistantId);
@@ -682,6 +727,12 @@ export const resetLockedTurn = mutationGeneric({
     // and overwrite the newer stream. Refuse it, write nothing.
     if (!attempts && message.lockedAttemptId !== undefined) {
       throw new ConvexError(LOCKED_PAGE_OUT_OF_DATE);
+    }
+    if (attempts) {
+      const prompt = await promptBefore(ctx, message);
+      if (prompt && prompt.updatedAt !== promptUpdatedAt) {
+        throw new ConvexError(LOCKED_CHAT_CHANGED);
+      }
     }
 
     const attemptId = attempts ? newAttemptId() : undefined;

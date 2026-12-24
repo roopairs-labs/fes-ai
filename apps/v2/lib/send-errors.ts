@@ -25,3 +25,39 @@ export function sendFailureMessage(error: unknown): string {
 export function draftAfterFailedSend(current: string, sent: string): string {
   return current.length === 0 ? sent : current;
 }
+
+/** Where the composer is: which chat, and who is signed in. */
+export type ComposerPlace = {
+  threadId: string | null | undefined;
+  userId: string | null | undefined;
+};
+
+/**
+ * The draft after a failed send in a locked chat, or null to leave the
+ * composer alone. The composer is shared by every chat, and a locked
+ * prompt is plaintext that must never land anywhere else: it comes back
+ * only when the composer is still in the same chat, for the same signed-in
+ * user, and that chat is still unlocked in this tab. Otherwise it is
+ * dropped.
+ */
+export function lockedDraftAfterFailedSend({
+  current,
+  sent,
+  from,
+  now,
+  stillUnlocked,
+}: {
+  current: string;
+  sent: string;
+  from: ComposerPlace;
+  now: ComposerPlace;
+  stillUnlocked: boolean;
+}): string | null {
+  const samePlace =
+    !!from.threadId &&
+    !!from.userId &&
+    now.threadId === from.threadId &&
+    now.userId === from.userId;
+  if (!samePlace || !stillUnlocked) return null;
+  return draftAfterFailedSend(current, sent);
+}

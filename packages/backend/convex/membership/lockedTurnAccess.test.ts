@@ -409,15 +409,23 @@ describe("the tab's own seal checks the attempt", () => {
       thinking: false,
       attempts: true,
     });
+    const promptUpdatedAt = await t.run(async (ctx) => {
+      const prompt = (await ctx.db.query("messages").collect()).find(
+        (row) => row.threadId === ids.threadId && row.role === "user",
+      );
+      return prompt?.updatedAt;
+    });
     const first = await asBob.mutation(api.lockedThreads.resetLockedTurn, {
       threadId: ids.threadId,
       assistantId: sent.assistantId,
       attempts: true,
+      promptUpdatedAt,
     });
     const second = await asBob.mutation(api.lockedThreads.resetLockedTurn, {
       threadId: ids.threadId,
       assistantId: sent.assistantId,
       attempts: true,
+      promptUpdatedAt,
     });
     expect(new Set([sent.attemptId, first.attemptId, second.attemptId]).size).toBe(3);
     const row = await t.run((ctx) => ctx.db.get(sent.assistantId));
@@ -451,117 +459,255 @@ describe("the tab's own seal checks the attempt", () => {
     ).toEqual({ written: true });
   });
 
-  const addPrompt = (t: T, ids: { threadId: Id<"threads">; assistantId: Id<"messages"> }) =>
+  type Ids = { threadId: Id<"threads">; assistantId: Id<"messages"> };
+  const addPrompt = (t: T, ids: Ids) =>
     t.run(async (ctx) => {
       const reply = await ctx.db.get(ids.assistantId);
+      const at = (reply?.createdAt ?? Date.now()) - 1;
       return await ctx.db.insert("messages", {
         threadId: ids.threadId,
         userId: "bob",
         role: "user",
         content: "wlk1.aXY.b2xk",
         sealed: true,
-        createdAt: (reply?.createdAt ?? Date.now()) - 1,
-        updatedAt: (reply?.createdAt ?? Date.now()) - 1,
+        createdAt: at,
+        updatedAt: at,
       });
     });
-  const edit = (
-    t: T,
-    ids: { threadId: Id<"threads"> },
-    messageId: Id<"messages">,
-    attempts?: boolean,
-  ) =>
-    t.withIdentity(BOB).mutation(api.lockedThreads.editLockedMessage, {
-      threadId: ids.threadId,
-      messageId,
-      content: "wlk1.aXY.ZWRpdGVk",
-      ...(attempts !== undefined ? { attempts } : {}),
-    });
-
-  test("an older tab's edit is refused when the reply it regenerates has an id: reload, nothing written", async () => {
-    const t = setup();
-    const ids = await seed(t);
-    const promptId = await addPrompt(t, ids);
-    const before = await t.run(async (ctx) => [
-      await ctx.db.get(promptId),
-      await ctx.db.get(ids.assistantId),
-    ]);
-    await expect(edit(t, ids, promptId)).rejects.toThrow(/out of date.*reload/i);
-    const after = await t.run(async (ctx) => [
-      await ctx.db.get(promptId),
-      await ctx.db.get(ids.assistantId),
-    ]);
-    expect(after).toEqual(before);
-  });
-
-  const settleReply = (t: T, ids: { assistantId: Id<"messages"> }) =>
+  const settleReply = (t: T, ids: Ids) =>
     t.run((ctx) =>
       ctx.db.patch(ids.assistantId, { status: "complete", content: "wlk1.aXY.b2xkLXJlcGx5" }),
     );
-  const reset = (
+  const rows = (t: T, promptId: Id<"messages">, ids: Ids) =>
+    t.run(async (ctx) => [await ctx.db.get(promptId), await ctx.db.get(ids.assistantId)]);
+  /** A current tab's edit, naming what it saw (read fresh unless given). */
+  const edit = async (
     t: T,
-    ids: { threadId: Id<"threads">; assistantId: Id<"messages"> },
-    attempts?: boolean,
-  ) =>
+    ids: Ids,
+    promptId: Id<"messages">,
+    seen: {
+      replyId?: Id<"messages"> | null;
+      promptUpdatedAt?: number;
+      replyUpdatedAt?: number;
+    } = {},
+  ) => {
+    const [prompt, reply] = await rows(t, promptId, ids);
+    return await t.withIdentity(BOB).mutation(api.lockedThreads.editLockedMessage, {
+      threadId: ids.threadId,
+      messageId: promptId,
+      content: "wlk1.aXY.ZWRpdGVk",
+      attempts: true,
+      replyId: seen.replyId !== undefined ? seen.replyId : ids.assistantId,
+      promptUpdatedAt: seen.promptUpdatedAt ?? prompt?.updatedAt,
+      replyUpdatedAt: seen.replyUpdatedAt ?? reply?.updatedAt,
+    });
+  };
+  /** An older tab's edit: no attempt flag, no idea what it saw. */
+  const oldEdit = (t: T, ids: Ids, promptId: Id<"messages">) =>
+    t.withIdentity(BOB).mutation(api.lockedThreads.editLockedMessage, {
+      threadId: ids.threadId,
+      messageId: promptId,
+      content: "wlk1.aXY.ZWRpdGVk",
+    });
+  /** A retry; a current tab (attempts) names the prompt version it saw. */
+  const reset = (t: T, ids: Ids, attempts?: boolean, promptUpdatedAt?: number) =>
     t.withIdentity(BOB).mutation(api.lockedThreads.resetLockedTurn, {
       threadId: ids.threadId,
       assistantId: ids.assistantId,
       ...(attempts !== undefined ? { attempts } : {}),
+      ...(promptUpdatedAt !== undefined ? { promptUpdatedAt } : {}),
     });
 
-  test("a current tab's edit saves the prompt and reopens the reply under a new attempt, in one step", async () => {
+  for (const legacyRow of [false, true]) {
+    test(`an older tab's edit is always refused, reload, nothing written (${legacyRow ? "legacy" : "attempt id"} reply)`, async () => {
+      const t = setup();
+      const ids = await seed(t, { legacyRow });
+      const promptId = await addPrompt(t, ids);
+      await settleReply(t, ids);
+      const before = await rows(t, promptId, ids);
+      await expect(oldEdit(t, ids, promptId)).rejects.toThrow(/out of date.*reload/i);
+      expect(await rows(t, promptId, ids)).toEqual(before);
+    });
+  }
+
+  test("a current tab's edit saves the prompt and reopens the reply it saw under a new attempt, in one step", async () => {
     const t = setup();
     const ids = await seed(t);
     const promptId = await addPrompt(t, ids);
     await settleReply(t, ids);
-    const reopened = await edit(t, ids, promptId, true);
+    const reopened = await edit(t, ids, promptId);
     expect(reopened?.assistantId).toBe(ids.assistantId);
     expect(reopened?.attemptId).toEqual(expect.any(String));
     expect(reopened?.attemptId).not.toBe("attempt-1");
-    const [prompt, reply] = await t.run(async (ctx) => [
-      await ctx.db.get(promptId),
-      await ctx.db.get(ids.assistantId),
-    ]);
+    const [prompt, reply] = await rows(t, promptId, ids);
     expect(prompt?.content).toBe("wlk1.aXY.ZWRpdGVk");
     expect(reply?.status).toBe("streaming");
     expect(reply?.content).toBe("");
     expect(reply?.lockedAttemptId).toBe(reopened?.attemptId);
-    // The old attempt is over; the new one seals.
     expect(await finish(t, ids, "attempt-1")).toEqual({ written: false });
     expect(await finish(t, ids, reopened?.attemptId)).toEqual({ written: true });
   });
 
-  test("an edit with no reply after it just saves the prompt", async () => {
+  test("a current tab's edit over a legacy reply it saw works too", async () => {
+    const t = setup();
+    const ids = await seed(t, { legacyRow: true });
+    const promptId = await addPrompt(t, ids);
+    await settleReply(t, ids);
+    const reopened = await edit(t, ids, promptId);
+    expect(reopened?.attemptId).toEqual(expect.any(String));
+  });
+
+  test("an edit that saw no reply, with none on the server, just saves the prompt", async () => {
     const t = setup();
     const ids = await seed(t);
     const promptId = await t.run(async (ctx) => {
       const reply = await ctx.db.get(ids.assistantId);
+      const at = (reply?.createdAt ?? 0) + 1;
       return await ctx.db.insert("messages", {
         threadId: ids.threadId,
         userId: "bob",
         role: "user",
         content: "wlk1.aXY.bGFzdA",
         sealed: true,
-        createdAt: (reply?.createdAt ?? 0) + 1,
-        updatedAt: (reply?.createdAt ?? 0) + 1,
+        createdAt: at,
+        updatedAt: at,
       });
     });
-    expect(await edit(t, ids, promptId, true)).toBeNull();
+    expect(await edit(t, ids, promptId, { replyId: null })).toBeNull();
     expect((await t.run((ctx) => ctx.db.get(promptId)))?.content).toBe("wlk1.aXY.ZWRpdGVk");
     expect((await t.run((ctx) => ctx.db.get(ids.assistantId)))?.lockedAttemptId).toBe("attempt-1");
   });
 
-  test("an older tab's edit then reset over a legacy reply works end to end", async () => {
+  test("a reply the tab never saw is never cleared: chat changed, nothing written", async () => {
     const t = setup();
-    const ids = await seed(t, { legacyRow: true });
+    const ids = await seed(t);
     const promptId = await addPrompt(t, ids);
     await settleReply(t, ids);
-    const reopened = await edit(t, ids, promptId);
-    expect(reopened).toEqual({ assistantId: ids.assistantId, attemptId: undefined });
-    let reply = await t.run((ctx) => ctx.db.get(ids.assistantId));
-    expect(reply?.status).toBe("streaming");
+    const before = await rows(t, promptId, ids);
+    // The tab saw the prompt with no reply after it (another tab's reply
+    // arrived since).
+    await expect(edit(t, ids, promptId, { replyId: null })).rejects.toThrow(/changed in another tab/i);
+    expect(await rows(t, promptId, ids)).toEqual(before);
+  });
+
+  test("a different reply than the one the tab saw: chat changed, nothing written", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await settleReply(t, ids);
+    const otherReply = await t.run((ctx) =>
+      ctx.db.insert("messages", {
+        threadId: ids.threadId,
+        userId: "bob",
+        role: "assistant",
+        content: "wlk1.aXY.b3RoZXI",
+        sealed: true,
+        createdAt: Date.now() + 5,
+        updatedAt: Date.now() + 5,
+        status: "complete",
+      }),
+    );
+    const before = await rows(t, promptId, ids);
+    await expect(edit(t, ids, promptId, { replyId: otherReply })).rejects.toThrow(/changed in another tab/i);
+    expect(await rows(t, promptId, ids)).toEqual(before);
+  });
+
+  test("the reply was regenerated since the tab saw it: chat changed, nothing written", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await settleReply(t, ids);
+    const [seenPrompt, seenReply] = await rows(t, promptId, ids);
+    // Another tab retries it.
+    await reset(t, ids, true, seenPrompt?.updatedAt);
+    const before = await rows(t, promptId, ids);
+    await expect(
+      edit(t, ids, promptId, { replyUpdatedAt: seenReply?.updatedAt === 1 ? 2 : 1 }),
+    ).rejects.toThrow(/changed in another tab/i);
+    expect(await rows(t, promptId, ids)).toEqual(before);
+  });
+
+  test("the prompt was edited elsewhere since the tab saw it: chat changed, nothing written", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await settleReply(t, ids);
+    const [seenPrompt] = await rows(t, promptId, ids);
+    await t.run((ctx) =>
+      ctx.db.patch(promptId, { content: "wlk1.aXY.ZWxzZXdoZXJl", updatedAt: (seenPrompt?.updatedAt ?? 0) + 7 }),
+    );
+    const before = await rows(t, promptId, ids);
+    await expect(
+      edit(t, ids, promptId, { promptUpdatedAt: seenPrompt?.updatedAt }),
+    ).rejects.toThrow(/changed in another tab/i);
+    expect(await rows(t, promptId, ids)).toEqual(before);
+  });
+
+  test("a stale retry after another tab edited the prompt is refused: reload, nothing written", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await settleReply(t, ids);
+    const [seenPrompt] = await rows(t, promptId, ids);
+    // Another tab edits the prompt (and so reopens the reply under its own
+    // attempt); this tab still shows the old prompt and its reply.
+    await t.run((ctx) =>
+      ctx.db.patch(promptId, { content: "wlk1.aXY.ZWxzZXdoZXJl", updatedAt: (seenPrompt?.updatedAt ?? 0) + 7 }),
+    );
+    const before = await rows(t, promptId, ids);
+    await expect(reset(t, ids, true, seenPrompt?.updatedAt)).rejects.toThrow(
+      /changed in another tab\. Reload to continue/,
+    );
+    await expect(reset(t, ids, true)).rejects.toThrow(/changed in another tab/);
+    expect(await rows(t, promptId, ids)).toEqual(before);
+  });
+
+  test("a retry naming the current prompt version goes ahead", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await settleReply(t, ids);
+    const [prompt] = await rows(t, promptId, ids);
+    const result = await reset(t, ids, true, prompt?.updatedAt);
+    expect(result.attemptId).toEqual(expect.any(String));
+    const [, reply] = await rows(t, promptId, ids);
+    expect(reply?.lockedAttemptId).toBe(result.attemptId);
     expect(reply?.content).toBe("");
-    expect(reply?.lockedAttemptId).toBeUndefined();
-    // The older tab's own reset follows: a legacy pending row, harmless.
+  });
+
+  test("an edit that doesn't name the prompt version is refused", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await expect(
+      t.withIdentity(BOB).mutation(api.lockedThreads.editLockedMessage, {
+        threadId: ids.threadId,
+        messageId: promptId,
+        content: "wlk1.aXY.ZWRpdGVk",
+        attempts: true,
+        replyId: ids.assistantId,
+      }),
+    ).rejects.toThrow(/changed in another tab/);
+  });
+
+  test("a current tab's edit without naming the reply is refused", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const promptId = await addPrompt(t, ids);
+    await expect(
+      t.withIdentity(BOB).mutation(api.lockedThreads.editLockedMessage, {
+        threadId: ids.threadId,
+        messageId: promptId,
+        content: "wlk1.aXY.ZWRpdGVk",
+        attempts: true,
+      }),
+    ).rejects.toThrow(/changed in another tab/i);
+  });
+
+  test("an older tab's retry (id-less reset) of a legacy reply still works end to end", async () => {
+    const t = setup();
+    const ids = await seed(t, { legacyRow: true });
+    await settleReply(t, ids);
     expect((await reset(t, ids)).attemptId).toBeUndefined();
     const requests = fakeOpenRouter(async () => {});
     const { status, events } = await runLockedTurn(t, ids, null);
@@ -569,40 +715,7 @@ describe("the tab's own seal checks the attempt", () => {
     expect(events.map((event) => event.t)).toEqual(["delta", "done"]);
     expect(requests).toHaveLength(1);
     expect(await finish(t, ids)).toEqual({ written: true });
-    reply = await t.run((ctx) => ctx.db.get(ids.assistantId));
-    expect(reply?.status).toBe("complete");
-    expect((await t.run((ctx) => ctx.db.get(promptId)))?.content).toBe("wlk1.aXY.ZWRpdGVk");
   }, 60_000);
-
-  test("race: older tab edits, a newer tab retries, then the older tab's reset: never an edited prompt over the old reply", async () => {
-    const t = setup();
-    const ids = await seed(t, { legacyRow: true });
-    const promptId = await addPrompt(t, ids);
-    await settleReply(t, ids);
-    // 1. Older tab saves its edit: the old reply is reopened in the same
-    //    step, so there is no moment with the edited prompt over it.
-    await edit(t, ids, promptId);
-    const between = await t.run((ctx) => ctx.db.get(ids.assistantId));
-    expect(between?.content).toBe("");
-    expect(between?.status).toBe("streaming");
-    // 2. A newer tab retries the reply and takes it under an attempt id.
-    const newer = await reset(t, ids, true);
-    expect(newer.attemptId).toEqual(expect.any(String));
-    // 3. The older tab's separate reset now arrives: refused, reload.
-    await expect(reset(t, ids)).rejects.toThrow(/out of date.*reload/i);
-    const [prompt, reply] = await t.run(async (ctx) => [
-      await ctx.db.get(promptId),
-      await ctx.db.get(ids.assistantId),
-    ]);
-    expect(prompt?.content).toBe("wlk1.aXY.ZWRpdGVk");
-    // The reply to the old text is gone; the newer tab's attempt owns it.
-    expect(reply?.content).toBe("");
-    expect(reply?.status).toBe("streaming");
-    expect(reply?.lockedAttemptId).toBe(newer.attemptId);
-    // The older tab can't seal over it; the newer tab can.
-    expect(await finish(t, ids)).toEqual({ written: false });
-    expect(await finish(t, ids, newer.attemptId)).toEqual({ written: true });
-  });
 
   test("an older tab's reset of a row with an id is refused: reload, nothing written, its stale seal still can't match", async () => {
     const t = setup();
