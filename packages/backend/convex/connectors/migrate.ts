@@ -169,3 +169,37 @@ export const health = internalQuery({
     };
   },
 });
+
+/**
+ * Listing auth configs that may lack Composio's Tool Router flag:
+ *
+ *   npx convex run connectors/migrate:listingAuthConfigHealth
+ *
+ * Counts only, no Composio call. `mayLackFlag` counts Composio store
+ * listings whose auth config was created before composio.ts set
+ * `is_enabled_for_tool_router` (no `toolRouterFlag` marker). Turning the flag
+ * on for those is a write to Composio (PATCH /api/v3.1/auth_configs/{id}),
+ * left to an operator. `truncated` is true when there were more than
+ * HEALTH_SCAN_LIMIT listings and the counts are a lower bound.
+ */
+export const listingAuthConfigHealth = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const listings = await ctx.db.query("integrations").take(HEALTH_SCAN_LIMIT + 1);
+    let composioListings = 0;
+    let flagged = 0;
+    let mayLackFlag = 0;
+    for (const listing of listings.slice(0, HEALTH_SCAN_LIMIT)) {
+      if (!listing.composio) continue;
+      composioListings += 1;
+      if (listing.composio.toolRouterFlag === true) flagged += 1;
+      else mayLackFlag += 1;
+    }
+    return {
+      composioListings,
+      flagged,
+      mayLackFlag,
+      truncated: listings.length > HEALTH_SCAN_LIMIT,
+    };
+  },
+});

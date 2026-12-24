@@ -198,6 +198,13 @@ export function sessionBody(config: SessionConfig): Json {
       ? { tools: { [config.toolkit]: { enable: config.tools } } }
       : {}),
     manage_connections: { enable: false },
+    // Instant runs tools on Composio's own paid provider accounts, billed per
+    // call to the org's balance with no per-session cap, and omitting the
+    // field permits it (https://docs.composio.dev/docs/instant-tools). Off,
+    // so a session only ever uses the user's own connection: pinned sessions
+    // already never fall back to Instant, but no-auth and link sessions are
+    // unpinned.
+    instant: false,
     workbench: { enable: false },
     preload: { tools: "all" },
     search: { enable: false },

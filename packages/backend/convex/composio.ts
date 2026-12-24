@@ -387,11 +387,19 @@ export const addToolkit = action({
 
     // Composio-managed auth: Composio's own OAuth app / key handling. Where a
     // toolkit doesn't offer it, Composio errors here and the admin sees why.
-    const authJson = await composioFetch(`/api/v3/auth_configs`, {
+    // REST v3.1, enabled for Tool Router: connector sessions name this config
+    // in `auth_configs`, and Composio says configs we create ourselves need
+    // the flag before sessions can match their accounts
+    // (https://docs.composio.dev/docs/authentication/session-cant-find-account,
+    // field: https://docs.composio.dev/reference/api-reference/auth-configs/postAuthConfigs).
+    const authJson = await composioFetch(`/api/v3.1/auth_configs`, {
       method: "POST",
       body: {
         toolkit: { slug },
-        auth_config: { type: "use_composio_managed_auth" },
+        auth_config: {
+          type: "use_composio_managed_auth",
+          is_enabled_for_tool_router: true,
+        },
       },
     });
     const authConfigId = firstString(
@@ -542,6 +550,8 @@ export const insertListing = internalMutation({
         authConfigId: args.authConfigId,
         mcpServerId: args.mcpServerId,
         noAuth: args.noAuth,
+        // addToolkit (the only caller) creates the config with the flag on.
+        toolRouterFlag: true,
       },
       createdAt: now,
       updatedAt: now,
