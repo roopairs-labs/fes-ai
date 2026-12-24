@@ -26,6 +26,7 @@ Each user connects their own SaaS account through Composio's hosted sign-in. Cha
   2. Add a webhook to `https://<deployment>.convex.site/composio/webhook` for the `connected_account.expired` event, and put its signing secret in `COMPOSIO_WEBHOOK_SECRET`.
   3. Each curated toolkit needs an auth config Composio can use. Toolkits with Composio-managed auth work as is. A toolkit without managed auth (check the toolkit page in Composio's catalog) needs a custom auth config created with the app's own credentials for that provider, or removal from `connectors/catalog.ts`.
   4. Check the Composio plan's tool-call allowance against expected use, including any separate cap on Composio-managed apps.
+  5. Instant: every session sets `instant: false`, so connectors never spend from the org's Composio balance through Composio-owned accounts, whatever the project's "Instant Toolkits" setting (https://docs.composio.dev/docs/instant-tools).
 - **After deploying session pinning:** run `npx convex run connectors/migrate:pinSessions` once. Settings also re-pins a user's rows when they open it.
 - **Verify:**
   1. As a seated member, open Settings > Connectors and connect a curated toolkit. You go to Composio's sign-in, then back to the app.
@@ -41,7 +42,8 @@ A platform admin picks a Composio toolkit on the console's Extensions page (`con
 - **Needs:** `COMPOSIO_API_KEY`, plus the verifier and webhook setup above.
 - **Vendor setup:** none beyond section 1. Adding a toolkit creates an auth config and MCP server in the Composio project. Toolkits without managed auth fail at add time with Composio's error, by design.
 - **Verify:** as a platform admin, add a toolkit with managed auth, install it as a member, connect it, then remove it from Extensions.
-- **Known gap:** Composio's docs say an auth config created outside a session needs `is_enabled_for_tool_router: true` before sessions can match its accounts by user (https://docs.composio.dev/docs/authentication/session-cant-find-account). `composio.ts` doesn't set it yet.
+- **Tool Router flag:** Composio's docs say an auth config created outside a session needs `is_enabled_for_tool_router: true` before sessions can match its accounts by user (https://docs.composio.dev/docs/authentication/session-cant-find-account). New listings get it (`POST /api/v3.1/auth_configs`). `npx convex run connectors/migrate:listingAuthConfigHealth` counts older listings whose config may lack it (`mayLackFlag`); turning it on for those is `PATCH /api/v3.1/auth_configs/{id}` with `is_enabled_for_tool_router: true` (https://docs.composio.dev/reference/api-reference/auth-configs/patchAuthConfigsByNanoid), an operator step.
+- **Known gap:** Extensions' MCP servers use Composio's `/api/v3/mcp/servers`, which Composio's current spec marks deprecated in favor of session MCP (https://docs.composio.dev/docs/sessions-via-mcp).
 
 ## 3. FES Directory (native chat tools, and the public MCP endpoint)
 

@@ -224,6 +224,8 @@ describe("connect start", () => {
       toolkits: { enable: ["gmail"] },
       search: { enable: false },
       manage_connections: { enable: false },
+      // No Composio Instant (paid, Composio-owned accounts) on any session.
+      instant: false,
     });
     expect(session?.body).not.toHaveProperty("connected_accounts");
     const link = composio.calls.find((c) => c.path.endsWith("/link"));
@@ -339,6 +341,7 @@ describe("session pinning", () => {
       user_id: "user_alice",
       toolkits: { enable: ["gmail"] },
       connected_accounts: { gmail: ["ca_1"] },
+      instant: false,
     });
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({

@@ -921,6 +921,11 @@ export default defineSchema({
         // True for toolkits that need no account at all (e.g. Hacker News) —
         // installs skip the connect-account popup entirely.
         noAuth: v.optional(v.boolean()),
+        // True when the auth config was created with Composio's Tool Router
+        // flag (is_enabled_for_tool_router). Missing on listings added before
+        // that, whose configs may lack it; see
+        // connectors/migrate:listingAuthConfigHealth.
+        toolRouterFlag: v.optional(v.boolean()),
       }),
     ),
     createdAt: v.number(),
