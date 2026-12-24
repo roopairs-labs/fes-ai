@@ -272,6 +272,16 @@ export async function mirroredPrimaryEmail(
   return normalizeEmail(row.primaryEmail);
 }
 
+/** The name the Clerk webhook mirrored for this subject (first plus last), or undefined. */
+export async function mirroredName(ctx: DbCtx, subject: string): Promise<string | undefined> {
+  const row = await ctx.db
+    .query("clerkUsers")
+    .withIndex("by_subject", (q) => q.eq("subject", subject))
+    .first();
+  if (!row || row.deleted) return undefined;
+  return row.name?.trim() || undefined;
+}
+
 function tokenName(identity: UserIdentity): string | undefined {
   const name =
     [identity.givenName, identity.familyName].filter(Boolean).join(" ") || identity.name;
@@ -477,6 +487,28 @@ export async function requireMember(
     role: resolved.role,
     email: resolved.email ?? "",
   };
+}
+
+/** What a deferred turn says when it stops because access ended. */
+export const ACCESS_ENDED_NOTICE =
+  "Your FES AI access has ended, so I stopped here. Ask your workspace admin if this looks wrong.";
+
+/**
+ * For deferred work (a scheduled chat turn, an approved agent action) that
+ * runs after the request that started it: true when the mode is public, the
+ * user is a platform admin, or they hold an active seat right now. Takes the
+ * user id captured by the authenticated mutation, since scheduled functions
+ * have no ctx.auth of their own.
+ */
+export async function isStillAllowed(ctx: DbCtx, userId: string): Promise<boolean> {
+  if (accessMode() === "public") return true;
+  if (isPlatformAdminUserId(userId)) return true;
+  return (await activeMembershipFor(ctx, userId)) !== null;
+}
+
+/** Throws NOT_A_MEMBER when isStillAllowed is false. */
+export async function assertStillAllowed(ctx: DbCtx, userId: string): Promise<void> {
+  if (!(await isStillAllowed(ctx, userId))) throw membershipError("NOT_A_MEMBER");
 }
 
 /** Requires a Clerk subject in FES_PLATFORM_ADMIN_USER_IDS. */

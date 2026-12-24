@@ -1821,6 +1821,10 @@ export const generateThreadTitle = internalAction({
     prompt: v.string(),
   },
   handler: async (ctx, { threadId, prompt }) => {
+    // No model call for someone whose access ended since the send.
+    if (!(await ctx.runQuery(internal.membership.turnAccess.threadOwnerStillAllowed, { threadId }))) {
+      return;
+    }
     await generateThreadTitleForPrompt({ ctx, threadId, prompt });
   },
 });
@@ -1834,6 +1838,7 @@ export const regenerateThreadTitle = internalAction({
     userId: v.string(),
   },
   handler: async (ctx, { threadId, userId }) => {
+    if (!(await ctx.runQuery(internal.membership.turnAccess.stillAllowed, { userId }))) return;
     await regenerateThreadTitleFromThread({ ctx, threadId, userId });
   },
 });

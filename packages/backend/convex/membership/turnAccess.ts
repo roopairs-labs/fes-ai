@@ -1,0 +1,62 @@
+import { v } from "convex/values";
+
+import { internalMutation, internalQuery } from "../_generated/server";
+import { drainQueuedMessages } from "../messageQueue";
+import { settledPhases } from "../validators";
+import { ACCESS_ENDED_NOTICE, isStillAllowed } from "./guard";
+
+/* The access re-check for a chat turn that runs after it was scheduled
+   (turns.ts -> inference.runAssistantTurn). The stream calls
+   endTurnIfAccessLost once before any model or tool work, and stillAllowed
+   before each tool call. Title generation, also a model call scheduled by
+   the send, checks threadOwnerStillAllowed. */
+
+const LIVE = new Set(["thinking", "searching", "streaming"]);
+
+/** Internal: isStillAllowed for actions. */
+export const stillAllowed = internalQuery({
+  args: { userId: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { userId }) => await isStillAllowed(ctx, userId),
+});
+
+/** Internal: isStillAllowed for the owner of a thread (title actions). */
+export const threadOwnerStillAllowed = internalQuery({
+  args: { threadId: v.id("threads") },
+  returns: v.boolean(),
+  handler: async (ctx, { threadId }) => {
+    const thread = await ctx.db.get(threadId);
+    return thread !== null && (await isStillAllowed(ctx, thread.userId));
+  },
+});
+
+/**
+ * Internal: true when the turn may run. Otherwise settles the reply with
+ * ACCESS_ENDED_NOTICE in the same transaction and returns false, so the
+ * caller stops before any model or tool call.
+ */
+export const endTurnIfAccessLost = internalMutation({
+  args: { streamId: v.string(), userId: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { streamId, userId }) => {
+    if (await isStillAllowed(ctx, userId)) return true;
+    const message = await ctx.db
+      .query("messages")
+      .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
+      .first();
+    if (message && message.role === "assistant" && message.userId === userId) {
+      if (message.status && LIVE.has(message.status)) {
+        const phases = settledPhases(message.phases);
+        await ctx.db.patch(message._id, {
+          status: "complete",
+          content: ACCESS_ENDED_NOTICE,
+          ...(phases && phases !== message.phases ? { phases } : {}),
+          updatedAt: Date.now(),
+        });
+      }
+      // Queued messages start their own turns, which end here the same way.
+      await drainQueuedMessages(ctx, message.threadId);
+    }
+    return false;
+  },
+});

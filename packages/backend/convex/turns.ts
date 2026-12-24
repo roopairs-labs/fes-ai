@@ -4,6 +4,7 @@ import { PersistentTextStreaming } from "@convex-dev/persistent-text-streaming";
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { profileFor } from "./membership/guard";
 import type {
   attachmentValidator,
   integrationMentionValidator,
@@ -98,15 +99,18 @@ export async function verifyMentions(
 
 /** The sender's display name for the prompt. Read while there is an
  *  identity to read it from — a scheduled action has none. */
+/**
+ * The caller's display name. Clerk's plain Convex session token has no name
+ * claims, so this reads the webhook-mirrored clerkUsers name first, then the
+ * caller's seat, then any token claims (membership/guard.ts profileFor).
+ */
 export async function displayNameFromIdentity(
   ctx: MutationCtx,
 ): Promise<string | undefined> {
   const identity = await ctx.auth.getUserIdentity();
-  const name =
-    [identity?.givenName, identity?.familyName].filter(Boolean).join(" ") ||
-    identity?.name ||
-    undefined;
-  return typeof name === "string" && name !== "" ? name : undefined;
+  if (!identity) return undefined;
+  const name = (await profileFor(ctx, identity)).name?.trim();
+  return name ? name : undefined;
 }
 
 // Kick off the server-driven turn for a freshly minted stream. Generation

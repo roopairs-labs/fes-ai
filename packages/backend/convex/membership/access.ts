@@ -16,6 +16,7 @@ import {
   isPlatformAdminUserId,
   isReservedEmail,
   membershipError,
+  mirroredName,
   mirroredPrimaryEmail,
   normalizeEmail,
   PLATFORM_WORKSPACE_NAME,
@@ -295,7 +296,8 @@ export const decideRequest = mutation({
         workspaceId,
         userId: request.userId,
         email: request.email,
-        name: request.name,
+        // The Clerk profile name, else what they typed on the request.
+        name: (await mirroredName(ctx, request.userId)) ?? request.name,
         role,
       });
     } else {

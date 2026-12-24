@@ -32,6 +32,7 @@ import {
 } from "./emails/platinumInvite";
 import { PLATINUM_PRODUCT_IDS } from "./inference/billing";
 import { siteUrl } from "./site";
+import { confirmedEmailFor } from "./membership/emailVerification";
 import { action, mutation, profileFor, query } from "./membership/guard";
 
 // The Autumn product ids, as a validator. Kept literal rather than derived from
@@ -139,13 +140,11 @@ export const expressInterest = mutation({
     if (!identity) {
       throw new ConvexError("Sign in to request Platinum.");
     }
-    // The plain Clerk session token has no email or name claims.
-    const { email, name } = await profileFor(ctx, identity);
-    if (!email) {
-      throw new ConvexError(
-        "Your account has no email address, so we'd have nowhere to send the invite.",
-      );
-    }
+    // The plain Clerk session token has no email or name claims. The invite
+    // carries a paid checkout link, so it only goes to the verified primary
+    // address the Clerk webhook mirrored (EMAIL_NOT_CONFIRMED otherwise).
+    const email = await confirmedEmailFor(ctx, identity.subject, identity.email);
+    const { name } = await profileFor(ctx, identity);
 
     const now = Date.now();
     const existing = await ctx.db

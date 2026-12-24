@@ -262,4 +262,71 @@ describe("names and profiles without token claims", () => {
     const row = await t.run(async (ctx) => ctx.db.query("platinumInterest").first());
     expect(row).toMatchObject({ email: "ann@acme.test", name: "Ann Alvarez" });
   });
+
+  test("Platinum interest fails closed with EMAIL_NOT_CONFIRMED when the mirror row is missing", async () => {
+    const t = setup();
+    // A seat email and a token email are both known here; neither is proof of ownership.
+    await seedAcme(t);
+    expect(
+      await code(t.withIdentity(ANN).mutation(api.platinum.expressInterest, { plan: "platinum" })),
+    ).toBe("EMAIL_NOT_CONFIRMED");
+    expect(
+      await code(
+        t
+          .withIdentity(templated("ann", "ann@acme.test"))
+          .mutation(api.platinum.expressInterest, { plan: "platinum" }),
+      ),
+    ).toBe("EMAIL_NOT_CONFIRMED");
+    expect(await t.run(async (ctx) => ctx.db.query("platinumInterest").first())).toBeNull();
+  });
+
+  test("Platinum interest fails closed on an unverified mirror row", async () => {
+    const t = setup();
+    await seedAcme(t);
+    await mirror(t, "ann", "ann@acme.test", { verified: false });
+    expect(
+      await code(t.withIdentity(ANN).mutation(api.platinum.expressInterest, { plan: "platinum" })),
+    ).toBe("EMAIL_NOT_CONFIRMED");
+  });
+
+  test("an approved request seats the person under their mirrored Clerk name", async () => {
+    const t = setup();
+    await mirror(t, "zed", "zed@elsewhere.test", { name: "Zed Zimmer" });
+    const { requestId } = await t
+      .withIdentity(plain("zed"))
+      .mutation(api.membership.access.requestAccess, { name: "zz" });
+    await t.withIdentity(DAVID).mutation(api.membership.access.decideRequest, {
+      requestId,
+      decision: "approve",
+      placement: { kind: "new_workspace", name: "Zed Co" },
+    });
+    const seat = await t.run(async (ctx) =>
+      ctx.db
+        .query("memberships")
+        .withIndex("by_user", (q) => q.eq("userId", "zed"))
+        .first(),
+    );
+    expect(seat).toMatchObject({ name: "Zed Zimmer", email: "zed@elsewhere.test" });
+  });
+
+  test("without a mirrored name, approval falls back to the name on the request", async () => {
+    const t = setup();
+    await mirror(t, "zed", "zed@elsewhere.test");
+    const { requestId } = await t
+      .withIdentity(plain("zed"))
+      .mutation(api.membership.access.requestAccess, { name: "Zed" });
+    await t.withIdentity(DAVID).mutation(api.membership.access.decideRequest, {
+      requestId,
+      decision: "approve",
+      placement: { kind: "new_workspace", name: "Zed Co" },
+    });
+    const seat = await t.run(async (ctx) =>
+      ctx.db
+        .query("memberships")
+        .withIndex("by_user", (q) => q.eq("userId", "zed"))
+        .first(),
+    );
+    expect(seat?.name).toBe("Zed");
+  });
 });
+

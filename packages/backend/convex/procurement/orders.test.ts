@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import schema from "../schema";
 import { readCatalog } from "./catalog";
 
@@ -307,3 +307,20 @@ test("plain Clerk sessions show who requested and who owns checkout", async () =
   expect(order?.requesterName).toBe("Bob Example");
   expect(order?.history.at(-1)?.by).toBe("devon@example.test");
 });
+
+test("a plain Clerk session uses the mirrored Clerk name for the requester", async () => {
+  const { t, args } = await fixture();
+  await t.mutation(internal.membership.emailVerification.recordClerkUser, {
+    subject: "bob",
+    primaryEmail: "bob@example.test",
+    primaryEmailVerified: true,
+    name: "Bob Builder",
+    deleted: false,
+    eventAt: Date.now(),
+  });
+  const id = await t.withIdentity({ subject: "bob" }).mutation(request, args);
+  const order = await t.run((ctx) => ctx.db.get(id));
+  expect(order?.requesterName).toBe("Bob Builder");
+  expect(order?.history.at(-1)?.by).toBe("Bob Builder");
+});
+

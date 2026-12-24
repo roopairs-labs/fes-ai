@@ -77,6 +77,7 @@ import type * as imageWorker from "../imageWorker.js";
 import type * as inference from "../inference.js";
 import type * as inference_askQuestion from "../inference/askQuestion.js";
 import type * as inference_attachments from "../inference/attachments.js";
+import type * as inference_accessGuard from "../inference/accessGuard.js";
 import type * as inference_bestEffort from "../inference/bestEffort.js";
 import type * as inference_billing from "../inference/billing.js";
 import type * as inference_bindingRead from "../inference/bindingRead.js";
@@ -132,6 +133,7 @@ import type * as membership_emailVerification from "../membership/emailVerificat
 import type * as membership_guard from "../membership/guard.js";
 import type * as membership_publicAllowlist from "../membership/publicAllowlist.js";
 import type * as membership_tables from "../membership/tables.js";
+import type * as membership_turnAccess from "../membership/turnAccess.js";
 import type * as membership_validators from "../membership/validators.js";
 import type * as memory from "../memory.js";
 import type * as memoryIndex from "../memoryIndex.js";
@@ -267,6 +269,7 @@ declare const fullApi: ApiFromModules<{
   inference: typeof inference;
   "inference/askQuestion": typeof inference_askQuestion;
   "inference/attachments": typeof inference_attachments;
+  "inference/accessGuard": typeof inference_accessGuard;
   "inference/bestEffort": typeof inference_bestEffort;
   "inference/billing": typeof inference_billing;
   "inference/bindingRead": typeof inference_bindingRead;
@@ -322,6 +325,7 @@ declare const fullApi: ApiFromModules<{
   "membership/guard": typeof membership_guard;
   "membership/publicAllowlist": typeof membership_publicAllowlist;
   "membership/tables": typeof membership_tables;
+  "membership/turnAccess": typeof membership_turnAccess;
   "membership/validators": typeof membership_validators;
   memory: typeof memory;
   memoryIndex: typeof memoryIndex;

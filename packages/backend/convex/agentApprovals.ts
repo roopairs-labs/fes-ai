@@ -19,7 +19,7 @@ import {
   displayNameFromIdentity,
   isThreadRunning,
 } from "./turns";
-import { mutation } from "./membership/guard";
+import { isStillAllowed, mutation } from "./membership/guard";
 
 /* The approval gate's ledger (see agentKit/policy.ts). When an agent that
    may take actions reaches for an integration call its server does not mark
@@ -257,6 +257,9 @@ export const consumeApproval = internalMutation({
     now: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<Id<"agentApprovals"> | null> => {
+    // The approval may be used up to APPROVAL_TTL_MS after it was given.
+    // Someone who lost their seat since then gets nothing run.
+    if (!(await isStillAllowed(ctx, args.userId))) return null;
     const now = args.now ?? Date.now();
     const canonical = canonicalArguments(args.arguments);
     if (canonical === null || canonical.length > MAX_GATED_ARGUMENTS_CHARS) {
@@ -408,6 +411,12 @@ export async function drainApprovalContinuation(
       continue;
     }
     if (await approvalBindingProblem(ctx, row)) {
+      await revoke(ctx, row, "cancelled");
+      continue;
+    }
+    // Access re-check when the continuation would start: a removed member's
+    // approval is voided instead of starting a turn.
+    if (!(await isStillAllowed(ctx, row.userId))) {
       await revoke(ctx, row, "cancelled");
       continue;
     }

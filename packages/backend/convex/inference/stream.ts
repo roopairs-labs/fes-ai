@@ -4,6 +4,8 @@ import { components, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { bestEffort } from "./bestEffort";
+import { ACCESS_ENDED_NOTICE } from "../membership/guard";
+import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
 import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
@@ -362,6 +364,20 @@ export async function runAssistantTurn(
   timings.setMeta({ streamId });
   timings.mark("bodyRead");
 
+  // The turn may start well after the mutation that scheduled it. Re-check
+  // access first: a member removed since then gets a short notice and no
+  // model or tool call (membership/turnAccess.ts).
+  const allowed = await retryTransient(() =>
+    ctx.runMutation(internal.membership.turnAccess.endTurnIfAccessLost, {
+      streamId,
+      userId,
+    }),
+  );
+  if (!allowed) {
+    console.warn("assistant_turn_access_ended", { streamId });
+    return;
+  }
+
   // Retried on Convex's 1 s timeout: losing this read used to end the turn
   // before anything could mark the reply as failed (QA prompt 27).
   const requestInfo = await retryTransient(() =>
@@ -705,6 +721,9 @@ export async function runAssistantTurn(
       // model request when a stop is requested.
       const abortController = new AbortController();
       let stopped = false;
+      // Set when a tool-call access re-check fails: the turn ends like a
+      // stop, but the reply says why (inference/accessGuard.ts).
+      let accessEnded = false;
       let streamEnded = false;
       let terminalStatusWritten = false;
       let stopPollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -716,8 +735,10 @@ export async function runAssistantTurn(
         });
         await runMutation(internal.inference.setAssistantStatus, {
           assistantId: requestInfo.assistantId,
-          status: "stopped",
-          content: text,
+          status: accessEnded ? "complete" : "stopped",
+          content: accessEnded
+            ? [text.trimEnd(), ACCESS_ENDED_NOTICE].filter(Boolean).join("\n\n")
+            : text,
         });
         terminalStatusWritten = true;
       };
@@ -2422,7 +2443,9 @@ export async function runAssistantTurn(
           messages: requestInfo.messages as ModelMessage[],
           // Without an agent this is the full set; with one, only its
           // grants survive (integration calls pass the gate in the gateway).
-          tools: applyAgentToolPolicy(activeAgent, {
+          // Every tool re-checks access right before it runs; on a removed
+          // seat the turn aborts, so no further model step is requested.
+          tools: guardToolsWithAccess(applyAgentToolPolicy(activeAgent, {
             // The calculators are always available: models are unreliable at
             // arithmetic, so they can offload any maths to a deterministic
             // tool — `calculate` for one expression, `calculateBatch` for many.
@@ -2742,6 +2765,19 @@ export async function runAssistantTurn(
             // in on demand. Always wired, since the built-in FM playbooks are
             // listed for every user.
             ...skillTools,
+          }), {
+            check: () =>
+              retryTransient(() =>
+                ctx.runQuery(internal.membership.turnAccess.stillAllowed, {
+                  userId: customerId,
+                }),
+              ),
+            onDenied: () => {
+              console.warn("assistant_turn_access_ended", { streamId });
+              accessEnded = true;
+              stopped = true;
+              abortController.abort();
+            },
           }),
           prepareStep: ({ steps, messages }) => {
             // Auto picks a model per request, so the encrypted reasoning the
