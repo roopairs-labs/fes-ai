@@ -18,6 +18,7 @@ import {
   newMessageRowProblem,
   QUEUED_TOO_LARGE_MESSAGE,
 } from "../messageLimits";
+import { failedQueuedUserRow, SHORTENED_NOTE } from "../messageQueue";
 import { EMPTY_MESSAGE_ERROR, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG_ERROR } from "../turns";
 
 /* Chat send path hardening (docs/fes/convex-standard.md section 8):
@@ -459,6 +460,79 @@ describe("the row limit counts the whole row, on every write", () => {
     expect(rows[0]?.attachments?.[0]).toMatchObject({ name: "att_1.txt", skippedReason: QUEUED_TOO_LARGE_MESSAGE });
     expect(rows[0]?.attachments?.[0]?.text).toBeUndefined();
     expect(rows[1]).toMatchObject({ role: "assistant", status: "error", content: QUEUED_TOO_LARGE_MESSAGE });
+    expect((await counts(t)).queued).toBe(0);
+  });
+});
+
+describe("a failed queued turn's row always fits, and the queue always moves on", () => {
+  const file = (i: number, extra: Record<string, unknown> = {}) => ({
+    id: `att_${i}`,
+    name: `file-${i}.txt`,
+    size: 1,
+    type: "text/plain",
+    ...extra,
+  });
+  const next = (content: string) => ({ threadId: "t" as Id<"threads">, userId: "bob", content });
+  const fits = (row: object) => messageRowBytes(row) <= MAX_DOCUMENT_BYTES;
+
+  test("degrades in steps: as is, then stubs, then a shortened body, then no files", () => {
+    const reply = QUEUED_TOO_LARGE_MESSAGE;
+    const small = failedQueuedUserRow(next("hi"), { attachments: [file(1, { skippedReason: reply })], reply }, 1);
+    expect(small.attachments[0]).toMatchObject({ name: "file-1.txt" });
+    expect(small.content).toBe("hi");
+
+    // Stubs drop a big stored copy reference (a data URL here) and fit.
+    const withUrl = failedQueuedUserRow(next("hi"), { attachments: [file(1, { url: "u".repeat(MAX_DOCUMENT_BYTES) })], reply }, 1);
+    expect(withUrl.attachments[0]).toEqual({ id: "att_1", name: "file-1.txt", size: 1, type: "text/plain", skippedReason: reply });
+    expect(withUrl.content).toBe("hi");
+
+    // A body at the document limit is cut short, with the note.
+    const longBody = failedQueuedUserRow(next("a".repeat(MAX_DOCUMENT_BYTES)), { attachments: [file(1)], reply }, 1);
+    expect(longBody.content.endsWith(SHORTENED_NOTE)).toBe(true);
+    expect(longBody.attachments).toHaveLength(1);
+    expect(fits(longBody)).toBe(true);
+
+    // So many files that even their stubs fill the row: none are kept.
+    const many = Array.from({ length: 6000 }, (_, i) => file(i, { name: `${"n".repeat(150)}-${i}` }));
+    const crowded = failedQueuedUserRow(next("a".repeat(500_000)), { attachments: many, reply }, 1);
+    expect(crowded.attachments).toHaveLength(0);
+    expect(crowded.content.endsWith(SHORTENED_NOTE)).toBe(true);
+    expect(fits(crowded)).toBe(true);
+
+    // A cut never splits a character.
+    const emoji = failedQueuedUserRow(next("\u{1F9CA}".repeat(MAX_DOCUMENT_BYTES / 4)), { attachments: [], reply }, 1);
+    expect(emoji.content).not.toContain("\uFFFD");
+    expect(fits(emoji)).toBe(true);
+  });
+
+  test("a near-limit legacy queued row whose fallback would exceed 1 MiB settles as a failed turn; the next one sends", async () => {
+    const t = setup();
+    const { threadId } = await seedThread(t, { status: "complete", content: "done" });
+    // 50 files without text, and a body that takes the queued row to just
+    // under the document limit. The user row adds `role` and `updatedAt`
+    // (over), and the fallback adds a reason to every file (further over).
+    const attachments = Array.from({ length: 50 }, (_, i) => file(i));
+    const base = { threadId, userId: "bob", content: "", attachments, createdAt: Date.now() };
+    const queued = { ...base, content: "a".repeat(MAX_DOCUMENT_BYTES - messageRowBytes(base) - 10) };
+    expect(messageRowBytes(queued)).toBeLessThanOrEqual(MAX_DOCUMENT_BYTES);
+    expect(
+      messageRowBytes({ ...queued, role: "user", updatedAt: 1, attachments: attachments.map((a) => ({ ...a, skippedReason: QUEUED_TOO_LARGE_MESSAGE })) }),
+    ).toBeGreaterThan(MAX_DOCUMENT_BYTES);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("queuedMessages", queued);
+      await ctx.db.insert("queuedMessages", { threadId, userId: "bob", content: "and the walk-in?", createdAt: Date.now() + 1 });
+    });
+
+    // Never throws; the failed turn is written and the next message sends.
+    expect(await t.mutation(internal.messageQueue.drain, { threadId })).toBe(true);
+    const rows = await t.run((ctx) =>
+      ctx.db.query("messages").withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId)).collect(),
+    );
+    const failedUser = rows.find((row) => row.role === "user" && row.content.endsWith(SHORTENED_NOTE));
+    expect(failedUser?.attachments).toHaveLength(50);
+    expect(failedUser?.attachments?.[0]).toMatchObject({ name: "file-0.txt", skippedReason: QUEUED_TOO_LARGE_MESSAGE });
+    expect(rows.some((row) => row.role === "assistant" && row.status === "error" && row.content === QUEUED_TOO_LARGE_MESSAGE)).toBe(true);
+    expect(rows.some((row) => row.role === "user" && row.content === "and the walk-in?")).toBe(true);
     expect((await counts(t)).queued).toBe(0);
   });
 });

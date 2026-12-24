@@ -8,18 +8,22 @@ const MB = 1024 * 1024;
 /** Largest file the upload route stores: 20 MiB. */
 export const MAX_UPLOAD_BYTES = 20 * MB;
 
-/** Largest image a locked chat sends inline, after compression: 10 MiB.
- *  Locked chats never upload; the image rides as a data URL in the turn's
- *  request (lockedInference.ts), and Convex caps an HTTP action's request
- *  at 20 MiB, about 15 MiB of it base64. */
-export const MAX_INLINE_IMAGE_BYTES = 10 * MB;
-/** All of one locked turn's images together: 12 MiB (16 MiB as base64),
- *  leaving room for the opened transcript in the same request. */
-export const MAX_INLINE_IMAGES_TOTAL_BYTES = 12 * MB;
+/** All of one locked turn's images together, after compression: 8 MiB,
+ *  about 10.7 MiB as base64. Locked chats never upload; the images ride as
+ *  data URLs in the turn's request (lockedInference.ts), which has to fit
+ *  in an action's 64 MiB of memory (MAX_LOCKED_REQUEST_BYTES). */
+export const MAX_INLINE_IMAGES_TOTAL_BYTES = 8 * MB;
+/** Largest single inline image: the same 8 MiB, since one image can't be
+ *  more than the turn's total. */
+export const MAX_INLINE_IMAGE_BYTES = MAX_INLINE_IMAGES_TOTAL_BYTES;
 /** A whole locked turn request, transcript and images, as read off the
- *  wire: 20 MiB, Convex's own cap on an HTTP action request. Checked on
- *  Content-Length and again while reading, before anything is parsed. */
-export const MAX_LOCKED_REQUEST_BYTES = 20 * MB;
+ *  wire: 12 MiB. Checked on Content-Length and again while reading, before
+ *  anything is parsed. Images at their cap leave about 1.3 MiB for the
+ *  opened transcript. Peak memory while reading, roughly: the 12 MiB byte
+ *  buffer, plus the decoded string (12 MiB as Latin-1, twice that if it
+ *  isn't ASCII, though base64 is), plus the parsed strings (about 12 MiB
+ *  more), so about 36 MiB, under the action's 64 MiB. */
+export const MAX_LOCKED_REQUEST_BYTES = 12 * MB;
 export const LOCKED_REQUEST_TOO_LARGE_MESSAGE =
   "This chat and its images are too large to send in one turn. Remove an image or start a new chat.";
 
@@ -97,9 +101,12 @@ export function dataUrlBytes(url: string): number {
   return Math.max(0, Math.floor((base64.length * 3) / 4) - padding);
 }
 
-/** "This image is 14 MB. A locked chat sends images up to 10 MB each." */
+/** The cap, as the user reads it. */
+export const INLINE_IMAGES_LIMIT_MESSAGE = `Images in one locked message can total up to ${MAX_INLINE_IMAGES_TOTAL_BYTES / MB} MB.`;
+
+/** "This image is 9.2 MB. Images in one locked message can total up to 8 MB." */
 export function inlineImageTooLargeMessage(bytes: number): string {
-  return `This image is ${megabytes(bytes)} MB. A locked chat sends images up to ${MAX_INLINE_IMAGE_BYTES / MB} MB each.`;
+  return `This image is ${megabytes(bytes)} MB. ${INLINE_IMAGES_LIMIT_MESSAGE}`;
 }
 
 /**
@@ -120,7 +127,7 @@ export function inlineImagesRejection(images: readonly unknown[]): string | null
     total += bytes;
   }
   if (total > MAX_INLINE_IMAGES_TOTAL_BYTES) {
-    return `These images add up to ${megabytes(total)} MB. A locked chat sends up to ${MAX_INLINE_IMAGES_TOTAL_BYTES / MB} MB of images at once.`;
+    return `These images add up to ${megabytes(total)} MB. ${INLINE_IMAGES_LIMIT_MESSAGE}`;
   }
   return null;
 }

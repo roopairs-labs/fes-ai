@@ -16,7 +16,13 @@ import {
   userMessageRow,
   verifyMentions,
 } from "./turns";
-import { copiedRowFits, newMessageRowProblem, QUEUED_TOO_LARGE_MESSAGE } from "./messageLimits";
+import {
+  copiedRowFits,
+  MAX_DOCUMENT_BYTES,
+  messageRowBytes,
+  newMessageRowProblem,
+  QUEUED_TOO_LARGE_MESSAGE,
+} from "./messageLimits";
 import {
   attachmentValidator,
   integrationMentionValidator,
@@ -337,10 +343,60 @@ function tooLargeFiles(next: Doc<"queuedMessages">): QueuedFailure {
   return { code: "MESSAGE_TOO_LARGE", attachments, reply: QUEUED_TOO_LARGE_MESSAGE, files: attachments.length };
 }
 
+export const SHORTENED_NOTE = "\n\n[Shortened: this message was too long to save in full.]";
+
+/**
+ * The person's message for a queued turn that failed, always small enough to
+ * write (MAX_DOCUMENT_BYTES, measured as Convex does). Degrades in steps
+ * until it fits: the failure's attachments as they are; then each file as a
+ * stub (id, name, size, type and the reason; no stored copy, no text);
+ * then the body cut short with SHORTENED_NOTE; and, if even the stubs don't
+ * leave room for that, no attachments at all.
+ */
+export function failedQueuedUserRow(
+  next: Pick<Doc<"queuedMessages">, "threadId" | "userId" | "content">,
+  failure: Pick<QueuedFailure, "attachments" | "reply">,
+  now: number,
+) {
+  const row = {
+    threadId: next.threadId,
+    userId: next.userId,
+    role: "user" as const,
+    content: next.content,
+    attachments: failure.attachments,
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (copiedRowFits(row)) return row;
+  const stubs = failure.attachments.map((attachment) => ({
+    id: attachment.id.slice(0, 64),
+    name: attachment.name.slice(0, 200),
+    size: attachment.size,
+    type: attachment.type.slice(0, 100),
+    skippedReason: failure.reply,
+  }));
+  const stubbed = { ...row, attachments: stubs };
+  if (copiedRowFits(stubbed)) return stubbed;
+  for (const attachments of [stubs, []]) {
+    const shell = { ...row, attachments, content: SHORTENED_NOTE };
+    // Room left for the body, in UTF-8 bytes.
+    const room = MAX_DOCUMENT_BYTES - messageRowBytes(shell);
+    if (room < 0) continue;
+    const kept = new TextDecoder()
+      .decode(new TextEncoder().encode(next.content).subarray(0, room))
+      .replace(/\uFFFD+$/, ""); // a character cut in half
+    const shortened = { ...shell, content: kept + SHORTENED_NOTE };
+    if (copiedRowFits(shortened)) return shortened;
+  }
+  return { ...row, attachments: [], content: SHORTENED_NOTE.trim() };
+}
+
 /**
  * Writes a queued turn that can't send: the person's message (with the
- * failure's attachments) and a failed reply carrying the failure's text.
- * No reply is started.
+ * failure's attachments, cut down until the row fits: failedQueuedUserRow)
+ * and a failed reply carrying the failure's text. No reply is started.
+ * Never throws: a write that still fails is logged and the turn dropped, so
+ * the drain always moves on to the next queued message.
  */
 async function failQueuedTurn(
   ctx: MutationCtx,
@@ -354,27 +410,31 @@ async function failQueuedTurn(
     threadId: next.threadId,
     files: failure.files,
   });
-  const attachments = failure.attachments;
-  await markAttached(
-    ctx,
-    next.userId,
-    attachments.map((attachment) => attachment.storageId),
-  );
-  await recordFileThreads(
-    ctx,
-    next.threadId,
-    attachments.map((attachment) => attachment.storageId),
-  );
-  await ctx.db.patch(next.threadId, { updatedAt: now, model });
-  await ctx.db.insert("messages", {
-    threadId: next.threadId,
-    userId: next.userId,
-    role: "user",
-    content: next.content,
-    attachments,
-    createdAt: now,
-    updatedAt: now,
-  });
+  const row = failedQueuedUserRow(next, failure, now);
+  try {
+    // Only the files the saved row still links are kept from here on.
+    const kept = row.attachments.map((attachment) => ("storageId" in attachment ? attachment.storageId : undefined));
+    await markAttached(ctx, next.userId, kept);
+    await recordFileThreads(ctx, next.threadId, kept);
+    await ctx.db.patch(next.threadId, { updatedAt: now, model });
+    await ctx.db.insert("messages", row);
+    await writeFailedReply(ctx, next, failure, model, now);
+  } catch (error) {
+    console.error("queued_turn_fail_write_failed", {
+      code: failure.code,
+      threadId: next.threadId,
+      error: String(error),
+    });
+  }
+}
+
+async function writeFailedReply(
+  ctx: MutationCtx,
+  next: Doc<"queuedMessages">,
+  failure: QueuedFailure,
+  model: string,
+  now: number,
+) {
   await ctx.db.insert("messages", {
     threadId: next.threadId,
     userId: next.userId,

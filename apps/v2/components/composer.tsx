@@ -73,6 +73,7 @@ import { ModelSelect } from "./model-select";
 import { ComposerQueue, type QueuedTurn } from "./composer-queue";
 import { PasteChoiceDialog, type PasteChoice } from "./paste-choice-dialog";
 import { shouldSendOnEnter } from "@/lib/composer-keys";
+import { inlineImagesRejection } from "@whirl/backend/convex/uploads/limits";
 import {
   ATTACHMENTS_TOO_LONG_ERROR,
   isOverMessageLimit,
@@ -493,6 +494,15 @@ export function Composer({
          oversized pair, so say why here and keep the draft and tray. */
       if (!isLocked && isOverRowLimit(text, files)) {
         showToast(ATTACHMENTS_TOO_LONG_ERROR);
+        return;
+      }
+      /* A locked message's images ride inside its request, capped in total
+         (convex/uploads/limits.ts): say so here, draft and tray kept. */
+      const imagesProblem = isLocked
+        ? inlineImagesRejection(files.flatMap((file) => file.dataUrl ?? []))
+        : null;
+      if (imagesProblem) {
+        showToast(imagesProblem);
         return;
       }
       /* Mentions leave as structured payload — the server only trusts ids

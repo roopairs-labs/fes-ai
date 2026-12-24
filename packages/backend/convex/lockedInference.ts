@@ -41,7 +41,6 @@ import {
   lockedTurnFileRejection,
   MAX_LOCKED_REQUEST_BYTES,
 } from "./uploads/limits";
-import { readBounded } from "./uploads/ownership";
 
 /* The turn handler for locked threads.
 
@@ -168,6 +167,49 @@ function toModelMessages(messages: WireMessage[]): ModelMessage[] {
   });
 }
 
+/* ---- reading the request --------------------------------------------- */
+
+const TOO_LARGE = Symbol("too large");
+const INVALID = Symbol("invalid");
+
+/**
+ * The request body as JSON, read with one copy: a declared Content-Length
+ * over `limit` is refused unread; otherwise the chunks go into a single
+ * buffer sized up front (the declared length, or `limit` for a chunked
+ * body), counted as they arrive, then decoded once and parsed. No Blob, no
+ * second copy of the bytes. Memory budget: see MAX_LOCKED_REQUEST_BYTES.
+ */
+export async function readJsonBounded(
+  request: Request,
+  limit: number,
+): Promise<unknown | typeof TOO_LARGE | typeof INVALID> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null && !(Number(declared) <= limit)) return TOO_LARGE;
+  if (!request.body) return INVALID;
+  const capacity = declared !== null ? Number(declared) : limit;
+  let buffer: Uint8Array | null = new Uint8Array(capacity);
+  let total = 0;
+  const reader = request.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (total + value.byteLength > capacity) {
+      await reader.cancel().catch(() => {});
+      // More than declared is malformed; more than the cap is too large.
+      return declared !== null && total + value.byteLength <= limit ? INVALID : TOO_LARGE;
+    }
+    buffer.set(value, total);
+    total += value.byteLength;
+  }
+  try {
+    const text = new TextDecoder().decode(buffer.subarray(0, total));
+    buffer = null; // the bytes can go before parsing allocates
+    return JSON.parse(text) as unknown;
+  } catch {
+    return INVALID;
+  }
+}
+
 /* ---- the handler ----------------------------------------------------- */
 
 function parseBody(raw: unknown) {
@@ -212,19 +254,11 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   // Read with a cap, never whole: the declared length first, then counted
   // chunk by chunk, so an oversized body is refused before it is buffered
   // or parsed. Same NDJSON error line every tab already shows.
-  const tooLarge = () =>
-    withCors(new Response(line({ t: "error", message: LOCKED_REQUEST_TOO_LARGE_MESSAGE }), { status: 413 }));
-  const declared = request.headers.get("content-length");
-  if (declared !== null && !(Number(declared) <= MAX_LOCKED_REQUEST_BYTES)) return tooLarge();
-  const body = await readBounded(request, MAX_LOCKED_REQUEST_BYTES);
-  if (!body) return tooLarge();
-
-  let parsed: ReturnType<typeof parseBody> = null;
-  try {
-    parsed = parseBody(JSON.parse(await body.text()));
-  } catch {
-    parsed = null;
+  const raw = await readJsonBounded(request, MAX_LOCKED_REQUEST_BYTES);
+  if (raw === TOO_LARGE) {
+    return withCors(new Response(line({ t: "error", message: LOCKED_REQUEST_TOO_LARGE_MESSAGE }), { status: 413 }));
   }
+  const parsed = raw === INVALID ? null : parseBody(raw);
   if (!parsed) {
     return withCors(
       new Response(line({ t: "error", message: "The request is not valid." }), {

@@ -9,6 +9,7 @@ import {
   LOCKED_IMAGES_ONLY_MESSAGE,
   LOCKED_REQUEST_TOO_LARGE_MESSAGE,
   MAX_INLINE_IMAGE_BYTES,
+  MAX_INLINE_IMAGES_TOTAL_BYTES,
   MAX_LOCKED_REQUEST_BYTES,
 } from "../uploads/limits";
 import { EDIT_TOO_LONG_ERROR } from "../messageLimits";
@@ -1005,8 +1006,8 @@ describe("inline images in a locked turn are capped before anything runs", () =>
   const dataUrlOver = (bytes: number) => `data:image/gif;base64,${"A".repeat(Math.ceil(((bytes + 3) * 4) / 3 / 4) * 4)}`;
 
   test.each([
-    ["one image over 10 MB", [dataUrlOver(MAX_INLINE_IMAGE_BYTES)], /up to 10 MB each/],
-    ["two that add up to over 12 MB", [dataUrlOver(7 * 1024 * 1024), dataUrlOver(6 * 1024 * 1024)], /up to 12 MB of images at once/],
+    ["one image over 8 MB", [dataUrlOver(MAX_INLINE_IMAGE_BYTES)], /This image is 8\.1 MB\. Images in one locked message can total up to 8 MB\./],
+    ["two that add up to over 8 MB", [dataUrlOver(4.5 * 1024 * 1024), dataUrlOver(3.5 * 1024 * 1024)], /add up to 8\.1 MB\. Images in one locked message can total up to 8 MB\./],
     ["something that isn't a string", [42], /can't be read/],
     ["a data URL with characters base64 doesn't use", ["data:image/png;base64,AA@A"], /can't be read/],
     ["a data URL whose base64 is cut short", ["data:image/png;base64,AAAAA"], /can't be read/],
@@ -1109,5 +1110,57 @@ describe("a locked turn's request is read with a cap and only carries text and i
         attachments: [{ name: "notes.txt", text: "compressor log" }],
       } as never),
     ).rejects.toThrow(/attachments/);
+  }, 60_000);
+});
+
+describe("the locked request caps (enforced, not measured)", () => {
+  const body = (ids: { threadId: Id<"threads">; assistantId: Id<"messages"> }, content: string, images?: string[]) =>
+    JSON.stringify({
+      threadId: ids.threadId,
+      assistantId: ids.assistantId,
+      model: "Fast",
+      thinking: false,
+      messages: [{ role: "user", content, ...(images ? { images } : {}) }],
+      attemptId: "attempt-1",
+    });
+
+  test("one byte over 12 MiB gets the NDJSON 413", async () => {
+    expect(MAX_LOCKED_REQUEST_BYTES).toBe(12 * 1024 * 1024);
+    const t = setup();
+    const ids = await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const small = body(ids, "");
+    // Padded with spaces after the JSON: valid if it were read whole.
+    const padded = small + " ".repeat(MAX_LOCKED_REQUEST_BYTES + 1 - small.length);
+    expect(padded.length).toBe(MAX_LOCKED_REQUEST_BYTES + 1);
+    const res = await t.withIdentity(BOB).fetch("/locked-stream", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: padded,
+    });
+    expect(res.status).toBe(413);
+    expect(JSON.parse((await res.text()).trim()).message).toBe(LOCKED_REQUEST_TOO_LARGE_MESSAGE);
+    expect(requests).toHaveLength(0);
+  }, 60_000);
+
+  test("images at the 8 MiB cap plus a 1 MiB transcript are accepted and run", async () => {
+    expect(MAX_INLINE_IMAGES_TOTAL_BYTES).toBe(8 * 1024 * 1024);
+    const t = setup();
+    const ids = await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    // Base64 for just under 8 MiB of image, in whole quads.
+    const image = `data:image/png;base64,${"A".repeat(4 * Math.floor(MAX_INLINE_IMAGES_TOTAL_BYTES / 3))}`;
+    const payload = body(ids, "x".repeat(1024 * 1024), [image]);
+    expect(payload.length).toBeLessThanOrEqual(MAX_LOCKED_REQUEST_BYTES);
+    const res = await t.withIdentity(BOB).fetch("/locked-stream", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: payload,
+    });
+    expect(res.status).toBe(200);
+    const events = (await res.text()).split("\n").filter(Boolean).map((l) => JSON.parse(l) as { t: string });
+    expect(events.map((event) => event.t)).toEqual(["delta", "done"]);
+    expect(requests).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }, 60_000);
 });
