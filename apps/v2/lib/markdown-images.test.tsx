@@ -65,6 +65,14 @@ describe("markdown image gate", () => {
     expect(html).toContain("katex");
   });
 
+  test("a linked foreign image is plain text inside the link's one button", () => {
+    const html = render("See [![photo](https://attacker.example/i.png)](https://shop.example.com/part)");
+    expect(html).not.toContain('src="https://attacker.example');
+    expect(html.match(/data-streamdown="link"/g)?.length).toBe(1);
+    expect(html).not.toMatch(/<button[^>]*>(?:(?!<\/button>)[\s\S])*<button/);
+    expect(html.replace(/<[^>]+>/g, "")).toContain("Image from attacker.example");
+  });
+
   test("an image a later plugin adds is still gated", () => {
     // A stand-in math step that injects a foreign image after our plugins ran.
     const injecting: MathPlugin = {

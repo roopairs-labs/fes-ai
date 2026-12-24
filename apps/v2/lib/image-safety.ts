@@ -78,15 +78,17 @@ type HastNode = {
 /** A rehype plugin for Streamdown: images from other origins become links
  *  (Streamdown's link-safety click) or plain text, and `<source>` elements
  *  are dropped so a `<picture>` can't load a srcset behind an allowed image.
- *  Runs after Streamdown's own sanitize and harden steps. */
+ *  Inside a link (`[![alt](img)](url)`) the placeholder is plain text, so the
+ *  link's own button is the only interactive element. Runs after
+ *  Streamdown's own sanitize and harden steps. */
 export function rehypeImageGate(options: { allowedOrigins: readonly string[] }) {
-  const gate = (node: HastNode): HastNode | null => {
+  const gate = (node: HastNode, inLink: boolean): HastNode | null => {
     if (node.type === "element" && node.tagName === "source") return null;
     if (node.type === "element" && node.tagName === "img") {
       const decision = imageDecision(node.properties?.src, options.allowedOrigins);
       if (decision.allowed) return node;
       const text: HastNode = { type: "text", value: decision.label };
-      return decision.href
+      return decision.href && !inLink
         ? {
             type: "element",
             tagName: "a",
@@ -101,13 +103,14 @@ export function rehypeImageGate(options: { allowedOrigins: readonly string[] }) 
           };
     }
     if (node.children) {
+      const childInLink = inLink || (node.type === "element" && node.tagName === "a");
       node.children = node.children
-        .map(gate)
+        .map((child) => gate(child, childInLink))
         .filter((child): child is HastNode => child !== null);
     }
     return node;
   };
   return (tree: HastNode) => {
-    gate(tree);
+    gate(tree, false);
   };
 }

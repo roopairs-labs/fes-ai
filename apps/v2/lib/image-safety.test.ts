@@ -72,6 +72,29 @@ describe("imageDecision", () => {
   });
 });
 
+describe("rehypeImageGate inside a link", () => {
+  test("a foreign image under <a> becomes plain text, not a second link", () => {
+    const tree = {
+      type: "root",
+      children: [
+        {
+          type: "element",
+          tagName: "a",
+          properties: { href: "https://shop.example.com" },
+          children: [{ type: "element", tagName: "img", properties: { src: "https://attacker.example/i.png" } }],
+        },
+      ],
+    };
+    rehypeImageGate({ allowedOrigins: ORIGINS })(tree);
+    expect(tree.children[0].children[0]).toEqual({
+      type: "element",
+      tagName: "span",
+      properties: { dataBlockedImage: "" },
+      children: [{ type: "text", value: "Image from attacker.example" }],
+    });
+  });
+});
+
 describe("rehypeImageGate", () => {
   type Node = {
     type: string;

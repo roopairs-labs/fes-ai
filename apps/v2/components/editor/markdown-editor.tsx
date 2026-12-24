@@ -1,9 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EditorContent, mergeAttributes, useEditor, type Editor } from "@tiptap/react";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "tiptap-markdown";
 import { AnimatePresence, motion } from "motion/react";
@@ -15,37 +14,16 @@ import {
   flashEditHighlight,
 } from "@/components/editor/edit-highlight";
 import { getMarkdown } from "@/components/editor/editor-markdown";
+import { GatedImage } from "@/components/editor/gated-image";
 import { BlockMath, InlineMath } from "@/components/editor/math-extension";
 import { MarkdownToolbar } from "@/components/editor/markdown-toolbar";
 import { TableMenu } from "@/components/editor/table-menu";
-import { firstPartyImageOrigins, imageDecision } from "@/lib/image-safety";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 
 /* Lives in its own module so consumers that only need the accessor (the
    download menu) don't drag TipTap in behind it. Re-exported here because
    this is where callers expect to find it. */
 export { getMarkdown };
-
-const IMAGE_ORIGINS = firstPartyImageOrigins();
-
-/* Documents are model-written markdown, and an <img> loads the moment it
-   renders. Images from our own origins render as usual; any other image
-   renders as a "Image from host" placeholder that loads nothing
-   (lib/image-safety.ts). The node keeps its src, so the markdown round-trips
-   unchanged. */
-const GatedImage = Image.extend({
-  renderHTML({ node, HTMLAttributes }) {
-    const decision = imageDecision(node.attrs.src, IMAGE_ORIGINS);
-    if (decision.allowed) {
-      return ["img", mergeAttributes(this.options.HTMLAttributes, HTMLAttributes)];
-    }
-    return [
-      "span",
-      { "data-blocked-image": "", title: decision.href ?? "", class: "text-muted-foreground" },
-      decision.label,
-    ];
-  },
-});
 
 /** The text inserted going from `prev` to `next` (the changed middle span). */
 function insertedSpan(prev: string, next: string): string {
