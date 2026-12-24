@@ -199,3 +199,17 @@ describe("Mermaid's preprocessing order", () => {
     expect(safe("flowchart LR\nlinks --> details\ndetails --> properties")).toBe(true);
   });
 });
+
+describe("Mermaid's entity encoding before the lexer", () => {
+  // Grok review of a2bc716: encodeEntities drops the last ';' of a style line
+  // with a '#', joining "@;{" into shape data.
+  test("shape data joined by a dropped ; is refused", () => {
+    expect(safe('flowchart TD\nAstylex:#@;{ img: "https://attacker.example/x.png" }')).toBe(false);
+  });
+  test("classDef variant is refused", () => {
+    expect(safe('flowchart TD\nAclassDefx:#@;{ img: "https://attacker.example/x.png" }')).toBe(false);
+  });
+  test("an ordinary style line with a color still renders", () => {
+    expect(safe("flowchart TD\nA-->B\nstyle A fill:#f9f,stroke:#333;\nclassDef hot fill:#f96;")).toBe(true);
+  });
+});

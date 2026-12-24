@@ -176,6 +176,20 @@ const MERMAID_FRONT_MATTER = /^([^\S\n\r]*)-{3}\s*[\n\r]([\s\S]*?)[\n\r]\1-{3}\s
 const MERMAID_DIRECTIVE = /%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?/gi;
 const MERMAID_COMMENT_LINE = /^\s*%%(?!{)[^\n]+\n?/gm;
 
+/* Mermaid's encodeEntities (src/diagram-api/diagram.ts path, run on the
+   preprocessed text right before the lexer): drops the last `;` of a
+   style/classDef line that holds a `#`, which can join text into a new token
+   (`style...#@;{ img: ... }` becomes `@{`), and masks `#word;` entities. */
+function mermaidEncodeEntities(text: string): string {
+  return text
+    .replace(/style.*:\S*#.*;/g, (match) => match.slice(0, -1))
+    .replace(/classDef.*:\S*#.*;/g, (match) => match.slice(0, -1))
+    .replace(/#\w+;/g, (match) => {
+      const inner = match.slice(1, -1);
+      return /^\+?\d+$/.test(inner) ? `\uFB02\xB0\xB0${inner}\xB6\xDF` : `\uFB02\xB0${inner}\xB6\xDF`;
+    });
+}
+
 function directivesAreClosed(code: string): boolean {
   for (const [directive] of code.matchAll(MERMAID_DIRECTIVE)) {
     if (!directive.endsWith("}%%")) return false;
@@ -200,7 +214,9 @@ export function mermaidSourceIsSafe(code: string, allowedOrigins: readonly strin
     .replace(MERMAID_DIRECTIVE, "")
     .replace(MERMAID_COMMENT_LINE, "")
     .trimStart();
-  return [code, withoutDirectives, preprocessed].every((form) => formIsSafe(form, allowedOrigins));
+  return [code, withoutDirectives, preprocessed, mermaidEncodeEntities(preprocessed)].every((form) =>
+    formIsSafe(form, allowedOrigins),
+  );
 }
 
 /** Mermaid's label sanitizer config (DOMPurify). */
