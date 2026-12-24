@@ -46,4 +46,7 @@ jobs:
         working-directory: packages/backend
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-        run: bunx convex deploy -y
+        # -y does not answer the large-index prompt (convex 1.47+). The flag
+        # also skips the deletion confirmation, so large index changes must be
+        # staged. See apps/v2/scripts/vercel-build.sh.
+        run: bunx convex deploy -y --skip-large-indexes-check

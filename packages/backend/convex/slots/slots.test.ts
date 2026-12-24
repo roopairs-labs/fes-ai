@@ -638,15 +638,18 @@ describe("guest prize codes", () => {
         customerId: "alice",
       }),
     ).toBe(true);
-    expect(await t.withIdentity(identity).query(api.slots.imageAccess)).toBe(
-      Date.now() + 86_400_000,
-    );
+    // convex-test 0.0.63+ pins Date.now() in each function at or after the
+    // last commit's timestamp, like the backend, so it can run a few ms
+    // ahead of the frozen test clock.
+    const expiresAt = await t.withIdentity(identity).query(api.slots.imageAccess);
+    expect(expiresAt).toBeGreaterThanOrEqual(Date.now() + 86_400_000);
+    expect(expiresAt).toBeLessThanOrEqual(Date.now() + 86_400_000 + 50);
     await t.mutation(internal.slotRewards.beginInternal, {
       prizeId,
       owner: identity.tokenIdentifier,
       plan: "free" as const,
     });
-    vi.advanceTimersByTime(86_400_001);
+    vi.advanceTimersByTime(86_400_000 + 51);
     expect(
       await t.query(internal.slots.imageAccessInternal, {
         customerId: "alice",

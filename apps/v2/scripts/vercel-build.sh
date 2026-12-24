@@ -13,7 +13,13 @@ cd "$(dirname "$0")/.."
 
 if [ -n "${CONVEX_DEPLOY_KEY:-}" ]; then
   cd ../../packages/backend
-  exec bunx convex deploy -y \
+  # Since convex 1.47 a deploy that adds, changes or deletes an index on a
+  # large table asks for confirmation, and -y does not answer it: without a
+  # TTY the push fails. --skip-large-indexes-check skips that prompt for both
+  # backfills and deletions, so nothing here guards large indexes any more.
+  # Large index changes must be staged (`staged: true`) so they backfill in
+  # the background; an unstaged one blocks this deploy until it is built.
+  exec bunx convex deploy -y --skip-large-indexes-check \
     --cmd "cd ../../apps/v2 && bun run build" \
     --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL
 fi

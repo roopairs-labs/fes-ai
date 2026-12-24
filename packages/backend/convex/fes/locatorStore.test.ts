@@ -52,9 +52,12 @@ describe("host gate", () => {
     const claim = (host: string, intervalMs?: number) =>
       t.mutation(internal.fes.locatorStore.claimHostSend, { host, ...(intervalMs ? { intervalMs } : {}) });
     expect(await claim("www.truemfg.com")).toBe(0);
-    // Not reserved ahead: a second caller is told to wait, and nothing is booked for it.
-    expect(await claim("www.truemfg.com")).toBe(2_000);
-    expect(await claim("www.truemfg.com")).toBe(2_000);
+    // Not reserved ahead: a second caller is told to wait, and nothing is booked for it
+    // (a reserve-ahead gate would answer 4 s). convex-test 0.0.63+ pins Date.now() at or
+    // after the last commit's timestamp, so the wait can come back a few ms short of 2 s.
+    const waitIsAboutOneGap = (ms: number) => ms > 2_000 - 50 && ms <= 2_000;
+    expect(waitIsAboutOneGap(await claim("www.truemfg.com"))).toBe(true);
+    expect(waitIsAboutOneGap(await claim("www.truemfg.com"))).toBe(true);
     expect(await claim("cfesa.com")).toBe(0);
     vi.advanceTimersByTime(2_000);
     expect(await claim("www.truemfg.com")).toBe(0);
