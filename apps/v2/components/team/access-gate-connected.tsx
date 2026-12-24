@@ -7,6 +7,7 @@ import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "
 import { AuthModal } from "@/components/auth/auth-modal";
 import { accessGate, ME_TIMEOUT_MS, type AccessMe } from "@/lib/team-access";
 import { teamApi } from "@/lib/team-api";
+import { WorkspaceModulesProvider } from "@/lib/workspace-modules";
 import { TeamAccessContext } from "@/lib/team-context";
 import { AccessGateView, BetaLanding, RequestAccessScreen } from "./access-gate";
 
@@ -95,7 +96,7 @@ export function AccessGate({
         requestAccess={me ? <RequestAccessConnected me={me} /> : null}
         onRetry={() => window.location.reload()}
       >
-        {children}
+        <WorkspaceModulesProvider>{children}</WorkspaceModulesProvider>
       </AccessGateView>
     </TeamAccessContext.Provider>
   );

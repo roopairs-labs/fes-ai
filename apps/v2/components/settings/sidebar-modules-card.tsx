@@ -11,6 +11,7 @@ import {
   type ModulePrefs,
 } from "@/lib/module-preferences";
 import { useModulePrefsState, useSaveModulePrefs } from "@/lib/module-preferences-data";
+import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { MODULE_ICONS } from "../module-setup/module-option";
 import { ToggleSwitch } from "../toggle-switch";
 import { SettingsCard, SettingsGroupHeader, SettingsRow } from "./settings-rows";
@@ -21,12 +22,14 @@ import { SettingsCard, SettingsGroupHeader, SettingsRow } from "./settings-rows"
 
 export function SidebarModulesCardView({
   value,
+  allowed = ALL_MODULES,
   configured,
   busy,
   error,
   onChange,
 }: {
   value: ModulePrefs;
+  allowed?: ModulePrefs;
   configured: boolean;
   busy: boolean;
   error: string | null;
@@ -37,9 +40,11 @@ export function SidebarModulesCardView({
       <SettingsGroupHeader
         title="Sidebar"
         description={
-          configured
-            ? "Chat is always here and Team stays put. Hidden tools still open from links."
-            : "You haven't picked yet, so both show. Chat is always here and Team stays put."
+          !allowed.orders || !allowed.requests
+            ? "Your workspace admin controls access. You can hide tools you have access to."
+            : configured
+              ? "Chat is always here and Team stays put. Hidden tools still open from links."
+              : "You haven't picked yet, so both show. Chat is always here and Team stays put."
         }
       />
       <SettingsCard>
@@ -48,15 +53,17 @@ export function SidebarModulesCardView({
             key={module}
             icon={MODULE_ICONS[module]}
             title={MODULE_COPY[module].label}
-            description={MODULE_COPY[module].description}
-            control={
+            description={allowed[module] ? MODULE_COPY[module].description : "Ask your workspace admin for access."}
+            control={allowed[module] ? (
               <ToggleSwitch
                 checked={value[module]}
                 disabled={busy}
                 onCheckedChange={(on) => onChange(module, on)}
                 aria-label={`Show ${MODULE_COPY[module].label} in the sidebar`}
               />
-            }
+            ) : (
+              <span className="text-xs text-muted-foreground">Restricted</span>
+            )}
           />
         ))}
       </SettingsCard>
@@ -74,17 +81,23 @@ export function SidebarModulesCardView({
 export function SidebarModulesCard() {
   const state = useModulePrefsState();
   const { userId } = useAuth();
-  if (!userId || (state.kind !== "configured" && state.kind !== "unconfigured")) return null;
+  const allowed = useWorkspaceModules();
+  if (!userId || state.kind === "ineligible" || allowed.kind === "ineligible") return null;
+  if (allowed.kind === "unavailable") {
+    return <p role="status" className="px-1 text-sm text-muted-foreground">Couldn’t check your sidebar access. Refresh to try again.</p>;
+  }
+  if (allowed.kind !== "ready" || state.kind === "loading") return null;
   return (
     <SidebarModulesEditor
       key={`${userId}:${state.workspaceId}`}
+      allowed={allowed}
       saved={state.kind === "configured" ? state.prefs : ALL_MODULES}
       configured={state.kind === "configured"}
     />
   );
 }
 
-function SidebarModulesEditor({ saved, configured }: { saved: ModulePrefs; configured: boolean }) {
+function SidebarModulesEditor({ saved, configured, allowed }: { saved: ModulePrefs; configured: boolean; allowed: ModulePrefs }) {
   const save = useSaveModulePrefs();
   /* The choice on its way to the server, shown until the query has it. */
   const [pending, setPending] = useState<{ module: ModuleKey; on: boolean } | null>(null);
@@ -93,7 +106,7 @@ function SidebarModulesEditor({ saved, configured }: { saved: ModulePrefs; confi
   const value = pending ? { ...saved, [pending.module]: pending.on } : saved;
 
   const onChange = async (module: ModuleKey, on: boolean) => {
-    if (pending) return;
+    if (pending || !allowed[module]) return;
     setPending({ module, on });
     setError(null);
     try {
@@ -108,6 +121,7 @@ function SidebarModulesEditor({ saved, configured }: { saved: ModulePrefs; confi
   return (
     <SidebarModulesCardView
       value={value}
+      allowed={allowed}
       configured={configured}
       busy={pending !== null}
       error={error}

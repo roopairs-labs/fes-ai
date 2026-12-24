@@ -77,6 +77,15 @@ describe("navigation before and after a choice", () => {
     expect(visibleModules(true, { kind: "ineligible" })).toEqual(ALL_MODULES);
   });
 
+  test("a personal preference can hide a tool, never restore a denied one", () => {
+    for (const state of [unconfigured, loading, configured(ALL_MODULES)]) {
+      expect(visibleModules(true, state, ONLY_REQUESTS)).toEqual(ONLY_REQUESTS);
+      expect(visibleModules(true, state, NO_MODULES)).toEqual(NO_MODULES);
+    }
+    expect(visibleModules(true, configured(NO_MODULES), ALL_MODULES)).toEqual(NO_MODULES);
+    expect(visibleModules(true, configured(ONLY_REQUESTS), { orders: true, requests: false })).toEqual(NO_MODULES);
+  });
+
   test("off the team nothing appears, whatever was saved", () => {
     expect(visibleModules(false, configured(ALL_MODULES))).toEqual(NO_MODULES);
   });
@@ -210,6 +219,13 @@ describe("home chat setup", () => {
     expect(text(out)).toContain("Change it anytime in Settings.");
   });
 
+  test("the setup only offers tools the workspace permits", () => {
+    const out = offer({ allowed: ONLY_REQUESTS, choice: ONLY_REQUESTS });
+    expect(text(out)).not.toContain("Orders");
+    expect(text(out)).toContain("Show Requests");
+    expect(out.match(/aria-pressed=/g)?.length).toBe(1);
+  });
+
   test("the save button names what it will do for both, one or neither", () => {
     expect(text(offer({ choice: ALL_MODULES }))).toContain("Show Orders and Requests");
     expect(offer({ choice: ALL_MODULES }).match(/aria-pressed="true"/g)?.length).toBe(2);
@@ -227,7 +243,7 @@ describe("home chat setup", () => {
   test("copy promises nothing the app doesn't do", () => {
     const out = text(offer());
     expect(out).toContain("Nothing is bought automatically.");
-    expect(out).toContain("Nothing is sent to the company automatically yet.");
+    expect(out).toContain("This does not contact the Service Company.");
     expect(out).not.toMatch(/\brole\b|dispatch|\u2014/i);
   });
 });
@@ -242,6 +258,18 @@ describe("Settings sidebar card", () => {
     const out = card(ALL_MODULES, false);
     expect(out.match(/aria-checked="true"/g)?.length).toBe(2);
     expect(text(out)).toContain("You haven't picked yet, so both show.");
+  });
+
+  test("restricted tools explain the limit and never show an editable switch", () => {
+    const restricted = (allowed: ModulePrefs) => renderToStaticMarkup(
+      <SidebarModulesCardView value={ALL_MODULES} configured allowed={allowed} busy={false} error={null} onChange={noop} />,
+    );
+    const one = restricted(ONLY_REQUESTS);
+    expect(one).not.toContain('aria-label="Show Orders in the sidebar"');
+    expect(one).toContain('aria-label="Show Requests in the sidebar"');
+    expect(text(one)).toContain("Ask your workspace admin for access.");
+    expect(restricted(NO_MODULES)).not.toContain('role="switch"');
+    expect(text(restricted(NO_MODULES))).not.toContain("Hidden tools still open");
   });
 
   test("both switches are disabled only while a save is pending", () => {

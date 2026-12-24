@@ -8,6 +8,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 
 import {
   isOnTeam,
+  NO_MODULES,
   modulePrefsState,
   prefsWorkspace,
   visibleModules,
@@ -16,6 +17,7 @@ import {
 } from "./module-preferences";
 import { teamErrorText } from "./team-access";
 import { useTeamAccess } from "./team-context";
+import { useWorkspaceModules } from "./workspace-modules";
 import { useOptionalQuery } from "./use-optional-query";
 
 /* The only place the UI talks to the module preference functions
@@ -61,5 +63,7 @@ export function useNavModules(): ModulePrefs & { team: boolean } {
   const access = useTeamAccess();
   const state = useModulePrefsState();
   const onTeam = isOnTeam(access);
-  return { ...visibleModules(onTeam, state), team: onTeam };
+  const accessRights = useWorkspaceModules();
+  const allowed = accessRights.kind === "ready" ? accessRights : NO_MODULES;
+  return { ...visibleModules(onTeam, state, allowed), team: onTeam };
 }

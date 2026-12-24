@@ -7,6 +7,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import { PRODUCT_VENDOR_LABELS } from "@whirl/backend/convex/procurement/productUrl";
 import type { Product, Store } from "@whirl/backend/convex/procurement/catalog";
 import { Button } from "@/components/ui/button";
+import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { useView } from "@/lib/view";
 import {
   SettingsCard,
@@ -27,6 +28,8 @@ const stores: Store[] = ["homedepot", "lowes", "amazon"];
 export function StoreSearch() {
   const { isAuthenticated } = useConvexAuth();
   const { openOrders } = useView();
+  const access = useWorkspaceModules();
+  const canOrder = access.kind === "ready" && access.orders;
   const [store, setStore] = useState<Store>("homedepot");
   const [term, setTerm] = useState("");
   const [results, setResults] = useState<Results>({ kind: "idle" });
@@ -47,7 +50,7 @@ export function StoreSearch() {
         message:
           error instanceof ConvexError && typeof error.data === "string"
             ? error.data
-            : "Search unavailable. Try a product link in Orders.",
+            : "Search unavailable. Try again in a moment.",
       });
     }
   }
@@ -55,12 +58,14 @@ export function StoreSearch() {
     <section aria-label="Stores">
       <SettingsGroupHeader
         title="Stores"
-        description="Compare public listings, then request a purchase. Sign in and pay on the store’s own site. Vendor accounts aren't linked here yet."
-        control={
+        description={canOrder
+          ? "Compare public listings, then request a purchase. Sign in and pay on the store’s own site."
+          : "Compare public listings. Open a product to check details on the store’s own site."}
+        control={canOrder && (
           <Button variant="secondary" size="sm" onClick={openOrders}>
             Orders
           </Button>
-        }
+        )}
       />
       <SettingsCard>
         <div className="flex flex-wrap items-center gap-2 px-3 py-3">
@@ -116,7 +121,7 @@ export function StoreSearch() {
             : results.kind === "ready"
               ? results.items.length
                 ? "Check model, pack size, fit and final price with the store. Listings are not verified matches."
-                : "No matching product links. Try another search or paste a link in Orders."
+                : "No matching product links. Try a different search."
               : "Search terms go to Zinc. Use a product or model number, not private information."}
         </p>
         {results.kind === "ready" &&
@@ -138,26 +143,30 @@ export function StoreSearch() {
                   ? "See store"
                   : usd.format(product.priceCents / 100)}
               </span>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  const params = new URLSearchParams({
-                    url: product.url,
-                    qty: "1",
-                    title: product.title.slice(0, 120),
-                  });
-                  window.history.pushState(null, "", `/orders#${params}`);
-                }}
-              >
-                Request
-              </Button>
+              {canOrder && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    const params = new URLSearchParams({
+                      url: product.url,
+                      qty: "1",
+                      title: product.title.slice(0, 120),
+                    });
+                    window.history.pushState(null, "", `/orders#${params}`);
+                  }}
+                >
+                  Request
+                </Button>
+              )}
             </div>
           ))}
       </SettingsCard>
-      <p className="mt-2 px-1 text-xs text-muted-foreground">
-        Buying from Grainger? Paste a product link in Orders.
-      </p>
+      {canOrder && (
+        <p className="mt-2 px-1 text-xs text-muted-foreground">
+          Buying from Grainger? Paste a product link in Orders.
+        </p>
+      )}
     </section>
   );
 }

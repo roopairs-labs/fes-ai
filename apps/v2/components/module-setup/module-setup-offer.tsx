@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from "motion/react";
 
 import { useComposerDraft } from "@/lib/composer-draft";
 import {
+  ALL_MODULES,
   MODULE_KEYS,
   NO_MODULES,
   saveLabel,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/module-preferences";
 import { useModulePrefsState, useSaveModulePrefs } from "@/lib/module-preferences-data";
 import { dismissalKey, useModuleSetupDismissed } from "@/lib/module-setup-dismissal";
+import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { EASE_OUT, rise } from "@/lib/motion";
 import { showToast } from "@/lib/toasts";
 import { Button } from "../ui/button";
@@ -37,6 +39,7 @@ const EXPAND = {
 
 export function ModuleSetupOfferView({
   expanded,
+  allowed = ALL_MODULES,
   choice,
   pending,
   error,
@@ -46,6 +49,7 @@ export function ModuleSetupOfferView({
   onDismiss,
 }: {
   expanded: boolean;
+  allowed?: ModulePrefs;
   choice: ModulePrefs;
   pending: boolean;
   error: string | null;
@@ -82,8 +86,8 @@ export function ModuleSetupOfferView({
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
             Chat is always here and Team stays put. Add the tools you use, or keep it chat only.
           </p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {MODULE_KEYS.map((module) => (
+          <div className={allowed.orders && allowed.requests ? "mt-3 grid gap-2 sm:grid-cols-2" : "mt-3 grid gap-2"}>
+            {MODULE_KEYS.filter((module) => allowed[module]).map((module) => (
               <ModuleOption
                 key={module}
                 module={module}
@@ -141,18 +145,20 @@ export function ModuleSetupOfferView({
 export function ModuleSetupOffer() {
   const state = useModulePrefsState();
   const { userId } = useAuth();
+  const allowed = useWorkspaceModules();
   const scope = dismissalKey(userId, state.kind === "ineligible" ? null : state.workspaceId);
-  if (!scope) return null;
-  return <ScopedSetupOffer key={scope} scope={scope} state={state} />;
+  if (!scope || allowed.kind !== "ready" || (!allowed.orders && !allowed.requests)) return null;
+  return <ScopedSetupOffer key={scope} scope={scope} state={state} allowed={allowed} />;
 }
 
-function ScopedSetupOffer({ scope, state }: { scope: string; state: ModulePrefsState }) {
+function ScopedSetupOffer({ scope, state, allowed }: { scope: string; state: ModulePrefsState; allowed: ModulePrefs }) {
   const save = useSaveModulePrefs();
   const [dismissed, dismiss] = useModuleSetupDismissed(scope);
   const draft = useComposerDraft();
   const [expanded, setExpanded] = useState(false);
   /* Starts chat only: the person adds what they use. */
-  const [choice, setChoice] = useState<ModulePrefs>(NO_MODULES);
+  const [selected, setChoice] = useState<ModulePrefs>(NO_MODULES);
+  const choice = { orders: allowed.orders && selected.orders, requests: allowed.requests && selected.requests };
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -181,6 +187,7 @@ function ScopedSetupOffer({ scope, state }: { scope: string; state: ModulePrefsS
   return (
     <ModuleSetupOfferView
       expanded={expanded}
+      allowed={allowed}
       choice={choice}
       pending={pending}
       error={error}

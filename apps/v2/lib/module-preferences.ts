@@ -63,9 +63,10 @@ export function isOnTeam(access: AccessMe | undefined): boolean {
 
 /** The modules navigation shows. Off the team: none, as before. On the
  *  team: everything until the member makes an explicit choice. */
-export function visibleModules(onTeam: boolean, state: ModulePrefsState): ModulePrefs {
+export function visibleModules(onTeam: boolean, state: ModulePrefsState, allowed: ModulePrefs = ALL_MODULES): ModulePrefs {
   if (!onTeam) return NO_MODULES;
-  return state.kind === "configured" ? state.prefs : ALL_MODULES;
+  const chosen = state.kind === "configured" ? state.prefs : ALL_MODULES;
+  return { orders: chosen.orders && allowed.orders, requests: chosen.requests && allowed.requests };
 }
 
 export const MODULE_COPY: Record<ModuleKey, { label: string; description: string }> = {
@@ -75,7 +76,7 @@ export const MODULE_COPY: Record<ModuleKey, { label: string; description: string
   },
   requests: {
     label: "Requests",
-    description: "Your team's shared log of service requests. Nothing is sent to the company automatically yet.",
+    description: "Record service requests for your team. This does not contact the Service Company.",
   },
 };
 
