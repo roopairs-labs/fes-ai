@@ -16,7 +16,7 @@ import {
   type FormKeeper,
 } from "./kept-form";
 import { EMPTY_DRAFT, type RequestDraft } from "./order-model";
-import { forgetSends, newSession, openRequest, trackSend, type RequestSession } from "./request-session";
+import { afterConfirmation, forgetSends, linkedReview, newSession, openRequest, retryInterrupted, trackSend, type RequestSession } from "./request-session";
 
 /* A failed overview read throws into the Orders error screen and unmounts
    the panel. OrdersView, above that screen, keeps the half-typed request
@@ -225,6 +225,29 @@ describe("no second copy of a send", () => {
     expect(back).toEqual(linked.another);
     expect(back?.draft.shipTo).toBe(EMPTY_DRAFT.shipTo);
     expect(back?.pending).toBeUndefined();
+  });
+
+  test("viewing a receipt returns to the linked product, but not to an empty form", () => {
+    const link = newSession({ title: "Gasket", url: "https://www.grainger.com/product/123", quantity: "3", rejectedUrl: false });
+    const interruptedKey = "po_interrupted";
+    expect(linkedReview({ ...link, interruptedKey })).toEqual(link);
+    expect(linkedReview({ ...newSession(), interruptedKey })).toBeNull();
+  });
+
+  test("a receipt retry keeps the new link separate, even if Orders fails during the retry", () => {
+    const link = newSession({ title: "Gasket", url: "https://www.grainger.com/product/123", quantity: "3", rejectedUrl: false });
+    const retry = retryInterrupted({ ...link, interruptedKey: "po_interrupted" });
+    expect(retry.requestKey).toBe("po_interrupted");
+    expect(retry.draft).toEqual(EMPTY_DRAFT);
+    expect(retry.another).toEqual(link);
+    trackSend(ANN, retry.requestKey, TYPED, deferred().promise);
+    erroredWith(retry);
+    expect(keptForm(keeper, formOwner(ben)!)).toBeNull();
+    const back = mountPanel(keeper, [ann]).session;
+    expect(back?.pending).toBeDefined();
+    expect(back?.retrying).toBe(true);
+    expect(back?.draft).toEqual(TYPED);
+    expect(afterConfirmation(back, retry.requestKey)).toEqual(link);
   });
 
   test("a blank Start another fallback is not a linked product", () => {

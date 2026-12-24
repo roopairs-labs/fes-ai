@@ -66,7 +66,7 @@ export function keptForm(keeper: FormKeeper, owner: string): RequestSession | nu
   if (!kept || kept.owner !== owner) return null;
   const { session, draft } = kept;
   const waiting = session.pending ? null : resumeSend(owner, session.requestKey);
-  if (waiting) return waiting;
+  if (waiting) return { ...session, ...waiting };
   const edited = draft !== session.draft;
   return { ...session, draft, droppedUrl: session.droppedUrl && !edited };
 }

@@ -58,9 +58,11 @@ import { RequestForm } from "./request-form";
 import {
   afterConfirmation,
   forgetSends,
+  linkedReview,
   newSession,
   openRequest,
   pickUp,
+  retryInterrupted,
   trackSend,
   type RequestSession,
 } from "./request-session";
@@ -384,7 +386,10 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
 
       {/* A prefill that lands before sign-in waits here and opens once the
           team's workspace is known. */}
-      <Dialog open={ordersOpen && session !== null && overview !== undefined} onOpenChange={(open) => !open && sendingKey !== session?.requestKey && setSession(null)}>
+      <Dialog
+        open={ordersOpen && !showDetail && session !== null && overview !== undefined}
+        onOpenChange={(open) => !open && !showDetail && sendingKey !== session?.requestKey && setSession(null)}
+      >
         <DialogContent className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{session?.interruptedKey ? "Check your last request" : "New purchase request"}</DialogTitle>
@@ -399,10 +404,10 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                 userId={overview.userId}
                 requestKey={session.interruptedKey}
                 onClose={() => setSession(null)}
-                onRetry={() => setSession({ ...newSession(), requestKey: session.interruptedKey!, retrying: true })}
+                onRetry={() => setSession(retryInterrupted(session))}
                 onView={(id) => {
                   markReceipt(owner, session.interruptedKey!, false);
-                  setSession(null);
+                  setSession(linkedReview(session));
                   setSelectedId(id);
                 }}
                 onSeparate={() => {

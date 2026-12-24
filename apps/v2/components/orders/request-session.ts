@@ -81,6 +81,22 @@ export function pickUp(session: RequestSession, owner: string | null): RequestSe
   };
 }
 
+/** The product link has already left the URL. Keep it separate from the
+ *  interrupted send, with its own key and no details from that send. */
+export function linkedReview(session: RequestSession): RequestSession | null {
+  return session.handoff ? { ...session, interruptedKey: undefined } : null;
+}
+
+export function retryInterrupted(session: RequestSession): RequestSession {
+  if (!session.interruptedKey) return session;
+  return {
+    ...newSession(),
+    requestKey: session.interruptedKey,
+    retrying: true,
+    another: linkedReview(session) ?? undefined,
+  };
+}
+
 /** Remembers a send until it settles. */
 export function trackSend(owner: string, requestKey: string, draft: RequestDraft, send: Promise<unknown>): void {
   const entry: PendingRequest = { requestKey, draft, settled: send.then(() => undefined) };
