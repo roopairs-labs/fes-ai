@@ -575,7 +575,10 @@ describe("approve while generating, and the run's outcome (item 7)", () => {
     t: Awaited<ReturnType<typeof setup>>["t"],
     threadId: Id<"threads">,
   ) => {
-    const messages = await t.withIdentity(alice).query(api.messages.listForThread, { threadId });
+    const { page: messages } = await t.withIdentity(alice).query(api.messages.listForThread, {
+      threadId,
+      paginationOpts: { numItems: 100, cursor: null },
+    });
     return messages
       .flatMap((message: { phases?: { kind: string }[] }) => message.phases ?? [])
       .find((phase: { kind: string }) => phase.kind === "approval");

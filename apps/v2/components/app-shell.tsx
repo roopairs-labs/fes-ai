@@ -12,7 +12,7 @@ import { syncLockedIds } from "@/lib/locked/locked-ids";
 import { clearThreadMessageCache } from "@/lib/message-cache";
 import { paneFlip } from "@/lib/motion";
 import { SECTION_TITLES } from "@/lib/settings-sections";
-import { useThreads } from "@/lib/threads";
+import { useThreadPaging, useThreadSummary, useThreads } from "@/lib/threads";
 import { useView } from "@/lib/view";
 import { ChatView } from "./chat-view";
 import { SectionErrorBoundary } from "./errors/section-error-boundary";
@@ -236,9 +236,10 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
   const { isAuthenticated } = useConvexAuth();
   /* Shares the sidebar's subscription — no extra wire traffic. */
   const threads = useThreads(isAuthenticated);
-  const activeThread = threadId
-    ? threads?.find((thread) => thread.id === threadId)
-    : undefined;
+  const { exhausted: allThreadsLoaded } = useThreadPaging(isAuthenticated);
+  /* From the listing when it's loaded, otherwise fetched on its own (an old
+     thread opened from search or a link, past the sidebar's loaded pages). */
+  const activeThread = useThreadSummary(threadId, isAuthenticated);
 
   /* Keep the "which threads are locked" note in step with the server, so a
      chat locked on another device draws its locked face on this one's next
@@ -248,11 +249,15 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
      transcript here — that snapshot predates the lock and is readable. */
   useEffect(() => {
     if (!threads) return;
-    syncLockedIds(threads);
-    for (const thread of threads) {
+    /* Until every page is in, the listing is partial: it can add or clear
+       the rows it holds but must not forget locked threads it hasn't
+       loaded yet. */
+    const seen = activeThread ? [...threads, activeThread] : threads;
+    syncLockedIds(seen, allThreadsLoaded);
+    for (const thread of seen) {
       if (thread.locked) clearThreadMessageCache(thread.id);
     }
-  }, [threads]);
+  }, [threads, activeThread, allThreadsLoaded]);
 
   /* pushState navigation never touches the server, so the tab title is
      ours to keep honest. The server-rendered metadata covers first paint. */

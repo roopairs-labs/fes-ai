@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { openDocumentPanel, openHtmlPanel } from "@/lib/artifact-panel";
-import { useThreadMessages } from "@/lib/messages";
+import { useLoadedThreadMessages } from "@/lib/messages";
 import { TOOLBAR_PILL_CLASS } from "./toolbar-pill";
 
 /* The thread files menu: everything this conversation has produced or
@@ -65,8 +65,9 @@ export function ThreadFilesMenu({ threadId }: { threadId: string }) {
   const artifacts = useQuery(api.threads.getThreadArtifacts, {
     threadId: threadId as Id<"threads">,
   }) as ThreadArtifacts | undefined;
-  /* Shares the live thread's subscription — no extra wire traffic. */
-  const messages = useThreadMessages(threadId);
+  /* Reads what the live thread view has loaded: no second subscription.
+     Attachments on older pages show once the reader has scrolled them in. */
+  const messages = useLoadedThreadMessages(threadId);
 
   const attachments = useMemo(() => {
     const out: Array<{ id: string; name: string; type: string; url: string }> =

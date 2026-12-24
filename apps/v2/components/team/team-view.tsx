@@ -6,9 +6,9 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { showToast } from "@/lib/toasts";
 import { isTeamAdmin, teamErrorText, type TeamMemberRow } from "@/lib/team-access";
-import { teamApi, type MemberListRow } from "@/lib/team-api";
+import { teamApi, type MemberListRow, type WorkspaceOption } from "@/lib/team-api";
 import { useTeamAccess } from "@/lib/team-context";
-import { useOptionalQuery } from "@/lib/use-optional-query";
+import { useOptionalPaginatedQuery, useOptionalQuery } from "@/lib/use-optional-query";
 import {
   AccessRequestsPanel,
   InviteForm,
@@ -28,6 +28,9 @@ function toRow(row: MemberListRow): TeamMemberRow {
   };
 }
 
+/* Matches the server's per-page cap (membership/admin.ts). */
+const WORKSPACE_PAGE_SIZE = 50;
+
 function fail(err: unknown) {
   showToast(teamErrorText(err, "That didn't work. Try again."));
 }
@@ -43,7 +46,19 @@ export function TeamView() {
   const members = useOptionalQuery(teamApi.listMembers, member ? {} : "skip", "team-members");
   const invites = useOptionalQuery(teamApi.listInvites, admin ? {} : "skip", "team-invites");
   const requests = useOptionalQuery(teamApi.listRequests, platformAdmin ? { status: "pending" } : "skip", "access-requests");
-  const workspaces = useOptionalQuery(teamApi.listWorkspaces, platformAdmin ? {} : "skip", "workspaces");
+  /* Paged on the server (newest first); "Load more workspaces" in the
+     placement picker asks for the next page. */
+  const {
+    rows: workspaces,
+    canLoadMore: moreWorkspaces,
+    loadMore: loadMoreWorkspaces,
+  } = useOptionalPaginatedQuery<WorkspaceOption>(
+    teamApi.listWorkspaces,
+    platformAdmin ? {} : "skip",
+    WORKSPACE_PAGE_SIZE,
+    "workspaces",
+    (workspace) => workspace.workspaceId,
+  );
 
   const setRole = useMutation(teamApi.setRole);
   const removeMember = useMutation(teamApi.removeMember);
@@ -94,6 +109,7 @@ export function TeamView() {
         <AccessRequestsPanel
           requests={requests ?? []}
           workspaces={workspaces ?? []}
+          onLoadMoreWorkspaces={moreWorkspaces ? loadMoreWorkspaces : undefined}
           onDecide={(request, decision, placement) =>
             void decideRequest({ requestId: request.requestId, decision, ...(placement ? { placement } : {}) })
               .then((result) => {

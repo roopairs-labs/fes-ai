@@ -22,7 +22,7 @@ export const teamApi = {
 };
 
 export type AccessRequestRow = FunctionReturnType<typeof api.membership.access.listRequests>[number];
-export type WorkspaceOption = FunctionReturnType<typeof api.membership.admin.listWorkspaces>[number];
+export type WorkspaceOption = FunctionReturnType<typeof api.membership.admin.listWorkspaces>["page"][number];
 export type InviteRow = FunctionReturnType<typeof api.membership.invites.list>[number];
 export type MemberListRow = FunctionReturnType<typeof api.membership.members.list>[number];
 export type Placement = NonNullable<FunctionArgs<typeof api.membership.access.decideRequest>["placement"]>;

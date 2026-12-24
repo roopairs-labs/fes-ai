@@ -1,18 +1,41 @@
 "use client";
 
-import { useMemo } from "react";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useMemo,
+  type ReactNode,
+} from "react";
 import type { OptimisticLocalStore } from "convex/browser";
-import { useAction, useMutation, useQuery } from "convex/react";
+import {
+  useAction,
+  useConvexAuth,
+  useMutation,
+  usePaginatedQuery,
+  useQuery,
+} from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
+import {
+  loadedRows,
+  mergeThreadRows,
+  updateLoadedPages,
+  type PagedStore,
+} from "./paged-lists";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import { requestDelete, usePendingDeleteIds } from "./toasts";
 
 export type ThreadSummary = FunctionReturnType<
   typeof api.threads.listForCurrentUser
->[number];
+>["page"][number];
+
+/* Threads per server page. Large enough that a normal history arrives in
+   the first page, exactly as it did before the listing was paginated; the
+   sidebar's own 20-row DOM window still decides what is mounted. */
+export const THREAD_PAGE_SIZE = 100;
 
 export const PINNED_GROUP = "Pinned";
 
@@ -42,7 +65,70 @@ function compareThreads(a: ThreadSummary, b: ThreadSummary) {
   return b.updatedAt - a.updatedAt;
 }
 
-/* All threads, sorted, minus ones hidden by a ticking delete toast.
+type ThreadListState = {
+  /** Loaded pages plus every pinned thread; `undefined` while loading. */
+  rows: ThreadSummary[] | undefined;
+  /** The server has another page. */
+  canLoadMore: boolean;
+  /** Every page is loaded, so `rows` is the whole (non-incognito) history. */
+  exhausted: boolean;
+  loadMore: () => void;
+};
+
+const DISABLED_LIST: ThreadListState = {
+  rows: undefined,
+  canLoadMore: false,
+  exhausted: false,
+  loadMore: () => {},
+};
+
+function useThreadListSubscription(enabled: boolean): ThreadListState {
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.threads.listForCurrentUser,
+    enabled ? {} : "skip",
+    { initialNumItems: THREAD_PAGE_SIZE },
+  );
+  /* Pinned threads draw at the top whatever page they would sit on. */
+  const pinned = useQuery(
+    api.threads.listPinnedForCurrentUser,
+    enabled ? {} : "skip",
+  );
+  return useMemo(() => {
+    if (!enabled) return DISABLED_LIST;
+    return {
+      rows:
+        status === "LoadingFirstPage" || pinned === undefined
+          ? undefined
+          : mergeThreadRows(results, pinned),
+      canLoadMore: status === "CanLoadMore",
+      exhausted: status === "Exhausted",
+      loadMore: () => loadMore(THREAD_PAGE_SIZE),
+    };
+  }, [enabled, results, status, pinned, loadMore]);
+}
+
+/* One paginated subscription for the whole app frame. `usePaginatedQuery`
+   gives every caller its own page ids, so without this each sidebar piece
+   (list, search, prefetcher, sync dot, share menu, shell) would subscribe
+   to the listing separately. */
+const ThreadListContext = createContext<ThreadListState | null>(null);
+
+export function ThreadsProvider({ children }: { children?: ReactNode }) {
+  const { isAuthenticated } = useConvexAuth();
+  const value = useThreadListSubscription(isAuthenticated);
+  return createElement(ThreadListContext.Provider, { value }, children);
+}
+
+/* The shared listing when a ThreadsProvider is above, otherwise (a page
+   outside the app frame) its own subscription. */
+function useThreadList(enabled: boolean): ThreadListState {
+  const shared = useContext(ThreadListContext);
+  const own = useThreadListSubscription(enabled && shared === null);
+  if (!enabled) return DISABLED_LIST;
+  return shared ?? own;
+}
+
+/* Loaded threads, sorted, minus ones hidden by a ticking delete toast.
    `undefined` while loading (or while signed out — callers gate on auth).
 
    Nothing here moves during a turn — see the note on the query. Whether a
@@ -50,14 +136,40 @@ function compareThreads(a: ThreadSummary, b: ThreadSummary) {
    reply streaming in doesn't hand this list a new identity thirty times a
    second and re-render every row that reads it. */
 export function useThreads(enabled: boolean): ThreadSummary[] | undefined {
-  const raw = useQuery(api.threads.listForCurrentUser, enabled ? {} : "skip");
+  const { rows } = useThreadList(enabled);
   const pendingDeleteIds = usePendingDeleteIds();
   return useMemo(() => {
-    if (!raw) return undefined;
-    return raw
+    if (!rows) return undefined;
+    return rows
       .filter((thread) => !pendingDeleteIds.has(thread.id))
       .sort(compareThreads);
-  }, [raw, pendingDeleteIds]);
+  }, [rows, pendingDeleteIds]);
+}
+
+/* Paging controls for the sidebar's infinite scroll. */
+export function useThreadPaging(enabled: boolean) {
+  const { canLoadMore, exhausted, loadMore } = useThreadList(enabled);
+  return { canLoadMore, exhausted, loadMore };
+}
+
+/* One thread in sidebar shape: from the loaded listing when it's there,
+   otherwise fetched on its own (a thread opened from search or a link that
+   is older than the pages loaded so far). `undefined` while unknown. */
+export function useThreadSummary(
+  threadId: string | null | undefined,
+  enabled: boolean,
+): ThreadSummary | undefined {
+  const threads = useThreads(enabled);
+  const listed = threadId
+    ? threads?.find((thread) => thread.id === threadId)
+    : undefined;
+  const fetched = useQuery(
+    api.threads.getForCurrentUser,
+    enabled && threadId && threads !== undefined && !listed
+      ? { threadId: threadId as Id<"threads"> }
+      : "skip",
+  );
+  return listed ?? fetched ?? undefined;
 }
 
 const NO_RUNNING_THREADS: ReadonlySet<string> = new Set();
@@ -108,20 +220,92 @@ export function groupThreads<
   return groups;
 }
 
+type ListArgs = { paginationOpts: unknown };
+const anyPage = () => true;
+const pagedStore = (store: OptimisticLocalStore) =>
+  store as unknown as PagedStore<ListArgs, ThreadSummary>;
+
+/* Optimistic edits reach every place a thread row can be cached: each
+   loaded sidebar page, the pinned list, and a single-thread fetch. */
 function patchThread(
   store: OptimisticLocalStore,
   threadId: Id<"threads">,
   patch: Partial<ThreadSummary>,
 ) {
-  const current = store.getQuery(api.threads.listForCurrentUser, {});
-  if (!current) return;
-  store.setQuery(
+  const apply = (thread: ThreadSummary) =>
+    thread.id === threadId ? { ...thread, ...patch } : thread;
+  updateLoadedPages(
+    pagedStore(store),
     api.threads.listForCurrentUser,
-    {},
-    current.map((thread) =>
-      thread.id === threadId ? { ...thread, ...patch } : thread,
-    ),
+    anyPage,
+    (page) => page.map(apply),
   );
+  const pinned = store.getQuery(api.threads.listPinnedForCurrentUser, {});
+  if (pinned) {
+    store.setQuery(api.threads.listPinnedForCurrentUser, {}, pinned.map(apply));
+  }
+  const single = store.getQuery(api.threads.getForCurrentUser, { threadId });
+  if (single) {
+    store.setQuery(api.threads.getForCurrentUser, { threadId }, apply(single));
+  }
+}
+
+function findCachedThread(
+  store: OptimisticLocalStore,
+  threadId: Id<"threads">,
+): ThreadSummary | undefined {
+  return (
+    loadedRows(pagedStore(store), api.threads.listForCurrentUser, anyPage).find(
+      (thread) => thread.id === threadId,
+    ) ??
+    store
+      .getQuery(api.threads.listPinnedForCurrentUser, {})
+      ?.find((thread) => thread.id === threadId) ??
+    store.getQuery(api.threads.getForCurrentUser, { threadId }) ??
+    undefined
+  );
+}
+
+/* Pinning moves a row in or out of the pinned list, which the pages alone
+   can't express for a thread older than the loaded pages. */
+function setPinnedLocally(
+  store: OptimisticLocalStore,
+  threadId: Id<"threads">,
+  pinnedAt: number | null,
+) {
+  const row = findCachedThread(store, threadId);
+  patchThread(store, threadId, { pinnedAt });
+  const pinned = store.getQuery(api.threads.listPinnedForCurrentUser, {});
+  if (!pinned) return;
+  const without = pinned.filter((thread) => thread.id !== threadId);
+  store.setQuery(
+    api.threads.listPinnedForCurrentUser,
+    {},
+    pinnedAt !== null && row ? [{ ...row, pinnedAt }, ...without] : without,
+  );
+}
+
+function removeThreadLocally(
+  store: OptimisticLocalStore,
+  threadId: Id<"threads">,
+) {
+  updateLoadedPages(
+    pagedStore(store),
+    api.threads.listForCurrentUser,
+    anyPage,
+    (page) => page.filter((thread) => thread.id !== threadId),
+  );
+  const pinned = store.getQuery(api.threads.listPinnedForCurrentUser, {});
+  if (pinned) {
+    store.setQuery(
+      api.threads.listPinnedForCurrentUser,
+      {},
+      pinned.filter((thread) => thread.id !== threadId),
+    );
+  }
+  if (store.getQuery(api.threads.getForCurrentUser, { threadId }) !== undefined) {
+    store.setQuery(api.threads.getForCurrentUser, { threadId }, null);
+  }
 }
 
 export function useThreadActions() {
@@ -147,11 +331,13 @@ export function useThreadActions() {
   const setPinnedMutation = useMutation(
     api.threads.setPinned,
   ).withOptimisticUpdate((store, args) => {
-    patchThread(store, args.threadId, {
+    setPinnedLocally(
+      store,
+      args.threadId,
       // Convex invokes optimistic updaters for mutations, outside render.
       // eslint-disable-next-line react-hooks/purity
-      pinnedAt: args.pinned ? Date.now() : null,
-    });
+      args.pinned ? Date.now() : null,
+    );
   });
   const setFolderMutation = useMutation(
     api.threads.setFolder,
@@ -161,13 +347,7 @@ export function useThreadActions() {
   const deleteThreadMutation = useMutation(
     api.threads.deleteThread,
   ).withOptimisticUpdate((store, args) => {
-    const current = store.getQuery(api.threads.listForCurrentUser, {});
-    if (!current) return;
-    store.setQuery(
-      api.threads.listForCurrentUser,
-      {},
-      current.filter((thread) => thread.id !== args.threadId),
-    );
+    removeThreadLocally(store, args.threadId);
   });
   const shareThreadMutation = useMutation(api.threads.shareThread);
   const unshareThreadMutation = useMutation(

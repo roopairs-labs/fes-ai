@@ -112,6 +112,9 @@ export default defineSchema({
     // almost never more than one) instead of scanning their whole history on
     // every app load.
     .index("by_user_incognito", ["userId", "incognito"])
+    // The sidebar's pinned group: every pinned thread without paging through
+    // the whole history (threads:listPinnedForCurrentUser).
+    .index("by_user_pinned_at", ["userId", "pinnedAt"])
     // Lets folder deletion release its member threads without scanning the
     // user's whole history.
     .index("by_folder", ["folderId"]),

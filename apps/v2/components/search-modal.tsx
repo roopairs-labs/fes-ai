@@ -25,7 +25,12 @@ import { pinRasterPath } from "@/lib/motion";
 import { useOpenedTitles } from "@/lib/locked/thread-lock";
 import { MASK_TEXT } from "@/lib/replay-guard";
 import { cn } from "@/lib/utils";
-import { groupThreads, useThreads, type ThreadSummary } from "@/lib/threads";
+import {
+  groupThreads,
+  useThreadPaging,
+  useThreads,
+  type ThreadSummary,
+} from "@/lib/threads";
 
 const MAX_RESULTS = 50;
 
@@ -153,6 +158,14 @@ export function SearchModal({
 }) {
   const { isAuthenticated } = useConvexAuth();
   const threads = useThreads(isAuthenticated);
+  /* Search covers the whole library, as it did before the sidebar was
+     paged: while the modal is open, the remaining pages load one at a time
+     (each its own bounded read) so title and deep-search hits on old
+     threads still resolve. */
+  const { canLoadMore, loadMore } = useThreadPaging(isAuthenticated);
+  useEffect(() => {
+    if (open && canLoadMore) loadMore();
+  }, [open, canLoadMore, loadMore]);
   /* Real names for the locked chats this tab has open — used for matching
      and for the row label, so the two can't disagree. */
   const openedTitles = useOpenedTitles(threads);

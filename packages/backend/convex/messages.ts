@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import {
   PersistentTextStreaming,
   StreamIdValidator,
@@ -33,6 +34,12 @@ const TITLE_FALLBACK_MIN_CHARS = 4;
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_MESSAGES = 20;
+/* recentUsage reads at most this many assistant rows per billed row it
+   wants back, so a run of unbilled rows can never scan without bound. */
+const USAGE_SCAN_FACTOR = 2;
+/* recentUsage collects compaction line items from this many of the user's
+   most recently active threads. */
+const USAGE_THREAD_SCAN = 200;
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -311,14 +318,25 @@ export const recentUsage = queryGeneric({
     const userId = identity.subject;
     const cap = Math.max(1, Math.min(limit ?? 50, 200));
 
-    const rows = await ctx.db
+    // Newest assistant rows off the index, unbilled ones skipped in
+    // TypeScript. A query `.filter` would count every skipped row against
+    // the scan limit with no ceiling; this walk stops at `cap` billed rows
+    // or USAGE_SCAN_FACTOR x cap rows read, whichever comes first.
+    const rows: any[] = [];
+    let scanned = 0;
+    for await (const message of ctx.db
       .query("messages")
       .withIndex("by_user_role_created_at", (q: any) =>
         q.eq("userId", userId).eq("role", "assistant"),
       )
-      .order("desc")
-      .filter((q: any) => q.neq(q.field("usageCost"), undefined))
-      .take(cap);
+      .order("desc")) {
+      scanned += 1;
+      if (message.usageCost !== undefined) {
+        rows.push(message);
+        if (rows.length >= cap) break;
+      }
+      if (scanned >= cap * USAGE_SCAN_FACTOR) break;
+    }
 
     const messageUsage = rows
       .filter((m: any) => typeof m.usageCost === "number" && m.usageCost > 0)
@@ -358,10 +376,15 @@ export const recentUsage = queryGeneric({
         };
       });
 
+    // Compaction runs right after a turn, on a thread that turn just
+    // touched, so its line items live on recently active threads. Reading
+    // the most recent USAGE_THREAD_SCAN of them (not the whole history)
+    // covers the newest `cap` line items this view can show.
     const threads = await ctx.db
       .query("threads")
       .withIndex("by_user_updated_at", (q: any) => q.eq("userId", userId))
-      .collect();
+      .order("desc")
+      .take(USAGE_THREAD_SCAN);
 
     const compactionUsage: {
       id: string;
@@ -454,24 +477,37 @@ export const recentUsage = queryGeneric({
   },
 });
 
+/**
+ * A thread's messages, one page at a time, NEWEST FIRST.
+ *
+ * The first page is the live tail the transcript opens on; older pages load
+ * as the reader scrolls up (`usePaginatedQuery` on the client, which reverses
+ * the concatenated pages back into reading order). Paginated so a long thread
+ * never hydrates every message on open (docs/fes/convex-standard.md R1).
+ */
 export const listForThread = queryGeneric({
   args: {
     threadId: v.id("threads"),
+    paginationOpts: paginationOptsValidator,
   },
-  handler: async (ctx, { threadId }) => {
+  handler: async (ctx, { threadId, paginationOpts }) => {
     await getOwnedThread(ctx, threadId);
 
-    const messages = await ctx.db
+    const result = await ctx.db
       .query("messages")
       .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .collect();
+      .order("desc")
+      .paginate(paginationOpts);
     const hydrationCache = createMessageHydrationCache();
 
-    return await Promise.all(
-      messages.map((message: any) =>
-        formatMessage(ctx, message, hydrationCache),
+    return {
+      ...result,
+      page: await Promise.all(
+        result.page.map((message: any) =>
+          formatMessage(ctx, message, hydrationCache),
+        ),
       ),
-    );
+    };
   },
 });
 
@@ -672,12 +708,17 @@ export const updateUserMessage = mutationGeneric({
       updatedAt: now,
     });
 
-    const messages = await ctx.db
+    // Only the thread's first user message matters here, so walk the index
+    // from the start and stop at it instead of reading the whole thread.
+    let firstUserMessage: any = null;
+    for await (const message of ctx.db
       .query("messages")
-      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .collect();
-
-    const firstUserMessage = messages.find((message: any) => message.role === "user");
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))) {
+      if (message.role === "user") {
+        firstUserMessage = message;
+        break;
+      }
+    }
     if (firstUserMessage?._id === messageId) {
       const titlePrompt = titlePromptInput(content);
       await ctx.db.patch(threadId, {
@@ -703,17 +744,34 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
   handler: async (ctx, { threadId, userMessageId }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
-    await getOwnedMessage(ctx, threadId, userMessageId, "user");
+    const userMessage = await getOwnedMessage(
+      ctx,
+      threadId,
+      userMessageId,
+      "user",
+    );
 
-    const messages = await ctx.db
+    // The first assistant row after this user message, read from the index
+    // starting at the user message's timestamp instead of loading the whole
+    // thread. Rows sharing that timestamp (a send inserts the user row and
+    // its assistant placeholder in one mutation) sort by creation time, so
+    // skip until the user message itself has gone past.
+    let existingAssistant: any = null;
+    let pastUser = false;
+    for await (const message of ctx.db
       .query("messages")
-      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .collect();
-
-    const userIndex = messages.findIndex((message: any) => message._id === userMessageId);
-    const existingAssistant = messages
-      .slice(userIndex + 1)
-      .find((message: any) => message.role === "assistant");
+      .withIndex("by_thread_created_at", (q: any) =>
+        q.eq("threadId", threadId).gte("createdAt", userMessage.createdAt),
+      )) {
+      if (!pastUser) {
+        pastUser = message._id === userMessageId;
+        continue;
+      }
+      if (message.role === "assistant") {
+        existingAssistant = message;
+        break;
+      }
+    }
 
     const now = Date.now();
 
@@ -746,7 +804,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
     const streamId = await persistentTextStreaming.createStream(ctx);
     const assistantId = await ctx.db.insert("messages", {
       threadId,
-      userId: messages[userIndex].userId,
+      userId: userMessage.userId,
       role: "assistant",
       content: "",
       createdAt: now,
@@ -765,7 +823,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
 
     await scheduleAssistantTurn(ctx, {
       streamId,
-      userId: messages[userIndex].userId,
+      userId: userMessage.userId,
     });
 
     return { assistantId, streamId };

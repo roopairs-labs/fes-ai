@@ -7,7 +7,8 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery } from "convex/react";
+import type { OptimisticLocalStore } from "convex/browser";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
@@ -22,6 +23,13 @@ import {
   writeThreadMessageCache,
 } from "./message-cache";
 import { reconcileMessageIdentities } from "./message-identity";
+import {
+  inReadingOrder,
+  keepThroughCheckpoint,
+  loadedRows,
+  updateLoadedPages,
+  type PagedStore,
+} from "./paged-lists";
 import { isCustomModelKey, type ThinkingLevel } from "./models";
 import { reportFrontendPerformance } from "./performance";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
@@ -335,23 +343,101 @@ function usePendingSend(threadId: string | undefined): PendingSend | undefined {
 
 /* ---- Subscriptions -------------------------------------------------- */
 
+/* Messages per transcript page. The newest page is what a thread opens on;
+   older pages load as the reader scrolls up. Large enough that a normal
+   thread arrives whole in the first page, as it did before pagination. */
+export const MESSAGE_PAGE_SIZE = 100;
+
+export type OlderMessages = {
+  /** The server has older messages than the ones loaded. */
+  hasOlder: boolean;
+  /** An older page is on its way. */
+  loadingOlder: boolean;
+  loadOlder: () => void;
+};
+
+const NO_OLDER: OlderMessages = {
+  hasOlder: false,
+  loadingOlder: false,
+  loadOlder: () => {},
+};
+
+/* The transcript query, paged newest first and handed back oldest first.
+   `undefined` until the first (newest) page lands. */
+export function useThreadMessagePages(
+  threadId: string | null | undefined,
+  enabled: boolean,
+): { raw: ChatMessage[] | undefined; older: OlderMessages } {
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.messages.listForThread,
+    threadId && enabled ? { threadId: threadId as Id<"threads"> } : "skip",
+    { initialNumItems: MESSAGE_PAGE_SIZE },
+  );
+  const raw = useMemo(
+    () =>
+      status === "LoadingFirstPage"
+        ? undefined
+        : inReadingOrder(results as ChatMessage[]),
+    [results, status],
+  );
+  const older = useMemo<OlderMessages>(
+    () =>
+      status === "CanLoadMore" || status === "LoadingMore"
+        ? {
+            hasOlder: true,
+            loadingOlder: status === "LoadingMore",
+            loadOlder: () => loadMore(MESSAGE_PAGE_SIZE),
+          }
+        : NO_OLDER,
+    [status, loadMore],
+  );
+  return { raw, older };
+}
+
+/* What the open live thread has loaded, for siblings outside it (the Files
+   pill) that would otherwise open a second paginated subscription to the
+   same transcript. Published by useThreadTranscript. */
+const loadedByThread = new Map<string, ChatMessage[]>();
+const loadedListeners = new Set<() => void>();
+
+function publishLoaded(threadId: string, messages: ChatMessage[] | undefined) {
+  if (messages) loadedByThread.set(threadId, messages);
+  else loadedByThread.delete(threadId);
+  for (const listener of loadedListeners) listener();
+}
+
+function subscribeLoaded(listener: () => void) {
+  loadedListeners.add(listener);
+  return () => {
+    loadedListeners.delete(listener);
+  };
+}
+
+/** The messages the live thread view has loaded for `threadId`. */
+export function useLoadedThreadMessages(
+  threadId: string,
+): ChatMessage[] | undefined {
+  return useSyncExternalStore(
+    subscribeLoaded,
+    () => loadedByThread.get(threadId),
+    () => undefined,
+  );
+}
+
 /* Server messages for a thread, with the just-sent pending turn merged in
    until the server echoes it. While the query is in flight, the cached
    transcript (lib/message-cache.ts) stands in — a revisited thread paints
    on the first frame — and a brand-new chat paints its pending turn.
    `undefined` only when there's truly nothing to show yet. */
-export function useThreadMessages(
+export function useThreadTranscript(
   threadId: string | undefined,
   enabled = true,
   /** Incognito transcripts pass false: an ephemeral chat must never be
    *  snapshotted into (or painted from) the localStorage cache. */
   cacheable = true,
   compaction?: CompactionSnapshot,
-): ChatMessage[] | undefined {
-  const raw = useQuery(
-    api.messages.listForThread,
-    threadId && enabled ? { threadId: threadId as Id<"threads"> } : "skip",
-  ) as ChatMessage[] | undefined;
+): { messages: ChatMessage[] | undefined; older: OlderMessages } {
+  const { raw, older } = useThreadMessagePages(threadId, enabled);
   const pending = usePendingSend(threadId);
   const cached = useCachedThreadMessages(cacheable ? threadId : undefined);
 
@@ -430,7 +516,12 @@ export function useThreadMessages(
   useEffect(() => {
     committedRef.current = stable;
   }, [stable]);
-  return stable;
+  useEffect(() => {
+    if (!threadId) return;
+    publishLoaded(threadId, stable);
+    return () => publishLoaded(threadId, undefined);
+  }, [threadId, stable]);
+  return { messages: stable, older };
 }
 
 export function computeIsGenerating(
@@ -476,6 +567,24 @@ function wireModel(model: string): string {
   return WIRE_MODEL_KEYS.find((key) => key === model) ?? "Auto";
 }
 
+type TranscriptArgs = { threadId: string; paginationOpts: unknown };
+const transcriptStore = (store: OptimisticLocalStore) =>
+  store as unknown as PagedStore<TranscriptArgs, ChatMessage>;
+
+/* Optimistic edits to a transcript reach every loaded page of it. */
+function updateTranscriptPages(
+  store: OptimisticLocalStore,
+  threadId: string,
+  update: (page: ChatMessage[]) => ChatMessage[],
+) {
+  updateLoadedPages(
+    transcriptStore(store),
+    api.messages.listForThread,
+    (args) => args.threadId === threadId,
+    update,
+  );
+}
+
 export function useMessageActions() {
   const sendUserMessage = useMutation(api.messages.sendUserMessage);
   const resetAssistantMessage = useMutation(api.messages.resetAssistantMessage);
@@ -493,19 +602,12 @@ export function useMessageActions() {
   const updateUserMessage = useMemo(
     () =>
       updateUserMessageBase.withOptimisticUpdate((store, args) => {
-        const threadId = args.threadId;
-        const current = store.getQuery(api.messages.listForThread, {
-          threadId,
-        });
-        if (!current) return;
-        store.setQuery(
-          api.messages.listForThread,
-          { threadId },
-          current.map((message: ChatMessage) =>
+        updateTranscriptPages(store, args.threadId, (page) =>
+          page.map((message) =>
             message.id === args.messageId
               ? { ...message, content: args.content }
               : message,
-          ) as typeof current,
+          ),
         );
       }),
     [updateUserMessageBase],
@@ -515,19 +617,14 @@ export function useMessageActions() {
   const rollbackThreadMutation = useMemo(
     () =>
       rollbackThreadBase.withOptimisticUpdate((store, args) => {
-        const threadId = args.threadId;
-        const current = store.getQuery(api.messages.listForThread, {
-          threadId,
-        });
-        if (!current) return;
-        const checkpoint = current.findIndex(
-          (message: ChatMessage) => message.id === args.messageId,
-        );
-        if (checkpoint === -1) return;
-        store.setQuery(
+        const checkpoint = loadedRows(
+          transcriptStore(store),
           api.messages.listForThread,
-          { threadId },
-          current.slice(0, checkpoint + 1) as typeof current,
+          (pageArgs) => pageArgs.threadId === args.threadId,
+        ).find((message) => message.id === args.messageId);
+        if (!checkpoint) return;
+        updateTranscriptPages(store, args.threadId, (page) =>
+          keepThroughCheckpoint(page, checkpoint.createdAt),
         );
       }),
     [rollbackThreadBase],
@@ -539,15 +636,8 @@ export function useMessageActions() {
   const updateAssistantMessage = useMemo(
     () =>
       updateAssistantMessageBase.withOptimisticUpdate((store, args) => {
-        const threadId = args.threadId;
-        const current = store.getQuery(api.messages.listForThread, {
-          threadId,
-        });
-        if (!current) return;
-        store.setQuery(
-          api.messages.listForThread,
-          { threadId },
-          current.map((message: ChatMessage) =>
+        updateTranscriptPages(store, args.threadId, (page) =>
+          page.map((message) =>
             message.id === args.messageId
               ? {
                   ...message,
@@ -557,7 +647,7 @@ export function useMessageActions() {
                   ...(args.status ? { status: args.status } : {}),
                 }
               : message,
-          ) as typeof current,
+          ),
         );
       }),
     [updateAssistantMessageBase],
@@ -569,15 +659,8 @@ export function useMessageActions() {
   const answerQuestionPhase = useMemo(
     () =>
       answerQuestionPhaseBase.withOptimisticUpdate((store, args) => {
-        const threadId = args.threadId;
-        const current = store.getQuery(api.messages.listForThread, {
-          threadId,
-        });
-        if (!current) return;
-        store.setQuery(
-          api.messages.listForThread,
-          { threadId },
-          current.map((message: ChatMessage) =>
+        updateTranscriptPages(store, args.threadId, (page) =>
+          page.map((message) =>
             message.id === args.messageId
               ? {
                   ...message,
@@ -588,7 +671,7 @@ export function useMessageActions() {
                   ),
                 }
               : message,
-          ) as typeof current,
+          ),
         );
       }),
     [answerQuestionPhaseBase],

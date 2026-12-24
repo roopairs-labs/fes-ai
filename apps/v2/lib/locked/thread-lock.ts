@@ -6,6 +6,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import type { ChatMessage } from "../messages";
+import { inReadingOrder } from "../paged-lists";
 import { clearThreadMessageCache } from "../message-cache";
 import { ANALYTICS_EVENTS, captureEvent } from "../posthog";
 import {
@@ -222,9 +223,7 @@ export function useLockActions() {
   const lock = useCallback(
     async (threadId: string, password: string) => {
       const minted = await createLock(password);
-      const messages = (await convex.query(api.messages.listForThread, {
-        threadId: threadId as Id<"threads">,
-      })) as ChatMessage[];
+      const messages = await readWholeTranscript(convex, threadId);
       const title = await readThreadTitle(convex, threadId);
 
       const bodies = await Promise.all(
@@ -315,9 +314,7 @@ export function useLockActions() {
       const key = readKey(threadId);
       if (!key) throw new Error("Unlock this chat first.");
       const [messages, lockRow] = await Promise.all([
-        convex.query(api.messages.listForThread, {
-          threadId: threadId as Id<"threads">,
-        }) as Promise<ChatMessage[]>,
+        readWholeTranscript(convex, threadId),
         convex.query(api.lockedThreads.lockFor, {
           threadId: threadId as Id<"threads">,
         }),
@@ -385,9 +382,35 @@ async function readThreadTitle(
   convex: ReturnType<typeof useConvex>,
   threadId: string,
 ): Promise<string> {
-  const threads = await convex.query(api.threads.listForCurrentUser, {});
-  return (
-    threads.find((thread) => thread.id === threadId)?.title ??
-    LOCKED_THREAD_TITLE
-  );
+  const thread = await convex.query(api.threads.getForCurrentUser, {
+    threadId: threadId as Id<"threads">,
+  });
+  return thread?.title ?? LOCKED_THREAD_TITLE;
+}
+
+/* Rows per page when the lock flow reads a whole transcript. */
+const TRANSCRIPT_READ_PAGE = 200;
+
+/**
+ * Every message in the thread, oldest first. Locking and unlocking rewrite
+ * every body, so they walk all pages of the paginated transcript query (the
+ * screen itself only ever loads what it shows).
+ */
+async function readWholeTranscript(
+  convex: ReturnType<typeof useConvex>,
+  threadId: string,
+): Promise<ChatMessage[]> {
+  const newestFirst: ChatMessage[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const result: { page: unknown[]; isDone: boolean; continueCursor: string } =
+      await convex.query(api.messages.listForThread, {
+        threadId: threadId as Id<"threads">,
+        paginationOpts: { numItems: TRANSCRIPT_READ_PAGE, cursor },
+      });
+    newestFirst.push(...(result.page as ChatMessage[]));
+    if (result.isDone) break;
+    cursor = result.continueCursor;
+  }
+  return inReadingOrder(newestFirst);
 }

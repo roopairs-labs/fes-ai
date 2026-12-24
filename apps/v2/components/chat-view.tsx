@@ -30,7 +30,7 @@ import { useQueueActions, useQueuedMessages } from "@/lib/message-queue";
 import {
   computeIsGenerating,
   useMessageActions,
-  useThreadMessages,
+  useThreadTranscript,
   type ChatMessage,
 } from "@/lib/messages";
 import { useModelPref } from "@/lib/model-pref";
@@ -766,7 +766,7 @@ const LiveThread = memo(function LiveThread({
   ephemeral?: boolean;
   compaction?: ThreadSummary;
 }) {
-  const messages = useThreadMessages(
+  const { messages, older } = useThreadTranscript(
     threadId,
     isAuthenticated,
     !ephemeral,
@@ -837,6 +837,7 @@ const LiveThread = memo(function LiveThread({
          original, which defeats the whole disappearing act. */
       onBranchMessage={ephemeral ? undefined : handleBranch}
       onRollbackMessage={handleRollback}
+      older={older}
     />
   );
 });

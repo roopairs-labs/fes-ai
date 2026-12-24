@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import {
   PersistentTextStreaming,
   type StreamId,
@@ -195,59 +196,123 @@ async function getOwnedThread(ctx: any, threadId: string) {
 }
 
 /**
- * Every thread in the sidebar. Deliberately free of anything that changes
- * mid-turn: a reactive query re-runs — and re-sends its whole result — the
- * moment any document it read is written, and this one reads the entire
- * history. The spinner beside a live thread therefore lives in
+ * The sidebar, one page at a time, most recently active first.
+ *
+ * Paginated on `by_user_updated_at` so a long history never loads in one go
+ * (docs/fes/convex-standard.md R1). The client drives it with
+ * `usePaginatedQuery` and asks for the next page as the list scrolls.
+ *
+ * Deliberately free of anything that changes mid-turn: a reactive query
+ * re-runs, and re-sends its result, the moment any document it read is
+ * written. The spinner beside a live thread therefore lives in
  * `runningThreadIds` below, where a phase landing costs a handful of ids
- * instead of the user's whole library, several times a second.
+ * instead of a page of rows, several times a second.
+ *
+ * Incognito threads are dropped from each page in TypeScript (there is
+ * almost never more than one, and the purge removes it on the next load),
+ * so a page can come back a row short. `usePaginatedQuery` copes: the
+ * cursor still advances past it.
  */
 export const listForCurrentUser = queryGeneric({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    const userId = await getCurrentUserId(ctx);
+    const result = await ctx.db
+      .query("threads")
+      .withIndex("by_user_updated_at", (q: any) => q.eq("userId", userId))
+      .order("desc")
+      .paginate(paginationOpts);
+
+    // Incognito threads never surface in history: they exist only to back the
+    // live ephemeral session and are purged on exit / next load.
+    const visible = result.page.filter((thread: any) => !thread.incognito);
+    return {
+      ...result,
+      page: await Promise.all(
+        visible.map((thread: any) => formatThread(ctx, thread)),
+      ),
+    };
+  },
+});
+
+/** Upper bound on pinned threads returned alongside the paged sidebar. */
+const PINNED_LIMIT = 100;
+
+/**
+ * Every pinned thread, freshest pin first, whatever page it would sit on.
+ *
+ * The sidebar draws pinned threads in their own group at the top, so an old
+ * thread pinned long ago must not wait for the user to scroll its page in.
+ * Read straight off `by_user_pinned_at` (unpinned rows have no `pinnedAt`
+ * and fall outside the range), capped at PINNED_LIMIT.
+ */
+export const listPinnedForCurrentUser = queryGeneric({
   args: {},
   handler: async (ctx) => {
     const userId = await getCurrentUserId(ctx);
-    const threads = await ctx.db
+    const pinned = await ctx.db
       .query("threads")
-      .withIndex("by_user_updated_at", (q: any) => q.eq("userId", userId))
-      .collect();
-
-    // Incognito threads never surface in history — they exist only to back the
-    // live ephemeral session and are purged on exit / next load.
-    const sorted = threads
-      .filter((thread: any) => !thread.incognito)
-      .sort((a: any, b: any) => b.updatedAt - a.updatedAt);
+      .withIndex("by_user_pinned_at", (q: any) =>
+        q.eq("userId", userId).gt("pinnedAt", 0),
+      )
+      .order("desc")
+      .take(PINNED_LIMIT);
     return await Promise.all(
-      sorted.map((thread: any) => formatThread(ctx, thread)),
+      pinned
+        .filter((thread: any) => !thread.incognito)
+        .map((thread: any) => formatThread(ctx, thread)),
     );
   },
 });
 
 /**
- * Which threads have a turn in flight right now — the sidebar spinners, and
+ * One of the caller's threads in sidebar shape, or null when it isn't theirs
+ * (or is incognito, which the sidebar never shows). For screens that need a
+ * thread the paged sidebar may not have loaded yet: the open thread, the
+ * share menu, the lock flow reading the title it seals.
+ */
+export const getForCurrentUser = queryGeneric({
+  args: { threadId: v.id("threads") },
+  handler: async (ctx, { threadId }) => {
+    const userId = await getCurrentUserId(ctx);
+    const thread = await ctx.db.get(threadId);
+    if (!thread || thread.userId !== userId || thread.incognito) return null;
+    return await formatThread(ctx, thread);
+  },
+});
+
+/** Most threads a single user could plausibly touch in the probe window. */
+const RUNNING_PROBE_LIMIT = 50;
+
+/**
+ * Which threads have a turn in flight right now: the sidebar spinners, and
  * the prefetcher's "leave this one alone for now" signal.
  *
  * Split off from the listing on purpose. This is the part that churns (every
  * phase, every status change, several times a second while a reply writes
  * itself), so it is kept as small as a query can be: only threads touched in
- * the last quarter hour are even asked, and the answer is a list of ids.
+ * the last quarter hour are read, straight off the `by_user_updated_at`
+ * range, and the answer is a list of ids.
  */
 export const runningThreadIds = queryGeneric({
   args: {},
   handler: async (ctx) => {
     const userId = await getCurrentUserId(ctx);
-    const threads = await ctx.db
-      .query("threads")
-      .withIndex("by_user_updated_at", (q: any) => q.eq("userId", userId))
-      .collect();
-
     const cutoff = Date.now() - RUNNING_PROBE_WINDOW_MS;
-    const candidates = threads.filter(
-      (thread: any) => !thread.incognito && thread.updatedAt >= cutoff,
-    );
+    const candidates = await ctx.db
+      .query("threads")
+      .withIndex("by_user_updated_at", (q: any) =>
+        q.eq("userId", userId).gte("updatedAt", cutoff),
+      )
+      .order("desc")
+      .take(RUNNING_PROBE_LIMIT);
+
     const running = await Promise.all(
-      candidates.map(async (thread: any) =>
-        (await isThreadRunning(ctx, thread._id)) ? thread._id : null,
-      ),
+      candidates
+        .filter((thread: any) => !thread.incognito)
+        .map(async (thread: any) =>
+          (await isThreadRunning(ctx, thread._id)) ? thread._id : null,
+        ),
     );
     return running.filter((id: string | null): id is string => id !== null);
   },

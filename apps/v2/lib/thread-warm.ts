@@ -5,7 +5,12 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { writeThreadMessageCache } from "./message-cache";
-import { computeIsGenerating, type ChatMessage } from "./messages";
+import {
+  computeIsGenerating,
+  MESSAGE_PAGE_SIZE,
+  type ChatMessage,
+} from "./messages";
+import { inReadingOrder } from "./paged-lists";
 
 /* Reading a thread's transcript once and parking it in the localStorage
    cache (lib/message-cache.ts), so opening that thread paints real messages
@@ -52,9 +57,13 @@ export async function warmThread(
   if (isThreadWarm(threadId, updatedAt) || inFlight.has(threadId)) return;
   inFlight.add(threadId);
   try {
-    const messages = (await convex.query(api.messages.listForThread, {
+    /* The newest page is what a cold open paints first; older pages load
+       on scroll-up there, so warming them would be wasted reads. */
+    const { page } = await convex.query(api.messages.listForThread, {
       threadId: threadId as Id<"threads">,
-    })) as ChatMessage[];
+      paginationOpts: { numItems: MESSAGE_PAGE_SIZE, cursor: null },
+    });
+    const messages = inReadingOrder(page as ChatMessage[]);
     /* Never snapshot a half-written reply — it would paint as the thread's
        real content on the next cold open. */
     if (computeIsGenerating(messages)) return;
