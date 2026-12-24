@@ -23,7 +23,7 @@ import { PageSlide } from "./page-slide";
 import { Sidebar } from "./sidebar";
 import { LockDialogs } from "./locked/lock-dialogs";
 import { Toaster } from "./toaster";
-import { AccessGate } from "./team/access-gate-connected";
+import { ShellGate } from "./shell-gate";
 import {
   DeploymentWatcher,
   ResetNoticeDialog,
@@ -194,12 +194,13 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
    arrive here as empty `children`. */
 export function AppShell({ children }: { children?: React.ReactNode }) {
   /* The team beta gate sits outside everything: in invite only mode none of
-     the shell (and none of its queries) mounts until `me` says member. */
+     the shell (and none of its queries, the shared thread listing
+     included) mounts until `me` says member. */
   const pathname = usePathname() ?? "/";
   return (
-    <AccessGate pathname={pathname}>
+    <ShellGate pathname={pathname}>
       <ShellFrame>{children}</ShellFrame>
-    </AccessGate>
+    </ShellGate>
   );
 }
 
