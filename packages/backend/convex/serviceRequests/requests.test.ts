@@ -292,12 +292,24 @@ for (const mode of ["public", "invite_only"] as const) {
       const before = (await alice.query(get, { id: id! }))!;
       const next = before.status === "contacted" ? "scheduled" : "contacted";
       await alice.mutation(updateStatus, { id: id!, status: next, expectedRevision: MAX_STATUS_HISTORY - 1 });
+      const other = next === "contacted" ? "scheduled" : "contacted";
       await expect(
-        alice.mutation(updateStatus, { id: id!, status: "completed", expectedRevision: MAX_STATUS_HISTORY }),
+        alice.mutation(updateStatus, { id: id!, status: other, expectedRevision: MAX_STATUS_HISTORY }),
       ).rejects.toThrow(/too many status changes/);
       const after = (await alice.query(get, { id: id! }))!;
       expect(after.statusHistory).toHaveLength(MAX_STATUS_HISTORY);
       expect(after.status).toBe(next);
+      // It can still be closed once, and then nobody can reopen it.
+      await alice.mutation(updateStatus, { id: id!, status: "completed", expectedRevision: MAX_STATUS_HISTORY });
+      await expect(
+        t.withIdentity(who("owner")).mutation(updateStatus, {
+          id: id!,
+          status: "submitted",
+          expectedRevision: MAX_STATUS_HISTORY + 1,
+        }),
+      ).rejects.toThrow(/too many status changes/);
+      const closed = (await alice.query(get, { id: id! }))!;
+      expect([closed.status, closed.statusHistory.length]).toEqual(["completed", MAX_STATUS_HISTORY + 1]);
     });
 
     test("a status that changed away and back still counts as changed", async () => {

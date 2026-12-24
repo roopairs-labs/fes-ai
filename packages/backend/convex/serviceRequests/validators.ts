@@ -191,11 +191,12 @@ export function isAdminRole(role: TeamRole): boolean {
 
 /** A request's status history stops growing here, so a long-lived request
  *  (or a scripted toggle loop) can't push its row toward the 1 MiB document
- *  limit, where every later write would fail. 100 entries with 500-character
- *  notes stay far below it. */
+ *  limit, where every later write would fail. An open request at the cap can
+ *  still be closed once, so the most a row holds is 101 entries; with
+ *  500-character notes that stays far below the limit. */
 export const MAX_STATUS_HISTORY = 100;
 export const STATUS_HISTORY_FULL_MESSAGE =
-  "This request has too many status changes to save another. Start a new request for this job.";
+  "This request has too many status changes to save another. Mark it Completed or Cancelled, or start a new request for this job.";
 
 export const TERMINAL_STATUSES: readonly ServiceRequestStatus[] = ["completed", "cancelled"];
 

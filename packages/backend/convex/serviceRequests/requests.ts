@@ -15,6 +15,7 @@ import {
   statusChangeVersion,
   type ServiceRequestStatus,
   MAX_STATUS_HISTORY,
+  TERMINAL_STATUSES,
   STATUS_HISTORY_FULL_MESSAGE,
 } from "./validators";
 
@@ -282,7 +283,10 @@ async function changeStatus(
   if (version !== "apply") {
     throw new ConvexError({ code: "STALE", message: STALE_MESSAGE, revision: requestRevision(row) });
   }
-  if (history.length >= MAX_STATUS_HISTORY) {
+  // At the cap an open request can still be closed once (Completed or
+  // Cancelled), so it never sits open for good; nothing reopens it after.
+  const closing = TERMINAL_STATUSES.includes(to) && !TERMINAL_STATUSES.includes(row.status);
+  if (history.length >= MAX_STATUS_HISTORY && !closing) {
     throw new ConvexError({ code: "INVALID", message: STATUS_HISTORY_FULL_MESSAGE });
   }
   const problem = statusChangeProblem({ role: member.role, isCreator, from: row.status, to });
