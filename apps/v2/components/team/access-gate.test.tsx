@@ -116,7 +116,7 @@ describe("request access form", () => {
   });
 });
 
-describe("shared chat links in invite only mode", () => {
+describe("shared links in invite only mode", () => {
   test("a signed-out visitor gets the landing page, never the shared content", () => {
     const out = text(
       renderToStaticMarkup(
@@ -135,7 +135,21 @@ describe("shared chat links in invite only mode", () => {
     expect(out).not.toContain("SHARED CHAT CONTENT");
   });
 
-  test("both share pages render inside the access gate, and the raw transcript route refuses with 403", async () => {
+  test("direct file links wait for access before mounting the requested file", async () => {
+    const { ShareAccessGate } = await import("./access-gate-connected");
+    const { default: DocPage } = await import("../../app/doc/[shortId]/page");
+    const { default: VisualPage } = await import("../../app/visual/[shortId]/page");
+    const { SharedDocument } = await import("../share/shared-document");
+    const { SharedVisual } = await import("../share/shared-visual");
+    for (const [Page, Content] of [[DocPage, SharedDocument], [VisualPage, SharedVisual]] as const) {
+      const page = await Page({ params: Promise.resolve({ shortId: "sample" }) });
+      expect(page.type).toBe(ShareAccessGate);
+      expect(page.props.children.type).toBe(Content);
+      expect(page.props.children.props.shortId).toBe("sample");
+    }
+  });
+
+  test("both chat pages render inside the access gate, and the raw transcript route refuses with 403", async () => {
     const { readFileSync } = await import("node:fs");
     for (const file of ["../../app/share/[shareId]/page.tsx", "../../app/share/[shareId]/raw/page.tsx"]) {
       const src = readFileSync(new URL(file, import.meta.url), "utf8");

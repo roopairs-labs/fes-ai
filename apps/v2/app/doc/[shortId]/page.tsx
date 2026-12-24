@@ -1,11 +1,8 @@
 import type { Metadata } from "next";
 
 import { SharedDocument } from "@/components/share/shared-document";
+import { ShareAccessGate } from "@/components/team/access-gate-connected";
 import { publicPageMetadata } from "@/lib/seo";
-
-/* The public page for a shared document — same family as /visual: no
-   shell, no auth, the short token is the only gate, and the client
-   component reads the public getSharedDocument query directly. */
 
 export async function generateMetadata({
   params,
@@ -26,5 +23,9 @@ export default async function DocPage({
   params: Promise<{ shortId: string }>;
 }) {
   const { shortId } = await params;
-  return <SharedDocument shortId={shortId} />;
+  return (
+    <ShareAccessGate>
+      <SharedDocument shortId={shortId} />
+    </ShareAccessGate>
+  );
 }
