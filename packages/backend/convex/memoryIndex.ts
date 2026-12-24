@@ -17,7 +17,7 @@ import {
   isSupermemoryConfigured,
   supermemoryContainerTagForUser,
 } from "./supermemory";
-import { accessGateFor } from "./membership/accessGate";
+import { accessGateFor, isAccessDenial } from "./membership/accessGate";
 import { ACCESS_ENDED_NOTICE, action, query } from "./membership/guard";
 
 // One index per rolling 24h, per user, on paid plans.
@@ -346,13 +346,16 @@ export const processRun = internalAction({
       // A long sync can outlive the seat; each upload re-reads access first.
       const access = accessGateFor(ctx, userId);
 
+      const endForAccess = () =>
+        ctx.runMutation(internal.memoryIndex.finalizeRun, {
+          runId,
+          status: "failed",
+          error: ACCESS_ENDED_NOTICE,
+        });
+
       for (const threadId of threadIds) {
         if (!(await access.allowed())) {
-          await ctx.runMutation(internal.memoryIndex.finalizeRun, {
-            runId,
-            status: "failed",
-            error: ACCESS_ENDED_NOTICE,
-          });
+          await endForAccess();
           return;
         }
         let threadSynced = 0;
@@ -372,10 +375,17 @@ export const processRun = internalAction({
                 threadId,
                 syncedAt: Date.now(),
               },
+              // Asked again right before the POST: the transcript read above
+              // can outlast the seat.
+              beforeRequest: () => access.allowed(),
             });
             threadSynced = 1;
           }
         } catch (error) {
+          if (isAccessDenial(error)) {
+            await endForAccess();
+            return;
+          }
           // One thread failing shouldn't sink the whole sync; record it as
           // processed and move on.
           console.error("Supermemory thread sync failed", { threadId, error });

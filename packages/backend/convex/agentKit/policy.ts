@@ -180,8 +180,13 @@ export type ApprovalGateDeps = {
   /** Put an approval card in the chat for this call (it takes the place of
    *  the call's pending tool chip). */
   requestApproval: (action: GatedAction) => Promise<void>;
-  /** Record on the approval whether the approved call worked. */
-  recordOutcome?: (approvalId: string, ok: boolean) => Promise<void>;
+  /** Record on the approval whether the approved call worked, or that it
+   *  was never sent (`sent: false`). */
+  recordOutcome?: (
+    approvalId: string,
+    ok: boolean,
+    detail?: { sent: false },
+  ) => Promise<void>;
   /** Settle the pending tool chip for a call the gate refused. */
   onBlocked?: (
     action: { integration: string; tool: string },
@@ -254,8 +259,12 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
     if (approvalId) {
       return {
         allow: true,
-        settle: async ({ ok }) => {
-          await deps.recordOutcome?.(approvalId, ok);
+        settle: async ({ ok, sent }) => {
+          await deps.recordOutcome?.(
+            approvalId,
+            ok,
+            ...(sent === false ? [{ sent: false as const }] : []),
+          );
         },
       };
     }

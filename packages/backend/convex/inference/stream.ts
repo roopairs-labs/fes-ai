@@ -540,6 +540,7 @@ export async function runAssistantTurn(
         fetchSupermemoryPromptContext({
           containerTag: memoryContainerTag,
           query: requestInfo.latestUserText,
+          beforeRequest: () => access.allowed(),
         }),
         MEMORY_LOOKUP_TIMEOUT_MS,
       )
@@ -1783,7 +1784,10 @@ export async function runAssistantTurn(
           stopStopPoll();
           const generationDurationMs = Date.now() - generationStartedAt;
           timings.mark("providerDone");
-          if (stopped) {
+          // A user stop drops the paint here. Access that ended while a priced
+          // response was already arriving falls through instead: keepImages
+          // below is false, so nothing is stored, but the known cost bills.
+          if (stopped && !accessEnded) {
             await persistStopped();
             timings.mark("stopped");
             const performanceSnapshot = timings.snapshot();
@@ -2040,10 +2044,11 @@ export async function runAssistantTurn(
               }
               approvalRequested = true;
             },
-            recordOutcome: async (approvalId, ok) => {
+            recordOutcome: async (approvalId, ok, detail) => {
               await runMutation(internal.agentApprovals.recordApprovalOutcome, {
                 approvalId: approvalId as Id<"agentApprovals">,
                 ok,
+                ...(detail ? { sent: detail.sent } : {}),
               });
             },
             onBlocked: (action, reason) =>
@@ -2584,8 +2589,10 @@ export async function runAssistantTurn(
                     containerTag: memoryContainerTag,
                     query,
                     excludeThreadId: requestInfo.threadId,
+                    beforeRequest: () => access.allowed(),
                   });
                 } catch (error) {
+                  if (isAccessDenial(error)) throw error;
                   console.warn(
                     "Supermemory chat search failed; falling back to keyword search",
                     error instanceof Error ? error.message : error,
@@ -3402,7 +3409,9 @@ export async function runAssistantTurn(
           await access.allowed();
         }
 
-        if (stopped) {
+        // Settles a stopped turn: a user stop, or access that ended (then
+        // persistStopped writes the notice instead of a stopped reply).
+        const settleStopped = async () => {
           await finalizeOpenDocStreams();
           await finalizeOpenHtmlStreams();
           await persistStopped();
@@ -3435,6 +3444,9 @@ export async function runAssistantTurn(
           // that finished.
           await scheduleFinalize(generationDurationMs);
           timings.log("stopped", true);
+        };
+        if (stopped) {
+          await settleStopped();
           return;
         }
 
@@ -3500,6 +3512,13 @@ export async function runAssistantTurn(
           // A repair is one or two more paid requests on top of the turn that
           // needed repairing — including the ones that came back empty.
           meter.recordSideCall(repair.usage);
+          // The gate refused a repair request (access ended mid-repair): the
+          // usage above still bills, and the turn ends with the notice instead
+          // of the hand-written fallback.
+          if (access.denied) {
+            await settleStopped();
+            return;
+          }
           // Braintrust had no idea any of this happened: the turn's spans were
           // all green and its `error` was empty, because nothing ever threw.
           // Say it plainly on the root span instead — an empty reply is the

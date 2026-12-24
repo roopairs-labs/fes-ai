@@ -569,6 +569,23 @@ describe("approve while generating, and the run's outcome (item 7)", () => {
     const card = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases?.[0];
     expect(card).toMatchObject({ decision: "approved", outcome: "executed" });
   });
+
+  test("an approval consumed but never sent (access ended first) reads cancelled, not used", async () => {
+    const { t, request, decide, consume, assistantId } = await setup();
+    const approvalId = await request();
+    await decide(approvalId);
+    expect(await consume()).toBe(approvalId);
+    await t.mutation(internal.agentApprovals.recordApprovalOutcome, {
+      approvalId,
+      ok: false,
+      sent: false,
+    });
+    const card = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases?.[0];
+    expect(card).toMatchObject({ decision: "approved", outcome: "cancelled" });
+    const row = await t.run((ctx) => ctx.db.get(approvalId));
+    expect(row?.status).toBe("revoked");
+    expect(row?.outcome).toBeUndefined();
+  });
 });
 
 describe("idempotency keys", () => {

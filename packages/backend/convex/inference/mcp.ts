@@ -1,6 +1,7 @@
 import { jsonSchema, tool, type Tool } from "ai";
 
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
+import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import {
   createMcpFailureDiagnostic,
   diagnosticFromHttpResponse,
@@ -71,8 +72,9 @@ export type McpCallRequest = {
 export type McpCallDecision =
   | {
       allow: true;
-      /** Told how the call went, once it has. */
-      settle?: (result: { ok: boolean }) => Promise<void>;
+      /** Told how the call went, once it has. `sent: false` means it never
+       *  went out (the user lost access first). */
+      settle?: (result: { ok: boolean; sent?: false }) => Promise<void>;
     }
   | { allow: false; message: string };
 
@@ -141,6 +143,10 @@ async function readRpcMessage(
 
 const MAX_REDIRECTS = 3;
 
+/** Asked right before each MCP request and redirect hop; false means the
+ *  user lost access, nothing more is sent and AccessEndedError is thrown. */
+export type McpBeforeRequest = () => Promise<boolean>;
+
 /**
  * POST to a server without ever carrying its headers to another origin. Fetch
  * keeps custom headers like `x-api-key` across a 307, so redirects are taken
@@ -148,9 +154,14 @@ const MAX_REDIRECTS = 3;
  * hop anywhere else fails. Secrets and the URL safety check both stay on the
  * origin the user saved.
  */
-async function mcpFetch(url: string, init: RequestInit): Promise<Response> {
+async function mcpFetch(
+  url: string,
+  init: RequestInit,
+  beforeRequest?: McpBeforeRequest,
+): Promise<Response> {
   let current = new URL(url);
   for (let hop = 0; ; hop += 1) {
+    if (beforeRequest && !(await beforeRequest())) throw new AccessEndedError();
     const res = await fetch(current, { ...init, redirect: "manual" });
     const location =
       res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
@@ -173,6 +184,7 @@ async function handshake(
   url: string,
   headers: McpHeader[],
   signal: AbortSignal,
+  beforeRequest?: McpBeforeRequest,
 ): Promise<string | undefined> {
   // Both list + call routes start here, so this one guard covers every JSON-RPC
   // fetch against a server URL (https + non-internal host).
@@ -191,7 +203,7 @@ async function handshake(
         clientInfo: { name: "whirl", version: "1.0.0" },
       },
     }),
-  });
+  }, beforeRequest);
   if (!initRes.ok) {
     throw new McpFailureError(
       await diagnosticFromHttpResponse("initialize", initRes),
@@ -219,8 +231,9 @@ async function handshake(
         jsonrpc: "2.0",
         method: "notifications/initialized",
       }),
-    });
-  } catch {
+    }, beforeRequest);
+  } catch (error) {
+    if (error instanceof AccessEndedError) throw error;
     // Ignore — the next request will surface any real connection problem.
   }
 
@@ -237,16 +250,17 @@ function withTimeout(): { signal: AbortSignal; done: () => void } {
 export async function mcpListTools(
   url: string,
   headers: McpHeader[],
+  { beforeRequest }: { beforeRequest?: McpBeforeRequest } = {},
 ): Promise<McpToolDef[]> {
   const { signal, done } = withTimeout();
   try {
-    const sessionId = await handshake(url, headers, signal);
+    const sessionId = await handshake(url, headers, signal, beforeRequest);
     const res = await mcpFetch(url, {
       method: "POST",
       headers: baseHeaders(headers, sessionId),
       signal,
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
-    });
+    }, beforeRequest);
     if (!res.ok) {
       throw new McpFailureError(
         await diagnosticFromHttpResponse("tools/list", res),
@@ -290,6 +304,7 @@ export async function mcpListTools(
     }
     return defs;
   } catch (error) {
+    if (error instanceof AccessEndedError) throw error;
     throw new McpFailureError(
       withMcpOperation(
         diagnosticFromThrownError("tools/list", error),
@@ -349,11 +364,14 @@ export async function mcpCallTool(
   headers: McpHeader[],
   toolName: string,
   args: unknown,
-  { maxChars = MAX_TOOL_RESULT_CHARS }: { maxChars?: number } = {},
+  {
+    maxChars = MAX_TOOL_RESULT_CHARS,
+    beforeRequest,
+  }: { maxChars?: number; beforeRequest?: McpBeforeRequest } = {},
 ): Promise<McpCallResult> {
   const { signal, done } = withTimeout();
   try {
-    const sessionId = await handshake(url, headers, signal);
+    const sessionId = await handshake(url, headers, signal, beforeRequest);
     const res = await mcpFetch(url, {
       method: "POST",
       headers: baseHeaders(headers, sessionId),
@@ -364,7 +382,7 @@ export async function mcpCallTool(
         method: "tools/call",
         params: { name: toolName, arguments: args ?? {} },
       }),
-    });
+    }, beforeRequest);
     if (!res.ok) {
       throw new McpFailureError(
         await diagnosticFromHttpResponse(toolName, res),
@@ -400,6 +418,7 @@ export async function mcpCallTool(
       truncated,
     };
   } catch (error) {
+    if (error instanceof AccessEndedError) throw error;
     throw new McpFailureError(
       withMcpOperation(
         diagnosticFromThrownError(toolName, error),
@@ -553,7 +572,9 @@ export function createMcpGatewayTools({
     const key = server.id ?? server.name;
     const existing = listings.get(key);
     if (existing) return existing;
-    const listing = mcpListTools(server.url, server.headers);
+    const listing = mcpListTools(server.url, server.headers, {
+      beforeRequest: dispatchAllowed,
+    });
     listings.set(key, listing);
     listing.catch(() => listings.delete(key));
     return listing;
@@ -653,6 +674,8 @@ export function createMcpGatewayTools({
           ? `${body.slice(0, MAX_TOOL_RESULT_CHARS)}\n[listing truncated]`
           : body;
       } catch (error) {
+        // Access ended mid-handshake: not a server fault, so no error row.
+        if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
         const diagnostic = withMcpIntegration(
           diagnosticFromThrownError("tools/list", error),
           server.name,
@@ -776,7 +799,8 @@ export function createMcpGatewayTools({
       if (!(await dispatchAllowed())) return ACCESS_ENDED_TOOL_RESULT;
       try {
         def = (await listServerTools(server)).find((d) => d.name === toolName);
-      } catch {
+      } catch (error) {
+        if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
         return fail(
           server.name,
           createMcpFailureDiagnostic({
@@ -801,7 +825,9 @@ export function createMcpGatewayTools({
           }),
         );
       }
-      let settle: ((result: { ok: boolean }) => Promise<void>) | undefined;
+      let settle:
+        | ((result: { ok: boolean; sent?: false }) => Promise<void>)
+        | undefined;
       if (authorize) {
         const decision = await authorize({
           server,
@@ -813,14 +839,21 @@ export function createMcpGatewayTools({
         if (!decision.allow) return decision.message;
         settle = decision.settle;
       }
-      // Re-read access after any approval was consumed, right at dispatch.
-      if (!(await dispatchAllowed())) return ACCESS_ENDED_TOOL_RESULT;
+      // Access ended before tools/call went out (checked here, after any
+      // approval was consumed, and again at every transport hop): a consumed
+      // approval is closed as cancelled, since nothing was sent.
+      const endedBeforeSend = async () => {
+        await settle?.({ ok: false, sent: false });
+        return ACCESS_ENDED_TOOL_RESULT;
+      };
+      if (!(await dispatchAllowed())) return endedBeforeSend();
       try {
         const result = await mcpCallTool(
           server.url,
           server.headers,
           toolName,
           args,
+          { beforeRequest: dispatchAllowed },
         );
         await settle?.({ ok: !result.isError });
         if (result.failure && isAuthFailure(result.failure)) {
@@ -839,6 +872,7 @@ export function createMcpGatewayTools({
         });
         return result.text;
       } catch (error) {
+        if (isAccessDenial(error)) return endedBeforeSend();
         const diagnostic = withMcpIntegration(
           diagnosticFromThrownError(toolName, error),
           server.name,
@@ -888,6 +922,7 @@ export function createMcpGatewayTools({
         toolLines: defs.slice(0, MAX_MCP_TOOLS).map(formatToolLine),
       };
     } catch (error) {
+      if (isAccessDenial(error)) return null;
       const diagnostic = withMcpIntegration(
         diagnosticFromThrownError("tools/list", error),
         server.name,

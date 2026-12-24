@@ -188,6 +188,39 @@ describe("HTML and React artifacts", () => {
     expect(await t.run((ctx) => ctx.db.query("artifactBindingCache").collect())).toEqual([]);
   });
 
+  async function streamingInlineReact(t: T) {
+    const seeded = await seed(t);
+    const { htmlId } = await t.mutation(internal.html.createStreamingHtml, {
+      threadId: seeded.threadId,
+      userId: "bob",
+      kind: "inline",
+      runtime: "react",
+    });
+    await t.run((ctx) =>
+      ctx.db.patch(seeded.assistantId, {
+        phases: [{ kind: "html", op: "create", mode: "inline", pending: true, htmlId, contentOffset: 0 }],
+      }),
+    );
+    return { ...seeded, htmlId };
+  }
+
+  test("a removed member's streaming React artifact is not promoted to the side panel", async () => {
+    const t = setup();
+    const { seat, assistantId, htmlId } = await streamingInlineReact(t);
+    await t.run((ctx) => ctx.db.patch(seat, { status: "removed" }));
+    await t.mutation(internal.inference.promoteStreamingArtifactToFull, { assistantId, htmlId });
+    expect((await t.run((ctx) => ctx.db.get(htmlId)))?.kind).toBe("inline");
+    expect((await t.run((ctx) => ctx.db.get(assistantId)))?.phases?.[0]).toMatchObject({ mode: "inline" });
+  });
+
+  test("still a member: promotion moves the row and its card together", async () => {
+    const t = setup();
+    const { assistantId, htmlId } = await streamingInlineReact(t);
+    await t.mutation(internal.inference.promoteStreamingArtifactToFull, { assistantId, htmlId });
+    expect((await t.run((ctx) => ctx.db.get(htmlId)))?.kind).toBe("full");
+    expect((await t.run((ctx) => ctx.db.get(assistantId)))?.phases?.[0]).toMatchObject({ mode: "full" });
+  });
+
   test("still a member: finalize writes the body", async () => {
     const t = setup();
     const { threadId } = await seed(t);

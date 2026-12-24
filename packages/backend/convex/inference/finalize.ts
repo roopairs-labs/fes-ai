@@ -297,9 +297,10 @@ export async function finalizeAssistantTurn(
   // Billing above settles regardless; what follows sends the user's data
   // to providers (Supermemory, the compaction model), so it only runs while
   // they still have access. A failed read counts as no access.
+  const access = accessGateFor(ctx, args.customerId);
   const stillAllowed =
     args.memoryActive || (args.isPaid && !args.incognito)
-      ? await accessGateFor(ctx, args.customerId).allowed()
+      ? await access.allowed()
       : false;
 
   if (args.memoryActive && stillAllowed) {
@@ -320,6 +321,9 @@ export async function finalizeAssistantTurn(
           model: modelKey,
           createdAt: Date.now(),
         },
+        // Re-read right before the POST itself, so a removal during the
+        // settings call above still sends nothing.
+        beforeRequest: () => access.allowed(),
       }).then(() => true),
     );
     if (saved !== undefined) {

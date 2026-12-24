@@ -151,6 +151,26 @@ describe("thread compaction", () => {
   });
 });
 
+/** Removes the member while Supermemory's settings PATCH is in flight: after
+ *  every earlier access check passed, right before the document POST. Fresh
+ *  modules so the once-per-isolate settings call really happens. */
+function revokeDuringSettingsCall(t: T, seat: Id<"memberships">) {
+  vi.resetModules();
+  const sent: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      sent.push(url);
+      if (url.includes("/v3/settings")) {
+        await t.run((ctx) => ctx.db.patch(seat, { status: "removed" }));
+      }
+      return Response.json({ id: "ok" });
+    }),
+  );
+  return sent;
+}
+
 describe("memory sync", () => {
   test("a removed member's run uploads nothing and ends failed", async () => {
     const t = setup();
@@ -221,6 +241,29 @@ describe("memory sync", () => {
     expect(uploads).toHaveLength(1);
     expect((await t.run((ctx) => ctx.db.get(runId)))?.status).toBe("failed");
   });
+
+  test("removed between the transcript read and the upload: the POST never goes out", async () => {
+    const t = setup();
+    const { seat } = await seed(t);
+    const runId = await t.run((ctx) =>
+      ctx.db.insert("memoryIndexRuns", {
+        userId: "bob",
+        status: "running",
+        startedAt: Date.now(),
+        cutoff: 0,
+        totalThreads: 0,
+        processedThreads: 0,
+        addedCount: 0,
+      }),
+    );
+    const sent = revokeDuringSettingsCall(t, seat);
+    await t.action(internal.memoryIndex.processRun, { runId });
+    expect(sent.some((url) => url.includes("/v3/settings"))).toBe(true);
+    expect(sent.filter((url) => url.includes("/v3/documents"))).toEqual([]);
+    const run = await t.run((ctx) => ctx.db.get(runId));
+    expect(run?.status).toBe("failed");
+    expect(run?.addedCount).toBe(0);
+  });
 });
 
 describe("post-turn finalize", () => {
@@ -254,6 +297,18 @@ describe("post-turn finalize", () => {
     await t.action(internal.inference.finalizeAssistantTurn, finalizeArgs(threadId, assistantId));
     expect(urls(fetch).filter((url) => url.includes("supermemory"))).toEqual([]);
     expect((await t.run((ctx) => ctx.db.get(threadId)))?.compactionStatus).toBeUndefined();
+    const charges = await t.run((ctx) => ctx.db.query("usageCharges").collect());
+    expect(charges).toHaveLength(1);
+    expect(charges[0]).toMatchObject({ customerId: "bob", source: "assistant_turn" });
+  });
+
+  test("removed during the memory write's settings call: no document POST, billing still settles", async () => {
+    const t = setup();
+    const { seat, threadId, assistantId } = await seed(t);
+    const sent = revokeDuringSettingsCall(t, seat);
+    await t.action(internal.inference.finalizeAssistantTurn, finalizeArgs(threadId, assistantId));
+    expect(sent.some((url) => url.includes("/v3/settings"))).toBe(true);
+    expect(sent.filter((url) => url.includes("/v3/documents"))).toEqual([]);
     const charges = await t.run((ctx) => ctx.db.query("usageCharges").collect());
     expect(charges).toHaveLength(1);
     expect(charges[0]).toMatchObject({ customerId: "bob", source: "assistant_turn" });

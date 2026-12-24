@@ -1,4 +1,10 @@
+import { AccessEndedError } from "./membership/accessGate";
+
 const SUPERMEMORY_API_BASE = "https://api.supermemory.ai";
+
+/** Asked right before a request goes out; false means the user lost access
+ *  and nothing is sent (the request throws AccessEndedError). */
+export type BeforeRequest = () => Promise<boolean>;
 
 const SETTINGS_BODY = {
   shouldLLMFilter: true,
@@ -119,11 +125,14 @@ export async function supermemoryRequest<T>({
   path,
   method,
   body,
+  beforeRequest,
 }: {
   path: string;
   method: "GET" | "PATCH" | "POST" | "DELETE";
   body?: Record<string, unknown>;
+  beforeRequest?: BeforeRequest;
 }): Promise<T> {
+  if (beforeRequest && !(await beforeRequest())) throw new AccessEndedError();
   const response = await fetch(`${SUPERMEMORY_API_BASE}${path}`, {
     method,
     headers: {
@@ -162,9 +171,11 @@ export async function ensureSupermemorySettings() {
 export async function fetchSupermemoryPromptContext({
   containerTag,
   query,
+  beforeRequest,
 }: {
   containerTag: string;
   query: string;
+  beforeRequest?: BeforeRequest;
 }): Promise<SupermemoryPromptContext> {
   // No ensureSupermemorySettings() here: the settings body only shapes
   // ingestion filtering, and this lookup races a timeout on the hot prompt
@@ -173,6 +184,7 @@ export async function fetchSupermemoryPromptContext({
   const response = await supermemoryRequest<SupermemoryProfileResponse>({
     path: "/v4/profile",
     method: "POST",
+    beforeRequest,
     body: {
       containerTag,
       ...(q ? { q: truncate(q, MAX_QUERY_CHARS) } : {}),
@@ -191,11 +203,14 @@ export async function addSupermemoryDocument({
   content,
   customId,
   metadata,
+  beforeRequest,
 }: {
   containerTag: string;
   content: string;
   customId?: string;
   metadata?: SupermemoryMetadata;
+  /** The owner's access, re-read right before the upload itself. */
+  beforeRequest: BeforeRequest;
 }) {
   const trimmed = content.trim();
   if (!trimmed) return;
@@ -204,6 +219,7 @@ export async function addSupermemoryDocument({
   await supermemoryRequest({
     path: "/v3/documents",
     method: "POST",
+    beforeRequest,
     body: {
       content: truncate(trimmed, MAX_DOCUMENT_CHARS),
       containerTag,

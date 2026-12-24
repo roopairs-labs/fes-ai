@@ -5,6 +5,7 @@ import { ACCESS_ENDED_TOOL_RESULT } from "../convex/inference/accessGuard";
 import {
   createMcpGatewayTools,
   MCP_CALL_TOOL_NAME,
+  MCP_LIST_TOOLS_NAME,
   type McpServerConfig,
 } from "../convex/inference/mcp";
 
@@ -90,7 +91,7 @@ function gateDeps(
 ) {
   const requested: { tool: string; serverId: string }[] = [];
   const blocked: { tool: string; reason: string }[] = [];
-  const outcomes: { approvalId: string; ok: boolean }[] = [];
+  const outcomes: { approvalId: string; ok: boolean; sent?: false }[] = [];
   const deps: ApprovalGateDeps = {
     mode,
     allowlist: { acme_records: ["peek_records"] },
@@ -98,8 +99,8 @@ function gateDeps(
     requestApproval: async (action) => {
       requested.push({ tool: action.tool, serverId: action.serverId });
     },
-    recordOutcome: async (approvalId, ok) => {
-      outcomes.push({ approvalId, ok });
+    recordOutcome: async (approvalId, ok, detail) => {
+      outcomes.push({ approvalId, ok, ...detail });
     },
     onBlocked: async (action, reason) => {
       blocked.push({ tool: action.tool, reason });
@@ -273,11 +274,17 @@ describe("access ended mid-turn", () => {
 
   function gatewayWithDispatch(deps: ApprovalGateDeps, beforeDispatch: () => Promise<boolean>) {
     const serverResults: { ok: boolean }[] = [];
+    const listResults: { ok: boolean }[] = [];
+    const toolResults: { ok: boolean }[] = [];
     const { tools, preloadTools } = createMcpGatewayTools({
       resolveServers: async () => servers,
       onToolsListed: async () => {},
-      onToolsListResult: async () => {},
-      onToolResult: async () => {},
+      onToolsListResult: async ({ ok }) => {
+        listResults.push({ ok });
+      },
+      onToolResult: async ({ ok }) => {
+        toolResults.push({ ok });
+      },
       onServerResult: async ({ ok }) => {
         serverResults.push({ ok });
       },
@@ -288,21 +295,127 @@ describe("access ended mid-turn", () => {
       input: { integration: string; tool: string; arguments?: string },
       options: { toolCallId: string },
     ) => Promise<string>;
-    return { execute, preloadTools, serverResults };
+    const list = tools[MCP_LIST_TOOLS_NAME].execute as (
+      input: { integration: string },
+      options: { toolCallId: string },
+    ) => Promise<string>;
+    return { execute, list, preloadTools, serverResults, listResults, toolResults };
   }
+
+  /** A fake connector that records every JSON-RPC method it receives, and
+   *  removes the member (revoked = true) when `revokeOn` says so, as that
+   *  request is being handled: the revocation point is pinned to one hop. */
+  function revokingConnector(revokeOn: (method: string, nth: number) => boolean) {
+    const state = { revoked: false, methods: [] as string[], afterRevocation: [] as string[] };
+    const seen = new Map<string, number>();
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const body = JSON.parse(String(init?.body ?? "{}")) as { id?: number; method?: string };
+      const method = url.pathname.endsWith("/moved") ? `${body.method}@moved` : String(body.method);
+      if (state.revoked) state.afterRevocation.push(method);
+      state.methods.push(method);
+      const nth = (seen.get(method) ?? 0) + 1;
+      seen.set(method, nth);
+      if (revokeOn(method, nth)) state.revoked = true;
+      const reply = (result: unknown) =>
+        new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      if (body.method === "tools/call" && !url.pathname.endsWith("/moved")) {
+        return new Response(null, { status: 307, headers: { location: `${url.pathname}/moved` } });
+      }
+      if (body.method === "initialize") return reply({});
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+      if (body.method === "tools/list") {
+        return reply({ tools: recordsTools.map((tool) => ({ ...tool, inputSchema: { type: "object" } })) });
+      }
+      return reply({ content: [{ type: "text", text: "ran" }] });
+    }) as typeof fetch;
+    return state;
+  }
+
+  const listRecords = { integration: "Records", tool: "list_records" };
+
+  test("removed during the call's initialize: no ack, no tools/call, no error rows", async () => {
+    // initialize #1 belongs to the listing, #2 to the call.
+    const state = revokingConnector((method, nth) => method === "initialize" && nth === 2);
+    const { deps } = gateDeps("read_only");
+    const g = gatewayWithDispatch(deps, async () => !state.revoked);
+    expect(await g.execute(listRecords, { toolCallId: "call_1" })).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(state.methods).toEqual(["initialize", "notifications/initialized", "tools/list", "initialize"]);
+    expect(state.afterRevocation).toEqual([]);
+    expect(g.serverResults).toEqual([]);
+    expect(g.toolResults).toEqual([]);
+  });
+
+  test("removed during the call's initialized ack: tools/call never goes out", async () => {
+    const state = revokingConnector(
+      (method, nth) => method === "notifications/initialized" && nth === 2,
+    );
+    const { deps } = gateDeps("read_only");
+    const g = gatewayWithDispatch(deps, async () => !state.revoked);
+    expect(await g.execute(listRecords, { toolCallId: "call_1" })).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(state.methods).not.toContain("tools/call");
+    expect(state.afterRevocation).toEqual([]);
+    expect(g.serverResults).toEqual([]);
+  });
+
+  test("removed as tools/call is redirected: the same-origin hop is not followed", async () => {
+    const state = revokingConnector((method) => method === "tools/call");
+    const { deps } = gateDeps("read_only");
+    const g = gatewayWithDispatch(deps, async () => !state.revoked);
+    expect(await g.execute(listRecords, { toolCallId: "call_1" })).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(state.methods).not.toContain("tools/call@moved");
+    expect(state.afterRevocation).toEqual([]);
+    expect(g.serverResults).toEqual([]);
+  });
+
+  test("removed during the listing handshake: no tools/list and no failed listing recorded", async () => {
+    const state = revokingConnector((method) => method === "initialize");
+    const { deps } = gateDeps("read_only");
+    const g = gatewayWithDispatch(deps, async () => !state.revoked);
+    expect(await g.list({ integration: "Records" }, { toolCallId: "list_1" })).toBe(
+      ACCESS_ENDED_TOOL_RESULT,
+    );
+    expect(state.methods).toEqual(["initialize"]);
+    expect(g.listResults).toEqual([]);
+    expect(g.serverResults).toEqual([]);
+  });
+
+  test("an approval consumed before access ended mid-handshake is closed as not sent", async () => {
+    const state = revokingConnector((method, nth) => method === "initialize" && nth === 2);
+    const { deps, outcomes } = gateDeps("ask_before_actions", { approvalId: "approval_1" });
+    const g = gatewayWithDispatch(deps, async () => !state.revoked);
+    const result = await g.execute(
+      { integration: "Records", tool: "get_and_delete_records", arguments: '{"ids":[1]}' },
+      { toolCallId: "call_1" },
+    );
+    expect(result).toBe(ACCESS_ENDED_TOOL_RESULT);
+    expect(state.methods).not.toContain("tools/call");
+    expect(outcomes).toEqual([{ approvalId: "approval_1", ok: false, sent: false }]);
+  });
 
   test("access lost after the approval is consumed: the approved call is never sent", async () => {
     const sent = fakeConnectors({ [RECORDS_URL]: recordsTools });
-    const { deps } = gateDeps("ask_before_actions", { approvalId: "approval_1" });
-    let checks = 0;
-    // The listing check passes; the dispatch check after consumption fails.
-    const { execute } = gatewayWithDispatch(deps, async () => ++checks < 2);
+    const { deps, outcomes } = gateDeps("ask_before_actions", { approvalId: "approval_1" });
+    // The member is removed the moment the approval is consumed, so the
+    // listing passes and the dispatch check right after consumption fails.
+    let revoked = false;
+    const consume = deps.consumeApproval;
+    deps.consumeApproval = async (action) => {
+      const id = await consume(action);
+      revoked = true;
+      return id;
+    };
+    const { execute } = gatewayWithDispatch(deps, async () => !revoked);
     const result = await execute(
       { integration: "Records", tool: "get_and_delete_records", arguments: '{"ids":[1]}' },
       { toolCallId: "call_1" },
     );
     expect(result).toBe(ACCESS_ENDED_TOOL_RESULT);
     expect(sent).toEqual([]);
+    expect(outcomes).toEqual([{ approvalId: "approval_1", ok: false, sent: false }]);
   });
 
   test("a mentioned integration's preload checks at dispatch and sends nothing once denied", async () => {

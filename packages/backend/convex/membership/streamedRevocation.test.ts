@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -101,16 +101,32 @@ function fakeOpenRouter(t: T, seat: Id<"memberships">, firstStep: () => Response
       }
       return toolCallStep("calculate", ['{"expression":"2+2"}']);
     }
-    // Titles and anything else: refused, so nothing depends on them.
-    return new Response("not expected", { status: 500 });
+    // Titles and anything else: refused (400, so not retried after a
+    // backoff the held clock would never reach), so nothing depends on them.
+    return new Response("not expected", { status: 400 });
   });
   vi.stubGlobal("fetch", fetch);
   return { chatSteps, afterRevocation };
 }
 
+// Load the turn's module graph once, outside any timer pump: convex-test's
+// pumps are MessageChannel turns, far quicker than a cold module load, so a
+// cold first turn could exhaust their 10,000-pump cap.
+beforeAll(async () => {
+  const entries = ["/convex/messages.ts", "/convex/inference.ts", "/convex/membership/turnAccess.ts"];
+  await Promise.all(entries.map((path) => modules[path]!()));
+}, 120_000);
+
 async function runTurn(t: T) {
   await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "write me a cooler plan" });
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  // The fake clock stands still (only timers already due run), so neither
+  // the 400 ms stop poll nor the 5 s access poll can fire: the guard under
+  // test, with the revocation pinned inside the first model step, is what
+  // ends the turn. vi.runAllTimers also kept the self-rescheduling stop poll
+  // spinning convex-test's 10,000-pump cap.
+  const startedAt = Date.now();
+  await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0));
+  expect(Date.now()).toBe(startedAt);
   return await t.run(async (ctx) => {
     const messages = await ctx.db.query("messages").collect();
     return {

@@ -1,4 +1,4 @@
-import { supermemoryRequest } from "./supermemory";
+import { supermemoryRequest, type BeforeRequest } from "./supermemory";
 
 /**
  * Semantic search over the conversation transcripts Whirl stores in
@@ -79,14 +79,17 @@ export async function searchSupermemoryConversations({
   containerTag,
   query,
   excludeThreadId,
+  beforeRequest,
 }: {
   containerTag: string;
   query: string;
   excludeThreadId?: string;
+  beforeRequest?: BeforeRequest;
 }): Promise<SupermemoryChatHit[]> {
   const response = await supermemoryRequest<{ results?: unknown }>({
     path: "/v3/search",
     method: "POST",
+    beforeRequest,
     body: {
       q: query,
       containerTags: [containerTag],

@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -82,6 +82,30 @@ async function lastAssistant(t: T) {
   );
 }
 
+/**
+ * Runs the scheduled turn and its follow-ups with explicit clock steps
+ * instead of vi.runAllTimers, which kept firing the turn's self-rescheduling
+ * 400 ms stop poll on every pump. Steps run inside convex-test's pump
+ * callback, so timer callbacks keep its context. The clock moves at most
+ * `maxFakeMs` (default: not at all, only timers already due run).
+ */
+async function settleTurn(t: T, { maxFakeMs = 0, stepMs = 20 } = {}) {
+  let budget = maxFakeMs;
+  await t.finishAllScheduledFunctions(() => {
+    const step = Math.min(stepMs, budget);
+    budget -= step;
+    vi.advanceTimersByTime(step);
+  });
+}
+
+// Load the turn's module graph once, outside any timer pump: convex-test's
+// pumps are MessageChannel turns, far quicker than a cold module load on a
+// busy parallel run, so a cold first turn could exhaust their 10,000 cap.
+beforeAll(async () => {
+  const entries = ["/convex/messages.ts", "/convex/inference.ts", "/convex/membership/turnAccess.ts"];
+  await Promise.all(entries.map((path) => modules[path]!()));
+}, 120_000);
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubEnv("FES_ACCESS_MODE", "invite_only");
@@ -122,7 +146,7 @@ describe("scheduled chat turn", () => {
     await removeSeat(t, seat);
     const fetch = recordFetches();
 
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await settleTurn(t);
 
     expect(chatTurnRequests(fetch)).toHaveLength(0);
     // Nothing else either: no title call, no tool or memory traffic.
@@ -138,7 +162,8 @@ describe("scheduled chat turn", () => {
     await t.withIdentity(plain("zed")).mutation(api.messages.sendUserMessage, { content: "hi" });
     const fetch = recordFetches();
 
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    // The refused model request is retried with backoff: let the clock run.
+    await settleTurn(t, { maxFakeMs: Infinity, stepMs: 1_000 });
 
     // The turn went on to the model (which our fake network refuses).
     expect(chatTurnRequests(fetch).length).toBeGreaterThan(0);

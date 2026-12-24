@@ -65,7 +65,7 @@ import {
   weatherDayValidator,
   weatherHourValidator,
 } from "./validators";
-import { httpAction } from "./membership/guard";
+import { httpAction, isStillAllowed } from "./membership/guard";
 
 const SUPERMEMORY_ATTACHMENT_TEXT_BUDGET = 12_000;
 
@@ -1660,7 +1660,10 @@ export const promoteStreamingArtifactToFull = internalMutation({
   },
   handler: async (ctx, { assistantId, htmlId }) => {
     const row = await ctx.db.get(htmlId);
-    if (row && row.kind !== "full") {
+    // Called off the model stream, outside any tool call: re-read the owner's
+    // seat in this transaction, before either write.
+    if (!row || !(await isStillAllowed(ctx, row.userId))) return;
+    if (row.kind !== "full") {
       await ctx.db.patch(htmlId, { kind: "full" });
     }
 

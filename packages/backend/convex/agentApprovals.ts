@@ -308,12 +308,22 @@ export const consumeApproval = internalMutation({
   },
 });
 
-/** How an approved call went, for its card and later turns' history. */
+/** How an approved call went, for its card and later turns' history.
+ *  `sent: false`: the approval was consumed but the call never went out
+ *  (the user lost access first), so the card reads cancelled, not used. */
 export const recordApprovalOutcome = internalMutation({
-  args: { approvalId: v.id("agentApprovals"), ok: v.boolean() },
-  handler: async (ctx, { approvalId, ok }) => {
+  args: {
+    approvalId: v.id("agentApprovals"),
+    ok: v.boolean(),
+    sent: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { approvalId, ok, sent }) => {
     const row = await ctx.db.get(approvalId);
     if (!row) return null;
+    if (sent === false) {
+      await revoke(ctx, row, "cancelled");
+      return null;
+    }
     const outcome = ok ? "executed" : "failed";
     await ctx.db.patch(approvalId, { outcome });
     await patchCard(ctx, row, { outcome });
