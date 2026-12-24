@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import { MAX_MCP_SERVERS_PER_USER } from "../mcpServers";
@@ -12,6 +12,42 @@ import schema from "../schema";
    other users are unaffected. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
+
+// Run in invite_only with seated users, so the cap is checked behind the
+// real access gate.
+beforeEach(() => {
+  vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+  vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+function setup() {
+  const t = convexTest(schema, modules);
+  return t;
+}
+
+async function seat(t: ReturnType<typeof convexTest>, userId: string) {
+  await t.run(async (ctx) => {
+    const now = Date.now();
+    const workspaceId = await ctx.db.insert("workspaces", {
+      name: "Acme HVAC",
+      ownerUserId: userId,
+      createdAt: now,
+      kind: "company",
+    });
+    await ctx.db.insert("memberships", {
+      workspaceId,
+      userId,
+      email: `${userId}@acme.test`,
+      role: "owner",
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+}
 
 async function fill(t: ReturnType<typeof convexTest>, userId: string, count: number) {
   await t.run(async (ctx) => {
@@ -38,13 +74,15 @@ const add = (t: ReturnType<typeof convexTest>, subject: string) =>
 
 describe("MCP servers per user", () => {
   test("adding below the cap works", async () => {
-    const t = convexTest(schema, modules);
+    const t = setup();
+    await seat(t, "bob");
     await fill(t, "bob", MAX_MCP_SERVERS_PER_USER - 1);
     await expect(add(t, "bob")).resolves.toBeTruthy();
   });
 
   test("adding at the cap is refused plainly", async () => {
-    const t = convexTest(schema, modules);
+    const t = setup();
+    await seat(t, "bob");
     await fill(t, "bob", MAX_MCP_SERVERS_PER_USER);
     await expect(add(t, "bob")).rejects.toThrow(
       `You can connect up to ${MAX_MCP_SERVERS_PER_USER} servers. Remove one to add another.`,
@@ -58,13 +96,15 @@ describe("MCP servers per user", () => {
   });
 
   test("another user's servers don't count", async () => {
-    const t = convexTest(schema, modules);
+    const t = setup();
+    await seat(t, "bob");
     await fill(t, "carol", MAX_MCP_SERVERS_PER_USER);
     await expect(add(t, "bob")).resolves.toBeTruthy();
   });
 
   test("a store install at the cap is refused too", async () => {
-    const t = convexTest(schema, modules);
+    const t = setup();
+    await seat(t, "bob");
     await fill(t, "bob", MAX_MCP_SERVERS_PER_USER);
     const id = await t.run(async (ctx) =>
       ctx.db.insert("integrations", {
