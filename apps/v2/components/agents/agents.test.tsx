@@ -194,7 +194,7 @@ describe("plain-chat approval card", () => {
   });
 
   test("a card from an older server with no plain words keeps the old copy", () => {
-    const { actions: _dropped, ...old } = plain;
+    const old: MessagePhase = { ...plain, actions: undefined };
     const shown = text(renderToStaticMarkup(<ApprovalCardView phase={old} />));
     expect(shown).toContain("FES AI wants to take an action");
     expect(shown).not.toContain("wants to:");
