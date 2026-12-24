@@ -1402,7 +1402,8 @@ export const getThreadArtifacts = queryGeneric({
         id: h._id as string,
         title: h.title?.trim() || "Visualization",
         kind: h.kind as "inline" | "full",
-        shortId: owner ? ((h.shortId ?? null) as string | null) : null,
+        // Incognito chats' links never open (getSharedArtifact), so no token.
+        shortId: owner && !thread.incognito ? ((h.shortId ?? null) as string | null) : null,
         updatedAt: h.updatedAt as number,
       }));
 

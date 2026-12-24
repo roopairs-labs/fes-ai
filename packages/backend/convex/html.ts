@@ -58,8 +58,17 @@ export const getHtmlArtifact = query({
 
     const row = await ctx.db.get(htmlId);
     if (!row || row.userId !== identity.subject) return null;
+    // Gone with its chat (artifactParent.ts).
+    const parent = await liveParentThread(ctx, row.threadId, row.userId);
+    if (!parent) return null;
     // The body lives in its own row now; the card/panel still wants one object.
-    return { ...row, content: await readHtmlBody(ctx, row) };
+    // shortId null: an incognito chat's link never opens, so the card opens
+    // its local copy and offers no Copy link.
+    return {
+      ...row,
+      content: await readHtmlBody(ctx, row),
+      ...(parent.incognito ? { shortId: null } : {}),
+    };
   },
 });
 

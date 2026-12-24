@@ -191,7 +191,8 @@ function DocumentPanelBody({
      before tokens existed get one minted on first open, so the copy-link
      button shows up for old documents too. Best-effort. */
   useEffect(() => {
-    if (fixtures || !doc || streaming || doc.shortId) return;
+    // null: this document can't have a link (incognito chat), so don't ask.
+    if (fixtures || !doc || streaming || doc.shortId !== undefined) return;
     void ensureShareId({
       documentId: documentId as Id<"documents">,
     }).catch(() => {});

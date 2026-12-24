@@ -595,6 +595,69 @@ describe("artifacts need a live parent chat", () => {
   });
 });
 
+describe("owner views of incognito and orphaned artifacts", () => {
+  test("legacy incognito artifacts keep content for the owner but carry shortId null; orphans read as gone", async () => {
+    const { t, threadId } = await world();
+    const ids = await t.run(async (ctx) => {
+      const scratch = await ctx.db.insert("threads", { userId: "ann", title: "Scratch", createdAt: 1, updatedAt: 1, incognito: true });
+      const documentId = await ctx.db.insert("documents", {
+        threadId: scratch,
+        userId: "ann",
+        title: "Notes",
+        content: "owner notes",
+        hasContent: true,
+        status: "complete",
+        shortId: "legacydocinc",
+        updatedAt: 1,
+      });
+      const htmlId = await ctx.db.insert("htmlArtifacts", {
+        threadId: scratch,
+        userId: "ann",
+        kind: "full",
+        title: "Chart",
+        content: "<p>owner chart</p>",
+        status: "complete",
+        shortId: "legacyvizinc",
+        updatedAt: 1,
+      });
+      const gone = await ctx.db.insert("threads", { userId: "ann", title: "Gone", createdAt: 1, updatedAt: 1 });
+      const orphanDoc = await ctx.db.insert("documents", {
+        threadId: gone,
+        userId: "ann",
+        title: "Orphan",
+        content: "x",
+        hasContent: true,
+        status: "complete",
+        updatedAt: 1,
+      });
+      const orphanViz = await ctx.db.insert("htmlArtifacts", {
+        threadId: gone,
+        userId: "ann",
+        kind: "full",
+        title: "Orphan",
+        content: "<p>x</p>",
+        status: "complete",
+        updatedAt: 1,
+      });
+      await ctx.db.delete(gone);
+      return { scratch, documentId, htmlId, orphanDoc, orphanViz };
+    });
+    const ann = t.withIdentity(as("ann"));
+    const doc = await ann.query(api.documents.getDocument, { documentId: ids.documentId });
+    expect(doc).toMatchObject({ title: "Notes", content: "owner notes", shortId: null });
+    const viz = await ann.query(api.html.getHtmlArtifact, { htmlId: ids.htmlId });
+    expect(viz).toMatchObject({ title: "Chart", content: "<p>owner chart</p>", shortId: null });
+    const listed = await ann.query(api.threads.getThreadArtifacts, { threadId: ids.scratch });
+    expect(listed.documents.map((d: { title: string }) => d.title)).toEqual(["Notes"]);
+    expect(listed.visualizations).toEqual([expect.objectContaining({ title: "Chart", shortId: null })]);
+    // A normal chat's owner keeps the token.
+    const normal = await ann.query(api.threads.getThreadArtifacts, { threadId });
+    expect(normal.visualizations[0]).toMatchObject({ shortId: "legacyvisual1" });
+    expect(await ann.query(api.documents.getDocument, { documentId: ids.orphanDoc })).toBeNull();
+    expect(await ann.query(api.html.getHtmlArtifact, { htmlId: ids.orphanViz })).toBeNull();
+  });
+});
+
 describe("legacy tokens on incognito chats", () => {
   test("an old token on an incognito chat no longer redeems or forks", async () => {
     const { t } = await world();

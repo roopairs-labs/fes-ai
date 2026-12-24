@@ -212,8 +212,11 @@ function OpenInNewTabButton({
   size: 6 | 7;
 }) {
   /* An artifact that reads live data has no public page to open — it only
-     means anything running as its owner. */
+     means anything running as its owner. A React artifact without a share
+     page has only source, not a page, so nothing to open. Other artifacts
+     without a link open in the sandboxed wrapper (openHtmlArtifactInNewTab). */
   if (!live?.content || readsLiveData(live)) return null;
+  if (live.runtime === "react" && !live.shortId) return null;
   return (
     <button
       type="button"

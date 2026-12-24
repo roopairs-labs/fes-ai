@@ -29,7 +29,7 @@ export function HtmlExportButtons({
 }: {
   title: string;
   html: string;
-  shortId?: string;
+  shortId?: string | null;
   runtime?: "html" | "react";
   shareable?: boolean;
 }) {

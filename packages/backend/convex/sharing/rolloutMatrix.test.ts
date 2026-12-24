@@ -17,7 +17,8 @@ import schema from "../schema";
    $ROLLOUT_MATRIX_OUT when set, so the two runs can be diffed. The intended
    difference is the incognito share token, which stops redeeming on the
    sharing branch, along with that chat's document and visual tokens, and
-   document and visual tokens whose chat was deleted. Rerun steps: the
+   document and visual tokens whose chat was deleted; the owner's listing of
+   the incognito chat's visual loses its shortId. Rerun steps: the
    rollout-matrix README. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
@@ -397,6 +398,11 @@ test("flag-off access matrix: owners keep everything, nobody else gains anything
     expect(owner["threads:listFolderPage"]!.outcome).toBe("data");
     expect(owner["threads:getManyForCurrentUser"]!.outcome).toBe("data");
     expect(owner["threads:getForCurrentUser incognito"]!.outcome).toBe("empty");
+    // The owner still lists an incognito chat's visual, but without its dead
+    // link on the sharing branch.
+    const ownerVisuals = (owner["threads:getThreadArtifacts incognitoShared"]!.value as { visualizations: Array<{ shortId: string | null; title: string }> })
+      .visualizations;
+    expect(ownerVisuals).toEqual([expect.objectContaining({ title: "Chart incognitoShared", shortId: SHARING ? null : "vizI1" })]);
   }
 
   const out = process.env.ROLLOUT_MATRIX_OUT;

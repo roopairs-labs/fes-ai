@@ -1,4 +1,4 @@
-import { buildStandaloneHtmlDoc } from "@/lib/html-frame";
+import { buildSandboxedPreviewPage, buildStandaloneHtmlDoc } from "@/lib/html-frame";
 import { visualUrl } from "@/lib/share";
 
 /** Turn a title into a safe-ish filename stem. */
@@ -63,19 +63,21 @@ export function downloadReactArtifactSource(title: string, code: string) {
 
 /**
  * Open the artifact in a new tab. Prefers the live, shareable
- * {site}/visual/{id} page (a real URL the user can copy and send); falls
- * back to a self-contained blob for artifacts without a share token.
+ * {site}/visual/{id} page (a real URL the user can copy and send). Without a
+ * share token (incognito chats, legacy rows) it opens a fixed wrapper page
+ * whose only content is the artifact in a sandboxed iframe, never the
+ * artifact itself: a blob URL carries the app's origin.
  */
 export function openHtmlArtifactInNewTab(
   title: string,
   html: string,
-  shortId?: string,
+  shortId?: string | null,
 ) {
   if (shortId) {
     window.open(visualUrl(shortId), "_blank", "noopener,noreferrer");
     return;
   }
-  const blob = new Blob([standaloneDoc(title, html)], {
+  const blob = new Blob([buildSandboxedPreviewPage(html, title, { dark: isDark() })], {
     type: "text/html;charset=utf-8",
   });
   const url = URL.createObjectURL(blob);

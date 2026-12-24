@@ -26,7 +26,8 @@ import { join, relative } from "node:path";
    compare is not counted under procurement/, serviceRequests/ and
    modulePreferences/, or in the file workspaceModules.ts: those module records have their own permission model
    (they never grant chat access). threadUserId and threadsByUser are
-   counted everywhere. Fewer is fine (a site migrated): lower its count. */
+   counted everywhere. Counts must match exactly: a new site fails, and so
+   does a stale allowance (a site migrated: lower its count and its note). */
 
 type Counts = { compare?: number; threadUserId?: number; threadsByUser?: number };
 
@@ -40,11 +41,27 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "compaction.ts": { tag: "MIGRATE", compare: 3, threadUserId: 4 },
   "documents.ts": { tag: "MIGRATE", compare: 4 },
   "html.ts": { tag: "MIGRATE", compare: 2 },
-  "artifactData.ts": { tag: "OWNER", compare: 3 }, // live bindings run on the owner's connectors (and check the connector is still theirs)
+  // Live bindings run on the owner's connectors. compare 3: artifactBindings
+  // (the artifact is the caller's), chartBinding (the message is the
+  // caller's), connectorStillCurrent (the connector is still the caller's).
+  "artifactData.ts": { tag: "OWNER", compare: 3 },
   "turns.ts": { tag: "RESOURCE", compare: 2 }, // the poster's own MCP servers and skill installs
   "agents.ts": { tag: "RESOURCE", compare: 3 }, // the caller's own agents
 
-  "threads.ts": { tag: "OWNER", compare: 6, threadUserId: 4, threadsByUser: 6 }, // purgeIncognito, the caller's own sidebar (paged lists, folders, getForCurrentUser, getManyForCurrentUser), usage
+  // The caller's own sidebar and incognito purge.
+  // compare 7: listFolderPage (folder owner; each row's owner),
+  //   getForCurrentUser, existsForCurrentUser, getManyForCurrentUser,
+  //   setFolder (folder owner), purgeIncognito.
+  // threadUserId 5: the five thread rows among those (listFolderPage rows,
+  //   getForCurrentUser, existsForCurrentUser, getManyForCurrentUser,
+  //   purgeIncognito).
+  // threadsByUser 6: listForCurrentUser, listPage, listPinnedForCurrentUser,
+  //   runningThreadIds, setPinned, purgeIncognito.
+  // existsForCurrentUser (from main, compare 1 and threadUserId 1) is owner
+  // only on purpose while the flag is off; it must be routed through the
+  // read helper (decideThreadAccess "read") before activation (design doc,
+  // section 4.2).
+  "threads.ts": { tag: "OWNER", compare: 7, threadUserId: 5, threadsByUser: 6 },
   "messageQueue.ts": { tag: "OWNER", compare: 1 },
   "lockedThreads.ts": { tag: "OWNER", compare: 2, threadUserId: 2 },
   "userMemory.ts": { tag: "OWNER", compare: 1, threadUserId: 1 },
@@ -67,7 +84,9 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "membership/access.ts": { tag: "RESOURCE", compare: 1 },
   "membership/admin.ts": { tag: "RESOURCE", compare: 1 },
   "membership/guard.ts": { tag: "RESOURCE", compare: 2 },
-  "membership/members.ts": { tag: "RESOURCE", compare: 3 }, // seats: self checks, the caller's own row in the roster
+  // Seats, not chats. compare 3: list (the caller's own seat always lists;
+  // isYou), remove (leaving is a self removal).
+  "membership/members.ts": { tag: "RESOURCE", compare: 3 },
 };
 
 const PATTERNS: Record<keyof Counts, RegExp> = {
@@ -101,17 +120,23 @@ export function scan(source: string, file: string): Counts {
   return counts;
 }
 
-test("no new hand-written ownership decisions", () => {
-  const over: string[] = [];
+test("hand-written ownership decisions match the list exactly", () => {
+  const mismatched: string[] = [];
+  const seen = new Set<string>();
   for (const path of files(CONVEX)) {
     const file = relative(CONVEX, path).replace(/\\/g, "/");
+    seen.add(file);
     const counts = scan(readFileSync(path, "utf8"), file);
-    for (const [key, found] of Object.entries(counts) as Array<[keyof Counts, number]>) {
-      const allowed = KNOWN[file]?.[key] ?? 0;
-      if (found > allowed) over.push(`${file} ${key}: ${found} > ${allowed}`);
+    for (const key of Object.keys(PATTERNS) as Array<keyof Counts>) {
+      const found = counts[key] ?? 0;
+      const listed = KNOWN[file]?.[key] ?? 0;
+      if (found !== listed) mismatched.push(`${file} ${key}: found ${found}, listed ${listed}`);
     }
   }
-  expect(over).toEqual([]);
+  for (const file of Object.keys(KNOWN)) {
+    if (!seen.has(file)) mismatched.push(`${file}: listed but missing`);
+  }
+  expect(mismatched).toEqual([]);
 });
 
 test("the scanner sees aliases, reversed comparisons and by_user thread reads", () => {

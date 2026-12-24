@@ -60,8 +60,17 @@ export const getDocument = query({
 
     const doc = await ctx.db.get(documentId);
     if (!doc || doc.userId !== identity.subject) return null;
+    // Gone with its chat (artifactParent.ts).
+    const parent = await liveParentThread(ctx, doc.threadId, doc.userId);
+    if (!parent) return null;
     // The body lives in its own row now; the panel still wants one object.
-    return { ...doc, content: await readDocumentBody(ctx, doc) };
+    // shortId null: an incognito chat's link never opens, so the panel
+    // offers no Copy link and doesn't try to mint one.
+    return {
+      ...doc,
+      content: await readDocumentBody(ctx, doc),
+      ...(parent.incognito ? { shortId: null } : {}),
+    };
   },
 });
 

@@ -244,3 +244,38 @@ function escapeHtml(input: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
+
+/** The only sandbox generated HTML ever runs in. Never add
+ *  allow-same-origin: with allow-scripts it would let an artifact reach the
+ *  app's cookies, storage and session. */
+export const ARTIFACT_IFRAME_SANDBOX = "allow-scripts allow-pointer-lock";
+
+/**
+ * A fixed page for opening an artifact with no share link in a new tab. The
+ * artifact never runs in the page itself (a blob URL would give it the app's
+ * origin): it runs in a full-window iframe with ARTIFACT_IFRAME_SANDBOX, its
+ * document passed through an escaped srcdoc attribute. The page has no
+ * script of its own. Downloads stay a plain file save (buildStandaloneHtmlDoc).
+ */
+export function buildSandboxedPreviewPage(
+  html: string,
+  title: string,
+  { dark }: { dark: boolean },
+): string {
+  const inner = buildStandaloneHtmlDoc(html, title, { dark });
+  const label = escapeHtml(title || "Visualization");
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="referrer" content="no-referrer" />
+<title>${label}</title>
+<style>html,body{margin:0;height:100%;background:${dark ? "#111" : "#fff"}}iframe{display:block;border:0;width:100%;height:100%}</style>
+</head>
+<body>
+<iframe title="${label}" sandbox="${ARTIFACT_IFRAME_SANDBOX}" srcdoc="${escapeHtml(inner).replace(/'/g, "&#39;")}"></iframe>
+</body>
+</html>
+`;
+}

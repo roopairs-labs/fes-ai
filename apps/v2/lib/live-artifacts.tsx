@@ -18,8 +18,10 @@ export type LiveDocument = {
   language?: string;
   status?: "streaming" | "complete";
   /** Public share token; powers {site}/doc/{shortId}. Absent only on
-   * legacy rows until the panel mints one (ensureDocumentShareId). */
-  shortId?: string;
+   * legacy rows until the panel mints one (ensureDocumentShareId). Null
+   * when the document can't have a link (incognito chat): no Copy link,
+   * no mint. */
+  shortId?: string | null;
 };
 
 /** A binding the artifact declared, as the card's "reads from" chrome needs it. */
@@ -44,8 +46,9 @@ export type LiveHtmlArtifact = {
   /** Served without its body because it reads live data and this viewer isn't
    *  its owner (a shared transcript). The card renders an explanation. */
   dataLocked?: boolean;
-  /** Public share token (5 chars); powers {site}/visual/{shortId}. */
-  shortId?: string;
+  /** Public share token (5 chars); powers {site}/visual/{shortId}. Null
+   *  when it can't have a link (incognito chat): open the local copy. */
+  shortId?: string | null;
 };
 
 /** Whether an artifact reads live integration data — which is also what makes

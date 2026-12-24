@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 
-import { buildHtmlSrcDoc } from "@/lib/html-frame";
+import { ARTIFACT_IFRAME_SANDBOX, buildHtmlSrcDoc } from "@/lib/html-frame";
 import { useIsDark } from "@/lib/theme";
 
 const INLINE_MIN_HEIGHT = 80;
@@ -141,7 +141,7 @@ export function HtmlFrameView({
       <iframe
         ref={frameRef}
         title={title || "FES AI visualization"}
-        sandbox="allow-scripts allow-pointer-lock"
+        sandbox={ARTIFACT_IFRAME_SANDBOX}
         srcDoc={srcDoc}
         onPointerEnter={grabFocus}
         onPointerLeave={releaseFocus}
@@ -161,7 +161,7 @@ export function HtmlFrameView({
         <iframe
           ref={frameRef}
           title={title || "FES AI visualization"}
-          sandbox="allow-scripts allow-pointer-lock"
+          sandbox={ARTIFACT_IFRAME_SANDBOX}
           srcDoc={srcDoc}
           onPointerEnter={grabFocus}
           onPointerLeave={releaseFocus}
