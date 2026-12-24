@@ -13,6 +13,7 @@ import {
 } from "./composioApi";
 import { type CleanupItem, type ConnectConfig, type PinConfig } from "./rows";
 import { accessGateFor } from "../membership/accessGate";
+import { SERVER_LIMIT_MESSAGE } from "../mcpServers";
 import { action, membershipError } from "../membership/guard";
 
 // Connect and disconnect. Connecting never waits for OAuth inside the action
@@ -398,6 +399,13 @@ export const connect = action({
     const userId = await requireUserId(ctx);
     const toolkit = normalizeToolkitSlug(args.toolkit);
     if (!toolkit) throw new ConvexError("Pick a connector first.");
+    // Refuse a new row past the per-user server cap before any Composio call
+    // (the name lookup below can reach Composio). Reconnects always pass.
+    const allowed: boolean = await ctx.runQuery(internal.connectors.rows.connectorRowAllowed, {
+      userId,
+      toolkit,
+    });
+    if (!allowed) throw new ConvexError(SERVER_LIMIT_MESSAGE);
     try {
       const client = requireComposioClient();
       const cached: { name: string } | null = await ctx.runQuery(

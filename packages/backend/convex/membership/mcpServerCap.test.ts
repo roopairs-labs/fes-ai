@@ -21,6 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 function setup() {
@@ -120,5 +121,106 @@ describe("MCP servers per user", () => {
     await expect(
       t.withIdentity({ subject: "bob" }).mutation(internal.integrationStore.installInternal, { id }),
     ).rejects.toThrow(/up to 25 servers/);
+  });
+});
+
+describe("connector rows count toward the same cap", () => {
+  const LIMIT = `You can connect up to ${MAX_MCP_SERVERS_PER_USER} servers. Remove one to add another.`;
+
+  /** Composio stand-in that records every request and answers 500, so a
+   *  connect that gets past the cap fails at Composio, not at the cap. */
+  function stubComposio() {
+    const calls: string[] = [];
+    vi.stubEnv("COMPOSIO_API_KEY", "org-test-key");
+    vi.stubEnv("CONVEX_SITE_URL", "https://test.convex.site");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        calls.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        return new Response(JSON.stringify({ error: { message: "down" } }), { status: 500 });
+      }),
+    );
+    return calls;
+  }
+
+  async function connectorRow(t: ReturnType<typeof setup>, userId: string, toolkit: string) {
+    return t.run((ctx) =>
+      ctx.db.insert("mcpServers", {
+        userId,
+        name: toolkit,
+        url: "https://composio.invalid/pending",
+        enabled: true,
+        authMode: "headers",
+        headers: [],
+        composio: { toolkit, status: "pending" },
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+  }
+
+  const rowCount = (t: ReturnType<typeof setup>, userId: string) =>
+    t.run(
+      async (ctx) =>
+        (await ctx.db.query("mcpServers").withIndex("by_user", (q) => q.eq("userId", userId)).collect()).length,
+    );
+
+  test("at the cap, a new connector is refused before any Composio call", async () => {
+    const t = setup();
+    await seat(t, "bob");
+    await fill(t, "bob", MAX_MCP_SERVERS_PER_USER);
+    const calls = stubComposio();
+    // Not curated or cached, so without the pre-check the name lookup would
+    // reach Composio first.
+    await expect(
+      t.withIdentity({ subject: "bob" }).action(api.connectors.flow.connect, { toolkit: "some_new_app" }),
+    ).rejects.toThrow(LIMIT);
+    expect(calls).toEqual([]);
+    expect(await rowCount(t, "bob")).toBe(MAX_MCP_SERVERS_PER_USER);
+  });
+
+  test("the row write refuses a new connector at the cap on its own", async () => {
+    const t = setup();
+    await seat(t, "bob");
+    await fill(t, "bob", MAX_MCP_SERVERS_PER_USER);
+    await expect(
+      t.mutation(internal.connectors.rows.ensureConnectorRow, { userId: "bob", toolkit: "gmail", name: "Gmail" }),
+    ).rejects.toThrow(LIMIT);
+    expect(await rowCount(t, "bob")).toBe(MAX_MCP_SERVERS_PER_USER);
+  });
+
+  test("reconnecting an existing connector at the cap is not counted as new", async () => {
+    const t = setup();
+    await seat(t, "bob");
+    await fill(t, "bob", MAX_MCP_SERVERS_PER_USER - 1);
+    const gmail = await connectorRow(t, "bob", "gmail");
+    expect(await rowCount(t, "bob")).toBe(MAX_MCP_SERVERS_PER_USER);
+
+    expect(
+      await t.mutation(internal.connectors.rows.ensureConnectorRow, { userId: "bob", toolkit: "gmail", name: "Gmail" }),
+    ).toBe(gmail);
+    const calls = stubComposio();
+    // Past the cap check: it reaches Composio (which the stub fails), and
+    // no row is added.
+    const error = await t
+      .withIdentity({ subject: "bob" })
+      .action(api.connectors.flow.connect, { toolkit: "gmail" })
+      .then(() => null, (e: Error) => e);
+    expect(error?.message ?? "").not.toContain("servers. Remove one");
+    expect(calls.length).toBeGreaterThan(0);
+    const reconnectError = await t
+      .withIdentity({ subject: "bob" })
+      .action(api.connectors.flow.reconnect, { serverId: gmail })
+      .then(() => null, (e: Error) => e);
+    expect(reconnectError?.message ?? "").not.toContain("servers. Remove one");
+    expect(await rowCount(t, "bob")).toBe(MAX_MCP_SERVERS_PER_USER);
+  });
+
+  test("below the cap, a new connector row is created", async () => {
+    const t = setup();
+    await seat(t, "bob");
+    await fill(t, "bob", MAX_MCP_SERVERS_PER_USER - 1);
+    await t.mutation(internal.connectors.rows.ensureConnectorRow, { userId: "bob", toolkit: "gmail", name: "Gmail" });
+    expect(await rowCount(t, "bob")).toBe(MAX_MCP_SERVERS_PER_USER);
   });
 });
