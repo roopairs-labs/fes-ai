@@ -9,15 +9,16 @@ import { api } from "../_generated/api";
 import schema from "../schema";
 
 /* Before/after access matrix with FES_THREAD_AUDIENCES off. The same file
-   runs unchanged on fes/core-next and on fes/workspace-sharing-next: it
+   runs unchanged on main and on fes/workspace-sharing-next: it
    seeds with plain table inserts on fields both schemas share and probes
    only public functions both branches export. Each (mode, identity, probe)
    result is normalized (fixture ids become labels, storage URLs, cursors and
    wall-clock times become placeholders) and written as deterministic JSON to
    $ROLLOUT_MATRIX_OUT when set, so the two runs can be diffed. The intended
    difference is the incognito share token, which stops redeeming on the
-   sharing branch, along with that chat's document and visual tokens.
-   Rerun steps: the rollout-matrix README. */
+   sharing branch, along with that chat's document and visual tokens, and
+   document and visual tokens whose chat was deleted. Rerun steps: the
+   rollout-matrix README. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
@@ -152,6 +153,35 @@ async function seed(t: T) {
         `html:${thread}`,
       );
     }
+    // A document and a visual whose chat was deleted afterwards (missing parent).
+    const gone = await ctx.db.insert("threads", { userId: "ann", title: "Gone", createdAt: BASE, updatedAt: BASE });
+    name(
+      await ctx.db.insert("documents", {
+        threadId: gone,
+        userId: "ann",
+        title: "Spec orphan",
+        content: "# Spec\nOrphan.",
+        hasContent: true,
+        status: "complete",
+        shortId: "docO1",
+        updatedAt: BASE,
+      }),
+      "document:orphan",
+    );
+    name(
+      await ctx.db.insert("htmlArtifacts", {
+        threadId: gone,
+        userId: "ann",
+        kind: "full",
+        title: "Chart orphan",
+        content: "<p>orphan</p>",
+        status: "complete",
+        shortId: "vizO1",
+        updatedAt: BASE,
+      }),
+      "html:orphan",
+    );
+    await ctx.db.delete(gone);
     return {
       labels: Object.fromEntries(labels),
       threads,
@@ -301,6 +331,8 @@ test("flag-off access matrix: owners keep everything, nobody else gains anything
         () => c.query(api.html.getSharedArtifact, { shortId: "vizI1" }),
         labels,
       );
+      row["documents:getSharedDocument orphan"] = await probe(() => c.query(api.documents.getSharedDocument, { shortId: "docO1" }), labels);
+      row["html:getSharedArtifact orphan"] = await probe(() => c.query(api.html.getSharedArtifact, { shortId: "vizO1" }), labels);
       // The reader download route: closed for everyone while the flag is off
       // (on core-next the route doesn't exist, which is also a 404).
       for (const method of ["GET", "HEAD"]) {
@@ -330,12 +362,13 @@ test("flag-off access matrix: owners keep everything, nobody else gains anything
         const sharedToken = /getShared/.test(probeName);
         const anonymousGated = who === "anonymous" || (mode === "invite_only" && who === "removed");
         if (sharedToken) {
-          const incognito = probeName.endsWith("incognitoShared");
+          const incognito = probeName.endsWith("incognitoShared") || probeName.endsWith("orphan");
           if (mode === "invite_only" && anonymousGated) {
             expect(result.outcome, where).toBe("error");
           } else if (incognito) {
             // The intended change: thread, document and visual tokens from an
-            // incognito chat stop redeeming.
+            // incognito chat stop redeeming, and so do document and visual
+            // tokens whose chat no longer exists.
             expect(result.outcome, where).toBe(SHARING ? "empty" : "data");
           } else {
             // Tokens on normal chats are unchanged by this branch.
@@ -368,4 +401,5 @@ test("flag-off access matrix: owners keep everything, nobody else gains anything
 
   const out = process.env.ROLLOUT_MATRIX_OUT;
   if (out) writeFileSync(out, `${JSON.stringify({ matrix, rowCounts }, null, 2)}\n`);
-});
+  // 840 cells: over vitest's 5s default on a cold start.
+}, 60_000);

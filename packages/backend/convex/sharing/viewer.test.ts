@@ -489,6 +489,112 @@ describe("download hardening", () => {
   });
 });
 
+describe("artifacts need a live parent chat", () => {
+  // Regression case from the purchasing chat's latePrivacy.test.ts, copied in.
+  test("an incognito visual cannot be created after the owner closes the chat", async () => {
+    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    const { t } = await world();
+    const ann = t.withIdentity(as("ann"));
+    const { threadId, assistantId } = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("threads", { userId: "ann", title: "Scratch", createdAt: 1, updatedAt: 1, incognito: true });
+      const message = await ctx.db.insert("messages", {
+        threadId: id,
+        userId: "ann",
+        role: "assistant",
+        content: "",
+        status: "streaming",
+        createdAt: 2,
+        updatedAt: 2,
+      });
+      return { threadId: id, assistantId: message };
+    });
+    expect(await ann.mutation(api.threads.purgeIncognito, { threadId })).toEqual({ purged: 1 });
+    expect(await t.run(async (ctx) => ctx.db.get(threadId))).toBeNull();
+    const late = await t
+      .mutation(internal.html.createStreamingHtml, { threadId, userId: "ann", kind: "inline", createdByMessageId: assistantId })
+      .catch(() => null);
+    if (late) {
+      await t.mutation(internal.html.finalizeStreamingHtml, { htmlId: late.htmlId, title: "Synthetic chart", content: "<p>Synthetic</p>" });
+    }
+    const saved = await t.run(async (ctx) =>
+      ctx.db.query("htmlArtifacts").withIndex("by_thread", (q) => q.eq("threadId", threadId)).collect(),
+    );
+    expect(saved.length).toBe(0);
+    // Same for a late document.
+    expect(
+      await failure(
+        t.mutation(internal.documents.openStreamingDocument, { threadId, userId: "ann", assistantId, format: "markdown" }),
+      ),
+    ).not.toBeNull();
+    expect(
+      await t.run(async (ctx) => ctx.db.query("documents").withIndex("by_thread", (q) => q.eq("threadId", threadId)).collect()),
+    ).toHaveLength(0);
+  });
+
+  test("rows whose chat is gone: finalize, patch and edits write nothing; links and mints deny", async () => {
+    const { t } = await world();
+    const ids = await t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Gone", createdAt: 1, updatedAt: 1 });
+      const documentId = await ctx.db.insert("documents", {
+        threadId,
+        userId: "ann",
+        title: "Doc",
+        content: "old body",
+        hasContent: true,
+        status: "streaming",
+        shortId: "orphandoc001",
+        updatedAt: 1,
+      });
+      const htmlId = await ctx.db.insert("htmlArtifacts", {
+        threadId,
+        userId: "ann",
+        kind: "full",
+        title: "Viz",
+        content: "<p>old</p>",
+        status: "streaming",
+        shortId: "orphanviz001",
+        updatedAt: 1,
+      });
+      // The chat is deleted out from under a stream that already opened rows.
+      await ctx.db.delete(threadId);
+      return { documentId, htmlId };
+    });
+    await t.mutation(internal.documents.patchStreamingContent, { documentId: ids.documentId, title: "T", content: "late" });
+    await t.mutation(internal.documents.finalizeDocument, {
+      documentId: ids.documentId,
+      title: "Late",
+      content: "late body",
+      format: "markdown",
+    });
+    await t.mutation(internal.html.patchHtmlContent, { htmlId: ids.htmlId, content: "<p>late</p>" });
+    await t.mutation(internal.html.finalizeStreamingHtml, { htmlId: ids.htmlId, title: "Late", content: "<p>late</p>" });
+    const docEdit = await t.mutation(internal.documents.applyDocumentEdits, {
+      documentId: ids.documentId,
+      userId: "ann",
+      edits: [{ find: "old", replace: "new" }],
+    });
+    const vizEdit = await t.mutation(internal.html.applyHtmlEdits, {
+      htmlId: ids.htmlId,
+      userId: "ann",
+      edits: [{ find: "old", replace: "new" }],
+    });
+    expect([docEdit.ok, vizEdit.ok]).toEqual([false, false]);
+    const rows = await t.run(async (ctx) => ({ doc: await ctx.db.get(ids.documentId), viz: await ctx.db.get(ids.htmlId) }));
+    expect([rows.doc?.status, rows.doc?.title, rows.viz?.status, rows.viz?.title]).toEqual(["streaming", "Doc", "streaming", "Viz"]);
+    // Even if such a row were complete, its link would not open.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(ids.documentId, { status: "complete" });
+      await ctx.db.patch(ids.htmlId, { status: "complete" });
+    });
+    expect(await t.query(api.documents.getSharedDocument, { shortId: "orphandoc001" })).toBeNull();
+    expect(await t.query(api.html.getSharedArtifact, { shortId: "orphanviz001" })).toBeNull();
+    // The mint denies before its early return for an existing token.
+    expect(
+      await failure(t.withIdentity(as("ann")).mutation(api.documents.ensureDocumentShareId, { documentId: ids.documentId })),
+    ).toContain("Document not found");
+  });
+});
+
 describe("legacy tokens on incognito chats", () => {
   test("an old token on an incognito chat no longer redeems or forks", async () => {
     const { t } = await world();

@@ -20,6 +20,7 @@ import type * as agents from "../agents.js";
 import type * as artifactBackfill from "../artifactBackfill.js";
 import type * as artifactContent from "../artifactContent.js";
 import type * as artifactData from "../artifactData.js";
+import type * as artifactParent from "../artifactParent.js";
 import type * as attachmentMarkdown from "../attachmentMarkdown.js";
 import type * as autumn from "../autumn.js";
 import type * as axiom from "../axiom.js";
@@ -236,6 +237,7 @@ declare const fullApi: ApiFromModules<{
   artifactBackfill: typeof artifactBackfill;
   artifactContent: typeof artifactContent;
   artifactData: typeof artifactData;
+  artifactParent: typeof artifactParent;
   attachmentMarkdown: typeof attachmentMarkdown;
   autumn: typeof autumn;
   axiom: typeof axiom;

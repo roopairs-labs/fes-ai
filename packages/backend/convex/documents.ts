@@ -11,6 +11,7 @@ import {
   setDocumentBody,
 } from "./artifactContent";
 import { assertStillAllowed, isStillAllowed, mutation, query } from "./membership/guard";
+import { liveParentThread, requireLiveParentThread } from "./artifactParent";
 
 /** A single targeted edit: replace one exact, unique snippet with another. */
 export const documentEditValidator = findReplaceEditValidator;
@@ -79,8 +80,9 @@ export const getSharedDocument = query({
       .withIndex("by_short_id", (q) => q.eq("shortId", shortId))
       .first();
     if (!doc || doc.status === "streaming") return null;
-    // Incognito chats leave no record, so their documents never open by link.
-    if ((await ctx.db.get(doc.threadId))?.incognito) return null;
+    // Only while its chat exists and isn't incognito (artifactParent.ts).
+    const parent = await liveParentThread(ctx, doc.threadId, doc.userId);
+    if (!parent || parent.incognito) return null;
     const content = await readDocumentBody(ctx, doc);
     if (!content.trim()) return null;
     return {
@@ -108,11 +110,14 @@ export const ensureDocumentShareId = mutation({
     if (!doc || doc.userId !== identity.subject) {
       throw new Error("Document not found");
     }
-    if (doc.shortId) return { shortId: doc.shortId };
-    // No share links for incognito chats (the panel treats this as best-effort).
-    if ((await ctx.db.get(doc.threadId))?.incognito) {
+    // Checked before handing back an existing token: no link for a document
+    // whose chat is gone or incognito (the panel treats this as best-effort).
+    const parent = await liveParentThread(ctx, doc.threadId, doc.userId);
+    if (!parent) throw new Error("Document not found");
+    if (parent.incognito) {
       throw new ConvexError("You cannot share an incognito chat.");
     }
+    if (doc.shortId) return { shortId: doc.shortId };
 
     const shortId = await uniqueDocumentShortId(ctx);
     await ctx.db.patch(documentId, { shortId });
@@ -160,13 +165,15 @@ export const openStreamingDocument = internalMutation({
     // Streamed straight off the model, outside any tool call: the seat is
     // re-read here, in the same transaction as the insert.
     await assertStillAllowed(ctx, args.userId);
+    // A late stream after the chat was deleted or purged writes nothing.
+    const parent = await requireLiveParentThread(ctx, args.threadId, args.userId);
     const assistant = await ctx.db.get(args.assistantId);
-    if (!assistant) {
+    if (!assistant || assistant.threadId !== args.threadId) {
       throw new Error("Assistant message not found");
     }
 
     // Incognito chats get no share token: nothing in them opens by link.
-    const incognito = (await ctx.db.get(args.threadId))?.incognito === true;
+    const incognito = parent.incognito === true;
     const documentId = await ctx.db.insert("documents", {
       threadId: args.threadId,
       userId: args.userId,
@@ -217,6 +224,7 @@ export const patchStreamingContent = internalMutation({
     if (!doc) return;
     if (doc.status !== "streaming") return;
     if (!(await isStillAllowed(ctx, doc.userId))) return;
+    if (!(await liveParentThread(ctx, doc.threadId, doc.userId))) return;
 
     await setDocumentBody(ctx, doc, content);
 
@@ -257,6 +265,8 @@ export const finalizeDocument = internalMutation({
   ) => {
     const doc = await ctx.db.get(documentId);
     if (!doc) return;
+    // Chat gone (deleted, purged): a late finalize saves nothing.
+    if (!(await liveParentThread(ctx, doc.threadId, doc.userId))) return;
     if (!(await isStillAllowed(ctx, doc.userId))) {
       // Access ended mid-stream: close the row as it stands, write nothing new.
       if (doc.status === "streaming") {
@@ -292,7 +302,7 @@ export const applyDocumentEdits = internalMutation({
   },
   handler: async (ctx, { documentId, userId, edits }) => {
     const doc = await ctx.db.get(documentId);
-    if (!doc || doc.userId !== userId) {
+    if (!doc || doc.userId !== userId || !(await liveParentThread(ctx, doc.threadId, userId))) {
       return {
         ok: false as const,
         applied: 0,

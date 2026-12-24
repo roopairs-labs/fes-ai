@@ -12,6 +12,7 @@ import {
 } from "./artifactContent";
 import { artifactBindingValidator } from "./validators";
 import { assertStillAllowed, isStillAllowed, query } from "./membership/guard";
+import { liveParentThread, requireLiveParentThread } from "./artifactParent";
 
 const MAX_TITLE_LENGTH = 120;
 
@@ -83,8 +84,9 @@ export const getSharedArtifact = query({
       .withIndex("by_short_id", (q) => q.eq("shortId", shortId))
       .first();
     if (!row || row.status !== "complete") return null;
-    // Incognito chats leave no record, so their visuals never open by link.
-    if ((await ctx.db.get(row.threadId))?.incognito) return null;
+    // Only while its chat exists and isn't incognito (artifactParent.ts).
+    const parent = await liveParentThread(ctx, row.threadId, row.userId);
+    if (!parent || parent.incognito) return null;
     if ((row.bindings?.length ?? 0) > 0) {
       return { dataLocked: true as const };
     }
@@ -119,8 +121,16 @@ export const createStreamingHtml = internalMutation({
     // Streamed straight off the model, outside any tool call: the seat is
     // re-read here, in the same transaction as the insert.
     await assertStillAllowed(ctx, args.userId);
+    // A late stream after the chat was deleted or purged writes nothing.
+    const parent = await requireLiveParentThread(ctx, args.threadId, args.userId);
+    if (args.createdByMessageId) {
+      const message = await ctx.db.get(args.createdByMessageId);
+      if (!message || message.threadId !== args.threadId) {
+        throw new ConvexError("Assistant message not found");
+      }
+    }
     // Incognito chats get no share token: nothing in them opens by link.
-    const incognito = (await ctx.db.get(args.threadId))?.incognito === true;
+    const incognito = parent.incognito === true;
     const htmlId = await ctx.db.insert("htmlArtifacts", {
       threadId: args.threadId,
       userId: args.userId,
@@ -157,6 +167,7 @@ export const patchHtmlContent = internalMutation({
     if (!row) return;
     if (row.status !== "streaming" && row.status !== "generating") return;
     if (!(await isStillAllowed(ctx, row.userId))) return;
+    if (!(await liveParentThread(ctx, row.threadId, row.userId))) return;
 
     await setHtmlBody(ctx, row, content);
 
@@ -191,6 +202,8 @@ export const finalizeStreamingHtml = internalMutation({
   handler: async (ctx, { htmlId, title, content, bindings, kind }) => {
     const row = await ctx.db.get(htmlId);
     if (!row) return;
+    // Chat gone (deleted, purged): a late finalize saves nothing.
+    if (!(await liveParentThread(ctx, row.threadId, row.userId))) return;
     if (!(await isStillAllowed(ctx, row.userId))) {
       // Access ended mid-stream: settle the row as failed, write no body.
       if (row.status !== "complete") {
@@ -250,7 +263,7 @@ export const applyHtmlEdits = internalMutation({
   },
   handler: async (ctx, { htmlId, userId, edits }) => {
     const row = await ctx.db.get(htmlId);
-    if (!row || row.userId !== userId) {
+    if (!row || row.userId !== userId || !(await liveParentThread(ctx, row.threadId, userId))) {
       return {
         ok: false as const,
         applied: 0,
