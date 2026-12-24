@@ -1,7 +1,11 @@
+import { readTextCapped } from "./urlSafety";
+
 const MAX_REASON_LENGTH = 800;
 const MAX_DETAIL_LENGTH = 300;
 const MAX_REQUEST_ID_LENGTH = 200;
 const MAX_VALIDATION_DETAILS = 12;
+/** Error bodies are only mined for a reason, so 64 KiB is plenty. */
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
 
 export type McpValidationDetail = {
   field?: string;
@@ -454,7 +458,8 @@ export async function diagnosticFromHttpResponse(
 ): Promise<McpFailureDiagnostic> {
   let payload: unknown;
   try {
-    const text = await response.text();
+    // An error body is only mined for a reason; never buffer a huge one.
+    const text = await readTextCapped(response, MAX_ERROR_BODY_BYTES);
     payload = parseJsonText(text);
   } catch {
     payload = undefined;

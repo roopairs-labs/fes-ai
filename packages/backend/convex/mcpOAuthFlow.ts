@@ -6,7 +6,6 @@ import type { Doc } from "./_generated/dataModel";
 import {
   httpAction as publicHttpAction,
   internalMutation,
-  internalQuery,
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { isPaidCustomer } from "./inference/billing";
@@ -82,8 +81,13 @@ export const beginOAuthFlow = internalMutation({
   },
 });
 
-/** Look up an in-flight flow (and its server) by the OAuth `state` param. */
-export const getFlowAndServer = internalQuery({
+/** How long a Connect's sign-in link stays usable. */
+export const OAUTH_FLOW_TTL_MS = 60 * 60 * 1000;
+
+/** Look up an in-flight flow (and its server) by the OAuth `state` param. A
+ *  flow older than OAUTH_FLOW_TTL_MS is deleted and treated as missing, so a
+ *  leaked `state` doesn't stay usable. A mutation for that delete. */
+export const getFlowAndServer = internalMutation({
   args: { state: v.string() },
   handler: async (
     ctx,
@@ -97,6 +101,10 @@ export const getFlowAndServer = internalQuery({
       .withIndex("by_state", (q) => q.eq("state", state))
       .unique();
     if (!flow) return null;
+    if (Date.now() - flow.createdAt > OAUTH_FLOW_TTL_MS) {
+      await ctx.db.delete(flow._id);
+      return null;
+    }
     const server = await ctx.db.get(flow.serverId);
     if (!server) return null;
     return { flow, server };
@@ -375,8 +383,11 @@ export function callbackHtml(payload: {
   const returnUrl = JSON.stringify(
     `${siteUrl()}/settings?section=mcp-servers`,
   );
+  // The result goes only to the app's own origin, never to whatever page
+  // opened this window.
+  const appOrigin = JSON.stringify(new URL(siteUrl()).origin);
   const delay = payload.ok ? 500 : 2500;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${heading}</title><style>body{font-family:ui-sans-serif,system-ui,sans-serif;display:flex;min-height:100vh;margin:0;align-items:center;justify-content:center;background:#0b0b0b;color:#eee}main{text-align:center;max-width:24rem;padding:2rem}h1{font-size:1.1rem;margin:0 0 .5rem}p{font-size:.9rem;color:#aaa;margin:0}</style></head><body><main><h1>${heading}</h1><p>${detail}</p></main><script>(function(){var url=${returnUrl};try{if(window.opener){window.opener.postMessage(${message},"*");setTimeout(function(){window.close();},${delay});return;}}catch(e){}if(url){setTimeout(function(){window.location.href=url;},${delay});}})();</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${heading}</title><style>body{font-family:ui-sans-serif,system-ui,sans-serif;display:flex;min-height:100vh;margin:0;align-items:center;justify-content:center;background:#0b0b0b;color:#eee}main{text-align:center;max-width:24rem;padding:2rem}h1{font-size:1.1rem;margin:0 0 .5rem}p{font-size:.9rem;color:#aaa;margin:0}</style></head><body><main><h1>${heading}</h1><p>${detail}</p></main><script>(function(){var url=${returnUrl};try{if(window.opener){window.opener.postMessage(${message},${appOrigin});setTimeout(function(){window.close();},${delay});return;}}catch(e){}if(url){setTimeout(function(){window.location.href=url;},${delay});}})();</script></body></html>`;
 }
 
 /**
@@ -402,7 +413,7 @@ export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
   }
   if (!code || !state) return fail("Missing authorization code.");
 
-  const found = await ctx.runQuery(internal.mcpOAuthFlow.getFlowAndServer, {
+  const found = await ctx.runMutation(internal.mcpOAuthFlow.getFlowAndServer, {
     state,
   });
   if (!found) {

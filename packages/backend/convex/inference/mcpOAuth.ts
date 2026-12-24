@@ -12,9 +12,13 @@ import { ConvexError } from "convex/values";
 
 import { isAccessDenial } from "../membership/accessGate";
 import { decryptSecret } from "./crypto";
-import { assertSafeFetchUrl } from "./urlSafety";
+import { assertSafeFetchUrl, readTextCapped, ResponseTooLargeError } from "./urlSafety";
 
 const DISCOVERY_TIMEOUT_MS = 8_000;
+/** OAuth metadata, registration and token answers are small JSON. */
+const MAX_OAUTH_BODY_BYTES = 1024 * 1024;
+/** Discovery follows at most this many redirects, each one re-checked. */
+const MAX_DISCOVERY_REDIRECTS = 3;
 
 export type AuthServerMetadata = {
   authorizationEndpoint: string;
@@ -57,14 +61,37 @@ export async function codeChallengeS256(verifier: string): Promise<string> {
 
 // --- discovery --------------------------------------------------------------
 
+/**
+ * GET a discovery document. Redirects are followed by hand, never by fetch:
+ * each hop must pass assertSafeFetchUrl (https, public host) and there are at
+ * most MAX_DISCOVERY_REDIRECTS of them, so a public server can't bounce the
+ * request to an internal address. Nothing secret is sent, so a hop may change
+ * site. Any failure (a refused hop included) reads as "no document here".
+ */
 async function fetchJson(
   url: string,
   signal: AbortSignal,
 ): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch(url, { headers: { Accept: "application/json" }, signal });
-    if (!res.ok) return null;
-    return (await res.json()) as Record<string, unknown>;
+    let target = assertSafeFetchUrl(url);
+    for (let hop = 0; ; hop += 1) {
+      const res = await fetch(target.toString(), {
+        headers: { Accept: "application/json" },
+        redirect: "manual",
+        signal,
+      });
+      if (res.status >= 300 && res.status < 400) {
+        await res.body?.cancel().catch(() => {});
+        const location = res.headers.get("location");
+        if (!location || hop >= MAX_DISCOVERY_REDIRECTS) return null;
+        target = assertSafeFetchUrl(new URL(location, target).toString());
+        continue;
+      }
+      // An opaque redirect (no readable Location) can't be checked: refuse.
+      if (res.type === "opaqueredirect" || !res.ok) return null;
+      const data = JSON.parse(await readTextCapped(res, MAX_OAUTH_BODY_BYTES)) as unknown;
+      return data && typeof data === "object" ? (data as Record<string, unknown>) : null;
+    }
   } catch {
     return null;
   }
@@ -220,7 +247,19 @@ export async function registerClient({
           token_endpoint_auth_method: "none",
           ...(requestScope ? { scope: requestScope } : {}),
         }),
+        // Never follow: a redirect could point the POST at a host that was
+        // never checked.
+        redirect: "manual",
+      }).then((res) => {
+        if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+          throw new Error(
+            `Client registration redirected (HTTP ${res.status}) instead of answering.`,
+          );
+        }
+        return res;
       });
+    const readBody = (res: Response) =>
+      readTextCapped(res, MAX_OAUTH_BODY_BYTES).catch(() => "");
 
     let requestedScope = scope;
     let res = await register(scope);
@@ -228,7 +267,7 @@ export async function registerClient({
       // Some servers advertise scopes_supported that DCR clients aren't allowed
       // to request (invalid_scope). Retry scopeless and let the server assign
       // its defaults.
-      const text = await res.text().catch(() => "");
+      const text = await readBody(res);
       if (!text.includes("invalid_scope")) {
         throw registrationFailure(res.status, text);
       }
@@ -236,10 +275,19 @@ export async function registerClient({
       res = await register(undefined);
     }
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
+      const text = await readBody(res);
       throw registrationFailure(res.status, text);
     }
-    const data = (await res.json()) as Record<string, unknown>;
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(await readTextCapped(res, MAX_OAUTH_BODY_BYTES)) as Record<string, unknown>;
+    } catch (error) {
+      if (error instanceof ResponseTooLargeError) {
+        throw new Error("Client registration answered with a body too large to read.");
+      }
+      throw error;
+    }
+    if (!data || typeof data !== "object") throw new Error("Registration returned no client_id.");
     const clientId = asString(data.client_id);
     if (!clientId) throw new Error("Registration returned no client_id.");
     return {
@@ -467,11 +515,13 @@ async function postToken(
   // sits this use out instead of asking the user to reconnect.
   let data: unknown;
   try {
-    data = await res.json();
+    data = JSON.parse(await readTextCapped(res, MAX_OAUTH_BODY_BYTES));
   } catch (error) {
     if (transport.signal?.aborted) throw error;
     throw new TokenRequestUnknownError(
-      `Token endpoint answered HTTP ${res.status} with a body that isn't JSON.`,
+      error instanceof ResponseTooLargeError
+        ? `Token endpoint answered HTTP ${res.status} with a body too large to read.`
+        : `Token endpoint answered HTTP ${res.status} with a body that isn't JSON.`,
       { cause: error },
     );
   }

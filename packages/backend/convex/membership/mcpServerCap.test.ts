@@ -1,0 +1,84 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { describe, expect, test } from "vitest";
+
+import { api, internal } from "../_generated/api";
+import { MAX_MCP_SERVERS_PER_USER } from "../mcpServers";
+import schema from "../schema";
+
+/* Every server a user has rides each chat turn's prompt, so one user can
+   have at most MAX_MCP_SERVERS_PER_USER of them. Adding a custom server or
+   installing one from the store past that is refused with a plain message;
+   other users are unaffected. */
+
+const modules = import.meta.glob("/convex/**/*.ts");
+
+async function fill(t: ReturnType<typeof convexTest>, userId: string, count: number) {
+  await t.run(async (ctx) => {
+    for (let i = 0; i < count; i += 1) {
+      await ctx.db.insert("mcpServers", {
+        userId,
+        name: `Server ${i}`,
+        url: `https://s${i}.example.com/mcp`,
+        enabled: true,
+        authMode: "headers",
+        headers: [],
+        createdAt: i,
+        updatedAt: i,
+      });
+    }
+  });
+}
+
+const add = (t: ReturnType<typeof convexTest>, subject: string) =>
+  t.withIdentity({ subject }).mutation(api.mcpServers.addServer, {
+    name: "One more",
+    url: "https://more.example.com/mcp",
+  });
+
+describe("MCP servers per user", () => {
+  test("adding below the cap works", async () => {
+    const t = convexTest(schema, modules);
+    await fill(t, "bob", MAX_MCP_SERVERS_PER_USER - 1);
+    await expect(add(t, "bob")).resolves.toBeTruthy();
+  });
+
+  test("adding at the cap is refused plainly", async () => {
+    const t = convexTest(schema, modules);
+    await fill(t, "bob", MAX_MCP_SERVERS_PER_USER);
+    await expect(add(t, "bob")).rejects.toThrow(
+      `You can connect up to ${MAX_MCP_SERVERS_PER_USER} servers. Remove one to add another.`,
+    );
+    const count = await t.run(
+      async (ctx) =>
+        (await ctx.db.query("mcpServers").withIndex("by_user", (q) => q.eq("userId", "bob")).collect())
+          .length,
+    );
+    expect(count).toBe(MAX_MCP_SERVERS_PER_USER);
+  });
+
+  test("another user's servers don't count", async () => {
+    const t = convexTest(schema, modules);
+    await fill(t, "carol", MAX_MCP_SERVERS_PER_USER);
+    await expect(add(t, "bob")).resolves.toBeTruthy();
+  });
+
+  test("a store install at the cap is refused too", async () => {
+    const t = convexTest(schema, modules);
+    await fill(t, "bob", MAX_MCP_SERVERS_PER_USER);
+    const id = await t.run(async (ctx) =>
+      ctx.db.insert("integrations", {
+        userId: "dev",
+        name: "Tracker",
+        mcpUrl: "https://tracker.example.com/mcp",
+        enabled: true,
+        status: "approved",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    await expect(
+      t.withIdentity({ subject: "bob" }).mutation(internal.integrationStore.installInternal, { id }),
+    ).rejects.toThrow(/up to 25 servers/);
+  });
+});

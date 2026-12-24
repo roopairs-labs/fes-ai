@@ -14,7 +14,11 @@ import {
   withMcpIntegration,
   withMcpOperation,
 } from "./mcpDiagnostics";
-import { assertSafeFetchUrl } from "./urlSafety";
+import {
+  assertSafeFetchUrl,
+  readTextCapped,
+  ResponseTooLargeError,
+} from "./urlSafety";
 
 // A tiny MCP-over-HTTP client built on `fetch`. We deliberately avoid
 // `@modelcontextprotocol/sdk` (Node-only deps that won't load in Convex's HTTP
@@ -33,6 +37,9 @@ const MAX_LIST_PAGES = 5;
 export const MAX_MCP_TOOLS = 40;
 /** Per-call cap on how much tool output we hand back to the model. */
 const MAX_TOOL_RESULT_CHARS = 16_000;
+/** The most of one MCP answer (JSON or SSE) we will buffer: initialize,
+ *  tools/list and tools/call alike. A bigger answer is refused unread. */
+export const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
 /** Tool descriptions are prompt context; keep them useful, not sprawling. */
 const MAX_TOOL_DESCRIPTION_CHARS = 480;
 const MAX_SCHEMA_DESCRIPTION_CHARS = 240;
@@ -133,7 +140,29 @@ async function readRpcMessage(
   id: number,
 ): Promise<JsonRpcMessage | null> {
   const contentType = response.headers.get("content-type") ?? "";
-  const body = await response.text();
+  let body: string;
+  try {
+    body = await readTextCapped(response, MAX_MCP_BODY_BYTES);
+  } catch (error) {
+    if (!(error instanceof ResponseTooLargeError)) throw error;
+    // A tools/call that gets here was already sent, so the caller reports
+    // it as delivery unknown; a listing or handshake just fails.
+    throw new McpFailureError(
+      createMcpFailureDiagnostic({
+        operation: id === 1 ? "initialize" : id === 3 ? "tools/call" : "tools/list",
+        code: "RESPONSE_TOO_LARGE",
+        reason: `The integration's answer was larger than ${MAX_MCP_BODY_BYTES / (1024 * 1024)} MiB, so it was not read.`,
+        retrySafe: false,
+        ...(id === 3
+          ? {
+              retryGuidance:
+                "The request was sent, but its answer was too large to read, so we couldn't confirm the result. Do not run it again; ask the user to check the connected app before trying again.",
+            }
+          : {}),
+        requestWasSent: true,
+      }),
+    );
+  }
   if (!body) return null;
 
   if (contentType.includes("text/event-stream")) {

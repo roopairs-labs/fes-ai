@@ -14,6 +14,7 @@ import { requireComposioClient } from "./connectors/composioApi";
 import { composioStatus } from "./connectors/state";
 import { isPaidCustomer } from "./inference/billing";
 import { encryptSecret } from "./inference/crypto";
+import { MAX_MCP_SERVERS_PER_USER, SERVER_LIMIT_MESSAGE } from "./mcpServers";
 import { action, query } from "./membership/guard";
 
 // The user-facing side of the integration store: browsing approved
@@ -374,6 +375,9 @@ export const installInternal = internalMutation({
       .collect();
     if (servers.some((s) => s.integrationId === args.id)) {
       throw new Error("You already have this integration installed.");
+    }
+    if (servers.length >= MAX_MCP_SERVERS_PER_USER) {
+      throw new ConvexError(SERVER_LIMIT_MESSAGE);
     }
 
     const authMode = row.authMode ?? "none";

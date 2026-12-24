@@ -20,8 +20,12 @@ import { action, isStillAllowed, mutation, query } from "./membership/guard";
 import { removeRowWithProviderCleanup } from "./connectors/rows";
 
 // Caps so a user can't bloat a single row. Headers are small pairs (e.g.
-// `Authorization: Bearer …`), so 10 is plenty. Server count is uncapped.
+// `Authorization: Bearer …`), so 10 is plenty.
 export const MAX_HEADERS_PER_SERVER = 10;
+/** Every server a user has rides each chat turn's prompt, so the count is
+ *  capped. Counts every row: custom servers, store installs and connectors. */
+export const MAX_MCP_SERVERS_PER_USER = 25;
+export const SERVER_LIMIT_MESSAGE = `You can connect up to ${MAX_MCP_SERVERS_PER_USER} servers. Remove one to add another.`;
 const MAX_NAME_LENGTH = 60;
 const MAX_URL_LENGTH = 2048;
 const MAX_HEADER_KEY_LENGTH = 120;
@@ -169,6 +173,13 @@ export const addServer = mutation({
     { name, url, authMode, headers },
   ): Promise<Id<"mcpServers">> => {
     const userId = await requireUserId(ctx);
+    const existing = await ctx.db
+      .query("mcpServers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .take(MAX_MCP_SERVERS_PER_USER);
+    if (existing.length >= MAX_MCP_SERVERS_PER_USER) {
+      throw new ConvexError(SERVER_LIMIT_MESSAGE);
+    }
 
     const mode = authMode ?? "headers";
     const now = Date.now();
