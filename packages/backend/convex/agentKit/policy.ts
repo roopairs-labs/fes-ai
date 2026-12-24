@@ -320,6 +320,10 @@ export type ApprovalGateDeps = {
   consumeApproval: (action: GatedAction) => Promise<ConsumedApproval>;
   /** The user lost access: end the turn (no card, no wrap-up step). */
   onAccessDenied?: () => void | Promise<void>;
+  /** Re-read, right before an approved call is sent, whether its approval
+   *  still fits the chat (agentApprovals.ts approvalBindingProblem): why
+   *  not, or null when it does. */
+  recheckApproval?: (approvalId: string) => Promise<string | null>;
   /** Put an approval card in the chat for this call (it takes the place of
    *  the call's pending tool chip). */
   requestApproval: (action: GatedAction) => Promise<void>;
@@ -353,6 +357,13 @@ export function argumentsTooLongRefusal(action: { integration: string; tool: str
 
 export function incognitoRefusal(action: { integration: string; tool: string }): string {
   return `Blocked: "${action.tool}" on ${action.integration} may change something, and actions that need approval are off in incognito chats. Nothing was changed. Tell the user to do this in a regular chat, where they can approve it.`;
+}
+
+export function changedAfterApprovalRefusal(
+  action: { integration: string; tool: string },
+  problem: string,
+): string {
+  return `Blocked: the user approved "${action.tool}" on ${action.integration}, but the chat changed before it was sent (${problem}), so it was not sent and nothing was changed. Tell the user, and ask again only if they still want it.`;
 }
 
 const UNVERIFIED_SERVER_REFUSAL =
@@ -407,11 +418,25 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
       return { allow: false, message: ACCESS_ENDED_TOOL_RESULT };
     }
     if (approvalId) {
+      const recheckApproval = deps.recheckApproval;
       return {
         allow: true,
         settle: async ({ ok, delivery }) => {
           await deps.recordOutcome?.(approvalId, ok, ...(delivery ? [{ delivery }] : []));
         },
+        ...(recheckApproval
+          ? {
+              recheck: async () => {
+                const problem = await recheckApproval(approvalId);
+                return problem
+                  ? {
+                      reason: "Blocked: the chat changed after approval",
+                      message: changedAfterApprovalRefusal(named, problem),
+                    }
+                  : null;
+              },
+            }
+          : {}),
       };
     }
     await deps.requestApproval(action);

@@ -102,6 +102,11 @@ export function createChatApprovalGate(options: {
       }
       options.onApprovalRequested();
     },
+    recheckApproval: (approvalId) =>
+      runMutation(internal.agentApprovals.approvalStillBound, {
+        approvalId: approvalId as Id<"agentApprovals">,
+        userId,
+      }),
     recordOutcome: async (approvalId, ok, detail) => {
       await runMutation(internal.agentApprovals.recordApprovalOutcome, {
         approvalId: approvalId as Id<"agentApprovals">,

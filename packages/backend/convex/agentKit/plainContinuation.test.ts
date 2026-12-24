@@ -3,7 +3,8 @@ import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api, internal } from "../_generated/api";
+import { PersistentTextStreaming } from "@convex-dev/persistent-text-streaming";
+import { api, components, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createChatApprovalGate } from "../inference/chatApprovalGate";
 import { createMcpGatewayTools, MCP_CALL_TOOL_NAME } from "../inference/mcp";
@@ -40,12 +41,23 @@ const recipe = {
 };
 
 let sent: { name: string; args: unknown }[] = [];
+/** Runs during the tools/call handshake: after the approval was consumed,
+ *  before the call itself is sent. */
+let duringCallHandshake: (() => Promise<void>) | null = null;
+let listed = false;
+/** Arm duringCallHandshake for the next gateway call. */
+function onCallHandshake(hook: () => Promise<void>) {
+  listed = false;
+  duringCallHandshake = hook;
+}
 
 beforeEach(() => {
   // Approving can start the follow-up turn; fake timers keep its scheduled
   // action (the model call) from firing mid-test.
   vi.useFakeTimers();
   sent = [];
+  duringCallHandshake = null;
+  listed = false;
   vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as {
       id?: number;
@@ -53,9 +65,15 @@ beforeEach(() => {
       params?: { name?: string; arguments?: unknown };
     };
     const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: body.id, result });
-    if (body.method === "initialize") return reply({});
+    if (body.method === "initialize") {
+      // The gateway lists tools before it authorizes, so the first
+      // handshake after a listing belongs to the call.
+      if (listed && duringCallHandshake) await duringCallHandshake();
+      return reply({});
+    }
     if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
     if (body.method === "tools/list") {
+      listed = true;
       return reply({ tools: [{ name: "GMAIL_SEND_EMAIL", inputSchema: { type: "object" } }] });
     }
     if (body.method === "tools/call") {
@@ -313,5 +331,151 @@ describe("plain-chat continuation, production wiring", () => {
     expect(info.approvalContinuation).toBe(approvalId);
     expect(result).toContain("email sent");
     expect(sent).toHaveLength(1);
+  });
+
+  async function continuationUser(t: T, threadId: Id<"threads">) {
+    const messages = await t.run((ctx) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId))
+        .collect(),
+    );
+    return messages.filter((m) => m.role === "user" && m.approvalContinuation).at(-1)!;
+  }
+
+  test("retrying the continuation reply before the call ran gets a fresh card, not the old approval", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const original = await newestAssistant(t, threadId);
+    await settle(t, original._id);
+    const user = await continuationUser(t, threadId);
+    const retry = await t.withIdentity(alice).mutation(api.messages.prepareAssistantRetryFromUser, {
+      threadId,
+      userMessageId: user._id,
+    });
+    expect(retry.streamId).not.toBe(original.streamId);
+    expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("revoked");
+    const { info, result } = await callInTurn(t, retry.streamId);
+    expect(info.approvalContinuation).toBeUndefined();
+    expect(result).not.toContain("email sent");
+    expect(sent).toEqual([]);
+  });
+
+  test("regenerating the reply in place can't spend the approval either", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const original = await newestAssistant(t, threadId);
+    await settle(t, original._id);
+    const redo = await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
+      threadId,
+      messageId: original._id,
+    });
+    expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("revoked");
+    const { result } = await callInTurn(t, redo.streamId);
+    expect(result).not.toContain("email sent");
+    expect(sent).toEqual([]);
+  });
+
+  test("a new stream on the continuation reply gets no approval even if nothing voided it", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const original = await newestAssistant(t, threadId);
+    // Some other path swaps the stream without voiding: still bound to the old one.
+    const other = await t.run(async (ctx) => {
+      const streams = new PersistentTextStreaming(components.persistentTextStreaming);
+      const streamId = await streams.createStream(ctx);
+      await ctx.db.patch(original._id, { streamId });
+      return streamId;
+    });
+    const { info, result } = await callInTurn(t, other);
+    expect(info.approvalContinuation).toBeUndefined();
+    expect(info.mcpServers).toEqual([]);
+    expect(result).not.toContain("email sent");
+    expect(sent).toEqual([]);
+    expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("approved");
+  });
+
+  test("editing the continuation message voids the unused approval; the redone reply asks again", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    await settle(t, (await newestAssistant(t, threadId))._id);
+    const user = await continuationUser(t, threadId);
+    const asAlice = t.withIdentity(alice);
+    await asAlice.mutation(api.messages.updateUserMessage, {
+      threadId,
+      messageId: user._id,
+      content: "Approved. Go ahead and send it to ops@acme.test.",
+    });
+    expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("revoked");
+    const retry = await asAlice.mutation(api.messages.prepareAssistantRetryFromUser, {
+      threadId,
+      userMessageId: user._id,
+    });
+    const { result } = await callInTurn(t, retry.streamId);
+    expect(result).not.toContain("email sent");
+    expect(sent).toEqual([]);
+  });
+
+  test("a call already sent stays used when its reply is retried", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const original = await newestAssistant(t, threadId);
+    await callInTurn(t, original.streamId!);
+    expect(sent).toHaveLength(1);
+    await settle(t, original._id);
+    await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
+      threadId,
+      messageId: original._id,
+    });
+    expect(await t.run((ctx) => ctx.db.get(approvalId))).toMatchObject({
+      status: "used",
+      outcome: "executed",
+    });
+  });
+
+  test("an agent switch after the approval was used up but before tools/call sends nothing", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const continuation = await newestAssistant(t, threadId);
+    onCallHandshake(async () => {
+      // The approval is consumed by now.
+      expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("used");
+      await t.withIdentity(alice).mutation(api.agents.setThreadAgent, {
+        threadId,
+        agentKey: STARTER_AGENTS[0].key,
+      });
+    });
+    const { result } = await callInTurn(t, continuation.streamId!);
+    expect(sent).toEqual([]);
+    expect(result).toMatch(/chat changed before it was sent/);
+    const row = await t.run((ctx) => ctx.db.get(approvalId));
+    expect(row?.status).toBe("revoked");
+    const card = (await t.run((ctx) => ctx.db.get(row!.assistantId)))?.phases?.find(
+      (phase) => phase.kind === "approval",
+    );
+    expect(card).toMatchObject({ outcome: "cancelled" });
+  });
+
+  test("locking the chat in that same window sends nothing too", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const continuation = await newestAssistant(t, threadId);
+    onCallHandshake(async () => {
+      await t.run((ctx) =>
+        ctx.db.patch(threadId, {
+          lock: { version: 1, salt: "s", iterations: 1, passwordWrapped: "a.b", recoveryWrapped: "c.d" },
+        }),
+      );
+    });
+    const { result } = await callInTurn(t, continuation.streamId!);
+    expect(sent).toEqual([]);
+    expect(result).toMatch(/This chat is locked/);
   });
 });

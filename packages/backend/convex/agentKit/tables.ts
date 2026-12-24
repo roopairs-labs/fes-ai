@@ -61,6 +61,10 @@ export const agentTables = {
     // "queued" while an approved call waits for its continuation turn,
     // which starts once the thread's current reply settles.
     continuation: v.optional(v.literal("queued")),
+    // The stream of the continuation turn this approval started. Only that
+    // stream may use it: a retry or edit mints a new stream and gets a
+    // fresh card instead.
+    continuationStreamId: v.optional(v.string()),
     // The approver's display name, for the continuation's prompt.
     userName: v.optional(v.string()),
     // The caller's retry key (stream + tool call), so a retried request

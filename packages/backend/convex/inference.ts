@@ -201,7 +201,9 @@ export const getRequestForStream = internalQuery({
     // staying plain for a PLAIN_CHAT_APPROVAL_KEY approval (agentApprovals.ts).
     // If the agent was removed, swapped or edited since, the turn runs with
     // no integrations at all rather than as an ungated chat. The approval's
-    // id rides along so the gate can use it in this turn and no other.
+    // id rides along so the gate can use it in this turn and no other, and
+    // only on the stream the continuation was started with: a retried or
+    // edited reply runs on a new stream and gets no integrations from it.
     const latestUserMessage = messages.findLast(
       (message) => message.role === "user",
     );
@@ -213,6 +215,7 @@ export const getRequestForStream = internalQuery({
         approval !== null &&
         approval.threadId === thread._id &&
         approval.status === "approved" &&
+        approval.continuationStreamId === streamId &&
         (agent?.key ?? PLAIN_CHAT_APPROVAL_KEY) === approval.agentKey &&
         (await approvalBindingProblem(ctx, approval)) === null;
       if (integrationsAllowed) approvalContinuation = latestUserMessage.approvalContinuation;

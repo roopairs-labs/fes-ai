@@ -351,6 +351,45 @@ export const consumeApproval = internalMutation({
   },
 });
 
+/** Right before an approved call is sent: why its approval no longer fits
+ *  the chat (agent switched, chat locked or gone, integration changed), or
+ *  null when it still does. The row is already used by then, so this reads
+ *  the live binding directly instead of looking for an open approval. */
+export const approvalStillBound = internalMutation({
+  args: { approvalId: v.id("agentApprovals"), userId: v.string() },
+  handler: async (ctx, { approvalId, userId }): Promise<string | null> => {
+    const row = await ctx.db.get(approvalId);
+    if (!row || row.userId !== userId) return "This request is gone.";
+    return await approvalBindingProblem(ctx, row);
+  },
+});
+
+/** A reply is being redone (retry, or an edit of the message before it).
+ *  An approval its continuation turn hasn't used yet is voided, so the new
+ *  reply can't spend it; it asks again instead. Match by the approval the
+ *  edited user message continues, or by the stream being replaced. */
+export async function voidUnusedContinuation(
+  ctx: MutationCtx,
+  threadId: Id<"threads">,
+  which: { approvalId?: Id<"agentApprovals">; streamId?: string },
+) {
+  if (!which.approvalId && !which.streamId) return;
+  const rows = await ctx.db
+    .query("agentApprovals")
+    .withIndex("by_thread_and_status", (q) =>
+      q.eq("threadId", threadId).eq("status", "approved"),
+    )
+    .collect();
+  for (const row of rows) {
+    if (
+      (which.approvalId !== undefined && row._id === which.approvalId) ||
+      (which.streamId !== undefined && row.continuationStreamId === which.streamId)
+    ) {
+      await revoke(ctx, row, "cancelled");
+    }
+  }
+}
+
 /** Void every approval in a thread that could still run: unanswered cards
  *  and approved-but-unused ones (including a queued continuation). Called
  *  when the chat's agent changes, so nothing approved for one context runs
@@ -505,7 +544,7 @@ export async function drainApprovalContinuation(
     await ctx.db.patch(row._id, { continuation: undefined });
     const model = thread.model ?? "Auto";
     await ctx.db.patch(threadId, { updatedAt: now });
-    await appendUserTurn(ctx, {
+    const turn = await appendUserTurn(ctx, {
       threadId,
       userId: row.userId,
       content: `Approved. Go ahead and run "${row.tool}" on ${row.integration}.`,
@@ -518,6 +557,8 @@ export async function drainApprovalContinuation(
       now,
       approvalId: row._id,
     });
+    // Bound to this exact stream: a retried or edited reply gets a new one.
+    await ctx.db.patch(row._id, { continuationStreamId: turn.streamId });
     return true;
   }
   return false;

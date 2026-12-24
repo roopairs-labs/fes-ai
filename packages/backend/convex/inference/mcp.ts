@@ -80,8 +80,17 @@ export type McpCallDecision =
        *  ended: "not_sent" if no tools/call request left, "unknown" if one
        *  did and the answer never came back. */
       settle?: (result: { ok: boolean; delivery?: McpDelivery }) => Promise<void>;
+      /** Re-checked after the handshake, right before the tools/call request
+       *  leaves. A refusal sends nothing, and the call settles as not sent.
+       *  Used for approved calls, so a chat that changed after the approval
+       *  was consumed never sends it. */
+      recheck?: () => Promise<RecheckRefusal | null>;
     }
   | { allow: false; message: string };
+
+/** Why a call stopped at its last check: the chip text and the message the
+ *  model reads. */
+export type RecheckRefusal = { reason: string; message: string };
 
 /** Why a call has no normal outcome: it never went out, or it went out and
  *  access ended before its answer came back. */
@@ -280,6 +289,15 @@ function withTimeout(outer?: AbortSignal): { signal: AbortSignal; done: () => vo
  *  after dispatch, an HTTP 5xx reply, or a reply with no JSON-RPC response in
  *  it. The server may have acted, so an approved call records outcome
  *  "unknown". */
+/** The call's last check (McpCallDecision.recheck) refused it before the
+ *  tools/call request left: nothing was sent. */
+export class McpCallRefusedError extends Error {
+  constructor(readonly refusal: RecheckRefusal) {
+    super(refusal.reason);
+    this.name = "McpCallRefusedError";
+  }
+}
+
 export class McpDeliveryUnknownError extends McpFailureError {
   constructor(diagnostic: McpFailureDiagnostic) {
     super(diagnostic);
@@ -443,11 +461,15 @@ export async function mcpCallTool(
   {
     maxChars = MAX_TOOL_RESULT_CHARS,
     beforeRequest,
+    beforeCall,
     onCallSent,
     signal: outer,
   }: {
     maxChars?: number;
     beforeRequest?: McpBeforeRequest;
+    /** Runs after the handshake, right before tools/call is handed to
+     *  fetch. A refusal throws McpCallRefusedError and sends nothing. */
+    beforeCall?: () => Promise<RecheckRefusal | null>;
     /** Cancels the call, including a tools/call request already in flight. */
     signal?: AbortSignal;
     /** Called when the tools/call request itself (not the handshake) is
@@ -462,6 +484,8 @@ export async function mcpCallTool(
   let answered = false;
   try {
     const sessionId = await handshake(url, headers, signal, beforeRequest);
+    const refusal = beforeCall ? await beforeCall() : null;
+    if (refusal) throw new McpCallRefusedError(refusal);
     const res = await mcpFetch(url, {
       method: "POST",
       headers: baseHeaders(headers, sessionId),
@@ -520,6 +544,7 @@ export async function mcpCallTool(
     };
   } catch (error) {
     if (error instanceof AccessEndedError) throw error;
+    if (error instanceof McpCallRefusedError) throw error;
     if (outer?.aborted) throw new McpAbortedError();
     if (error instanceof McpDeliveryUnknownError) throw error;
     if (error instanceof McpFailureError && answered) throw error;
@@ -951,6 +976,7 @@ export function createMcpGatewayTools({
       let settle:
         | ((result: { ok: boolean; delivery?: McpDelivery }) => Promise<void>)
         | undefined;
+      let recheck: (() => Promise<RecheckRefusal | null>) | undefined;
       if (authorize) {
         const decision = await authorize({
           server,
@@ -961,6 +987,7 @@ export function createMcpGatewayTools({
         });
         if (!decision.allow) return decision.message;
         settle = decision.settle;
+        recheck = decision.recheck;
       }
       // Access is checked here, after any approval was consumed, and again
       // at every transport hop. A denial before the tools/call request left
@@ -988,6 +1015,7 @@ export function createMcpGatewayTools({
           args,
           {
             beforeRequest: dispatchAllowed,
+            ...(recheck ? { beforeCall: recheck } : {}),
             onCallSent: () => {
               callSent = true;
             },
@@ -1013,6 +1041,18 @@ export function createMcpGatewayTools({
       } catch (error) {
         if (isAccessDenial(error)) return endedForAccess();
         if (error instanceof McpAbortedError) return cancelled();
+        if (error instanceof McpCallRefusedError) {
+          // Stopped at the last check: nothing left, so the approval closes
+          // as not sent and the chip says why.
+          await settle?.({ ok: false, delivery: "not_sent" });
+          await onToolResult({
+            server: server.name,
+            tool: toolName,
+            ok: false,
+            error: error.refusal.reason,
+          });
+          return error.refusal.message;
+        }
         const diagnostic = withMcpIntegration(
           diagnosticFromThrownError(toolName, error),
           server.name,

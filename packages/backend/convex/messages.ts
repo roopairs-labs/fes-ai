@@ -7,6 +7,7 @@ import {
 } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
+import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
 import { drainQueuedMessages } from "./messageQueue";
 import { resolveSendModel } from "./models";
@@ -827,12 +828,19 @@ export const updateUserMessage = mutationGeneric({
     const now = Date.now();
     const { thread } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
-    await getOwnedMessage(ctx, threadId, messageId, "user");
+    const edited = await getOwnedMessage(ctx, threadId, messageId, "user");
 
     await ctx.db.patch(messageId, {
       content,
       updatedAt: now,
     });
+    // Editing an approval's continuation message voids that approval if it
+    // hasn't run yet: the redone reply asks again (agentApprovals.ts).
+    if (edited.approvalContinuation) {
+      await voidUnusedContinuation(ctx, threadId, {
+        approvalId: edited.approvalContinuation,
+      });
+    }
 
     // Only the thread's first user message matters here, so walk the index
     // from the start and stop at it instead of reading the whole thread.
@@ -901,6 +909,15 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
 
     const now = Date.now();
 
+    // A retried continuation reply can't spend the approval its first run
+    // didn't use: it is voided, and the new reply asks again.
+    if (userMessage.approvalContinuation || existingAssistant?.streamId) {
+      await voidUnusedContinuation(ctx, threadId, {
+        approvalId: userMessage.approvalContinuation,
+        streamId: existingAssistant?.streamId,
+      });
+    }
+
     if (existingAssistant) {
       const streamId = await persistentTextStreaming.createStream(ctx);
       await ctx.db.patch(existingAssistant._id, {
@@ -966,6 +983,10 @@ export const resetAssistantMessage = mutationGeneric({
     const { thread } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
     const message = await getOwnedMessage(ctx, threadId, messageId, "assistant");
+    // Redoing a continuation reply voids the approval it didn't use yet.
+    if (message.streamId) {
+      await voidUnusedContinuation(ctx, threadId, { streamId: message.streamId });
+    }
     const streamId = await persistentTextStreaming.createStream(ctx);
 
     await ctx.db.patch(messageId, {
