@@ -1,24 +1,27 @@
-import { IconChevronRight } from "@tabler/icons-react";
+import { IconAlertTriangleFilled, IconChevronRight } from "@tabler/icons-react";
 
 import { RowPill } from "@/components/row-pill";
 import { approverName, formatAgo, formatCents, storeHost } from "./order-model";
 import { StatusPill } from "./status-pill";
-import type { PurchaseOrder } from "./use-orders";
+import type { ListedOrder } from "./use-orders";
 
 /* One request in the team list: what, how much, who asked and where it
-   stands. The whole row opens the detail. */
+   stands. The whole row opens the detail. An owner's abandoned checkout
+   drops the stale buyer line and asks them to check. The detail's fresh
+   read still decides what they can do. */
 
 export function OrderRow({
   order,
   now,
   onOpen,
 }: {
-  order: PurchaseOrder;
+  order: ListedOrder;
   now: number;
   onOpen: () => void;
 }) {
   const updated = order.history.at(-1)?.at ?? order._creationTime;
-  const buyer = order.status === "approved" ? approverName(order.history) : null;
+  const abandoned = order.status === "approved" && order.abandoned;
+  const buyer = order.status === "approved" && !abandoned ? approverName(order.history) : null;
   return (
     <li>
       <button
@@ -44,6 +47,12 @@ export function OrderRow({
             <span aria-hidden className="hidden sm:inline">·</span>
             <span className="hidden truncate sm:inline">{order.requesterName}</span>
           </span>
+          {abandoned && (
+            <span className="flex min-w-0 items-center gap-1 text-[12px] font-medium text-amber-700 dark:text-amber-300">
+              <IconAlertTriangleFilled size={12} className="shrink-0" />
+              <span className="truncate">Buyer no longer assigned. Check whether the order was placed.</span>
+            </span>
+          )}
           {buyer && (
             <span className="truncate text-[12px] font-medium text-sky-700 dark:text-sky-300">
               {buyer} is buying this

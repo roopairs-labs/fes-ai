@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { OrderActions } from "./order-actions";
 import { OrderDetail } from "./order-detail";
+import { OrderRow } from "./order-row";
 import {
   approverName,
   availableEvents,
@@ -482,6 +483,26 @@ describe("reconciling a stuck checkout", () => {
     expect(exception).toContain("Already paid over the limit?");
     expect(exception).toContain("Record paid order");
     expect(exception).not.toMatch(/Nothing was placed|Close request|Cancel/);
+  });
+
+  test("the list tells an owner a checkout was abandoned without opening it", () => {
+    const row = (status: OrderStatus, abandoned: boolean) =>
+      text(
+        renderToStaticMarkup(
+          <OrderRow order={{ ...order(status, APPROVED), abandoned }} now={1_766_000_200_000} onOpen={() => {}} />,
+        ),
+      );
+    const flagged = row("approved", true);
+    expect(flagged).toContain("Hammer drill for the line crew");
+    expect(flagged).toContain("Buyer no longer assigned. Check whether the order was placed.");
+    expect(flagged).toContain("Up to $450.00");
+    expect(flagged).toContain("Approved");
+    expect(flagged).not.toMatch(/is buying|Cancelled|Paid|reorder|order again|buy it again/i);
+
+    const usual = row("approved", false);
+    expect(usual).toContain("Dana Boss is buying this");
+    expect(usual).not.toContain("no longer assigned");
+    expect(row("ordered", true)).not.toContain("no longer assigned");
   });
 
   test("reconciled steps are labelled in the history", () => {
