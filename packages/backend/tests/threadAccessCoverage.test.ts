@@ -37,7 +37,11 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "messages.ts": { tag: "MIGRATE", compare: 1, threadsByUser: 1 }, // getStreamBody; recentUsage listing is OWNER
   "inference.ts": { tag: "MIGRATE", compare: 1 }, // stream HTTP assistant.userId
   "membership/turnAccess.ts": { tag: "MIGRATE", compare: 1, threadUserId: 1 },
-  "agentApprovals.ts": { tag: "MIGRATE", compare: 8, threadUserId: 2 },
+  // Approvals are owner only. compare 9 includes approvalStillBound (the
+  // last check before an approved call is sent: the row is the caller's);
+  // threadUserId 3 includes threadRunsAsAgent (resolves the chat's agent
+  // for its owner, so a deleted agent reads as plain).
+  "agentApprovals.ts": { tag: "MIGRATE", compare: 9, threadUserId: 3 },
   "compaction.ts": { tag: "MIGRATE", compare: 3, threadUserId: 4 },
   "documents.ts": { tag: "MIGRATE", compare: 4 },
   "html.ts": { tag: "MIGRATE", compare: 2 },

@@ -320,10 +320,12 @@ export type ApprovalGateDeps = {
   consumeApproval: (action: GatedAction) => Promise<ConsumedApproval>;
   /** The user lost access: end the turn (no card, no wrap-up step). */
   onAccessDenied?: () => void | Promise<void>;
-  /** Re-read, right before an approved call is sent, whether its approval
-   *  still fits the chat (agentApprovals.ts approvalBindingProblem): why
-   *  not, or null when it does. */
-  recheckApproval?: (approvalId: string) => Promise<string | null>;
+  /** Re-read, as the last step before an approved call is sent, whether
+   *  the user still has access and the approval still fits the chat
+   *  (agentApprovals.ts approvalStillBound): why not, or null when it does. */
+  recheckApproval?: (
+    approvalId: string,
+  ) => Promise<string | null | { accessDenied: true }>;
   /** Put an approval card in the chat for this call (it takes the place of
    *  the call's pending tool chip). */
   requestApproval: (action: GatedAction) => Promise<void>;
@@ -428,6 +430,10 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
           ? {
               recheck: async () => {
                 const problem = await recheckApproval(approvalId);
+                if (problem !== null && typeof problem === "object") {
+                  await deps.onAccessDenied?.();
+                  return { accessEnded: true as const };
+                }
                 return problem
                   ? {
                       reason: "Blocked: the chat changed after approval",

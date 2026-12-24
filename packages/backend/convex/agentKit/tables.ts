@@ -65,6 +65,10 @@ export const agentTables = {
     // stream may use it: a retry or edit mints a new stream and gets a
     // fresh card instead.
     continuationStreamId: v.optional(v.string()),
+    // Set when the chat's agent changed while this approval was consumed
+    // but its call not yet settled. The last check before sending refuses
+    // it, even if the chat has since switched back.
+    bindingVoidedAt: v.optional(v.number()),
     // The approver's display name, for the continuation's prompt.
     userName: v.optional(v.string()),
     // The caller's retry key (stream + tool call), so a retried request

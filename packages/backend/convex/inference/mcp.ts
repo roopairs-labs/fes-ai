@@ -84,13 +84,15 @@ export type McpCallDecision =
        *  leaves. A refusal sends nothing, and the call settles as not sent.
        *  Used for approved calls, so a chat that changed after the approval
        *  was consumed never sends it. */
-      recheck?: () => Promise<RecheckRefusal | null>;
+      recheck?: () => Promise<RecheckResult>;
     }
   | { allow: false; message: string };
 
 /** Why a call stopped at its last check: the chip text and the message the
  *  model reads. */
 export type RecheckRefusal = { reason: string; message: string };
+/** The last check's answer: go (null), refused, or the user lost access. */
+export type RecheckResult = RecheckRefusal | null | { accessEnded: true };
 
 /** Why a call has no normal outcome: it never went out, or it went out and
  *  access ended before its answer came back. */
@@ -178,10 +180,19 @@ async function mcpFetch(
   beforeRequest?: McpBeforeRequest,
   /** Called as each hop is handed to fetch: from then on it may have arrived. */
   onDispatch?: () => void,
+  /** The approval recheck: the last await before each hop is handed to
+   *  fetch, after the access check, so nothing can change in between
+   *  except within this one read. */
+  beforeSend?: () => Promise<RecheckResult>,
 ): Promise<Response> {
   let current = new URL(url);
   for (let hop = 0; ; hop += 1) {
     if (beforeRequest && !(await beforeRequest())) throw new AccessEndedError();
+    if (beforeSend) {
+      const verdict = await beforeSend();
+      if (verdict && "accessEnded" in verdict) throw new AccessEndedError();
+      if (verdict) throw new McpCallRefusedError(verdict);
+    }
     // An aborted signal means this hop never leaves, so it isn't dispatched.
     if (init.signal?.aborted) throw new Error("The integration request was cancelled.");
     onDispatch?.();
@@ -467,9 +478,10 @@ export async function mcpCallTool(
   }: {
     maxChars?: number;
     beforeRequest?: McpBeforeRequest;
-    /** Runs after the handshake, right before tools/call is handed to
-     *  fetch. A refusal throws McpCallRefusedError and sends nothing. */
-    beforeCall?: () => Promise<RecheckRefusal | null>;
+    /** The last await before tools/call (and any redirect hop of it) is
+     *  handed to fetch, after the access check. A refusal throws
+     *  McpCallRefusedError and sends nothing. */
+    beforeCall?: () => Promise<RecheckResult>;
     /** Cancels the call, including a tools/call request already in flight. */
     signal?: AbortSignal;
     /** Called when the tools/call request itself (not the handshake) is
@@ -484,8 +496,6 @@ export async function mcpCallTool(
   let answered = false;
   try {
     const sessionId = await handshake(url, headers, signal, beforeRequest);
-    const refusal = beforeCall ? await beforeCall() : null;
-    if (refusal) throw new McpCallRefusedError(refusal);
     const res = await mcpFetch(url, {
       method: "POST",
       headers: baseHeaders(headers, sessionId),
@@ -499,7 +509,7 @@ export async function mcpCallTool(
     }, beforeRequest, () => {
       dispatched = true;
       onCallSent?.();
-    });
+    }, beforeCall);
     if (!res.ok) {
       const diagnostic = await diagnosticFromHttpResponse(toolName, res);
       // A 5xx (a gateway's 502/503/504 included) can come from a proxy after
@@ -976,7 +986,7 @@ export function createMcpGatewayTools({
       let settle:
         | ((result: { ok: boolean; delivery?: McpDelivery }) => Promise<void>)
         | undefined;
-      let recheck: (() => Promise<RecheckRefusal | null>) | undefined;
+      let recheck: (() => Promise<RecheckResult>) | undefined;
       if (authorize) {
         const decision = await authorize({
           server,

@@ -357,9 +357,19 @@ export const consumeApproval = internalMutation({
  *  the live binding directly instead of looking for an open approval. */
 export const approvalStillBound = internalMutation({
   args: { approvalId: v.id("agentApprovals"), userId: v.string() },
-  handler: async (ctx, { approvalId, userId }): Promise<string | null> => {
+  handler: async (
+    ctx,
+    { approvalId, userId },
+  ): Promise<string | null | { accessDenied: true }> => {
+    // One read for both: the seat, and the approval as consumed.
+    if (!(await isStillAllowed(ctx, userId))) return { accessDenied: true as const };
     const row = await ctx.db.get(approvalId);
     if (!row || row.userId !== userId) return "This request is gone.";
+    // Consumed by this call and not settled or voided since. An agent
+    // switch in between (even one switched back) set bindingVoidedAt.
+    if (row.status !== "used" || row.outcome !== undefined || row.bindingVoidedAt) {
+      return "The chat's agent changed after you approved it.";
+    }
     return await approvalBindingProblem(ctx, row);
   },
 });
@@ -390,8 +400,9 @@ export async function voidUnusedContinuation(
   }
 }
 
-/** Void every approval in a thread that could still run: unanswered cards
- *  and approved-but-unused ones (including a queued continuation). Called
+/** Void every approval in a thread that could still run: unanswered cards,
+ *  approved-but-unused ones (including a queued continuation), and ones
+ *  consumed by a call that hasn't been sent or settled yet. Called
  *  when the chat's agent changes, so nothing approved for one context runs
  *  in another. */
 export async function voidOpenApprovalsForThread(
@@ -406,6 +417,21 @@ export async function voidOpenApprovalsForThread(
       )
       .collect();
     for (const row of rows) await revoke(ctx, row, "cancelled");
+  }
+  // Consumed but not settled: the call may be on its way out. Its last
+  // check before sending (approvalStillBound) refuses a row marked here.
+  // The card is left alone: whatever happens next settles it truthfully.
+  const now = Date.now();
+  const inFlight = await ctx.db
+    .query("agentApprovals")
+    .withIndex("by_thread_and_status", (q) =>
+      q.eq("threadId", threadId).eq("status", "used"),
+    )
+    .collect();
+  for (const row of inFlight) {
+    if (row.outcome === undefined && !row.bindingVoidedAt) {
+      await ctx.db.patch(row._id, { bindingVoidedAt: now });
+    }
   }
 }
 

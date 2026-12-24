@@ -45,6 +45,8 @@ let sent: { name: string; args: unknown }[] = [];
  *  before the call itself is sent. */
 let duringCallHandshake: (() => Promise<void>) | null = null;
 let listed = false;
+/** Handshake acks the fake server saw: one per listing, one per call. */
+let acks = 0;
 /** Arm duringCallHandshake for the next gateway call. */
 function onCallHandshake(hook: () => Promise<void>) {
   listed = false;
@@ -58,6 +60,7 @@ beforeEach(() => {
   sent = [];
   duringCallHandshake = null;
   listed = false;
+  acks = 0;
   vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as {
       id?: number;
@@ -71,7 +74,10 @@ beforeEach(() => {
       if (listed && duringCallHandshake) await duringCallHandshake();
       return reply({});
     }
-    if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (body.method === "notifications/initialized") {
+      acks += 1;
+      return new Response(null, { status: 202 });
+    }
     if (body.method === "tools/list") {
       listed = true;
       return reply({ tools: [{ name: "GMAIL_SEND_EMAIL", inputSchema: { type: "object" } }] });
@@ -84,6 +90,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -148,7 +155,12 @@ async function newestAssistant(t: T, threadId: Id<"threads">) {
 
 /** Run one model call to send the email in the turn behind `streamId`, the
  *  way the stream does: request info, production gate, real gateway. */
-async function callInTurn(t: T, streamId: string, times = 1) {
+async function callInTurn(
+  t: T,
+  streamId: string,
+  times = 1,
+  beforeDispatch?: () => Promise<boolean>,
+) {
   const info = await t.query(internal.inference.getRequestForStream, {
     streamId: streamId as never,
     userId: "alice",
@@ -179,6 +191,7 @@ async function callInTurn(t: T, streamId: string, times = 1) {
     onToolsListResult: noop,
     onToolResult: noop,
     authorize: gate,
+    ...(beforeDispatch ? { beforeDispatch } : {}),
   });
   const execute = tools[MCP_CALL_TOOL_NAME].execute as (
     input: { integration: string; tool: string; arguments?: string },
@@ -477,5 +490,135 @@ describe("plain-chat continuation, production wiring", () => {
     const { result } = await callInTurn(t, continuation.streamId!);
     expect(sent).toEqual([]);
     expect(result).toMatch(/This chat is locked/);
+  });
+
+  /** invite_only with an active seat for alice, the way the release owner ran it. */
+  async function seatAlice(t: T) {
+    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      const workspaceId = await ctx.db.insert("workspaces", {
+        name: "Acme HVAC",
+        ownerUserId: "alice",
+        createdAt: now,
+        kind: "company",
+      });
+      await ctx.db.insert("memberships", {
+        workspaceId,
+        userId: "alice",
+        email: "alice@acme.test",
+        role: "owner",
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+  }
+  /** The stream's per-hop access check: the seat, read fresh. */
+  const seatCheck = (t: T) => () =>
+    t.query(internal.membership.turnAccess.stillAllowed, { userId: "alice" });
+
+  test("release-owner repro: after the approval is consumed, switching to an agent and back to plain sends nothing", async () => {
+    const { t, threadId } = await setup();
+    await seatAlice(t);
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const continuation = await newestAssistant(t, threadId);
+    onCallHandshake(async () => {
+      const asAlice = t.withIdentity(alice);
+      await asAlice.mutation(api.agents.setThreadAgent, {
+        threadId,
+        agentKey: STARTER_AGENTS[0].key,
+      });
+      await asAlice.mutation(api.agents.setThreadAgent, { threadId, agentKey: null });
+    });
+    const { result } = await callInTurn(t, continuation.streamId!, 1, seatCheck(t));
+    expect(sent).toEqual([]);
+    expect(result).toMatch(/chat changed before it was sent/);
+    const row = await t.run((ctx) => ctx.db.get(approvalId));
+    expect(row?.status).toBe("revoked");
+    const card = (await t.run((ctx) => ctx.db.get(row!.assistantId)))?.phases?.find(
+      (phase) => phase.kind === "approval",
+    );
+    expect(card).toMatchObject({ outcome: "cancelled" });
+  });
+
+  test("a switch that lands during the seat check right before tools/call sends nothing", async () => {
+    const { t, threadId } = await setup();
+    await seatAlice(t);
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const continuation = await newestAssistant(t, threadId);
+    acks = 0;
+    let switched = false;
+    const check = seatCheck(t);
+    const { result } = await callInTurn(t, continuation.streamId!, 1, async () => {
+      // Two acks: the listing's handshake and the call's. The next hop is
+      // tools/call itself, and the switch commits while its seat check runs.
+      if (acks >= 2 && !switched) {
+        switched = true;
+        await t.withIdentity(alice).mutation(api.agents.setThreadAgent, {
+          threadId,
+          agentKey: STARTER_AGENTS[0].key,
+        });
+      }
+      return await check();
+    });
+    expect(switched).toBe(true);
+    expect(sent).toEqual([]);
+    expect(result).toMatch(/chat changed before it was sent/);
+  });
+
+  test("losing the seat at the last check ends the turn as access ended, nothing sent", async () => {
+    const { t, threadId } = await setup();
+    await seatAlice(t);
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const continuation = await newestAssistant(t, threadId);
+    let denied = false;
+    onCallHandshake(async () => {
+      await t.run(async (ctx) => {
+        const seat = await ctx.db.query("memberships").first();
+        await ctx.db.patch(seat!._id, { status: "removed", updatedAt: Date.now() });
+      });
+    });
+    const info = await t.query(internal.inference.getRequestForStream, {
+      streamId: continuation.streamId as never,
+      userId: "alice",
+    });
+    const gate = createChatApprovalGate({
+      runMutation: ((mutation: never, ...args: never[]) =>
+        (t.mutation as unknown as (...a: never[]) => Promise<unknown>)(mutation, ...args)) as never,
+      userId: "alice",
+      turn: info,
+      contentOffset: () => 0,
+      onAccessDenied: () => {
+        denied = true;
+      },
+      onApprovalRequested: () => {},
+    });
+    const noop = async () => {};
+    const { tools } = createMcpGatewayTools({
+      resolveServers: async () =>
+        info.mcpServers.map((server) => ({
+          id: server.id,
+          revision: server.revision,
+          name: server.name,
+          url: server.url,
+          headers: [],
+        })),
+      onToolsListed: noop,
+      onToolsListResult: noop,
+      onToolResult: noop,
+      authorize: gate,
+    });
+    const execute = tools[MCP_CALL_TOOL_NAME].execute as (
+      input: { integration: string; tool: string; arguments?: string },
+      options: { toolCallId: string },
+    ) => Promise<string>;
+    await execute({ integration: "Gmail", tool: "GMAIL_SEND_EMAIL", arguments: ARGS }, { toolCallId: "c" });
+    expect(denied).toBe(true);
+    expect(sent).toEqual([]);
+    expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("revoked");
   });
 });
