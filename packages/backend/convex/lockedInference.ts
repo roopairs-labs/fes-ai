@@ -20,6 +20,7 @@ import {
 } from "./inference/billing";
 import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
+import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
 import { createTurnUsageMeter } from "./inference/turnUsage";
 import { buildLockedSystemPrompt } from "./prompts";
 import { chargeUsage } from "./usageLedger";
@@ -90,11 +91,6 @@ function withCors(response: Response) {
 /** How often the turn tells the database it's still alive. Matches the
  *  server-driven path's beat, so the shared watchdog reaps both at one rate. */
 const HEARTBEAT_INTERVAL_MS = 25_000;
-
-/** What an out-of-date tab is told when it asks to run a reply another,
- *  newer tab now owns. */
-const LOCKED_PAGE_OUT_OF_DATE =
-  "This page is out of date. Reload FES AI to keep using this locked chat.";
 
 /** How often a streaming turn re-reads access between step boundaries.
  *  Matches the server-driven path's poll. */

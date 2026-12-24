@@ -60,6 +60,11 @@ export const TRANSCRIPT_CHANGED = "TRANSCRIPT_CHANGED";
 export const PAGE_OUT_OF_DATE = "PAGE_OUT_OF_DATE";
 
 /** A fresh id for one attempt at a locked reply (messages.lockedAttemptId). */
+/** What a tab from before attempt ids is told when it reaches for a reply
+ *  that a newer tab's attempt owns. Nothing is written. */
+export const LOCKED_PAGE_OUT_OF_DATE =
+  "This page is out of date. Reload FES AI to keep using this locked chat.";
+
 function newAttemptId(): string {
   return crypto.randomUUID();
 }
@@ -591,8 +596,9 @@ export const resetLockedTurn = mutationGeneric({
   args: {
     threadId: v.id("threads"),
     assistantId: v.id("messages"),
-    /** As sendLockedMessage: a tab that tracks attempts gets a fresh id; an
-     *  older tab's reset leaves a legacy row (no id). */
+    /** As sendLockedMessage: a tab that tracks attempts gets a fresh id.
+     *  An older tab (no flag) may reset only a legacy row, which stays
+     *  without an id; on a row with an id it is told to reload. */
     attempts: v.optional(v.boolean()),
   },
   handler: async (ctx, { threadId, assistantId, attempts }) => {
@@ -607,6 +613,14 @@ export const resetLockedTurn = mutationGeneric({
       throw new Error("Message not found");
     }
 
+    // A tab from before attempt ids may reset only a legacy row (no id).
+    // Resetting a row a newer tab owns would clear its id, and a stale
+    // id-less seal from that older tab would then match the reopened row
+    // and overwrite the newer stream. Refuse it, write nothing.
+    if (!attempts && message.lockedAttemptId !== undefined) {
+      throw new ConvexError(LOCKED_PAGE_OUT_OF_DATE);
+    }
+
     const now = Date.now();
     const attemptId = attempts ? newAttemptId() : undefined;
     await ctx.db.patch(assistantId, {
@@ -617,7 +631,8 @@ export const resetLockedTurn = mutationGeneric({
       usageCost: 0,
       heartbeatAt: now,
       updatedAt: now,
-      // Always replaced: any earlier attempt, from any tab, is over.
+      // Always replaced: any earlier attempt is over. (Undefined only on a
+      // row that already had none.)
       lockedAttemptId: attemptId,
     });
     await ctx.db.patch(threadId, { updatedAt: now });

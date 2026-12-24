@@ -290,6 +290,22 @@ describe("a late producer never overwrites a settled reply", () => {
     expect(row?.content).toBe("");
   }, 60_000);
 
+  test("after an older tab's refused reset, the newer tab's stream runs to done", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    await expect(
+      t.withIdentity(BOB).mutation(api.lockedThreads.resetLockedTurn, {
+        threadId: ids.threadId,
+        assistantId: ids.assistantId,
+      }),
+    ).rejects.toThrow(/reload/i);
+    const requests = fakeOpenRouter(async () => {});
+    const { status, events } = await runLockedTurn(t, ids, "attempt-1");
+    expect(status).toBe(200);
+    expect(events.map((event) => event.t)).toEqual(["delta", "done"]);
+    expect(requests).toHaveLength(1);
+  }, 60_000);
+
   test("an older tab's own first turn (legacy row, no id) still runs to done", async () => {
     const t = setup();
     const ids = await seed(t, { legacyRow: true });
@@ -408,7 +424,7 @@ describe("the tab's own seal checks the attempt", () => {
     expect(row?.lockedAttemptId).toBe(second.attemptId);
   });
 
-  test("an older tab's send and reset leave a legacy row (no id), clearing any earlier one", async () => {
+  test("an older tab's send makes a legacy row (no id), and its reset of one stays legacy", async () => {
     const t = setup();
     const ids = await seed(t);
     const asBob = t.withIdentity(BOB);
@@ -419,16 +435,40 @@ describe("the tab's own seal checks the attempt", () => {
       thinking: false,
     });
     expect(sent.attemptId).toBeUndefined();
-    expect((await t.run((ctx) => ctx.db.get(sent.assistantId)))?.lockedAttemptId).toBeUndefined();
-    // The seeded row has an id from a newer tab; an older tab's reset ends it.
+    await t.run((ctx) => ctx.db.patch(sent.assistantId, { status: "complete", content: "old" }));
     const reset = await asBob.mutation(api.lockedThreads.resetLockedTurn, {
       threadId: ids.threadId,
-      assistantId: ids.assistantId,
+      assistantId: sent.assistantId,
     });
     expect(reset.attemptId).toBeUndefined();
-    expect((await t.run((ctx) => ctx.db.get(ids.assistantId)))?.lockedAttemptId).toBeUndefined();
-    // So the newer tab's seal for its old attempt is refused.
-    expect(await finish(t, ids, "attempt-1")).toEqual({ written: false });
+    const row = await t.run((ctx) => ctx.db.get(sent.assistantId));
+    expect(row?.lockedAttemptId).toBeUndefined();
+    expect(row?.status).toBe("streaming");
+    expect(row?.content).toBe("");
+    // And that tab's own id-less seal lands on it.
+    expect(
+      await finish(t, { ...ids, assistantId: sent.assistantId }),
+    ).toEqual({ written: true });
+  });
+
+  test("an older tab's reset of a row with an id is refused: reload, nothing written, its stale seal still can't match", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const asBob = t.withIdentity(BOB);
+    const before = await t.run((ctx) => ctx.db.get(ids.assistantId));
+    await expect(
+      asBob.mutation(api.lockedThreads.resetLockedTurn, {
+        threadId: ids.threadId,
+        assistantId: ids.assistantId,
+      }),
+    ).rejects.toThrow(/out of date.*reload/i);
+    const after = await t.run((ctx) => ctx.db.get(ids.assistantId));
+    expect(after).toEqual(before);
+    expect(after?.lockedAttemptId).toBe("attempt-1");
+    // The old tab's id-less seal is refused, and the newer stream's own
+    // seal still lands.
+    expect(await finish(t, ids)).toEqual({ written: false });
+    expect(await finish(t, ids, "attempt-1")).toEqual({ written: true });
   });
 
   test("a sealed body over the row limit is refused before storage", async () => {
