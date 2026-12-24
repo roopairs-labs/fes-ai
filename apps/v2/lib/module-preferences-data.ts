@@ -1,5 +1,7 @@
 "use client";
 
+import { useAuth } from "@clerk/nextjs";
+import type { FunctionArgs } from "convex/server";
 import { useMutation } from "convex/react";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { api } from "@whirl/backend/convex/_generated/api";
@@ -35,16 +37,17 @@ export function useModulePrefsState(): ModulePrefsState {
 }
 
 /** Saves an explicit choice. Rejects with a sentence the UI can show. */
-export function useSaveModulePrefs(): (prefs: ModulePrefs) => Promise<void> {
-  const save = useMutation(api.modulePreferences.save);
+export function useSaveModulePrefs() {
+  const { userId } = useAuth();
+  const save = useMutation(api.modulePreferences.change);
   const workspaceId = prefsWorkspace(useTeamAccess());
-  return async (prefs) => {
-    if (!workspaceId) throw new Error(SAVE_ERROR);
+  return async (change: FunctionArgs<typeof api.modulePreferences.change>["change"]) => {
+    if (!workspaceId || !userId) throw new Error(SAVE_ERROR);
     try {
       await save({
         expectedWorkspaceId: workspaceId as Id<"workspaces">,
-        orders: prefs.orders,
-        requests: prefs.requests,
+        expectedUserId: userId,
+        change,
       });
     } catch (error) {
       throw new Error(teamErrorText(error, SAVE_ERROR));

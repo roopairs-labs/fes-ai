@@ -168,7 +168,7 @@ function ScopedSetupOffer({ scope, state }: { scope: string; state: ModulePrefsS
     setPending(true);
     setError(null);
     try {
-      await save(choice);
+      await save({ kind: "setup", ...choice });
       /* The saved choice arrives through the query and this offer leaves. */
       if (mounted.current) showToast(savedMessage(choice));
     } catch (failure) {

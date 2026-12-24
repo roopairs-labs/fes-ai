@@ -16,8 +16,8 @@ import { ToggleSwitch } from "../toggle-switch";
 import { SettingsCard, SettingsGroupHeader, SettingsRow } from "./settings-rows";
 
 /* The same choice the home chat offers, kept here for good: switch either
-   module on or off, or both off for chat only. Each flip saves the whole
-   choice, so the first flip is also the member's first explicit pick. */
+   module on or off, or both off for chat only. Each flip updates just that
+   switch, preserving changes from other devices. */
 
 export function SidebarModulesCardView({
   value,
@@ -87,22 +87,21 @@ export function SidebarModulesCard() {
 function SidebarModulesEditor({ saved, configured }: { saved: ModulePrefs; configured: boolean }) {
   const save = useSaveModulePrefs();
   /* The choice on its way to the server, shown until the query has it. */
-  const [pendingPrefs, setPendingPrefs] = useState<ModulePrefs | null>(null);
+  const [pending, setPending] = useState<{ module: ModuleKey; on: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const value = pendingPrefs ?? saved;
+  const value = pending ? { ...saved, [pending.module]: pending.on } : saved;
 
   const onChange = async (module: ModuleKey, on: boolean) => {
-    if (pendingPrefs) return;
-    const next = { ...value, [module]: on };
-    setPendingPrefs(next);
+    if (pending) return;
+    setPending({ module, on });
     setError(null);
     try {
-      await save(next);
+      await save({ kind: "toggle", module, visible: on });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
-      setPendingPrefs(null);
+      setPending(null);
     }
   };
 
@@ -110,7 +109,7 @@ function SidebarModulesEditor({ saved, configured }: { saved: ModulePrefs; confi
     <SidebarModulesCardView
       value={value}
       configured={configured}
-      busy={pendingPrefs !== null}
+      busy={pending !== null}
       error={error}
       onChange={(module, on) => void onChange(module, on)}
     />
