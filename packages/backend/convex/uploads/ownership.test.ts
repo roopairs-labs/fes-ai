@@ -15,6 +15,8 @@ import {
   MAX_UPLOAD_BYTES,
   UPLOAD_CLAIM_WINDOW_MS,
   QUEUE_SCAN_MAX_ROWS,
+  REFERENCE_DELETES_IN_THIS_BUILD,
+  referenceDeletesEnabled,
   UPLOAD_PATH,
   UPLOAD_TICKET_TTL_MS,
   storeThenRegister,
@@ -1065,6 +1067,7 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
   });
   const LOCK = {
     version: 1,
@@ -1454,6 +1457,158 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     });
     await lock(t, source.threadId);
     expect(await exists(t, id)).toBe(true);
+  });
+
+  test("after a rollback, untrackAfterRollback makes every row legacy, and a lock then keeps the file", async () => {
+    const t = setup();
+    const id = await uploadAs(t, "ann");
+    const source = await send(t, id);
+    // Older code sent it into another chat without recording that chat.
+    const other = await seededChat(t, id);
+    const old = await recordedLegacy(t);
+    expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual({
+      tracked: 1,
+      legacy: 1,
+      truncated: false,
+      cursor: null,
+    });
+    expect(await t.mutation(internal.uploads.migrate.untrackAfterRollback, {})).toEqual({ untracked: 1, done: true });
+    expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual(
+      expect.objectContaining({ tracked: 0, legacy: 2, truncated: false }),
+    );
+    expect((await rowOf(t, id))?.threadIds).toBeUndefined();
+    await lock(t, source.threadId);
+    expect(await shown(t, other.threadId)).toEqual([id]);
+    expect(await exists(t, id)).toBe(true);
+    expect(await exists(t, old)).toBe(true);
+    // Sending it again doesn't start tracking it.
+    await send(t, id);
+    expect((await rowOf(t, id))?.threadIds).toBeUndefined();
+  });
+
+  test("a cancelled turn that held nothing (queued by older code) frees a tracked file nothing uses, and keeps a legacy one", async () => {
+    const t = setup();
+    const tracked = await uploadAs(t, "ann");
+    const legacy = await recordedLegacy(t);
+    const source = await send(t, tracked);
+    const legacyChat = await seededChat(t, legacy);
+    const pending = await busyChat(t);
+    const forTracked = await enqueue(t, pending.threadId, tracked);
+    const forLegacy = await enqueue(t, pending.threadId, legacy);
+    await t.run(async (ctx) => {
+      for (const id of [tracked, legacy]) {
+        const row = (await ctx.db.query("uploads").collect()).find((r) => r.storageId === id)!;
+        await ctx.db.patch(row._id, { queuedHolds: undefined });
+      }
+    });
+    await lock(t, source.threadId);
+    await lock(t, legacyChat.threadId);
+    expect(await exists(t, tracked)).toBe(true);
+    const ann = t.withIdentity(as("ann"));
+    await ann.mutation(api.messageQueue.remove, { queuedId: forTracked.queuedId });
+    await ann.mutation(api.messageQueue.remove, { queuedId: forLegacy.queuedId });
+    expect(await exists(t, tracked)).toBe(false);
+    expect(await rowOf(t, tracked)).toBeUndefined();
+    expect(await exists(t, legacy)).toBe(true);
+  });
+
+  test.each(["lock", "purge", "last cancel"])(
+    "with FES_UPLOAD_REFERENCE_DELETES off, %s keeps the bytes and still drops the chat",
+    async (action) => {
+      vi.stubEnv("FES_UPLOAD_REFERENCE_DELETES", "off");
+      const t = setup();
+      const id = await uploadAs(t, "ann");
+      const a = await send(t, id, action === "purge");
+      const ann = t.withIdentity(as("ann"));
+      const queued = action === "last cancel" ? await enqueue(t, (await busyChat(t)).threadId, id) : null;
+      if (action === "purge") await ann.mutation(api.threads.purgeIncognito, { threadId: a.threadId });
+      else await lock(t, a.threadId);
+      expect((await rowOf(t, id))?.threadIds).toEqual([]);
+      if (queued) await ann.mutation(api.messageQueue.remove, { queuedId: queued.queuedId });
+      await sweepLater(t);
+      expect(await exists(t, id)).toBe(true);
+      // Switched back on, the next reference release deletes as usual.
+      vi.stubEnv("FES_UPLOAD_REFERENCE_DELETES", "");
+      expect(referenceDeletesEnabled()).toBe(true);
+    },
+  );
+
+  test("the switch is read on each call: off then on", async () => {
+    vi.stubEnv("FES_UPLOAD_REFERENCE_DELETES", " OFF ");
+    expect(referenceDeletesEnabled()).toBe(false);
+    vi.stubEnv("FES_UPLOAD_REFERENCE_DELETES", "on");
+    expect(referenceDeletesEnabled()).toBe(true);
+    expect(REFERENCE_DELETES_IN_THIS_BUILD).toBe(true);
+  });
+
+  // Release owner's window fixtures for c37a7b7: a second chat written by
+  // 18f0460-style code (a message carrying the file, no tracking) next to
+  // this build. Before the reconcile the switch is off (the runbook); after
+  // untrackAfterRollback it may be on again.
+  describe.each(["old writer, switch off", "tracked writer", "old writer, after reconcile"])("%s", (state) => {
+    test.each(["lock", "purge", "last cancel"])("%s keeps the live copy in the other chat", async (action) => {
+      const t = setup();
+      const id = await uploadAs(t, "ann");
+      const a = await send(t, id, action === "purge");
+      const ann = t.withIdentity(as("ann"));
+      const b = state === "tracked writer" ? await send(t, id) : await seededChat(t, id);
+      expect(await shown(t, b.threadId)).toEqual([id]);
+      expect((await rowOf(t, id))?.threadIds).toEqual(state === "tracked writer" ? [a.threadId, b.threadId] : [a.threadId]);
+      const queued = action === "last cancel" ? await enqueue(t, (await busyChat(t)).threadId, id) : null;
+      if (state === "old writer, switch off") vi.stubEnv("FES_UPLOAD_REFERENCE_DELETES", "off");
+      if (state === "old writer, after reconcile") {
+        await t.mutation(internal.uploads.migrate.untrackAfterRollback, {});
+      }
+      if (action === "purge") await ann.mutation(api.threads.purgeIncognito, { threadId: a.threadId });
+      else await lock(t, a.threadId);
+      if (queued) {
+        expect(await exists(t, id)).toBe(true);
+        await ann.mutation(api.messageQueue.remove, { queuedId: queued.queuedId });
+      }
+      await sweepLater(t);
+      expect(await shown(t, b.threadId)).toEqual([id]);
+      expect(await exists(t, id)).toBe(true);
+    });
+  });
+
+  test("an unheld queued turn's cancel reclaims a tracked file after its last chat was locked", async () => {
+    const t = setup();
+    const id = await uploadAs(t, "ann");
+    const a = await send(t, id);
+    const queued = await enqueue(t, (await busyChat(t)).threadId, id);
+    const row = (await rowOf(t, id))!;
+    await t.run(async (ctx) => ctx.db.patch(row._id, { queuedHolds: undefined }));
+    await lock(t, a.threadId);
+    expect(await exists(t, id)).toBe(true);
+    await t.withIdentity(as("ann")).mutation(api.messageQueue.remove, { queuedId: queued.queuedId });
+    await sweepLater(t);
+    expect(await exists(t, id)).toBe(false);
+  });
+
+  test("the orphan sweep never takes an attached, held or chat-tracked file, switch or not", async () => {
+    vi.stubEnv("FES_UPLOAD_REFERENCE_DELETES", "off");
+    const t = setup();
+    const [attached, held, tracked, orphan] = [
+      await uploadAs(t, "ann"),
+      await uploadAs(t, "ann"),
+      await uploadAs(t, "ann"),
+      await uploadAs(t, "ann"),
+    ];
+    const chat = await send(t, attached);
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("uploads").collect();
+      const of = (id: Id<"_storage">) => rows.find((r) => r.storageId === id)!;
+      await ctx.db.patch(of(held)._id, { queuedHolds: 1 });
+      // Shown in a chat but not marked attached (should never happen).
+      await ctx.db.patch(of(tracked)._id, { threadIds: [chat.threadId] });
+    });
+    await sweepLater(t);
+    expect(await exists(t, attached)).toBe(true);
+    expect(await exists(t, held)).toBe(true);
+    expect(await exists(t, tracked)).toBe(true);
+    expect((await rowOf(t, tracked))?.attachedAt).toBeDefined();
+    // Ordinary orphan cleanup is not gated by the switch.
+    expect(await exists(t, orphan)).toBe(false);
   });
 
   test("branch shares a file: locking one branch leaves it in the other; locking the last deletes it", async () => {
@@ -1974,5 +2129,42 @@ describe("a big server-made file that can't be registered", () => {
     const steps: string[] = [];
     expect(await storeThenRegister(fakeCtx(steps), "ann", new Blob(["big"]), async (id) => id)).toBe("big_1");
     expect(steps).toEqual(["store"]);
+  });
+});
+
+describe("rollback reconcile runs in batches", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("untrackAfterRollback schedules itself until every row is legacy; health pages through", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 450; i += 1) {
+        const storageId = await ctx.storage.store(new Blob([`f${i}`]));
+        await ctx.db.insert("uploads", {
+          storageId,
+          userId: "ann",
+          claimedAt: 1,
+          attachedAt: 1,
+          ...(i % 3 === 0 ? {} : { threadIds: [] }),
+          ...(i === 1 ? { threadsOverflow: true } : {}),
+        });
+      }
+    });
+    expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual(
+      expect.objectContaining({ tracked: 300, legacy: 150, truncated: false }),
+    );
+    expect(await t.mutation(internal.uploads.migrate.untrackAfterRollback, {})).toEqual(
+      expect.objectContaining({ done: false }),
+    );
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await t.query(internal.uploads.migrate.trackingHealth, {})).toEqual(
+      expect.objectContaining({ tracked: 0, legacy: 450, truncated: false }),
+    );
+    expect((await uploadRows(t)).some((row) => row.threadsOverflow !== undefined)).toBe(false);
   });
 });

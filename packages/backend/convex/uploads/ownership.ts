@@ -83,6 +83,28 @@ export const QUEUE_SCAN_MAX_ROWS = 500;
 /** Chats of the owner read to find the branches of a chat whose files
  *  predate tracking. More than this and those files are kept. */
 
+/**
+ * Whether this build deletes files by reference at all: a lock or purge
+ * (releaseThreadFiles) and the last released queue hold (releaseQueueHold).
+ * False only in the prepared rollback build (fes/upload-lifecycle-rollback),
+ * which keeps every tracking write. Raw reverts to older code are not a
+ * supported rollback (convex-standard section 8).
+ */
+export const REFERENCE_DELETES_IN_THIS_BUILD = true;
+
+/**
+ * Whether reference deletes may run now: this build allows them and the
+ * Convex env FES_UPLOAD_REFERENCE_DELETES is not "off". Off, every such
+ * path keeps the bytes (a chat is still dropped from threadIds, and holds
+ * still count). Read on each call, never at module load, so flipping the
+ * env takes effect without a deploy. The never-attached sweep is ordinary
+ * orphan cleanup and is not gated by this.
+ */
+export function referenceDeletesEnabled(): boolean {
+  if (!REFERENCE_DELETES_IN_THIS_BUILD) return false;
+  return process.env.FES_UPLOAD_REFERENCE_DELETES?.trim().toLowerCase() !== "off";
+}
+
 /** The friendly text behind UPLOAD_NOT_AVAILABLE, also used when a queued turn fails. */
 export const UPLOAD_UNAVAILABLE_MESSAGE = "That file isn't available. Attach it again.";
 const UNAVAILABLE = UPLOAD_UNAVAILABLE_MESSAGE;
@@ -265,7 +287,9 @@ export async function holdForQueue(
 /**
  * Releases one queued turn's holds (sent, cancelled, dropped or its chat
  * deleted). Call after the queued row is deleted, and after a sent turn's
- * message is written. When the last hold goes on an attached, tracked file
+ * message is written. When the last hold goes (or the turn had none: one
+ * queued by older code, which held only never-attached files) on an
+ * attached, tracked file
  * no chat shows any more (every chat it was in was locked or purged while
  * the turn waited: threadIds empty), the file is deleted, bytes and row,
  * unless it is a logo or banner or another queued turn of the owner's
@@ -281,15 +305,15 @@ export async function releaseQueueHold(
   for (const storageId of new Set(storageIds)) {
     if (!storageId) continue;
     const row = await uploadRow(ctx, storageId);
-    if (!row || row.userId !== userId || !row.queuedHolds) continue;
-    const left = row.queuedHolds - 1;
+    if (!row || row.userId !== userId) continue;
+    const left = Math.max((row.queuedHolds ?? 0) - 1, 0);
     const unshown =
       left === 0 &&
       row.attachedAt !== undefined &&
       row.threadIds?.length === 0 &&
       !row.threadsOverflow &&
       !row.branding;
-    if (unshown) {
+    if (unshown && referenceDeletesEnabled()) {
       if (queued === undefined) queued = await queuedFileIds(ctx, userId);
       if (queued && !queued.has(storageId)) {
         await ctx.db.delete(row._id);
@@ -297,7 +321,7 @@ export async function releaseQueueHold(
         continue;
       }
     }
-    await ctx.db.patch(row._id, { queuedHolds: left > 0 ? left : undefined });
+    if (row.queuedHolds) await ctx.db.patch(row._id, { queuedHolds: left > 0 ? left : undefined });
   }
 }
 
@@ -589,9 +613,9 @@ export async function releaseThreadFiles(
     // were tracked, or one in too many chats to track: never deleted here.
     if (!row || !userIds.has(row.userId) || !row.threadIds || row.threadsOverflow) continue;
     const others = row.threadIds.filter((id) => id !== threadId);
-    if (row.branding || row.queuedHolds) {
-      // A logo or banner, or named by a queued turn: kept. This chat no
-      // longer shows it.
+    if (row.branding || row.queuedHolds || !referenceDeletesEnabled()) {
+      // A logo or banner, named by a queued turn, or reference deletes are
+      // switched off: kept. This chat no longer shows it.
       if (others.length < row.threadIds.length) await ctx.db.patch(row._id, { threadIds: others });
       continue;
     }
@@ -745,16 +769,24 @@ export const sweepOrphans = internalMutation({
           .lt("claimedAt", now - UPLOAD_CLAIM_WINDOW_MS),
       )
       .take(SWEEP_BATCH);
+    let files = 0;
     for (const row of orphans) {
+      // A chat shows it, so it was attached (every path that records a chat
+      // marks it attached in the same write): mark it and leave it.
+      if (row.threadIds && row.threadIds.length > 0) {
+        await ctx.db.patch(row._id, { attachedAt: now });
+        continue;
+      }
       if (await ctx.db.system.get(row.storageId)) await ctx.storage.delete(row.storageId);
       await ctx.db.delete(row._id);
+      files += 1;
     }
     const tickets = await ctx.db
       .query("uploadTickets")
       .withIndex("by_expires", (q) => q.lt("expiresAt", now - UPLOAD_TICKET_TTL_MS))
       .take(SWEEP_BATCH);
     for (const ticket of tickets) await ctx.db.delete(ticket._id);
-    return { files: orphans.length, tickets: tickets.length };
+    return { files, tickets: tickets.length };
   },
 });
 
