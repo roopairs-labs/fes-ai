@@ -660,7 +660,9 @@ export const forkSharedThread = mutationGeneric({
       .query("threads")
       .withIndex("by_share_id", (q: any) => q.eq("shareId", shareId))
       .first();
-    if (!source) {
+    // A token minted before shareThread refused incognito chats still exists;
+    // it must not copy one out.
+    if (!source || source.incognito) {
       throw new Error("This shared conversation isn't available.");
     }
 
@@ -1200,7 +1202,9 @@ export const getSharedThread = queryGeneric({
       .query("threads")
       .withIndex("by_share_id", (q: any) => q.eq("shareId", shareId))
       .first();
-    if (!thread) return null;
+    // Old tokens on incognito chats (minted before shareThread refused them)
+    // stop working.
+    if (!thread || thread.incognito) return null;
 
     const [rawMessages, docs, html] = await Promise.all([
       ctx.db

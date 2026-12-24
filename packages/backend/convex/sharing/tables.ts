@@ -6,6 +6,14 @@ import { adminReadActionValidator } from "./validators";
 /* Chat sharing tables. New tables only, so existing rows are untouched.
    See docs/fes/workspaces-sharing-onboarding.md. */
 export const sharingTables = {
+  /* Per-person download counter for /sharing/attachment, one row per
+     minute window; sharing/viewer.ts prunes old windows as it goes. */
+  sharingDownloadWindows: defineTable({
+    userId: v.string(),
+    windowStart: v.number(),
+    count: v.number(),
+  }).index("by_user_window", ["userId", "windowStart"]),
+
   /* Teams inside a workspace. Admins create them; a Team-audience chat is
      readable by the team's active members. Read through sharing/teams.ts
      (teamIdsFor, isTeamMember), which the module entitlement work also
