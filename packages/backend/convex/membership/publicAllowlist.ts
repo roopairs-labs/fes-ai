@@ -22,6 +22,8 @@ export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
   "lockedInference:streamLockedTurnOptions": "CORS preflight; browsers send no credentials.",
   "sharing/viewer:attachmentDownloadOptions": "CORS preflight; browsers send no credentials.",
   "sharing/viewer:attachmentDownload": "Reader download; checks the audience flag first, then requires an existing active seat (never bootstraps one), then thread access.",
+  "uploads/ownership:uploadFileOptions": "CORS preflight; browsers send no credentials.",
+  "uploads/ownership:uploadFile": "Upload route; the one-use ticket from a guarded generateUploadUrl call is the credential, and the stored file is recorded to the ticket's owner.",
   "clerk:clerkWebhook": "Clerk webhook, verified by its signing secret.",
   "connectors/http:composioWebhook": "Composio webhook, verified by its signature.",
   "connectors/http:composioCallback": "OAuth redirect back from Composio; bound to state from a guarded start action.",
