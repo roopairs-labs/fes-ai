@@ -9,7 +9,7 @@ import {
 } from "./_generated/server";
 import { isAdminIdentity, requireAdmin } from "./admin";
 import { action, query } from "./membership/guard";
-import { deleteStoredFileIfOwned } from "./uploads/ownership";
+import { releaseBrandingFile } from "./uploads/ownership";
 
 // Admin-curated Composio extensions. Rather than exposing Composio's entire
 // catalog to users, an admin hand-picks toolkits from the console's
@@ -587,9 +587,11 @@ export const removeListing = internalMutation({
     await requireAdmin(ctx);
     const row = await ctx.db.get(args.id);
     if (!row) return null;
-    // Never deletes a file recorded as someone else's (uploads/ownership.ts).
-    if (row.logoId) await deleteStoredFileIfOwned(ctx, row.userId, row.logoId);
-    if (row.bannerId) await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
+    // Never deletes a file recorded as someone else's, or one a chat or
+    // another listing still shows (uploads/ownership.ts).
+    const dropping = { id: row._id, fields: ["logoId", "bannerId"] as const };
+    if (row.logoId) await releaseBrandingFile(ctx, row.userId, row.logoId, dropping);
+    if (row.bannerId) await releaseBrandingFile(ctx, row.userId, row.bannerId, dropping);
     await ctx.db.delete(args.id);
     return null;
   },

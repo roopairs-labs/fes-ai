@@ -1537,6 +1537,66 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     expect((await rowOf(t, logo))?.branding).toBe(true);
   });
 
+  test("removing a skill keeps its logo while a chat still shows it; the chat's lock then deletes it", async () => {
+    const t = setup();
+    await seats(t);
+    const painted = await t.mutation(internal.uploads.ownership.storeServerFileInternal, {
+      userId: "ann",
+      bytes: png(),
+      contentType: "image/png",
+    });
+    const art = await paintedReply(t, painted);
+    const ann = t.withIdentity(as("ann"));
+    const { id: skillId } = (await ann.mutation(api.skills.create, skillArgs(painted))) as { id: Id<"skills"> };
+    await ann.mutation(api.skills.remove, { id: skillId });
+    expect(await exists(t, painted)).toBe(true);
+    expect(await rowOf(t, painted)).toEqual(expect.objectContaining({ threadIds: [art.threadId] }));
+    expect((await rowOf(t, painted))?.branding).toBeUndefined();
+    await lock(t, art.threadId);
+    expect(await exists(t, painted)).toBe(false);
+  });
+
+  test("replacing a logo that is also a chat attachment keeps the file", async () => {
+    const t = setup();
+    const file = await uploadAs(t, "ann");
+    await send(t, file);
+    const ann = t.withIdentity(as("ann"));
+    const { id: skillId } = (await ann.mutation(api.skills.create, skillArgs(file))) as { id: Id<"skills"> };
+    await ann.mutation(api.skills.update, { id: skillId, ...skillArgs(await uploadAs(t, "ann", "branding")) });
+    expect(await exists(t, file)).toBe(true);
+    expect((await rowOf(t, file))?.branding).toBeUndefined();
+  });
+
+  test("a file branding two listings, or a logo and banner at once, is deleted only when the last use goes", async () => {
+    const t = setup();
+    const logo = await uploadAs(t, "ann", "branding");
+    const ann = t.withIdentity(as("ann"));
+    const { id: first } = (await ann.mutation(api.skills.create, skillArgs(logo, logo))) as { id: Id<"skills"> };
+    const { id: integrationId } = await ann.mutation(api.integrations.create, integrationArgs(logo));
+    // Clearing the banner leaves it as the same skill's logo.
+    await ann.mutation(api.skills.update, { id: first, ...skillArgs(logo), clearBanner: true });
+    expect(await exists(t, logo)).toBe(true);
+    await ann.mutation(api.skills.remove, { id: first });
+    expect(await exists(t, logo)).toBe(true);
+    expect((await rowOf(t, logo))?.branding).toBe(true);
+    await ann.mutation(api.integrations.remove, { id: integrationId });
+    expect(await exists(t, logo)).toBe(false);
+    expect(await rowOf(t, logo)).toBeUndefined();
+  });
+
+  test("a replaced logo from before chats were tracked, or with no row, is kept", async () => {
+    const t = setup();
+    const legacy = await recordedLegacy(t, "image/png");
+    const unowned = await unrecorded(t);
+    const ann = t.withIdentity(as("ann"));
+    const { id: skillId } = (await ann.mutation(api.skills.create, skillArgs(legacy))) as { id: Id<"skills"> };
+    await t.run(async (ctx) => ctx.db.patch(skillId, { bannerId: unowned }));
+    await ann.mutation(api.skills.remove, { id: skillId });
+    expect(await exists(t, legacy)).toBe(true);
+    expect(await exists(t, unowned)).toBe(true);
+    expect((await rowOf(t, legacy))?.branding).toBeUndefined();
+  });
+
   test("someone else's file is still never deleted by a lock", async () => {
     const t = setup();
     const gusFile = await uploadAs(t, "gus");

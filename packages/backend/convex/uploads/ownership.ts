@@ -210,33 +210,6 @@ export async function markAttached(
 }
 
 /**
- * Whether a purge, lock, replacement or removal may delete this stored file
- * for `userId`: yes when it is theirs, or when it predates ownership records
- * (no row); no when the row names someone else. Drops the row on yes.
- */
-export async function mayDeleteStoredFile(
-  ctx: MutationCtx,
-  userId: string,
-  storageId: Id<"_storage">,
-): Promise<boolean> {
-  const row = await uploadRow(ctx, storageId);
-  if (!row) return true;
-  if (row.userId !== userId) return false;
-  await ctx.db.delete(row._id);
-  return true;
-}
-
-/** Deletes `storageId` when `userId` may (mayDeleteStoredFile) and it still exists. */
-export async function deleteStoredFileIfOwned(
-  ctx: MutationCtx,
-  userId: string,
-  storageId: Id<"_storage">,
-): Promise<void> {
-  if (!(await mayDeleteStoredFile(ctx, userId, storageId))) return;
-  if (await ctx.db.system.get(storageId)) await ctx.storage.delete(storageId);
-}
-
-/**
  * Reserves never-attached files for a queued turn so the sweep can't take
  * them while it waits (an enqueue near the end of the claim window). Call in
  * the enqueue write, after claimUploads. Attached and pre-ship (no row)
@@ -537,11 +510,58 @@ async function branchFamily(ctx: MutationCtx, threadId: Id<"threads">) {
   return { threadIds: [...family].filter((id) => byId.has(id)), complete: !gap };
 }
 
+/** The integration or skill whose logo or banner is being replaced,
+ *  cleared or removed, and which of its fields stop naming the file. */
+export type BrandingDrop = {
+  id: Id<"integrations"> | Id<"skills">;
+  fields: ReadonlyArray<"logoId" | "bannerId">;
+};
+
+/**
+ * A logo or banner is being replaced, cleared or removed. Deletes the file
+ * (bytes and row) only when it is `userId`'s recorded upload, no other of
+ * their integrations or skills uses it, and no chat still shows it (its
+ * row's threadIds, checked like a lock: releaseThreadFiles). Otherwise it
+ * clears the branding flag once nothing else brands with it and keeps the
+ * file. A file with no row, or one recorded before chats were tracked
+ * (no threadIds), is kept: nothing proves no chat shows it.
+ */
+export async function releaseBrandingFile(
+  ctx: MutationCtx,
+  userId: string,
+  storageId: Id<"_storage">,
+  dropping: BrandingDrop,
+): Promise<void> {
+  const row = await uploadRow(ctx, storageId);
+  if (!row || row.userId !== userId) return;
+  const stillBranding = await brandingFilesOf(ctx, userId, dropping);
+  if (!stillBranding || stillBranding.has(storageId)) return;
+  if (!row.threadIds || row.threadsOverflow) {
+    await ctx.db.patch(row._id, { branding: undefined });
+    return;
+  }
+  const scan = await scanThreadFiles(ctx, row.threadIds);
+  const stored = await ctx.db.system.get(storageId);
+  const maybeImage = !stored?.contentType || stored.contentType.startsWith("image/");
+  const mayShow = (id: Id<"threads">) =>
+    Boolean(scan.found.get(id)?.has(storageId)) || (maybeImage && scan.unknownIn.has(id));
+  const unchecked = row.threadIds.some((id) => !scan.scanned.has(id));
+  if (unchecked || row.threadIds.some(mayShow)) {
+    await ctx.db.patch(row._id, {
+      branding: undefined,
+      threadIds: row.threadIds.filter((id) => !scan.scanned.has(id) || mayShow(id)),
+    });
+    return;
+  }
+  await ctx.db.delete(row._id);
+  if (stored) await ctx.storage.delete(storageId);
+}
+
 /** Storage ids `userId`'s own integrations and skills use as a logo or
  *  banner, for rows recorded before the branding flag. Null when the read
  *  budget stops it first (the caller keeps the file). Claims only accept a
  *  caller's own upload, so a recorded file can brand only its owner's rows. */
-async function brandingFilesOf(ctx: MutationCtx, userId: string) {
+async function brandingFilesOf(ctx: MutationCtx, userId: string, except?: BrandingDrop) {
   const ids = new Set<Id<"_storage">>();
   for (const table of ["integrations", "skills"] as const) {
     const rows = await readRange(
@@ -559,8 +579,9 @@ async function brandingFilesOf(ctx: MutationCtx, userId: string) {
     );
     if (!rows) return null;
     for (const row of rows) {
-      if (row.logoId) ids.add(row.logoId);
-      if (row.bannerId) ids.add(row.bannerId);
+      const dropped = row._id === except?.id ? except.fields : [];
+      if (row.logoId && !dropped.includes("logoId")) ids.add(row.logoId);
+      if (row.bannerId && !dropped.includes("bannerId")) ids.add(row.bannerId);
     }
   }
   return ids;

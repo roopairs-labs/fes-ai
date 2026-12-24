@@ -4,7 +4,7 @@ import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { isAdminIdentity, requireAdmin } from "./admin";
 import { mutation, profileFor, query } from "./membership/guard";
-import { claimUploads, deleteStoredFileIfOwned } from "./uploads/ownership";
+import { claimUploads, releaseBrandingFile } from "./uploads/ownership";
 
 // Backend for the Whirl Console (apps/console). A skill is a pasted block of
 // instructions destined for the store's Skills tab: branding plus the text
@@ -226,15 +226,15 @@ export const update = mutation({
     ], { branding: true });
     let logoId = row.logoId;
     if (args.logoId && args.logoId !== row.logoId) {
-      if (row.logoId) await deleteStoredFileIfOwned(ctx, row.userId, row.logoId);
+      if (row.logoId) await releaseBrandingFile(ctx, row.userId, row.logoId, { id: row._id, fields: ["logoId"] });
       logoId = args.logoId;
     }
     let bannerId = row.bannerId;
     if (args.bannerId && args.bannerId !== row.bannerId) {
-      if (row.bannerId) await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
+      if (row.bannerId) await releaseBrandingFile(ctx, row.userId, row.bannerId, { id: row._id, fields: ["bannerId"] });
       bannerId = args.bannerId;
     } else if (args.clearBanner && row.bannerId) {
-      await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
+      await releaseBrandingFile(ctx, row.userId, row.bannerId, { id: row._id, fields: ["bannerId"] });
       bannerId = undefined;
     }
     const iconSvg =
@@ -296,9 +296,11 @@ export const remove = mutation({
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const row = await requireOwnedSkill(ctx, userId, args.id);
-    // Never deletes a file recorded as someone else's (uploads/ownership.ts).
-    if (row.logoId) await deleteStoredFileIfOwned(ctx, row.userId, row.logoId);
-    if (row.bannerId) await deleteStoredFileIfOwned(ctx, row.userId, row.bannerId);
+    // Never deletes a file recorded as someone else's, or one a chat or
+    // another listing still shows (uploads/ownership.ts).
+    const dropping = { id: row._id, fields: ["logoId", "bannerId"] as const };
+    if (row.logoId) await releaseBrandingFile(ctx, row.userId, row.logoId, dropping);
+    if (row.bannerId) await releaseBrandingFile(ctx, row.userId, row.bannerId, dropping);
     await ctx.db.delete(args.id);
     return null;
   },
