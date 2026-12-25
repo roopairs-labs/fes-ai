@@ -274,9 +274,23 @@ export function IntegrationsView() {
                       body="Try a different name, or clear the search to see everything."
                     />
                   ) : (
+                    // No store listings yet: point at the connectors that
+                    // already work (Settings > Connectors) instead of an
+                    // empty shelf.
                     <EmptyState
-                      title="Nothing on the shelves yet"
-                      body="The store is warming up. Approved integrations will show up here as developers publish them."
+                      title="Connect your tools"
+                      body="Gmail, Slack, QuickBooks and more connect from Settings. New integrations will show up here as they're approved."
+                      action={
+                        signedOut ? undefined : (
+                          <button
+                            type="button"
+                            onClick={() => openSettings("connectors")}
+                            className="mt-1 h-9 cursor-pointer rounded-full bg-foreground px-4 text-[13px] font-medium text-background transition-opacity hover:opacity-90"
+                          >
+                            Open Connectors
+                          </button>
+                        )
+                      }
                     />
                   )
                 ) : browseShelves ? (
@@ -304,8 +318,8 @@ export function IntegrationsView() {
                   />
                 ) : (
                   <EmptyState
-                    title="No skills on the shelves yet"
-                    body="Skills are instruction packs FES AI picks up mid-chat. Approved ones will show up here as developers publish them."
+                    title="No skills yet"
+                    body="Skills are instruction packs FES AI picks up mid-chat. Approved ones will show up here."
                   />
                 )
               ) : skillShelves ? (
