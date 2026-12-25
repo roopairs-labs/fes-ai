@@ -76,7 +76,12 @@ export function TeamView() {
           members={rows}
           actor={actor}
           onSetRole={(row, role) => void setRole({ membershipId: row.membershipId as Id<"memberships">, role }).catch(fail)}
-          onRemove={(row) => void removeMember({ membershipId: row.membershipId as Id<"memberships"> }).catch(fail)}
+          onRemove={(row) =>
+            removeMember({ membershipId: row.membershipId as Id<"memberships"> }).catch((err: unknown) => {
+              fail(err);
+              throw err;
+            })
+          }
         />
       )}
       {admin && <InviteForm onCreate={(args) => createInvite(args)} />}

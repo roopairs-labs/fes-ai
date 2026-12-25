@@ -42,9 +42,24 @@ export function MembersTable({
   members: TeamMemberRow[];
   actor: Actor;
   onSetRole: (row: TeamMemberRow, role: TeamRole) => void;
-  onRemove: (row: TeamMemberRow) => void;
+  /** May return a promise that rejects when the removal failed. */
+  onRemove: (row: TeamMemberRow) => void | Promise<unknown>;
 }) {
   const [confirming, setConfirming] = useState<TeamMemberRow | null>(null);
+  /* Removal round-trips to Convex before the row disappears; until then the
+     row says so instead of looking like nothing happened. */
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set());
+  const startRemove = (row: TeamMemberRow) => {
+    setRemoving((prev) => new Set(prev).add(row.membershipId));
+    const done = () =>
+      setRemoving((prev) => {
+        const next = new Set(prev);
+        next.delete(row.membershipId);
+        return next;
+      });
+    // Success leaves it set: the row itself goes away when Convex updates.
+    void Promise.resolve(onRemove(row)).catch(done);
+  };
   const admin = isTeamAdmin(actor.role);
   return (
     <section>
@@ -91,8 +106,13 @@ export function MembersTable({
                     <td className="px-4 py-2.5 text-right">
                       <MemberAccessAction row={row} />
                       {removable ? (
-                        <Button variant="ghost" size="sm" onClick={() => setConfirming(row)}>
-                          Remove
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={removing.has(row.membershipId)}
+                          onClick={() => setConfirming(row)}
+                        >
+                          {removing.has(row.membershipId) ? "Removing…" : "Remove"}
                         </Button>
                       ) : (
                         reason && <span className="text-[12px] text-muted-foreground">{reason}</span>
@@ -119,7 +139,7 @@ export function MembersTable({
         confirmLabel="Remove"
         destructive
         onConfirm={() => {
-          if (confirming) onRemove(confirming);
+          if (confirming) startRemove(confirming);
         }}
       />
     </section>
