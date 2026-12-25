@@ -5,6 +5,7 @@ import { IconArrowUpRight, IconCheck, IconCopy, IconSitemap } from "@tabler/icon
 import type { CustomRendererProps } from "streamdown";
 
 import { firstPartyImageOrigins } from "@/lib/image-safety";
+import { svgForNewTab } from "@/lib/mermaid-open";
 import { mermaidSourceIsSafe, sanitizeMermaidSvg } from "@/lib/mermaid-safety";
 import { renderMermaidInFrame } from "@/lib/mermaid-sandbox";
 import { useIsDark } from "@/lib/theme";
@@ -52,11 +53,11 @@ export function MermaidDiagram({
   const open = useMemo(() => {
     if (!svg) return undefined;
     return () => {
-      const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+      const url = URL.createObjectURL(new Blob([svgForNewTab(svg, dark)], { type: "image/svg+xml" }));
       window.open(url, "_blank", "noopener");
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     };
-  }, [svg]);
+  }, [svg, dark]);
 
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-border">
