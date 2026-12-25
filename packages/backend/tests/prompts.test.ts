@@ -27,6 +27,13 @@ test("the system prompt has no em dashes on any path", () => {
   }
 });
 
+test("the prompt asks for the named equipment and brand on repair searches, and no longer says requests can't be recorded", () => {
+  const prompt = buildSystemPrompt({ search: false, now: 0 });
+  expect(prompt).toMatch(/pass them as equipment and equipmentBrand/);
+  expect(prompt).not.toMatch(/cannot send service requests/i);
+  expect(PERSONALITY_SYSTEM_INSTRUCTION).toMatch(/cannot contact a Service Company/);
+});
+
 test("the persona states the no em dash rule outright", () => {
   expect(PERSONALITY_SYSTEM_INSTRUCTION).toMatch(/never use em dashes/i);
 });

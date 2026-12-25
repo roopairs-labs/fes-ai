@@ -97,7 +97,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   nearby: {
     description:
-      "List companies near a ZIP, covered first, then by distance. Use when the user gives a ZIP and wants who is close (defaults to service companies)." + ONE_CALL,
+      "List companies near a ZIP, covered first, then by distance. Use when the user gives a ZIP and wants who is close (defaults to service companies). Pass the equipment and brand the user named." + ONE_CALL,
     input: {
       type: "object",
       properties: {
@@ -120,7 +120,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   find_by_brand: {
     description:
-      "Find companies tied to one brand: who services it, is listed by it, reps it, sells it or stocks its parts. Each result says why it matched. For a repair, use relation services and the user's ZIP." + ONE_CALL,
+      "Find companies tied to one brand: who services it, is listed by it, reps it, sells it or stocks its parts. Each result says why it matched. For a repair, use relation services and the user's ZIP, and pass the equipment they named." + ONE_CALL,
     input: {
       type: "object",
       properties: {
