@@ -42,6 +42,22 @@ describe("request prefill from the search", () => {
     expect(listingRequestPrefill({ ...near, input: { zip: "02108", brand: "Jackson" } })).toEqual({ zip: "02108" });
   });
 
+  test("the equipment kind the search was told to carry fills the form; a free-text query never does", () => {
+    const near = listing("listings-one");
+    const prefill = (equipment: unknown) =>
+      listingRequestPrefill({ ...near, input: { zip: "94538", equipmentBrand: "Hobart", equipment } });
+    expect(prefill("  dishwasher ")).toEqual({ equipment: "dishwasher", brand: "Hobart", zip: "94538" });
+    for (const invalid of [undefined, null, 7, "   ", "x".repeat(121)]) {
+      expect(prefill(invalid)).toEqual({ brand: "Hobart", zip: "94538" });
+    }
+    const brand = { ...listing("listings-brand"), input: { brand: "Hobart", zip: "94538", equipment: "dishwasher" } };
+    expect(listingRequestPrefill(brand as FesResultFor<"fes_listings">)).toEqual({
+      equipment: "dishwasher",
+      brand: "Hobart",
+      zip: "94538",
+    });
+  });
+
   test("brand searches hand over the brand, and the ZIP only when the search was given one", () => {
     const hobart = listing("listings-brand");
     expect(listingRequestPrefill(hobart)).toEqual({ brand: "Hobart" });

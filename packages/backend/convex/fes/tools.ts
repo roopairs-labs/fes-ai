@@ -64,6 +64,15 @@ const SLUG: JsonSchema = {
 
 type ToolSpec = { description: string; input: JsonSchema };
 
+/* Context for the Request service form only, like nearby's equipmentBrand:
+   saved on the card, never sent to the directory. */
+const EQUIPMENT_HINT = {
+  type: "string",
+  maxLength: 80,
+  description:
+    "The kind of equipment the user named for this job (for example dishwasher, walk-in cooler, ice machine), to prefill the service request. Does not filter results.",
+};
+
 const ONE_CALL =
   " One call answers the question: pass every detail you have and the limit you need (up to 25). Repeating the same lookup in a turn adds nothing.";
 
@@ -98,8 +107,9 @@ const SPECS: Record<FesToolName, ToolSpec> = {
           type: "string",
           maxLength: 80,
           description:
-            "Only the equipment brand the user gave for this job, to prefill the service request. This does not filter results or confirm brand service. Use find_by_brand for brand matches.",
+            "The equipment brand the user named for this job (pass it whenever they name one), to prefill the service request. This does not filter results or confirm brand service. Use find_by_brand for brand matches.",
         },
+        equipment: EQUIPMENT_HINT,
         type: { type: "string", description: CATEGORY_HINT },
         radiusMiles: { type: "integer", minimum: 5, maximum: 250 },
         limit: { type: "integer", minimum: 1, maximum: 25 },
@@ -119,6 +129,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
           type: "string",
           enum: ["services", "listed_by", "reps", "parts", "sells"],
         },
+        equipment: EQUIPMENT_HINT,
         state: { type: "string", pattern: "^[A-Z]{2}$", description: "Two-letter state." },
         zip: USER_ZIP,
         place: PLACE,
@@ -280,12 +291,13 @@ function serverArgs(
 ): Record<string, unknown> {
   if (name === "nearby") {
     /* Place checks the ZIP. Equipment brand stays on the saved card for the form. */
-    const { place: _place, equipmentBrand: _equipmentBrand, ...rest } = input;
+    const { place: _place, equipmentBrand: _equipmentBrand, equipment: _equipment, ...rest } = input;
     return rest;
   }
   /* check_coverage takes zip and place as they are (see its spec above). */
   if (!NEAR_TOOLS.has(name)) return input;
-  const { zip, place, ...rest } = input;
+  /* Equipment is form context (EQUIPMENT_HINT), never a directory argument. */
+  const { zip, place, equipment: _equipment, ...rest } = input;
   const near =
     typeof zip === "string"
       ? { zip }

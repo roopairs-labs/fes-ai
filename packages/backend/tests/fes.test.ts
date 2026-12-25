@@ -349,6 +349,24 @@ describe("FES tools near a ZIP", () => {
     expect(text.indexOf("Bay Master")).toBeLessThan(text.indexOf("Premier"));
   });
 
+  test("the equipment kind is saved on the card for the form and never sent to the directory", async () => {
+    const opts = { toolCallId: "t", messages: [] } as never;
+    const near = recordingTools({ ...NEARBY, notes: [] });
+    await near.tools.nearby.execute!({ zip: "94538", equipmentBrand: "Hobart", equipment: "dishwasher" }, opts);
+    expect(near.sent).toEqual([{ tool: "nearby", args: { zip: "94538" } }]);
+    expect(near.writes.at(-1)).toMatchObject({ result: { input: { equipment: "dishwasher" } } });
+
+    const brand = recordingTools({ brand: { slug: "hobart", name: "Hobart" }, results: [], notes: [], hasMore: false });
+    await brand.tools.find_by_brand.execute!({ brand: "Hobart", zip: "94538", equipment: "dishwasher" }, opts);
+    expect(brand.sent[0].args).not.toHaveProperty("equipment");
+    expect(brand.writes.at(-1)).toMatchObject({ result: { input: { equipment: "dishwasher" } } });
+
+    for (const name of ["nearby", "find_by_brand"] as const) {
+      const schema = await (near.tools[name].inputSchema as { jsonSchema: unknown }).jsonSchema;
+      expect(schema).toMatchObject({ properties: { equipment: { type: "string", maxLength: 80 } } });
+    }
+  });
+
   test("search_companies sends a ZIP or place as near", async () => {
     const { sent, tools } = recordingTools({ results: [], notes: [], hasMore: false });
     const opts = { toolCallId: "t", messages: [] } as never;

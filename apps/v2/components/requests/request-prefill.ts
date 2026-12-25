@@ -5,8 +5,8 @@ import { LIMITS } from "@whirl/backend/convex/serviceRequests/validators";
 
 import type { RequestPrefill } from "./request-service-form";
 
-/* What a search result can honestly hand the Request service form: the brand
-   and the ZIP the search itself was given. Only the tool's own structured
+/* What a search result can honestly hand the Request service form: the
+   equipment kind, brand and ZIP the search itself was given. Only the tool's own structured
    input counts. A Service Company's address, a ZIP a place name was geocoded
    to, and words in a free-text query never become the service ZIP or the
    equipment, because none of them say where the job is. */
@@ -26,14 +26,21 @@ function compact(prefill: RequestPrefill): RequestPrefill | undefined {
   return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
-/** Brand and ZIP from a FES Directory search (nearby, search_companies, find_by_brand). */
+/** Equipment, brand and ZIP from a FES Directory search (nearby, search_companies, find_by_brand). */
 export function listingRequestPrefill(result: FesResultFor<"fes_listings">): RequestPrefill | undefined {
   // New cards keep the flat tool input. Older saved searches used near.zip.
   const zip = zipOf(result.input.zip) ?? nearZip(result.input.near);
   // Nearby lists by distance, not brand. Only the form uses this context.
   const raw = result.tool === "nearby" ? result.input.equipmentBrand : askedBrand(result);
   const brand = typeof raw === "string" ? raw.trim() : "";
-  return compact({ brand: brand.length <= LIMITS.brand ? brand : undefined, zip });
+  // The kind of equipment the model was told to pass for the form (never a filter).
+  const rawEquipment = (result.input as { equipment?: unknown }).equipment;
+  const equipment = typeof rawEquipment === "string" ? rawEquipment.trim() : "";
+  return compact({
+    equipment: equipment.length <= LIMITS.equipment ? equipment : undefined,
+    brand: brand.length <= LIMITS.brand ? brand : undefined,
+    zip,
+  });
 }
 
 /** Brand and ZIP from a public locator search. A place search has no ZIP to give. */
