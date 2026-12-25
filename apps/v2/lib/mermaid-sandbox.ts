@@ -2,8 +2,8 @@
    frame per page, requests numbered and answered by message. The frame draws
    one diagram at a time, so the page sends one at a time too: each render's
    15 s limit starts when it is sent, not while it waits behind others, and a
-   request gives up after 60 s in total. A render that hits its 15 s limit
-   takes the frame with it, so a hung Mermaid can't hold up the diagrams
+   request gives up after 60 s in total. A render that hits its 15 s limit,
+   or the 60 s cap while it is in flight, takes the frame with it, so a hung Mermaid can't hold up the diagrams
    queued behind it. Anything that goes wrong (the frame
    doesn't load, a render takes too long) answers null, and the diagram shows
    as source. */
@@ -133,7 +133,12 @@ export function renderMermaidInFrame(code: string, dark: boolean): Promise<strin
   return new Promise((resolve) => {
     const request: MermaidRenderRequest = { type: "whirl-mermaid-render", id: nextRequestId++, code, dark };
     const job: Job = { request, resolve, totalTimer: 0 };
-    job.totalTimer = window.setTimeout(() => finish(job, null), TOTAL_TIMEOUT_MS);
+    job.totalTimer = window.setTimeout(() => {
+      // Sent and still unanswered: the frame may be hung, so it goes too,
+      // as on the 15 s render limit.
+      if (active === job && job.renderTimer !== undefined) dropFrame();
+      finish(job, null);
+    }, TOTAL_TIMEOUT_MS);
     waiting.push(job);
     void sendNext();
   });

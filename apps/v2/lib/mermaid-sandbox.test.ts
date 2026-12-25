@@ -150,4 +150,27 @@ describe("renderMermaidInFrame", () => {
     expect(svgs.slice(0, 4).every((svg) => typeof svg === "string")).toBe(true);
     expect(svgs.slice(4)).toEqual([null, null]);
   });
+
+  test("a request that hits the 60 s cap while in flight also replaces the frame", async () => {
+    // Grok review of the sandbox on main: the cap answered null but left the
+    // hung frame in place, so the next diagram waited out its own 15 s there.
+    renderMs = 14_000;
+    frameAnswers = true;
+    const start = now;
+    const queued = Array.from({ length: 5 }, () => renderMermaidInFrame("flowchart LR\nA-->B", false));
+    await advance(50_000);
+    // The fifth is sent at about 56 s, to a frame that then hangs.
+    frameAnswers = false;
+    await advance(start + 57_000 - now);
+    frameAnswers = true;
+    await advance(start + 59_000 - now);
+    const framesBefore = frames.length;
+    const next = renderMermaidInFrame("flowchart LR\nC-->D", false);
+    await advance(start + 60_001 - now);
+    expect((await Promise.all(queued)).at(-1)).toBeNull();
+    // Past its own 15 s limit, so the old behaviour answers null instead.
+    await advance(15_500);
+    expect(await next).toBe(`<svg id="r${sent.at(-1)}"></svg>`);
+    expect(frames.length).toBe(framesBefore + 1);
+  });
 });
