@@ -1,0 +1,36 @@
+/* The CSP of /artifact-frame (app/artifact-frame/route.ts).
+
+   An artifact with data bindings has real integration data in the frame,
+   and `connect-src 'none'` plus a closed `img-src` means there is no way to
+   send it anywhere: no fetch, no websocket, no beacon, no pixel to an
+   attacker's host. `origin` is the app's own origin (lib/frame-origin.ts),
+   named next to `'self'` because WebKit resolves `'self'` against the
+   sandbox's opaque origin. */
+
+/** Convex storage serves conversation images; nothing else may be loaded. */
+function imageSources(origin: string, convexUrl: string | undefined): string {
+  const base = `'self' ${origin} data: blob:`;
+  if (!convexUrl) return base;
+  try {
+    return `${base} ${new URL(convexUrl).origin}`;
+  } catch {
+    return base;
+  }
+}
+
+export function artifactFrameCsp(origin: string, convexUrl: string | undefined): string {
+  return [
+    "default-src 'none'",
+    // 'unsafe-eval' is required twice over: the compiled module runs through
+    // `new Function`, and the Tailwind browser engine compiles at runtime.
+    `script-src 'self' ${origin} 'unsafe-eval' 'wasm-unsafe-eval'`,
+    // Tailwind injects a <style> element as it compiles.
+    "style-src 'unsafe-inline'",
+    `img-src ${imageSources(origin, convexUrl)}`,
+    "font-src data:",
+    "connect-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-src 'none'",
+  ].join("; ");
+}

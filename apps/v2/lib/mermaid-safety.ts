@@ -628,4 +628,3 @@ export function sanitizeMermaidSvg(svg: string, allowedOrigins: readonly string[
   }
   return out;
 }
-

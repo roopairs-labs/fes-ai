@@ -25,10 +25,13 @@ export const MERMAID_FRAME_SANDBOX = "allow-scripts";
 export const MAX_MERMAID_SOURCE = 50_000;
 export const MAX_MERMAID_SVG = 4_000_000;
 
-export const MERMAID_FRAME_CSP = [
+/** The frame's CSP. `origin` is the app's own origin (lib/frame-origin.ts),
+ *  named next to `'self'` because WebKit resolves `'self'` against the
+ *  sandbox's opaque origin and would refuse the runtime. */
+export const mermaidFrameCsp = (origin: string) => [
   "default-src 'none'",
   // Only the bundled runtime; no inline script and no eval.
-  "script-src 'self'",
+  `script-src 'self' ${origin}`,
   // Mermaid writes a <style> into every SVG and measures labels in styled
   // elements.
   "style-src 'unsafe-inline'",

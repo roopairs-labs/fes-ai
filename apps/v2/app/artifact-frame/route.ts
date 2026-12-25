@@ -16,31 +16,11 @@
  * to try; this is what makes it true.
  */
 
-/** Convex storage serves conversation images; nothing else may be loaded. */
-function imageSources(): string {
-  const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
-  if (!convexUrl) return "'self' data: blob:";
-  try {
-    return `'self' data: blob: ${new URL(convexUrl).origin}`;
-  } catch {
-    return "'self' data: blob:";
-  }
-}
+import { artifactFrameCsp } from "@/lib/artifact-frame-csp";
+import { frameOrigin } from "@/lib/frame-origin";
 
-const CSP = [
-  "default-src 'none'",
-  // 'unsafe-eval' is required twice over: the compiled module runs through
-  // `new Function`, and the Tailwind browser engine compiles at runtime.
-  "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'",
-  // Tailwind injects a <style> element as it compiles.
-  "style-src 'unsafe-inline'",
-  `img-src ${imageSources()}`,
-  "font-src data:",
-  "connect-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-src 'none'",
-].join("; ");
+// The CSP is built per request (lib/artifact-frame-csp.ts) so it can name
+// the app's real origin for WebKit.
 
 /* Utilities are generated at runtime from the classes actually present, so the
    frame ships no stylesheet of its own — only the theme bridge (the app's
@@ -78,11 +58,11 @@ const SHELL = `<!doctype html>
 </body>
 </html>`;
 
-export function GET() {
+export function GET(request: Request) {
   return new Response(SHELL, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": CSP,
+      "Content-Security-Policy": artifactFrameCsp(frameOrigin(request), process.env.NEXT_PUBLIC_CONVEX_URL),
       "X-Content-Type-Options": "nosniff",
       // The shell never changes between deploys; the runtime it pulls in is
       // fingerprint-free, so keep that one revalidating.

@@ -5,31 +5,42 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readRenderRequest } from "./mermaid-frame";
 import { renderMermaidInFrame } from "./mermaid-sandbox";
 
-/* A fake page and frame on a virtual clock. The frame behaves like the real
-   one: it says ready once loaded and draws one request at a time, each taking
-   `renderMs`. */
+/* A fake page and frames on a virtual clock. Each frame behaves like the
+   real one: it says ready once loaded and draws one request at a time, each
+   taking `renderMs`. A frame sent a request while `frameAnswers` is off hangs
+   for good, like a wedged Mermaid render. */
 type Timer = { at: number; seq: number; run: () => void };
+type FakeFrame = { busyUntil: number; hung: boolean; win: { postMessage(data: unknown): void } };
 let now = 0;
 let seq = 0;
 let timers: Timer[] = [];
 let listener: ((event: { source: unknown; data: unknown }) => void) | null = null;
 let renderMs = 10_000;
 let frameAnswers = true;
-let busyUntil = 0;
+const frames: FakeFrame[] = [];
 const sent: number[] = [];
 
-const frameWindow = {
-  postMessage(data: unknown) {
-    const request = readRenderRequest(data);
-    if (!request) return;
-    sent.push(request.id);
-    if (!frameAnswers) return;
-    busyUntil = Math.max(now, busyUntil) + renderMs;
-    later(busyUntil - now, () =>
-      deliver({ type: "whirl-mermaid-result", id: request.id, svg: `<svg id="r${request.id}"></svg>` }),
-    );
-  },
-};
+function makeFrame(): FakeFrame {
+  const frame: FakeFrame = {
+    busyUntil: 0,
+    hung: false,
+    win: {
+      postMessage(data: unknown) {
+        const request = readRenderRequest(data);
+        if (!request) return;
+        sent.push(request.id);
+        if (!frameAnswers) frame.hung = true;
+        if (frame.hung) return;
+        frame.busyUntil = Math.max(now, frame.busyUntil) + renderMs;
+        later(frame.busyUntil - now, () =>
+          deliver(frame, { type: "whirl-mermaid-result", id: request.id, svg: `<svg id="r${request.id}"></svg>` }),
+        );
+      },
+    },
+  };
+  frames.push(frame);
+  return frame;
+}
 
 function later(ms: number, run: () => void): number {
   const timer = { at: now + ms, seq: ++seq, run };
@@ -37,8 +48,8 @@ function later(ms: number, run: () => void): number {
   return timer.seq;
 }
 
-function deliver(data: unknown) {
-  listener?.({ source: frameWindow, data });
+function deliver(frame: FakeFrame, data: unknown) {
+  listener?.({ source: frame.win, data });
 }
 
 async function flush() {
@@ -77,15 +88,13 @@ beforeAll(() => {
     },
   };
   (globalThis as Record<string, unknown>).document = {
-    createElement: () => ({
-      style: {},
-      setAttribute() {},
-      remove() {},
-      contentWindow: frameWindow,
-    }),
+    createElement: () => {
+      const fake = makeFrame();
+      return { style: {}, setAttribute() {}, remove() {}, contentWindow: fake.win, fake };
+    },
     body: {
-      appendChild() {
-        later(50, () => deliver({ type: "whirl-mermaid-ready" }));
+      appendChild(element: { fake: FakeFrame }) {
+        later(50, () => deliver(element.fake, { type: "whirl-mermaid-ready" }));
       },
     },
   };
@@ -110,10 +119,26 @@ describe("renderMermaidInFrame", () => {
     await advance(15_001);
     expect(await stuck).toBeNull();
     frameAnswers = true;
-    busyUntil = now;
     const next = renderMermaidInFrame("flowchart LR\nC-->D", false);
-    await advance(10_001);
+    await advance(10_100);
     expect(await next).toBe(`<svg id="r${sent.at(-1)}"></svg>`);
+  });
+
+  test("a hung render replaces the frame, so the next queued diagram draws in a fresh one", async () => {
+    // Opus review of 84e56d3: a wedged frame gave null at 15.2 s, then again
+    // at 30.4 s for the diagram queued behind it.
+    renderMs = 10_000;
+    const framesBefore = frames.length;
+    frameAnswers = false;
+    const hung = renderMermaidInFrame("flowchart LR\nA-->B", false);
+    const behind = renderMermaidInFrame("flowchart LR\nC-->D", false);
+    await flush();
+    frameAnswers = true;
+    await advance(15_001);
+    expect(await hung).toBeNull();
+    await advance(10_100);
+    expect(await behind).toBe(`<svg id="r${sent.at(-1)}"></svg>`);
+    expect(frames.length).toBe(framesBefore + 1);
   });
 
   test("a request still waiting after about 60 s in total gives up", async () => {

@@ -2,7 +2,9 @@
    frame per page, requests numbered and answered by message. The frame draws
    one diagram at a time, so the page sends one at a time too: each render's
    15 s limit starts when it is sent, not while it waits behind others, and a
-   request gives up after 60 s in total. Anything that goes wrong (the frame
+   request gives up after 60 s in total. A render that hits its 15 s limit
+   takes the frame with it, so a hung Mermaid can't hold up the diagrams
+   queued behind it. Anything that goes wrong (the frame
    doesn't load, a render takes too long) answers null, and the diagram shows
    as source. */
 
@@ -61,7 +63,12 @@ async function sendNext() {
   }
   if (active !== job) return;
   waiting.shift();
-  job.renderTimer = window.setTimeout(() => finish(job, null), RENDER_TIMEOUT_MS);
+  job.renderTimer = window.setTimeout(() => {
+    // A render that hangs would wedge the frame for every diagram behind it,
+    // so the frame is replaced and the next one is sent to a fresh frame.
+    dropFrame();
+    finish(job, null);
+  }, RENDER_TIMEOUT_MS);
   // The frame is an opaque origin, so there is no origin to name; it holds
   // nothing, and only its answer through `onMessage` is trusted.
   target.postMessage(job.request, "*");
@@ -75,12 +82,18 @@ function onMessage(event: MessageEvent) {
   else if (active?.request.id === message.id) finish(active, message.svg);
 }
 
-function teardown() {
+/** Removes the frame; the next request builds a fresh one. */
+function dropFrame() {
   window.removeEventListener("message", onMessage);
   frame?.remove();
   frame = null;
   ready = null;
   markReady = null;
+}
+
+/** The frame didn't load: drop it and answer everything null. */
+function teardown() {
+  dropFrame();
   const jobs = [...waiting, ...(active ? [active] : [])];
   waiting.length = 0;
   active = null;

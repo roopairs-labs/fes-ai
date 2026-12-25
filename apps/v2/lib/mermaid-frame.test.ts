@@ -4,17 +4,20 @@ import { describe, expect, test } from "bun:test";
 
 import {
   MAX_MERMAID_SOURCE,
-  MERMAID_FRAME_CSP,
   MERMAID_FRAME_SANDBOX,
   MERMAID_FRAME_SHELL,
   MERMAID_RUNTIME_PATH,
   createFrameRenderer,
+  mermaidFrameCsp,
   mermaidSvgId,
   readFrameMessage,
   readRenderRequest,
   type MermaidLike,
 } from "./mermaid-frame";
 import { MERMAID_SANITIZE, MERMAID_SECURE_KEYS } from "./mermaid-safety";
+
+const SITE = "https://ai.fes.directory";
+const MERMAID_FRAME_CSP = mermaidFrameCsp(SITE);
 
 function directive(name: string): string | undefined {
   return MERMAID_FRAME_CSP.split(";")
@@ -28,8 +31,10 @@ describe("mermaid frame policy", () => {
     expect(directive("connect-src")).toBe("connect-src 'none'");
     expect(directive("img-src")).toBe("img-src data:");
     expect(directive("font-src")).toBe("font-src data:");
-    expect(directive("script-src")).toBe("script-src 'self'");
-    expect(MERMAID_FRAME_CSP).not.toMatch(/https?:|\*|blob:|unsafe-eval|wasm/);
+    // The app's own origin is named for WebKit (lib/frame-origin.ts); it is
+    // the only host anywhere in the policy.
+    expect(directive("script-src")).toBe(`script-src 'self' ${SITE}`);
+    expect(MERMAID_FRAME_CSP.replace(SITE, "")).not.toMatch(/https?:|\*|blob:|unsafe-eval|wasm/);
   });
 
   test("the frame is sandboxed without same-origin, both on the iframe and in the CSP", () => {
