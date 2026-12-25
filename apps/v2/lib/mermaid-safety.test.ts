@@ -471,10 +471,16 @@ describe("sanitizeMermaidSvg after the b8c54f6 reviews", () => {
       "<svg><foreignObject><style/>.a{background:url(https://attacker.example/p.png)}</style></foreignObject></svg>",
       "<svg><p><style/>.a{background:url(https://attacker.example/q.png)}</style></svg>",
       "<svg><desc><style/>.a{background:url(https://attacker.example/r.png)}</style></desc></svg>",
-      "<svg><style><desc><p></style></p></desc>.a{background:url(https://attacker.example/s.png)}</style></svg>",
     ]) {
       expect(scrub(svg)).not.toContain("attacker.example");
     }
+  });
+
+  test("an inner </style> ends the style there; what follows is plain text, not CSS", () => {
+    const out = scrub("<svg><style><desc><p></style></p></desc>.a{background:url(https://attacker.example/s.png)}</style></svg>");
+    // Every <style> is written out closed and holding only cleaned text, so
+    // the rest is text in the document (shown, never fetched).
+    expect(out).toBe("<svg><style></style></p></desc>.a{background:url(https://attacker.example/s.png)}</svg>");
   });
 
   test("markup inside <style> can't split a fetching function", () => {
@@ -518,9 +524,6 @@ describe("sanitizeMermaidSvg after the b8c54f6 reviews", () => {
     expect(scrub("<svg><text>C:\\logs</text></svg>")).toBe("<svg><text>C:\\logs</text></svg>");
   });
 
-  test("a url( left anywhere in the output is neutralised", () => {
-    expect(scrub("<svg><text>url(https://attacker.example/l.png)</text></svg>")).not.toContain("attacker.example");
-  });
 
   test("quoted #fragment url()s survive", () => {
     const out = scrub(`<svg><path style="fill:url(&quot;#grad&quot;)" stroke="url('#g')" marker-end="url( #m )"/></svg>`);
@@ -558,5 +561,43 @@ describe("style statements after end and after a node", () => {
     expect(safe('flowchart LR\nA["First class mail\\nPriority"] -->|style\\n it| B(click\\n here)')).toBe(true);
     expect(safe("sequenceDiagram\nA->>B: First class mail\\nPriority")).toBe(true);
     expect(safe("stateDiagram-v2\nA --> B : class change\\n done")).toBe(true);
+  });
+});
+
+describe("sanitizeMermaidSvg after the 17f9665 reviews", () => {
+  // Opus 5.6 and Grok reviews of 17f9665: the whole-output url() pass crossed
+  // quotes and tags.
+  const scrub = (svg: string) => sanitizeMermaidSvg(svg, ORIGINS);
+
+  test("a url( in a plain attribute can't swallow a quote and free a later value", () => {
+    const svg = '<svg><foreignObject><img id="url("/>)<p title=" src=https://attacker.example/x.png ">t</p></foreignObject></svg>';
+    const out = scrub(svg);
+    expect(out).toBe('<svg><foreignObject><img id="url("/>)<p title=" src=https://attacker.example/x.png ">t</p></foreignObject></svg>');
+    expect(out).not.toMatch(/<img[^>]*\ssrc=/);
+  });
+
+  test("a url( in a title can't swallow the markup after it", () => {
+    const svg = '<svg><rect title="url(foo"><text>)</text><a href="https://fes.directory/">x</a></rect></svg>';
+    expect(scrub(svg)).toBe(svg);
+  });
+
+  test("label text is never rewritten", () => {
+    for (const label of ["getUrl(id)", "url(https://fes.directory/x)", "@import notes", "image-set(a)"]) {
+      expect(scrub(`<svg><text>${label}</text></svg>`)).toBe(`<svg><text>${label}</text></svg>`);
+    }
+  });
+
+  test("url( followed by a long run of spaces stays fast", () => {
+    // The old lookahead `\s*["']?\s*#` took about 390 ms per 40,000 spaces.
+    const spaces = " ".repeat(40_000);
+    const started = performance.now();
+    scrub(`<svg><rect style="${`url(${spaces}x `.repeat(3)}"/><style>${`url(${spaces}"x `.repeat(3)}</style></svg>`);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  test("animations may only target ordinary presentation attributes", () => {
+    expect(scrub('<svg><g><set attributeName="xml:base" to="https://attacker.example/"/></g></svg>')).not.toContain("attacker.example");
+    expect(scrub('<svg><g><set attributeName="xlink:arcrole" to="x"/></g></svg>')).not.toContain("<set");
+    expect(scrub('<svg><rect><animate attributeName="opacity" values="0;1" dur="1s"/></rect></svg>')).toContain('attributeName="opacity"');
   });
 });

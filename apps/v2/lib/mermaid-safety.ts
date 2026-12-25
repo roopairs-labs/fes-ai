@@ -359,17 +359,47 @@ const escapeAttr = (text: string) => escapeText(text).replace(/>/g, "&gt;").repl
 /** CSS with no way to fetch: no escapes (`\75 rl(` is `url(`), no url()
  *  other than a same-document #fragment, no image-set()/image()/
  *  cross-fade()/src()/@import. */
-/* A url() that isn't a same-document #fragment (quoted or not). CSS closes an
-   unclosed url( at the end of the input, so the match may run to the end;
-   nothing in it can fail and backtrack, so repeated `url(` stays linear. */
-const FOREIGN_URL = /url\s*\((?!\s*["']?\s*#)(?:\s*"[^"]*"|\s*'[^']*'|[^)]*)\s*(?:\)|$)/gi;
+/** Replaces every url() that isn't a same-document #fragment (quoted or
+ *  not) with `none`. CSS closes an unclosed url( at the end of the input, so
+ *  one may run to the end. Scanned in code, not a regex lookahead, so long
+ *  runs of spaces stay linear. */
+function neutraliseUrls(css: string): string {
+  const open = /url\s*\(/gi;
+  let out = "";
+  let from = 0;
+  for (let match = open.exec(css); match; match = open.exec(css)) {
+    let at = open.lastIndex;
+    while (at < css.length && /\s/.test(css[at])) at += 1;
+    if (css[at] === '"' || css[at] === "'") {
+      at += 1;
+      while (at < css.length && /\s/.test(css[at])) at += 1;
+    }
+    if (css[at] === "#") continue;
+    const close = css.indexOf(")", open.lastIndex);
+    const end = close < 0 ? css.length : close + 1;
+    out += `${css.slice(from, match.index)}none`;
+    from = end;
+    open.lastIndex = end;
+  }
+  return out + css.slice(from);
+}
 
+const FETCHING_FUNCTION = /(?:-webkit-)?image-set\s*\(|\bimage\s*\(|cross-fade\s*\(|(?<![\w-])src\s*\(/gi;
+
+/** CSS with no way to fetch: no escapes (`\75 rl(` is `url(`), no url()
+ *  other than a same-document #fragment, no image-set()/image()/
+ *  cross-fade()/src()/@import. */
 function cleanCss(css: string): string {
-  return css
-    .replace(/\\/g, "")
-    .replace(FOREIGN_URL, "none")
-    .replace(/(?:-webkit-)?image-set\s*\(|\bimage\s*\(|cross-fade\s*\(|(?<![\w-])src\s*\(/gi, "none(")
+  return neutraliseUrls(css.replace(/\\/g, ""))
+    .replace(FETCHING_FUNCTION, "none(")
     .replace(/@import/gi, "@x-import");
+}
+
+/** Whether cleaned CSS really is clean: checked on every CSS value and
+ *  <style> text as it is written out, and the whole SVG is refused if not. */
+function cssIsClean(css: string): boolean {
+  FETCHING_FUNCTION.lastIndex = 0;
+  return !css.includes("\\") && !/@import/i.test(css) && !FETCHING_FUNCTION.test(css) && neutraliseUrls(css) === css;
 }
 
 const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]*$/i;
@@ -385,6 +415,13 @@ const DROPPED_ATTRS = new Set([
   "action", "data", "codebase", "archive", "longdesc", "manifest", "profile", "icon", "xml:base",
 ]);
 const ANIMATION_ELEMENTS = new Set(["set", "animate", "animatetransform", "animatemotion", "animatecolor"]);
+/* What an animation may change: ordinary geometry and paint. Anything else
+   (href, src, xml:base, event handlers, ...) drops it. */
+const ANIMATABLE = new Set([
+  "x", "y", "cx", "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2", "width", "height", "d", "points",
+  "transform", "opacity", "fill", "fill-opacity", "stroke", "stroke-opacity", "stroke-width",
+  "stroke-dasharray", "stroke-dashoffset", "stop-color", "stop-opacity", "visibility", "display", "offset",
+]);
 const VOID_ELEMENTS = new Set([
   "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
 ]);
@@ -409,7 +446,7 @@ function attrValue(name: string, raw: string): string {
 /** The text of a <style> as CSS will see it: any markup inside removed
  *  first, then decoded and cleaned once as a whole. */
 function styleText(body: string): string {
-  return escapeText(cleanCss(decodeOnce(body.replace(/<!--[\s\S]*?(?:-->|$)|<[^>]*(?:>|$)/g, ""))));
+  return cleanCss(decodeOnce(body.replace(/<!--[\s\S]*?(?:-->|$)|<[^>]*(?:>|$)/g, "")));
 }
 const isHref = (name: string) => /(?:^|:)href$/i.test(name);
 
@@ -463,7 +500,7 @@ function readTag(svg: string, from: number): Tag | null {
 function tagIsAllowed(name: string, attrs: [string, string][], ours: (value: string) => boolean): boolean {
   const lower = name.toLowerCase();
   if (DROPPED_ELEMENTS.has(lower)) return false;
-  if (ANIMATION_ELEMENTS.has(lower) && attrs.some(([key, value]) => /^attributename$/i.test(key) && /href|src|^\s*on/i.test(value))) {
+  if (ANIMATION_ELEMENTS.has(lower) && attrs.some(([key, value]) => /^attributename$/i.test(key) && !ANIMATABLE.has(value.trim().toLowerCase()))) {
     return false;
   }
   const image = lower === "image" || lower === "img";
@@ -550,6 +587,7 @@ export function sanitizeMermaidSvg(svg: string, allowedOrigins: readonly string[
       if (keyLower === "src" && lower !== "img" && lower !== "image") continue;
       // A link can't run script or open a data: document (images keep data:).
       if (lower !== "img" && lower !== "image" && isHref(key) && /^(?:javascript|vbscript|data):/i.test(value.replace(/[\s\x00-\x1f]/g, ""))) continue;
+      if (!NOT_CSS.test(key) && !cssIsClean(value)) return "";
       written += ` ${key}="${escapeAttr(value)}"`;
     }
     if (lower === "style") {
@@ -562,26 +600,13 @@ export function sanitizeMermaidSvg(svg: string, allowedOrigins: readonly string[
       const body = close < 0 ? svg.slice(i) : svg.slice(i, i + close);
       const end = close < 0 ? -1 : svg.indexOf(">", i + close);
       i = end < 0 ? svg.length : end + 1;
-      out += `<${tag.name}${written}>${styleText(body)}</${tag.name}>`;
+      const css = styleText(body);
+      if (!cssIsClean(css)) return "";
+      out += `<${tag.name}${written}>${escapeText(css)}</${tag.name}>`;
       continue;
     }
     out += `<${tag.name}${written}${tag.selfClosing ? "/" : ""}>`;
   }
-  return finalPass(out);
-}
-
-/* Belt and braces over the finished output, as before the tokenizer: no
-   foreign url(), image-set() or @import anywhere, text included, and no
-   backslash left in any attribute value or <style> text (fail closed). */
-// The same over written-out markup, where a quote in a value is `&quot;`
-// (a literal `&` there is always `&amp;`).
-const FOREIGN_URL_WRITTEN = /url\s*\((?!\s*(?:["']|&quot;)?\s*#)(?:\s*"[^"]*"|\s*'[^']*'|[^)]*)\s*(?:\)|$)/gi;
-
-function finalPass(svg: string): string {
-  const out = svg
-    .replace(FOREIGN_URL_WRITTEN, "none")
-    .replace(/(?:-webkit-)?image-set\s*\(/gi, "none(")
-    .replace(/@import/gi, "@x-import");
-  if (/<[^>]*\\[^>]*>|<style\b[^>]*>[^<]*\\/i.test(out)) return "";
   return out;
 }
+
