@@ -49,6 +49,19 @@ export function MembersTable({
   /* Removal round-trips to Convex before the row disappears; until then the
      row says so instead of looking like nothing happened. */
   const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set());
+  /* Removal is a soft delete and a re-invited member comes back on the same
+     membership id, so forget an id once its row has left the list. Adjusting
+     state while rendering (React's "previous props" pattern), not in an
+     effect, so the returning row never renders as Removing…. */
+  const listedIds = members.map((row) => row.membershipId).join(",");
+  const [seenIds, setSeenIds] = useState(listedIds);
+  if (listedIds !== seenIds) {
+    setSeenIds(listedIds);
+    const listed = new Set(members.map((row) => row.membershipId));
+    if ([...removing].some((id) => !listed.has(id))) {
+      setRemoving(new Set([...removing].filter((id) => listed.has(id))));
+    }
+  }
   const startRemove = (row: TeamMemberRow) => {
     setRemoving((prev) => new Set(prev).add(row.membershipId));
     const done = () =>
@@ -89,6 +102,7 @@ export function MembersTable({
                         aria-label={`Role for ${row.email}`}
                         className={SELECT}
                         value={row.role}
+                        disabled={removing.has(row.membershipId)}
                         onChange={(event) => onSetRole(row, event.target.value as TeamRole)}
                       >
                         {roles.includes(row.role) ? null : <option value={row.role}>{ROLE_LABELS[row.role]}</option>}
