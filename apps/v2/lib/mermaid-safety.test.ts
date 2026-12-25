@@ -601,3 +601,36 @@ describe("sanitizeMermaidSvg after the 17f9665 reviews", () => {
     expect(scrub('<svg><rect><animate attributeName="opacity" values="0;1" dur="1s"/></rect></svg>')).toContain('attributeName="opacity"');
   });
 });
+
+describe("sanitizeMermaidSvg after the 1d89d40 reviews", () => {
+  // Opus 5.6 review of 1d89d40.
+  const scrub = (svg: string) => sanitizeMermaidSvg(svg, ORIGINS);
+
+  test("an allowed image is written as its resolved absolute URL", () => {
+    // Open in new tab has a blob: base, where `https:attacker.example/x.png`
+    // would resolve to attacker.example.
+    const out = scrub('<svg><image href="https:attacker.example/x.png"/><foreignObject><img src="/files/a.png"></foreignObject></svg>');
+    expect(out).toContain('href="https://ai.fes.directory/attacker.example/x.png"');
+    expect(out).not.toContain('"https:attacker');
+    expect(out).toContain('src="https://ai.fes.directory/files/a.png"');
+  });
+
+  test("a data:image is written as it is", () => {
+    expect(scrub('<svg xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="data:image/png;base64,AAAA"/></svg>')).toBe(
+      '<svg xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="data:image/png;base64,AAAA"/></svg>',
+    );
+  });
+
+  test("attributionsrc is dropped", () => {
+    const out = scrub('<svg><foreignObject><img src="https://ai.fes.directory/ok.png" attributionsrc="https://attacker.example/a"></foreignObject></svg>');
+    expect(out).not.toContain("attacker.example");
+    expect(out).not.toContain("attributionsrc");
+  });
+
+  test("xlink: attributes get their namespace declared on the root, for Open in new tab's XML parse", () => {
+    expect(scrub('<svg width="1"><a xlink:href="#x">y</a></svg>')).toBe(
+      '<svg width="1" xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="#x">y</a></svg>',
+    );
+    expect(scrub('<svg width="1"><a href="#x">y</a></svg>')).toBe('<svg width="1"><a href="#x">y</a></svg>');
+  });
+});

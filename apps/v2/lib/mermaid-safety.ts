@@ -413,6 +413,7 @@ const DROPPED_ELEMENTS = new Set([
 const DROPPED_ATTRS = new Set([
   "srcset", "imagesrcset", "background", "poster", "ping", "lowsrc", "dynsrc", "formaction",
   "action", "data", "codebase", "archive", "longdesc", "manifest", "profile", "icon", "xml:base",
+  "attributionsrc",
 ]);
 const ANIMATION_ELEMENTS = new Set(["set", "animate", "animatetransform", "animatemotion", "animatecolor"]);
 /* What an animation may change: ordinary geometry and paint. Anything else
@@ -526,7 +527,17 @@ function tagIsAllowed(name: string, attrs: [string, string][], ours: (value: str
  *  everywhere. */
 export function sanitizeMermaidSvg(svg: string, allowedOrigins: readonly string[]): string {
   const ours = (value: string) => DATA_IMAGE.test(value) || imageDecision(value, allowedOrigins).allowed;
+  /* An allowed image is written as the absolute URL it was judged as:
+     Open in new tab has a blob: base, where a relative or slashless value
+     (`https:host/x.png`) would resolve somewhere else. */
+  const imageUrl = (value: string) => {
+    if (DATA_IMAGE.test(value)) return value;
+    const decision = imageDecision(value, allowedOrigins);
+    return decision.allowed ? decision.src : value;
+  };
   let out = "";
+  let usesXlink = false;
+  let root: { at: number; declaresXlink: boolean } | null = null;
   let skip: { name: string; depth: number } | null = null;
   let i = 0;
   while (i < svg.length) {
@@ -588,8 +599,11 @@ export function sanitizeMermaidSvg(svg: string, allowedOrigins: readonly string[
       // A link can't run script or open a data: document (images keep data:).
       if (lower !== "img" && lower !== "image" && isHref(key) && /^(?:javascript|vbscript|data):/i.test(value.replace(/[\s\x00-\x1f]/g, ""))) continue;
       if (!NOT_CSS.test(key) && !cssIsClean(value)) return "";
-      written += ` ${key}="${escapeAttr(value)}"`;
+      const image = (lower === "img" || lower === "image") && (isHref(key) || keyLower === "src");
+      written += ` ${key}="${escapeAttr(image ? imageUrl(value) : value)}"`;
+      if (keyLower.startsWith("xlink:")) usesXlink = true;
     }
+    if (lower === "svg" && !root) root = { at: out.length + 1 + tag.name.length + written.length, declaresXlink: seen.has("xmlns:xlink") };
     if (lower === "style") {
       /* An HTML <style> (in a label, desc or title, or after a breakout)
          ignores a self-closing slash and is raw text up to `</style`. So any
@@ -606,6 +620,11 @@ export function sanitizeMermaidSvg(svg: string, allowedOrigins: readonly string[
       continue;
     }
     out += `<${tag.name}${written}${tag.selfClosing ? "/" : ""}>`;
+  }
+  // Open in new tab parses the SVG as XML, where an undeclared xlink:
+  // prefix is an error.
+  if (usesXlink && root && !root.declaresXlink) {
+    out = `${out.slice(0, root.at)} xmlns:xlink="http://www.w3.org/1999/xlink"${out.slice(root.at)}`;
   }
   return out;
 }
