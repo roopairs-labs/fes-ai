@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
 import { useUser } from "@clerk/nextjs";
 import {
@@ -282,13 +283,9 @@ export function IntegrationsView() {
                       body="Gmail, Slack, QuickBooks and more connect from Settings. New integrations will show up here as they're approved."
                       action={
                         signedOut ? undefined : (
-                          <button
-                            type="button"
-                            onClick={() => openSettings("connectors")}
-                            className="mt-1 h-9 cursor-pointer rounded-full bg-foreground px-4 text-[13px] font-medium text-background transition-opacity hover:opacity-90"
-                          >
+                          <Button size="sm" className="mt-1" onClick={() => openSettings("connectors")}>
                             Open Connectors
-                          </button>
+                          </Button>
                         )
                       }
                     />
