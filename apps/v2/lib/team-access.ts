@@ -56,11 +56,18 @@ export function accessGate(
 
 /** The sign-up dialog's subtitle. Until the mode is known it reads as
  *  invite only, like the server's own default, so nobody is promised
- *  instant access. */
-export function signUpSubtitle(mode: AccessMode | undefined): string {
+ *  instant access. On an invite link it says how to join instead. */
+export function signUpSubtitle(mode: AccessMode | undefined, invited = false): string {
+  if (invited) return "Use the email you were invited with to join the team.";
   return mode === "public"
     ? "Spin up a FES AI account in seconds."
     : "Create your account, then request beta access.";
+}
+
+/** Signing up from a team invite link: the invite, not a beta request, is
+ *  what gets them in. */
+export function isInvitePath(pathname: string | null | undefined): boolean {
+  return typeof pathname === "string" && pathname.startsWith("/invite/");
 }
 
 export function isTeamAdmin(role: TeamRole | null | undefined): boolean {

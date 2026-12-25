@@ -14,6 +14,7 @@ import {
   isGateExempt,
   lockedReason,
   maskEmail,
+  isInvitePath,
   signUpSubtitle,
   threadIdFromPath,
   teamErrorText,
@@ -180,6 +181,19 @@ describe("sign-up subtitle", () => {
 
   test("before the mode loads it never promises instant access", () => {
     expect(signUpSubtitle(undefined)).toBe("Create your account, then request beta access.");
+  });
+
+  test("an invite link says how to join instead of asking for beta access", () => {
+    for (const mode of ["invite_only", "public", undefined] as const) {
+      expect(signUpSubtitle(mode, true)).toBe("Use the email you were invited with to join the team.");
+    }
+  });
+
+  test("only invite links count as invite paths", () => {
+    expect(isInvitePath("/invite/abc")).toBe(true);
+    expect(isInvitePath("/invite")).toBe(false);
+    expect(isInvitePath("/request-access")).toBe(false);
+    expect(isInvitePath(null)).toBe(false);
   });
 });
 
