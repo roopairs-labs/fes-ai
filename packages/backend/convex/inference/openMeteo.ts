@@ -39,7 +39,8 @@ export type WeatherDay = {
 };
 
 export type WeatherSnapshot = {
-  place: string;
+  /** Missing for a person's saved location, which has no name. */
+  place?: string;
   latitude: number;
   longitude: number;
   timezone: string;
@@ -287,7 +288,7 @@ export async function forecast({
 }: {
   latitude: number;
   longitude: number;
-  place: string;
+  place?: string;
   units: WeatherUnits;
 }): Promise<WeatherSnapshot> {
   const params = new URLSearchParams({

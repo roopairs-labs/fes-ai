@@ -11,7 +11,7 @@ export function OrderFilters({
   onChange,
 }: {
   value: OrderFilter;
-  counts: Record<OrderFilter, number>;
+  counts: Record<OrderFilter, string>;
   onChange: (value: OrderFilter) => void;
 }) {
   return (
