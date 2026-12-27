@@ -91,12 +91,26 @@ export function EmbeddedPanel({
   const { target } = useArtifactPanel();
   const isReplaced = !isPresent && target !== null;
 
-  /* The button that opened the panel is out of reach under it. */
+  /* The button that opened the panel is out of reach under it, so the focus
+     moves to the part that scrolls, where Page Down works at once. It can be
+     focused only until someone clicks or moves on: a click on plain text would
+     bring the focus back to it, and the browser then scrolls nothing else. */
   const asideRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const aside = asideRef.current;
     if (!covers || !aside || aside.contains(document.activeElement)) return;
-    if (!isFocusOutside(aside.parentElement)) aside.focus({ preventScroll: true });
+    if (isFocusOutside(aside.parentElement)) return;
+    const target = aside.querySelector<HTMLElement>("[data-panel-scroll]") ?? aside;
+    const release = () => target.removeAttribute("tabindex");
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.addEventListener("pointerdown", release);
+    target.addEventListener("blur", release);
+    return () => {
+      target.removeEventListener("pointerdown", release);
+      target.removeEventListener("blur", release);
+      release();
+    };
   }, [covers]);
 
   /* The pane overlays the content region while fullscreen — and must stay
@@ -180,7 +194,6 @@ export function EmbeddedPanel({
     <motion.aside
       ref={asideRef}
       aria-label={label}
-      tabIndex={-1}
       /* Without the slide, a pane that starts at nothing lets the chat fill
          the row for one frame whenever it takes over from another pane. */
       initial={reduceMotion ? false : { width: 0 }}

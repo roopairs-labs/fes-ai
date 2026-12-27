@@ -102,6 +102,41 @@ test("beside a panel dragged as wide as it goes, the chat keeps 360px", async ({
   await expect.poll(() => chatWidth(page)).toBe(360);
 });
 
+test("Page Down scrolls a company's profile, beside the chat and over it", async ({ page, setReply, signIn }) => {
+  const question = "Which companies fix freezers near 94539?";
+  await setReply({ to: question, steps: SEARCH });
+  await signIn();
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await ask(page, question);
+
+  const profile = page.getByRole("complementary", { name: "Company profile" });
+  const text = profile.getByRole("tabpanel");
+  const scrolled = () => text.evaluate((body) => body.parentElement!.parentElement!.scrollTop);
+  const openProfile = page.getByRole("button", { name: /^Open profile for/ }).first();
+  /* In the margin beside the text, right of the handle that resizes the panel. */
+  const clickOnceOpen = async (width: number) => {
+    await expect(text).toBeVisible();
+    await expect.poll(async () => (await profile.boundingBox())!.width).toBe(width);
+    const { x, y } = (await profile.boundingBox())!;
+    await page.mouse.click(x + 12, y + 300);
+  };
+  await openProfile.click();
+  await clickOnceOpen(420);
+  await page.keyboard.press("PageDown");
+  await expect.poll(scrolled).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  await expect(profile).toHaveCount(0);
+
+  await page.setViewportSize({ width: 820, height: 600 });
+  await openProfile.click();
+  await expect(text).toBeVisible();
+  await page.keyboard.press("PageDown");
+  await expect.poll(scrolled).toBeGreaterThan(0);
+  await clickOnceOpen(await chatWidth(page));
+  await page.keyboard.press("PageUp");
+  await expect.poll(scrolled).toBe(0);
+});
+
 test("text added from a document that covers the chat shows in the message box", async ({ page, setReply, signIn }) => {
   const question = "Write an opening checklist for the fryer.";
   const answer = "Here it is.";

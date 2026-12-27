@@ -246,8 +246,9 @@ export function MarkdownEditor({
       {editable && editor && <TableMenu editor={editor} />}
       <div
         ref={containerRef}
+        data-panel-scroll
         /* contain: what a document draws stays inside it. */
-        className="relative min-h-0 flex-1 overflow-y-auto [contain:paint] [scrollbar-gutter:stable_both-edges]"
+        className="relative min-h-0 flex-1 overflow-y-auto outline-none [contain:paint] [scrollbar-gutter:stable_both-edges]"
       >
         {/* Cap the text column for readability — no effect in the narrow
             docked panel, keeps it from sprawling in fullscreen. */}
