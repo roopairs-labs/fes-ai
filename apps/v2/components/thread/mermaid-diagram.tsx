@@ -9,6 +9,7 @@ import { svgForNewTab } from "@/lib/mermaid-open";
 import { mermaidSourceIsSafe, sanitizeMermaidSvg } from "@/lib/mermaid-safety";
 import { renderMermaidInFrame } from "@/lib/mermaid-sandbox";
 import { useIsDark } from "@/lib/theme";
+import { LinkGuard } from "./link-guard";
 
 const IMAGE_ORIGINS = firstPartyImageOrigins();
 
@@ -90,7 +91,7 @@ export function MermaidDiagram({
         )}
       </div>
       {svg ? (
-        <div
+        <LinkGuard
           className="flex justify-center overflow-x-auto p-4 [&_svg]:h-auto [&_svg]:max-w-full"
           dangerouslySetInnerHTML={{ __html: svg }}
         />

@@ -40,8 +40,8 @@ export function StoreSearchBox({
     >
       <div className="flex min-w-0 items-center gap-2">
         <Input
-          aria-label="Product name or model number"
-          placeholder="Product name or model number"
+          aria-label="Product or model number"
+          placeholder="Product or model number"
           value={term}
           maxLength={MAX_TERM}
           autoComplete="off"

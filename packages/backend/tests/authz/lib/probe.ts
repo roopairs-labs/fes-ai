@@ -8,6 +8,7 @@ import {
   emailOf,
   newBackend,
   PEOPLE,
+  requestsSent,
   type ActorName,
   type Backend,
   type Outcome,
@@ -16,6 +17,7 @@ import type { SurfaceEntry } from "./surface";
 import {
   changes,
   markersIn,
+  namesVictim,
   seedWorld,
   snapshot,
   type ValidatorJson,
@@ -25,18 +27,21 @@ import {
 /* One probe: a fresh backend, the seeded world, one call as one actor, and
    what that call did. The arguments are built from the function's own
    validator and aimed at the victim: every id argument is the id of a row
-   the victim (or Acme) owns. */
+   the victim (or Acme) owns, and only what says who is calling is the
+   caller's own. */
 
-type ProbeResult = {
+export type ProbeResult = {
   outcome: Outcome;
-  /** Markers from seeded rows in the answer or the error, as "table.field". */
+  /** Markers in the answer or the error that aren't the caller's own (markersIn). */
   markers: string[];
   /** Tables the call changed, as "table: added|removed|changed". */
   changed: string[];
-  /** URLs the call tried to fetch (all blocked by the harness). */
+  /** URLs the call tried to fetch (blocked by the harness, lib/backend.ts). */
   egress: string[];
   /** Functions the call scheduled (all cancelled by the harness). */
   scheduled: string[];
+  /** The jobs and requests among those that name the victim, as their text. */
+  aboutVictim: string[];
 };
 
 /** A request to an HTTP route: its path with any query, and the rest of the init. */
@@ -51,7 +56,50 @@ function missingId(table: string): string {
   return `99999999${table}`;
 }
 
-function argFor(json: ValidatorJson, name: string, world: World, all: boolean): unknown {
+/** Who is calling what, on which rows. `all` fills the optional arguments too. */
+type Aim = { key: string; caller: ActorName; world: World; all: boolean };
+
+const victim = () => PEOPLE.victim.subject;
+/** The account a tab thinks it is signed in to. */
+const self = ({ caller }: Aim) => (caller === "visitor" ? "nobody" : PEOPLE[caller].subject);
+const rowIn = (table: string) => ({ world }: Aim) => world.rows[table];
+const SERVER = () => "https://tools.authz.test/mcp";
+
+/** What an argument holds, by its name, or by function and name where the name
+ *  alone doesn't say. Any other argument is made up from its type. */
+const HOLDS: Readonly<Record<string, (aim: Aim) => unknown>> = {
+  userId: victim,
+  owner: victim,
+  customerId: victim,
+  targetUserId: victim,
+  email: () => emailOf("victim"),
+  expectedUserId: self,
+  expectedActorUserId: self,
+  expectedCreator: self,
+  // Rows named in plain text, not by an id argument.
+  threadId: rowIn("threads"),
+  agentId: rowIn("agents"),
+  agentKey: rowIn("agents"),
+  "agents:getAgent key": rowIn("agents"),
+  "integrations:getRequest id": rowIn("integrations"),
+  "procurement:orderById id": rowIn("purchaseOrders"),
+  "skills:getRequest id": rowIn("skills"),
+  // What a function checks before it looks at any row.
+  numItems: () => 5,
+  cursor: () => null,
+  endCursor: () => null,
+  url: SERVER,
+  mcpUrl: SERVER,
+  iconSvg: () => "<svg></svg>",
+  slug: () => "authz/probe",
+  productId: () => "free",
+  "workspaceModules:setMember enabled": () => false,
+};
+
+function argFor(json: ValidatorJson, name: string, aim: Aim): unknown {
+  const own = HOLDS[`${aim.key} ${name}`];
+  if (own) return own(aim);
+  if (HOLDS[name] && json.type !== "array" && json.type !== "object") return HOLDS[name](aim);
   switch (json.type) {
     case "null":
       return null;
@@ -62,37 +110,30 @@ function argFor(json: ValidatorJson, name: string, world: World, all: boolean): 
     case "bytes":
       return new ArrayBuffer(8);
     case "number":
-      return name === "numItems" ? 5 : 1;
+      return 1;
     case "string":
     case "any":
-      if (name === "userId" || name === "owner" || name === "customerId") {
-        return PEOPLE.victim.subject;
-      }
-      if (name === "email") return emailOf("victim");
       return "authz-probe";
     case "literal":
       return json.value;
     case "id":
-      return world.rows[json.tableName] ?? missingId(json.tableName);
+      return aim.world.rows[json.tableName] ?? missingId(json.tableName);
     case "array":
-      return [argFor(json.value, name, world, all)];
+      return [argFor(json.value, name, aim)];
     case "record":
       return {};
-    case "union": {
-      // A cursor starts at null; anything else takes the first shape offered.
-      if (name === "cursor" && json.value.some((member) => member.type === "null")) return null;
-      return argFor(json.value[0]!, name, world, all);
-    }
+    case "union":
+      return argFor(json.value[0]!, name, aim);
     case "object":
-      return objectFor(json.value, world, all);
+      return objectFor(json.value, aim);
   }
 }
 
-function objectFor(fields: Record<string, FieldJson>, world: World, all: boolean) {
+function objectFor(fields: Record<string, FieldJson>, aim: Aim) {
   const out: Record<string, unknown> = {};
   for (const [name, field] of Object.entries(fields)) {
-    if (field.optional && !all) continue;
-    out[name] = argFor(field.fieldType, name, world, all);
+    if (field.optional && !aim.all) continue;
+    out[name] = argFor(field.fieldType, name, aim);
   }
   return out;
 }
@@ -101,13 +142,13 @@ function objectFor(fields: Record<string, FieldJson>, world: World, all: boolean
  * Valid arguments for a function. `all` also fills every optional field,
  * which aims optional ids (a thread filter, a folder) at the victim too.
  */
-function argsFor(entry: SurfaceEntry, world: World, all = false): Record<string, unknown> {
+function argsFor(entry: SurfaceEntry, aim: Omit<Aim, "key">): Record<string, unknown> {
   const json = entry.args as ValidatorJson | null;
   if (!json || json.type === "any") return {};
   if (json.type !== "object") {
     throw new Error(`authz probe: ${entry.key} takes ${json.type}, not an object`);
   }
-  return objectFor(json.value, world, all);
+  return objectFor(json.value, { ...aim, key: entry.key });
 }
 
 function call(t: Backend, entry: SurfaceEntry, actor: ActorName, args: Record<string, unknown>) {
@@ -148,8 +189,11 @@ export class Stage {
     return { t, world, before: await snapshot(t) };
   }
 
-  /** Runs one call against the stage and reports what it did. */
-  async observe(run: (t: Backend, world: World) => Promise<Outcome>): Promise<ProbeResult> {
+  /** Runs one call as `caller` against the stage and reports what it did. */
+  async observe(
+    run: (t: Backend, world: World) => Promise<Outcome>,
+    caller?: ActorName,
+  ): Promise<ProbeResult> {
     const { t, world, before } = this;
     const egressBefore = egressAttempts().length;
     const outcome = await run(t, world);
@@ -162,14 +206,15 @@ export class Stage {
       this.world = fresh.world;
       this.before = fresh.before;
     }
-    const said =
-      outcome.kind === "ok" ? outcome.value : outcome.kind === "error" ? outcome.message : outcome.code;
+    const jobs = [...after].filter(([key]) => key.startsWith("_scheduled_functions/") && !before.has(key));
+    const sent = [...jobs.map(([, text]) => text), ...requestsSent().slice(egressBefore)];
     return {
       outcome,
-      markers: [...markersIn(said)].sort(),
+      markers: [...markersIn(outcome, caller)].sort(),
       changed: touched.filter((line) => !line.startsWith("_scheduled_functions")),
       egress: egressAttempts().slice(egressBefore),
       scheduled,
+      aboutVictim: sent.filter((text) => namesVictim(text, world)),
     };
   }
 
@@ -183,6 +228,7 @@ export class Stage {
         status = response.status;
         return await response.text();
       }),
+      actor,
     );
     return { ...result, status };
   }
@@ -193,10 +239,10 @@ export class Stage {
     actor: ActorName,
     options: { allArgs?: boolean; args?: (world: World) => Record<string, unknown> } = {},
   ): Promise<ProbeResult> {
-    return await this.observe((t, world) =>
-      attempt(() =>
-        call(t, entry, actor, options.args?.(world) ?? argsFor(entry, world, options.allArgs)),
-      ),
+    const aim = { caller: actor, all: options.allArgs ?? false };
+    return await this.observe(
+      (t, world) => attempt(() => call(t, entry, actor, options.args?.(world) ?? argsFor(entry, { ...aim, world }))),
+      actor,
     );
   }
 }

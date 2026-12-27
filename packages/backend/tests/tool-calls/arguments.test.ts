@@ -324,4 +324,21 @@ describe("the same lookup twice in a turn", () => {
     expect(requests).toHaveLength(2);
     expect(cardsOf(onScreen()[1])[0].slug).toBe(NEAREST_HOBART[0]);
   });
+
+  /* The card and the error card in its place can both fail to save. */
+  test.each([{ failures: 0 }, { failures: 1 }])(
+    "a lookup whose saves failed is looked up again, after %j",
+    async ({ failures }) => {
+      const failedSaves = failures ? 1 : 2;
+      const { run, requests, onScreen } = recordedDirectory({ failures, failedSaves });
+      const together = await Promise.allSettled([1, 2].map(() => run("find_by_brand", HOBART)));
+      expect(together.map(({ status }) => status)).toEqual(["rejected", "rejected"]);
+      expect(requests).toHaveLength(1);
+      expect(onScreen()).toEqual([]);
+
+      expect(await run("find_by_brand", HOBART)).toContain("Bay Master Appliance Services");
+      expect(requests).toHaveLength(2);
+      expect(cardsOf(onScreen()[0])[0].slug).toBe(NEAREST_HOBART[0]);
+    },
+  );
 });

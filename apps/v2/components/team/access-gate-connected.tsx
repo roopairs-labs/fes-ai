@@ -182,13 +182,19 @@ export function AccessGate({
     }
   }, [syncUrl, state, pathname, me?.member]);
 
+  /* Clerk has already taken them off the page and only brings them back on a
+     fresh one, at the same address. */
   if (signOutRefused) {
     return (
       <GateError
         title="Couldn't sign you out"
         detail="You're still signed in. Check your connection and try again."
         onRetry={signOut}
-      />
+      >
+        <Button variant="ghost" onClick={() => window.location.reload()} className="mt-2 h-10 w-full">
+          Stay signed in
+        </Button>
+      </GateError>
     );
   }
 
