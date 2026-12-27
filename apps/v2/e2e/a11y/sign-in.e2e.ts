@@ -5,6 +5,8 @@ import { visitSignedOut } from "../support/signed-out";
 const WRONG_PASSWORD = "Password is incorrect. Try again, or use another method.";
 const WRONG_CODE = "Incorrect code.";
 const EMAIL_TAKEN = "That email address is taken. Please try another.";
+const MIN_PASSWORD = 15;
+const RULE = "Use at least 15 characters.";
 
 /** Opens the dialog from the home page with the keyboard. Clerk refuses every
  *  attempt, except the password "right", which moves on to an emailed code. */
@@ -14,17 +16,20 @@ async function openDialog(page: Page, opener: "Sign in" | "Request beta access")
   const button = page.getByRole("button", { name: opener, exact: true });
   await button.waitFor();
   await page.evaluate(
-    ({ wrongPassword, wrongCode, emailTaken }) => {
-      const { signInSignal, signUpSignal } = (
-        window as unknown as {
-          Clerk: {
-            __internal_state: {
-              signInSignal: () => { signIn: Record<string, unknown> };
-              signUpSignal: () => { signUp: Record<string, unknown> };
-            };
+    ({ wrongPassword, wrongCode, emailTaken, minPassword }) => {
+      const { Clerk } = window as unknown as {
+        Clerk: {
+          __internal_environment?: unknown;
+          __internal_state: {
+            signInSignal: () => { signIn: Record<string, unknown> };
+            signUpSignal: () => { signUp: Record<string, unknown> };
           };
-        }
-      ).Clerk.__internal_state;
+        };
+      };
+      Clerk.__internal_environment = {
+        userSettings: { passwordSettings: { min_length: minPassword } },
+      };
+      const { signInSignal, signUpSignal } = Clerk.__internal_state;
       const answer = (longMessage?: string) =>
         new Promise((resolve) =>
           setTimeout(resolve, 300, { error: longMessage ? { longMessage } : null }),
@@ -38,10 +43,17 @@ async function openDialog(page: Page, opener: "Sign in" | "Request beta access")
           return answer();
         },
         mfa: { sendEmailCode: () => answer(), verifyEmailCode: () => answer(wrongCode) },
+        create: () => answer(),
+        resetPasswordEmailCode: { sendCode: () => answer(), verifyCode: () => answer(wrongCode) },
       });
-      Object.assign(signUpSignal().signUp, { password: () => answer(emailTaken) });
+      Object.assign(signUpSignal().signUp, { create: () => answer(emailTaken) });
     },
-    { wrongPassword: WRONG_PASSWORD, wrongCode: WRONG_CODE, emailTaken: EMAIL_TAKEN },
+    {
+      wrongPassword: WRONG_PASSWORD,
+      wrongCode: WRONG_CODE,
+      emailTaken: EMAIL_TAKEN,
+      minPassword: MIN_PASSWORD,
+    },
   );
   await button.press("Enter");
   return { button, dialog: page.getByRole("dialog") };
@@ -57,11 +69,11 @@ for (const { opener, submit, error } of [
     const password = dialog.getByLabel("Password", { exact: true });
     await expect(email).toBeFocused();
     await email.fill("jo@example.com");
-    await password.fill("wrong");
+    await password.fill("long enough, but wrong");
     await expect(dialog.getByText("Email", { exact: true })).toBeVisible();
     await expect(dialog.getByText("Password", { exact: true })).toBeVisible();
 
-    const alert = dialog.getByRole("alert");
+    const alert = dialog.getByRole("alert").last();
     await expect(alert).toBeEmpty();
     const region = await alert.elementHandle();
 
@@ -94,6 +106,54 @@ test("the code step says which code it wants, and follows a switch to a backup c
   const backup = dialog.getByRole("textbox", { name: "Backup code", exact: true });
   await expect(backup).toBeFocused();
   await expect(backup).toHaveAccessibleDescription("Enter one of your backup codes.");
+});
+
+for (const { screen, opener, field, refusal } of [
+  { screen: "sign-up", opener: "Request beta access", field: "Password", refusal: EMAIL_TAKEN },
+  { screen: "password reset", opener: "Sign in", field: "New password", refusal: WRONG_CODE },
+] as const) {
+  test(`${screen} gives the password rule first and explains a short one at the field`, async ({ page }) => {
+    const { dialog } = await openDialog(page, opener);
+    if (screen === "password reset") {
+      await dialog.getByRole("button", { name: "Forgot password?" }).click();
+      await expect(dialog.getByRole("heading")).toHaveText("Reset your password");
+    }
+    await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+    if (screen === "password reset") {
+      await page.keyboard.press("Enter");
+      await dialog.getByLabel("Code", { exact: true }).fill("000000");
+    }
+
+    const password = dialog.getByLabel(field, { exact: true });
+    await expect(dialog.getByText(RULE)).toBeVisible();
+    await expect(password).toHaveAccessibleDescription(RULE);
+
+    await password.fill("fourteen-chars");
+    await page.keyboard.press("Enter");
+    const atField = dialog.getByRole("alert").first();
+    await expect(atField).toHaveText(`Too short. ${RULE}`);
+    await expect(password).toHaveAccessibleDescription(`Too short. ${RULE}`);
+    await expect(password).toBeFocused();
+
+    await page.keyboard.type("!");
+    await expect(atField).toBeEmpty();
+    await expect(password).toHaveAccessibleDescription(RULE);
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("alert").last()).toHaveText(refusal);
+  });
+}
+
+test("a short password filled in by a password manager gets the same message", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Request beta access");
+  await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+  const password = dialog.getByLabel("Password", { exact: true });
+  await password.evaluate((input: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "fourteen-chars");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await dialog.getByRole("button", { name: "Create account" }).press("Enter");
+  await expect(dialog.getByRole("alert").first()).toHaveText(`Too short. ${RULE}`);
+  await expect(password).toBeFocused();
 });
 
 test("closing the dialog puts focus back on the button that opened it", async ({ page }) => {

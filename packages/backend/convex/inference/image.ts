@@ -1,6 +1,7 @@
 import type { Id } from "../_generated/dataModel";
 import { dataUrlBytes } from "../uploads/limits";
 import { MODEL_IDS } from "./billing";
+import { errorForLog } from "./turnErrors";
 import { assertSafeFetchUrl, readBytesCapped, ResponseTooLargeError } from "./urlSafety";
 
 // Everything the Image tier needs to talk to OpenRouter's unified Images API
@@ -279,8 +280,9 @@ export class ImageEmptyResponseError extends ImageGenerationHttpError {
 /**
  * Generate images through OpenRouter's unified Images API: exactly one
  * gpt-image-2 request, no retries. A failure is console.error'd with the
- * provider's status and body before it propagates, so a dead paint is never
- * silent in the logs.
+ * provider's status before it propagates, so a dead paint is never silent in
+ * the logs. The provider's words are left to the caller, which knows whether
+ * the chat is a private one.
  */
 export type ImageOutputFormat = "png" | "jpeg" | "webp";
 
@@ -329,9 +331,8 @@ export async function callOpenRouterImageGeneration({
   } catch (error) {
     if (!abortSignal?.aborted) {
       console.error(
-        `image generation failed (${model}): ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        `image generation failed (${model})`,
+        errorForLog(error, { isPrivate: true }),
       );
     }
     throw error;

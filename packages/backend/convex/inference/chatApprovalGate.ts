@@ -24,6 +24,7 @@ type RunMutation = <Mutation extends FunctionReference<"mutation", "internal">>(
 export type ChatApprovalTurn = {
   threadId: Id<"threads">;
   assistantId: Id<"messages">;
+  streamId?: string;
   incognito: boolean;
   agent: ResolvedAgent | null;
   /** Set only on the continuation turn of a still-valid approval. */
@@ -83,6 +84,7 @@ export function createChatApprovalGate(options: {
           userId,
           threadId: turn.threadId,
           assistantId: turn.assistantId,
+          streamId: turn.streamId,
           agentKey: approvalKey,
           serverId: action.serverId as Id<"mcpServers">,
           serverRevision: action.serverRevision,

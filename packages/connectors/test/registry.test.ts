@@ -35,6 +35,10 @@ describe("registry", () => {
     expect(CONNECTORS.some((c) => /parts\s*town/i.test(`${c.name} ${c.homepage}`))).toBe(false);
   });
 
+  test("every runnable connector names its locator page, not the site's front page", () => {
+    for (const c of CONNECTORS) expect(`${c.id} ${new URL(c.homepage).pathname}`).not.toBe(`${c.id} /`);
+  });
+
   test("every runnable connector records allowed or unclear terms", () => {
     for (const c of CONNECTORS) expect(["allowed", "unclear"]).toContain(c.terms.status);
     expect(new Set(REGISTRY.map((e) => e.id)).size).toBe(REGISTRY.length);

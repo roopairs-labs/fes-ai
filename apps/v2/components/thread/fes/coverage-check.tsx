@@ -49,7 +49,7 @@ export function CoverageCheck({
       className={cn(WELL, "mb-2 flex w-full max-w-xl flex-col gap-2 px-4 py-3.5")}
     >
       <div className="flex items-center gap-2">
-        <p className="min-w-0 flex-1 truncate text-[12.5px]/4 text-muted-foreground">
+        <p className="min-w-0 flex-1 text-[12.5px]/4 text-muted-foreground">
           Coverage check · {where}
         </p>
         {view && <MapToggle view={view} open={mapOpen} label="Show on map" />}
@@ -81,7 +81,7 @@ export function CoverageCheck({
           )}
           {coverage.state === "unknown" && (
             <p className="text-[13px]/5 text-muted-foreground">
-              They haven’t published a service area yet. Call to ask.
+              No confirmed service area on file. Call to ask.
             </p>
           )}
         </div>

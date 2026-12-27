@@ -40,7 +40,7 @@ export function MemorySection() {
     <>
       <SettingsHeader
         title="Memory"
-        description="What FES AI carries from one chat to the next."
+        description="What FES AI remembers about you between chats."
       />
       {/* Roomy gaps: each group is heading + card, and the whitespace is
           what tells them apart — matching the Integrations tab. */}
@@ -50,7 +50,7 @@ export function MemorySection() {
             <SettingsRow
               icon={IconLogin2}
               title="You're signed out"
-              description="Sign in and FES AI can remember your preferences, projects, and context between chats."
+              description="Sign in to let FES AI remember things about you between chats."
               control={
                 <Button variant="secondary" onClick={() => setAuthOpen(true)}>
                   Sign in
@@ -62,8 +62,8 @@ export function MemorySection() {
           <SettingsCard>
             <SettingsRow
               icon={IconBrain}
-              title="Memory is a paid perk"
-              description="FES AI picks up your preferences, projects, and context as you chat, then brings them to every new one, and you get to edit every last bit of it here."
+              title="Memory needs a paid plan"
+              description="FES AI remembers things you mention, like the equipment you have, and uses them in new chats. You can change or delete anything it remembers."
               control={
                 <Button onClick={openPricing}>
                   <IconSparkles size={15} stroke={2} />
@@ -83,7 +83,7 @@ export function MemorySection() {
             <SettingsCard>
               <SettingsRow
                 title="Use memory"
-                description="Let FES AI draw on what it knows about you and keep learning from new chats. Turning it off pauses both. Nothing already saved is deleted."
+                description="Let FES AI use what it remembers about you and save new things from your chats. Turning this off stops both, and deletes nothing."
                 control={<SupermemoryToggle />}
               />
             </SettingsCard>

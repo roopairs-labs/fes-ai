@@ -143,6 +143,31 @@ export const LOCATOR_FIXTURES: FesFixture[] = [
     ),
   },
   {
+    id: "locator-maker-unreachable",
+    label: "Locator: the maker's own locator could not be reached",
+    phase: phase(
+      output({
+        brand: "Pitco",
+        results: [CFESA_ROW],
+        sources: [
+          { id: "cfesa", name: "CFESA member directory", status: "ok", count: 1, note: null },
+          {
+            id: "pitco",
+            name: "Pitco ASAP service locator",
+            url: "https://southbendnc.bullseyelocations.com/local/PitcoServiceLocator",
+            status: "error",
+            count: 0,
+            note: "could not be reached",
+          },
+        ],
+        notes: [
+          "Pitco's own locator could not be reached, so the companies it lists are not shown here. To find them, check Pitco's website or call Pitco.",
+          "CFESA rows are CFESA members near this area. CFESA does not say which brands they service.",
+        ],
+      }),
+    ),
+  },
+  {
     id: "locator-empty",
     label: "Locator: nothing found, one source failed",
     phase: phase(
@@ -152,7 +177,10 @@ export const LOCATOR_FIXTURES: FesFixture[] = [
           { id: "true-mfg", name: "True service locator", status: "error", count: 0, note: "could not be reached" },
           { id: "cfesa", name: "CFESA member directory", status: "ok", count: 0, note: null },
         ],
-        notes: ["True service locator could not be reached. Try again later."],
+        notes: [
+          "True's own locator could not be reached, so the companies it lists are not shown here. To find them, check True's website or call True.",
+          "CFESA rows are CFESA members near this area. CFESA does not say which brands they service.",
+        ],
       }),
     ),
   },
@@ -167,8 +195,8 @@ export const LOCATOR_FIXTURES: FesFixture[] = [
           { id: "cfesa", name: "CFESA member directory", status: "error", count: 0, note: "could not be reached" },
         ],
         notes: [
-          "True service locator could not be reached. Try again later.",
-          "CFESA member directory could not be reached. Try again later.",
+          "True's own locator could not be reached, so the companies it lists are not shown here. To find them, check True's website or call True.",
+          "CFESA member directory could not be reached, so its members are not shown here. Try again later, or look on cfesa.com.",
         ],
       }),
     ),

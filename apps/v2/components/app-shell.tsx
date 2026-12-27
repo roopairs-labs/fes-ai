@@ -116,7 +116,7 @@ const AWAY_LABELS: Record<AwayFaceName, string> = {
   history: "Your chats",
   orders: "Orders",
   team: "Team",
-  requests: "Requests",
+  requests: "Service requests",
 };
 
 /* Settings, the integrations store and the phone's chat list share the page
@@ -277,7 +277,7 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
     const title = awayFace === "settings"
       ? SECTION_TITLES[section]
       : awayFace === "history"
-        ? "Chats"
+        ? "History"
         : awayFace
           ? AWAY_LABELS[awayFace]
           : activeThread

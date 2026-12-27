@@ -18,14 +18,24 @@ import {
   exchangeCode,
   randomToken,
   sameStoredRefreshToken,
+  TokenRequestRejectedError,
+  TokenRequestUnknownError,
   UNCONFIRMED_ANSWER,
 } from "./inference/mcpOAuth";
 import { mcpServerRevision } from "./agentKit/binding";
 import { siteUrl } from "./site";
-import { action, isStillAllowed, mutation } from "./membership/guard";
+import {
+  action,
+  assertStillAllowed,
+  isStillAllowed,
+  mutation,
+  requireUserId,
+} from "./membership/guard";
 
 // The OAuth side of MCP servers: Dynamic Client Registration, the
 // authorization-code + PKCE flow, the redirect callback, and token refresh.
+// A sign-in starts in startOAuth, comes back from the provider through
+// mcpOAuthCallback, and finishes in finishOAuth.
 // The CRUD + the OAuth protocol primitives live elsewhere (mcpServers.ts and
 // inference/mcpOAuth.ts respectively); this file is just the Convex functions
 // that drive the flow against the `mcpServers` / `mcpOAuthFlows` tables.
@@ -50,7 +60,8 @@ export const closeOAuthFlow = internalMutation({
 
 /** Persist the registered client + endpoints and open a fresh PKCE flow row.
  *  `serverUrl` is the address discovery ran against: when the server has moved
- *  since, the sign-in is refused. */
+ *  since, the sign-in is refused. The owner's seat is checked again, because
+ *  discovery takes time. */
 export const beginOAuthFlow = internalMutation({
   args: {
     serverId: v.id("mcpServers"),
@@ -71,6 +82,7 @@ export const beginOAuthFlow = internalMutation({
   handler: async (ctx, args) => {
     const server = await ctx.db.get(args.serverId);
     if (!server) throw new Error("Server not found");
+    await assertStillAllowed(ctx, server.userId);
     if (server.url !== args.serverUrl) {
       throw new ConvexError(
         "Try connecting again. The server's address changed while the sign-in was starting.",
@@ -273,7 +285,8 @@ export const updateOAuthTokens = internalMutation({
 /**
  * Kick off the OAuth flow for a server: discover its authorization server,
  * register a client via DCR, and return the consent URL for the client to open.
- * Paid-only. The browser opens the URL; the provider redirects to the callback.
+ * Paid-only. The browser opens the URL; the provider redirects to the callback,
+ * and finishOAuth does the rest.
  */
 export const startOAuth = action({
   args: { id: v.id("mcpServers") },
@@ -343,6 +356,78 @@ export const startOAuth = action({
         resource: meta.resource,
       }),
     };
+  },
+});
+
+const LINK_EXPIRED = "This sign-in link has expired. Try connecting again.";
+
+/** A failed code exchange, in words for the person who started the sign-in. */
+function exchangeFailure(error: unknown): unknown {
+  if (error instanceof TokenRequestRejectedError) {
+    return new ConvexError(
+      `Try connecting again. The server turned this sign-in down (${error.error}).`,
+    );
+  }
+  if (error instanceof TokenRequestUnknownError) {
+    return new ConvexError("Try connecting again. The server didn't finish this sign-in.");
+  }
+  return error;
+}
+
+/**
+ * The last step of a sign-in, called by the app's /connectors/verify page with
+ * what the provider sent back: exchange the code for tokens and store them
+ * encrypted. Only the person who started the sign-in can finish it. For
+ * anyone else it closes, before the code is used.
+ */
+export const finishOAuth = action({
+  args: { state: v.string(), code: v.string(), iss: v.array(v.string()) },
+  handler: async (ctx, { state, code, iss }): Promise<{ name: string }> => {
+    const userId = await requireUserId(ctx);
+    const found = await ctx.runMutation(internal.mcpOAuthFlow.getFlowAndServer, {
+      state,
+    });
+    if (!found) throw new ConvexError(LINK_EXPIRED);
+    const { flow, server } = found;
+    if (flow.userId !== userId) {
+      await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
+      throw new ConvexError("Someone else started this sign-in, so nothing was connected.");
+    }
+    // The page takes these values from its own address, so what the callback
+    // checked is checked here as well.
+    if (!answerIsFrom(flow, new URLSearchParams(iss.map((name) => ["iss", name])))) {
+      await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
+      throw new ConvexError(UNCONFIRMED_ANSWER);
+    }
+    const { oauth } = server;
+    if (!oauth) throw new ConvexError(LINK_EXPIRED);
+
+    const clientSecret = oauth.clientSecretCipher
+      ? await decryptSecret(oauth.clientSecretCipher)
+      : undefined;
+    const tokens = await exchangeCode({
+      tokenEndpoint: oauth.tokenEndpoint,
+      clientId: oauth.clientId,
+      clientSecret,
+      code,
+      codeVerifier: flow.codeVerifier,
+      redirectUri: flow.redirectUri,
+      resource: oauth.resource,
+    }).catch((error: unknown) => {
+      throw exchangeFailure(error);
+    });
+    const stored = await ctx.runMutation(internal.mcpOAuthFlow.completeOAuth, {
+      flowId: flow._id,
+      serverId: server._id,
+      accessTokenCipher: await encryptSecret(tokens.accessToken),
+      refreshTokenCipher: tokens.refreshToken
+        ? await encryptSecret(tokens.refreshToken)
+        : undefined,
+      expiresAt: tokens.expiresAt,
+    });
+    if (stored === "access") throw new ConvexError("Your FES AI access has ended.");
+    if (stored === "stale") throw new ConvexError(LINK_EXPIRED);
+    return { name: server.name };
   },
 });
 
@@ -423,17 +508,39 @@ export function callbackHtml(payload: {
 }
 
 /**
- * OAuth redirect target. The provider sends the user here with `?code&state`;
- * we exchange the code for tokens, store them encrypted, and return a small
- * page that tells the opener and closes itself. Not Clerk-authenticated — the
- * unguessable `state` binds the callback to the user/server that started it,
- * and nothing in the answer is used or shown before it is known to come from
- * the server the person was sent to.
+ * Answer a provider's redirect by sending the browser on to the app's
+ * /connectors/verify page, which finishes the sign-in as whoever is signed in
+ * there. The values go after the `#`: browsers don't send that part to any
+ * server, so the code stays out of request logs.
+ */
+export function finishInApp({
+  iss,
+  ...values
+}: {
+  flow: "server";
+  state: string;
+  code: string;
+  iss: string[];
+}) {
+  const passedOn = new URLSearchParams(values);
+  for (const name of iss) passedOn.append("iss", name);
+  return new Response(null, {
+    status: 302,
+    headers: { Location: `${siteUrl()}/connectors/verify#${passedOn}` },
+  });
+}
+
+/**
+ * OAuth redirect target. The provider sends the user here with `?code&state`.
+ * Nothing in the answer is used or shown before it is known to come from the
+ * server the person was sent to. The request doesn't say who is signed in to
+ * FES AI, so nothing is stored here: the app's page takes over and calls
+ * finishOAuth.
  */
 export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
   const answer = new URL(request.url).searchParams;
-  const code = answer.get("code");
   const state = answer.get("state");
+  const code = answer.get("code");
   const refused = answer.get("error");
 
   const fail = (error: string) =>
@@ -445,51 +552,13 @@ export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
   const found = state
     ? await ctx.runMutation(internal.mcpOAuthFlow.getFlowAndServer, { state })
     : null;
-  if (!found) {
-    return fail("This sign-in link has expired. Try connecting again.");
-  }
-  const { flow, server } = found;
+  if (!found) return fail(LINK_EXPIRED);
+  const { flow } = found;
   if (!answerIsFrom(flow, answer)) {
     await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
     return fail(UNCONFIRMED_ANSWER);
   }
   if (refused) return fail(answer.get("error_description") || refused);
   if (!code) return fail("Missing authorization code.");
-  if (!server.oauth) return fail("Server is not set up for OAuth.");
-
-  try {
-    const clientSecret = server.oauth.clientSecretCipher
-      ? await decryptSecret(server.oauth.clientSecretCipher)
-      : undefined;
-    const tokens = await exchangeCode({
-      tokenEndpoint: server.oauth.tokenEndpoint,
-      clientId: server.oauth.clientId,
-      clientSecret,
-      code,
-      codeVerifier: flow.codeVerifier,
-      redirectUri: flow.redirectUri,
-      resource: server.oauth.resource,
-    });
-    const accessTokenCipher = await encryptSecret(tokens.accessToken);
-    const refreshTokenCipher = tokens.refreshToken
-      ? await encryptSecret(tokens.refreshToken)
-      : undefined;
-    const stored = await ctx.runMutation(internal.mcpOAuthFlow.completeOAuth, {
-      flowId: flow._id,
-      serverId: server._id,
-      accessTokenCipher,
-      refreshTokenCipher,
-      expiresAt: tokens.expiresAt,
-    });
-    if (stored === "access") return fail("Your FES AI access has ended.");
-    if (stored === "stale") {
-      return fail("This sign-in link has expired. Try connecting again.");
-    }
-    return new Response(callbackHtml({ ok: true, name: server.name }), {
-      status: 200,
-      headers: { "Content-Type": "text/html; charset=utf-8" },
-    });
-  } catch (error) {
-    return fail(error instanceof Error ? error.message : "Token exchange failed.");
-  }
+  return finishInApp({ flow: "server", state: flow.state, code, iss: answer.getAll("iss") });
 });
