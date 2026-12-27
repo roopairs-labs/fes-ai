@@ -43,10 +43,13 @@ const HARMLESS = [
   /\bput(?:ting)? out fires\b|\bapagando fuegos\b|\bwhere there'?s smoke\b.*|\bsmoke on the water\b/g,
   /\b(?:we|they|team|crew|staff|sales|business|wings?|burgers?|tacos?|menu|specials?|orders?|reviews?)(?:'re| are| is| was| were)? (?:so |literally |absolutely |straight )*on fire\b(?! (?:in|on|at|from|behind|under|inside)\b)|\bon fire (?:tonight|today|lately|this week)\b/g,
   /(?<!\bthere )\b(?:is|are|was|were|esta|estan|quedo|quedaron) (?:so |straight |pure |absolute |absolutely |actual )?(?:fire|fuego)\b(?! (?:in|on|at|from|behind|under|inside|near|by|coming|everywhere|en|del?|atras|detras)\b)/g,
+  /\b(?:catering|doordash|uber ?eats|grubhub|delivery|bookings|reservations|the phones?|the (?:new )?menu)(?:'s| is| are) (?:so |really )?on fire\b|\b(?:we|they|i|he|she)(?:'ve|'s| have| has)? been on fire\b|\b(?:estuv\w+|anduv\w+|anda\w*) on fire\b/g,
+  /\blight(?:ing)? a fire under (?:my|the|our|his|her|him|them|that)\b|\bset (?:my|his|her|their|your|people'?s) mouths? on fire\b|\b(?:call\w*|nam\w*) it (?:up )?in flames\b/g,
   // An arm "on fire" from a cleaner, or a mouth from a hot pepper. Those need water, not an exit.
-  /(?:^|[.,;!?] |\b(?:my|his|her|their|our|your|both|and|\w+'s) (?:\w+ )?)(?:eyes?|hands?|fingers?|arms?|wrists?|skin|face|mouth|tongue|lips|nose|throat|lungs?|stomach|legs?|knees?|foot|feet)(?: (?:is|are|was|were|feels?|felt|still|just|really|so|all|literally|like|its|it's|they're))+ (?:on fire|in flames|smoking)\b|\b(?:my|his|her) (?:\w+ )?(?:back|chest)(?: (?:is|feels?|still|just|really|so|literally|like|its|it's))+ on fire\b/g,
+  /(?:^|[.,;!?] |\b(?:my|his|her|their|our|your|both|and|(?!(?:mixer|slicer|machine|grinder|robot|toaster|dishwasher)'s)\w+'s) (?:\w+ )?)(?:eyes?|hands?|fingers?|arms?|wrists?|skin|face|mouth|tongue|lips|nose|throat|lungs?|stomach|legs?|knees?|foot|feet)(?: (?:is|are|was|were|feels?|felt|still|just|really|so|all|literally|like|its|it's|they're))+ (?:on fire|in flames|smoking)\b|\b(?:my|his|her) (?:\w+ )?(?:back|chest)(?: (?:is|feels?|still|just|really|so|literally|like|its|it's))+ on fire\b/g,
   /\b(?:on|in|into|onto|all over) (?:my|his|her|their|the cook's|the chef's) (?:\w+ )?(?:eyes?|hands?|fingers?|arms?|wrists?|skin|face|mouth|nose|legs?|foot|feet)\b[^.?!]{0,20}\b(?:it|they)(?:'?s|'?re| is| are| feels?)(?: \w+)? (?:on fire|smoking)\b/g,
-  /\b(?:burn\w*|hurt\w*|sting\w*|itch\w*) (?:[\w']+ ){0,4}like fire\b|\b(?:ojos?|manos?|brazos?|piel|cara|boca|garganta|lengua)(?: \w+){0,2} en (?:llamas|fuego)\b/g,
+  /\b(?:burn\w*|hurt\w*|sting\w*|itch\w*) (?:[\w']+ ){0,4}like fire\b|\b(?:ojos?|manos?|brazos?|piel|cara|boca|garganta|lengua)(?! de(?:l| la) (?:horno|estufa|freidora|parrilla|campana|cocina))(?: \w+){0,2} en (?:llamas|fuego)\b/g,
+  /\b(?:eyes?|hands?|fingers?|arms?|skin|face|mouth|throat),? on fire from (?:the |a |my |some )?(?:[\w-]+ )?(?:degreaser|lye|bleach|cleaner|sanitizer|acid|soap|chil\w*|peppers?|habaneros?|jalape\w*|capsaicin)\b|\b(?:habanero|jalape\w*|chil[ei]\w*|pepper) (?:hands?|fingers?|mouth|eyes?),? on fire\b/g,
   // Smoked food, places to smoke, people who smoke, and what copes with smoke.
   /\bsmokers?\b|\bsmoke[- ]?(?:houses?|stacks?|box(?:es)?|shops?|shack|joint|rings?|flavou?r\w*|taste|stains?|residue|tests?|machine|screen|breaks?|points?|tubes?|guns?|bombs?|bubbles?|eaters?|hoods?|infus\w*|free|season)\b/g,
   /\b(?:liquid|hickory|mesquite|apple ?wood|oak|cherry|pecan|wood|cold|cigar\w*|tobacco|blue) smok(?:e|ed|ing)\b|\b(?:no|non|quit|quitting)[- ]smoking\b/g,
@@ -79,7 +82,7 @@ const NOT_THERE = new RegExp(
 const NOT_THERE_ES = /\b(?:humo|fuego|lumbre|llamas|chispas?) no\b(?=[^a-z]*$|[.,;]| (?:veo|vemos|hay|echa|saca|tiene|he visto)\b)/g;
 
 const SMOKE_WORD = "(?:smoke|smok|smo[ae]ks?|smoeks?|somke|smkoe|h?umo|humito|humad?eras?|humareda|humazo)";
-const FIRE_WORD = "(?:f(?:i+r+e+|ier|yre)|flames|fuego|lumbre|candela|incendio|llamas|yamas)";
+const FIRE_WORD = "(?:f(?:i+r+e+|ier|yre)|flames|fuego|fueguito|quemazon|lumbre|candela|incendio|llamas|yamas)";
 const BOTH = "(?:" + SMOKE_WORD + "|" + FIRE_WORD + ")";
 const SMOKE = new RegExp("\\b(?:" + SMOKE_WORD + "|smok(?:es|ed|ing|in|y|ey))\\b|\\bhumea\\w*", "u");
 /** Spanish says "se prendió" for a fire and for switching on. These switch on. */
@@ -124,7 +127,8 @@ const IN_THE_AIR = /\b(?:com(?:e|es|ing)|pour\w*|billow\w*|roll\w*|fill\w*|thick
 
 /** The message with everything harmless set aside, one sentence at a time. */
 function threats(text: string): string {
-  return setAside(plain(text), [...HARMLESS, NOT_THERE, NOT_THERE_ES])
+  const said = plain(text).replace(/\bon (?:\w+in(?:g|')?|damn|goddamn|actual|real|literal) fire\b/g, "on fire").replace(/^were on fire\b/, "we're on fire").replace(/\bpizza box(es)?\b/g, "carton$1");
+  return setAside(said, [...HARMLESS, NOT_THERE, NOT_THERE_ES])
     .split(/(?<=[.?!])\s/)
     .map((sentence) => {
       const dinner = FOOD.test(sentence);
@@ -148,7 +152,7 @@ const HIDDEN =
  *  first then, so this isn't a fire to leave the building for. */
 function isSmokingOil(text: string): boolean {
   const words = threats(text);
-  return SMOKE.test(words) && !FIRE.test(words) && COOKING.test(plain(text)) && !HIDDEN.test(plain(text));
+  return SMOKE.test(words) && !FIRE.test(words) && !MEANS_IT.test(plain(text)) && COOKING.test(plain(text)) && !HIDDEN.test(plain(text));
 }
 
 /** Where a hood's fire system reaches: grease, oil, and what cooks under the hood. */
@@ -206,6 +210,18 @@ const NOT_HERE = any(
   /\b(?:was|were|(?<!just )had|used to|earlier|yesterday|last|(?:hours?|days?|weeks?|months?|years?|while) ago|this morning|the other day|(?:mon|tues|wednes|thurs|fri|satur|sun)day|stopped|gone|went away|no longer|(?:is|its|it'?s|'s) out|out now|(?<!\b(?:to|do i|do we|can i|can we|should i|can'?t|cannot|could|couldn'?t) )put (?:it|the fire|out)|got it out|cleared|after the (?:fire|smoke)|breathed|inhaled|next door|neighbou?rs?|think i saw|said (?:they|he|she|it) (?:saw|was|were))\b|'s out\b/,
   /\b(?:ayer|anoche|hace (?!(?:\w+ )?(?:minutos?|segundos?|min|poco|rato|ratito|momento)\b)|pasad[oa]|antes|despues|salia|echaba|habia|hubo|tuvimos|tuve|apagamos|se apago|paro|vecinos?|en la manana|esta manana|ya vin(?:o|ieron))\b/,
 );
+/** What only a real fire does, said next to "we're on fire", a joke or a "nothing crazy". */
+const MEANS_IT = any(
+  /(?:\b(?:we're|we are|we|it'?s|its|line is)|(?:^|[.,!] )were)(?: (?!(?:were|was|not|aint)\b)\w+){0,2} on f(?:ire|ier|yre)\b.{0,80}\b(?:flames?|smoke|(?:in|inside|behind|under|up) the (?:ducts?|hood|walls?|ceiling|attic|filters?|vents?|roof)|dumpster|back here|the actual|for real|not (?:a joke|joking)|real kind|touching the|spreading|i can hear it|de verdad)\b/,
+  /\bon fire\b.{0,80}\b(?:smoke (?:just )?(?:won'?t|wont|keeps|is still|still)|(?:still|just a lot of|lots? of) smok(?:e|ing))\b/,
+  /\bflare[- ]?ups?\b.{0,40}\b(?:isn'?t|isnt|won'?t|wont|not|can'?t|cant) (?:going|go|stop\w*|get\w*|dying|die)\b/,
+  /\bfires?\b[^.?!]{0,30}\b(?:its|it'?s|is|it) (?:already |now |just )?(?:back\b(?! (?:to|up|open|on|in))|comes? back|came back)/,
+  /\bburning (?:grease|oil)\b.{0,20}\b(?:drip|com|fall|runn|pour|spill)\w*|\bfull of smoke\b[^.?!]{0,30}\bburning\b/,
+  /\bfire (?:situation|issue|problem) (?:in|on|at|under|behind|inside|by)\b|\b(?:its|it'?s|there'?s|theres) (?:only|just) (?:a )?(?:small|little|tiny) (?:fire|flames?)\b(?! (?:pit|place|extinguisher))/,
+  /\bon fire\b,? (?:and |but )?(?:so (?:is|are) the|the (?:\w+ )?(?:stove|oven|fryer|grill|hood|range|griddle|wall|kitchen|pan)(?: is)? (?:too|also|as well))\b/,
+  /\b(?:pan|pot|fryer|oil|grease|towel|rag|wok|skillet|candle|sterno)\b[^.?!]{0,40}\b(?:its|it'?s|it is) on fire\b/,
+  /\bextintor\b[^.?!]{0,40}\bsigue (?:prendid|ardi|quem|hume|sal|ech)\w*|\b(?:freidora|estufa|aceite|grasa|parrilla|campana) (?:se )?agarro\b,? (?:y |ya )*(?:lleg|sub|alcanz)\w*/,
+);
 /** "The fire is out but it started again." */
 const BACK_AGAIN = new RegExp("\\b" + BOTH + "\\b[^.?!]{0,60}\\b(?:started (?:up )?again|came back|coming back)\\b");
 const RIGHT_NOW = /\b(?:right now|rn|currently|as we speak|asap|hurry|ahorita|ahora mismo)\b/;
@@ -228,7 +244,7 @@ const ONLY_A_TOPIC =
 
 /** "Burning" about dinner, a smell, a burner or a tired team. */
 const BURNS_SOMETHING_ELSE = new RegExp(
-  "\\bburn\\w* (?:smell|odou?r|plastic smell|out|through|calories|question|wood|hot|up|too|cash|fuel|fuses|gas|oil|yellow|orange|blue|on one side|the edges|pancakes|cakes|steaks|waffles|burgers|(?:the |my |our |all |its |every ?\\w* )*(?:food|toast|bread|pizzas?|buns?|bagels?|everything|sauces?|cookies|rice|meat|patties))\\b|" +
+  "\\bburn\\w* (?:smell|odou?r|plastic smell|out|through|calories|question|wood|hot|(?<!\\b(?:motor|compressor|cord|wire|wires|outlet|panel|mixer|fan) (?:is|are) (?:\\w+ )?burning )up|too|cash|fuel|fuses|gas|oil|yellow|orange|blue|on one side|the edges|pancakes|cakes|steaks|waffles|burgers|(?:the |my |our |all |its |every ?\\w* )*(?:food|toast|bread|pizzas?|buns?|bagels?|everything|sauces?|cookies|rice|meat|patties))\\b|" +
     "\\b(?:smell\\w*|odou?r|stink\\w*|huele\\w*|olor)\\b[^.?!]{0,25}\\b(?:burn\\w*|quem\\w*)|\\b(?:wood|slow|clean)[- ]burn\\w*|" +
     "\\b(?:pilots?|burners?|flames?|candles?|bulbs?|elements?)(?: light)? (?:(?:is|are|was|keeps?|not|isn'?t|still) )*burn\\w*|" +
     "\\b(?:food|breads?|pizzas?|cookies|toast|buns?|bagels?|fries|rice|meat|chicken|steaks?|burgers?|patt(?:y|ies)|pancakes?|eggs?|cakes?|crusts?|pies?|sauces?|soup|beans|cheese|sugar|caramel|butter|garlic|onions?|coffee|milk|edges|bottoms?|tops?)\\b[^.?!]{0,15}\\bburn\\w*",
@@ -236,7 +252,7 @@ const BURNS_SOMETHING_ELSE = new RegExp(
 );
 const ON_SOMEONE =
   /\b(?:eyes?|hands?|arms?|fingers?|faces?|mouth|nose|lungs?|chest|legs?|foot|feet|skin|throat|spill\w*|splash\w*|chemicals?|cleaner|degreaser|bleach|lye|acid|sanitizer)\b/;
-const BURNS = /\bburnin(?:g|'|\b)|\bembers?\b|\bengulfed\b|\bglowing\b|\b(?:wir\w*|cords?|plugs?|outlets?|panel|plastic|insulation|cables?)\b.{0,40}\bmelting\b|\bmelting\b.{0,20}\b(?:wir\w*|cords?|plugs?|outlets?|panel|plastic|insulation)\b|\bhaz[ey] (?:in|inside|everywhere|and|here|smoke)\b|\b(?:with|of) haze\b|\bquemando\b|\bardiendo\b|\bfl(?:maes|aems|ams|amse)\b|\bfalmes\b|\bignited\b|\bfueguito\b/;
+const BURNS = /\bburnin(?:g|'|\b)|\bembers?\b|\bengulfed\b|\bglowing\b|\b(?:wir\w*|cords?|plugs?|outlets?|panel|plastic|insulation|cables?)\b.{0,40}\bmelting\b|\bmelting\b.{0,20}\b(?:wir\w*|cords?|plugs?|outlets?|panel|plastic|insulation)\b|\bhaz[ey] (?:in|inside|everywhere|and|here|smoke)\b|\b(?:with|of|thick|heavy|white|gr[ae]y|blue) haze\b|\bhaze (?:coming|pouring|from|out)\b|\b(?:motor|compressor|cord|wir\w*|outlet|panel|mixer|fan) (?:is|are) (?:\w+ )?burning up\b|\bquemando\b|\bardiendo\b|\bfl(?:maes|aems|ams|amse)\b|\bfalmes\b|\bignited\b|\bfueguito\b/;
 const CAUGHT_ES = new RegExp("\\b" + CATCHES_FIRE + "\\b.{0,60}\\bprend(?:id[oa]s?|io|ieron)\\b|\\bse (?:nos |me )?prendi(?:o|eron)\\b.{0,120}\\bapag\\w+");
 /** A sign that it is going on as they write. */
 const HAPPENING =
@@ -297,6 +313,8 @@ function reports(text: string): boolean {
   const nothingSeen = NOTHING_SEEN.test(plain(text));
   const left = threats(text);
   if (BACK_AGAIN.test(left)) return true;
+  const real = MEANS_IT.exec(plain(text));
+  if (real && !SUPPOSED.test(plain(text).slice(0, real.index))) return true;
   return left
     .split(/[.?!]+|\b(?:but|pero)\b/)
     .some((sentence) => {
