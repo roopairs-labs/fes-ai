@@ -61,6 +61,8 @@ type KeptRobots = { text: string; until: number };
 /** The most of one answer we read. The largest real one is Rational's list, 1.3 MB on 2026-12-27. */
 const MAX_ANSWER_MIB = 4;
 const MAX_REDIRECTS = 3;
+/** What a robots.txt is made of. A page sent in its place has none of these. */
+const ROBOTS_LINE = /^\s*(user-agent|allow|disallow|crawl-delay|sitemap)\s*:/im;
 const MAX_ROBOTS_REDIRECTS = 5;
 /** How long an answer that turns us away keeps us off the host when it names no Retry-After. */
 const QUIET_MS: Readonly<Record<number, number>> = {
@@ -214,7 +216,7 @@ export class PoliteHttp {
         const none = response.status >= 400 && response.status < 500 && response.status !== 429;
         if (response.ok || none) {
           const kept: KeptRobots = { text, until: entry.expiresAt };
-          if (isRobotsAnswer(response)) await this.robotsStore?.set(robotsKey(target.origin), kept).catch(() => undefined);
+          if (isRobotsAnswer(response, text)) await this.robotsStore?.set(robotsKey(target.origin), kept).catch(() => undefined);
           return parseRobots(text, USER_AGENT_TOKEN);
         }
         const retry = await this.leaveAlone(url.host, response);
@@ -289,9 +291,9 @@ function robotsKey(origin: string): string {
   return `robots:${origin}`;
 }
 
-/** The file itself, or word that there is none. A 403, or an HTML page in the file's place, may soon be over. */
-function isRobotsAnswer(response: Response): boolean {
-  if (response.ok) return !/html/i.test(response.headers.get("content-type") ?? "");
+/** The file itself, or word that there is none. A 403, or a page in the file's place, may soon be over. */
+function isRobotsAnswer(response: Response, text: string): boolean {
+  if (response.ok) return !text.trim() || ROBOTS_LINE.test(text);
   return response.status === 404 || response.status === 410;
 }
 
