@@ -13,9 +13,12 @@ import {
   ALL_MODULES,
   MODULE_KEYS,
   moduleLabels,
+  MODULES,
   perModule,
+  savedModules,
   SEATLESS_MODULES,
   type ModuleFlags,
+  type ModuleKey,
 } from "@whirl/backend/convex/workspaceModules/registry";
 import type { AccessMe } from "./team-access";
 
@@ -26,6 +29,7 @@ export {
   MODULES,
   NO_MODULES,
   perModule,
+  savedModules,
   SEATLESS_MODULES,
   type ModuleFlags,
   type ModuleKey,
@@ -50,13 +54,15 @@ export function prefsWorkspace(access: AccessMe | undefined): string | null {
   return access.member?.workspaceId || null;
 }
 
-/** The module flags in something the server sent, or null unless every one
- *  of them is there. */
+/** The module flags in something the server sent, or null if one of them is
+ *  malformed. A server from before Agents had a switch doesn't send it, and
+ *  that means on, as in a saved row. */
 export function parseModuleFlags(raw: unknown): ModuleFlags | null {
   if (!raw || typeof raw !== "object") return null;
-  const values = raw as Record<string, unknown>;
-  if (!MODULE_KEYS.every((module) => typeof values[module] === "boolean")) return null;
-  return perModule((module) => values[module] === true);
+  const values = raw as Partial<Record<ModuleKey, unknown>>;
+  const wellFormed = (module: ModuleKey) =>
+    typeof values[module] === "boolean" || (values[module] === undefined && !MODULES[module].needsSeat);
+  return MODULE_KEYS.every(wellFormed) ? savedModules(values as Partial<ModuleFlags>) : null;
 }
 
 /** Parse what the server sent. `undefined` is still loading (or a failed

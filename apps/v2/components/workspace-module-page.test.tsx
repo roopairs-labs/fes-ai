@@ -42,6 +42,11 @@ describe("the current member's grant", () => {
     expect(read(new Error("missing backend function"))).toBe("unavailable");
     expect(read({ ...grant, orders: "true" })).toBe("unavailable");
     expect(read({ ...grant, role: null })).toBe("unavailable");
+    expect(read({ ...grant, orders: undefined })).toBe("unavailable");
+  });
+
+  test("a server from before Agents had a switch takes nothing away", () => {
+    expect(workspaceModuleState("user-a", "team-a", { ...grant, agents: undefined })).toEqual({ ...grant, kind: "ready" });
   });
 });
 

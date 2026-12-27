@@ -130,6 +130,10 @@ describe("what the dialog draws", () => {
     expect(memberAccessView(answer(), target)).toEqual({ kind: "ready", access: { ...ALL_MODULES, requests: false } });
   });
 
+  test("a server without the Agents switch leaves it on", () => {
+    expect(memberAccessView(answer({ agents: undefined }), target)).toMatchObject({ access: { agents: true, requests: false } });
+  });
+
   test("loading, failures and missing people never show switches", () => {
     expect(memberAccessView(undefined, target).kind).toBe("loading");
     expect(memberAccessView(new Error("boom"), target)).toEqual({ kind: "error", message: expect.any(String) });

@@ -70,6 +70,10 @@ describe("who has module preferences", () => {
     expect(modulePrefsState(member, { orders: "yes", requests: true }).kind).toBe("loading");
     expect(modulePrefsState(member, ONLY_REQUESTS)).toEqual(configured(ONLY_REQUESTS));
   });
+
+  test("a choice from a server without the Agents switch still counts", () => {
+    expect(modulePrefsState(member, { orders: false, requests: true })).toEqual(configured({ ...ALL_MODULES, orders: false }));
+  });
 });
 
 describe("navigation before and after a choice", () => {
