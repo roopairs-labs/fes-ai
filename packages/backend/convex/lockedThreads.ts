@@ -100,6 +100,7 @@ async function reopenReply(
   await ctx.db.patch(reply._id, {
     content: "",
     sealed: undefined,
+    fromSharedChat: undefined,
     status: reply.thinking ? "thinking" : "streaming",
     phases: [],
     usageCost: 0,
@@ -697,7 +698,7 @@ export const editLockedMessage = mutationGeneric({
     // The whole row as it will be saved, held to the send limit if it grows.
     const tooBig = editedRowProblem(message, { ...message, content, sealed: true, updatedAt: now });
     if (tooBig) throw new ConvexError(tooBig);
-    await ctx.db.patch(messageId, { content, sealed: true, updatedAt: now });
+    await ctx.db.patch(messageId, { content, sealed: true, fromSharedChat: undefined, updatedAt: now });
     if (!reply) {
       await ctx.db.patch(threadId, { updatedAt: now });
       const revision = await bumpTranscriptRevision(ctx, threadId, thread);

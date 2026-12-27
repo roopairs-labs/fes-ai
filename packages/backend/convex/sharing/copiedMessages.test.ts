@@ -14,6 +14,7 @@ import schema from "../schema";
    and searching past chats leaves them out. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
+const SEALED = "wlk1.aXY.c2VhbGVk";
 const as = (subject: string) => ({
   subject,
   issuer: "https://test.fes.ai",
@@ -86,6 +87,20 @@ const marks = async (t: T, threadId: Id<"threads">) =>
 const send = (t: T, threadId: Id<"threads">, content: string) =>
   t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, { threadId, content });
 
+/** Ann continues the shared chat and locks her copy. */
+async function lockedCopy(t: T, shareId: string) {
+  const threadId = await continueChat(t, "ann", shareId);
+  await t.withIdentity(as("ann")).mutation(api.lockedThreads.lockThread, {
+    threadId,
+    lock: { version: 1, salt: "c2FsdA", iterations: 1, passwordWrapped: "aXY.d3JhcA", recoveryWrapped: "aXY.d3JhcA" },
+    lockedTitle: SEALED,
+    bodies: (await messagesIn(t, threadId)).map(({ _id, updatedAt }) => ({ messageId: _id, updatedAt, content: SEALED })),
+  });
+  const [question, reply] = await messagesIn(t, threadId);
+  const transcriptRevision = await t.run(async (ctx) => (await ctx.db.get(threadId))?.transcriptRevision ?? 0);
+  return { threadId, question: question!, reply: reply!, transcriptRevision };
+}
+
 /** What the model is sent for the reply on this stream: each turn's role and
  *  its text. */
 async function modelTurns(t: T, streamId: string) {
@@ -156,6 +171,34 @@ describe("which messages carry the mark", () => {
     });
     expect(await marks(t, threadId)).toEqual([false, false]);
     expect((await messagesIn(t, threadId))[1]!._id).toBe(reply!._id);
+  });
+
+  test("the same goes for a locked chat", async () => {
+    const t = setup();
+    const shareId = await sharedChat(t);
+
+    const again = await lockedCopy(t, shareId);
+    expect(await marks(t, again.threadId)).toEqual([true, true]);
+    await t.withIdentity(as("ann")).mutation(api.lockedThreads.resetLockedTurn, {
+      threadId: again.threadId,
+      assistantId: again.reply._id,
+      attempts: true,
+      transcriptRevision: again.transcriptRevision,
+    });
+    expect(await marks(t, again.threadId)).toEqual([true, false]);
+
+    const rewritten = await lockedCopy(t, shareId);
+    await t.withIdentity(as("ann")).mutation(api.lockedThreads.editLockedMessage, {
+      threadId: rewritten.threadId,
+      messageId: rewritten.question._id,
+      content: SEALED,
+      attempts: true,
+      transcriptRevision: rewritten.transcriptRevision,
+      promptUpdatedAt: rewritten.question.updatedAt,
+      replyId: rewritten.reply._id,
+      replyUpdatedAt: rewritten.reply.updatedAt,
+    });
+    expect(await marks(t, rewritten.threadId)).toEqual([false, false]);
   });
 });
 
