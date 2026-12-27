@@ -17,6 +17,7 @@ import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
 import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
 import { createTurnUsageMeter } from "./turnUsage";
+import { OutboundTimeoutError } from "../outbound/call";
 import { chargeUsage } from "../usageLedger";
 import { buildSystemPrompt } from "../prompts";
 import {
@@ -1839,6 +1840,7 @@ export async function runAssistantTurn(
           const inputReferences = await resolveImageReferences({
             storage: ctx.storage,
             references: referenceSources,
+            abortSignal: abortController.signal,
           });
           timings.mark("imageReferences");
           if (!(await access.allowed())) throw new AccessEndedError();
@@ -2023,7 +2025,9 @@ export async function runAssistantTurn(
               // provider's fault — say what actually went wrong.
               error instanceof ImageReferenceError
                 ? `Image generation failed: ${error.message}.`
-                : await failureReply(error),
+                : error instanceof OutboundTimeoutError
+                  ? "This image took too long, so I stopped waiting for it. Try again."
+                  : await failureReply(error),
           });
           // Finalize never runs on the error path, so capture the failed
           // generation here — mirroring the chat pipeline's error capture.
