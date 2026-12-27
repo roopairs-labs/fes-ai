@@ -13,6 +13,7 @@ import { answerLimble } from "./limble";
 import { answerModel, setReply } from "./model";
 import { createPerson } from "./people";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
+import { answerStores } from "./stores";
 
 /* Everything outside this machine, as far as the app can tell. The backend
    sends each request a function makes through here. A site in this list gets
@@ -26,6 +27,7 @@ const SITES: Record<string, Answer> = {
   "fes.directory": answerDirectory,
   "mcp.limblecmms.com": answerLimble,
   "openrouter.ai": answerModel,
+  "mcp.zinc.com": answerStores,
 };
 
 /** Starts the stand-ins. The backend has to trust `certificate`, which names
