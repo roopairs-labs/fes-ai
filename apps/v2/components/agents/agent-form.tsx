@@ -61,10 +61,10 @@ function FieldLabel({
   );
 }
 
+/** Names match whatever their case, the way the server matches them. */
 function toggle(list: readonly string[], value: string): string[] {
-  return list.includes(value)
-    ? list.filter((item) => item !== value)
-    : [...list, value];
+  const others = list.filter((item) => item.toLowerCase() !== value.toLowerCase());
+  return others.length < list.length ? others : [...list, value];
 }
 
 /** Names the form offers: what the user has now, plus anything the recipe

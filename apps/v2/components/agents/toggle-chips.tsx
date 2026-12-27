@@ -27,7 +27,9 @@ export function ToggleChips({
   return (
     <div role="group" aria-label={ariaLabel} className="flex flex-wrap gap-1.5">
       {options.map((option) => {
-        const on = selected.includes(option.value);
+        const on = selected.some(
+          (value) => value.toLowerCase() === option.value.toLowerCase(),
+        );
         return (
           <button
             key={option.value}
