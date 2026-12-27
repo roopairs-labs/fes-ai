@@ -1,4 +1,4 @@
-import { abbreviation, placeState } from "./placeCheck";
+import { abbreviation, placeState, tidyPlace } from "./placeCheck";
 
 /* The JSON schemas in tools.ts are a hint to the model, not a check: the AI SDK
    hands `execute` whatever JSON came back. This reads it once, into the one
@@ -64,6 +64,10 @@ export function readInput(
       const value = READERS[field as keyof FesInput](given[field], field, rule);
       if (value !== undefined) input[field] = value;
     }
+    const stray = strayDetail(rules, given, input);
+    if (stray) {
+      throw new UnreadableInput(`${stray} is not a field here. The fields are ${Object.keys(rules.properties).join(", ")}.`);
+    }
     const missing = rules.required?.find((field) => input[field] === undefined);
     if (missing === "zip") {
       throw new UnreadableInput("zip is missing. With only a city, use search_companies with place.");
@@ -84,12 +88,30 @@ export function readInput(
   }
 }
 
+/** Models fill a field they don't need with "", null, false or []. */
 const isBlank = (value: unknown) =>
-  value === undefined || value === null || (typeof value === "string" && value.trim() === "");
+  value === undefined ||
+  value === null ||
+  value === false ||
+  (typeof value === "string" && value.trim() === "") ||
+  (Array.isArray(value) && value.length === 0);
 
 function givenFields(raw: unknown): Fields {
   if (!raw || typeof raw !== "object") return {};
   return Object.fromEntries(Object.entries(raw).filter(([, value]) => !isBlank(value)));
+}
+
+/** A detail only another tool has a field for. A company search that dropped it
+ *  would answer a wider question. Beside a ZIP, a state adds nothing. */
+function strayDetail({ properties }: InputRules, given: Fields, { zip }: Fields): string | undefined {
+  if (!properties.zip || !properties.limit) return undefined;
+  return Object.keys(given).find(
+    (field) =>
+      field in READERS &&
+      !(field in properties) &&
+      READERS[field as keyof FesInput] !== readFormContext &&
+      !(field === "state" && zip),
+  );
 }
 
 /** Moves a ZIP or city out of `near`, the directory's own shape, and a ZIP out
@@ -117,10 +139,12 @@ const tidy = (text: string) => text.trim().replace(/\s+/g, " ");
 /** A list or object reads as no text, so the reader refuses it. */
 const asText = (value: unknown) => (typeof value === "object" ? "" : String(value).trim());
 
-const readText: Reader = (value, field) => {
+const readText = (value: unknown, field: string) => {
   if (typeof value !== "string") throw new UnreadableInput(`${field} must be text.`);
   return tidy(value);
 };
+
+const readPlace: Reader = (value, field) => tidyPlace(readText(value, field));
 
 /** Only the Request service form reads these, so an odd one is dropped. */
 const readFormContext: Reader = (value) => (typeof value === "string" ? tidy(value) : undefined);
@@ -168,14 +192,14 @@ const readLimit: Reader = (value, _field, { maximum = 25 }) => {
 /** False is the same as leaving it out. */
 const readSwitch: Reader = (value, field) => {
   if (value === true || value === "true") return true;
-  if (value === false || value === "false") return undefined;
+  if (value === "false") return undefined;
   throw new UnreadableInput(`${field} must be true or false.`);
 };
 
-const readSlugs: Reader = (value, field, { items, minItems = 2, maxItems = 4 }) => {
+const readSlugs: Reader = (value, field, { minItems = 2, maxItems = 4 }) => {
   const slugs = (Array.isArray(value) ? value : [])
     .filter((slug) => !isBlank(slug))
-    .map((slug) => readText(slug, field, items ?? { type: "string" }) as string);
+    .map((slug) => readText(slug, field));
   if (slugs.length < minItems || slugs.length > maxItems) {
     throw new UnreadableInput(`${field} must be ${minItems} to ${maxItems} company slugs.`);
   }
@@ -189,7 +213,7 @@ const READERS: Record<keyof FesInput, Reader> = {
   relation: readChoice,
   state: readState,
   zip: readZip,
-  place: readText,
+  place: readPlace,
   radiusMiles: readMiles,
   openNow: readSwitch,
   limit: readLimit,

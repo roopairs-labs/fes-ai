@@ -67,12 +67,12 @@ function fallbackTitleFromPrompt(prompt: string) {
 }
 
 async function fallbackTitleForThread(ctx: any, thread: any) {
+  // A locked thread's name and messages are sealed. Lists call it by the
+  // placeholder, and a tab holding the key draws the real name over it.
+  if (thread.lock) return LOCKED_THREAD_TITLE;
   if (thread.title.trim()) {
     return thread.title;
   }
-  // A locked thread's messages are ciphertext, so the prompt fallback below
-  // would put an envelope in the sidebar. Its name is the placeholder.
-  if (thread.lock) return LOCKED_THREAD_TITLE;
 
   // A thread always opens with the user's message, so the first few rows are
   // plenty — and this runs on every sidebar load for as long as the thread
