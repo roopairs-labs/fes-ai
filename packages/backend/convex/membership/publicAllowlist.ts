@@ -27,7 +27,7 @@ export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
   "clerk:clerkWebhook": "Clerk webhook, verified by its signing secret.",
   "connectors/http:composioWebhook": "Composio webhook, verified by its signature.",
   "connectors/http:composioCallback": "OAuth redirect back from Composio; bound to state from a guarded start action.",
-  "mcpOAuthFlow:mcpOAuthCallback": "OAuth redirect back from an MCP server; bound to state from a guarded start action.",
+  "mcpOAuthFlow:mcpOAuthCallback": "OAuth redirect back from an MCP server; bound to state from a guarded start action, stores nothing, and sends the browser on to the signed-in page that finishes it.",
   "integrationScan:integrationScanCallback": "OAuth redirect for a tool scan; bound to state from a guarded start action.",
   "deployment:vercelDeployHook": "Vercel deploy webhook, verified by its secret.",
 
