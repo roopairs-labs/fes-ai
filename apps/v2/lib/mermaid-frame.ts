@@ -25,13 +25,14 @@ export const MERMAID_FRAME_SANDBOX = "allow-scripts";
 export const MAX_MERMAID_SOURCE = 50_000;
 export const MAX_MERMAID_SVG = 4_000_000;
 
-/** The frame's CSP. `origin` is the app's own origin (lib/frame-origin.ts),
- *  named next to `'self'` because WebKit resolves `'self'` against the
- *  sandbox's opaque origin and would refuse the runtime. */
-export const mermaidFrameCsp = (origin: string) => [
+/** The frame's CSP. The runtime is allowed by `nonce`, one per response, not
+ *  by origin: WebKit resolves `'self'` against the sandbox's opaque origin
+ *  and would refuse it, and naming the app's origin only works on the hosts
+ *  the server knows. */
+export const mermaidFrameCsp = (nonce: string) => [
   "default-src 'none'",
-  // Only the bundled runtime; no inline script and no eval.
-  `script-src 'self' ${origin}`,
+  // Only the bundled runtime, which then adds MERMAID_FRAME_LOCK; and no eval.
+  `script-src 'nonce-${nonce}'`,
   // Mermaid writes a <style> into every SVG and measures labels in styled
   // elements.
   "style-src 'unsafe-inline'",
@@ -51,7 +52,11 @@ export const mermaidFrameCsp = (origin: string) => [
   "sandbox allow-scripts",
 ].join("; ");
 
-export const MERMAID_FRAME_SHELL = `<!doctype html>
+/** The policy the runtime adds once it is running: it is the only script the
+ *  frame needs, so none can load after it, with the nonce or without. */
+export const MERMAID_FRAME_LOCK = "script-src 'none'";
+
+export const mermaidFrameShell = (nonce: string) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -62,7 +67,7 @@ export const MERMAID_FRAME_SHELL = `<!doctype html>
 </style>
 </head>
 <body>
-<script src="${MERMAID_RUNTIME_PATH}"></script>
+<script nonce="${nonce}" src="${MERMAID_RUNTIME_PATH}"></script>
 </body>
 </html>`;
 

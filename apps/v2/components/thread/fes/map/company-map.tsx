@@ -36,10 +36,10 @@ import {
   updateClusterElement,
   type PinFeatureCollection,
 } from "./map-clusters";
+import { createMapCamera } from "./map-camera";
 import {
   canUseWebGL,
   nextLoadState,
-  shouldAutoFrame,
   STYLE_LOAD_DEADLINE_MS,
   type MapLoadEvent,
 } from "./map-load";
@@ -98,19 +98,26 @@ export function CompanyMap({
   const dataRef = useRef<PinFeatureCollection>(pinFeatures([], null));
   const selectedRef = useRef(selected);
   const onSelectRef = useRef(onSelect);
-  const styleRef = useRef(dark ? STYLE_URL.dark : STYLE_URL.light);
-  const userMovedRef = useRef(false);
+  const styleRef = useRef<string>(STYLE_URL.light);
+  const cameraRef = useRef(createMapCamera());
 
-  const selectedFromRef = useRef(selectedFrom);
   useEffect(() => {
     onSelectRef.current = onSelect;
-    selectedFromRef.current = selectedFrom;
-  }, [onSelect, selectedFrom]);
+  }, [onSelect]);
+
+  /* Before the framing and pick effects below, which ask the camera. */
+  useEffect(() => {
+    cameraRef.current.setPick(selectedFrom === "list" ? selected : null);
+  }, [selected, selectedFrom]);
 
   /* Create the map once; tear everything down on unmount. */
   useEffect(() => {
     const container = containerRef.current;
     if (!container || !canUseWebGL()) return;
+    /* The theme as it is right now: `dark` catches up one render after
+       mount, and a reopened map would flash the light style first. */
+    const darkNow = document.documentElement.classList.contains("dark");
+    styleRef.current = darkNow ? STYLE_URL.dark : STYLE_URL.light;
     let instance: MapLibreMap;
     try {
       instance = new MapLibreMap({
@@ -141,6 +148,8 @@ export function CompanyMap({
         cluster: true,
         clusterRadius: CLUSTER_RADIUS,
         clusterMaxZoom: CLUSTER_MAX_ZOOM,
+        /* MapLibre wants a source to go one level past its clusters. */
+        maxzoom: CLUSTER_MAX_ZOOM + 1,
       });
       /* Invisible: it only makes MapLibre build the clustered tiles that
          the DOM markers are read from. */
@@ -179,7 +188,7 @@ export function CompanyMap({
         .addTo(instance);
     };
     const onClusterClick = async (clusterId: number, lngLat: [number, number], count: number) => {
-      userMovedRef.current = true;
+      cameraRef.current.moved();
       const source = instance.getSource<GeoJSONSource>(PIN_SOURCE_ID);
       if (!source) return;
       const expansionZoom = await source.getClusterExpansionZoom(clusterId).catch(() => instance.getZoom() + 2);
@@ -252,7 +261,7 @@ export function CompanyMap({
     const onError = () => dispatch("error");
     const deadline = setTimeout(() => dispatch("deadline"), STYLE_LOAD_DEADLINE_MS);
     const onUserMove = (event: { originalEvent?: unknown }) => {
-      if (event.originalEvent) userMovedRef.current = true;
+      if (event.originalEvent) cameraRef.current.moved();
     };
     instance.once("load", onLoad);
     instance.on("error", onError);
@@ -341,7 +350,7 @@ export function CompanyMap({
     origin ? `origin@${origin.lng},${origin.lat}` : "",
   ].join("|");
   useEffect(() => {
-    if (!map || !shouldAutoFrame({ userMoved: userMovedRef.current, selectedFrom: selectedFromRef.current })) return;
+    if (!map || !cameraRef.current.framesAll(pins)) return;
     const points = [
       ...pins.map((pin) => pin.point),
       ...(origin ? [{ lng: origin.lng, lat: origin.lat }] : []),
@@ -349,7 +358,7 @@ export function CompanyMap({
     if (points.length === 0) return;
     const timer = setTimeout(() => {
       /* A row picked (or the map moved) while this waited wins. */
-      if (!shouldAutoFrame({ userMoved: userMovedRef.current, selectedFrom: selectedFromRef.current })) return;
+      if (!cameraRef.current.framesAll(pins)) return;
       const duration = prefersReducedMotion() ? 0 : 600;
       if (points.length === 1) {
         map.easeTo({ center: [points[0].lng, points[0].lat], zoom: SINGLE_PIN_ZOOM, duration });
@@ -371,11 +380,8 @@ export function CompanyMap({
       setPinSelected(element, slug === selected);
     }
     if (selected) onPickRef.current(selected);
-    if (!selected || selectedFrom !== "list") return;
-    userMovedRef.current = true;
-    const pin = pins.find((entry) => entry.slug === selected);
+    const pin = cameraRef.current.takePick(pins);
     if (!pin) return;
-    userMovedRef.current = true;
     map.easeTo({
       center: [pin.point.lng, pin.point.lat],
       zoom: Math.max(map.getZoom(), 10),
