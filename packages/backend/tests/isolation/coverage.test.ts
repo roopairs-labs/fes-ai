@@ -37,8 +37,8 @@ test("every file with functions that names a workspace table belongs to an area"
 const ACROSS: Record<string, string> = {
   "membership/access:endedSeat, memberships": "The caller's own seats that ended, to name the workspace they were in.",
   "membership/admin:listWorkspaces, workspaces": "The console shows platform admins every company.",
-  "membership/admin:listWorkspacesPage, workspaces": "The console shows platform admins every company.",
-  "membership/admin:summarizeWorkspace, memberships": "The named owner's seats, of which it keeps the one in this workspace.",
+  "membership/admin:ownerOf, memberships": "The named owner's seats, of which it keeps the one in this workspace.",
+  "membership/admin:workspacePage, workspaces": "The console shows platform admins every company.",
   "membership/guard:activeMembershipFor, memberships": "Finds the workspace a person sits in.",
   "membership/guard:platformWorkspace, workspaces": "There is one platform workspace.",
   "membership/invites:findByToken, inviteLinks": "Whoever holds an invite link may open it.",

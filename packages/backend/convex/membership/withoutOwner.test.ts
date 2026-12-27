@@ -1,0 +1,99 @@
+/// <reference types="vite/client" />
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import { as, mirror, seedWorkspace, setup, type T } from "./invites.fixtures";
+
+/* What our staff see of a workspace that lost its only owner. */
+
+const OPS = "ops";
+
+beforeEach(() => {
+  vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+  vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", OPS);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+let sent = 0;
+const deleteAccount = (t: T, subject: string) =>
+  t.mutation(internal.membership.clerkEvents.apply, {
+    messageId: `msg_${++sent}`,
+    event: { type: "user.deleted", subject, eventAt: Date.now() },
+  });
+/** An account deleted before that ended its seat. */
+const deletedEarlier = (t: T, subject: string) =>
+  t.mutation(internal.membership.emailVerification.recordClerkUser, {
+    subject, primaryEmail: null, primaryEmailVerified: false, deleted: true, eventAt: Date.now(),
+  });
+
+const withoutOwner = async (t: T, numItems = 50, cursor: string | null = null) =>
+  await as(t, OPS).query(api.membership.admin.listWithoutOwnerPage, { paginationOpts: { numItems, cursor } });
+const listed = async (t: T) => (await withoutOwner(t)).page;
+const picker = async (t: T) => {
+  const { page } = await as(t, OPS).query(api.membership.admin.listWorkspacesPage, {
+    paginationOpts: { numItems: 50, cursor: null },
+  });
+  return page.map(({ name, hasOwner, ownerEmail, memberCount }) => ({ name, hasOwner, ownerEmail, memberCount }));
+};
+
+describe("a workspace that lost its only owner", () => {
+  test("is listed with the people who could take over, until one of them has", async () => {
+    const t = setup();
+    await seedWorkspace(t, "Beta", [["gus", "owner"]]);
+    const { workspaceId } = await seedWorkspace(t, "Acme", [["ann", "owner"], ["cat", "member"], ["bob", "admin"]]);
+    await mirror(t, "bob", "bob@new.test", "Bob Lee");
+    expect(await listed(t)).toEqual([]);
+
+    await deleteAccount(t, "ann");
+    const [acme, ...rest] = await listed(t);
+    expect(rest).toEqual([]);
+    expect(acme).toEqual({
+      workspaceId,
+      name: "Acme",
+      people: [
+        { membershipId: expect.any(String), name: "Bob Lee", email: "bob@new.test", role: "admin" },
+        { membershipId: expect.any(String), name: null, email: "cat@acme.test", role: "member" },
+      ],
+    });
+
+    await t.mutation(internal.membership.accountEvents.appointOwner, {
+      membershipId: acme!.people[0]!.membershipId as Id<"memberships">,
+    });
+    expect(await listed(t)).toEqual([]);
+  });
+
+  test("reads as one without an owner, also while the deleted owner's seat is still there", async () => {
+    const t = setup();
+    await seedWorkspace(t, "Acme", [["ann", "owner"], ["olga", "owner"], ["bob", "admin"], ["cat", "member"]]);
+    await deletedEarlier(t, "ann");
+    expect(await picker(t)).toEqual([{ name: "Acme", hasOwner: true, ownerEmail: "olga@acme.test", memberCount: 4 }]);
+    expect(await listed(t)).toEqual([]);
+
+    await deletedEarlier(t, "olga");
+    await deletedEarlier(t, "cat");
+    expect(await picker(t)).toEqual([{ name: "Acme", hasOwner: false, ownerEmail: null, memberCount: 4 }]);
+    // Nobody whose account is gone can take over.
+    expect((await listed(t)).map(({ people }) => people.map(({ email }) => email))).toEqual([["bob@acme.test"]]);
+  });
+
+  test("isn't listed when nobody is left to take over", async () => {
+    const t = setup();
+    await seedWorkspace(t, "Solo", [["ann", "owner"]]);
+    await seedWorkspace(t, "Pair", [["kim", "owner"], ["lee", "member"]]);
+    await deleteAccount(t, "ann");
+    for (const who of ["kim", "lee"]) await deletedEarlier(t, who);
+    expect(await listed(t)).toEqual([]);
+    expect(await picker(t)).toMatchObject([{ name: "Pair", hasOwner: false }, { name: "Solo", hasOwner: false, memberCount: 0 }]);
+  });
+
+  test("is found on whichever page it is", async () => {
+    const t = setup();
+    await seedWorkspace(t, "Oldest", [["ann", "owner"], ["bob", "admin"]]);
+    for (const name of ["Second", "Third"]) await seedWorkspace(t, name, [[name, "owner"]]);
+    await deleteAccount(t, "ann");
+    const first = await withoutOwner(t, 2);
+    expect(first).toMatchObject({ page: [], isDone: false });
+    expect(await withoutOwner(t, 2, first.continueCursor)).toMatchObject({ page: [{ name: "Oldest" }] });
+  });
+});

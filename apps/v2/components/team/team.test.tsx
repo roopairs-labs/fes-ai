@@ -143,6 +143,7 @@ describe("invites and access requests", () => {
             workspaceId: "w1" as never,
             name: "Acme Kitchens",
             kind: "company",
+            hasOwner: true,
             ownerEmail: null,
             memberCount: 1,
             memberCountCapped: false,

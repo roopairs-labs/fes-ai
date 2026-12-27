@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
-import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import {
   appError,
   displayEmailFor,
@@ -27,7 +27,7 @@ import { roleValidator } from "./validators";
  *  Someone whose Clerk account was deleted can't. Reads active owner seats
  *  directly, so removed rows can't hide an owner behind a read limit. */
 export async function hasOwner(
-  ctx: MutationCtx,
+  ctx: QueryCtx | MutationCtx,
   workspaceId: Id<"workspaces">,
   except?: Id<"memberships">,
 ): Promise<boolean> {

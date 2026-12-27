@@ -1,8 +1,9 @@
-import { paginationOptsValidator } from "convex/server";
+import { paginationOptsValidator, type PaginationOptions } from "convex/server";
 
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { query, type QueryCtx } from "../_generated/server";
-import { displayEmailFor, requirePlatformAdmin } from "./guard";
+import { displayEmailFor, isAccountDeleted, mirroredName, requirePlatformAdmin } from "./guard";
+import { hasOwner } from "./members";
 
 /* Platform admin tools across every Service Company workspace. */
 
@@ -27,17 +28,12 @@ export const ADMIN_WORKSPACE_PAGE_MAX = 50;
  */
 export const MEMBER_COUNT_CAP = 50;
 
-async function summarizeWorkspace(ctx: QueryCtx, workspace: Doc<"workspaces">) {
-  const active = await ctx.db
-    .query("memberships")
-    .withIndex("by_workspace_status_role", (q) =>
-      q.eq("workspaceId", workspace._id).eq("status", "active"),
-    )
-    .take(MEMBER_COUNT_CAP + 1);
+/** The owner to show. Someone whose Clerk account was deleted isn't one. */
+async function ownerOf(ctx: QueryCtx, workspace: Doc<"workspaces">): Promise<Doc<"memberships"> | null> {
   // The named owner's seat comes off their own (short) membership list, so
   // it is found even when it sits past the counted rows; any other active
   // owner seat is the fallback.
-  const namedOwner = (
+  const named = (
     await ctx.db
       .query("memberships")
       .withIndex("by_user_status", (q) =>
@@ -45,18 +41,32 @@ async function summarizeWorkspace(ctx: QueryCtx, workspace: Doc<"workspaces">) {
       )
       .take(10)
   ).find((row) => row.workspaceId === workspace._id && row.role === "owner");
-  const owner =
-    namedOwner ??
-    (await ctx.db
-      .query("memberships")
-      .withIndex("by_workspace_status_role", (q) =>
-        q.eq("workspaceId", workspace._id).eq("status", "active").eq("role", "owner"),
-      )
-      .first());
+  if (named && !(await isAccountDeleted(ctx, named.userId))) return named;
+  const owners = ctx.db
+    .query("memberships")
+    .withIndex("by_workspace_status_role", (q) =>
+      q.eq("workspaceId", workspace._id).eq("status", "active").eq("role", "owner"),
+    );
+  for await (const seat of owners) {
+    if (!(await isAccountDeleted(ctx, seat.userId))) return seat;
+  }
+  return null;
+}
+
+async function summarizeWorkspace(ctx: QueryCtx, workspace: Doc<"workspaces">) {
+  const active = await ctx.db
+    .query("memberships")
+    .withIndex("by_workspace_status_role", (q) =>
+      q.eq("workspaceId", workspace._id).eq("status", "active"),
+    )
+    .take(MEMBER_COUNT_CAP + 1);
+  const owner = await ownerOf(ctx, workspace);
   return {
     workspaceId: workspace._id,
     name: workspace.name,
     kind: workspace.kind ?? "company",
+    /** Told apart from an owner we have no address for. */
+    hasOwner: owner !== null,
     ownerEmail: owner && (await displayEmailFor(ctx, owner.userId, owner.email)),
     memberCount: Math.min(active.length, MEMBER_COUNT_CAP),
     memberCountCapped: active.length > MEMBER_COUNT_CAP,
@@ -100,6 +110,59 @@ export const listWorkspaces = query({
   },
 });
 
+async function workspacePage(ctx: QueryCtx, paginationOpts: PaginationOptions) {
+  return await ctx.db
+    .query("workspaces")
+    .order("desc")
+    .paginate({
+      ...paginationOpts,
+      numItems: Math.max(1, Math.min(paginationOpts.numItems, ADMIN_WORKSPACE_PAGE_MAX)),
+    });
+}
+
+/** The people who could take over, admins first, each with their seat's id. */
+async function peopleLeft(ctx: QueryCtx, workspaceId: Id<"workspaces">) {
+  const people = [];
+  const seats = ctx.db
+    .query("memberships")
+    .withIndex("by_workspace_status_role", (q) =>
+      q.eq("workspaceId", workspaceId).eq("status", "active"),
+    );
+  for await (const seat of seats) {
+    if (await isAccountDeleted(ctx, seat.userId)) continue;
+    people.push({
+      membershipId: seat._id,
+      name: (await mirroredName(ctx, seat.userId)) ?? seat.name ?? null,
+      email: await displayEmailFor(ctx, seat.userId, seat.email),
+      role: seat.role,
+    });
+    if (people.length === MEMBER_COUNT_CAP) break;
+  }
+  return people;
+}
+
+/**
+ * The workspaces on one page where people are left but no owner is, because
+ * the only one deleted their account. Most pages have none, so the client
+ * loads them all. The seat ids are for appointOwner (accountEvents.ts). A
+ * workspace nobody is left in isn't one of them: there is nobody to appoint.
+ */
+export const listWithoutOwnerPage = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    await requirePlatformAdmin(ctx);
+    const result = await workspacePage(ctx, paginationOpts);
+    const checked = await Promise.all(
+      result.page.map(async ({ _id: workspaceId, name }) => ({
+        workspaceId,
+        name,
+        people: (await hasOwner(ctx, workspaceId)) ? [] : await peopleLeft(ctx, workspaceId),
+      })),
+    );
+    return { ...result, page: checked.filter(({ people }) => people.length > 0) };
+  },
+});
+
 /**
  * Every workspace, newest first, one page at a time (`usePaginatedQuery`
  * with a "Load more workspaces" control on the Team screen).
@@ -108,13 +171,7 @@ export const listWorkspacesPage = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, { paginationOpts }) => {
     await requirePlatformAdmin(ctx);
-    const result = await ctx.db
-      .query("workspaces")
-      .order("desc")
-      .paginate({
-        ...paginationOpts,
-        numItems: Math.max(1, Math.min(paginationOpts.numItems, ADMIN_WORKSPACE_PAGE_MAX)),
-      });
+    const result = await workspacePage(ctx, paginationOpts);
     const page = await Promise.all(
       result.page.map((workspace) => summarizeWorkspace(ctx, workspace)),
     );
