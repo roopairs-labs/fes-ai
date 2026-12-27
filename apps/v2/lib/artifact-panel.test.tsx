@@ -9,6 +9,7 @@ import {
   autoOpenMapPanel,
   autoOpenStreamingDocument,
   autoOpenStreamingHtml,
+  closeArtifactPanel,
   holdArtifactPanel,
   openCompanyPanel,
   useArtifactPanel,
@@ -36,7 +37,10 @@ beforeEach(() => {
   act(() => openCompanyPanel("bay-cold-service"));
 });
 afterEach(() => act(() => root.unmount()));
-afterAll(() => Object.assign(page, realPage));
+afterAll(() => {
+  closeArtifactPanel();
+  Object.assign(page, realPage);
+});
 
 const mapOf = (id: string): FesMapView => ({ id, heading: "Near 94538", origin: null, companies: [] });
 
