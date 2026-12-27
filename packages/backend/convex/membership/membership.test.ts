@@ -390,13 +390,13 @@ describe("access requests", () => {
     ).toBe("ALREADY_DECIDED");
   });
 
-  test.each(["changed", "unverified", "deleted"])("a %s primary identity cannot be approved", async (change) => {
+  test.each(["unverified", "deleted"])("a %s primary identity cannot be approved", async (change) => {
     const t = setup();
     await confirmEmail(t, "zed", "zed@elsewhere.test");
     const { requestId } = await t.withIdentity(STRANGER).mutation(api.membership.access.requestAccess, { name: "Zed" });
     await t.mutation(internal.membership.emailVerification.recordClerkUser, {
       subject: "zed",
-      primaryEmail: change === "changed" ? "new@elsewhere.test" : "zed@elsewhere.test",
+      primaryEmail: "zed@elsewhere.test",
       primaryEmailVerified: change !== "unverified",
       deleted: change === "deleted",
       eventAt: Date.now() + 1,

@@ -51,15 +51,16 @@ afterEach(() => {
 });
 
 describe("who can be invited", () => {
-  test("nobody who already has a seat here, by either of their addresses", async () => {
+  test("nobody who already has a seat here, by the address they use now", async () => {
     const t = setup();
     await seedAcme(t);
+    expect(await code(invite(t, "bob", " CAT@acme.test"))).toBe("ALREADY_A_MEMBER");
     // cat's seat was created with cat@acme.test; she uses another address now.
     await mirror(t, "cat", "cat@new.test");
-    for (const email of [" CAT@acme.test", "Cat@New.test "]) {
-      expect(await code(invite(t, "bob", email))).toBe("ALREADY_A_MEMBER");
-    }
+    expect(await code(invite(t, "bob", "Cat@New.test "))).toBe("ALREADY_A_MEMBER");
     expect(await listed(t)).toEqual([]);
+    // The one she left is free for the next person who gets it.
+    expect(await code(invite(t, "bob", "cat@acme.test"))).toBeUndefined();
   });
 
   test("someone who left, or has a seat elsewhere, can be", async () => {

@@ -125,6 +125,8 @@ test("a list page that fails shows as failed and holds back no other update in i
       platformAdmin: false,
       member: { workspaceId: "w1" as Id<"workspaces">, workspaceName, role: "member", email: "a@acme.test" },
       pendingRequest: null,
+      email: "a@acme.test",
+      invites: [],
     };
     return updated(answer);
   };
