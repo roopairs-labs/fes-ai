@@ -1,7 +1,7 @@
 /* Builds public/mermaid-runtime.js: Mermaid's prebuilt browser bundle
  * followed by mermaid-runtime/frame.ts, for the network-denied frame in
- * lib/mermaid-frame.ts. The frame's CSP allows only `script-src 'self'`, so
- * both halves ship as one same-origin file. The output is generated (3.5 MB,
+ * lib/mermaid-frame.ts. The frame's CSP allows only the one script that
+ * carries its nonce, so both halves ship as one file. The output is generated (3.5 MB,
  * gitignored); `predev` and `build` run this first. Without it the frame
  * never says it's ready and diagrams show as source.
  */

@@ -87,6 +87,11 @@ export function McpServerForm({
   const canSubmit = trimmedName.length > 0 && /^https?:\/\//i.test(trimmedUrl);
   const isOAuth = authMode === "oauth";
   const connected = server?.oauthConnected === true;
+  // Saved header values and sign-ins only go to the address they were saved
+  // for, so the server asks for them again at a new one.
+  const addressChanged = server !== undefined && trimmedUrl !== server.url;
+  const retypeValues =
+    addressChanged && headers.some((header) => header.hasValue && !header.value);
 
   const buildHeaderInputs = (): McpHeaderInput[] =>
     isOAuth
@@ -207,9 +212,11 @@ export function McpServerForm({
 
       {isOAuth ? (
         <p className="rounded-lg bg-black/[0.025] px-3 py-2 text-xs leading-relaxed text-muted-foreground dark:bg-white/[0.04]">
-          {isEdit
-            ? "FES AI registers itself with the server and you approve access in a popup. No tokens to copy."
-            : "Save the server, then click Connect to sign in through your browser. FES AI registers itself automatically, no tokens to copy."}
+          {!isEdit
+            ? "Save the server, then click Connect to sign in through your browser. FES AI registers itself automatically, no tokens to copy."
+            : addressChanged
+              ? "A sign-in only works at the address it was made for. Save the new address, then connect again."
+              : "FES AI registers itself with the server and you approve access in a popup. No tokens to copy."}
         </p>
       ) : (
         <div className="flex flex-col gap-1.5">
@@ -248,7 +255,11 @@ export function McpServerForm({
                       setHeader(idx, { value: event.target.value })
                     }
                     placeholder={
-                      header.hasValue ? "•••••• (unchanged)" : "Bearer …"
+                      !header.hasValue
+                        ? "Bearer …"
+                        : addressChanged
+                          ? "Enter it again"
+                          : "•••••• (unchanged)"
                     }
                     spellCheck={false}
                     autoCapitalize="none"
@@ -266,6 +277,12 @@ export function McpServerForm({
                   </Button>
                 </div>
               ))}
+              {retypeValues && (
+                <p className="text-[11.5px] text-muted-foreground/70">
+                  Saved values only go to the address they were saved for. Enter
+                  them again for the new one.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -314,6 +331,7 @@ export function McpServerForm({
             <Button
               variant="secondary"
               size="sm"
+              disabled={addressChanged}
               onClick={() => void onConnect()}
             >
               <IconPlug size={14} stroke={2} />
@@ -324,7 +342,7 @@ export function McpServerForm({
             <Button
               variant="secondary"
               size="sm"
-              disabled={!canSubmit || testing}
+              disabled={!canSubmit || testing || (isOAuth && addressChanged)}
               className="min-w-[128px]"
               onClick={() => void handleTest()}
             >
