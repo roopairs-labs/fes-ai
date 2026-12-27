@@ -20,6 +20,7 @@ import {
   profileFor,
   requireMember,
   roleAtLeast,
+  signedInIdentity,
 } from "./guard";
 import { roleValidator } from "./validators";
 
@@ -197,7 +198,7 @@ export const preview = query({
 export const accept = mutation({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) throw membershipError("NOT_SIGNED_IN");
     const userId = identity.subject;
     const { name } = await profileFor(ctx, identity);
