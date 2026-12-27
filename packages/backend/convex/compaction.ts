@@ -153,6 +153,7 @@ export const getThreadForCustomer = internalQuery({
     return {
       compacting: isCompacting(thread),
       locked: Boolean(thread.lock),
+      incognito: thread.incognito === true,
     };
   },
 });
@@ -259,10 +260,13 @@ export const markCompacting = internalMutation({
     if (isCompacting(thread)) {
       return { started: false };
     }
-    // Backstop for the check in `compactThread` below — nothing may flip a
-    // locked thread into compacting, whatever route it came in by.
+    // Backstop for the checks in `compactThread` below — nothing may flip a
+    // locked or incognito thread into compacting, whatever route it came in by.
     if (thread.lock) {
       throw new ConvexError("You cannot compact a locked chat.");
+    }
+    if (thread.incognito) {
+      throw new ConvexError("You cannot compact an incognito chat.");
     }
     await beginCompaction(ctx, threadId, customerId);
     return { started: true };
@@ -567,6 +571,9 @@ export const compactThread = action({
     if (thread.locked) {
       throw new ConvexError("You cannot compact a locked chat.");
     }
+    if (thread.incognito) {
+      throw new ConvexError("You cannot compact an incognito chat.");
+    }
 
     const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
     if (autumnSecretKey) {
@@ -596,7 +603,8 @@ export const maybeScheduleCompaction = internalMutation({
   },
   handler: async (ctx, { threadId, customerId }) => {
     const thread = await ctx.db.get(threadId);
-    if (!thread) {
+    // The chat can be locked between its reply and this step.
+    if (!thread || thread.lock || thread.incognito) {
       return { scheduled: false };
     }
     if (isCompacting(thread)) {

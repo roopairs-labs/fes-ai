@@ -3,7 +3,7 @@ import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import { flushBraintrust } from "../braintrust";
 import { MODEL_IDS } from "../inference/billing";
 import schema from "../schema";
@@ -37,6 +37,8 @@ const ANSWERED = "Check the condenser coil first.";
 const LOOKED_UP = "compressor invoices";
 const PLACE = "Fremont";
 const WORDS = [ASKED, EDITED, ANSWERED, LOOKED_UP, PLACE, PIXEL];
+
+const LOCK = { version: 1, salt: "c2FsdA", iterations: 1, passwordWrapped: "aXY.d3JhcA", recoveryWrapped: "aXY.d3JhcA" };
 
 const POSTHOG = "us.i.posthog.com";
 const BRAINTRUST = "api.braintrust.dev";
@@ -305,6 +307,17 @@ describe("an incognito chat reports its tokens, cost and timings, and nothing it
     expect(toldWords()).toEqual([]);
     expect(holdsWords(await jobs())).toBe(false);
   });
+
+  test("asking for a summary of it is refused", async () => {
+    const { t, bob, threadId } = await chat({ incognito: true });
+    asked = [];
+
+    const refused = "You cannot compact an incognito chat.";
+    await expect(bob.action(api.compaction.compactThread, { threadId })).rejects.toThrow(refused);
+    await expect(t.mutation(internal.compaction.markCompacting, { threadId, customerId: "bob" })).rejects.toThrow(refused);
+    await settle(t);
+    expect(asked).toEqual([]);
+  });
 });
 
 describe("a locked reply", () => {
@@ -321,7 +334,7 @@ describe("a locked reply", () => {
         titleStatus: "ready",
         createdAt: now,
         updatedAt: now,
-        lock: { version: 1, salt: "c2FsdA", iterations: 1, passwordWrapped: "aXY.d3JhcA", recoveryWrapped: "aXY.d3JhcA" },
+        lock: LOCK,
       });
       const assistantId = await ctx.db.insert("messages", {
         threadId,
@@ -373,5 +386,27 @@ describe("a locked reply", () => {
     expect(sent).toEqual([]);
     expect(logged.filter((line) => line.startsWith("locked_turn_failed"))).toHaveLength(1);
     expect(logged.filter(holdsWords)).toEqual([]);
+  });
+});
+
+describe("a reply that makes its chat long enough for a summary", () => {
+  test.each([
+    { name: "gets one started in an ordinary chat", kind: {}, scheduled: true },
+    { name: "doesn't in a chat that was locked since", kind: { lock: LOCK }, scheduled: false },
+    { name: "doesn't in an incognito chat", kind: { incognito: true }, scheduled: false },
+  ])("$name", async ({ kind, scheduled }) => {
+    const { t } = await setup();
+    const at = { createdAt: Date.now(), updatedAt: Date.now() };
+    const threadId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("threads", { userId: "bob", title: "Walk-in", titleStatus: "ready", ...at, ...kind });
+      await ctx.db.insert("messages", { threadId: id, userId: "bob", role: "user", content: ASKED.repeat(20_000), ...at });
+      return id;
+    });
+
+    const started = await t.mutation(internal.compaction.maybeScheduleCompaction, { threadId, customerId: "bob" });
+
+    expect(started).toEqual({ scheduled });
+    const thread = await t.run((ctx) => ctx.db.get(threadId));
+    expect(thread?.compactionStatus).toBe(scheduled ? "compacting" : undefined);
   });
 });
