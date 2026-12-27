@@ -120,7 +120,8 @@ export function CompanyProfileView({ profile }: { profile: Profile }) {
           );
         })}
       </nav>
-      <div role="tabpanel" className="flex flex-col gap-6 px-4 py-5">
+      {/* A container: the side panel stays narrow on a wide screen. */}
+      <div role="tabpanel" className="@container flex flex-col gap-6 px-4 py-5 wrap-anywhere">
         <Body profile={profile} onNavigate={setTab} />
       </div>
     </div>
