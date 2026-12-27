@@ -51,12 +51,6 @@ export function failureOf(error: Parameters<typeof describeError>[0], fallback?:
   return error ? describeError(error, fallback) : null;
 }
 
-/** Whether Clerk says no because the person signed in from another tab. Clerk
- *  doesn't tell this one, so it has to reload to find out. */
-export function isSignedInAlready(error: unknown): boolean {
-  return !!error && isClerkAPIResponseError(error) && error.errors[0]?.code === "session_exists";
-}
-
 export function Spinner({ size = 16 }: { size?: number }) {
   return <IconLoader2 size={size} className="animate-spin" />;
 }
