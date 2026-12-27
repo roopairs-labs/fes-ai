@@ -97,10 +97,6 @@ type Change = { id: string; before?: unknown; after?: unknown };
 type Reply = { answer: unknown } | { refused: unknown };
 type Effect = { reply: Reply; changes: Change[] };
 
-/** A new invite's link and its hash are random. Everything else repeats exactly. */
-const withoutTokens = <V>(value: V): V =>
-  JSON.parse(JSON.stringify(value).replace(/(\/invite\/|"tokenHash":")[\w-]{43}/g, "$1<token>")) as V;
-
 function changesBetween(before: Rows, after: Rows): Change[] {
   return [...new Set([...before.keys(), ...after.keys()])]
     .map((id) => ({ id, before: before.get(id), after: after.get(id) }))
@@ -116,8 +112,7 @@ async function call({ t, baseline }: World, caller: Person, { fn, kind }: Case, 
     // Convex rolls a refused mutation back, so there is nothing to compare.
     return { reply: { refused: error instanceof ConvexError ? error.data : (error as Error).message }, changes: [] };
   }
-  const changes = kind === "query" ? [] : changesBetween(baseline, await allRows(t));
-  return withoutTokens({ reply: { answer }, changes });
+  return { reply: { answer }, changes: kind === "query" ? [] : changesBetween(baseline, await allRows(t)) };
 }
 
 /** True when a value holds the id of an Acme row or person, other than ids the caller sent. */

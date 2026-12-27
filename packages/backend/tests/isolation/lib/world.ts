@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, setSystemTime } from "bun:test";
+import { afterEach, beforeEach, setSystemTime, spyOn } from "bun:test";
 
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MutationCtx } from "../../../convex/_generated/server";
@@ -69,7 +69,11 @@ export function identityOf({ userId }: Person) {
   return { subject: userId, issuer, tokenIdentifier: `${issuer}|${userId}` };
 }
 
-/** The strongest settings the app has, so nothing is closed by a flag alone. */
+/**
+ * The strongest settings the app has, so nothing is closed by a flag alone.
+ * The clock stands still and random values repeat, so the same call in two
+ * worlds gives the same answer unless the worlds differ.
+ */
 export function applySettings(accessMode: "invite_only" | "public") {
   const settings: Record<string, string> = {
     FES_ACCESS_MODE: accessMode,
@@ -79,10 +83,16 @@ export function applySettings(accessMode: "invite_only" | "public") {
     SITE_URL: "https://fes.test",
   };
   let before: [string, string | undefined][] = [];
+  let random: { mockRestore: () => void }[] = [];
   beforeEach(() => {
     before = Object.keys(settings).map((name) => [name, process.env[name]]);
     Object.assign(process.env, settings);
     setSystemTime(NOW);
+    random = [
+      spyOn(crypto, "getRandomValues").mockImplementation(<T,>(bytes: T) => (bytes as Uint8Array).fill(7) as T),
+      spyOn(crypto, "randomUUID").mockReturnValue("00000000-0000-4000-8000-000000000007"),
+      spyOn(Math, "random").mockReturnValue(0.7),
+    ];
   });
   afterEach(() => {
     for (const [name, value] of before) {
@@ -90,6 +100,7 @@ export function applySettings(accessMode: "invite_only" | "public") {
       else process.env[name] = value;
     }
     setSystemTime();
+    for (const spy of random) spy.mockRestore();
   });
 }
 
