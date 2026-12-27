@@ -7,7 +7,7 @@ const title = (page: Page, name: string) => page.getByRole("heading", { level: 1
 test("Escape closes Settings", async ({ page, signIn }) => {
   await signIn();
   await page.goto("/settings");
-  await expect(title(page, "General")).toBeVisible();
+  await expect(title(page, "Preferences")).toBeVisible();
   /* Search stays on the page while it's closed, and used to keep the key. */
   await expect(page.getByRole("dialog", { name: "Search chats", includeHidden: true })).toBeAttached();
 
