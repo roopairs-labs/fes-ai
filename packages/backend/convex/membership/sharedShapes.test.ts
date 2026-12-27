@@ -136,8 +136,9 @@ describe("people on a chat", () => {
         ctx.db.insert("threadParticipants", { threadId, workspaceId, userId, active, addedBy: "owner", addedAt }));
       return threadId;
     };
-    const first = await share("first", acme, "alice", 1);
+    // Shared in another order than the rows were written, so only addedAt can sort them.
     const latest = await share("latest", acme, "alice", 3);
+    const first = await share("first", acme, "alice", 1);
     await share("removed", acme, "alice", 4, false);
     await share("someone else's", acme, "bob", 5);
     await share("another workspace", other, "alice", 6);

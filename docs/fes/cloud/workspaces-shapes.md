@@ -12,7 +12,7 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 4. **Schema files have one owner.** `schema.ts`, `validators.ts`, and every `tables.ts` and table `validators.ts` in the item folders change only through workspace-shapes. An item thread sends the exact field or a patch. One exception: the workspaces thread edits the invite tables (`invites` and the new `inviteLinks`) itself while it builds the email invite, and says what it adds.
 5. **New index names list every field:** `by_<field>_and_<field>` (Convex guideline). Existing names stay as they are.
 6. **An index on a table that can be large ships staged,** one release before anything reads it. A staged index can't be queried, in production or in convex-test.
-7. **Flags default off** and are on only when exactly `on`: `FES_THREAD_AUDIENCES`, `FES_THREAD_GUESTS`, `FES_GUEST_INVITE_EMAIL`. Admin read stays behind the code constant `ADMIN_READ_SHIPPED = false`.
+7. **Flags default off** and are on only when exactly `on`: `FES_THREAD_AUDIENCES`, and once guests are built `FES_THREAD_GUESTS` and `FES_GUEST_INVITE_EMAIL`. Admin read stays behind the code constant `ADMIN_READ_SHIPPED = false`.
 8. **Chat and screens call the same internal functions**, so each permission check exists once.
 
 ## 2. Workspace model (item 4)
@@ -22,7 +22,7 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 - The creator gets a seat with role `owner`. `workspaces.ownerUserId` records who created it and is never used for a permission check: checks read the seat's role.
 - An access request may say what the person is setting up: optional `accessRequests.workspaceKind` (`company`, `brand` or `personal`, never `platform`). Absent reads as a company.
 - `workspaces.updatedAt` is when the name or kind last changed. Absent until the first change.
-- Before anything writes `brand` or `personal`, two places need the kind: approval (`membership/access.ts` `decideRequest`) always writes `company`, and the approve form (`apps/v2/components/team/team-parts.tsx`) offers every workspace except the platform one as a place to seat someone, which would include a stranger's personal workspace.
+- Before anything writes `brand` or `personal`, approving a request has to know about kinds. `decideRequest` (`membership/access.ts`) always creates a `company`, and doesn't look at the kind of an existing workspace it seats someone in. The approve form (`apps/v2/components/team/team-parts.tsx`) offers every workspace except the platform one, which would include a stranger's personal workspace.
 - Open, with the workspaces thread as an options doc: one person in several workspaces, with a switcher, as in Slack, Linear or Notion. The tables already allow it. The code gives each person one active seat, so a sole owner can't join another workspace today.
 
 ## 3. Roles and permissions
@@ -35,7 +35,9 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 | guest | a verified email on one chat, no seat | read that one chat |
 | platform admin | Clerk ids in `FES_PLATFORM_ADMIN_USER_IDS` | decide access requests; no access to another workspace's chats |
 
-Personal sidebar choices never grant anything. The role list is `Role` in `membership/guard.ts`, and `roleAtLeast` is the one comparison.
+Teams and guests aren't built yet: their tables exist, and nothing creates a row.
+
+Personal sidebar choices never grant anything. The role list is `Role` in `membership/guard.ts`. New checks use `roleAtLeast` from the same file. Orders and Requests still compare role names themselves, in `procurement.ts` and `serviceRequests/validators.ts`.
 
 ## 4. Modules (items 5 and 6)
 
@@ -43,7 +45,7 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 - `moduleNameValidator` still lists only `orders` and `requests`. It is what an admin can switch today, so a key joins it together with the server checks that enforce it, not before.
 - Storage is one row per member per workspace in two tables: `workspaceModules` (what an admin allows) and `modulePreferences` (what the member shows). `agents` and `integrations` are optional on both. Missing means the module's default, which is on, so rows from before the switch take nothing away.
 - Owners and admins always have every module.
-- The registry (`workspaceModules/registry.ts`, owned by the modules thread) holds `key`, `label`, `surfaces` (`chat`, `screen` or both), `defaultAccess` and `defaultVisible`. Icons and routes stay in apps/v2 in a map typed by the key, so a missing module fails the typecheck.
+- The registry will be `workspaceModules/registry.ts` (modules thread, not built yet). It holds `key`, `label`, `surfaces` (`chat`, `screen` or both), `defaultAccess` and `defaultVisible`. Icons and routes stay in apps/v2 in a map typed by the key, so a missing module fails the typecheck.
 - Onboarding chat keeps its setup questions on its own side, in a table typed by the module key. It calls the same `modulePreferences` functions the Settings card uses.
 - The server gate is `requireModule` in `workspaceModules.ts`. Hiding a tab is never the only barrier.
 
@@ -51,14 +53,14 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 
 - Private by default. Audiences: `private`, `selected`, `team`, `workspace` (`threads.audience`, absent reads as private). A chat with no `workspaceId` is personal and has no audience.
 - Sharing shares the whole history, after a clear disclosure.
-- One model for every audience: one decision function (`decideThreadAccess` in `sharing/threadAccess.ts`) and one reader payload (`formatMessageForViewer` in `sharing/viewer.ts`). Guests and admin read reuse the payload. Nobody forks a second decision or a second payload.
+- One model for every audience: one decision function (`decideThreadAccess` in `sharing/threadAccess.ts`) and one reader payload (`formatMessageForViewer` in `sharing/viewer.ts`). Guests and admin read will reuse the payload. Nobody forks a second decision or a second payload.
 - **Selected people: `threadParticipants`.** One row per chat and person, ever. Removing sets `active` false, adding again reactivates the row, like `teamMembers`. Only members of the chat's workspace.
   - `by_threadId_and_userId`: may this person read this chat.
   - `by_threadId_and_active`: who the chat is shared with.
   - `by_userId_and_workspaceId_and_active_and_addedAt`: "Shared with me", latest first, and the cleanup when a seat ends.
 - **Guests: `threadGuests`.** One outside person, one chat, by email, verified through the Clerk mirror. No seat, and no `memberships` or `threadParticipants` row. Stored as pending, accepted or revoked. Expired is worked out from `expiresAt`, never stored.
   - Only the chat's owner invites or removes. Access ends on removal, lock, delete, the inviter losing access, or a changed verified email.
-  - The row logic lives in `guests/access.ts` as a helper. The chat-sharing thread calls it from `decideThreadAccess` (`via: "guest"`, read only).
+  - The row logic will live in `guests/access.ts` as a helper. The chat-sharing thread will call it from `decideThreadAccess` (`via: "guest"`, read only).
 - Writing `threads.workspaceId` is what makes a chat admin readable. Nothing writes it until the admin read notice ships.
 
 ## 6. Admin read (item 9)
@@ -69,11 +71,11 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 
 ## 7. Usage pooled per workspace
 
-No schema change. The metering thread counts a workspace's free messages in a `workspace:<workspaceId>` row of `freeUsageDaily`, next to `user:<id>` and `global`. The workspace is the sender's active seat at send time, never `thread.workspaceId`. Someone with no seat keeps their own count.
+Not built yet, and it needs no schema change. Today `freeUsageDaily` counts each person and everyone together. The metering thread will add one count per workspace, in a `workspace:<workspaceId>` row of the same table. The workspace is the sender's active seat at send time, never `thread.workspaceId`. Someone with no seat keeps their own count.
 
 ## 8. Who owns which paths
 
-Backend paths are under `packages/backend/convex/`.
+Backend paths are under `packages/backend/convex/`. A folder that doesn't exist yet is created by its owner.
 
 | Slug | Thread | Owns |
 |---|---|---|
