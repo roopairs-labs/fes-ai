@@ -27,7 +27,7 @@ Severity: S1 loses work or misleads on a core flow. S2 shows technical text, fai
 
 ### 3. [S2] The shared `errorText` helper shows browser errors and drops access messages
 
-- Path: `apps/v2/lib/integrations-data.ts:247-262`, used at 41 call sites (integrations, connectors, skills, memory, model keys, agents, approvals)
+- Path: `apps/v2/lib/integrations-data.ts:247-262`, used at 40 call sites (integrations, connectors, skills, memory, model keys, agents, approvals)
 - Today: any client-side `Error` is printed as is, for example "Failed to fetch" or "Failed to set the 'href' property on 'Location'...". A server refusal shaped `{ code, message }`, which is how access errors arrive, is dropped, so the person reads "Couldn't install that. Try again." when trying again cannot help.
 - Reproduce: call `errorText` with a `TypeError`, a `DOMException`, and a `ConvexError` whose data is `{ code: "NOT_A_MEMBER", message: "..." }`.
 - Fix: read `data.message` when the data is an object, as `components/orders/order-errors.ts` already does, and use the caller's fallback for browser errors.
@@ -86,4 +86,4 @@ Severity: S1 loses work or misleads on a core flow. S2 shows technical text, fai
 
 - Done: nine confirmed findings, the audit method, and a passing baseline.
 - Not done: all sixteen area audits, any browser check, any fix, any regression test.
-- Next step: fix findings 1 to 3 with tests, since they are confirmed and no other thread had claimed those files at the last check. Then run the area audits, two readers at a time.
+- Next step: check who has claimed the files in findings 1 to 3, then fix those three with tests, since they are confirmed. After that, run the area audits, two readers at a time.
