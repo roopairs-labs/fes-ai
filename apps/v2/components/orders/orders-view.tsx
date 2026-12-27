@@ -11,6 +11,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { WorkspaceModulePage } from "@/components/workspace-module-page";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { AuthModal } from "@/components/auth/auth-modal";
+import { StoreSearch } from "@/components/settings/connectors/store-search";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,7 +24,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { orderErrorText } from "./order-errors";
 import { showToast } from "@/lib/toasts";
-import { useView } from "@/lib/view";
 import { ManualCheckoutNote } from "./checkout-notice";
 import { formOwner, rebindForm } from "./form-owner";
 import type { EventExtras } from "./order-actions";
@@ -105,7 +105,7 @@ function useMinuteClock(active: boolean) {
 
 function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
   const { authLoading, isAuthenticated, overview, list, request, transition, reconcile } = useProcurement();
-  const { openSettings } = useView();
+  const [finding, setFinding] = useState(false);
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [session, setSession] = useState<RequestSession | null>(null);
@@ -318,20 +318,27 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => openSettings("connectors")}>
-              <IconSearch data-icon="inline-start" />
-              Find products
-            </Button>
             {!signedOut && (
-              <Button disabled={!overview} onClick={openNew}>
-                <IconPlus data-icon="inline-start" />
-                New request
-              </Button>
+              <>
+                <Button
+                  variant="outline"
+                  aria-expanded={finding}
+                  onClick={() => setFinding((open) => !open)}
+                >
+                  <IconSearch data-icon="inline-start" />
+                  Find products
+                </Button>
+                <Button disabled={!overview} onClick={openNew}>
+                  <IconPlus data-icon="inline-start" />
+                  New request
+                </Button>
+              </>
             )}
           </div>
         </header>
 
         <ManualCheckoutNote className="mt-4" />
+        {finding && !signedOut && <div className="mt-6"><StoreSearch /></div>}
 
         {signedOut ? (
           <EmptyState

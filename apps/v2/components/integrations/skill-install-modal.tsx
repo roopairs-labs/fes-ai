@@ -96,7 +96,7 @@ export function SkillInstallModal({
         <>
           {step === "details" && (
             <CopyLinkButton
-              url={`${window.location.origin}/integrations?s=${encodeURIComponent(listing.id)}`}
+              url={`${window.location.origin}/settings/skills?s=${encodeURIComponent(listing.id)}`}
             />
           )}
           <ModalCloseButton onClose={onClose} />
@@ -156,7 +156,7 @@ export function SkillInstallModal({
       ) : (
         <SuccessStep
           title={`${listing.name} is in!`}
-          body="FES AI will study up whenever a chat calls for it. Manage it anytime from the Installed tab."
+          body="FES AI will study up whenever a chat calls for it. Manage it any time in Settings > Skills."
           onDone={onClose}
         />
       )}

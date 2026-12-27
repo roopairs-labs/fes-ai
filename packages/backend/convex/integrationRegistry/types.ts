@@ -35,6 +35,9 @@ export type IntegrationSource = {
   why: string;
 };
 
+/** One key a person pastes: the header it is sent in, and what the vendor calls it. */
+export type IntegrationKeyField = { key: string; label: string };
+
 /** How a person connects it. */
 export type IntegrationConnect =
   /** Composio's hosted sign-in. `tools` limits the connection to those tools;
@@ -42,8 +45,8 @@ export type IntegrationConnect =
   | { kind: "composio"; toolkit: string; tools?: string[] }
   /** An MCP server with its own sign-in. */
   | { kind: "oauth"; url: string }
-  /** An MCP server that takes keys the person pastes. */
-  | { kind: "headers"; url: string; headerKeys: string[] };
+  /** An MCP server that takes keys the person pastes, one per field. */
+  | { kind: "headers"; url: string; fields: IntegrationKeyField[] };
 
 type IntegrationDetails = {
   id: string;

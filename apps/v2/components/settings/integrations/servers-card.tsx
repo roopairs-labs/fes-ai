@@ -91,7 +91,12 @@ function statusLine(server: McpServer): React.ReactNode {
   return <>{host} · Not tested yet</>;
 }
 
-export function ServersCard() {
+export function ServersCard({
+  hide,
+}: {
+  /** Servers shown somewhere else on the page. */
+  hide?: (server: McpServer) => boolean;
+}) {
   const {
     servers,
     addServer,
@@ -107,7 +112,7 @@ export function ServersCard() {
   const [editing, setEditing] = useState<string | null>(null);
 
   // Store installs are integrations, not servers — they show one card up.
-  const ownServers = servers?.filter((server) => !server.fromStore);
+  const ownServers = servers?.filter((server) => !server.fromStore && !hide?.(server));
 
   const connect = (server: McpServer) => {
     openAuthPopup(

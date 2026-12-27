@@ -23,7 +23,7 @@ import {
   InstalledRowsList,
   RowSkeletons,
   enabledStatus,
-} from "./installed-row";
+} from "../integrations/installed-row";
 
 /* Every skill the user has — store installs and hand-written ones — in one
    card. Store skills carry their listing's branding; custom skills get a
@@ -91,8 +91,8 @@ export function SkillsCard() {
     <>
       <section>
         <SettingsGroupHeader
-          title="Skills"
-          description="Instruction packs FES AI pulls in mid-chat. Installed from the store or written by you."
+          title="Your skills"
+          description="Chats use these on their own when they fit the question."
           control={
             editing === "new" ? undefined : (
               <Button
@@ -122,7 +122,7 @@ export function SkillsCard() {
           ) : empty ? (
             editing !== "new" && (
               <p className="p-4 text-sm text-muted-foreground">
-                No skills yet. Install one from the store or write your own.
+                No skills yet. Write one for something you often ask for.
               </p>
             )
           ) : (
@@ -220,7 +220,7 @@ export function SkillsCard() {
         message={
           confirming?.kind === "custom"
             ? "FES AI forgets how to do this, and the instructions are gone for good."
-            : "FES AI forgets how to do this. You can always reinstall it from the store."
+            : "FES AI forgets how to do this. You can always add it again."
         }
         confirmLabel="Remove"
         destructive

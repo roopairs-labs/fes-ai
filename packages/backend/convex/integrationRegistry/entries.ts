@@ -87,7 +87,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
   {
     id: "quickbooks",
     name: "QuickBooks",
-    description: "Customers, invoices, bills and payments.",
+    description: "Work with customers, invoices, bills and payments.",
     category: "Accounting",
     logo: { kind: "composio" },
     source: {
@@ -100,7 +100,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
   {
     id: "hubspot",
     name: "HubSpot",
-    description: "Contacts, companies, deals and tickets.",
+    description: "Work with contacts, companies, deals and tickets.",
     category: "CRM",
     logo: { kind: "composio" },
     source: {
@@ -113,7 +113,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
   {
     id: "salesforce",
     name: "Salesforce",
-    description: "Accounts, contacts, leads and opportunities.",
+    description: "Work with accounts, contacts, leads and opportunities.",
     category: "CRM",
     logo: { kind: "composio" },
     source: {
@@ -173,7 +173,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
   {
     id: "fmx",
     name: "FMX",
-    description: "Work requests, equipment, inventory and PMs.",
+    description: "Look up work requests, equipment, inventory and PMs.",
     category: "CMMS and facility",
     logo: { kind: "icon", icon: "clipboard" },
     source: { from: "vendor", why: "FMX runs its own MCP server, open to any app." },
@@ -184,7 +184,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
   {
     id: "limble",
     name: "Limble",
-    description: "Tasks, work orders, assets, parts and vendors.",
+    description: "Look up tasks, work orders, assets, parts and vendors.",
     category: "CMMS and facility",
     logo: { kind: "icon", icon: "tool" },
     source: {
@@ -195,7 +195,10 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     connect: {
       kind: "headers",
       url: "https://mcp.limblecmms.com/mcp",
-      headerKeys: ["Limble-Client-ID", "Limble-Client-Secret"],
+      fields: [
+        { key: "Limble-Client-ID", label: "Client ID" },
+        { key: "Limble-Client-Secret", label: "Client Secret" },
+      ],
     },
     note: "Paste the Client ID and Client Secret of a Limble API key (a Limble Super User creates these).",
   },

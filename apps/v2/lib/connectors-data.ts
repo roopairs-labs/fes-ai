@@ -1,27 +1,27 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { openAuthPopup } from "@/lib/integrations-data";
 
-/* Settings > Connectors: the curated Composio catalog, the user's
-   connections, and the actions on them. Every connector runs on Composio;
-   the backend lives in packages/backend/convex/connectors. */
+/* The apps on the Integrations page that connect through Composio: their
+   logos, the person's connections, and the actions on them. The backend lives
+   in packages/backend/convex/connectors. */
 
 export type ConnectorsOverview = FunctionReturnType<
   typeof api.connectors.overview.overview
 >;
 export type ConnectorCard = ConnectorsOverview["curated"][number];
-export type Connection = ConnectorsOverview["connections"][number];
-export type ConnectorStatus = Connection["status"];
 export type Revocation = ConnectorsOverview["revocations"][number];
 
+/** Undefined while loading, and for anyone signed out. */
 export function useConnectorsOverview(): ConnectorsOverview | undefined {
-  return useQuery(api.connectors.overview.overview, {});
+  const { isAuthenticated } = useConvexAuth();
+  return useQuery(api.connectors.overview.overview, isAuthenticated ? {} : "skip");
 }
 
 /** Refresh cached logos once per mount when the server says they're stale. */
@@ -73,7 +73,7 @@ export function useConnectorActions() {
   };
 }
 
-/** The "More" view: debounced search over Composio's whole catalog. Stale
+/** "More apps": debounced search over Composio's whole catalog. Stale
  *  answers are dropped so a slow early query can't overwrite a newer one. */
 export function useCatalogSearch(query: string, enabled: boolean) {
   const search = useAction(api.connectors.overview.searchCatalog);

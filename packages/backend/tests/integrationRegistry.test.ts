@@ -47,7 +47,9 @@ function problemsIn(entries: readonly IntegrationEntry[]): string[] {
     const address = addressOf(connect.url);
     if (address === null) say("address must be https");
     else listOnce("address", address);
-    if (connect.kind === "headers" && !connect.headerKeys.some((key) => key.trim())) say("no key names");
+    if (connect.kind === "headers" && !(connect.fields.length > 0 && connect.fields.every((f) => f.key.trim() && f.label.trim()))) {
+      say("no key names");
+    }
   }
   return problems;
 }
@@ -90,7 +92,17 @@ describe("an incomplete entry fails the check", () => {
     ],
     [
       "no key names",
-      { connect: { kind: "headers", url: "https://mcp.acme.test/mcp", headerKeys: [""] } },
+      { connect: { kind: "headers", url: "https://mcp.acme.test/mcp", fields: [{ key: "", label: "" }] } },
+      "acme: no key names",
+    ],
+    [
+      "key with no label",
+      { connect: { kind: "headers", url: "https://mcp.acme.test/mcp", fields: [{ key: "Acme-Key", label: " " }] } },
+      "acme: no key names",
+    ],
+    [
+      "nothing to paste",
+      { connect: { kind: "headers", url: "https://mcp.acme.test/mcp", fields: [] } },
       "acme: no key names",
     ],
     ["unusable id", { id: "Acme App" }, "Acme App: id must be lowercase letters, digits or hyphens"],

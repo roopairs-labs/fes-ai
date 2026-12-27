@@ -1,29 +1,15 @@
 "use client";
 
 import { IconChevronRight, IconCircleCheckFilled } from "@tabler/icons-react";
-import { AnimatePresence, motion, type Variants } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 
 import { IntegrationLogo } from "@/components/integration-logo";
+import { listExit, listItem, listStagger } from "@/lib/list-motion";
 import { VerifiedBadge } from "./verified-badge";
 
-/* The storefront grid: plain directory rows, two columns when there's
-   room — no wells, no rings, just a soft tint on hover. Listing-type-
-   agnostic — the browse tab feeds it integrations, the skills tab feeds
-   it skills; the trailing glyph tells the row's install story. */
-
-const listStagger: Variants = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.03 } },
-};
-
-const listItem: Variants = {
-  hidden: { opacity: 0, y: 4 },
-  show: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: 0.25, ease: [0.22, 0.61, 0.36, 1] },
-  },
-};
+/* Ready-made skills in Settings > Skills: plain directory rows, two columns
+   when there's room, just a soft tint on hover. The trailing glyph tells the
+   row's install story. */
 
 const trailingPop = {
   initial: { opacity: 0, scale: 0.5 },
@@ -63,11 +49,7 @@ export function StoreGrid({
           <motion.li
             layout
             variants={listItem}
-            exit={{
-              opacity: 0,
-              scale: 0.96,
-              transition: { duration: 0.15, ease: [0.22, 0.61, 0.36, 1] },
-            }}
+            exit={listExit}
             key={item.id}
             /* min-w-0 or the row refuses to shrink below its own min-content
                — a long description would widen the cell right off the page
