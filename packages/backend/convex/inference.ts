@@ -10,7 +10,6 @@ import {
   storeServerFile,
 } from "./uploads/ownership";
 import { hasFileOver } from "./uploads/storedSize";
-import { returnFreeMessage } from "./freeTier/usage";
 import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
 import { readCompactionSummary } from "./threadCompaction";
@@ -631,9 +630,7 @@ export const setAssistantStatus = internalMutation({
     // transaction as the status, so nothing can slip in between.
     if (!live) {
       const assistant = await ctx.db.get(assistantId);
-      if (!assistant) return;
-      if (status === "error") await returnFreeMessage(ctx, assistant.streamId);
-      await drainQueuedMessages(ctx, assistant.threadId);
+      if (assistant) await drainQueuedMessages(ctx, assistant.threadId);
     }
   },
 });

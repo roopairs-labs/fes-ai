@@ -97,8 +97,9 @@ export const sweepStuckAssistantTurns = internalMutation({
             ...phasePatch,
             updatedAt: now,
           });
-          await returnFreeMessage(ctx, message.streamId);
         }
+        // Nobody asked for it to end here, partial text or not.
+        await returnFreeMessage(ctx, message.streamId);
         reaped += 1;
         // A reaped locked reply is a transcript write: tabs holding the old
         // revision must not edit or retry against it unseen.

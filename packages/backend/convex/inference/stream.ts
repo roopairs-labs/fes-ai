@@ -697,6 +697,7 @@ export async function runAssistantTurn(
       internal.freeTier.usage.claimFreeMessage,
       {
         userId: customerId,
+        streamId,
         now: Date.now(),
         dailyLimit: freeTier.dailyLimit,
         globalDailyLimit: freeTier.globalDailyLimit,
@@ -3595,6 +3596,16 @@ export async function runAssistantTurn(
               finishReason,
               attempts: repair.attempts,
             });
+            // The reply settles as complete, with a line saying it came back
+            // empty, so failTurnForStream never gives the message back.
+            if (freeTier) {
+              await bestEffort(
+                "free message return",
+                runMutation(internal.freeTier.usage.returnForStream, {
+                  streamId,
+                }),
+              );
+            }
           }
           await bestEffort(
             "empty reply analytics",

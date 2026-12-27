@@ -134,9 +134,8 @@ export async function returnFreeMessage(
   await addToCounter(ctx, day, GLOBAL_COUNTER, -1);
 }
 
-/** returnFreeMessage for the turn itself, when the model came back empty and
- *  the reply settles as complete with a line saying so. */
-export const returnEmptyReply = internalMutation({
+/** returnFreeMessage for the turn's own action. */
+export const returnForStream = internalMutation({
   args: { streamId: v.string() },
   returns: v.null(),
   handler: async (ctx, { streamId }) => {
