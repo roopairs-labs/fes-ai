@@ -37,6 +37,7 @@ const SHARED: Readonly<Record<string, Shared>> = {
   "membership/invites:revoke": { by: ADMINS, changes: "invites: changed" },
   "membership/members:remove": { by: ADMINS, changes: "memberships: changed" },
   "membership/members:setRole": { by: ["owner"], changes: "memberships: changed" },
+  "membership/workspaceSettings:rename": { by: ADMINS, changes: "workspaces: changed" },
   "procurement:transition": { by: ADMINS, changes: "purchaseOrders: changed" },
   "serviceRequests/requests:cancel": { by: ADMINS, changes: "serviceRequests: changed" },
   // The caller's own access request.
