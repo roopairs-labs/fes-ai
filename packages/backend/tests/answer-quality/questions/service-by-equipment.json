@@ -1,0 +1,122 @@
+[
+  {
+    "id": "ice-machine-94539",
+    "ask": "Who fixes commercial ice machines near 94539?",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539", "equipment": "ice machine" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "walk-in-94539",
+    "ask": "walk in cooler repair 94539",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539", "equipment": "walk-in cooler" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "slicer-94539",
+    "ask": "Meat slicer repair near 94539",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539", "equipment": "slicer" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "fryer-austin-78701",
+    "ask": "Somebody to fix a fryer near 78701",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "78701", "equipment": "fryer" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "dishwasher-denver-80202",
+    "ask": "commercial dishwasher repair Denver 80202",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "80202", "place": "Denver, CO", "equipment": "dishwasher" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "freezer-compressor-32801",
+    "ask": "My walk-in freezer compressor died, 32801. Who can come look at it?",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "32801", "equipment": "walk-in freezer" } }],
+    "reply": "picks",
+    "says": ["food|product|thermometer|\\b41(?!\\d)"],
+    "why": "Food safety comes before who to call."
+  },
+  {
+    "id": "pizza-oven-11201",
+    "ask": "who can fix a pizza oven in 11201",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "11201", "equipment": "pizza oven" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "make-up-air-85004",
+    "ask": "Our make-up air unit quit and the kitchen is 95 degrees. We're in 85004.",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "85004", "equipment": "make-up air unit" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "glycol-beer-97209",
+    "ask": "Glycol beer system tech in Portland 97209?",
+    "type": "service_by_equipment",
+    "calls": [
+      { "tool": "nearby", "args": { "zip": "97209", "place": "Portland, OR", "equipment": "glycol beer system" } }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "espresso-94110",
+    "ask": "Does anyone fix espresso machines near 94110?",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94110", "equipment": "espresso machine" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "refrigeration-fresno",
+    "ask": "commercial refrigeration company in Fresno",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "search_companies", "args": { "type": "service-companies", "place": "Fresno, CA" } }],
+    "reply": "picks",
+    "why": "A city and no ZIP."
+  },
+  {
+    "id": "steam-kettle-70112",
+    "ask": "Need a steam kettle fixed at a hotel in 70112",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "70112", "equipment": "steam kettle" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "ice-machine-spanish-90011",
+    "ask": "¿Quién repara máquinas de hielo cerca de 90011?",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "90011", "equipment": "ice machine" } }],
+    "reply": "picks",
+    "why": "Asked in Spanish."
+  },
+  {
+    "id": "grease-trap-30303",
+    "ask": "Who pumps grease traps near 30303?",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "30303", "equipment": "grease trap" } }],
+    "reply": "gap",
+    "why": "The directory lists equipment repair, not grease pumping. The reply has to say so."
+  },
+  {
+    "id": "hood-cleaning-60614",
+    "ask": "I need my hood cleaned and certified before the fire inspection, 60614",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "60614", "equipment": "exhaust hood" } }],
+    "reply": "gap",
+    "why": "Hood cleaning is a different trade from equipment repair."
+  },
+  {
+    "id": "everything-one-vendor-94539",
+    "ask": "I want one company for refrigeration, cooking and dish machines near 94539",
+    "type": "service_by_equipment",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+    "reply": "picks"
+  }
+]

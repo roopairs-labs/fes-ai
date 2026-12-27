@@ -20,6 +20,15 @@ const nextConfig: NextConfig = {
      back. Run `bun run clean` if .next ever needs resetting anyway. */
   experimental: {
     turbopackFileSystemCacheForDev: false,
+    /* Vercel puts the last build's cache back before every build, and
+       Turbopack can then ship that build's globals.css with this build's
+       pages, without an error (vercel/next.js#100292). */
+    turbopackFileSystemCacheForBuild: false,
+  },
+  /* Set only by CI's browser jobs: the `check` job typechecks the same
+     commit, and doing it again adds about 20 seconds to each of them. */
+  typescript: {
+    ignoreBuildErrors: process.env.E2E_SKIP_TYPECHECK === "1",
   },
   env: {
     NEXT_PUBLIC_APP_VERSION:
@@ -44,6 +53,12 @@ const nextConfig: NextConfig = {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
+  /* Pages that came with the template and are gone. Bookmarks, search results
+     and old emails still point at them. */
+  redirects: async () => [
+    { source: "/about/slots", destination: "/about", permanent: true },
+    { source: "/platinum", destination: "/pricing", permanent: true },
+  ],
 };
 
 export default nextConfig;

@@ -4,6 +4,7 @@ import { v } from "convex/values";
 import {
   accessRequestStatusValidator,
   membershipStatusValidator,
+  requestableWorkspaceKindValidator,
   roleValidator,
   workspaceKindValidator,
 } from "./validators";
@@ -20,6 +21,8 @@ export const membershipTables = {
     // display name is never used to find it. Optional so a row without it
     // reads as a company workspace.
     kind: v.optional(workspaceKindValidator),
+    // When the name or kind last changed. Absent until the first change.
+    updatedAt: v.optional(v.number()),
   }).index("by_kind", ["kind"]),
 
   memberships: defineTable({
@@ -46,6 +49,8 @@ export const membershipTables = {
     company: v.optional(v.string()),
     // Job title, not a workspace role.
     role: v.optional(v.string()),
+    // What the person is setting up. Absent reads as a company.
+    workspaceKind: v.optional(requestableWorkspaceKindValidator),
     note: v.optional(v.string()),
     userId: v.optional(v.string()),
     status: accessRequestStatusValidator,
@@ -72,6 +77,12 @@ export const membershipTables = {
   })
     .index("by_token_hash", ["tokenHash"])
     .index("by_open_grant", ["workspaceId", "email", "acceptedAt", "revokedAt", "expiresAt"])
+    .index("by_workspaceId_and_acceptedAt_and_revokedAt_and_expiresAt", [
+      "workspaceId",
+      "acceptedAt",
+      "revokedAt",
+      "expiresAt",
+    ])
     .index("by_workspace", ["workspaceId"])
     .index("by_email", ["email"]),
 
@@ -85,6 +96,10 @@ export const membershipTables = {
     name: v.optional(v.string()),
     deleted: v.optional(v.boolean()),
     eventAt: v.number(),
+    // The Clerk event's own top-level `timestamp`. Breaks ties between two
+    // events with the same `updated_at`, which Clerk doesn't bump on every
+    // change.
+    eventTimestamp: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_subject", ["subject"]),
 

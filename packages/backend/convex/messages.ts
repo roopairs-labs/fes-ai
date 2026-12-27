@@ -9,6 +9,7 @@ import {
 import { components, internal } from "./_generated/api";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
+import { isApproved } from "./integrationListing";
 import { drainQueuedMessages } from "./messageQueue";
 import {
   editedRowProblem,
@@ -219,9 +220,10 @@ async function hydrateIntegrationMentions(
   return await Promise.all(
     mentions.map(async (mention) => {
       const server = await getCachedDocument(ctx, cache, mention.serverId);
-      const listing = server?.integrationId
+      const row = server?.integrationId
         ? await getCachedDocument(ctx, cache, server.integrationId)
         : null;
+      const listing = row && isApproved(row) ? row : null;
       return {
         ...mention,
         logoUrl: listing?.logoId
@@ -844,6 +846,8 @@ export const getStreamBody = queryGeneric({
     if (!message || message.userId !== userId) {
       throw new Error("Stream not found");
     }
+    // A sealed reply reads only from its row.
+    if (message.sealed) return { text: "", status: "done" as const };
 
     return await persistentTextStreaming.getStreamBody(
       ctx,

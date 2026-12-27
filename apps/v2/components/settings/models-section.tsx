@@ -1,20 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { IconArchive, IconChevronDown } from "@tabler/icons-react";
 
 import { filterModels, ModelFilterMenu } from "@/components/model-filter-menu";
 import { ModelGlyph } from "@/components/model-glyph";
+import { Disclosure } from "@/components/ui/disclosure";
+import { useCoarsePointer } from "@/lib/coarse-pointer";
 import { useModelAccess } from "@/lib/model-access";
 import { useComposerModels } from "@/lib/model-catalog";
 import { useModelFavorites } from "@/lib/model-favorites";
 import { searchModels } from "@/lib/model-search";
 import type { ComposerModel } from "@/lib/models";
+import { revealInPane } from "@/lib/reveal";
+import { useFreeTier } from "@/lib/use-free-tier";
+import { useKeySection } from "@/lib/use-key-section";
 import { ToggleSwitch } from "../toggle-switch";
+import { FreeModelNote } from "./free-model-note";
 import { ModelKeyCard } from "./model-key-card";
 import {
   SettingsCard,
-  SettingsGroupHeader,
   SettingsHeader,
   SettingsRow,
   SettingsSearchRow,
@@ -22,11 +27,11 @@ import {
 
 function capabilityBlurb(model: ComposerModel): string {
   const bits = [
-    model.imageOutput ? "paints pictures" : null,
+    model.imageOutput ? "makes images" : null,
     model.vision ? "sees images" : null,
     model.files ? "reads files" : null,
     model.thinkingLevels.some((level) => level !== "none")
-      ? "can think hard"
+      ? "can think longer"
       : null,
   ].filter((bit): bit is string => bit !== null);
 
@@ -34,10 +39,59 @@ function capabilityBlurb(model: ComposerModel): string {
   return blurb.charAt(0).toUpperCase() + blurb.slice(1);
 }
 
+/* Settings > Models: which models the chat's menu offers, then the person's
+   own OpenRouter key under Advanced. */
 export function ModelsSection() {
+  const { isPaid } = useModelAccess();
+  const freeTier = useFreeTier(isPaid);
+  const { key, open, goToKey, setOpen, openAtKey } = useKeySection();
+  const keyCard = useRef<HTMLDivElement>(null);
+  const keyInput = useRef<HTMLInputElement>(null);
+  /* Focusing a field on a phone throws the keyboard over the page, and most
+     people have to go and get a key first. */
+  const coarsePointer = useCoarsePointer();
+
+  const showKey = () => {
+    if (keyCard.current) revealInPane(keyCard.current);
+    if (!coarsePointer) keyInput.current?.focus({ preventScroll: true });
+  };
+
+  return (
+    <>
+      <SettingsHeader
+        title="Models"
+        description="Choose which models show in the chat's model menu. Search there to find the rest."
+      />
+      <FreeModelNote
+        show={freeTier !== null}
+        status={key?.status}
+        onGoToKey={open ? showKey : openAtKey}
+      />
+      <ModelList isPaid={isPaid} />
+      <div className="mt-4">
+        <Disclosure
+          title="Advanced"
+          description={
+            key
+              ? `Your OpenRouter key, ending in ${key.last4}`
+              : "Use your own OpenRouter key"
+          }
+          open={open}
+          onOpenChange={setOpen}
+          onOpened={goToKey ? showKey : undefined}
+        >
+          <div ref={keyCard}>
+            <ModelKeyCard inputRef={keyInput} />
+          </div>
+        </Disclosure>
+      </div>
+    </>
+  );
+}
+
+function ModelList({ isPaid }: { isPaid: boolean | null }) {
   const models = useComposerModels();
   const { favorites, toggleFavorite } = useModelFavorites();
-  const { isPaid } = useModelAccess();
   const [query, setQuery] = useState("");
   const [provider, setProvider] = useState<string | null>(null);
   const [capabilities, setCapabilities] = useState<ReadonlySet<string>>(
@@ -72,66 +126,55 @@ export function ModelsSection() {
         <ToggleSwitch
           checked={favorites.has(model.key)}
           onCheckedChange={() => toggleFavorite(model.key)}
-          aria-label={`Show ${model.name} in the quick picker`}
+          aria-label={`Show ${model.name} in the model menu`}
         />
       }
     />
   );
 
   return (
-    <>
-      <SettingsHeader
-        title="Models"
-        description="Connect your model key and pick the models you want close at hand."
+    <SettingsCard>
+      <SettingsSearchRow
+        value={query}
+        onChange={setQuery}
+        placeholder="Search models…"
+        trailing={
+          <ModelFilterMenu
+            models={visibleModels}
+            provider={provider}
+            onProviderChange={setProvider}
+            capabilities={capabilities}
+            onCapabilitiesChange={setCapabilities}
+          />
+        }
       />
-      <ModelKeyCard />
-      <SettingsGroupHeader
-        title="Quick picker"
-        description="Choose which models show up in the composer's quick picker."
-      />
-      <SettingsCard>
-        <SettingsSearchRow
-          value={query}
-          onChange={setQuery}
-          placeholder="Search models…"
-          trailing={
-            <ModelFilterMenu
-              models={visibleModels}
-              provider={provider}
-              onProviderChange={setProvider}
-              capabilities={capabilities}
-              onCapabilitiesChange={setCapabilities}
-            />
-          }
-        />
-        {shownModels.map(modelRow)}
-        {legacyModels.length > 0 && (
-          <button
-            type="button"
-            aria-expanded={legacyOpen}
-            onClick={() => setLegacyOpen((prev) => !prev)}
-            className="flex h-11 w-full cursor-pointer items-center gap-2.5 px-4 text-sm text-muted-foreground transition-colors duration-100 hover:text-foreground"
-          >
-            <IconArchive size={16} className="shrink-0" />
-            {legacyModels.length} legacy{" "}
-            {legacyModels.length === 1 ? "model" : "models"}
-            <IconChevronDown
-              size={15}
-              className={`ml-auto shrink-0 transition-[rotate] duration-150 ${
-                legacyOpen ? "rotate-180" : ""
-              }`}
-            />
-          </button>
-        )}
-        {legacyOpen && legacyModels.map(modelRow)}
-        {shownModels.length === 0 && legacyModels.length === 0 && (
-          <p className="p-4 text-sm text-muted-foreground">
-            {needle
-              ? `No models match “${query.trim()}”.`
-              : "No models wear all those filters."}
-          </p>
-        )}
-      </SettingsCard>
-    </>
+      {shownModels.map(modelRow)}
+      {legacyModels.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={legacyOpen}
+          onClick={() => setLegacyOpen((prev) => !prev)}
+          className="flex h-11 w-full cursor-pointer items-center gap-2.5 px-4 text-sm text-muted-foreground transition-colors duration-100 hover:text-foreground"
+        >
+          <IconArchive size={16} className="shrink-0" />
+          {legacyModels.length} older{" "}
+          {legacyModels.length === 1 ? "model" : "models"}
+          <IconChevronDown
+            size={15}
+            className={`ml-auto shrink-0 transition-[rotate] duration-150 ${
+              legacyOpen ? "rotate-180" : ""
+            }`}
+          />
+        </button>
+      )}
+      {legacyOpen && legacyModels.map(modelRow)}
+      {shownModels.length === 0 && legacyModels.length === 0 && (
+        <p className="p-4 text-sm text-muted-foreground">
+          {needle
+            ? `No models match “${query.trim()}”.`
+            : "No models match those filters."}
+        </p>
+      )}
+    </SettingsCard>
   );
 }

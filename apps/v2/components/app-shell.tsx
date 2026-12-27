@@ -14,6 +14,7 @@ import { clearThreadMessageCache } from "@/lib/message-cache";
 import { paneFlip } from "@/lib/motion";
 import { SECTION_TITLES } from "@/lib/settings-sections";
 import { useThreadPaging, useThreadSummary, useThreads } from "@/lib/threads";
+import { useDeviceContextReport } from "@/lib/use-device-context";
 import { useView } from "@/lib/view";
 import { ChatView } from "./chat-view";
 import { SectionErrorBoundary } from "./errors/section-error-boundary";
@@ -236,6 +237,7 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
                 : null;
   useWarmAwayFace();
   const { isAuthenticated } = useConvexAuth();
+  useDeviceContextReport(isAuthenticated);
   /* Shares the sidebar's subscription — no extra wire traffic. */
   const threads = useThreads(isAuthenticated);
   const { exhausted: allThreadsLoaded } = useThreadPaging(isAuthenticated);

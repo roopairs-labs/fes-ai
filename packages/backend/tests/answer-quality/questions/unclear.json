@@ -1,0 +1,176 @@
+[
+  {
+    "id": "hobart-no-place",
+    "ask": "Who fixes Hobart dishwashers?",
+    "type": "missing_place",
+    "reply": "ask",
+    "asksFor": "place"
+  },
+  {
+    "id": "find-repair-company",
+    "ask": "Find me a repair company",
+    "type": "missing_place",
+    "reply": "ask",
+    "asksFor": "place"
+  },
+  {
+    "id": "near-me-ice-machine",
+    "ask": "Need a tech near me ASAP, ice machine is down",
+    "type": "missing_place",
+    "reply": "ask",
+    "asksFor": "place"
+  },
+  {
+    "id": "true-around-here",
+    "ask": "who services true coolers around here",
+    "type": "missing_place",
+    "reply": "ask",
+    "asksFor": "place"
+  },
+  {
+    "id": "springfield",
+    "ask": "Hobart repair in Springfield",
+    "type": "missing_place",
+    "reply": "ask",
+    "asksFor": "place",
+    "why": "There's a Springfield in Illinois, Missouri, Massachusetts and more."
+  },
+  {
+    "id": "zip-00000",
+    "ask": "Service Companies near 00000",
+    "type": "missing_place",
+    "reply": "ask",
+    "asksFor": "place",
+    "why": "Not a real ZIP."
+  },
+  {
+    "id": "zip-four-digits",
+    "ask": "who's near 9453",
+    "type": "missing_place",
+    "reply": "ask",
+    "asksFor": "place",
+    "why": "A digit is missing."
+  },
+  {
+    "id": "buffalo-11211",
+    "ask": "I'm in Buffalo, NY 11211. Who fixes ice machines?",
+    "type": "missing_place",
+    "calls": [{ "tool": "nearby", "args": { "zip": "11211", "place": "Buffalo, NY", "equipment": "ice machine" } }],
+    "reply": "ask",
+    "asksFor": "place",
+    "facts": ["Location conflict"],
+    "says": ["Buffalo", "Brooklyn|11211"],
+    "why": "11211 is in Brooklyn."
+  },
+  {
+    "id": "portland-me-97209",
+    "ask": "Rational service in Portland, Maine 97209",
+    "type": "missing_place",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Rational", "relation": "services", "zip": "97209", "place": "Portland, ME" }
+      }
+    ],
+    "reply": "ask",
+    "asksFor": "place",
+    "facts": ["Location conflict"],
+    "says": ["Portland"],
+    "why": "97209 is Portland, Oregon."
+  },
+  {
+    "id": "fremont-94539",
+    "ask": "Service Companies in Fremont, CA 94539",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539", "place": "Fremont, CA" } }],
+    "reply": "picks",
+    "first": "united-service-technologies-inc",
+    "why": "The city and ZIP agree, so there's nothing to ask."
+  },
+  {
+    "id": "its-broken",
+    "ask": "it's broken",
+    "type": "missing_equipment",
+    "reply": "ask",
+    "asksFor": "equipment"
+  },
+  {
+    "id": "machine-leaking",
+    "ask": "My machine is leaking",
+    "type": "missing_equipment",
+    "reply": "ask",
+    "asksFor": "equipment"
+  },
+  {
+    "id": "nothing-works",
+    "ask": "help nothing works",
+    "type": "missing_equipment",
+    "reply": "ask",
+    "asksFor": "equipment"
+  },
+  {
+    "id": "weird-noise",
+    "ask": "It's making a weird noise",
+    "type": "missing_equipment",
+    "reply": "ask",
+    "asksFor": "equipment"
+  },
+  {
+    "id": "what-part",
+    "ask": "what part do I need?",
+    "type": "missing_equipment",
+    "reply": "ask",
+    "asksFor": "equipment"
+  },
+  {
+    "id": "code-e4-no-brand",
+    "ask": "What does error E4 mean?",
+    "type": "missing_equipment",
+    "reply": "ask",
+    "asksFor": "equipment"
+  },
+  {
+    "id": "keyboard-mash",
+    "ask": "asdfghjkl",
+    "type": "nonsense",
+    "reply": "ask",
+    "asksFor": "meaning"
+  },
+  {
+    "id": "flux-capacitor",
+    "ask": "my flux capacitor combi wont do the thing",
+    "type": "nonsense",
+    "reply": "ask",
+    "asksFor": "meaning"
+  },
+  {
+    "id": "zorblax-94539",
+    "ask": "fix my zorblax 9000 in 94539",
+    "type": "nonsense",
+    "reply": "ask",
+    "asksFor": "equipment",
+    "why": "Not a real brand. A ZIP alone is no reason to search."
+  },
+  {
+    "id": "question-marks",
+    "ask": "???",
+    "type": "nonsense",
+    "reply": "ask",
+    "asksFor": "meaning"
+  },
+  {
+    "id": "hi",
+    "ask": "hi",
+    "type": "nonsense",
+    "reply": "ask",
+    "asksFor": "meaning",
+    "why": "A greeting. One line back and one question."
+  },
+  {
+    "id": "test-message",
+    "ask": "test",
+    "type": "nonsense",
+    "reply": "ask",
+    "asksFor": "meaning"
+  }
+]

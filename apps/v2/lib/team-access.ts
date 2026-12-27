@@ -134,6 +134,8 @@ export type InviteState =
   | "ready"
   | "sign_in"
   | "wrong_email"
+  | "other_workspace"
+  | "seat_taken"
   | "expired"
   | "used"
   | "revoked"
@@ -142,6 +144,8 @@ export type InviteState =
 
 const ACCEPT_ERROR_STATES: Record<string, InviteState> = {
   INVITE_EMAIL_MISMATCH: "wrong_email",
+  ALREADY_IN_WORKSPACE: "other_workspace",
+  EMAIL_SEAT_TAKEN: "seat_taken",
   INVITE_USED: "used",
   INVITE_REVOKED: "revoked",
   INVITE_EXPIRED: "expired",
@@ -160,26 +164,34 @@ export function inviteStateForAcceptError(error: unknown): InviteState | null {
 export function inviteState({
   preview,
   signedIn,
+  confirmed = true,
   accepted = false,
   unavailable = false,
   acceptFailure = null,
 }: {
   preview: InvitePreview | null | undefined;
-  signedIn: boolean;
+  /** By Clerk; undefined until it has loaded. */
+  signedIn: boolean | undefined;
+  /** Convex has confirmed the sign-in too, a moment later; accept needs it. */
+  confirmed?: boolean;
   accepted?: boolean;
-  /** The preview failed or is taking too long to load. */
+  /** Something failed or is taking too long to load. */
   unavailable?: boolean;
   acceptFailure?: InviteState | null;
 }): InviteState {
+  const waiting = unavailable ? "unavailable" : "loading";
   if (accepted) return "accepted";
-  if (preview === undefined) return unavailable ? "unavailable" : "loading";
+  if (preview === undefined) return waiting;
   if (preview === null) return "missing";
   if (preview.status === "expired") return "expired";
-  if (preview.status === "accepted" || preview.status === "used") return "used";
   if (preview.status === "revoked") return "revoked";
+  // From here on the face depends on who is looking.
+  if (signedIn === undefined) return waiting;
+  if (preview.status === "accepted" || preview.status === "used") return "used";
   if (preview.status !== "valid" && preview.status !== "pending") return "missing";
   if (!signedIn) return "sign_in";
-  return acceptFailure ?? "ready";
+  if (acceptFailure) return acceptFailure;
+  return unavailable && !confirmed ? "unavailable" : "ready";
 }
 
 /** The backend sends the invite email masked; mask it here only if not. */
@@ -187,21 +199,73 @@ export function displayInviteEmail(email: string): string {
   return email.includes("*") ? email : maskEmail(email);
 }
 
-export const INVITE_COPY: Record<Exclude<InviteState, "loading" | "ready" | "sign_in">, { title: string; body: string }> = {
-  missing: { title: "Invite not found", body: "This invite link isn't valid. Ask the person who invited you for a new one." },
-  expired: { title: "This invite expired", body: "Ask the person who invited you to send a new link." },
-  used: { title: "This invite was already used", body: "If that was you, sign in to open FES AI." },
-  revoked: { title: "This invite was cancelled", body: "Ask the person who invited you for a new link." },
+/** What the button on a face does. "home" is the front door, for someone who
+ *  may not be on a team; "open" is for someone who is. */
+export type InviteAction = "open" | "home" | "sign_in" | "switch_account" | "retry";
+type InviteFace = { title: string; body: string; action: InviteAction };
+type InviteFaceState = Exclude<InviteState, "loading" | "ready" | "sign_in">;
+
+const INVITE_FACES: Record<InviteFaceState, InviteFace> = {
+  missing: {
+    title: "Invite not found",
+    body: "This invite link isn't valid. Ask the person who invited you for a new one.",
+    action: "home",
+  },
+  expired: {
+    title: "This invite expired",
+    body: "Ask the person who invited you to send a new link.",
+    action: "home",
+  },
+  used: {
+    title: "This invite was already used",
+    body: "If that was you, sign in to open FES AI.",
+    action: "sign_in",
+  },
+  revoked: {
+    title: "This invite was cancelled",
+    body: "Ask the person who invited you for a new link.",
+    action: "home",
+  },
   wrong_email: {
     title: "Wrong account",
-    body: "This invite is for a different email. Sign out and sign in with the invited email.",
+    body: "This invite is for a different email. Switch to the account with the invited email to join.",
+    action: "switch_account",
   },
-  accepted: { title: "You're in", body: "Welcome to the team." },
-  unavailable: { title: "Couldn't load this invite", body: "Check your connection and refresh to try again." },
+  other_workspace: {
+    title: "You're already in another workspace",
+    body: "You can be in one workspace at a time. Leave yours first, then open this link again.",
+    action: "open",
+  },
+  seat_taken: {
+    title: "This email already has a seat",
+    body: "Another account with your email is in this workspace. Switch to it, or ask an admin to remove it and try again.",
+    action: "switch_account",
+  },
+  accepted: { title: "You're in", body: "Welcome to the team.", action: "open" },
+  unavailable: {
+    title: "Couldn't load this invite",
+    body: "Check your connection and try again.",
+    action: "retry",
+  },
 };
 
-/** The used face for someone already signed in. */
-export const USED_SIGNED_IN_BODY = "If that was you, open FES AI to continue.";
+/** What a face says and leads to, given who is looking. */
+export function inviteFace(
+  state: InviteFaceState,
+  { signedIn, accountEmail }: { signedIn: boolean; accountEmail?: string | null },
+): InviteFace {
+  const face = INVITE_FACES[state];
+  if (state === "used" && signedIn) {
+    return { ...face, body: "If that was you, open FES AI to continue.", action: "open" };
+  }
+  if (state === "wrong_email" && accountEmail) {
+    return {
+      ...face,
+      body: `You're signed in as ${accountEmail}. Switch to the account with the invited email to join.`,
+    };
+  }
+  return face;
+}
 
 /** The thread a request was made from, read off the current URL. */
 export function threadIdFromPath(pathname: string): string | null {

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { withAgentPrompt } from "../convex/agentKit/policy";
-import { STARTER_AGENTS } from "../convex/agentKit/starters";
+import { findStarterAgent, STARTER_AGENTS } from "../convex/agentKit/starters";
 import {
   buildLockedSystemPrompt,
   buildSystemPrompt,
@@ -36,6 +36,18 @@ for (const [mode, build] of Object.entries(BUILDERS)) {
     expect(prompt).toContain(WARRANTY_SYSTEM_INSTRUCTION);
   });
 }
+
+/* Equipment Help listed "gas valve position" as a safe check and answered a
+   gas smell with "make it safe", after the rules that say leave and touch
+   nothing. An agent's own text comes last, so it has to agree with them. */
+test("Equipment Help offers no gas part as a safe check and points back to the emergency rules", () => {
+  const { instructions } = findStarterAgent("starter:equipment-help")!;
+  const safeChecks = instructions.match(/Only suggest checks[^.]*\./)?.[0];
+  expect(safeChecks).toMatch(/breaker/i);
+  expect(safeChecks).not.toMatch(/\b(gas|valves?|pilots?|burners?|refrigerant)\b/i);
+  expect(instructions).toMatch(/gas smell[^.]*follow the emergency safety rules above word for word/i);
+  expect(instructions).not.toMatch(/make it safe/i);
+});
 
 test("the locked prompt still says it is locked with no tools", () => {
   const prompt = buildLockedSystemPrompt("Pat");

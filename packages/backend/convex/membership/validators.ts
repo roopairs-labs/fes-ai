@@ -46,7 +46,17 @@ export const inviteStatusValidator = v.union(
   v.literal("revoked"),
 );
 
+/** Every kind a workspace can be stored as. A row without one is a company. */
 export const workspaceKindValidator = v.union(
   v.literal("platform"),
   v.literal("company"),
+  v.literal("brand"),
+  v.literal("personal"),
+);
+
+/** The kinds a person can set up. The platform workspace is never requested. */
+export const requestableWorkspaceKindValidator = v.union(
+  v.literal("company"),
+  v.literal("brand"),
+  v.literal("personal"),
 );
