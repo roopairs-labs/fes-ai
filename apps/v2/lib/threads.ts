@@ -3,8 +3,12 @@
 import {
   createContext,
   createElement,
+  memo,
+  useCallback,
   useContext,
+  useLayoutEffect,
   useMemo,
+  useState,
   type ReactNode,
 } from "react";
 import type { OptimisticLocalStore } from "convex/browser";
@@ -19,6 +23,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
+import { SectionErrorBoundary } from "@/components/errors/section-error-boundary";
 import {
   loadedRows,
   mergeThreadRows,
@@ -74,6 +79,10 @@ type ThreadListState = {
   /** Every page is loaded, so `rows` is the whole (non-incognito) history. */
   exhausted: boolean;
   loadMore: () => void;
+  /** The listing failed. `rows` keeps what had loaded before that, if
+   *  anything, and `retry` asks again. */
+  failed: boolean;
+  retry: () => void;
 };
 
 const DISABLED_LIST: ThreadListState = {
@@ -81,6 +90,8 @@ const DISABLED_LIST: ThreadListState = {
   canLoadMore: false,
   exhausted: false,
   loadMore: () => {},
+  failed: false,
+  retry: () => {},
 };
 
 function useThreadListSubscription(enabled: boolean): ThreadListState {
@@ -97,6 +108,7 @@ function useThreadListSubscription(enabled: boolean): ThreadListState {
   return useMemo(() => {
     if (!enabled) return DISABLED_LIST;
     return {
+      ...DISABLED_LIST,
       rows:
         status === "LoadingFirstPage" || pinned === undefined
           ? undefined
@@ -111,14 +123,70 @@ function useThreadListSubscription(enabled: boolean): ThreadListState {
 /* One paginated subscription for the whole app frame. `usePaginatedQuery`
    gives every caller its own page ids, so without this each sidebar piece
    (list, search, prefetcher, sync dot, share menu, shell) would subscribe
-   to the listing separately. */
+   to the listing separately.
+
+   It sits beside the app, in a boundary of its own, not above it: Convex
+   throws a failed query into the render, and from above that replaced the
+   whole page over a chat list. */
 const ThreadListContext = createContext<ThreadListState | null>(null);
 
 export function ThreadsProvider({ children }: { children?: ReactNode }) {
   const { isAuthenticated } = useConvexAuth();
-  const value = useThreadListSubscription(isAuthenticated);
-  return createElement(ThreadListContext.Provider, { value }, children);
+  const [list, setList] = useState(DISABLED_LIST);
+  const [attempt, setAttempt] = useState(0);
+  /* Rows already on screen stay there while the listing loads again. */
+  const onChange = useCallback(
+    (next: ThreadListState) =>
+      setList((last) =>
+        next === DISABLED_LIST
+          ? next
+          : { ...next, rows: next.rows ?? last.rows },
+      ),
+    [],
+  );
+  const onError = useCallback(
+    () =>
+      setList((last) => ({
+        ...DISABLED_LIST,
+        rows: last.rows,
+        failed: true,
+        retry: () => setAttempt((count) => count + 1),
+      })),
+    [],
+  );
+  return createElement(
+    ThreadListContext.Provider,
+    { value: list },
+    createElement(
+      SectionErrorBoundary,
+      {
+        label: "Chat history",
+        variant: "silent",
+        /* Signing out clears a failure too, and the rows it kept. */
+        resetKey: `${isAuthenticated}:${attempt}`,
+        onError,
+      },
+      createElement(ThreadListSubscription, {
+        enabled: isAuthenticated,
+        onChange,
+      }),
+    ),
+    children,
+  );
 }
+
+const ThreadListSubscription = memo(function ThreadListSubscription({
+  enabled,
+  onChange,
+}: {
+  enabled: boolean;
+  onChange: (list: ThreadListState) => void;
+}) {
+  const list = useThreadListSubscription(enabled);
+  /* Before paint, so the rows land in the frame they arrived in. */
+  useLayoutEffect(() => onChange(list), [list, onChange]);
+  return null;
+});
 
 /* The shared listing when a ThreadsProvider is above, otherwise (a page
    outside the app frame) its own subscription. */
@@ -137,20 +205,23 @@ function useThreadList(enabled: boolean): ThreadListState {
    reply streaming in doesn't hand this list a new identity thirty times a
    second and re-render every row that reads it. */
 export function useThreads(enabled: boolean): ThreadSummary[] | undefined {
-  const { rows } = useThreadList(enabled);
+  const { rows, failed } = useThreadList(enabled);
   const pendingDeleteIds = usePendingDeleteIds();
   return useMemo(() => {
-    if (!rows) return undefined;
+    /* A listing that failed counts as loaded, so nothing waits on it. */
+    if (!rows) return failed ? [] : undefined;
     return rows
       .filter((thread) => !pendingDeleteIds.has(thread.id))
       .sort(compareThreads);
-  }, [rows, pendingDeleteIds]);
+  }, [rows, failed, pendingDeleteIds]);
 }
 
-/* Paging controls for the sidebar's infinite scroll. */
+/* Paging controls for the sidebar's infinite scroll, and the way back when
+   the listing failed. */
 export function useThreadPaging(enabled: boolean) {
-  const { canLoadMore, exhausted, loadMore } = useThreadList(enabled);
-  return { canLoadMore, exhausted, loadMore };
+  const { canLoadMore, exhausted, loadMore, failed, retry } =
+    useThreadList(enabled);
+  return { canLoadMore, exhausted, loadMore, failed, retry };
 }
 
 /* Threads per page when an open folder pages its own contents. */

@@ -6,6 +6,7 @@ import { useConvexAuth } from "convex/react";
 import { AnimatePresence } from "motion/react";
 
 import { AnimatedItem } from "./animated-item";
+import { SectionErrorFallback } from "./errors/section-error-boundary";
 import { endThreadDrag, getThreadDrag, useFolders } from "@/lib/folders";
 import {
   cachedFolderToSummary,
@@ -44,7 +45,10 @@ import { ThreadRow } from "./thread-row";
    navigable immediately — and the live query replaces it silently in the
    background; threads that arrived since grow in through AnimatedItem.
    The skeleton only ever shows on a truly-first visit with nothing
-   cached (plus the pre-hydration boot-script silhouette). */
+   cached (plus the pre-hydration boot-script silhouette).
+
+   When the listing fails, a notice with a way to retry sits on top and the
+   rows we do have stay clickable under it. */
 
 /* Hits ThreadListSkeleton's generic-bones branch on cache-less loads. */
 const EMPTY_SNAPSHOT: ThreadListSnapshot = { threads: [], folders: [] };
@@ -67,10 +71,14 @@ const MAX_REACH_FOR_ACTIVE = 10 * PAGE_SIZE;
 export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const { user } = useUser();
-  const threads = useThreads(isAuthenticated);
+  const loadedThreads = useThreads(isAuthenticated);
   /* The listing is paged on the server too: as the DOM window nears the
      end of what has loaded, the next server page is fetched behind it. */
-  const { canLoadMore, loadMore } = useThreadPaging(isAuthenticated);
+  const { canLoadMore, loadMore, failed, retry } =
+    useThreadPaging(isAuthenticated);
+  /* Failed before anything loaded: the cached rows below still work. */
+  const threads =
+    failed && loadedThreads?.length === 0 ? undefined : loadedThreads;
   const runningIds = useRunningThreadIds(isAuthenticated);
   const folders = useFolders(isAuthenticated);
   const threadActions = useThreadActions();
@@ -116,7 +124,7 @@ export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
      in place instead of remounting rows. */
   const display = useMemo(() => {
     if (threads && folders) return { threads, folders };
-    if (!snapshot) return null;
+    if (!snapshot) return failed ? { threads: [], folders: folders ?? [] } : null;
     return {
       /* A snapshot taken before a thread was locked still holds its real
          title, and the sidebar paints from it a beat before the listing
@@ -131,7 +139,7 @@ export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
       }),
       folders: snapshot.folders.map(cachedFolderToSummary),
     };
-  }, [threads, folders, snapshot, knownLocked]);
+  }, [threads, folders, snapshot, knownLocked, failed]);
 
   const grouped = useMemo(() => {
     if (!display) return null;
@@ -251,6 +259,17 @@ export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
             className="h-full overflow-y-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <div className="flex flex-col gap-2">
+              <AnimatePresence>
+                {failed && (
+                  <AnimatedItem key="failed">
+                    <SectionErrorFallback
+                      label="Your chats"
+                      variant="inline"
+                      onRetry={retry}
+                    />
+                  </AnimatedItem>
+                )}
+              </AnimatePresence>
               {display.folders.length > 0 && (
                 <FolderSection
                   folders={display.folders}
