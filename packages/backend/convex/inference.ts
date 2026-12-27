@@ -12,6 +12,7 @@ import {
 import { hasFileOver } from "./uploads/storedSize";
 import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
+import { PAINT_CHECK_MS } from "./imageWorker";
 import { readCompactionSummary } from "./threadCompaction";
 import {
   httpAction as publicHttpAction,
@@ -52,6 +53,7 @@ import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
 import { documentShareLink, visualShareLink } from "./shareLinks";
 import { isComposioReady } from "./connectors/state";
+import { reviewedListing } from "./integrationListing";
 import {
   findRuntimeCustomSkill,
   listRuntimeCustomSkills,
@@ -101,6 +103,10 @@ function messageTextForSupermemory(message: {
 
   return parts.join("\n\n");
 }
+
+/** The prompt shows documents and pages until its budget runs out. */
+const changedLastFirst = (a: { updatedAt: number }, b: { updatedAt: number }) =>
+  b.updatedAt - a.updatedAt;
 
 export const getRequestForStream = internalQuery({
   args: {
@@ -180,10 +186,12 @@ export const getRequestForStream = internalQuery({
       ctx.db
         .query("documents")
         .withIndex("by_thread", (q) => q.eq("threadId", assistant.threadId))
+        .order("desc")
         .take(50),
       ctx.db
         .query("htmlArtifacts")
         .withIndex("by_thread", (q) => q.eq("threadId", assistant.threadId))
+        .order("desc")
         .take(50),
     ]);
 
@@ -266,9 +274,7 @@ export const getRequestForStream = internalQuery({
         // servers drop out in the stream's config resolution.
         .filter((row) => row.enabled && isComposioReady(row))
         .map(async (row) => {
-          const listing = row.integrationId
-            ? await ctx.db.get(row.integrationId)
-            : null;
+          const listing = await reviewedListing(ctx, row.integrationId);
           return {
             id: row._id,
             revision: await mcpServerRevision(row),
@@ -366,6 +372,7 @@ export const getRequestForStream = internalQuery({
     const threadDocuments = await Promise.all(
       threadDocumentRows
         .filter((doc) => doc.status !== "streaming")
+        .sort(changedLastFirst)
         .map(async (doc) => ({
           id: doc._id,
           title: doc.title,
@@ -384,6 +391,7 @@ export const getRequestForStream = internalQuery({
     const threadHtmlArtifacts = await Promise.all(
       threadHtmlArtifactRows
         .filter((row) => row.status === "complete")
+        .sort(changedLastFirst)
         .map(async (row) => ({
           id: row._id,
           title: row.title,
@@ -1373,6 +1381,8 @@ export const dropLastPendingIntegrationSuggestion = internalMutation({
 // one when the provider delivered the call in one shot), then schedules the
 // worker — atomically, so a stamped phase always has a job in flight and
 // clearPendingPhases can tell an orphaned phase (no prompt) from a live one.
+// checkPaint goes with it: the worker is an action, and one that dies never
+// settles its phase.
 export const beginImageGeneration = internalMutation({
   args: {
     assistantId: v.id("messages"),
@@ -1406,6 +1416,9 @@ export const beginImageGeneration = internalMutation({
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    // A stopped reply can still ask for an image after its chat was locked.
+    const thread = await ctx.db.get(threadId);
+    if (thread?.lock) return;
 
     const phases = [...(assistant.phases ?? [])];
     let stamped = false;
@@ -1422,7 +1435,7 @@ export const beginImageGeneration = internalMutation({
     }
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
 
-    await ctx.scheduler.runAfter(0, internal.imageWorker.paintImage, {
+    const job = await ctx.scheduler.runAfter(0, internal.imageWorker.paintImage, {
       assistantId,
       threadId,
       userId,
@@ -1431,6 +1444,7 @@ export const beginImageGeneration = internalMutation({
       streamId,
       billingKey,
     });
+    await ctx.scheduler.runAfter(PAINT_CHECK_MS, internal.imageWorker.checkPaint, { job });
   },
 });
 
@@ -1481,6 +1495,9 @@ export const finalizeLastPendingImage = internalMutation({
     if (expectedStreamId !== undefined && assistant.streamId !== expectedStreamId) {
       return;
     }
+    // Locked while the image was painted: a locked chat keeps nothing readable.
+    const thread = await ctx.db.get(assistant.threadId);
+    if (thread?.lock) return;
 
     const phases = [...(assistant.phases ?? [])];
     const buildPhase = (offset: number | undefined) => ({

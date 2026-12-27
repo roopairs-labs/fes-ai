@@ -14,6 +14,7 @@ import {
   type LoadCompany,
 } from "@/lib/fes-locations";
 import { FES_RENDERERS } from "../renderers";
+import { ListingResults } from "../listing-results";
 import { ListingRow } from "../listing-row";
 import {
   countLabel,
@@ -22,6 +23,7 @@ import {
   mapViewFromListings,
   mapViewFromLocator,
   pickLocation,
+  summarizeListings,
 } from "./map-view";
 import { pinFeatures, readRendered } from "./map-clusters";
 import type { MapPin } from "./map-pins";
@@ -96,6 +98,14 @@ describe("map views", () => {
     };
     const points = mapViewFromListings(result, "v").companies.map((company) => company.point);
     expect(points).toEqual([{ lat: 37.5, lng: -121.9 }, null, null, null]);
+  });
+
+  test("a brand search that was cut off says more companies match", () => {
+    const base = fixture("listings-brand") as Extract<FesResultFor<"fes_listings">, { tool: "find_by_brand" }>;
+    const cutOff = { ...base, output: { ...base.output, hasMore: true } };
+    expect(summarizeListings(cutOff).hasMore).toBe(true);
+    expect(text(renderToStaticMarkup(<ListingResults result={cutOff} animate={false} />))).toContain("More companies match.");
+    expect(text(render("listings-brand"))).not.toContain("More companies match.");
   });
 
   test("coverage and compare answers map their companies too", () => {

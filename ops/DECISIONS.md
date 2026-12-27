@@ -114,3 +114,96 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-54 (fes-ai#56): Not built yet. It waits for that one try on a development instance.
 - 2026-12-27 FESA-55 (fes-ai#64): The notes are recommendations. Whatever costs money, loosens access or erases data waits for David.
 - 2026-12-27 FESA-55 (fes-ai#64): Who can invite, and who can change an admin's role, stay as they are. Both are close to how Linear works.
+- 2026-12-27 FESA-58 (fes-ai#125): Sign-ins that are open while this deploys have to be started again.
+- 2026-12-27 FESA-58 (fes-ai#125): Sign-in details that leave out their server's name still work. They count as belonging to the address they came from.
+- 2026-12-27 FESA-58 (fes-ai#125): A last slash doesn't matter when comparing a server's details with its address. An answer has to match exactly.
+- 2026-12-27 FESA-17 (fes-ai#122): Some emoji are saved in a plainer form, because the character that joins or colors them doesn't show. 👩‍🔧 becomes 👩🔧, and ❤️ becomes ❤, which some systems draw in black and white. The invisible spelling marks used in Persian and some Indian scripts are dropped too.
+- 2026-12-27 FESA-17 (fes-ai#122): Saved listings aren't rewritten. A listing keeps the text it has until its next edit.
+- 2026-12-27 FESA-64 (fes-ai#107): The free model note sits above the list. Without a working key of your own, chat uses one model whatever the switches say. Without the note, someone could turn models on and off and see nothing change.
+- 2026-12-27 FESA-64 (fes-ai#107): Advanced opens by itself in three cases: a link asked for the key, the saved key isn't working, or there is no key at all for chat to use. That is decided when the page opens, so a key that starts working doesn't close the section on someone reading it.
+- 2026-12-27 FESA-64 (fes-ai#107): On a touch screen the cursor isn't put in the field, because the keyboard would cover the page before the person has a key to paste.
+- 2026-12-27 FESA-64 (fes-ai#107): The Advanced card is shared (`components/ui/disclosure.tsx`), so the new Integrations page can use the same one.
+- 2026-12-27 FESA-55 (fes-ai#94): The pages reuse `SignInPanel` and `SignUpPanel` as they are. A change to either form shows up in the window and on the page.
+- 2026-12-27 FESA-55 (fes-ai#94): `/login` and `/signup` redirect instead of showing a second copy.
+- 2026-12-27 FESA-55 (fes-ai#94): After signing in, people land on the home page. Nothing links to these pages with an address to return to, so there is no "return to" yet.
+- 2026-12-27 FESA-55 (fes-ai#94): The card sits about 7 px left of centre where scrollbars take up space. The home and request pages do the same, because `globals.css` reserves room for the scrollbar on every page.
+- 2026-12-27 FESA-35 (fes-ai#47): No "slide a lid over the pan" step: that is advice for a small pan fire at home, and it means going up to the fire. OSHA's restaurant steps start with the alarm, the fire department and the hood system.
+- 2026-12-27 FESA-35 (fes-ai#47): 15 to 20 minutes for every burn: the Red Cross says 5 to 20 for a heat burn and at least 15 for an electrical or chemical one, so one number fits all of them.
+- 2026-12-27 FESA-35 (fes-ai#47): "Water on the fire", not "on it": when a cook is burned too, "it" could be read as the burn, which does need water.
+- 2026-12-27 FESA-35 (fes-ai#47): Getting out comes before CPR only when there is a sign of gas, refrigerant, fire or carbon monoxide: almost every kitchen has gas equipment, and a collapse can be a cardiac arrest, where every minute without CPR counts.
+- 2026-12-27 FESA-35 (fes-ai#47): New rules go after rule 5: tests and rule 6 itself refer to the existing numbers, so those stay the same.
+- 2026-12-27 FESA-35 (fes-ai#3): Word limits of 150, and 80 under cards: "short" had no number, so I picked these. Both are set in `ANSWER_SHAPE`.
+- 2026-12-27 FESA-35 (fes-ai#3): The question form keeps its 4 steps only for making something: this matches the one-question rule without losing the form for documents and plans.
+- 2026-12-27 FESA-56 (fes-ai#43): A hook in the app shell, not a component: it draws nothing, and the shell only mounts for people who have access.
+- 2026-12-27 FESA-56 (fes-ai#43): Report again only when the timezone or locale changed since this tab's last report, so switching tabs costs nothing.
+- 2026-12-27 FESA-31 (fes-ai#40): Fixed weak spots don't fail the test. Otherwise a PR that improves answers would turn red until its author edited this list.
+- 2026-12-27 FESA-31 (fes-ai#40): When a reply's wording is unclear, the check flags it. Someone reads a false alarm. Bad advice that slips through can hurt someone.
+- 2026-12-27 FESA-31 (fes-ai#40): Real replies aren't graded yet. That comes next, because it uses the reply limits in #3.
+- 2026-12-27 FESA-31 (fes-ai#40): The questions come from what the app is for. None are from real chats.
+- 2026-12-27 FESA-22 (fes-ai#78): The browser jobs build the app from scratch. Reusing Next's build cache was about 25 seconds faster, but it can put the previous build's CSS in the new one (fes-ai#101).
+- 2026-12-27 FESA-22 (fes-ai#78): The Bun download cache stays. Dropping it saves about 3 seconds per job, but then every run depends on the npm registry.
+- 2026-12-27 FESA-22 (fes-ai#78): Backend test files keep their isolation. Sharing it would save up to 20 seconds more, but 11 to 15 tests fail that way.
+- 2026-12-27 FESA-54 (fes-ai#53): Only a verified address goes to Resend. An unverified one could before. Someone who verifies later isn't added, but our sign-up form asks for the emailed code before the account exists.
+- 2026-12-27 FESA-54 (fes-ai#53): We keep our own signature check instead of adding Clerk's package. It needs no new backend dependency, and it gave the same verdicts except on malformed headers and the last second of the 5-minute window.
+- 2026-12-27 FESA-54 (fes-ai#53): A deleted person's last email and name stay on their row, as before. Nothing reads them after the deletion.
+- 2026-12-27 FESA-39 (fes-ai#52): The number is read from `__internal_environment`, where the Google button already gets its setting. Clerk marks it internal, so an upgrade could move it. The line would then disappear, and Clerk would still refuse a short password as it does today.
+- 2026-12-27 FESA-39 (fes-ai#52): The length check is ours because the browser's own `minLength` ignores text that a password manager filled in.
+- 2026-12-27 FESA-39 (fes-ai#52): Until Clerk's settings load, no rule is shown rather than a guessed number.
+- 2026-12-27 FESA-44 (fes-ai#123): One field instead of separate first and last names. Clerk stores two, so the first word becomes the first name and the rest the last name.
+- 2026-12-27 FESA-44 (fes-ai#123): Our form requires the name, because Clerk treats it as optional.
+- 2026-12-27 FESA-55 (fes-ai#50): Admins can rename, not only owners. Linear lets admins change the workspace name too ([Linear docs](https://linear.app/docs/workspaces), read Dec 27, 2026).
+- 2026-12-27 FESA-55 (fes-ai#50): A name made only of invisible characters is accepted. Only that workspace's own admins could do it, and they can rename it again.
+- 2026-12-27 FESA-55 (fes-ai#50): Renames aren't recorded yet. The workspace audit log is on its way and has an entry for this. The call goes in once that log is merged.
+- 2026-12-27 FESA-65 (fes-ai#129): Only existing or plainly true wording here. What these pages should say in the long run is David's choice, and will get its own options doc.
+- 2026-12-27 FESA-65 (fes-ai#129): `SITE_LINKS.console` stays for now. Integrations still uses it, and FESA-62 holds that page.
+- 2026-12-27 FESA-16 (fes-ai#70): Moving the map only counts once it has loaded. Before that there are no pins to look at, so an early touch shouldn't cancel the trip to a company.
+- 2026-12-27 FESA-16 (fes-ai#70): Clicking the highlighted row again moves the map. Clicking the highlighted pin on the map still doesn't, because the pin is already in view.
+- 2026-12-27 FESA-16 (fes-ai#70): "Show fewer" still clears a company it would hide, so the list and the map never disagree.
+- 2026-12-27 FESA-17 (fes-ai#134): An installed skill has no name while it waits. An integration keeps the name people installed it under, because each install saves it. A skill install doesn't save one, and adding it means a schema change, so the list says "Unavailable skill".
+- 2026-12-27 FESA-17 (fes-ai#134): Ten, not one. Someone can send a real batch in one go, and a decision or a delete makes room for the next.
+- 2026-12-27 FESA-17 (fes-ai#134): Saved skills aren't rewritten. A skill keeps the text it has until its next edit.
+- 2026-12-27 FESA-58 (fes-ai#155): The sign-in code travels after the `#` in the address. Browsers don't send that part to a server, so it stays out of request logs.
+- 2026-12-27 FESA-58 (fes-ai#155): When somebody else opens the last step, the sign-in closes. The person who started it presses Connect again.
+- 2026-12-27 FESA-58 (fes-ai#155): One release instead of two. Somebody who comes back from a provider in the few minutes while this deploys sees "Couldn't connect" and has to connect again.
+- 2026-12-27 crew (fes-ai#157): Incognito turns still report tokens, cost and timings: they are needed for cost totals and hold nothing the person wrote.
+- 2026-12-27 crew (fes-ai#157): A failed incognito job still ends as failed: so failures are still counted.
+- 2026-12-27 FESA-48 (fes-ai#84): A tap made while the saved value is still loading saves as it did before. Holding it back would undo the tap for people whose browser already has the right values. In a brand-new browser it can still replace the saved value.
+- 2026-12-27 FESA-56 (fes-ai#120): A Web Lock, not a list saved in the browser: incognito leaves nothing in the browser's storage, and a lock goes away on its own when a tab crashes.
+- 2026-12-27 FESA-56 (fes-ai#120): Protecting a chat from other devices would need every open incognito tab to keep telling the server it's there. That is left out until someone needs it.
+- 2026-12-27 FESA-28 (fes-ai#79): Someone with a bad saved key sees the prompt to replace it even when a shared key exists. They have a key to fix, not one to add.
+- 2026-12-27 FESA-28 (fes-ai#79): Someone with no key of their own still sees "Locked chats run on your own OpenRouter key" when a shared key exists. It explains why a locked chat needs a key when normal chats work without one.
+- 2026-12-27 FESA-57 (fes-ai#96): The check asks whether the job is still running and doesn't go by the clock. A slow image keeps loading instead of being marked as failed too early.
+- 2026-12-27 FESA-57 (fes-ai#96): The card doesn't say why it failed. It shows the app's existing "Couldn't paint that", like any other failed image.
+- 2026-12-27 FESA-36 (fes-ai#105): Long text is cut, not refused, because the person can't shorten it and the request matters more than the end of a label.
+- 2026-12-27 FESA-36 (fes-ai#105): A phone number over 120 characters is dropped and the saved request says "No phone on file". No real number is that long.
+- 2026-12-27 FESA-36 (fes-ai#82): Open is four lists merged into one. If one of the four fails, the whole list gives way to the message, because a log with some requests silently missing is worse than one that says it couldn't load.
+- 2026-12-27 FESA-33 (fes-ai#112): A message that was only a locked card is left out: without the card there is nothing in it to show.
+- 2026-12-27 FESA-33 (fes-ai#112): Pictures the assistant made are still not copied: they show on the share page, and copying them is a separate change. A reply that was only a picture is left out completely.
+- 2026-12-27 FESA-56 (fes-ai#76): Ranked by what the person loses, then by how easily it happens, because production sizes aren't visible.
+- 2026-12-27 FESA-56 (fes-ai#76): Memory and billing findings are listed apart, because both are off in production.
+- 2026-12-27 FESA-34 (fes-ai#83): No tests for `requireAccess`, `requireUserId` and `actionGeneric` in `guard.ts`. They are the nine lines left, and no module calls them.
+- 2026-12-27 FESA-34 (fes-ai#83): No tests for the Clerk webhook. #53 rewrites it and brings its own.
+- 2026-12-27 FESA-34 (fes-ai#83): Most read limits stay untested here. Moving one by a row would harm nobody. The 200-row cap on the invite list has had its own tests since #87.
+- 2026-12-27 FESA-34 (fes-ai#148): No tests for `procurement/catalog.ts` or `storeSearch.ts`. #100 brings its own.
+- 2026-12-27 FESA-34 (fes-ai#148): Refusal tests check the message or code, not that nothing was saved. Convex undoes everything when a mutation throws, so that check could never fail.
+- 2026-12-27 FESA-34 (fes-ai#148): History entries are matched loosely, because #86 adds a field to them.
+- 2026-12-27 FESA-21 (fes-ai#141): Comparing two worlds instead of listing expected refusals. A list only catches the leaks someone thought of.
+- 2026-12-27 FESA-21 (fes-ai#141): Four functions have no case, each with its reason in the code. Three are made for people outside the workspace (asking for access, opening an invite link, accepting one). The fourth is internal and only seats platform admins.
+- 2026-12-27 FESA-55 (fes-ai#127): An approval follows the account, not the address. The account is the one that asked, and it needs a confirmed address at the moment of approval. Someone could already change their address right after being approved and keep the seat, so this lets in nobody new.
+- 2026-12-27 FESA-55 (fes-ai#127): Addresses kept for our staff are still refused, whether the person asked with one or changed to it later.
+- 2026-12-27 FESA-55 (fes-ai#127): Invites that are already spare when this goes live aren't touched. They run out by themselves, after 14 days at most.
+- 2026-12-27 FESA-55 (fes-ai#127): fes-ai#135 has a different rule for a teammate's old address. It refuses to invite it, and this PR frees it. Whichever merges second takes the small patch FESA-23 has ready.
+- 2026-12-27 FESA-44 (fes-ai#145): A failed sign-out has no message of its own. Clerk clears the person from the page before it calls its server, so the line is already gone when the error comes back.
+- 2026-12-27 FESA-44 (fes-ai#145): No new test dependency. The repo has no DOM library, so the timer test uses a small test-only helper, `mount-in-test.ts`.
+- 2026-12-27 FESA-40 (fes-ai#118): The pages say there are no paid plans, not that plans are coming, because only the first is true today.
+- 2026-12-27 FESA-40 (fes-ai#118): If a build can't reach the backend, the pages say "Free messages every day" without a number.
+- 2026-12-27 FESA-65 (fes-ai#132): History, not Chats, for the phone tab: the tab beside it is already called Chat.
+- 2026-12-27 FESA-65 (fes-ai#133): Space above the messages, not a bar drawn over them: with a bar on top, someone moving through the list with the keyboard could still land on a button hidden behind it.
+- 2026-12-27 FESA-64 (fes-ai#144): Billing and Extra usage keep their own pages while billing is off, because fes-ai#118 gives them something useful to say.
+- 2026-12-27 FESA-64 (fes-ai#144): Incognito gets one fixed headline. The random ones never said what the mode does, and "Leave no trace" promised more than it does.
+- 2026-12-27 FESA-64 (fes-ai#144): Some old lines stay for now, because other threads hold those files: the lines shown while a document or page is written, the free message limits, and one more copy of the locked message line.
+- 2026-12-27 FESA-25 (fes-ai#32): The reader opens the known link itself, not the spelling the model asked for, so it only ever opens a link that was already there.
+- 2026-12-27 FESA-25 (fes-ai#32): Links in attached files and store skills don't count. The person can paste them.
+- 2026-12-27 FESA-25 (fes-ai#32): A pasted `http://` link is read over https, the same rule as every other address we fetch. A site without https can't be read.
+- 2026-12-27 FESA-25 (fes-ai#32): The list keeps 8,000 links, with the chat's newest first and saved text last, because Convex refuses arrays of more than 8,192 values.
+- 2026-12-27 FESA-55 (fes-ai#152): The check for public mode sits in the gate, so the functions behind it don't change.

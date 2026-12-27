@@ -6,7 +6,6 @@ import {
   IconAlertTriangleFilled,
   IconCheck,
   IconExternalLink,
-  IconKeyFilled,
 } from "@tabler/icons-react";
 import type { ModelKeyView } from "@whirl/backend/convex/modelKeys/manage";
 
@@ -18,7 +17,7 @@ import { formatRelative } from "@/lib/relative-time";
 import { SITE_NAME } from "@/lib/site";
 import { showToast } from "@/lib/toasts";
 import { ArmRemoveButton } from "./arm-remove-button";
-import { SettingsCard, SettingsGroupHeader, SettingsRow } from "./settings-rows";
+import { SettingsRow } from "./settings-rows";
 
 const KEYS_URL = "https://openrouter.ai/keys";
 
@@ -62,9 +61,11 @@ function statusLine(key: ModelKeyView): React.ReactNode {
 function KeyForm({
   onSave,
   submitLabel,
+  inputRef,
 }: {
   onSave: (apiKey: string) => Promise<unknown>;
   submitLabel: string;
+  inputRef: React.Ref<HTMLInputElement>;
 }) {
   const [value, setValue] = useState("");
   const [pending, setPending] = useState(false);
@@ -89,6 +90,7 @@ function KeyForm({
     <form onSubmit={submit}>
       <div className="flex flex-wrap gap-2">
         <Input
+          ref={inputRef}
           type="password"
           aria-label="OpenRouter API key"
           placeholder="sk-or-…"
@@ -116,9 +118,13 @@ function KeyForm({
   );
 }
 
-/* Settings > Models: the user's own OpenRouter key. Every chat runs on it
-   when it works; the deployment's shared key (if any) covers the rest. */
-export function ModelKeyCard() {
+/* Settings > Models > Advanced: the user's own OpenRouter key. Every chat runs
+   on it when it works; the deployment's shared key (if any) covers the rest. */
+export function ModelKeyCard({
+  inputRef,
+}: {
+  inputRef: React.Ref<HTMLInputElement>;
+}) {
   const { settings, saveKey, recheckKey, removeKey } = useModelKey();
   const [checking, setChecking] = useState(false);
   const key = settings?.key ?? null;
@@ -144,61 +150,57 @@ export function ModelKeyCard() {
     settings === undefined
       ? "\u00a0"
       : !settings?.canStore
-        ? "This deployment can't store model keys yet. Its admin needs to set MODEL_KEY_ENCRYPTION_KEY."
+        ? "Saving a key isn't set up here yet."
         : key
           ? statusLine(key)
           : settings.deploymentKey
-            ? "Optional. Chats use this deployment's shared key until you add your own."
-            : "Add your key to start chatting. Every model runs on your OpenRouter account.";
+            ? `${SITE_NAME} reaches its models through OpenRouter. Add a key from your own OpenRouter account to use every model. OpenRouter then bills you for what you use.`
+            : "Chat needs an OpenRouter key to work. Add one from your own account. OpenRouter then bills you for what you use.";
 
   return (
-    <section className="mb-8">
-      <SettingsGroupHeader
-        title="Your model key"
-        description={`${SITE_NAME} reaches every model through OpenRouter. Your key is encrypted and never shown again after you save it.`}
-      />
-      <SettingsCard>
-        <SettingsRow
-          icon={IconKeyFilled}
-          title="OpenRouter key"
-          description={description}
-          control={
-            key && (
-              <div className="flex items-center gap-1">
-                {key.status !== "valid" && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={checking}
-                    onClick={recheck}
-                  >
-                    {checking ? "Checking…" : "Check again"}
-                  </Button>
-                )}
-                <ArmRemoveButton label="OpenRouter key" onRemove={remove} />
-              </div>
-            )
-          }
-        >
-          {settings?.canStore && key?.status !== "valid" && (
-            <>
-              <KeyForm
-                onSave={saveKey}
-                submitLabel={key ? "Replace key" : "Save key"}
-              />
-              <a
-                href={KEYS_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-3 inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+    <SettingsRow
+      title="OpenRouter key"
+      description={description}
+      control={
+        key && (
+          <div className="flex items-center gap-1">
+            {key.status !== "valid" && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={checking}
+                onClick={recheck}
               >
-                Get a key at openrouter.ai/keys
-                <IconExternalLink size={12} />
-              </a>
-            </>
-          )}
-        </SettingsRow>
-      </SettingsCard>
-    </section>
+                {checking ? "Checking…" : "Check again"}
+              </Button>
+            )}
+            <ArmRemoveButton label="OpenRouter key" onRemove={remove} />
+          </div>
+        )
+      }
+    >
+      {settings?.canStore && key?.status !== "valid" && (
+        <>
+          <KeyForm
+            onSave={saveKey}
+            submitLabel={key ? "Replace key" : "Save key"}
+            inputRef={inputRef}
+          />
+          <p className="mt-3 text-xs/5 text-muted-foreground">
+            Your key is encrypted. Once it&apos;s saved, we only show its last
+            four characters.{" "}
+            <a
+              href={KEYS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 underline underline-offset-4 hover:text-foreground"
+            >
+              Get a key at openrouter.ai/keys
+              <IconExternalLink size={12} />
+            </a>
+          </p>
+        </>
+      )}
+    </SettingsRow>
   );
 }

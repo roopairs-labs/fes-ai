@@ -66,6 +66,15 @@ export function freeMessagesLeftLabel({
   return `${remaining} of ${dailyLimit} free messages left.`;
 }
 
+/** "30 free messages a day", for screens that say what anyone gets. */
+export function freeDailyLabel(perDay: number): string {
+  return `${perDay} free ${perDay === 1 ? "message" : "messages"} a day`;
+}
+
+/** The one thing every plan screen says while billing is off. */
+export const NO_PAID_PLANS =
+  "FES AI is free right now. There are no paid plans.";
+
 /** What a reply refused at a daily cap says. `resets` is when the count
  *  resets (resetTimeLabel), or null once it has. */
 export function freeCapCopy(
