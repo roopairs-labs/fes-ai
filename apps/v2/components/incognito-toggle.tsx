@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import { IconGhost2, IconGhost2Filled } from "@tabler/icons-react";
 import { useConvexAuth } from "convex/react";
-import { useMutation } from "convex/react";
-import { api } from "@whirl/backend/convex/_generated/api";
 import { AnimatePresence, motion } from "motion/react";
 
-import { useIncognitoActions, useIncognitoState } from "@/lib/incognito";
+import {
+  useIncognitoActions,
+  useIncognitoState,
+  useIncognitoSweep,
+} from "@/lib/incognito";
 import { pinRasterPath } from "@/lib/motion";
 import { ConfirmDialog } from "./confirm-dialog";
 
@@ -83,16 +85,17 @@ export function IncognitoToggle() {
 }
 
 /* Belt and braces: a hard refresh mid-incognito drops the store but not
-   the flagged thread row. This sweeps all of the user's incognito threads
-   once auth lands, so nothing ephemeral survives to a second session. */
+   the flagged thread row. This sweeps the user's incognito threads once
+   auth lands, all but the ones open in another tab, so nothing ephemeral
+   survives to a second session. */
 export function IncognitoJanitor() {
   const { isAuthenticated } = useConvexAuth();
-  const purge = useMutation(api.threads.purgeIncognito);
+  const sweep = useIncognitoSweep();
   useEffect(() => {
     if (!isAuthenticated) return;
-    void purge({}).catch(() => {
+    void sweep().catch(() => {
       /* Offline or flaky — the next load tries again. */
     });
-  }, [isAuthenticated, purge]);
+  }, [isAuthenticated, sweep]);
   return null;
 }

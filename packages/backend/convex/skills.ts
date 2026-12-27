@@ -1,9 +1,10 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, getDocumentSize, v, type Value } from "convex/values";
 import { internal } from "./_generated/api";
 import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { isAdminIdentity, requireAdmin } from "./admin";
-import { mutation, profileFor, query } from "./membership/guard";
+import { shownLine, shownText } from "./listingText";
+import { appError, mutation, profileFor, query } from "./membership/guard";
 import { claimUploads } from "./uploads/ownership";
 
 // Backend for the Whirl Console (apps/console). A skill is a pasted block of
@@ -22,6 +23,11 @@ const MAX_PENDING_REQUESTS = 200;
 // Skills are deliberately uncapped per user (unlike integrations), so list
 // queries need their own explicit bound.
 const MAX_LISTED_SKILLS = 200;
+/** How many of one person's skills can wait for review at once. */
+const MAX_PENDING_PER_PERSON = 10;
+// Convex fails a call that reads more than 16 MiB, and one skill can take
+// 400 KB. Reads across many skills stop at half of that limit.
+const MAX_BYTES_READ = 8 * 1024 * 1024;
 
 /** Store authors whose admin-submitted skills get the blue checkmark. */
 const VERIFIED_AUTHOR = "whirl";
@@ -86,20 +92,47 @@ async function requireOwnedSkill(
   return row;
 }
 
+/** Rows in order, until they add up to MAX_BYTES_READ or there are `limit` of them. */
+async function readWithinBudget(rows: AsyncIterable<Doc<"skills">>, limit = Infinity) {
+  const read: Doc<"skills">[] = [];
+  let bytes = 0;
+  for await (const row of rows) {
+    read.push(row);
+    bytes += getDocumentSize(row as Record<string, Value>);
+    if (read.length >= limit || bytes >= MAX_BYTES_READ) break;
+  }
+  return read;
+}
+
+/** Sending a skill to review, new or edited, takes one of the person's places. */
+async function requireReviewPlace(ctx: MutationCtx, userId: string) {
+  const own = ctx.db
+    .query("skills")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc");
+  const pending = (await readWithinBudget(own)).filter((row) => statusOf(row) === "pending");
+  if (pending.length >= MAX_PENDING_PER_PERSON) {
+    throw appError(
+      "PENDING_SKILL_LIMIT",
+      `You can have up to ${MAX_PENDING_PER_PERSON} skills waiting for review. Wait for a decision on one, or delete one first.`,
+    );
+  }
+}
+
 function normalizeName(raw: string): string {
-  const name = raw.trim().slice(0, MAX_NAME_LENGTH);
+  const name = shownLine(raw).slice(0, MAX_NAME_LENGTH);
   if (!name) throw new Error("Give the skill a name.");
   return name;
 }
 
 function normalizeAuthor(raw: string): string {
-  const author = raw.trim().slice(0, MAX_AUTHOR_LENGTH);
+  const author = shownLine(raw).slice(0, MAX_AUTHOR_LENGTH);
   if (!author) throw new Error("Who made this skill?");
   return author;
 }
 
 function normalizeDescription(raw: string | undefined): string | undefined {
-  const description = raw?.trim().slice(0, MAX_DESCRIPTION_LENGTH);
+  const description = shownLine(raw ?? "").slice(0, MAX_DESCRIPTION_LENGTH);
   return description ? description : undefined;
 }
 
@@ -116,7 +149,7 @@ function normalizeIconSvg(raw: string | undefined): string | undefined {
 }
 
 function normalizeInstructions(raw: string): string {
-  const instructions = raw.trim();
+  const instructions = shownText(raw);
   if (!instructions) throw new Error("Paste the skill's instructions.");
   if (instructions.length > MAX_SKILL_INSTRUCTIONS_LENGTH) {
     throw new Error(
@@ -145,7 +178,8 @@ export const listMine = query({
  * Register a skill for the store. Starts "pending" in the admin approvals
  * queue (shared with integrations). `verified` is granted only when an admin
  * account submits under the "Whirl" author name. Unlike integrations, there
- * is no cap on how many skills a developer can register.
+ * is no cap on how many skills a developer can register, only on how many
+ * wait for review at once.
  */
 export const create = mutation({
   args: {
@@ -160,6 +194,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
+    await requireReviewPlace(ctx, identity.subject);
     // Branding files must be the caller's own uploads (uploads/ownership.ts).
     await claimUploads(ctx, identity.subject, [args.logoId, args.bannerId], { branding: true });
     const author = normalizeAuthor(args.author);
@@ -216,6 +251,9 @@ export const update = mutation({
     const author = normalizeAuthor(args.author);
     const isAdmin = await isAdminIdentity(ctx);
     const verified = author.toLowerCase() === VERIFIED_AUTHOR && isAdmin;
+    if (!isAdmin && statusOf(row) !== "pending") {
+      await requireReviewPlace(ctx, identity.subject);
+    }
 
     // A new branding file must be the caller's own upload; the one already
     // on the row needs no claim. Replaced files keep their bytes (below).
@@ -306,7 +344,8 @@ export const remove = mutation({
 // --- Admin approvals (console Approvals tab, shared queue) -------------------
 
 /**
- * The skill half of the approvals queue: every pending request, oldest first.
+ * The skill half of the approvals queue: pending requests, oldest first. A
+ * very long queue comes in parts: the rest show up as these are decided.
  * The console merges this with integrations.listPendingRequests client-side.
  * Returns [] for non-admins instead of throwing — the sidebar badge
  * subscribes to this before the client-side gate settles.
@@ -315,10 +354,10 @@ export const listPendingRequests = query({
   args: {},
   handler: async (ctx) => {
     if (!(await isAdminIdentity(ctx))) return [];
-    const rows = await ctx.db
+    const pending = ctx.db
       .query("skills")
-      .withIndex("by_status", (q) => q.eq("status", "pending"))
-      .take(MAX_PENDING_REQUESTS);
+      .withIndex("by_status", (q) => q.eq("status", "pending"));
+    const rows = await readWithinBudget(pending, MAX_PENDING_REQUESTS);
     return Promise.all(rows.map((row) => toAdminRequest(ctx, row)));
   },
 });
@@ -340,25 +379,41 @@ export const getRequest = query({
 
 /**
  * Approve or deny a pending request. A denial must say why — the note is
- * shown to the requester either way.
+ * shown to the requester either way. `updatedAt` names the version the
+ * reviewer read, and an approval counts for that version only. It is
+ * optional so a page from before it existed gets a reason, not a validator
+ * error.
  */
 export const reviewRequest = mutation({
   args: {
     id: v.id("skills"),
     decision: v.union(v.literal("approve"), v.literal("deny")),
     note: v.optional(v.string()),
+    updatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
     const identity = await ctx.auth.getUserIdentity();
     const row = await ctx.db.get(args.id);
-    if (!row) throw new Error("Skill not found");
+    if (!row) throw appError("REQUEST_GONE", "This skill was deleted, so there is nothing to review.");
     if (statusOf(row) !== "pending") {
-      throw new Error("This request has already been reviewed.");
+      throw appError("ALREADY_REVIEWED", "This request has already been reviewed.");
+    }
+    if (args.decision === "approve" && args.updatedAt === undefined) {
+      throw appError(
+        "PAGE_OUTDATED",
+        "This page is out of date. Reload it, read the skill again, then decide.",
+      );
+    }
+    if (args.decision === "approve" && args.updatedAt !== row.updatedAt) {
+      throw appError(
+        "SKILL_CHANGED",
+        "This skill changed after you opened it. Reload the page and read it again, then decide.",
+      );
     }
     const note = args.note?.trim().slice(0, MAX_REVIEW_NOTE_LENGTH);
     if (args.decision === "deny" && !note) {
-      throw new Error("Give a reason for the denial.");
+      throw appError("REASON_MISSING", "Give a reason for the denial.");
     }
     await ctx.db.patch(args.id, {
       status: args.decision === "approve" ? "approved" : "denied",
