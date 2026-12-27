@@ -242,6 +242,8 @@ export type LockedTurnRequest = {
     /** Data URLs. A locked thread never uploads a file to our storage, so
      *  images ride inline, straight through to the provider. */
     images?: string[];
+    /** Copied from a chat another person shared: the model gets it as theirs. */
+    fromSharedChat?: boolean;
   }[];
   /** A Clerk token for the Convex audience — the HTTP action has no session
    *  of its own to read. */

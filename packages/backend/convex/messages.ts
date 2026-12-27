@@ -165,6 +165,9 @@ async function formatMessage(
     skills: await hydrateSkillMentions(ctx, cache, message.skills),
     // The body is ciphertext; the client opens it with the thread's key.
     sealed: message.sealed === true,
+    // A locked chat's tab sends the history to the model itself, and says
+    // which messages another person wrote.
+    fromSharedChat: message.fromSharedChat,
     status: message.status,
     phases: message.phases,
     streamId: message.streamId,
