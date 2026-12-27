@@ -2,10 +2,11 @@ import { type ObjectType, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalAction, internalMutation } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { AI_COST_FEATURE_ID, IMAGE_COST_MARKUP } from "./inference/billing";
 import { callOpenRouterImageGeneration } from "./inference/image";
-import { captureServerEvent } from "./posthog";
+import { errorForLog } from "./inference/turnErrors";
+import { turnTelemetry } from "./inference/turnTelemetry";
 import { accessGateFor } from "./membership/accessGate";
 import { ACCESS_ENDED_NOTICE } from "./membership/guard";
 import { chargeUsage } from "./usageLedger";
@@ -14,6 +15,7 @@ import {
   modelKeyProblemMessage,
   resolveOpenRouterKey,
 } from "./modelKeys/resolve";
+import type { MessagePhase } from "./validators";
 
 /** Time limit on the provider request. OpenAI's image guide says a complex
  *  prompt can take up to 2 minutes. */
@@ -26,11 +28,41 @@ const paintArgs = {
   assistantId: v.id("messages"),
   threadId: v.id("threads"),
   userId: v.string(),
-  prompt: v.string(),
   callIdx: v.number(),
   streamId: v.string(),
   billingKey: v.string(),
+  // Only on a paint queued before cards had numbers.
+  prompt: v.optional(v.string()),
 };
+type PaintArgs = ObjectType<typeof paintArgs>;
+
+/** What a paint finds its card by: its number, or its prompt if it was queued
+ *  before cards had numbers. A call that failed before its paint has neither. */
+export const cardKeyArgs = {
+  callIdx: v.optional(v.number()),
+  prompt: v.optional(v.string()),
+};
+type CardKey = ObjectType<typeof cardKeyArgs>;
+
+const cardKey = ({ callIdx, prompt }: PaintArgs): CardKey => (prompt === undefined ? { callIdx } : { prompt });
+
+export function isWaitingCard(phase: MessagePhase, { callIdx, prompt }: CardKey): boolean {
+  if (phase.kind !== "image" || !phase.pending || phase.callIdx !== callIdx) return false;
+  return callIdx !== undefined || phase.prompt === prompt;
+}
+
+/** What to paint, off the card that waits for it. Null once the reply has moved
+ *  on: it was stopped, retried or deleted, or the chat was locked. */
+async function readRequest(ctx: QueryCtx, args: PaintArgs) {
+  const message = await ctx.db.get(args.assistantId);
+  if (!message || message.streamId !== args.streamId) return null;
+  const card = message.phases?.findLast((phase) => isWaitingCard(phase, cardKey(args)));
+  if (card?.kind !== "image" || card.prompt === undefined) return null;
+  const thread = await ctx.db.get(message.threadId);
+  return { prompt: card.prompt, incognito: thread?.incognito === true };
+}
+
+export const paintRequest = internalQuery({ args: paintArgs, handler: readRequest });
 
 /**
  * Background painter for the generateImage chat tool. Scheduled by
@@ -44,8 +76,11 @@ const paintArgs = {
  */
 export const paintImage = internalAction({
   args: paintArgs,
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<void> => {
     const startedAt = Date.now();
+    const request = await ctx.runQuery(internal.imageWorker.paintRequest, args);
+    if (!request) return;
+    const { captureServerEvent } = turnTelemetry(request.incognito);
     const settle = async (result: {
       count?: number;
       images?: string[];
@@ -57,7 +92,7 @@ export const paintImage = internalAction({
     }) => {
       await ctx.runMutation(internal.inference.finalizeLastPendingImage, {
         assistantId: args.assistantId,
-        prompt: args.prompt,
+        ...cardKey(args),
         ...(result.count !== undefined ? { count: result.count } : {}),
         ...(result.images !== undefined ? { images: result.images } : {}),
         // Attached only if the paint lands on the message (uploads/ownership.ts).
@@ -111,7 +146,7 @@ export const paintImage = internalAction({
       }
       const result = await callOpenRouterImageGeneration({
         apiKey: openRouterApiKey,
-        prompt: args.prompt,
+        prompt: request.prompt,
         inputReferences: [],
         abortSignal: AbortSignal.timeout(PAINT_TIMEOUT_MS),
         ...(tierOverride ? { model: tierOverride.slug } : {}),
@@ -168,7 +203,7 @@ export const paintImage = internalAction({
         `paintImage failed (assistant ${args.assistantId}, call ${args.callIdx}, ${
           Date.now() - startedAt
         }ms):`,
-        error instanceof Error ? error.message : error,
+        errorForLog(error, { isPrivate: request.incognito }),
       );
       await settle({
         ok: false,
@@ -193,15 +228,12 @@ export const checkPaint = internalMutation({
       await ctx.scheduler.runAfter(PAINT_CHECK_MS, internal.imageWorker.checkPaint, { job });
       return null;
     }
-    const { assistantId, prompt, streamId } = paint.args[0] as ObjectType<typeof paintArgs>;
-    const message = await ctx.db.get(assistantId);
-    const waiting = message?.phases?.some(
-      (phase) => phase.kind === "image" && phase.pending && phase.prompt === prompt,
-    );
-    if (!waiting) return null;
+    const args = paint.args[0] as PaintArgs;
+    if (!(await readRequest(ctx, args))) return null;
+    const { assistantId, streamId } = args;
     await ctx.runMutation(internal.inference.finalizeLastPendingImage, {
       assistantId,
-      prompt,
+      ...cardKey(args),
       ok: false,
       error: "the image never finished",
       expectedStreamId: streamId,

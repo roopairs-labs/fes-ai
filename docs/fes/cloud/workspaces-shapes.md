@@ -37,7 +37,7 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 
 Teams and guests aren't built yet: their tables exist, and nothing creates a row.
 
-Personal sidebar choices never grant anything. The role list is `Role` in `membership/guard.ts`. New checks use `roleAtLeast` from the same file. Orders and Requests still compare role names themselves, in `procurement.ts` and `serviceRequests/validators.ts`.
+Personal sidebar choices never grant anything. The role list is `Role` in `membership/permissions.ts`, next to one table that says who can do what in Requests and on the Team page. New checks read that table with `roleAtLeast`, from the same file. Orders still names its roles in `procurement.ts`.
 
 ## 4. Modules (items 5 and 6)
 
@@ -77,7 +77,8 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 
 - Write a line with `recordWorkspaceEvent` (`workspaceEvents/record.ts`), in the same mutation as the change, after the write, and only when something changed. The helper fills in names as they are at that moment.
 - The kinds are in `workspaceEvents/validators.ts`: joined, left, removed, role changed, module switched, workspace renamed, and an invite sent, cancelled or given another role. A new kind ships before anything writes it (rule 3). Ask workspace-shapes for one.
-- Written today: joining (`activateSeat`, which names the approver when someone was let in through an access request), leaving, removing, role changes and module switches. The invite and rename lines come with those features.
+- Written today: joining (`activateSeat`, which names the approver when someone was let in through an access request), leaving, removing, role changes, module switches, workspace renames, and invites that are sent, sent again, given another role or cancelled. When a new invite raises a member's role, the line names whoever sent the invite.
+- An invite that FES AI withdraws itself adds no line. It does that when the person has joined, left, been removed or been given a lower role, which the log already shows. At the limit of 200 open invites it also withdraws ones that no longer work.
 - It never holds chat text. Admin reads of private chats stay in `adminReadAudit`, because those rows also grant the read.
 - Nothing reads it yet. The page for owners and admins needs a design first.
 

@@ -77,7 +77,8 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `BRAINTRUST_API_KEY` | Optional, secret | Unset | Only if tracing is wanted |
 | `BRAINTRUST_PROJECT_ID` or `BRAINTRUST_PROJECT_NAME` | Optional | Unset | With the key above (default name `FES AI`) |
 | `AXIOM_TOKEN`, `AXIOM_DATASET`, `AXIOM_HOST` | Optional | Unset | Axiom ingest token, dataset (for example `fes-ai-convex`), `https://api.axiom.co` |
-| `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_AUDIENCE_ID` | Optional | Unset | Only if sign-up sync or the Platinum invite email is wanted |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_AUDIENCE_ID` | Optional | Unset | Only if sign-up sync, the Platinum invite email or workspace invite emails are wanted |
+| `FES_INVITE_EMAIL` | Optional | Unset | `on` emails workspace invites. Needs the Resend key and sender first: [Invite emails](cloud/invite-email-settings.md) |
 | `CLERK_WEBHOOK_SECRET` | Required for enrollment, secret | Separate development endpoint | Production Clerk signing secret for `/api/clerk-webhook`; independent of Resend. Never put the Clerk backend API key on Convex. |
 | `FES_ACCESS_MODE` | Required operationally | `invite_only` for access tests | `invite_only`; do not use public as a rollback |
 | `FES_UPLOAD_REFERENCE_DELETES` | Leave unset | Unset | Unset. `off` only while files people still need are being deleted: [Upload fallback](convex-standard.md#upload-fallback-turn-file-deletes-off) |

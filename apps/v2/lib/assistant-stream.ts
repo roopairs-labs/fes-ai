@@ -1,5 +1,7 @@
 "use client";
 
+import { withoutUnfinishedTable } from "./unfinished-table";
+
 /* Stream bookkeeping for assistant turns. Generation is server-driven (the
    send/retry mutations schedule it backend-side — W-134), so every tab reads
    the reply through the reactive messages.getStreamBody query; nothing here
@@ -30,5 +32,5 @@ export function clearAssistantStream(streamId: string) {
 export function stopAssistantStream(streamId: string): string | undefined {
   const displayed = displayedStreamText.get(streamId);
   displayedStreamText.delete(streamId);
-  return displayed;
+  return displayed && withoutUnfinishedTable(displayed);
 }

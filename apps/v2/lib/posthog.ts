@@ -1,6 +1,6 @@
 import posthog from "posthog-js";
 
-import { redactCaptureResult } from "./telemetry";
+import { redactCaptureResult, redactLogRecord } from "./telemetry";
 
 const projectToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
 const host =
@@ -55,8 +55,16 @@ export const ANALYTICS_EVENTS = {
   checkoutStarted: "checkout_started",
 } as const;
 
-export type AnalyticsEvent =
-  (typeof ANALYTICS_EVENTS)[keyof typeof ANALYTICS_EVENTS];
+/** These say what a chat was about, so useTopicEvent sends them
+ *  (lib/topic-events.ts) and captureEvent doesn't take them. */
+export type TopicEvent =
+  | typeof ANALYTICS_EVENTS.integrationSuggestionShown
+  | typeof ANALYTICS_EVENTS.integrationSuggestionClicked;
+
+export type AnalyticsEvent = Exclude<
+  (typeof ANALYTICS_EVENTS)[keyof typeof ANALYTICS_EVENTS],
+  TopicEvent
+>;
 
 export function initializePostHog() {
   if (!projectToken || posthog.__loaded) return;
@@ -70,10 +78,15 @@ export function initializePostHog() {
     // No session replay in the private beta: its compressed buffers can
     // hold Team page links, earlier routes and order details unscrubbed.
     disable_session_recording: true,
+    // The app reports a click by name, through captureEvent, so the library's
+    // own click capture stays off.
+    autocapture: false,
+    capture_dead_clicks: false,
     // The app uses no flags, and asking for them sends the address the visit
     // started on without going through before_send.
     advanced_disable_feature_flags: true,
     before_send: (event) => redactCaptureResult(event),
+    logs: { beforeSend: redactLogRecord },
   });
 }
 

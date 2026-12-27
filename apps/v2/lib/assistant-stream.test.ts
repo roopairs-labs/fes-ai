@@ -19,6 +19,14 @@ describe("the text Stop freezes a reply at", () => {
     expect(stopAssistantStream("run-1")).toBe("Check the fan.");
   });
 
+  test("leaves out a table that isn't drawn yet", () => {
+    const heading = "Check these every week:\n\n| Check | How often |\n";
+    rememberDisplayedAssistantText("run-1", heading);
+    expect(stopAssistantStream("run-1")).toBe("Check these every week:\n");
+    rememberDisplayedAssistantText("run-1", `${heading}|---|---|\n`);
+    expect(stopAssistantStream("run-1")).toBe(`${heading}|---|---|\n`);
+  });
+
   test("is empty when the reply had loaded but nothing was painted yet", () => {
     rememberDisplayedAssistantText("run-1", "");
     expect(stopAssistantStream("run-1")).toBe("");

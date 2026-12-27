@@ -2,7 +2,7 @@ import { Autumn } from "autumn-js";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalAction,
   internalMutation,
@@ -69,6 +69,10 @@ async function lastCompleteStartedAt(
   return lastComplete?.startedAt ?? 0;
 }
 
+// Memory never holds incognito or locked chats.
+const staysOutOfMemory = (thread: Doc<"threads">) =>
+  Boolean(thread.incognito || thread.lock);
+
 async function collectThreadIdsSince(
   ctx: QueryCtx | MutationCtx,
   userId: string,
@@ -81,7 +85,9 @@ async function collectThreadIdsSince(
     )
     .order("desc")
     .take(MAX_THREADS_PER_RUN);
-  return threads.map((thread) => thread._id);
+  return threads
+    .filter((thread) => !staysOutOfMemory(thread))
+    .map((thread) => thread._id);
 }
 
 /**
@@ -211,9 +217,11 @@ export const getThreadTranscript = internalQuery({
   handler: async (
     ctx,
     { threadId, userId },
-  ): Promise<{ role: "user" | "assistant"; content: string }[]> => {
+  ): Promise<{ role: "user" | "assistant"; content: string; fromSharedChat?: boolean }[]> => {
     const thread = await ctx.db.get(threadId);
     if (!thread || thread.userId !== userId) return [];
+    // Asked again here: a chat can be locked while a long sync runs.
+    if (staysOutOfMemory(thread)) return [];
 
     const messages = await ctx.db
       .query("messages")
@@ -229,7 +237,11 @@ export const getThreadTranscript = internalQuery({
         }
         return true;
       })
-      .map((message) => ({ role: message.role, content: message.content }));
+      .map(({ role, content, fromSharedChat }) => ({
+        role,
+        content,
+        ...(fromSharedChat ? { fromSharedChat } : {}),
+      }));
   },
 });
 
@@ -364,11 +376,13 @@ export const processRun = internalAction({
             internal.memoryIndex.getThreadTranscript,
             { threadId, userId },
           );
-          if (transcript.length > 0) {
+          // Messages copied from someone else's chat say nothing about this person.
+          const own = transcript.filter((message) => !message.fromSharedChat);
+          if (own.length > 0) {
             await addSupermemoryDocument({
               containerTag,
               customId: `whirl-thread-${threadId}`,
-              content: `FES AI chat transcript\n\n${buildTranscript(transcript)}`,
+              content: `FES AI chat transcript\n\n${buildTranscript(own)}`,
               metadata: {
                 type: "thread_transcript",
                 source: "whirl",

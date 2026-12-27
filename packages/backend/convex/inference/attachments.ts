@@ -2,6 +2,11 @@ import type { UserContent } from "ai";
 
 import { MCP_LIST_TOOLS_NAME } from "./mcp";
 import type { Id } from "../_generated/dataModel";
+import { isFesPhaseKind } from "../fes/kinds";
+import { summarizeLocatorForModel } from "../fes/locator";
+import { LOCATOR_TOOL_NAME, type LocatorResult } from "../fes/locatorTypes";
+import type { FesResult } from "../fes/schemas";
+import { summarizeForModel } from "../fes/summary";
 
 export type AttachmentForPrompt = {
   name: string;
@@ -230,6 +235,7 @@ export type AssistantHistoryPhase = {
   decision?: string;
   outcome?: string;
   expiresAt?: number;
+  fes?: FesResult | LocatorResult;
 };
 
 export type HistoryEventOptions = {
@@ -245,7 +251,38 @@ export type HistoryEventOptions = {
     documents: Record<string, string>;
     html: Record<string, string>;
   };
+  /** The lookups that still list their results (recentLookups). All of them when left out. */
+  lookups?: Set<AssistantHistoryPhase>;
 };
+
+/** Results are sent again on every turn, so only the newest ones in a chat
+ *  stay listed: a company list runs to 500 to 1,100 tokens, one company's or
+ *  brand's profile to about 400. They are counted apart, so checking companies
+ *  never pushes out the list they were picked from. */
+const LISTS_KEPT = 3;
+const CHECKS_KEPT = 6;
+
+export function recentLookups(messages: { phases?: AssistantHistoryPhase[] }[]): Set<AssistantHistoryPhase> {
+  const lookups = messages.flatMap(({ phases }) => phases?.filter((phase) => phase.fes) ?? []);
+  const isList = ({ kind }: AssistantHistoryPhase) => kind === "fes_listings" || kind === "fes_locator";
+  return new Set([
+    ...lookups.filter(isList).slice(-LISTS_KEPT),
+    ...lookups.filter((lookup) => !isList(lookup)).slice(-CHECKS_KEPT),
+  ]);
+}
+
+/** "(now closed)" in a comparison, "(closed now)" in a profile. */
+const OPEN_OR_CLOSED_NOW = / \((?:now (?:open|closed)\b[^()]*|(?:open|closed) now)\)/g;
+
+/** What a lookup found, as the model read it the first time: in card order,
+ *  with the slugs its tools take. */
+function lookupResults(saved: FesResult | LocatorResult): string | null {
+  try {
+    return saved.tool === LOCATOR_TOOL_NAME ? summarizeLocatorForModel(saved.output) : summarizeForModel(saved);
+  } catch {
+    return null; // Saved in a shape this version can't read.
+  }
+}
 
 /**
  * What whirl's tools did during one assistant turn, as plain lines.
@@ -355,6 +392,22 @@ export function assistantHistoryEvents(
       `Integration action already attempted: ${label} (${phase.ok === false ? "failed" : "succeeded"}). Do not repeat the same action on a follow-up unless the user explicitly asks to retry, refresh, or run it again.`,
     );
   }
+  // Company lookups. The user points at the cards ("compare the first two",
+  // "what about the third one?"), and the reply only names its picks. The
+  // question can come hours later, so who was open back then is left out.
+  for (const phase of message.phases ?? []) {
+    if (!isFesPhaseKind(phase.kind) || phase.pending || !phase.fes) continue;
+    const isListed = options?.lookups?.has(phase) ?? true;
+    const results = isListed ? lookupResults(phase.fes)?.replace(OPEN_OR_CLOSED_NOW, "") : null;
+    const asked = `${phase.fes.tool} ${JSON.stringify(phase.fes.input)}`.replace(/[<>]/g, "");
+    const since =
+      phase.fes.tool === "search_companies" && phase.fes.input.openNow ? " Who was open may have changed since." : "";
+    events.push(
+      results
+        ? `whirl ran ${asked} for the reply above.${since} The user sees the results as cards, in this order:\n${results}`
+        : `whirl ran ${asked} for the reply above. The results are no longer listed here; run it again if the user refers to them.`,
+    );
+  }
   // Approval cards (agents that may take actions). The exact arguments are
   // replayed so an approved call that has not run yet can be re-issued
   // unchanged: the server only runs the call the user approved, byte for
@@ -401,7 +454,7 @@ export function assistantHistoryEvents(
 // storage URL is the failure that actually reached users — that a link only
 // exists if it is written out here.
 const HISTORY_EVENTS_PREAMBLE =
-  "System-generated record of what whirl's tools did in the conversation above. It is not a message, not part of any reply, and not something to respond to. Read it as context only: never quote, restate, reformat, or imitate these lines, and never write a link, id, or file URL that does not appear verbatim inside one of them.";
+  "System-generated record of what whirl's tools did in the conversation above. It is not a message, not part of any reply, and not something to respond to. Read it as context only: never quote, restate, reformat, or imitate these lines, and never write a link, id, or file URL that does not appear verbatim inside one of them. Company results are the exception: they are there to answer from when the user asks about the cards.";
 
 export function historyEventsBlock(events: string[]) {
   return [

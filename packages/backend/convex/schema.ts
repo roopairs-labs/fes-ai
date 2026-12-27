@@ -199,6 +199,9 @@ export default defineSchema({
     // The queued row this turn was sent from, kept with clientSendId so a
     // repeated enqueue can name it after the drain deleted it.
     queuedFrom: v.optional(v.id("queuedMessages")),
+    // The person wrote this in the message box and sent it. Absent when the
+    // app or somebody else wrote the text, and on rows from before this field.
+    typed: v.optional(v.boolean()),
     // Retry keys of phases already added to this (assistant) message, so a
     // retried addAssistantPhase can't add the same phase twice. Capped.
     phaseKeys: v.optional(v.array(v.string())),
@@ -275,6 +278,13 @@ export default defineSchema({
     // Powers the stuck-turn watchdog: only the (tiny) in-flight statuses are
     // ever queried through this.
     .index("by_status", ["status"])
+    // Will let the watchdog read only the replies that have gone quiet. Staged:
+    // messages is large, so the index backfills without blocking the push and
+    // is enabled in a later deploy. Nothing queries it yet.
+    .index("by_status_and_heartbeatAt", {
+      fields: ["status", "heartbeatAt"],
+      staged: true,
+    })
     .index("by_user_created_at", ["userId", "createdAt"])
     .index("by_user_role_created_at", ["userId", "role", "createdAt"])
     // Powers the searchChatHistory tool: BM25 over message bodies, scoped to
@@ -302,6 +312,8 @@ export default defineSchema({
     userName: v.optional(v.string()),
     // The sending tab's id for this enqueue (turns.ts findSentTurn).
     clientSendId: v.optional(v.string()),
+    // Becomes messages.typed when this is sent.
+    typed: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_thread_created_at", ["threadId", "createdAt"])
