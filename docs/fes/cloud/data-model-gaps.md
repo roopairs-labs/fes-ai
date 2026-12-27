@@ -1,12 +1,12 @@
 # Data model gaps
 
-Backlog item 50: what the product direction needs and the tables don't have yet. Written Dec 27, 2026 (UTC) against main at `79bf350` plus the shared schema PR, fes-ai#24. Owner: workspace-shapes (FESA-19).
+Backlog item 50: what the product direction needs and the tables don't have yet. Written Dec 27, 2026 (UTC) against Release 7 (`e36c677`). Owner: workspace-shapes (FESA-19).
 
-**Short answer.** Workspaces, modules, chat sharing, guests and pooled free messages have their tables once fes-ai#24 is merged. The biggest gap is the audit log: today nothing records who changed a role, removed a person or switched a module off. The next is ownership: billing, AI keys and connections belong to one person, never to a company.
+**Short answer.** Workspaces, modules, chat sharing, guests and pooled free messages have had their tables since Release 7. The biggest gap was that nothing records who changed a role, removed a person or switched a module off. An audit log for that is built and in review (fes-ai#81). The next gap is ownership: billing, AI keys and connections belong to one person, never to a company.
 
 **Closing these leaves stored rows alone, with one exception:** seats of accounts that are already deleted (gap 11) need a one-time pass. Billing (gap 2) would become a second one if it is switched on before a workspace can be the customer. Older chats stay personal, as already decided.
 
-**Pick: build the audit log next.** Nothing blocks it, it only adds a table, and changes made before it ships can never be filled in later.
+**Pick: order history next (gap 10).** Nothing blocks it, it is one optional field, and entries saved before it ships can never be matched to a person for certain. Billing (gap 2) has no such rush while billing is off, but it has to come before anyone switches billing on.
 
 ## The gaps
 
@@ -14,7 +14,7 @@ Paths are under `packages/backend/convex/`. "Small" means optional fields or one
 
 | # | Gap | What the tables hold today | What closes it | Waits for | Owner |
 |---|---|---|---|---|---|
-| 1 | No record of who changed what in a workspace | `memberships` keeps the current role and a date. `workspaceModules` keeps only the last change. `invites` doesn't say who cancelled one | Small: one table, below | Nothing | FESA-19, with one call each from FESA-23 and FESA-29 |
+| 1 | No record of who changed what in a workspace | `memberships` keeps the current role and a date. `workspaceModules` keeps only the last change. `invites` doesn't say who cancelled one | Small: one table, `workspaceEvents` | Built, in review as fes-ai#81. A page to read it needs a design | FESA-19. FESA-23 adds the invite lines |
 | 2 | A company can't be the paying customer | The billing customer is a person (`autumn.ts`), and `usageCharges` has no workspace | Small: optional `usageCharges.workspaceId`, and the workspace as the customer | Has to ship before `AUTUMN_SECRET_KEY` is set in production | FESA-40 |
 | 3 | A company can't have its own AI key | `userModelKeys` is one row per person and provider. The decided order is own key, then company, then credits, then free | Small: a `workspaceModelKeys` table that also says who added the key | Nothing | FESA-28 |
 | 4 | A company can't have its own connections | `mcpServers` belongs to one person, so a connection leaves with them | A table for workspace connections | A decision: who may use one, and which actions need approval | FESA-43 |
@@ -22,7 +22,7 @@ Paths are under `packages/backend/convex/`. "Small" means optional fields or one
 | 6 | Chats don't belong to a workspace | `threads.workspaceId` exists and nothing writes it. Team and workspace sharing and admin read all need it | No schema change | Decisions 1 and 2 in `docs/fes/workspaces-sharing-onboarding.md`, section 10 | FESA-33 |
 | 7 | No company-wide module setting | An admin switches Orders or Requests off one member at a time, and a new member starts with everything on | Small: one row per workspace with its defaults | An options doc (decision 5 in the same section) | FESA-29 |
 | 8 | No usage history an admin could look at | Free counts are kept a week and settled charges 30 days. Messages hold cost and tokens but no workspace | Small: one total per workspace, person and day | A decision that admins should see it | FESA-40 |
-| 9 | A workspace can't be renamed or closed | No function does either. fes-ai#24 adds the date field a rename needs | Rename: code only. Closing: an optional `closedAt` that every seat lookup respects | Closing: a decision on what happens to its data | FESA-23 |
+| 9 | A workspace can't be renamed or closed | No function does either | Rename: code only, in fes-ai#50. Closing: an optional `closedAt` that every seat lookup respects | Closing: a decision on what happens to its data | FESA-55 renaming, FESA-23 closing |
 | 10 | Order history names people by display name | `purchaseOrders.history[].by` is text, so two people with the same name look like one | Small: an optional `byUserId` on new entries | Nothing | FESA-32 |
 | 11 | A deleted account keeps its seat | `clerkUsers.deleted` is set, and the `memberships` row stays active | Code only: end the seat when the account is deleted | In progress | FESA-54, FESA-23 |
 
@@ -30,21 +30,10 @@ Coming with slices that are already planned: a record of guest visits (FESA-37),
 
 ## The audit log
 
-One new table, `workspaceEvents`:
+Built in fes-ai#81: one row per change, written in the same transaction as the change. Section 7 of `workspaces-shapes.md` describes it once that is merged. Nobody can edit it, and it starts empty on the day it ships. Still missing:
 
-| Field | Meaning |
-|---|---|
-| `workspaceId`, `at` | which workspace, and when |
-| `actorUserId`, `actorName` | who did it. The name is a copy, so the line still reads right after they leave |
-| `kind` | joined, left, removed, role changed, invite sent, invite cancelled, module switched, workspace renamed |
-| `targetUserId`, `targetName` | who it was done to, when there is someone |
-| `from`, `to` | the old and new role, switch or name |
-
-- One index: `by_workspaceId_and_at`, for a newest-first list in pages.
-- One helper writes the row, in the same mutation as the change, so neither can happen without the other.
-- Owners and admins of that workspace can read it. Nobody can edit it.
-- It never holds chat text. Admin reads of private chats keep their own table, `adminReadAudit`.
-- It starts empty on the day it ships.
+- **A page to read it,** for the workspace's owners and admins. It needs a design.
+- **Lines for renames and invites.** Renames get one after fes-ai#50, and invites with the invite work.
 
 ## What would rewrite rows
 
