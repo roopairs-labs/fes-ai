@@ -73,16 +73,18 @@ describe("asking for an action again", () => {
     await asked(chat);
     let told = "";
     let answers: string[] = [];
-    chat.model = (request) => {
+    let onScreen: unknown;
+    chat.model = async (request) => {
       told = request.told;
       answers = request.results;
+      onScreen = (await chat.messages()).at(-1)?.phases;
       return alwaysSends(WARM)(request);
     };
     await chat.say("Yes, go ahead and send it.");
     expect(record(told)[0].status).toMatch(/Do not call it again: if the user says yes .* point them to the card/);
     expect(answers[0]).toMatch(/Not run yet: .* already waiting for the user on an approval card/);
-    // No card, and no spinner left where the call was.
-    expect((await chat.messages()).at(-1)?.phases ?? []).toEqual([]);
+    // While the reply goes on: no card, and no spinner where the call was.
+    expect(onScreen).toEqual([]);
     expect((await chat.cards()).map(shown)).toEqual(["open"]);
     await approveEverything(chat);
     expect(chat.sent).toEqual([WARM]);
