@@ -98,7 +98,8 @@ export const listStore = publicQuery({
  * The caller's installed skills for the manage tab: the install row
  * (enable/disable) joined with the listing's branding. A listing that was
  * deleted or unlisted after install still shows, just with whatever branding
- * survives — though a delisted skill won't load in chat anymore.
+ * survives — though a delisted skill won't load in chat anymore. Branding is
+ * part of what an admin approves, so an unapproved listing shows none of it.
  */
 export const listInstalled = query({
   args: {},
@@ -112,10 +113,11 @@ export const listInstalled = query({
     installs.sort((a, b) => b.createdAt - a.createdAt);
     return Promise.all(
       installs.map(async (install) => {
-        const listing = await ctx.db.get(install.skillId);
+        const current = await ctx.db.get(install.skillId);
+        const listing = current && isApproved(current) ? current : null;
         return {
           installId: install._id,
-          name: listing?.name ?? "Removed skill",
+          name: listing?.name ?? (current ? "Unavailable skill" : "Removed skill"),
           description: listing?.description,
           author: listing?.author,
           verified: listing?.verified === true,
