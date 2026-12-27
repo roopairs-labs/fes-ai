@@ -31,9 +31,11 @@ async function run(call: RecordedCall): Promise<{ text: string; write: FesPhaseW
       writes.push(write);
     },
   });
-  /* The model passes a flat zip where the directory takes `near`. */
+  /* The model passes a flat zip where the directory takes `near`. Asking who
+     sells a brand keeps the far companies in the answer. */
   const { near, ...args } = call.args as { near?: Record<string, unknown> };
-  const text = await tools[call.tool as FesToolName].execute!({ ...args, ...near }, {
+  const asked = { ...args, ...near, ...(call.tool === "find_by_brand" ? { relation: "sells" } : {}) };
+  const text = await tools[call.tool as FesToolName].execute!(asked, {
     toolCallId: "t",
     messages: [],
   } as never);
