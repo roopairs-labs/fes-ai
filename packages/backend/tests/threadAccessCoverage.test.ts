@@ -83,7 +83,9 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "integrations.ts": { tag: "RESOURCE", compare: 2 },
   "integrationScan.ts": { tag: "RESOURCE", compare: 1 },
   "mcpServers.ts": { tag: "RESOURCE", compare: 4 },
-  "mcpOAuthFlow.ts": { tag: "RESOURCE", compare: 2 },
+  // compare 3: startOAuth and disconnectOAuth (the server is the caller's),
+  // finishOAuth (the caller started this sign-in).
+  "mcpOAuthFlow.ts": { tag: "RESOURCE", compare: 3 },
   // compare 3: connectConfig (the connector is the caller's), disconnectRow
   // (the row is the caller's; a late revoke only touches the caller's own
   // cleanup entry). disconnect's owner check moved from flow.ts into
