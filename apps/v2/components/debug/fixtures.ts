@@ -793,6 +793,14 @@ export function buildScenarios(): DebugScenario[] {
         assistant("__SERVER_OVERLOAD__", { status: "error" }),
         user("Third time's the charm."),
         assistant("AI provider error: model timed out.", { status: "error" }),
+        /* The free cap: hit just now, then hit on a day that has since reset. */
+        user("One more for the road?"),
+        assistant("__FREE_CAP__:user", {
+          status: "error",
+          updatedAt: Date.now(),
+        }),
+        user("Is it tomorrow yet?"),
+        assistant("__FREE_CAP__:user", { status: "error" }),
       ],
     },
     {
