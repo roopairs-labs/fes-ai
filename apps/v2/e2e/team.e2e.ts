@@ -1,20 +1,28 @@
 import { expect, test } from "./support/fixtures";
 import { OUTSIDE_URL } from "./support/server";
 
-test("an owner invites someone, changes their role, then cancels the invite", async ({ page, signIn }) => {
+test("an owner invites someone, cancels, invites them again and changes their role", async ({ page, signIn }) => {
   await signIn();
   await page.goto("/team");
   const form = page.getByRole("form", { name: "Invite someone" });
+  const link = page.getByLabel("Invite link");
   const row = page.getByRole("listitem").filter({ hasText: "dee@example.com" });
   const role = row.getByRole("button", { name: "Role for dee@example.com" });
+  const cancel = row.getByRole("button", { name: "Cancel the invite for dee@example.com" });
   const invite = async (email: string) => {
     await form.getByLabel("Email").fill(email);
     await form.getByRole("button", { name: "Create invite link" }).click();
   };
 
   await invite("dee@example.com");
-  await expect(page.getByLabel("Invite link")).toHaveValue(/\/invite\/[\w-]+$/);
+  await expect(link).toHaveValue(/\/invite\/[\w-]+$/);
   await expect(row).toContainText("Email isn't set up, so send them the link.");
+  await cancel.click();
+  await expect(row).toBeHidden();
+  await expect(link).toBeHidden();
+
+  await invite("dee@example.com");
+  await expect(link).toBeVisible();
 
   await role.click();
   await page.getByRole("menuitemradio", { name: "Admin" }).click();
@@ -25,9 +33,6 @@ test("an owner invites someone, changes their role, then cancels the invite", as
   await expect(form.getByRole("alert")).toContainText("dee@example.com already has an open invite.");
   await form.getByLabel("Email").fill("eve@example.com");
   await expect(form.getByRole("alert")).toBeHidden();
-
-  await row.getByRole("button", { name: "Cancel the invite for dee@example.com" }).click();
-  await expect(row).toBeHidden();
 });
 
 test("an owner is asked before a teammate becomes one too", async ({ page, request, signIn }) => {

@@ -1,6 +1,7 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
+import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { InvitePreview, InviteState, TeamMemberRow } from "@/lib/team-access";
@@ -95,7 +96,7 @@ describe("invites and access requests", () => {
     renderToStaticMarkup(
       <InviteForm
         emailOn={emailOn}
-        onCreate={async () => ({ inviteUrl: "x" })}
+        onCreate={async () => ({ inviteId: "i1" as Id<"invites">, inviteUrl: "x" })}
         onResend={async () => {}}
         getLink={async () => "x"}
       />,

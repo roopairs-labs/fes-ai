@@ -42,6 +42,7 @@ export function TeamView() {
   const member = access?.member ?? null;
   const platformAdmin = access?.platformAdmin === true;
   const admin = isTeamAdmin(member?.role);
+  const [cancelled, setCancelled] = useState<Id<"invites"> | null>(null);
 
   return (
     <TeamPageFrame
@@ -52,7 +53,7 @@ export function TeamView() {
       {!member && !platformAdmin && (
         <p className="text-sm text-muted-foreground">You&apos;re not on a team yet.</p>
       )}
-      {admin && <NewInvite />}
+      {admin && <NewInvite cancelled={cancelled} />}
       {member && (
         <section>
           <SettingsGroupHeader title="Members" description={admin ? OWNER_RULES : "The people on your team."} />
@@ -62,7 +63,7 @@ export function TeamView() {
             </SectionErrorBoundary>
             {admin && (
               <SectionErrorBoundary label="Invites" variant="inline">
-                <Invites role={member.role} />
+                <Invites role={member.role} onCancelled={setCancelled} />
               </SectionErrorBoundary>
             )}
           </SettingsCard>
@@ -120,7 +121,7 @@ function useInviteLink() {
     (await copyLink({ inviteId }).catch(sayAndReject("Couldn't copy the link."))).inviteUrl;
 }
 
-function Invites({ role }: { role: TeamRole }) {
+function Invites({ role, onCancelled }: { role: TeamRole; onCancelled: (inviteId: Id<"invites">) => void }) {
   const invites = useQuery(teamApi.listInvites, {});
   const { inviteEmail } = useDeploymentFeatures();
   const setRole = useMutation(teamApi.setInviteRole);
@@ -137,13 +138,15 @@ function Invites({ role }: { role: TeamRole }) {
         setRole({ inviteId, role: next }).catch(sayAndReject("Couldn't change that role."))
       }
       onResend={({ inviteId }) => resend({ inviteId }).catch(sayAndReject("Couldn't send that invite again."))}
-      onCancel={({ inviteId }) => cancel({ inviteId }).catch(sayAndReject("Couldn't cancel that invite."))}
+      onCancel={({ inviteId }) =>
+        cancel({ inviteId }).then(() => onCancelled(inviteId), sayAndReject("Couldn't cancel that invite."))
+      }
       getLink={({ inviteId }) => getLink(inviteId)}
     />
   );
 }
 
-function NewInvite() {
+function NewInvite({ cancelled }: { cancelled: Id<"invites"> | null }) {
   const { inviteEmail } = useDeploymentFeatures();
   const create = useMutation(teamApi.createInvite);
   const resend = useMutation(teamApi.resendInvite);
@@ -151,6 +154,7 @@ function NewInvite() {
   return (
     <InviteForm
       emailOn={inviteEmail}
+      cancelled={cancelled}
       onCreate={create}
       onResend={(inviteId) => resend({ inviteId })}
       getLink={getLink}

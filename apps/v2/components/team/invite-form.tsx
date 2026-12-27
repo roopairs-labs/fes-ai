@@ -23,17 +23,20 @@ type Outcome =
   /** The address has an open invite. The id is there for people who may manage it. */
   | { kind: "open"; email: string; inviteId: InviteId | null }
   | { kind: "invited"; email: string }
-  | { kind: "link"; url: string };
+  | { kind: "link"; inviteId: InviteId; url: string };
 
 export function InviteForm({
   emailOn,
+  cancelled = null,
   onCreate,
   onResend,
   getLink,
 }: {
   /** Whether invites are emailed. If not, the form hands over a link. */
   emailOn: boolean;
-  onCreate: (args: { email: string; role: InviteRole }) => Promise<{ inviteUrl: string }>;
+  /** The invite last cancelled in the list. Its link no longer works, so it goes. */
+  cancelled?: InviteId | null;
+  onCreate: (args: { email: string; role: InviteRole }) => Promise<{ inviteId: InviteId; inviteUrl: string }>;
   onResend: (inviteId: InviteId) => Promise<unknown>;
   /** Rejects when the server refused, after the caller showed why. */
   getLink: (inviteId: InviteId) => Promise<string>;
@@ -68,8 +71,8 @@ export function InviteForm({
     setBusy(true);
     setOutcome(null);
     try {
-      const { inviteUrl } = await onCreate({ email: address, role });
-      finish(address, emailOn ? { kind: "invited", email: address } : { kind: "link", url: inviteUrl });
+      const { inviteId, inviteUrl } = await onCreate({ email: address, role });
+      finish(address, emailOn ? { kind: "invited", email: address } : { kind: "link", inviteId, url: inviteUrl });
     } catch (error) {
       const open = openInviteFrom(error);
       if (open) setOutcome({ kind: "open", email: address, ...open });
@@ -97,11 +100,11 @@ export function InviteForm({
             placeholder="name@company.com"
             value={email}
             onChange={(event) => edit(event.target.value)}
-            className="min-w-48 flex-1"
+            className="min-w-48 flex-1 max-sm:basis-full"
             aria-label="Email"
           />
           <RolePicker label="Role" value={role} roles={INVITE_ROLES} onChange={setRole} className="h-9" />
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy} className="max-sm:ml-auto">
             {emailOn ? (busy ? "Sending" : "Send invite") : busy ? "Creating" : "Create invite link"}
           </Button>
           {outcome?.kind === "refused" && (
@@ -121,7 +124,7 @@ export function InviteForm({
                 )
               }
               getLink={getLink}
-              onBlocked={(url) => setOutcome({ kind: "link", url })}
+              onBlocked={(inviteId, url) => setOutcome({ kind: "link", inviteId, url })}
             />
           )}
           {outcome?.kind === "invited" && (
@@ -130,7 +133,7 @@ export function InviteForm({
             </p>
           )}
         </form>
-        {outcome?.kind === "link" && <InviteLinkResult url={outcome.url} />}
+        {outcome?.kind === "link" && outcome.inviteId !== cancelled && <InviteLinkResult url={outcome.url} />}
       </SettingsCard>
     </section>
   );
@@ -150,7 +153,7 @@ function OpenInviteNotice({
   /** Replaces this notice with how it went. */
   onResend: (inviteId: InviteId) => void;
   getLink: (inviteId: InviteId) => Promise<string>;
-  onBlocked: (link: string) => void;
+  onBlocked: (inviteId: InviteId, link: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   return (
@@ -173,7 +176,11 @@ function OpenInviteNotice({
         </Button>
       )}
       {inviteId && !emailOn && (
-        <CopyInviteLink variant="outline" getLink={() => getLink(inviteId)} onBlocked={onBlocked} />
+        <CopyInviteLink
+          variant="outline"
+          getLink={() => getLink(inviteId)}
+          onBlocked={(link) => onBlocked(inviteId, link)}
+        />
       )}
     </div>
   );
