@@ -7,11 +7,13 @@ import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 
 import { answerClerk, sessionToken } from "./clerk";
+import { answerClerkApi } from "./clerk-api";
 import { clerkScript } from "./clerk-browser";
 import { answerDirectory } from "./directory";
 import { answerLimble } from "./limble";
 import { answerModel, setReply } from "./model";
 import { createPerson, deleteAccount } from "./people";
+import { answerResend, emailsTo } from "./resend";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
 import { answerWeather } from "./weather";
@@ -29,6 +31,7 @@ const people = new Map<string, Awaited<ReturnType<typeof createPerson>>>();
 const SITES: Record<string, Answer> = {
   [CLERK_HOST]: answerClerk,
   "api.open-meteo.com": answerWeather,
+  "api.resend.com": answerResend,
   "fes.directory": answerDirectory,
   "geocoding-api.open-meteo.com": answerWeather,
   "mcp.limblecmms.com": answerLimble,
@@ -83,9 +86,11 @@ export async function startOutside(folder: string): Promise<{ certificate: strin
   return { certificate };
 }
 
-/** What the page in place of Clerk's script needs, and what a test sets up. */
+/** What the page in place of Clerk's script needs, what a test sets up, and
+ *  what our server asks Clerk. */
 async function answerPageOrTest(request: Request): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname.startsWith("/v1/")) return answerClerkApi(request);
   switch (`${request.method} ${url.pathname}`) {
     case "GET /clerk.js":
       return new Response(clerkScript(), { headers: { "Content-Type": "text/javascript" } });
@@ -106,6 +111,8 @@ async function answerPageOrTest(request: Request): Promise<Response> {
     case "POST /names":
     case "POST /sign-out":
       return new Response(null, { status: 204 });
+    case "GET /emails":
+      return Response.json(emailsTo(url.searchParams.get("to")));
     case "PUT /replies":
       setReply(await request.json());
       return new Response(null, { status: 204 });

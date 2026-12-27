@@ -2,7 +2,8 @@
    service, a local Convex backend with the repo's functions, and a production
    build of the web app. Playwright starts it for `bun run test:e2e`. Start it
    by hand to click through the app: `bun e2e/support/start.ts` in apps/v2.
-   Set E2E_SKIP_BUILD to serve the build that is already there. */
+   Set E2E_SKIP_BUILD to serve the build that is already there, and
+   E2E_INVITE_EMAIL=on to have invites emailed, to a stand-in for Resend. */
 
 import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
@@ -20,6 +21,7 @@ const WEB_ENV = {
      its own host. */
   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: `pk_live_${btoa(`${CLERK_HOST}$`)}`,
   CLERK_SECRET_KEY: ["sk", "live", "e2e"].join("_"),
+  CLERK_API_URL: OUTSIDE_URL,
   NEXT_PUBLIC_CLERK_JS_URL: `${OUTSIDE_URL}/clerk.js`,
   NEXT_PUBLIC_CLERK_UI_URL: `${OUTSIDE_URL}/clerk.js`,
   NEXT_PUBLIC_CONVEX_URL: CONVEX_URL,

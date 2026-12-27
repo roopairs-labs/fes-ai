@@ -10,6 +10,7 @@ import {
   closeLockDialog,
   useLockDialog,
 } from "@/lib/locked/lock-dialogs";
+import { useForgetOldKeys } from "@/lib/locked/old-keys";
 import { useLockActions } from "@/lib/locked/thread-lock";
 import { useSuppressReplay } from "@/lib/replay-guard";
 import { showToast } from "@/lib/toasts";
@@ -42,6 +43,8 @@ export function LockDialogs() {
     if (isAuthenticated) return;
     forgetAllKeys();
   }, [isAuthenticated]);
+
+  useForgetOldKeys();
 
   return (
     <>

@@ -20,9 +20,10 @@ export type ConnectorStatus = Infer<typeof connectorStatusValidator>;
 /** What one person can ask Composio for, each counted on its own (quota.ts). */
 export const connectorRequestValidator = v.union(
   v.literal("search"),
-  // Start a sign-in, or finish one.
+  // Start a sign-in, finish one, or open the page it came back to once more.
   v.literal("connect"),
   v.literal("finish"),
+  v.literal("revisit"),
   // Settings asking again for the names and logos on our list.
   v.literal("refresh"),
 );

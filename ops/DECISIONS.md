@@ -690,3 +690,10 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-58 (fes-ai#410): Both fixes in one PR: they change the same form.
 - 2026-12-27 FESA-58 (fes-ai#410): One approvals test now uses two names: it added two servers called "Work Orders", which is no longer possible. It still checks the same rule, and FESA-24, who owns it, agreed.
 - 2026-12-27 FESA-42 (fes-ai#401): The clip is on the sliding pages, not on `main`. On `main` it fixed the 8px too, but on a short screen, tabbing to a starter question on the home page no longer scrolled it into view.
+- 2026-12-27 FESA-17 (fes-ai#392): One sentence for both cases, finished and cancelled. Neither leaves anything behind to tell them apart, and Integrations shows whether the app is connected.
+- 2026-12-27 FESA-56 (fes-ai#312): Files give way before anything people typed. OpenRouter can shorten a chat by itself, but it takes messages out of the middle.
+- 2026-12-27 FESA-56 (fes-ai#312): 65% for the chat. Token counts are estimates, and tools can return a lot in one reply. The price is that long English chats lose their oldest files earlier than they have to.
+- 2026-12-27 FESA-56 (fes-ai#312): Auto goes by 1,000,000 tokens. OpenRouter lists 2,000,000 for Auto, and says it depends on the model that answers. In the last week, 86% of its traffic went to six models that each take about 1,000,000.
+- 2026-12-27 FESA-56 (fes-ai#312): The files that no longer fit aren't summarized yet. That comes next, in its own PR.
+- 2026-12-27 FESA-17 (fes-ai#428): What you were typing in the other tab is lost when the lock changes. Locking a chat always clears the message box, so nothing readable stays on the screen.
+- 2026-12-27 FESA-17 (fes-ai#428): A tab that doesn't say which lock its key is for is let through. Refusing it would stop every locked chat that's open during the release. Those tabs get the new behavior once they're reloaded.

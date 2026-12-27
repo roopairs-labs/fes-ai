@@ -148,7 +148,7 @@ const leaveThings = () =>
       { id: "m1", role: "user", content: "Dana's payroll question", status: "complete", createdAt: 1 } as never,
     ]);
     setComposerDraft("Dana's unsent words");
-    holdKey("locked-chat", {} as CryptoKey);
+    holdKey("locked-chat", {} as CryptoKey, "lock-1");
     rememberPlaintext("sealed", "the locked words");
   });
 const lockedChat = () => ({ key: keySessionOf("locked-chat"), words: readPlaintext("sealed") });

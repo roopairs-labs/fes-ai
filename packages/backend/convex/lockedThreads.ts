@@ -150,6 +150,16 @@ export async function bumpIfLocked(ctx: any, threadId: string) {
 export const LOCKED_CHAT_CHANGED =
   "This chat changed in another tab. Reload to continue.";
 
+/** What a tab is told when its key is for an earlier lock on this chat. */
+export const LOCKED_AGAIN = "This chat was locked again. Unlock it first.";
+
+/** Refuse a tab whose key doesn't open this lock. What it sealed could never
+ *  be read. The salt names the lock: a new password keeps it, a new lock has
+ *  its own. A tab from before `lockId` sends none, and goes on as before. */
+function assertOpens(lock: { salt: string }, lockId: string | undefined) {
+  if (lockId !== undefined && lockId !== lock.salt) throw new ConvexError(LOCKED_AGAIN);
+}
+
 /** What a failed reply says when its tab sent no reason. */
 const LOCKED_REPLY_FAILED = "This reply did not complete.";
 
@@ -512,10 +522,16 @@ export const removeLock = mutationGeneric({
  * keeps working.
  */
 export const setLockEnvelope = mutationGeneric({
-  args: { threadId: v.id("threads"), lock: threadLockValidator },
-  handler: async (ctx, { threadId, lock }) => {
+  args: {
+    threadId: v.id("threads"),
+    lock: threadLockValidator,
+    /** The lock this tab's key opens (assertOpens), here and below. */
+    lockId: v.optional(v.string()),
+  },
+  handler: async (ctx, { threadId, lock, lockId }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
+    assertOpens(thread.lock, lockId);
     await ctx.db.patch(threadId, { lock });
     return null;
   },
@@ -523,10 +539,11 @@ export const setLockEnvelope = mutationGeneric({
 
 /** Rename a locked thread. The name is sealed like everything else. */
 export const setLockedTitle = mutationGeneric({
-  args: { threadId: v.id("threads"), lockedTitle: v.string() },
-  handler: async (ctx, { threadId, lockedTitle }) => {
+  args: { threadId: v.id("threads"), lockedTitle: v.string(), lockId: v.optional(v.string()) },
+  handler: async (ctx, { threadId, lockedTitle, lockId }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
+    assertOpens(thread.lock, lockId);
     await ctx.db.patch(threadId, { lockedTitle });
     return null;
   },
@@ -551,13 +568,15 @@ export const sendLockedMessage = mutationGeneric({
      *  A tab from before attempt ids omits it, and its row stays a legacy
      *  row (no id), so its turn and seal work exactly as they did. */
     attempts: v.optional(v.boolean()),
+    lockId: v.optional(v.string()),
   },
   handler: async (
     ctx,
-    { threadId, content, model, thinking, lockedTitle, attempts },
+    { threadId, content, model, thinking, lockedTitle, attempts, lockId },
   ) => {
     const { thread, userId } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
+    assertOpens(thread.lock, lockId);
     assertSealedFits(content);
 
     const now = Date.now();
@@ -700,6 +719,7 @@ export const editLockedMessage = mutationGeneric({
     promptUpdatedAt: v.optional(v.number()),
     replyId: v.optional(v.union(v.id("messages"), v.null())),
     replyUpdatedAt: v.optional(v.number()),
+    lockId: v.optional(v.string()),
   },
   /* Saving the edit and reopening the reply the tab saw after it happen in
      this one transaction, so no other tab can slip in between, and a reply
@@ -716,10 +736,12 @@ export const editLockedMessage = mutationGeneric({
       promptUpdatedAt,
       replyId,
       replyUpdatedAt,
+      lockId,
     },
   ) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
+    assertOpens(thread.lock, lockId);
     const message = await ctx.db.get(messageId);
     if (!message || message.threadId !== threadId || message.role !== "user") {
       throw new Error("Message not found");
@@ -775,10 +797,12 @@ export const resetLockedTurn = mutationGeneric({
      *  sent, retried or rolled back), the retry would answer text the tab
      *  doesn't have, so it is refused and nothing is written. */
     transcriptRevision: v.optional(v.number()),
+    lockId: v.optional(v.string()),
   },
-  handler: async (ctx, { threadId, assistantId, attempts, transcriptRevision }) => {
+  handler: async (ctx, { threadId, assistantId, attempts, transcriptRevision, lockId }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
+    assertOpens(thread.lock, lockId);
     const message = await ctx.db.get(assistantId);
     if (
       !message ||
