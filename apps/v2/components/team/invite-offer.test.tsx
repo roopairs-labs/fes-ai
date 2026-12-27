@@ -18,8 +18,8 @@ const depot: OpenInvite = { ...acme, inviteId: "depot", workspaceName: "Depot Gr
 
 const text = (markup: string) =>
   markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
-const offer = (invites: OpenInvite[], joining: string | null = null) =>
-  renderToStaticMarkup(<InviteOffer invites={invites} joining={joining} onJoin={() => {}} />);
+const offer = (invites: OpenInvite[], joining: string | null = null, offline = false) =>
+  renderToStaticMarkup(<InviteOffer invites={invites} joining={joining} offline={offline} onJoin={() => {}} />);
 /** Each button's name for a screen reader, and whether it can be pressed. */
 const buttons = (markup: string) =>
   [...markup.matchAll(/<button([^>]*)>(.*?)<\/button>/g)].map(([, attributes, content]) => ({
@@ -54,5 +54,12 @@ describe("invite offer", () => {
       { name: "Joining Bay Foods", off: true },
     ]);
     expect(several).not.toContain(' disabled=""');
+  });
+
+  test("a join that has to wait for the connection says so where a screen reader listens", () => {
+    const said = (markup: string) => text(/<div role="status"[^>]*>(.*?)<\/div>/.exec(markup)![1]);
+    expect(said(offer([acme], null, true))).toBe("");
+    expect(said(offer([acme], "acme", true))).toBe("You're offline. You'll join as soon as you're back online.");
+    expect(said(offer([acme, bay], "bay", true))).toBe("You're offline. You'll join as soon as you're back online.");
   });
 });
