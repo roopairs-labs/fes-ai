@@ -219,8 +219,13 @@ async function claimAssistantStream(ctx: ActionCtx, streamId: string) {
   return true;
 }
 
+/** How often the opening words of a step land, until its first sentence ends. */
+const OPENING_WRITE_MS = 150;
+
 function createChunkAppender(ctx: ActionCtx, streamId: string) {
   let pending = "";
+  let opening = true;
+  let lastWriteAt = 0;
   const write = (text: string, final: boolean) =>
     ctx.runMutation(components.persistentTextStreaming.lib.addChunk, {
       streamId,
@@ -230,16 +235,27 @@ function createChunkAppender(ctx: ActionCtx, streamId: string) {
   return {
     // Buffer deltas and land them as each sentence or line ends. Lines count
     // too because a list or a table can have no full stop in it, and readers
-    // see nothing until it lands. Half an emoji at the end waits for the rest.
+    // see nothing until it lands. The opening words don't wait for their
+    // sentence, because until then there is nothing to read at all. Doing that
+    // for a whole reply would cost too much: every write makes each open page
+    // read all of it again. Half an emoji at the end waits for the rest.
     append: async (text: string) => {
       pending += text;
-      const end = /[.!?]/.test(text)
-        ? pending.replace(/\p{Surrogate}$/u, "").length
-        : pending.lastIndexOf("\n") + 1;
+      const whole = pending.replace(/\p{Surrogate}$/u, "").length;
+      const ended = /[.!?]/.test(text) ? whole : pending.lastIndexOf("\n") + 1;
+      const early = opening && Date.now() - lastWriteAt >= OPENING_WRITE_MS;
+      const end = early ? whole : ended;
       const chunk = pending.slice(0, end);
       if (!chunk.trim()) return;
+      if (pending.slice(0, ended).trim()) opening = false;
       pending = pending.slice(end);
+      lastWriteAt = Date.now();
       await write(chunk, false);
+    },
+    // The text after a tool card has opening words of its own.
+    startStep: () => {
+      opening = true;
+      lastWriteAt = 0;
     },
     // Flush the tail and mark the stream done.
     finish: async () => {
@@ -3069,6 +3085,7 @@ export async function runAssistantTurn(
             case "start-step":
               stepOutput.start();
               plainDashes = createPlainDashes();
+              chunks.startStep();
               break;
             case "finish-step": {
               // Each step is its own priced request to OpenRouter — this is
