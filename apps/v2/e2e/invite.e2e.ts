@@ -1,108 +1,171 @@
 import type { Page } from "@playwright/test";
 
-import { expect, test } from "./support/fixtures";
+import { clerkScript, PERSON_COOKIE, personCookie } from "./support/clerk-browser";
+import { expect, test as base } from "./support/fixtures";
+import type { Person } from "./support/people";
+import { OUTSIDE_URL } from "./support/server";
 
-/** Signs in as the owner of a new workspace, Rivera Restaurants, and invites
- *  someone there as an admin. The form starts on Member, so a role that gets
- *  lost on the way shows. Returns the link the owner sends them. */
-async function inviteAdmin(page: Page, email: string): Promise<string> {
-  await page.goto("/team?as=owner");
-  const form = page.getByRole("form", { name: "Invite someone" });
-  await form.getByRole("textbox", { name: "Email" }).fill(email);
-  await form.getByRole("button", { name: "Role: Member" }).click();
-  await page.getByRole("menuitemradio", { name: "Admin" }).click();
-  await form.getByRole("button", { name: "Create invite link" }).click();
-  return page.getByRole("textbox", { name: "Invite link" }).inputValue();
-}
-
-test("a new person opens their invite signed out, and can create an account or sign in", async ({ context, page }) => {
-  const email = "dana@example.com";
-  const link = await inviteAdmin(page, email);
-  await context.clearCookies();
-  await page.goto(link);
-
-  await expect(page.getByRole("heading", { name: "Join Rivera Restaurants" })).toBeVisible();
-  /* A letter or two, then stars: the server and the page each mask it their own way. */
-  await expect(page.getByRole("definition")).toHaveText([/^da?\*+@example\.com$/, "Admin"]);
-  expect(await page.content()).not.toContain(email);
-
-  const signUpDialog = page.getByRole("dialog", { name: "Sign up for FES AI" });
-  const signInDialog = page.getByRole("dialog", { name: "Sign in to FES AI" });
-
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(signUpDialog.getByText("Use the email you were invited with to join the team.")).toBeVisible();
-  await signUpDialog.getByRole("button", { name: "Close" }).click();
-
-  await page.getByRole("button", { name: "Sign in to accept" }).click();
-  await expect(signInDialog).toBeVisible();
-
-  /* This visit ends on the sign-up panel. The next one starts over. */
-  await signInDialog.getByRole("button", { name: "Sign up" }).click();
-  await signUpDialog.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Sign in to accept" }).click();
-  await expect(signInDialog).toBeVisible();
+const test = base.extend<{
+  /** The Team page of a new workspace, Rivera Restaurants, in its owner's own
+   *  browser. `page` belongs to whoever opens the invite. */
+  ownerPage: Page;
+}>({
+  ownerPage: async ({ browser }, provide) => {
+    const context = await browser.newContext();
+    /* `staysOnThisMachine` covers the test's own context only. */
+    await context.route(/^https?:\/\/(?!(localhost|127\.0\.0\.1)[:/])/, (route) => route.abort());
+    const ownerPage = await context.newPage();
+    await ownerPage.goto("/team?as=owner");
+    await provide(ownerPage);
+    await context.close();
+  },
 });
 
-test("the invited person joins with the role they were given, and the used link still leads them in", async ({
-  browser,
+/** Invites someone as an admin and returns the link the owner sends them. The
+ *  form starts on Member, so a role that gets lost on the way shows. */
+async function inviteAdmin(ownerPage: Page, email: string): Promise<string> {
+  const form = ownerPage.getByRole("form", { name: "Invite someone" });
+  await form.getByRole("textbox", { name: "Email" }).fill(email);
+  await form.getByRole("button", { name: "Role: Member" }).click();
+  await ownerPage.getByRole("menuitemradio", { name: "Admin" }).click();
+  await form.getByRole("button", { name: "Create invite link" }).click();
+  return ownerPage.getByRole("textbox", { name: "Invite link" }).inputValue();
+}
+
+/** An admin who has joined, in the owner's list. Until someone joins, their row
+ *  has only their email on it. */
+function joinedAdmin(ownerPage: Page, { firstName, lastName, email }: Person) {
+  const row = ownerPage.getByRole("listitem").filter({ hasText: `${firstName} ${lastName}` });
+  return row.getByRole("button", { name: `Role for ${email}: Admin` });
+}
+
+/** Lets this person sign up on this page. The stand-in for Clerk has no sign-up
+ *  and never tells the page that someone came in. Both are added as it loads. */
+async function allowSignUp(page: Page, person: Person) {
+  const cookie = `${PERSON_COOKIE}=${personCookie(person)}; path=/`;
+  const added = `(${addSignUp})(${JSON.stringify(person)}, ${JSON.stringify(cookie)})`;
+  await page.route(`${OUTSIDE_URL}/clerk.js`, (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      headers: { "Access-Control-Allow-Origin": "*" },
+      /* The app loads this twice. */
+      body: `if (!("Clerk" in window)) { ${clerkScript()}; ${added}; }`,
+    }),
+  );
+}
+
+/** Runs in the page, right after the stand-in. */
+function addSignUp(person: Person, cookie: string) {
+  const { Clerk } = window as unknown as {
+    Clerk: { load(): Promise<void>; __internal_state: { signUpSignal(): { signUp: { status?: string } } } };
+  };
+  const { signUp } = Clerk.__internal_state.signUpSignal();
+  const listeners = new Set<() => void>();
+  const accept = async () => ({ error: null });
+
+  Object.assign(Clerk, {
+    /* The form asks for a name only when Clerk keeps names. */
+    __internal_environment: { userSettings: { attributes: { first_name: { enabled: true } } } },
+    addListener(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  });
+  Object.assign(signUp, {
+    createdUserId: person.id,
+    async create({ emailAddress }: { emailAddress: string }) {
+      return { error: emailAddress === person.email ? null : new Error(`Only ${person.email} can sign up here.`) };
+    },
+    verifications: {
+      sendEmailCode: accept,
+      verifyEmailCode() {
+        signUp.status = "complete";
+        return accept();
+      },
+    },
+    async finalize() {
+      document.cookie = cookie;
+      await Clerk.load();
+      for (const listener of listeners) listener();
+      return accept();
+    },
+  });
+}
+
+test("a new person signs up on their invite and is in, with the role they were given", async ({
+  context,
+  ownerPage,
+  page,
+  signIn,
+}) => {
+  /* The invite needs her address, and the harness makes that up along with her.
+     So here the server knows her before she signs up. */
+  const dana = await signIn({ seat: "none", firstName: "Dana", lastName: "Ortiz" });
+  await context.clearCookies();
+  await allowSignUp(page, dana);
+  await page.goto(await inviteAdmin(ownerPage, dana.email));
+
+  await expect(page.getByRole("heading", { name: "Join Rivera Restaurants" })).toBeVisible();
+  await expect(page.getByText("Sam Rivera invited you to join as an admin.")).toBeVisible();
+  const email = page.getByRole("textbox", { name: "Email" });
+  await expect(email).toHaveValue(dana.email);
+  await expect(email).not.toBeEditable();
+
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign up" }).click();
+
+  await page.getByRole("textbox", { name: "Name" }).fill("Dana Ortiz");
+  await page.getByRole("textbox", { name: "Password" }).fill("correct horse battery");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText(`Enter the 6-digit code we sent to ${dana.email}.`)).toBeVisible();
+  await page.getByRole("textbox", { name: "Code" }).fill("424242");
+  await page.getByRole("button", { name: "Verify email" }).click();
+
+  await expect(page.getByPlaceholder("Ask anything")).toBeVisible();
+  await expect(joinedAdmin(ownerPage, dana)).toBeVisible();
+});
+
+test("someone with an account accepts and is in, and the used link still leads them there", async ({
+  ownerPage,
   page,
   signIn,
 }) => {
   const dana = await signIn({ seat: "none", firstName: "Dana", lastName: "Ortiz" });
-
-  const ownerContext = await browser.newContext();
-  /* `staysOnThisMachine` covers the test's own context only. */
-  await ownerContext.route(/^https?:\/\/(?!(localhost|127\.0\.0\.1)[:/])/, (route) => route.abort());
-  const ownerPage = await ownerContext.newPage();
   const link = await inviteAdmin(ownerPage, dana.email);
-
   await page.goto(link);
   await page.getByRole("button", { name: "Accept invite" }).click();
-  await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible();
-  await page.getByRole("button", { name: "Open FES AI" }).click();
   await expect(page.getByPlaceholder("Ask anything")).toBeVisible();
-
-  /* Until she joins, her row has only her email on it. */
-  const danasRow = ownerPage.getByRole("listitem").filter({ hasText: "Dana Ortiz" });
-  await expect(danasRow.getByRole("button", { name: `Role for ${dana.email}: Admin` })).toBeVisible();
+  await expect(joinedAdmin(ownerPage, dana)).toBeVisible();
 
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "This invite was already used" })).toBeVisible();
   await page.getByRole("button", { name: "Open FES AI" }).click();
   await expect(page.getByPlaceholder("Ask anything")).toBeVisible();
-
-  await ownerContext.close();
 });
 
-test("someone in the wrong account reads which one they are in, and switches", async ({ page, signIn }) => {
-  const link = await inviteAdmin(page, "dana@example.com");
+test("someone in the wrong account reads both addresses and switches", async ({ ownerPage, page, signIn }) => {
   const alex = await signIn({ seat: "none", firstName: "Alex" });
-  await page.goto(link);
-
-  const accept = page.getByRole("button", { name: "Accept invite" });
-  const wrongAccount = page.getByRole("heading", { name: "Wrong account" });
-  await accept.click();
-  await expect(wrongAccount).toBeVisible();
-  await expect(page.getByText(`You're signed in as ${alex.email}.`)).toBeVisible();
+  await page.goto(await inviteAdmin(ownerPage, "dana@example.com"));
+  await expect(page.getByRole("heading", { name: "Wrong account" })).toBeVisible();
+  await expect(
+    page.getByText(`You're signed in as ${alex.email}, and this invite is for dana@example.com.`),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Switch account" }).click();
-  await expect(wrongAccount).toBeHidden();
-  await expect(page).toHaveURL(link);
-  await expect(page.getByRole("heading", { name: "Join Rivera Restaurants" })).toBeVisible();
-  /* Anyone still signed in would see this button again. */
-  await expect(accept).toHaveCount(0);
+  /* Only someone signed out gets the form. */
+  await expect(page.getByRole("textbox", { name: "Email" })).toHaveValue("dana@example.com");
 });
 
-test("a cancelled invite says so and leads to the front page", async ({ context, page }) => {
-  const link = await inviteAdmin(page, "dana@example.com");
-  const cancel = page.getByRole("button", { name: "Cancel the invite for dana@example.com" });
+test("a cancelled invite says so and leads to the front page", async ({ ownerPage, page }) => {
+  const link = await inviteAdmin(ownerPage, "dana@example.com");
+  const cancel = ownerPage.getByRole("button", { name: "Cancel the invite for dana@example.com" });
   await cancel.click();
   await expect(cancel).toBeHidden();
 
-  await context.clearCookies();
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "This invite was cancelled" })).toBeVisible();
-
   await page.getByRole("button", { name: "Go to FES AI" }).click();
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("button", { name: "Request beta access" })).toBeVisible();
