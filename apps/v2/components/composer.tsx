@@ -74,6 +74,7 @@ import { ModelSelect } from "./model-select";
 import { ComposerQueue, type QueuedTurn } from "./composer-queue";
 import { PasteChoiceDialog, type PasteChoice } from "./paste-choice-dialog";
 import { shouldSendOnEnter } from "@/lib/composer-keys";
+import { textNeedsOwnRow } from "@/lib/composer-layout";
 import { inlineImagesRejection } from "@whirl/backend/convex/uploads/limits";
 import {
   ATTACHMENTS_TOO_LONG_ERROR,
@@ -96,12 +97,6 @@ const CONTROL_GAP_PX = 6;
 
 /* Height of the controls row the textarea clears while expanded. */
 const CONTROLS_ROW_PX = 36 + CONTROL_GAP_PX;
-
-/* Expand shortly before the text reaches the model chip; collapse only
-   once it's clearly short again. The window between the two is wider than
-   a character, so typing at the boundary never oscillates. */
-const EXPAND_BUFFER_PX = 16;
-const COLLAPSE_BUFFER_PX = 40;
 
 /* Pastes longer than this offer to become a .md attachment instead of a
    wall of composer text — same threshold as v1. */
@@ -254,6 +249,7 @@ export function Composer({
   const contentRef = useRef<HTMLDivElement>(null);
   const textBoxRef = useRef<HTMLDivElement>(null);
   const mirrorRef = useRef<HTMLSpanElement>(null);
+  const placeholderRef = useRef<HTMLSpanElement>(null);
   const plusRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
 
@@ -275,8 +271,9 @@ export function Composer({
   const [textHeight, setTextHeight] = useState(36);
   const [insets, setInsets] = useState({ left: 42, right: 138 });
   /* Width ticks from the ResizeObserver — a re-measure trigger, so the
-     breakpoint tracks sidebar drags and window resizes. */
-  const [contentWidth, setContentWidth] = useState(0);
+     breakpoint tracks sidebar drags, window resizes, and the controls
+     themselves growing (an agent's name landing on its chip). */
+  const [widths, setWidths] = useState("");
 
   /* A newline settles the expand decision on its own, which also means the
      width oracle below has nothing to say — so it stops laying the draft
@@ -342,11 +339,13 @@ export function Composer({
      margins and height mid-fade — the flicker this guard exists to stop. */
   useLayoutEffect(() => {
     const content = contentRef.current;
-    if (!content || !messageBarActive) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setContentWidth(entry.contentRect.width),
+    const right = rightRef.current;
+    if (!content || !right || !messageBarActive) return;
+    const observer = new ResizeObserver(() =>
+      setWidths(`${content.clientWidth} ${right.offsetWidth}`),
     );
     observer.observe(content);
+    observer.observe(right);
     return () => observer.disconnect();
   }, [messageBarActive]);
 
@@ -361,10 +360,11 @@ export function Composer({
     const content = contentRef.current;
     const textBox = textBoxRef.current;
     const mirror = mirrorRef.current;
+    const placeholderText = placeholderRef.current;
     const plus = plusRef.current;
     const right = rightRef.current;
     if (!messageBarActive) return;
-    if (!el || !content || !textBox || !mirror || !plus || !right) return;
+    if (!el || !content || !textBox || !mirror || !placeholderText || !plus || !right) return;
 
     const left = plus.offsetWidth + CONTROL_GAP_PX;
     const rightZone = right.offsetWidth + CONTROL_GAP_PX;
@@ -378,13 +378,13 @@ export function Composer({
 
     /* clientWidth minus the p-2 frame, minus the textarea's own px-1.5. */
     const fullInner = content.clientWidth - 16 - 12;
-    const collapsedInner = fullInner - left - rightZone;
-    const textWidth = mirror.offsetWidth;
-    const nextExpanded =
-      hasBreak ||
-      (expandedRef.current
-        ? textWidth > collapsedInner - COLLAPSE_BUFFER_PX
-        : textWidth > collapsedInner - EXPAND_BUFFER_PX);
+    const nextExpanded = textNeedsOwnRow({
+      room: fullInner - left - rightZone,
+      placeholderWidth: placeholderText.offsetWidth,
+      textWidth: mirror.offsetWidth,
+      hasBreak,
+      expanded: expandedRef.current,
+    });
     expandedRef.current = nextExpanded;
     setExpanded(nextExpanded);
 
@@ -400,7 +400,7 @@ export function Composer({
     textBox.style.marginLeft = prevMarginLeft;
     textBox.style.marginRight = prevMarginRight;
     el.style.height = prevHeight;
-  }, [value, hasBreak, model, contentWidth, messageBarActive, ref]);
+  }, [value, placeholder, hasBreak, model, widths, messageBarActive, ref]);
 
   /* Attachments upload as they're picked; validity is model-relative, so
      a chip fine on Heavy can flip to rejected on Free without re-adding.
@@ -1070,6 +1070,13 @@ export function Composer({
                 >
                   {hasBreak ? "" : value}
                 </span>
+                <span
+                  ref={placeholderRef}
+                  aria-hidden
+                  className="invisible absolute top-0 left-0 block w-max field-text whitespace-pre"
+                >
+                  {placeholder}
+                </span>
                 <div ref={plusRef} className="absolute bottom-2 left-2">
                   <AttachMenu
                     onMention={insertMention}
@@ -1079,7 +1086,9 @@ export function Composer({
                 </div>
                 <div
                   ref={rightRef}
-                  className="absolute right-2 bottom-2 flex items-center gap-1.5"
+                  /* Stops short of the plus button (left-2, size-9, one gap):
+                     the accessory gives way before the two can overlap. */
+                  className="absolute right-2 bottom-2 flex max-w-[calc(100%-3.625rem)] items-center justify-end gap-1.5"
                 >
                   {accessory}
                   <ModelSelect

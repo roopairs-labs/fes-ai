@@ -115,7 +115,8 @@ http.route({
 });
 
 // Clerk webhook (signed by Svix). Keeps the clerkUsers mirror of verified
-// addresses and names current. Set CLERK_WEBHOOK_SECRET from the endpoint.
+// addresses and names current, and ends the seats of deleted accounts. Set
+// CLERK_WEBHOOK_SECRET from the endpoint.
 http.route({
   path: "/api/clerk-webhook",
   method: "POST",

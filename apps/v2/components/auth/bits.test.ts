@@ -20,3 +20,11 @@ test("otherwise it is Clerk's own words, or nothing when the call went through",
   expect(failureOf({ longMessage: "Incorrect code" })).toBe("Incorrect code");
   expect(failureOf({})).toBe("Something went wrong. Try again.");
 });
+
+test("a request that never got through is said plainly, not in Clerk's words", () => {
+  setOnline(true);
+  const error = new Error(
+    'ClerkJS: Network error at "https://clerk.example.com/v1/client/sign_ins" - TypeError: Failed to fetch. Please try again.',
+  );
+  expect(failureOf(error)).toBe("Couldn't connect. Check your connection and try again.");
+});
