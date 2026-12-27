@@ -14,6 +14,8 @@ test("prices in a document stay prices", () => {
     "| $84.50 | [Buy](https://parts.test/item?id=12)<br>$12 shipping |",
     "| 2 x $45<br>= US$90 |",
     "| Fee_1 ($) | Fee_2 ($) |",
+    "US$____, CA$____",
+    "US$\\_\\_\\_\\_ = CA$\\_\\_\\_\\_",
   ]) {
     expect(normalizeMathDelimiters(text)).toBe(text);
   }
@@ -24,4 +26,42 @@ test("a formula between single dollar signs is still a formula", () => {
     expect(normalizeMathDelimiters(`So $${formula}$ holds.`)).toBe(`So $$${formula}$$ holds.`);
   }
   expect(normalizeMathDelimiters("| $x^2$ | $y = 5$<br>$z = 6$ |")).toBe("| $$x^2$$ | $$y = 5$$<br>$$z = 6$$ |");
+});
+
+test("a price range stays a price range", () => {
+  expect(normalizeMathDelimiters("Price: $$ to $$$ each")).toBe("Price: \\$\\$ to \\$\\$$ each");
+  expect(normalizeMathDelimiters("Price: $$-$$$")).toBe("Price: \\$\\$-\\$\\$$");
+  expect(normalizeMathDelimiters("Price: $$, or $$$")).toBe("Price: \\$\\$, or \\$\\$$");
+  for (const text of ["$$x - y$$", "$$\nab\n$$", "$$t_o$$"]) expect(normalizeMathDelimiters(text)).toBe(text);
+});
+
+test("square brackets a document saved with backslashes are words", () => {
+  for (const text of [
+    "\\[Customer name\\] agrees to pay \\[Company name\\].",
+    "Start date: \\[TBD\\]",
+    "- \\[ \\] Gasket checked\n- \\[x\\] Fan checked",
+    "\\[Site 4, by the door\\]",
+    "\\[unit_serial_number\\]",
+  ]) {
+    expect(normalizeMathDelimiters(text)).toBe(text);
+  }
+});
+
+test("a formula written with backslashes and brackets is still a formula", () => {
+  for (const formula of ["Q = m c \\Delta T", "\\frac{1}{2}", "x^2", "T_1", "\nP = V I\n"]) {
+    expect(normalizeMathDelimiters(`So \\[${formula}\\] holds.`)).toBe(`So $$${formula}$$ holds.`);
+    expect(normalizeMathDelimiters(`So \\(${formula}\\) holds.`)).toBe(`So $$${formula}$$ holds.`);
+  }
+  expect(normalizeMathDelimiters("With \\(x\\) in \\[Site\\], \\[y = 2\\]")).toBe("With $$x$$ in \\[Site\\], $$y = 2$$");
+});
+
+test("backslashes someone typed, code and link addresses stay as they are", () => {
+  for (const text of [
+    "C:\\\\(1\\\\)\\\\[x=2\\\\]",
+    "Set \\$HOME=/tmp and \\$PATH",
+    "`\\(x\\)` and `$x^2$`",
+    "[Valve](https://en.wiki.test/Valve_\\(mechanics\\)) and [pump](https://web.test/?a=$x&b=$y)",
+  ]) {
+    expect(normalizeMathDelimiters(text)).toBe(text);
+  }
 });
