@@ -743,13 +743,14 @@ async function purgeThreadCompletely(ctx: any, threadId: string) {
  * that one (only if it's the user's own incognito thread — otherwise a no-op,
  * so this can never touch a real conversation). Without one, purges every
  * incognito thread the user has, which is how a fresh load / re-entry guarantees
- * no ephemeral chat ever lingers.
+ * no ephemeral chat ever lingers. `keep` names the ones open in other tabs.
  */
 export const purgeIncognito = mutationGeneric({
   args: {
     threadId: v.optional(v.id("threads")),
+    keep: v.optional(v.array(v.id("threads"))),
   },
-  handler: async (ctx, { threadId }) => {
+  handler: async (ctx, { threadId, keep = [] }) => {
     const userId = await getCurrentUserId(ctx);
 
     let targets: any[];
@@ -758,12 +759,13 @@ export const purgeIncognito = mutationGeneric({
       targets =
         thread && thread.userId === userId && thread.incognito ? [thread] : [];
     } else {
-      targets = await ctx.db
+      const threads = await ctx.db
         .query("threads")
         .withIndex("by_user_incognito", (q: any) =>
           q.eq("userId", userId).eq("incognito", true),
         )
         .collect();
+      targets = threads.filter((thread: any) => !keep.includes(thread._id));
     }
 
     for (const thread of targets) {

@@ -1,9 +1,11 @@
 /* The sign-in popups report back with a `mcp-oauth` message. Two kinds of
    page send it:
-   - the MCP OAuth and Composio callbacks, served by Convex HTTP actions, so
-     they post from the deployment's site origin (`*.convex.site`, or
-     NEXT_PUBLIC_CONVEX_SITE_URL);
-   - the app's own /connectors/verify page (Composio's verified flow).
+   - the app's own /connectors/verify page, where a custom MCP server's
+     sign-in and Composio's verified flow finish;
+   - the Composio and MCP OAuth callbacks (the MCP one only when the provider
+     refused), served by Convex HTTP actions, so they post from the
+     deployment's site origin (`*.convex.site`, or
+     NEXT_PUBLIC_CONVEX_SITE_URL).
    Any other window could post the same shape, so a message counts only from
    one of those origins and only with a well-formed payload. */
 

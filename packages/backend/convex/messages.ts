@@ -9,6 +9,7 @@ import {
 import { components, internal } from "./_generated/api";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
+import { isApproved } from "./integrationListing";
 import { drainQueuedMessages } from "./messageQueue";
 import {
   editedRowProblem,
@@ -219,9 +220,10 @@ async function hydrateIntegrationMentions(
   return await Promise.all(
     mentions.map(async (mention) => {
       const server = await getCachedDocument(ctx, cache, mention.serverId);
-      const listing = server?.integrationId
+      const row = server?.integrationId
         ? await getCachedDocument(ctx, cache, server.integrationId)
         : null;
+      const listing = row && isApproved(row) ? row : null;
       return {
         ...mention,
         logoUrl: listing?.logoId
@@ -247,9 +249,10 @@ async function hydrateSkillMentions(
   return await Promise.all(
     mentions.map(async (mention) => {
       const install = await getCachedDocument(ctx, cache, mention.installId);
-      const listing = install
+      const row = install
         ? await getCachedDocument(ctx, cache, install.skillId)
         : null;
+      const listing = row && isApproved(row) ? row : null;
       return {
         ...mention,
         logoUrl: listing?.logoId
@@ -844,6 +847,8 @@ export const getStreamBody = queryGeneric({
     if (!message || message.userId !== userId) {
       throw new Error("Stream not found");
     }
+    // A sealed reply reads only from its row.
+    if (message.sealed) return { text: "", status: "done" as const };
 
     return await persistentTextStreaming.getStreamBody(
       ctx,
@@ -878,6 +883,9 @@ export const updateUserMessage = mutationGeneric({
         approvalId: edited.approvalContinuation,
       });
     }
+
+    // An incognito chat keeps its fixed name; no model reads it to pick one.
+    if (thread.incognito) return null;
 
     // Only the thread's first user message matters here, so walk the index
     // from the start and stop at it instead of reading the whole thread.

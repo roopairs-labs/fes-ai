@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { UNCONFIRMED_ANSWER } from "../inference/mcpOAuth";
 import schema from "../schema";
 
 /* The sign-in behind Console > integration form > Scan tools. It belongs to
@@ -15,7 +16,11 @@ const ISSUER = "https://test.fes.ai";
 const BOB = { subject: "bob", issuer: ISSUER, tokenIdentifier: `${ISSUER}|bob` };
 const MCP_URL = "https://mcp.example.com/mcp";
 const OTHER_URL = "https://other.example.org/mcp";
-const TOKEN_ENDPOINT = "https://auth.example.com/token";
+const SIGN_IN_SERVER = "https://auth.example.com";
+const TOKEN_ENDPOINT = `${SIGN_IN_SERVER}/token`;
+
+/** The same sentence with its apostrophe escaped for the page. */
+const UNCONFIRMED_ON_PAGE = UNCONFIRMED_ANSWER.replace("'", "&#39;");
 
 function setup() {
   return convexTest(schema, modules);
@@ -46,13 +51,15 @@ async function seatBob(t: T): Promise<Id<"memberships">> {
   });
 }
 
-const begin = (t: T) =>
+const begin = (t: T, returnsIssuer = false) =>
   t.mutation(internal.integrationScan.beginScanFlow, {
     userId: "bob",
     url: MCP_URL,
     state: "state-1",
     codeVerifier: "verifier",
     redirectUri: "https://example.convex.site/mcp/oauth/scan-callback",
+    issuer: SIGN_IN_SERVER,
+    returnsIssuer,
     clientId: "client-1",
     tokenEndpoint: TOKEN_ENDPOINT,
   });
@@ -152,6 +159,30 @@ describe("the tool scan's sign-in", () => {
     const id = await begin(t);
     expect(await comeBack(t, { error: "access_denied" })).toContain("access_denied");
     expect(await flowOf(t, id)).toMatchObject({ status: "failed", error: "access_denied" });
+  });
+
+  test("finishes when the answer names the server the person was sent to", async () => {
+    const t = setup();
+    await seatBob(t);
+    const id = await begin(t, true);
+    expect(await comeBack(t, { code: "bob", iss: SIGN_IN_SERVER })).toContain("Connected!");
+    expect(await flowOf(t, id)).toMatchObject({ status: "connected" });
+  });
+
+  test.each([
+    ["another server", { code: "bob", iss: "https://login.example.org" }],
+    ["no server, when it always should", { code: "bob" }],
+    ["another server in a refusal", { error: "Call us", iss: "https://login.example.org" }],
+  ])("stops when the answer names %s", async (_label, answer) => {
+    const t = setup();
+    await seatBob(t);
+    const id = await begin(t, true);
+    const page = await comeBack(t, answer);
+    expect(page).toContain(UNCONFIRMED_ON_PAGE);
+    expect(page).not.toContain("Call us");
+    expect(sent).toEqual([]);
+    expect(await flowOf(t, id)).toMatchObject({ status: "failed", error: UNCONFIRMED_ANSWER });
+    expect(await comeBack(t, { code: "bob", iss: SIGN_IN_SERVER })).toContain("This sign-in link has expired.");
   });
 
   test("stores nothing once the person may no longer use FES AI", async () => {
