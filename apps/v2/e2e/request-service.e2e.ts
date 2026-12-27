@@ -35,13 +35,15 @@ type Card = {
   connection: Awaited<ReturnType<typeof holdableConnection>>;
 };
 
-const NEARBY = {
+type Asked = { ask: string; lookup: { tool: string; input: Record<string, string> }; answer: string; company: string };
+
+const NEARBY: Asked = {
   ask: "Who repairs coolers near 94539?",
   lookup: { tool: "search_companies", input: { zip: "94539" } },
   answer: "Cal West is the closest.",
   company: "Cal West Service Inc",
 };
-const ONE_COMPANY = {
+const ONE_COMPANY: Asked = {
   ask: "What do you know about United Service Technologies?",
   lookup: { tool: "get_company", input: { slug: "united-service-technologies-inc" } },
   answer: "They repair cooking equipment.",
@@ -50,7 +52,7 @@ const ONE_COMPANY = {
 
 const test = base.extend<{
   /** Asks about companies in a new chat and gives back one company's card. */
-  cardIn: (chat: "saved" | "incognito", about?: typeof NEARBY | typeof ONE_COMPANY) => Promise<Card>;
+  cardIn: (chat: "saved" | "incognito", about?: Asked) => Promise<Card>;
 }>({
   cardIn: async ({ page, setReply, signIn }, provide, { project, title }) => {
     await provide(async (chat, { ask, lookup, answer, company } = NEARBY) => {
@@ -83,6 +85,37 @@ async function fillIn({ dialog, problem }: Card, words: string) {
   await dialog.getByLabel("Contact name").fill("Dana Ortiz");
   await dialog.getByLabel("Contact phone").fill("415-555-0199");
 }
+
+test("a company opened from a search has that search's brand and ZIP in its profile's form", async ({ page, setReply, cardIn }, { project }) => {
+  const { dialog, problem } = await cardIn("saved", {
+    ...NEARBY,
+    ask: "Who repairs Hobart dishwashers near 94539?",
+    lookup: { tool: "nearby", input: { equipmentBrand: "Hobart", zip: "94539" } },
+  });
+  const inLists = page.getByRole("button", { name: `Open profile for ${ONE_COMPANY.company}` });
+  const open = page.getByRole("tabpanel").getByRole("button", { name: `Request service from ${ONE_COMPANY.company}` });
+  const shows = async (brand: string, zip: string, typed: string) => {
+    await open.click();
+    await expect(dialog.getByLabel("Brand")).toHaveValue(brand);
+    await expect(dialog.getByLabel("Service ZIP")).toHaveValue(zip);
+    await expect(problem).toHaveValue(typed);
+  };
+  await inLists.click();
+  await shows("Hobart", "94539", "");
+  await problem.fill("Leaks at the door");
+  await page.keyboard.press("Escape");
+
+  const next = `And True freezers near 94110? ${project.name}`;
+  await setReply({ to: next, steps: [{ tool: "nearby", input: { equipmentBrand: "True", zip: "94110" } }, { text: "The same two." }] });
+  await page.getByPlaceholder("Ask anything").fill(next);
+  await page.getByPlaceholder("Ask anything").press("Enter");
+  await expect(page.getByText("The same two.")).toBeVisible();
+  await inLists.last().click();
+  await shows("True", "94110", "");
+  await page.keyboard.press("Escape");
+  await inLists.first().click();
+  await shows("Hobart", "94539", "Leaks at the door");
+});
 
 test("closing the form keeps what was typed, until Cancel", async ({ page, cardIn }) => {
   const card = await cardIn("saved");
