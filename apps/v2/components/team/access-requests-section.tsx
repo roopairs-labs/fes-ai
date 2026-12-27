@@ -35,13 +35,13 @@ export function AccessRequestsSection() {
         status={<OfflinePill>Offline. Changes save when you&rsquo;re back.</OfflinePill>}
       />
       <div className="flex flex-col gap-8">
+        <WorkspacesWithoutOwner />
         <SectionErrorBoundary label="Access requests" variant="inline">
           <WaitingRequests onDecide={decide} />
         </SectionErrorBoundary>
         <SectionErrorBoundary label="Approved people" variant="inline">
           <Approved />
         </SectionErrorBoundary>
-        <WorkspacesWithoutOwner />
       </div>
     </>
   );
