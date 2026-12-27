@@ -1,6 +1,7 @@
-import { jsonSchema, tool } from "ai";
+import { tool } from "ai";
 
 import type { Id } from "../_generated/dataModel";
+import { checkedSchema } from "./checkedSchema";
 
 const MAX_TITLE_LENGTH = 120;
 const MAX_CONTENT_LENGTH = 200_000;
@@ -175,7 +176,7 @@ export function createDocumentTool({
 }) {
   return tool({
     description: "Create a keepable markdown document in the side panel.",
-    inputSchema: jsonSchema<{ title: string; content: string }>({
+    inputSchema: checkedSchema<{ title: string; content: string }>({
       type: "object",
       properties: {
         title: {
@@ -235,7 +236,7 @@ export function createCodeDocumentTool({
   return tool({
     description:
       "Create a keepable, editable text file of any type (code, config, data such as CSV, JSON or YAML, or SVG) in the side panel.",
-    inputSchema: jsonSchema<{
+    inputSchema: checkedSchema<{
       title: string;
       fileName: string;
       language: string;
@@ -325,7 +326,7 @@ export function createEditDocumentTool({
   return tool({
     description:
       "Edit an existing document with exact, unique current-text replacements.",
-    inputSchema: jsonSchema<{
+    inputSchema: checkedSchema<{
       documentId: string;
       edits: { find: string; replace: string }[];
     }>({
@@ -365,7 +366,10 @@ export function createEditDocumentTool({
       const id = documentId as Id<"documents">;
       const result = await applyEdits({
         documentId: id,
-        edits: edits.slice(0, MAX_EDITS_PER_CALL),
+        // Models add fields of their own, such as replace_all.
+        edits: edits
+          .slice(0, MAX_EDITS_PER_CALL)
+          .map(({ find, replace }) => ({ find, replace })),
       });
       // A card shows only when something actually changed. A full miss drops the
       // pending card entirely (no failure surfaced to the user); a partial apply

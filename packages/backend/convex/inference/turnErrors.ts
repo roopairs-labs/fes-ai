@@ -21,7 +21,10 @@ export const TURN_FAILED_MESSAGE = "FES AI hit a problem answering. Try again.";
 /** An error part the provider streamed as plain data (OpenRouter sends
  *  `{ code, message }` mid-stream), not an Error of its own. */
 export class ProviderStreamError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly statusCode?: number,
+  ) {
     super(message);
     this.name = "ProviderStreamError";
   }
@@ -31,13 +34,14 @@ export class ProviderStreamError extends Error {
  *  name below), the provider's own data as a ProviderStreamError. */
 export function providerStreamError(raw: unknown): Error {
   if (raw instanceof Error) return raw;
-  const message =
-    raw !== null && typeof raw === "object" && typeof (raw as { message?: unknown }).message === "string"
-      ? (raw as { message: string }).message
-      : typeof raw === "string"
-        ? raw
-        : "";
-  return new ProviderStreamError(clipProviderText(message) || PROVIDER_ERROR_FALLBACK);
+  const { message, code } = (typeof raw === "string" ? { message: raw } : (raw ?? {})) as {
+    message?: unknown;
+    code?: unknown;
+  };
+  return new ProviderStreamError(
+    clipProviderText(typeof message === "string" ? message : "") || PROVIDER_ERROR_FALLBACK,
+    typeof code === "number" ? code : undefined,
+  );
 }
 
 const PROVIDER_ERROR_FALLBACK = "The model provider returned an error.";
@@ -97,8 +101,9 @@ function isStallTimeout(error: unknown): boolean {
  *  chat (a provider repeating the message it refused, a tool its input), so an
  *  incognito or locked chat's entry has only the error's name and the status. */
 export function errorForLog(error: unknown, { isPrivate }: { isPrivate: boolean }) {
-  const { name, status, statusCode = status } = (error ?? {}) as {
-    name?: string;
+  const { name, lastError } = (error ?? {}) as { name?: string; lastError?: unknown };
+  // When retries run out, the provider's answer is on the last one's error.
+  const { status, statusCode = status } = (lastError ?? error ?? {}) as {
     status?: number;
     statusCode?: number;
   };
