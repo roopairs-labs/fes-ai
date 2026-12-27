@@ -2,25 +2,31 @@ import { describe, expect, test } from "bun:test";
 
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
+import type { MutationCtx } from "../../convex/_generated/server";
 import { chats } from "./areas/chats";
-import { runDueJobs } from "./lib/backend";
+import { documents } from "./areas/documents";
+import { runDueJobs, type Backend } from "./lib/backend";
 import { allRows, applySettings, identityOf, namedAtAcme, openWorld } from "./lib/world";
 
-/* A share link is meant to let someone outside Acme read a chat, so it has no
-   ordinary case. What must hold: the link shows them the page and no more, a
-   link that is off shows them nothing, and what they do with a copy of the
-   chat never touches Acme's. */
+/* A share link is meant to let someone outside Acme read a chat, a document or
+   a visual, so it has no ordinary case. What must hold: the link shows them the
+   page and no more, a link that is off shows them nothing, and what they do
+   with a copy of the chat never touches Acme's. */
 
-const setup = { areas: [chats] };
+const setup = { areas: [chats, documents] };
 const LINK = { shareId: "acme-link" };
+
+type Files = Awaited<ReturnType<typeof documents.seed>>;
+type Client = Pick<Backend, "query">;
 
 /** Everyone outside Acme, each with a world to themselves. */
 async function* outsiders() {
   const { intruders } = await openWorld(setup);
   for (const caller of new Set(intruders.map((intruder) => intruder.caller))) {
     const world = await openWorld(setup, caller);
-    const chat = { threadId: world.acme.side.thread, ...(world.acme.seeded[0] as Awaited<ReturnType<typeof chats.seed>>) };
-    yield { who: caller.name, caller, world, chat, client: world.t.withIdentity(identityOf(caller)) };
+    const [seededChat, files] = world.acme.seeded as [Awaited<ReturnType<typeof chats.seed>>, Files];
+    const chat = { threadId: world.acme.side.thread, ...seededChat };
+    yield { who: caller.name, caller, world, chat, files, client: world.t.withIdentity(identityOf(caller)) };
   }
 }
 
@@ -85,6 +91,46 @@ describe.each(["invite_only", "public"] as const)("Acme's share links (%s)", (ac
         const changed = [...world.acmeIds].filter((id) => !Bun.deepEquals(rows.get(id), world.baseline.get(id)));
         expect(changed, `${who}, copy ${step}`).toEqual([]);
       }
+    }
+  });
+
+  const pages = {
+    document: {
+      open: (client: Client) => client.query(api.documents.getSharedDocument, { shortId: "acme-document" }),
+      shows: { title: "Checklist for acme", content: "Check the fan at acme.", format: "markdown" },
+    },
+    visual: {
+      open: (client: Client) => client.query(api.html.getSharedArtifact, { shortId: "acme-visual" }),
+      shows: { title: "Chart for acme", content: "<p>Fan at acme</p>", kind: "full", runtime: "html" },
+    },
+  } as const;
+  const closed: Record<string, (ctx: MutationCtx, files: Files) => Promise<unknown>> = {
+    "once its chat is deleted": (ctx, { chat }) => ctx.db.delete(chat),
+    "in an incognito chat": (ctx, { chat }) => ctx.db.patch(chat, { incognito: true }),
+    "while it is being written": async (ctx, { linkedDocument, linkedPage }) => {
+      await ctx.db.patch(linkedDocument, { status: "streaming" });
+      await ctx.db.patch(linkedPage, { status: "streaming" });
+    },
+  };
+
+  describe.each(Object.entries(pages))("to a %s", (_what, { open, shows }) => {
+    test("show it, and nothing else of Acme's", async () => {
+      for await (const { who, client } of outsiders()) expect(await open(client), who).toEqual(shows);
+    });
+
+    test.each(Object.entries(closed))("open nothing %s", async (_when, change) => {
+      for await (const { who, world, files, client } of outsiders()) {
+        await world.t.run((ctx) => change(ctx, files));
+        expect(await open(client), who).toBeNull();
+      }
+    });
+  });
+
+  test("to a visual that reads live data show none of it", async () => {
+    for await (const { who, world, files, client } of outsiders()) {
+      const bindings = [{ id: "open-orders", integration: "Books", tool: "list_orders" }];
+      await world.t.run((ctx) => ctx.db.patch(files.linkedPage, { bindings }));
+      expect(await pages.visual.open(client), who).toEqual({ dataLocked: true });
     }
   });
 });

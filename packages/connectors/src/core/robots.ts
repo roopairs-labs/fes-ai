@@ -11,7 +11,6 @@ export type RobotsRules = {
 type Rule = { allow: boolean; pattern: string };
 type Group = { agents: string[]; rules: Rule[]; crawlDelay: number | null };
 
-export const ALLOW_ALL: RobotsRules = { isAllowed: () => true, crawlDelaySeconds: null };
 export const DISALLOW_ALL: RobotsRules = { isAllowed: () => false, crawlDelaySeconds: null };
 
 export function parseRobots(text: string, userAgentToken: string): RobotsRules {
