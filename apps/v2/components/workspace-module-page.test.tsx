@@ -7,8 +7,7 @@ import type { AccessMe } from "@/lib/team-access";
 import { moduleQueryWorkspace, workspaceModuleState, WorkspaceModulesContext, type WorkspaceModules } from "@/lib/workspace-modules";
 import { OrdersView } from "./orders/orders-view";
 import { RequestsView } from "./requests/requests-view";
-import { ReviewPurchase } from "./thread/purchase-request-review";
-import { StoreComparison } from "./thread/store-search-results";
+import { StoreProducts } from "./thread/store-search-products";
 import { WorkspaceModulePage } from "./workspace-module-page";
 
 const grant = { userId: "user-a", workspaceId: "team-a", role: "member" as const, orders: false, requests: true };
@@ -79,16 +78,14 @@ test("a pending grant preserves a direct order link, but a settled denial activa
   expect(render("/orders", { ...grant, kind: "ready", orders: true, requests: true }, page)).toBe("Order form");
 });
 
-test("product links and comparison remain when Orders is off; only the purchase action changes", () => {
-  const listing = { store: "homedepot" as const, url: "https://www.homedepot.com/p/317191212", title: "Drill", priceCents: 2497 };
-  const comparison = (orders: boolean) => render("/thread/abc", { ...grant, kind: "ready", orders, requests: false },
-    <StoreComparison selected={[listing]} onRemove={() => {}} renderReview={(item) => (
-      <ReviewPurchase url={item.url} title={item.title} qty={1}>Review request</ReviewPurchase>
-    )} />,
+test("product links and prices remain when Orders is off; only the purchase action changes", () => {
+  const listing = { url: "https://www.homedepot.com/p/317191212", title: "Drill", priceCents: 2497 };
+  const card = (orders: boolean) => render("/thread/abc", { ...grant, kind: "ready", orders, requests: false },
+    <StoreProducts term="drill" quantity={1} stores={[{ store: "homedepot", status: "ok", products: [listing] }]} />,
   );
-  const denied = comparison(false);
+  const denied = card(false);
   expect(denied).toContain(`href="${listing.url}"`);
   expect(denied).toContain("$24.97");
-  expect(denied).not.toContain("Review purchase request:");
-  expect(comparison(true)).toContain('aria-label="Review purchase request: Drill"');
+  expect(denied).not.toContain("Request purchase:");
+  expect(card(true)).toContain('aria-label="Request purchase: Drill"');
 });
