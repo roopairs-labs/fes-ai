@@ -1,6 +1,6 @@
 # Workspaces, modules and sharing: shared shapes
 
-Status: the shapes below are in the schema as of the first schema PR (section 10). Nothing reads or writes the new ones yet, so the app behaves as before. Checked against main at `79bf350` (Release 3) on Dec 27, 2026 (UTC). Owner: workspace-shapes (FESA-19).
+Status: the shapes below are in the schema as of the first schema PR (section 10). Nothing reads or writes the new ones yet, except the audit log (section 7), which is written and not read. Checked against the Release 7 build, `b321495`, on Dec 27, 2026 (UTC). Owner: workspace-shapes (FESA-19).
 
 Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing, email guests, admin read). The design they follow is `docs/fes/workspaces-sharing-onboarding.md` (Dec 24). Open questions in that doc stay open: each becomes an options doc under `docs/fes/cloud/decisions/`, and nothing is built on a guess.
 
