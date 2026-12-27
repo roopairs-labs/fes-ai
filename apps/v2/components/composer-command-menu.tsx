@@ -132,6 +132,9 @@ export type CommandMenuContext = {
   favorites: ReadonlySet<string>;
   isPaid: boolean | null | undefined;
   locked: (key: string) => boolean;
+  /** On the shared key one fast model serves every reply and never thinks
+   *  (convex/freeTier), so picking either here would change nothing. */
+  onFreeTier: boolean;
   integrations: MentionTarget[];
   skills: MentionTarget[];
   images: { id: string; name: string; previewUrl?: string }[];
@@ -147,7 +150,7 @@ export type CommandMenuContext = {
   onRelock?: () => void;
 };
 
-function buildCommands(
+export function buildCommands(
   ctx: CommandMenuContext,
   {
     mentionsFirst,
@@ -232,7 +235,7 @@ function buildCommands(
      right under it (the palette-only dropdown — the model picker keeps
      its cycle), and picking a level finishes the command. */
   const thinkingDisabled = !planLocksGates && (gatesLocked || levels.length < 2);
-  const gateCommands: Command[] = [
+  const thinkingCommands: Command[] = [
     {
       id: "gate:thinking",
       label: "Thinking",
@@ -266,31 +269,29 @@ function buildCommands(
           }),
         )
       : []),
-    ...(ctx.searchAvailable
-      ? [
-          {
-            id: "gate:search",
-            label: "Web search",
-            glyph: (
-              <IconSearch
-                size={15}
-                stroke={2.25}
-                className="shrink-0 text-muted-foreground"
-              />
-            ),
-            keywords: ["web", "browse", "lookup", "internet", "toggle", "google"],
-            hint: searchHint,
-            disabled: !planLocksGates && gatesLocked,
-            disabledHint: gateDisabledHint,
-            locked: planLocksGates,
-            onSelect: () =>
-              planLocksGates
-                ? ctx.openBilling()
-                : ctx.setSearchOn(!ctx.searchOn),
-          } satisfies Command,
-        ]
-      : []),
   ];
+  const searchCommands: Command[] = ctx.searchAvailable
+    ? [
+        {
+          id: "gate:search",
+          label: "Web search",
+          glyph: (
+            <IconSearch
+              size={15}
+              stroke={2.25}
+              className="shrink-0 text-muted-foreground"
+            />
+          ),
+          keywords: ["web", "browse", "lookup", "internet", "toggle", "google"],
+          hint: searchHint,
+          disabled: !planLocksGates && gatesLocked,
+          disabledHint: gateDisabledHint,
+          locked: planLocksGates,
+          onSelect: () =>
+            planLocksGates ? ctx.openBilling() : ctx.setSearchOn(!ctx.searchOn),
+        },
+      ]
+    : [];
 
   const integrationCommands: Command[] = ctx.integrations.map(
     (integration) => ({
@@ -402,8 +403,8 @@ function buildCommands(
       : [];
   const rest = [
     ...compactCommand,
-    ...modelCommands,
-    ...gateCommands,
+    ...(ctx.onFreeTier ? [] : [...modelCommands, ...thinkingCommands]),
+    ...searchCommands,
     ...lockCommand,
   ];
   return mentionsFirst ? [...mentions, ...rest] : [...rest, ...mentions];
@@ -573,7 +574,8 @@ export function useComposerCommandMenu({
   /* The catalog pass is owed for what's being typed — true through the
      whole debounce stretch, so the shimmer sweeps once instead of
      restarting per keystroke. */
-  const searchPending = query.trim().length > 0 && settledQuery !== query;
+  const searchPending =
+    !context.onFreeTier && query.trim().length > 0 && settledQuery !== query;
 
   /* Height morph plumbing, straight from the search modal: observe the
      (max-h capped) body through a callback ref and let the spring chase
