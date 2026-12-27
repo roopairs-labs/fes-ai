@@ -70,6 +70,9 @@ export function initializePostHog() {
     // No session replay in the private beta: its compressed buffers can
     // hold Team page links, earlier routes and order details unscrubbed.
     disable_session_recording: true,
+    // The app uses no flags, and asking for them sends the address the visit
+    // started on without going through before_send.
+    advanced_disable_feature_flags: true,
     before_send: (event) => redactCaptureResult(event),
   });
 }

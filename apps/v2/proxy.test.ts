@@ -162,3 +162,39 @@ describe("invitation links never reach Axiom", () => {
     expect(logged).not.toContain(TICKET);
   });
 });
+
+describe("error logs", () => {
+  test("keep where a request came from, never the session cookie or a ticket in another header", async () => {
+    await onRequestError(
+      new Error("boom"),
+      {
+        path: "/join",
+        method: "GET",
+        headers: {
+          host: "fes.ai",
+          referer: `https://fes.ai/join?__clerk_ticket=${TICKET}`,
+          "user-agent": "Safari",
+          cookie: "__session=sample-session",
+          authorization: "Bearer sample-bearer",
+          "next-router-state-tree": encodeURIComponent(`__PAGE__?{"__clerk_ticket":"${TICKET}"}`),
+        },
+      },
+      {
+        routerKind: "App Router",
+        routePath: "/join",
+        routeType: "render",
+        renderSource: "react-server-components",
+        revalidateReason: undefined,
+      },
+    );
+    const logged = await drain();
+
+    expect(logged).toContain("boom");
+    expect(logged).toContain(
+      '"headers":{"host":"fes.ai","referer":"https://fes.ai/join?__clerk_ticket=[token]","user-agent":"Safari"}',
+    );
+    expect(logged).not.toContain("sample-session");
+    expect(logged).not.toContain("sample-bearer");
+    expect(logged).not.toContain(TICKET);
+  });
+});

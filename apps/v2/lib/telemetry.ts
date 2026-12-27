@@ -60,6 +60,15 @@ export function redactTelemetry<T>(value: T): T {
   return value;
 }
 
+/** The request headers an error log keeps, the same ones the proxy logs. */
+const LOGGED_HEADERS = ["host", "referer", "user-agent"];
+
+/** Next hands an error logger every request header, the session cookie
+ *  included, so the log takes only the ones that help find a bug. */
+export function loggedHeaders(headers: NodeJS.Dict<string | string[]>) {
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => LOGGED_HEADERS.includes(name)));
+}
+
 /**
  * PostHog `before_send`. Runs on every event the SDK sends, explicit and
  * automatic alike. Replay is off for the beta (lib/posthog.ts); any

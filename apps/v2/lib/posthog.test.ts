@@ -77,6 +77,10 @@ describe("PostHog setup", () => {
     expect(config?.disable_capture_url_hashes).toBe(true);
     expect(config?.disable_session_recording).toBe(true);
   });
+
+  test("asks for no feature flags, because that request skips the scrubber", () => {
+    expect(config?.advanced_disable_feature_flags).toBe(true);
+  });
 });
 
 describe("automatic capture never carries an invitation token or order hash", () => {
