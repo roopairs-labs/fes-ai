@@ -16,7 +16,7 @@ Every request the backend sends to someone else's server: how long it may take, 
 
 ## Rules for a new call
 
-1. **Give it a time limit with `callOutbound`** (`outbound/call.ts`). The limit covers every round trip, reading every body, and the second try. If a chat reply is waiting for the call, pass the reply's `signal` too, so Stop ends it.
+1. **Give it a time limit with `callOutbound`** (`outbound/call.ts`). The limit covers every round trip, reading every body, and the second try. When the call is over, it ends the request too, so nothing more is downloaded. If a chat reply is waiting for the call, pass the reply's `signal` too, so Stop ends it.
 2. **Read the body inside the call.** A server can send its headers and then go quiet.
 3. **Ask for a second try only when sending the request twice is harmless.** Reads qualify. A tool call on a custom integration, a sign-in code, an order and a charge do not.
 4. **Try again after** a dropped connection, a cut-off answer, a 408 or a 5xx. **Not after** any other 4xx.

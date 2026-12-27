@@ -321,18 +321,24 @@ async function handshake(
  * a stop or when access ends), whichever comes first. fetch rejects a request
  * in flight the moment its signal aborts, so a stopped turn stops waiting on
  * the integration. Whether the server already acted is not knowable then.
+ * `done` aborts it too, so nothing is downloaded any more once the list or
+ * call is over. Only once: in Convex a second abort() on the same controller
+ * ends the whole action.
  */
 function withTimeout(outer?: AbortSignal): { signal: AbortSignal; done: () => void } {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  const onOuterAbort = () => controller.abort(outer?.reason);
-  if (outer?.aborted) onOuterAbort();
-  else outer?.addEventListener("abort", onOuterAbort, { once: true });
+  const end = () => {
+    if (!controller.signal.aborted) controller.abort(outer?.reason);
+  };
+  const timer = setTimeout(end, REQUEST_TIMEOUT_MS);
+  if (outer?.aborted) end();
+  else outer?.addEventListener("abort", end, { once: true });
   return {
     signal: controller.signal,
     done: () => {
       clearTimeout(timer);
-      outer?.removeEventListener("abort", onOuterAbort);
+      outer?.removeEventListener("abort", end);
+      end();
     },
   };
 }

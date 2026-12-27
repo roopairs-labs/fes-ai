@@ -105,10 +105,8 @@ export function createFesClient(config: FesClientConfig): FesClient {
   const exchange = async <T extends FesToolName>(
     tool: T,
     args: Record<string, unknown>,
-    limit: AbortSignal,
+    signal: AbortSignal,
   ): Promise<FesToolOutput<T>> => {
-    const done = new AbortController();
-    const signal = AbortSignal.any([limit, done.signal]);
     try {
       const init = await post(
         {
@@ -164,10 +162,6 @@ export function createFesClient(config: FesClientConfig): FesClient {
         );
       }
       throw transportError(error, signal);
-    } finally {
-      /* Convex downloads even a cancelled or unread body to its end. Only an
-         abort stops it. */
-      done.abort();
     }
   };
 

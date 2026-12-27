@@ -274,6 +274,7 @@ export async function discoverAuthServer(
     };
   } finally {
     clearTimeout(timer);
+    if (!controller.signal.aborted) controller.abort();
   }
 }
 
@@ -403,6 +404,7 @@ export async function registerClient({
     };
   } finally {
     clearTimeout(timer);
+    if (!controller.signal.aborted) controller.abort();
   }
 }
 
