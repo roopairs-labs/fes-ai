@@ -4,9 +4,10 @@ import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api, components } from "../_generated/api";
+import { api, components, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { INTERRUPTED_TURN_MESSAGE } from "../streamWatchdog";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
@@ -80,6 +81,14 @@ const lock = (t: T, threadId: Id<"threads">, rows: { messageId: Id<"messages">; 
     bodies: rows.map(({ messageId, updatedAt }) => ({ messageId, updatedAt, content: SEALED })),
   });
 
+const retry = (t: T, threadId: Id<"threads">, assistantId: Id<"messages">) =>
+  t.withIdentity(ANN).mutation(api.lockedThreads.resetLockedTurn, {
+    threadId,
+    assistantId,
+    attempts: true,
+    transcriptRevision: 0,
+  });
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -132,6 +141,32 @@ describe("reply streams in locked chats", () => {
     const body = await t.withIdentity(ANN).query(api.messages.getStreamBody, { streamId: streamIds[0]! });
 
     expect(body).toEqual({ text: "", status: "done" });
+  });
+
+  test("retrying a reply drops its old stream", async () => {
+    const t = setup();
+    const { threadId, rows, streamIds } = await chat(t, { sealed: true });
+
+    await retry(t, threadId, rows[1]!.messageId);
+
+    const reopened = await t.run((ctx) => ctx.db.get(rows[1]!.messageId));
+    expect(reopened).toMatchObject({ status: "streaming", content: "" });
+    expect(reopened?.streamId).toBeUndefined();
+    await expect(
+      t.withIdentity(ANN).query(api.messages.getStreamBody, { streamId: streamIds[0]! }),
+    ).rejects.toThrow("Stream not found");
+  });
+
+  test("a retry whose tab goes away ends as interrupted", async () => {
+    const t = setup();
+    const { threadId, rows } = await chat(t, { sealed: true });
+    await retry(t, threadId, rows[1]!.messageId);
+
+    vi.setSystemTime(Date.now() + 4 * 60 * 1000);
+    await t.mutation(internal.streamWatchdog.sweepStuckAssistantTurns, {});
+
+    const settled = await t.run((ctx) => ctx.db.get(rows[1]!.messageId));
+    expect(settled).toMatchObject({ status: "error", content: INTERRUPTED_TURN_MESSAGE });
   });
 
   test("an ordinary reply's stream still reads", async () => {
