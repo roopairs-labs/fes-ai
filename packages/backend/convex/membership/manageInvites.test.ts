@@ -166,6 +166,19 @@ describe("the list", () => {
     expect(await shown()).toEqual([expired.inviteId]);
   });
 
+  test("an invite to a member stays only while it would raise their role", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await seedAcme(t);
+    const higher = await oldInvite(t, workspaceId, "cat@acme.test", { role: "admin" });
+    await oldInvite(t, workspaceId, "cat@acme.test", { role: "admin", expiresIn: -1 });
+    await oldInvite(t, workspaceId, "cat@acme.test", { role: "admin", invitedBy: "someone who left" });
+    await oldInvite(t, workspaceId, "bob@acme.test", { role: "admin" });
+    const shown = async () => (await listed(t)).map((row) => row.inviteId);
+    expect(await shown()).toEqual([higher.inviteId]);
+    await as(t, "ann").mutation(api.membership.members.setRole, { membershipId: seats.cat!, role: "admin" });
+    expect(await shown()).toEqual([]);
+  });
+
   test("an old invite to someone who joined can't be sent again, only cancelled", async () => {
     const t = setup();
     const { workspaceId } = await seedAcme(t);

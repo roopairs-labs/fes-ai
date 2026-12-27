@@ -271,6 +271,8 @@ export function createFesTools({
     const fesTool = tool({
       description: spec.description,
       inputSchema: jsonSchema<unknown>(spec.input),
+      /* The handshake runs while the model writes the details. */
+      onInputStart: ({ abortSignal }) => client.prepare(abortSignal),
       execute: async (raw, { toolCallId, abortSignal }) => {
         const read = readInput(spec.input, raw);
         if (!read.ok) {
