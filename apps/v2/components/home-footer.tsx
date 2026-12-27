@@ -55,7 +55,7 @@ function CopyEmailButton({ email }: { email: string }) {
       await navigator.clipboard.writeText(email);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
-      showToast("Email copied. Say hi anytime ✨");
+      showToast("Email address copied.");
     } catch {
       showToast(`Reach us at ${email}`);
     }

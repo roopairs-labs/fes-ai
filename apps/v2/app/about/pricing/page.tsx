@@ -2,19 +2,25 @@ import type { Metadata } from "next";
 
 import { PaywallView } from "@/components/analytics/paywall-view";
 import { Lede, PageTitle, CtaLink } from "@/components/marketing/page-blocks";
+import { FreeOffer } from "@/components/pricing/free-offer";
 import {
   PLAN_DEFINITIONS,
   type PlanDefinition,
 } from "@/components/pricing/plan-catalog";
 import { PlanMark } from "@/components/pricing/plan-mark";
+import { NO_PAID_PLANS } from "@/lib/free-tier";
+import { readPublicOffer } from "@/lib/public-offer";
 import { publicPageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = publicPageMetadata({
   title: "Pricing · FES AI",
-  description:
-    "FES AI starts free. Mini, Turbo, and Mega add more usage across the best AI models.",
+  description: "What FES AI costs, and what you get for free.",
   path: "/about/pricing",
 });
+
+/* Rebuilt at most every five minutes, so a new free limit or billing being
+   switched on reaches the page without a deploy. */
+export const revalidate = 300;
 
 function PlanCell({ plan }: { plan: PlanDefinition }) {
   return (
@@ -53,11 +59,10 @@ function PlanCell({ plan }: { plan: PlanDefinition }) {
   );
 }
 
-export default function PricingPage() {
+function PaidPlans() {
   return (
-    <article>
+    <>
       <PaywallView source="marketing_pricing" />
-      <PageTitle>Pricing</PageTitle>
       <Lede>
         Start free, upgrade when you want more room. Every paid plan runs on the
         same FES AI, just with a bigger engine behind it.
@@ -70,6 +75,32 @@ export default function PricingPage() {
       <p className="mt-6 text-[13px] text-neutral-500">
         Prices in USD. Change or cancel your plan anytime.
       </p>
+    </>
+  );
+}
+
+export default async function PricingPage() {
+  const offer = await readPublicOffer();
+  return (
+    <article>
+      <PageTitle>Pricing</PageTitle>
+      {offer.paidPlans ? (
+        <PaidPlans />
+      ) : (
+        <>
+          <Lede>{NO_PAID_PLANS}</Lede>
+          <FreeOffer
+            offer={offer}
+            tone="marketing"
+            className="mt-10"
+            action={
+              <CtaLink href="/" primary>
+                Open FES AI
+              </CtaLink>
+            }
+          />
+        </>
+      )}
     </article>
   );
 }

@@ -128,6 +128,7 @@ import type * as inference_turnUsage from "../inference/turnUsage.js";
 import type * as inference_urlSafety from "../inference/urlSafety.js";
 import type * as inference_weather from "../inference/weather.js";
 import type * as inference_webFetch from "../inference/webFetch.js";
+import type * as inference_webLinks from "../inference/webLinks.js";
 import type * as integrationListing from "../integrationListing.js";
 import type * as integrationRegistry_entries from "../integrationRegistry/entries.js";
 import type * as integrationRegistry_types from "../integrationRegistry/types.js";
@@ -152,6 +153,7 @@ import type * as membership_publicAllowlist from "../membership/publicAllowlist.
 import type * as membership_tables from "../membership/tables.js";
 import type * as membership_turnAccess from "../membership/turnAccess.js";
 import type * as membership_validators from "../membership/validators.js";
+import type * as membership_workspaceSettings from "../membership/workspaceSettings.js";
 import type * as memory from "../memory.js";
 import type * as memoryIndex from "../memoryIndex.js";
 import type * as messageLimits from "../messageLimits.js";
@@ -362,6 +364,7 @@ declare const fullApi: ApiFromModules<{
   "inference/urlSafety": typeof inference_urlSafety;
   "inference/weather": typeof inference_weather;
   "inference/webFetch": typeof inference_webFetch;
+  "inference/webLinks": typeof inference_webLinks;
   integrationListing: typeof integrationListing;
   "integrationRegistry/entries": typeof integrationRegistry_entries;
   "integrationRegistry/types": typeof integrationRegistry_types;
@@ -386,6 +389,7 @@ declare const fullApi: ApiFromModules<{
   "membership/tables": typeof membership_tables;
   "membership/turnAccess": typeof membership_turnAccess;
   "membership/validators": typeof membership_validators;
+  "membership/workspaceSettings": typeof membership_workspaceSettings;
   memory: typeof memory;
   memoryIndex: typeof memoryIndex;
   messageLimits: typeof messageLimits;
