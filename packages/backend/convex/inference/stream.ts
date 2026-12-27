@@ -812,7 +812,7 @@ export async function runAssistantTurn(
         terminalStatusWritten = true;
       };
 
-      const plainDashes = createPlainDashes();
+      let plainDashes = createPlainDashes();
       const appendVisibleText = async (delta: string) => {
         if (!delta) return;
         if (!firstTextDeltaSeen) {
@@ -2990,6 +2990,7 @@ export async function runAssistantTurn(
           switch (part.type) {
             case "start-step":
               stepOutput.start();
+              plainDashes = createPlainDashes();
               break;
             case "finish-step": {
               // Each step is its own priced request to OpenRouter — this is

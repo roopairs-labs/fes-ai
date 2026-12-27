@@ -1,11 +1,15 @@
 const EM_DASH = "\u2014";
 const CLOSING_PUNCTUATION = /[\s).,;:!?\]}]/;
+/** A hyphen with a no-break space can't open a list or underline a heading. */
+const LINE_START_DASH = "-\u00a0";
 /** The quote, list and indent marks a line can start with. */
-const LINE_MARKS = /^(?:\s|>|[-*+]\s|\d+[.)]\s)*/;
+const LINE_MARKS = /^(?:[ \t]|>|[-*+][ \t]|\d+[.)][ \t])*/;
 /** After a space, an opening bracket, or bold or italics that just opened. */
 const NO_SPACE_BEFORE = /(?:^|[\s([])[*_~]*$/;
-/** Inside `[label](here` or `<https://here`, where a space would end the link. */
-const LINK_ADDRESS = /\]\(<?[^)\s]*$|<https?:\/\/[^>\s]*$/;
+/** Inside `[label](here`, `<https://here` or `[1]: https://here`, where a space would end the link. */
+const LINK_ADDRESS = /\]\(<?(?:[^()\s]|\([^()\s]*\)|\()*$|<https?:\/\/[^>\s]*$|^\s*\[[^\]]+\]:\s*https?:\/\/\S*$/;
+/** No address is longer, and looking no further back keeps a long line fast. */
+const LONGEST_ADDRESS = 2_000;
 /** What follows those marks when a line opens or closes a code block. */
 const FENCE = /^(`{3,}(?=[^`]*$)|~{3,})(.*)$/;
 
@@ -17,12 +21,14 @@ const FENCE = /^(`{3,}(?=[^`]*$)|~{3,})(.*)$/;
  *
  * The swap must never change how the reply renders. Code is left alone, a
  * link's address gets the encoded form of the same character, and a dash that
- * starts a line is escaped so it can't become a list or a heading. After a
+ * starts a line gets a no-break space so it can't become a list or a heading.
+ * Escaping it would show the backslash when someone copies the reply. After a
  * bare address the dash is read as punctuation, because
  * "https://acme.test\u2014they" can't be told apart from a longer address.
  *
- * Call it once per reply and pass every piece of text through the function it
- * returns. Pieces can be cut anywhere, and each comes back at once: nothing
+ * Call it once per step of a reply, because the text after a tool card starts
+ * a new block, and pass every piece of that step's text through the function
+ * it returns. Pieces can be cut anywhere, and each comes back at once: nothing
  * is dropped or held back.
  */
 export function createPlainDashes(): (delta: string) => string {
@@ -75,13 +81,13 @@ export function createPlainDashes(): (delta: string) => string {
     if (char === "\n") endLine();
 
     if (char === EM_DASH && !fence && inlineCode === 0) {
-      if (LINK_ADDRESS.test(line)) return encodeURIComponent(EM_DASH);
-      const startsLine = marksLength(line) === line.length;
+      if (LINK_ADDRESS.test(line.slice(-LONGEST_ADDRESS))) return encodeURIComponent(EM_DASH);
+      if (marksLength(line) === line.length) return LINE_START_DASH;
       const spaced = afterDash || NO_SPACE_BEFORE.test(line);
       afterDash = true;
-      if (startsLine) return "\\-";
       return spaced ? "-" : " -";
     }
+    if (char === " " && !fence && line.endsWith(LINE_START_DASH)) return "";
     const needsSpace = afterDash && !CLOSING_PUNCTUATION.test(char) && !closesMark(char);
     afterDash = false;
     return needsSpace ? ` ${char}` : char;
