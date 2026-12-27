@@ -31,7 +31,7 @@ export const MAX_MERMAID_SVG = 4_000_000;
  *  the server knows. */
 export const mermaidFrameCsp = (nonce: string) => [
   "default-src 'none'",
-  // Only the bundled runtime; nothing else has the nonce, and no eval.
+  // Only the bundled runtime, which then adds MERMAID_FRAME_LOCK; and no eval.
   `script-src 'nonce-${nonce}'`,
   // Mermaid writes a <style> into every SVG and measures labels in styled
   // elements.
@@ -51,6 +51,10 @@ export const mermaidFrameCsp = (nonce: string) => [
   "frame-ancestors 'self'",
   "sandbox allow-scripts",
 ].join("; ");
+
+/** The policy the runtime adds once it is running: it is the only script the
+ *  frame needs, so none can load after it, with the nonce or without. */
+export const MERMAID_FRAME_LOCK = "script-src 'none'";
 
 export const mermaidFrameShell = (nonce: string) => `<!doctype html>
 <html lang="en">
