@@ -24,7 +24,7 @@ const TONES = {
   marketing: {
     card: "rounded-3xl bg-white ring-black/7 dark:bg-[#161615] dark:ring-white/8",
     icon: "bg-black/5 dark:bg-white/8",
-    muted: "text-neutral-500",
+    muted: "text-neutral-600 dark:text-neutral-400",
   },
 } as const;
 
