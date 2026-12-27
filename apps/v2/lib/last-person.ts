@@ -16,9 +16,10 @@ const STAYS = [
   /^(theme|accent|canvas-tint|units|sidebar-collapsed|sidebar-width|document-panel-width|announcement:open-source)$/,
   // Settings with no other copy.
   /^(show-stats|ask-before-big-paste|home-suggestions)$/,
-  // Saved under the person's own id: "Not now" on the menu offer, and the key
-  // that stops an interrupted purchase request from being sent twice.
-  /^(module-setup-dismissed|fes:unconfirmed-orders):/,
+  // Saved under the person's own id: "Not now" on the menu offer, the key that
+  // stops an interrupted purchase request from being sent twice, and the chats
+  // they deleted that our server hasn't heard about yet.
+  /^(module-setup-dismissed|fes:unconfirmed-orders|unsent-deletes):/,
   // One visit is counted once.
   /^funnel:/,
   // Clerk's own, such as __clerk_environment and the lock its tabs share.

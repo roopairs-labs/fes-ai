@@ -18,7 +18,7 @@ const GOES = [
 const STAYS = [
   "theme", "accent", "canvas-tint", "units", "sidebar-collapsed", "sidebar-width", "document-panel-width",
   "announcement:open-source", "show-stats", "ask-before-big-paste", "home-suggestions", "module-setup-dismissed:dana:w1",
-  "funnel:paid:dana", "__clerk_environment", "__clerk_protect_pid", "clerk_telemetry_throttler",
+  "unsent-deletes:dana", "funnel:paid:dana", "__clerk_environment", "__clerk_protect_pid", "clerk_telemetry_throttler",
   "browser-tabs-lock-key-clerk.lock.refreshSessionToken",
 ];
 const TAB_GOES = ["whirl:composer-prefill", "fes:auth-return-to"];
