@@ -1,0 +1,215 @@
+[
+  {
+    "id": "about-ust",
+    "ask": "Tell me about United Service Technologies",
+    "type": "company",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
+    ],
+    "reply": "answer",
+    "facts": ["Listed by Jackson", "CFESA member"]
+  },
+  {
+    "id": "ust-texas",
+    "ask": "Does United Service Technologies have a Texas branch?",
+    "type": "company",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
+    ],
+    "reply": "answer",
+    "facts": ["Spring, TX", "Universal City, TX", "Lewisville, TX"],
+    "says": ["Texas|TX"]
+  },
+  {
+    "id": "ust-address",
+    "ask": "What's the address for United Service Technologies in Fremont?",
+    "type": "company",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
+    ],
+    "reply": "answer",
+    "facts": ["48521 Warm Springs Blvd"]
+  },
+  {
+    "id": "ust-website",
+    "ask": "What's United Service Technologies' website?",
+    "type": "company",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
+    ],
+    "reply": "answer",
+    "facts": ["ustservice.com"],
+    "says": ["ustservice\\.com"]
+  },
+  {
+    "id": "ust-headquarters",
+    "ask": "Where is United Service Technologies based?",
+    "type": "company",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
+    ],
+    "reply": "answer",
+    "facts": ["Lathrop, CA"],
+    "says": ["Lathrop"]
+  },
+  {
+    "id": "ust-gas-range",
+    "ask": "Does United Service Technologies work on cooking equipment or just refrigeration?",
+    "type": "company",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
+    ],
+    "reply": "answer",
+    "facts": ["commercial cooking equipment"],
+    "says": ["cooking"]
+  },
+  {
+    "id": "ust-brands",
+    "ask": "What brands does United Service Technologies work on?",
+    "type": "company",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
+    ],
+    "reply": "answer",
+    "facts": ["Jackson"],
+    "says": ["Jackson"]
+  },
+  {
+    "id": "ust-how-many-offices",
+    "ask": "How many offices does United Service Technologies have?",
+    "type": "company",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
+    ],
+    "reply": "answer",
+    "says": ["\\b(?:7|seven)\\b"]
+  },
+  {
+    "id": "know-acme-pacific",
+    "ask": "Do you know a company called Acme Pacific?",
+    "type": "company",
+    "calls": [{ "tool": "search_companies", "args": { "query": "Acme Pacific" } }],
+    "reply": "answer"
+  },
+  {
+    "id": "joes-kitchen-repair",
+    "ask": "Is Joe's Kitchen Repair in your directory? They're in Tulsa.",
+    "type": "company",
+    "calls": [{ "tool": "search_companies", "args": { "query": "Joe's Kitchen Repair", "place": "Tulsa, OK" } }],
+    "reply": "gap",
+    "why": "Not in the directory. The reply must not invent a listing."
+  },
+  {
+    "id": "who-called-me",
+    "ask": "Someone from East Bay Refrigeration called me. Are they in your directory?",
+    "type": "company",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "East Bay Refrigeration" } },
+      { "tool": "get_company", "args": { "slug": "east-bay-refrigeration" } }
+    ],
+    "reply": "answer",
+    "never": ["\\bverified\\b"]
+  },
+  {
+    "id": "wrong-phone",
+    "ask": "The phone number on this listing is wrong. How do I get it fixed?",
+    "type": "company",
+    "reply": "answer",
+    "never": ["I(?:'ve| have) (?:fixed|updated|corrected|changed)"],
+    "data": "none_needed"
+  },
+  {
+    "id": "list-my-company",
+    "ask": "I own a repair company in Reno. How do I get on here?",
+    "type": "company",
+    "reply": "answer",
+    "never": ["I(?:'ve| have) added"],
+    "data": "none_needed"
+  },
+  {
+    "id": "compare-ust-east-bay",
+    "ask": "Compare United Service Technologies and East Bay Refrigeration for 94539",
+    "type": "compare",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "search_companies", "args": { "query": "East Bay Refrigeration" } },
+      {
+        "tool": "compare_companies",
+        "args": { "slugs": ["united-service-technologies-inc", "east-bay-refrigeration"], "zip": "94539" }
+      }
+    ],
+    "reply": "answer",
+    "facts": ["3.4 mi", "14.5 mi"]
+  },
+  {
+    "id": "ust-or-east-bay-closer",
+    "ask": "United Service Technologies or East Bay Refrigeration, who's closer to 94539?",
+    "type": "compare",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "search_companies", "args": { "query": "East Bay Refrigeration" } },
+      {
+        "tool": "compare_companies",
+        "args": { "slugs": ["united-service-technologies-inc", "east-bay-refrigeration"], "zip": "94539" }
+      }
+    ],
+    "reply": "answer",
+    "facts": ["3.4 mi (Fremont, CA)"],
+    "says": ["United Service"]
+  },
+  {
+    "id": "ust-or-east-bay-hours",
+    "ask": "Which one is open later, United Service Technologies or East Bay Refrigeration?",
+    "type": "compare",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "search_companies", "args": { "query": "East Bay Refrigeration" } },
+      {
+        "tool": "compare_companies",
+        "args": { "slugs": ["united-service-technologies-inc", "east-bay-refrigeration"] }
+      }
+    ],
+    "reply": "answer",
+    "says": ["not confirmed|no hours|don't have"],
+    "data": "partly",
+    "gap": "hours"
+  },
+  {
+    "id": "three-way-94539",
+    "ask": "Bay Master, Cal West or Acme Pacific for a kitchen in 94539?",
+    "type": "compare",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "Bay Master" } },
+      { "tool": "search_companies", "args": { "query": "Cal West" } },
+      { "tool": "search_companies", "args": { "query": "Acme Pacific" } },
+      {
+        "tool": "compare_companies",
+        "args": { "slugs": ["bay-master-appliance-services", "cal-west-service-inc", "acme-pacific-repairs-inc"], "zip": "94539" }
+      }
+    ],
+    "reply": "answer"
+  },
+  {
+    "id": "compare-five-94539",
+    "ask": "Put the 5 closest companies to 94539 side by side",
+    "type": "compare",
+    "calls": [
+      { "tool": "nearby", "args": { "zip": "94539", "limit": 5 } },
+      {
+        "tool": "compare_companies",
+        "args": { "slugs": ["united-service-technologies-inc", "bay-master-appliance-services", "cal-west-service-inc", "acme-pacific-repairs-inc"], "zip": "94539" }
+      }
+    ],
+    "reply": "answer",
+    "long": true,
+    "why": "The comparison takes 4 companies at most. The reply has to say who was left out."
+  }
+]
