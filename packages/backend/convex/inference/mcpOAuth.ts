@@ -766,14 +766,17 @@ export async function exchangeCode({
   );
 }
 
-/** Trade a refresh token for a fresh access token. */
+/**
+ * Trade a refresh token for a fresh access token. It names no permissions, so
+ * the new token keeps the ones the person allowed (RFC 6749, section 6). Those
+ * can be more or fewer than Connect asked for.
+ */
 export async function refreshAccessToken({
   tokenEndpoint,
   clientId,
   clientSecret,
   refreshToken,
   resource,
-  scope,
   transport,
 }: {
   tokenEndpoint: string;
@@ -781,7 +784,6 @@ export async function refreshAccessToken({
   clientSecret?: string;
   refreshToken: string;
   resource?: string;
-  scope?: string;
   transport?: TokenTransport;
 }): Promise<OAuthTokens> {
   const tokens = await postToken(
@@ -791,7 +793,6 @@ export async function refreshAccessToken({
       refresh_token: refreshToken,
       client_id: clientId,
       resource,
-      scope,
     },
     clientSecret,
     transport,
@@ -842,7 +843,6 @@ export async function resolveBearer(
       clientSecret: oauth.clientSecret,
       refreshToken: oauth.refreshToken,
       resource: oauth.resource,
-      scope: oauth.scope,
       ...(transport ? { transport } : {}),
     });
     await onRefreshed(tokens);
