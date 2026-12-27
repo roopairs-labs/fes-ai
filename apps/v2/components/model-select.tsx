@@ -780,8 +780,8 @@ function CatalogRow({
           type="button"
           aria-label={
             favorite
-              ? `Unpin ${model.name} from the quick picker`
-              : `Pin ${model.name} to the quick picker`
+              ? `Unpin ${model.name} from the model menu`
+              : `Pin ${model.name} to the model menu`
           }
           aria-pressed={favorite}
           onClick={onToggleFavorite}
