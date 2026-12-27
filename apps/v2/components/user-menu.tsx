@@ -28,7 +28,7 @@ import {
   type UsageSummary,
 } from "@/lib/plan";
 import { useCachedUsage } from "@/lib/usage-cache";
-import { useLogOut } from "@/lib/use-log-out";
+import { useSignOut } from "@/lib/team-context";
 import { useTheme, type Theme } from "@/lib/theme";
 import { useFreeTierStatus } from "@/lib/use-free-tier";
 import { useView } from "@/lib/view";
@@ -131,7 +131,7 @@ export function UserMenuContent({
   /** False on a deployment without billing: free messages, no plans. */
   billing?: boolean;
 }) {
-  const logOut = useLogOut();
+  const signOut = useSignOut();
   const { theme, setTheme } = useTheme();
   const { openSettings } = useView();
   /* Read with the menu closed, so the count is there when it opens. */
@@ -197,7 +197,7 @@ export function UserMenuContent({
 
       <DropdownMenuSeparator />
 
-      <DropdownMenuItem className={ITEM} onClick={logOut}>
+      <DropdownMenuItem className={ITEM} onClick={signOut}>
         <IconLogout size={15} className={ICON} />
         Log out
       </DropdownMenuItem>
