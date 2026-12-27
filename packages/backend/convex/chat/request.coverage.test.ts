@@ -34,16 +34,16 @@ async function setup() {
     const storageId = await t.run((ctx) => ctx.storage.store(new Blob([name], { type })));
     return { id: name, name, size: name.length, type, storageId };
   };
-  return { t, say, ask, store };
-}
-type World = Awaited<ReturnType<typeof setup>>;
-
-test("a reply gets the apps that are on and signed in, and knows which ones the chat named", async () => {
-  const { t, say, ask } = await setup();
   const app = (name: string, fields: Partial<Doc<"mcpServers">> = {}) =>
     t.run((ctx) =>
       ctx.db.insert("mcpServers", { userId: "ann", name, url: "https://apps.test/mcp", enabled: true, ...NOW, ...fields }),
     );
+  return { t, say, ask, store, app };
+}
+type World = Awaited<ReturnType<typeof setup>>;
+
+test("a reply gets the apps that are on and signed in, and knows which ones the chat named", async () => {
+  const { t, say, ask, app } = await setup();
   const listing = (status: "approved" | "pending", description: string) =>
     t.run((ctx) => ctx.db.insert("integrations", { userId: "gus", name: "Listing", description, enabled: true, status, ...NOW }));
   const orders = await app("Work Orders", { integrationId: await listing("approved", "Opens and closes work orders.") });
@@ -60,6 +60,21 @@ test("a reply gets the apps that are on and signed in, and knows which ones the 
     { name: "Work Orders", mentioned: true, description: "Opens and closes work orders." },
     { name: "Calendar", mentioned: false, description: undefined },
     { name: "Gmail", mentioned: false, description: undefined },
+  ]);
+});
+
+test("an app's key or sign-in goes with it, still encrypted", async () => {
+  const { ask, app } = await setup();
+  const key = { key: "X-Api-Key", valueCipher: "iv.key" };
+  const signIn = { clientId: "fes", tokenEndpoint: "https://apps.test/token", accessTokenCipher: "iv.token", connected: true };
+  await app("Parts Catalog", { headers: [key] });
+  await app("Work Orders", { authMode: "oauth", oauth: { ...signIn, authorizationEndpoint: "https://apps.test/login" } });
+
+  const { mcpServers } = await ask("Is the gasket in stock?");
+
+  expect(mcpServers).toMatchObject([
+    { name: "Parts Catalog", authMode: "headers", headers: [key] },
+    { name: "Work Orders", authMode: "oauth", oauth: signIn },
   ]);
 });
 
