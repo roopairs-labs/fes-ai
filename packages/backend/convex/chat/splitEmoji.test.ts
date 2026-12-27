@@ -208,6 +208,18 @@ describe("a reply finishes, with its emoji whole", () => {
   });
 });
 
+describe("the job after a reply still runs", () => {
+  test.each([
+    { what: "the reply has only half of one", turn: { says: ["Here it is!\ud83c Enjoy."] } },
+    { what: "a long message is cut in the middle of one", turn: { asks: [`${"a".repeat(19_999)}🍳 for two`] } },
+  ])("when $what", async ({ turn }) => {
+    const { bob } = await send(turn);
+
+    const jobs = await bob.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(jobs.map(({ name }) => name)).toContainEqual(expect.stringContaining("finalizeAssistantTurn"));
+  });
+});
+
 describe("a chat gets its name, with its emoji whole", () => {
   test("when a long first message is cut in the middle of one", async () => {
     const saved = await send({ asks: [`${"a".repeat(249)}🍳 for two`] });

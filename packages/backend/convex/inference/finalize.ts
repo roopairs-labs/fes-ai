@@ -11,6 +11,7 @@ import { accessGateFor } from "../membership/accessGate";
 import { bestEffort } from "./bestEffort";
 import { AI_COST_FEATURE_ID, MODEL_IDS, type ModelKey } from "./billing";
 import { turnTelemetry } from "./turnTelemetry";
+import { wholeText } from "./wholeText";
 
 // The per-turn bookkeeping that runs AFTER the reply has settled: LLM analytics,
 // usage/billing deduction, the memory write and auto-compaction. None of it is
@@ -88,11 +89,11 @@ export function finalizeWords({
   analyticsInput: { role: string; content: string }[];
 }) {
   if (incognito) return { text: "", latestUserText: "", analyticsInput: [] };
-  return {
+  return wholeText({
     text: capForFinalize(text),
     latestUserText: capForFinalize(latestUserText),
     analyticsInput,
-  };
+  });
 }
 
 /** Rough token count (chars/4) of the conversation actually sent — the

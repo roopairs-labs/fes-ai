@@ -55,6 +55,7 @@ import { settleFailedTurn } from "./inference/settleFailedTurn";
 import { accessGateFor, createAccessGate } from "./membership/accessGate";
 import { regenerateThreadTitleFromThread } from "./inference/titleRegen";
 import { generateThreadTitleForPrompt } from "./inference/titles";
+import { wholeText } from "./inference/wholeText";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
 import { documentShareLink, visualShareLink } from "./shareLinks";
@@ -103,7 +104,7 @@ function messageTextForSupermemory(message: {
     const text = attachment.text?.trim();
     if (!text || budget <= 0) continue;
     const body =
-      text.length > budget ? `${text.slice(0, budget)}\n[truncated]` : text;
+      text.length > budget ? `${wholeText(text.slice(0, budget))}\n[truncated]` : text;
     parts.push(`Attachment: ${attachment.name}\n${body}`);
     budget -= Math.min(text.length, budget);
   }
