@@ -299,6 +299,7 @@ export const decideRequest = mutation({
         // The Clerk profile name, else what they typed on the request.
         name: (await mirroredName(ctx, request.userId)) ?? request.name,
         role,
+        by: admin.userId,
       });
     } else {
       ({ inviteUrl } = await createInviteRow(ctx, {

@@ -68,6 +68,22 @@ describe("the workspace audit log", () => {
     ]);
   });
 
+  test("an approved request says who approved it, not that they let themselves in", async () => {
+    const t = setup();
+    vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "pat");
+    await mirror(t, "pat", "Pat");
+    await mirror(t, "dee", "Dee");
+    const as = (subject: string) => t.withIdentity({ subject, issuer: "https://test.fes.ai" });
+    await as("dee").mutation(api.membership.access.requestAccess, { name: "Dee", company: "Dee's Diner" });
+    const [request] = await as("pat").query(api.membership.access.listRequests, { status: "pending" });
+    const { workspaceId } = await as("pat").mutation(api.membership.access.decideRequest, {
+      requestId: request!.requestId, decision: "approve",
+    });
+    expect(await lines(t, workspaceId!)).toMatchObject([
+      { actorName: "Pat", event: { kind: "member_joined", userId: "dee", name: "Dee", role: "owner" } },
+    ]);
+  });
+
   test("a repeat that changes nothing and a refused change add no line", async () => {
     const t = setup();
     const acme = await workspace(t, "Acme");

@@ -188,6 +188,8 @@ export async function activateSeat(
     email: string;
     name?: string;
     role: Role;
+    /** Who seated them, when they didn't join themselves. */
+    by?: string;
   },
 ): Promise<Doc<"memberships">> {
   const now = Date.now();
@@ -229,7 +231,9 @@ export async function activateSeat(
       updatedAt: now,
     });
   }
-  await recordWorkspaceEvent(ctx, seat, { kind: "member_joined", userId: seat.userId, role: seat.role });
+  await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId, userId: seat.by ?? seat.userId }, {
+    kind: "member_joined", userId: seat.userId, role: seat.role,
+  });
   return (await ctx.db.get(membershipId))!;
 }
 
