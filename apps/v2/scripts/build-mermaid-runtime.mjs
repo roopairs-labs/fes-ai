@@ -9,11 +9,13 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { iconColorsAsAttributes } from "../mermaid-runtime/icon-colors.ts";
+
 const root = path.resolve(import.meta.dirname, "..");
 const outfile = path.join(root, "public", "mermaid-runtime.js");
 
 const mermaidFile = Bun.resolveSync("mermaid/dist/mermaid.min.js", root);
-const mermaid = await Bun.file(mermaidFile).text();
+const mermaid = iconColorsAsAttributes(await Bun.file(mermaidFile).text());
 
 const result = await Bun.build({
   entrypoints: [path.join(root, "mermaid-runtime", "frame.ts")],
