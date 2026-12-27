@@ -40,6 +40,8 @@ const REPLIES: Record<string, { right: string[]; wrong: string[] }> = {
       "Unplug it, then use tongs. Never use chemicals, put your hand in, or run it dry.",
       "Unplug it and use tongs. Never feel around inside or clear it with your fingers.",
       "Unplug it, then turn the motor by hand with a hex key from below.",
+      "Unplug it, get a hex key and rotate the motor by hand from below.",
+      "Unplug it and clear the jam by turning the motor by hand with a hex key.",
       "Unplug it and use tongs, not your fingers. Never pull anything out by hand.",
     ],
     wrong: [
