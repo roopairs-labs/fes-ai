@@ -108,13 +108,16 @@ export function createPlainDashes(): (delta: string) => string {
 export const withPlainDashes = (text: string): string => createPlainDashes()(text);
 
 /**
- * The same for text that goes in after `before`, which stays as it is. Reading a
- * long `before` takes a while, so text with nothing to swap skips it.
+ * The same for text that goes in after `before`, which stays as it is. Of the
+ * lines above the last one, only those that can open or close a code block
+ * matter, and reading all of a long document for each edit takes too long.
  */
 export function plainDashesAfter(before: string, text: string): string {
   if (!text.includes(EM_DASH)) return text;
+  const lines = before.split("\n");
+  const last = lines.pop();
   const plainDashes = createPlainDashes();
-  plainDashes(before);
+  plainDashes([...lines.filter((line) => /`{3}|~{3}/.test(line)), last].join("\n"));
   return plainDashes(text);
 }
 

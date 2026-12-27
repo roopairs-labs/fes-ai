@@ -100,11 +100,23 @@ test("new text without an em dash goes in as it is, even right after one", () =>
   expect(plainDashesAfter(`Open 8${EM}`, "9 on Mondays")).toBe("9 on Mondays");
 });
 
+test("skipping the lines above that don't matter never changes the result", () => {
+  const whole = CASES.map(([, written]) => written).join("\n");
+  for (let cut = 0; cut <= whole.length; cut++) {
+    const text = `${whole.slice(cut)}${EM}`;
+    const readsAll = createPlainDashes();
+    readsAll(whole.slice(0, cut));
+    expect(plainDashesAfter(whole.slice(0, cut), text)).toBe(readsAll(text));
+  }
+});
+
 test("many edits near the end of a very long document don't read all of it each time", () => {
-  const before = "Scrape the grill and wipe the hood filters down every night. ".repeat(3_300);
-  const started = performance.now();
-  for (let edit = 0; edit < 30; edit++) plainDashesAfter(before, "Twice a week.");
-  expect(performance.now() - started).toBeLessThan(200);
+  const before = `${"Scrape the grill and wipe the hood filters down every night. ".repeat(80)}\n\n`.repeat(40);
+  for (const text of ["Twice a week.", `Twice ${EM} a week.`]) {
+    const started = performance.now();
+    for (let edit = 0; edit < 30; edit++) plainDashesAfter(before, text);
+    expect(performance.now() - started).toBeLessThan(200);
+  }
 });
 
 test("chat titles, charts and question forms show none either", async () => {
