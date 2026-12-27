@@ -137,6 +137,8 @@ const mixedChat = (t: T) =>
     await say("assistant", "A small app too.", { phases: [await visual("App", { kind: "inline", runtime: "react" })] });
     const renamed = await visual("Current name", { kind: "inline" });
     await say("assistant", "One more page.", { phases: [{ ...renamed, title: "Working name" } as Phase] });
+    const retitled = await document("Current plan");
+    await say("assistant", "One more plan.", { phases: [{ ...retitled, title: "Working plan" } as Phase] });
     await say("assistant", "I changed the plan.", { phases: [{ ...plan, op: "edit", editCount: 2 } as Phase] });
     await say("assistant", "Your jobs at a glance.", { phases: [await visual("Held back", LIVE_DATA)] });
     await say("assistant", "", { phases: [await visual("Held back alone", LIVE_DATA)] });
@@ -250,6 +252,7 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
     expect(files.map(({ title }) => title).sort()).toEqual([
       "App",
       "Current name",
+      "Current plan",
       "Late page",
       "Page",
       "Plan",
@@ -275,6 +278,7 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
       "And one made after the link.",
       "A small app too.",
       "One more page.",
+      "One more plan.",
       "I changed the plan.",
       "Your jobs at a glance.",
       "This page is not done.",
@@ -304,9 +308,9 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
 
     expect(turn.messages.at(-1)?.role).toBe("user");
     expect(JSON.stringify(turn.messages.at(-1))).toContain("What should I do first?");
-    expect(turn.threadDocuments.map(({ title }) => title).sort()).toEqual(["Plan", "Timer"]);
+    expect(turn.threadDocuments.map(({ title }) => title).sort()).toEqual(["Current plan", "Plan", "Timer"]);
     expect(turn.threadHtmlArtifacts.map(({ title }) => title).sort()).toEqual(["App", "Current name", "Late page", "Page"]);
-    for (const title of ["Held back", "Half a page", "Failed draft", "Dropped", "No card", "Working name"]) {
+    for (const title of ["Held back", "Half a page", "Failed draft", "Dropped", "No card", "Working name", "Working plan"]) {
       expect(JSON.stringify(turn)).not.toContain(title);
     }
   });
