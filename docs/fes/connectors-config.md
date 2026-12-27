@@ -87,4 +87,5 @@ A user adds any MCP URL with headers or OAuth.
 
 - **Needs:** `MCP_ENCRYPTION_KEY`. Rotating it forces every user to reconnect.
 - **Verify:** add a public MCP server, press Test, then use it in chat.
+- **Changing an address:** a saved header value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and a server that uses OAuth has to be connected again.
 - **Limits:** a paid feature.
