@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import schema from "../schema";
+import { hashInviteToken, newInviteToken } from "./invites";
 
 /* An account keeps its Clerk id when its address changes. So a beta request
    follows the person who sent it, and an address a teammate no longer uses
@@ -98,6 +99,27 @@ describe("changing address while waiting for beta access", () => {
     expect(await t.run((ctx) => ctx.db.query("workspaces").collect())).toEqual([]);
   });
 
+  test("refused at the address they use now, they are told so, and our staff still see that address", async () => {
+    const { pat, staff, requestId } = await askThenChange(setup());
+    await staff.mutation(decideRequest, { requestId, decision: "deny" });
+    expect((await pat.query(me, {})).pendingRequest).toMatchObject({ status: "denied" });
+    expect(await staff.query(listRequests, { status: "denied" })).toMatchObject([
+      { requestId, email: "pat.new@shop.test" },
+    ]);
+  });
+
+  test("a refusal at one address is still there after another at a second one", async () => {
+    const t = setup();
+    const { pat, staff, requestId } = await askThenChange(t);
+    await staff.mutation(decideRequest, { requestId, decision: "deny" });
+    await useAddress(t, "pat", "pat.old@shop.test");
+    const again = await pat.mutation(requestAccess, { name: "Pat" });
+    await staff.mutation(decideRequest, { requestId: again.requestId, decision: "deny" });
+
+    await useAddress(t, "pat", "pat.new@shop.test");
+    expect((await pat.query(me, {})).pendingRequest).toMatchObject({ status: "denied" });
+  });
+
   test("a refusal stays with the address it was for, so they can ask from the new one", async () => {
     const t = setup();
     const { pat, staff, requestId } = await askThenChange(t);
@@ -162,6 +184,50 @@ describe("an address a teammate has stopped using", () => {
     ]);
     expect(await chats(t, "cy")).toEqual([]);
     expect(await chats(t, "bob")).toEqual(["Bob's chat"]);
+  });
+
+  /** Two admin links to one address, as inviting it twice left them. */
+  async function twoLinks(t: T) {
+    const { inviteUrl } = await t
+      .withIdentity(person("ann"))
+      .mutation(api.membership.invites.create, { email: "new@acme.test", role: "admin" });
+    const spare = newInviteToken();
+    await t.run(async (ctx) => {
+      const { _id, _creationTime, ...invite } = (await ctx.db.query("invites").first())!;
+      await ctx.db.insert("invites", { ...invite, tokenHash: await hashInviteToken(spare) });
+    });
+    return { used: inviteUrl.split("/invite/")[1]!, spare };
+  }
+
+  test("a second link the teammate never used does not seat whoever gets the address", async () => {
+    const t = setup();
+    await seedAcme(t);
+    const { used, spare } = await twoLinks(t);
+    await useAddress(t, "eve", "new@acme.test");
+    await t.withIdentity(person("eve")).mutation(api.membership.invites.accept, { token: used });
+
+    await useAddress(t, "eve", "eve@acme.test");
+    await useAddress(t, "cy", "new@acme.test");
+    const opened = t.withIdentity(person("cy")).mutation(api.membership.invites.accept, { token: spare });
+    expect(await code(opened)).toBe("INVITE_REVOKED");
+  });
+
+  test("nor does a link sent to someone our staff then let in", async () => {
+    const t = setup();
+    await seedAcme(t);
+    const { spare } = await twoLinks(t);
+    await useAddress(t, "eve", "new@acme.test");
+    const { requestAccess, decideRequest } = api.membership.access;
+    const { requestId } = await t.withIdentity(person("eve")).mutation(requestAccess, { name: "Eve" });
+    const workspaceId = (await t.run((ctx) => ctx.db.query("workspaces").first()))!._id;
+    await t.withIdentity(person("staff")).mutation(decideRequest, {
+      requestId, decision: "approve", placement: { kind: "existing_workspace", workspaceId, role: "member" },
+    });
+
+    await useAddress(t, "eve", "eve@acme.test");
+    await useAddress(t, "cy", "new@acme.test");
+    const opened = t.withIdentity(person("cy")).mutation(api.membership.invites.accept, { token: spare });
+    expect(await code(opened)).toBe("INVITE_REVOKED");
   });
 
   test("stays taken until their new address is confirmed", async () => {

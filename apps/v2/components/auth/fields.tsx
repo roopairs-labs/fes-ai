@@ -84,17 +84,25 @@ export function PasswordField({
   label,
   value,
   onChange,
+  minLength,
   autoComplete,
   required,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** For choosing a password. The rule shows from the start, and a shorter
+   *  one is explained at the field instead of being submitted. */
+  minLength?: number;
   autoComplete?: string;
   required?: boolean;
 }) {
   const id = useId();
+  const ruleId = useId();
   const [show, setShow] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const rule = minLength ? `Use at least ${minLength} characters.` : "";
+  const tooShort = value !== "" && value.length < (minLength ?? 0);
   const Glyph = show ? IconEyeOff : IconEye;
   return (
     <Labelled id={id} label={label}>
@@ -107,9 +115,23 @@ export function PasswordField({
         </span>
         <input
           id={id}
+          /* Not the minLength attribute: browsers only hold typed text to it,
+             so a password manager could fill in a short one. */
+          ref={(input) => input?.setCustomValidity(tooShort ? rule : "")}
           type={show ? "text" : "password"}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            setRefused(false);
+            onChange(e.target.value);
+          }}
+          onInvalid={(e) => {
+            if (!tooShort) return;
+            e.preventDefault();
+            e.currentTarget.focus();
+            setRefused(true);
+          }}
+          aria-invalid={refused}
+          aria-describedby={rule ? ruleId : undefined}
           autoComplete={autoComplete}
           required={required}
           className={`${INPUT} pr-1`}
@@ -123,6 +145,14 @@ export function PasswordField({
           <Glyph size={15} />
         </button>
       </div>
+      {rule && (
+        <div id={ruleId} className="text-xs">
+          <p role="alert" className="text-destructive">
+            {refused && `Too short. ${rule}`}
+          </p>
+          {!refused && <p className="text-muted-foreground">{rule}</p>}
+        </div>
+      )}
     </Labelled>
   );
 }

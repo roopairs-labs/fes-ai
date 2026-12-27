@@ -24,7 +24,7 @@ import {
   resolveIdentity,
   signedInIdentity,
 } from "./guard";
-import { createInviteRow } from "./invites";
+import { createInviteRow, withdrawSpareInvites } from "./invites";
 import {
   accessRequestStatusValidator,
   decisionValidator,
@@ -38,7 +38,7 @@ import {
 
 const REQUESTS_PER_DAY = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const LIMITS = { name: 200, company: 200, role: 200, note: 2000, workspaceName: 120 };
+export const LIMITS = { name: 200, company: 200, role: 200, note: 2000, workspaceName: 120 };
 
 export function cleanText(
   value: string | undefined,
@@ -67,13 +67,17 @@ async function latestRequest(
   email: string | null,
 ): Promise<Doc<"accessRequests"> | null> {
   if (!email) return null;
-  const request = await ctx.db
+  const newest = await ctx.db
     .query("accessRequests")
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .order("desc")
     .first();
-  if (request?.status === "pending" || request?.email === normalizeEmail(email)) return request;
-  return null;
+  if (newest?.status === "pending") return newest;
+  return await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user_email", (q) => q.eq("userId", userId).eq("email", normalizeEmail(email)))
+    .order("desc")
+    .first();
 }
 
 /** The confirmed address of the account that asked, else the one it asked with. */
@@ -289,7 +293,12 @@ export const decideRequest = mutation({
       throw appError("ALREADY_DECIDED", "That request was already decided.");
     }
     const now = Date.now();
-    const decided = { decidedBy: admin.userId, decidedAt: now };
+    // Saved with the decision: the address our staff saw and decided on.
+    const decided = {
+      email: await requesterEmail(ctx, request),
+      decidedBy: admin.userId,
+      decidedAt: now,
+    };
 
     if (decision === "deny") {
       await ctx.db.patch(requestId, { status: "denied", ...decided });
@@ -298,7 +307,7 @@ export const decideRequest = mutation({
 
     if (
       isReservedEmail(request.email) ||
-      isReservedEmail(await requesterEmail(ctx, request)) ||
+      isReservedEmail(decided.email) ||
       (request.userId !== undefined && isPlatformAdminUserId(request.userId))
     ) {
       throw appError(
@@ -346,6 +355,7 @@ export const decideRequest = mutation({
         name: (await mirroredName(ctx, request.userId)) ?? request.name,
         role,
       });
+      await withdrawSpareInvites(ctx, workspaceId, email, now);
     } else {
       ({ inviteUrl } = await createInviteRow(ctx, {
         workspaceId,
