@@ -255,8 +255,8 @@ export const generateUploadUrl = mutation({
  * description for each before submission. Optional headers let the developer
  * scan an authenticated server with their own test credentials — they're used
  * for this call only and never stored. For OAuth servers, `scanFlowId` points
- * at a connected integrationScanFlows row (see convex/integrationScan.ts) and
- * the grant rides along as a Bearer header.
+ * at a connected integrationScanFlows row (see convex/integrationScan.ts), and
+ * its grant is sent as a Bearer header instead of any typed ones.
  */
 export const scanTools = action({
   args: {
@@ -286,7 +286,8 @@ export const scanTools = action({
         error: error instanceof Error ? error.message : "Invalid URL",
       };
     }
-    const headers: McpHeader[] = (args.headers ?? [])
+    const typed = args.scanFlowId ? [] : (args.headers ?? []);
+    const headers: McpHeader[] = typed
       .map((h) => ({ key: h.key.trim(), value: h.value }))
       .filter((h) => h.key.length > 0 && h.value.length > 0);
     if (args.scanFlowId) {
