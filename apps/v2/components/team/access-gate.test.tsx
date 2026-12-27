@@ -100,7 +100,7 @@ describe("request access form", () => {
     const out = text(renderToStaticMarkup(
       <RequestAccessScreen me={me({ pendingRequest: { status: "denied", createdAt: 1 } })} onSubmit={async () => {}} />,
     ));
-    expect(out).toContain("Request not approved");
+    expect(out).toContain("Your request wasn't approved");
     expect(out).not.toContain(PENDING_COPY);
   });
 

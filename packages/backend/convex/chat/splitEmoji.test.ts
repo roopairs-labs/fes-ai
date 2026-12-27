@@ -233,6 +233,16 @@ describe("a chat gets its name, with its emoji whole", () => {
 
     expect(saved.chat).toBe(`${"a".repeat(58)}…`);
   });
+
+  test("when it's named again and a long message is cut in the middle of one", async () => {
+    const { bob, threadId } = await send({ asks: [`${"a".repeat(598)}🍳 for two`] });
+    await bob.run((ctx) => ctx.db.patch(threadId, { title: "Untitled" }));
+
+    await bob.mutation(api.threads.regenerateTitle, { threadId });
+    await bob.finishAllScheduledFunctions(() => vi.advanceTimersByTime(20));
+
+    expect((await bob.run((ctx) => ctx.db.get(threadId)))?.title).toBe("Breakfast");
+  });
 });
 
 describe("a search still finds a message", () => {
