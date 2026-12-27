@@ -17,7 +17,7 @@ import {
   readHtmlBody,
 } from "./artifactContent";
 import { uniqueDocumentShortId } from "./documents";
-import { approvedCallMayBeSent, deleteApprovalsForThread } from "./agentApprovals";
+import { approvedCallMayBeSent, rollBackApprovals } from "./agentApprovals";
 import { settleIfJobDies } from "./jobWatch";
 import { removeThread } from "./threadCleanup";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
@@ -26,7 +26,7 @@ import { modelKeyValidator } from "./validators";
 import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
-import { hiddenFiles } from "./sharing/hiddenFiles";
+import { hiddenFiles, sharedWords } from "./sharing/hiddenFiles";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
 import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
 
@@ -548,7 +548,7 @@ export const regenerateTitle = mutationGeneric({
       return null;
     }
     await ctx.db.patch(threadId, { titleStatus: "generating" });
-    const job = await ctx.scheduler.runAfter(0, internal.inference.regenerateThreadTitle, {
+    const job = await ctx.scheduler.runAfter(0, internal.replyJobs.regenerateThreadTitle, {
       threadId,
       userId,
     });
@@ -920,7 +920,7 @@ export const forkSharedThread = mutationGeneric({
         threadId: newThreadId,
         userId,
         role: message.role,
-        content: message.content,
+        content: sharedWords(message),
         createdAt: message.createdAt,
         updatedAt: now,
         ...mark(message),
@@ -1125,7 +1125,7 @@ export const branchThread = mutationGeneric({
         ...(message.integrations ? { integrations: message.integrations } : {}),
         ...(message.skills ? { skills: message.skills } : {}),
         ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
-        ...(message.typed ? { typed: true } : {}),
+        ...(message.typed === undefined ? {} : { typed: message.typed }),
         ...(message.role === "assistant"
           ? {
               // A stopped reply stays visibly cut short; everything else copied
@@ -1201,11 +1201,6 @@ export const rollbackToMessage = mutationGeneric({
     }
 
     const doomedIds = new Set(doomed.map((message: any) => message._id as string));
-    // Approvals raised by the removed replies go with them, so a card that
-    // no longer exists can't be approved and its call can't run.
-    await deleteApprovalsForThread(ctx, threadId, (row) =>
-      doomedIds.has(row.assistantId as string),
-    );
     for (const message of doomed) {
       if (message.streamId) {
         try {
@@ -1219,6 +1214,7 @@ export const rollbackToMessage = mutationGeneric({
       }
       await ctx.db.delete(message._id);
     }
+    await rollBackApprovals(ctx, threadId, doomedIds);
     // A locked transcript just changed: tabs holding the old revision
     // must not edit or retry against it unseen.
     const revision = thread.lock
@@ -1584,7 +1580,7 @@ export const getSharedThread = queryGeneric({
       messages.push({
         id: m._id as string,
         role: m.role as "user" | "assistant",
-        content: m.content as string,
+        content: sharedWords(m),
         createdAt: m.createdAt as number,
         artifacts,
         images,

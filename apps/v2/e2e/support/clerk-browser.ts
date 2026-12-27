@@ -13,7 +13,14 @@ export function clerkScript(): string {
   return `(${clerkInPage})(${JSON.stringify(OUTSIDE_URL)}, ${JSON.stringify(PERSON_COOKIE)})`;
 }
 
-type Resources = { client: object; session: object | null; user: object | null; organization: null };
+/** Clerk leaves out the session and the person while it signs someone out. */
+type Resources = {
+  client: { signedInSessions: object[] };
+  session?: object | null;
+  user?: object | null;
+  organization: null;
+};
+type Leaving = (() => unknown) | { redirectUrl?: string };
 
 /** Runs in the page. It has the parts of `window.Clerk` that the app and
  *  @clerk/nextjs read. Opening any page with `?as=owner` (or admin, member,
@@ -22,8 +29,25 @@ function clerkInPage(outside: string, cookie: string) {
   /* The app loads this twice, as Clerk's script and as Clerk's UI. */
   if ("Clerk" in window) return;
 
-  const signedOut: Resources = { client: {}, session: null, user: null, organization: null };
-  const signIn = { signIn: {}, errors: {}, fetchStatus: "idle" };
+  const signedOut: Resources = { client: { signedInSessions: [] }, session: null, user: null, organization: null };
+  /* The sign-in form lets in whoever a test has made, with any password. */
+  let found: Person;
+  const form = {
+    status: "needs_identifier",
+    async password({ identifier }: { identifier: string }) {
+      const response = await fetch(`${outside}/people?email=${encodeURIComponent(identifier)}`);
+      if (!response.ok) return { error: new Error(`Nobody has the address ${identifier}.`) };
+      found = await response.json();
+      form.status = "complete";
+      return { error: null };
+    },
+    async finalize() {
+      remember(found);
+      show(signedIn(found));
+      return { error: null };
+    },
+  };
+  const signIn = { signIn: form, errors: {}, fetchStatus: "idle" };
   const signUp = { signUp: {}, errors: {}, fetchStatus: "idle" };
   const listeners = new Set<(resources: Resources) => void>();
 
@@ -34,7 +58,7 @@ function clerkInPage(outside: string, cookie: string) {
       lastActiveToken: { jwt: { claims: { sub: person.id, aud: "convex" } } },
       getToken: async () => (await fetch(`${outside}/token?user=${person.id}`)).text(),
     };
-    return { client: {}, session, user: userOf(person), organization: null };
+    return { client: { signedInSessions: [session] }, session, user: userOf(person), organization: null };
   }
 
   function userOf(person: Person) {
@@ -60,6 +84,10 @@ function clerkInPage(outside: string, cookie: string) {
     document.cookie = `${cookie}=${encodeURIComponent(JSON.stringify(person))}; path=/`;
   }
 
+  function forget() {
+    document.cookie = `${cookie}=; path=/; max-age=0`;
+  }
+
   /** Tells the app who is here now. */
   function show(resources: Resources) {
     Object.assign(clerk, resources, { __internal_lastEmittedResources: resources });
@@ -82,18 +110,34 @@ function clerkInPage(outside: string, cookie: string) {
     return person;
   }
 
+  let goTo: (address: string) => unknown;
   const clerk = {
     ...signedOut,
     loaded: false,
     __internal_lastEmittedResources: signedOut,
-    async load() {
+    async load({ routerPush }: { routerPush?: typeof goTo } = {}) {
+      if (routerPush) goTo = routerPush;
       const person = await whoIsHere();
       clerk.loaded = true;
       show(person ? signedIn(person) : signedOut);
     },
-    async signOut({ redirectUrl = "/" } = {}) {
-      document.cookie = `${cookie}=; path=/; max-age=0`;
-      location.assign(redirectUrl);
+    /* Like Clerk's own, it takes the person off the page before its server has
+       answered, and leaves it that way if the request fails. Then it calls what
+       it was given, or goes to another page through the app's own router. Once
+       that is done, it has Next ask for the page again. */
+    async signOut(leaving: Leaving = {}) {
+      show({ client: clerk.client, session: undefined, user: undefined, organization: null });
+      await fetch(`${outside}/sign-out`, { method: "POST" });
+      clerk.client = signedOut.client;
+      forget();
+      await (typeof leaving === "function" ? leaving() : goTo(leaving.redirectUrl ?? "/"));
+      show(signedOut);
+      (window as unknown as { __internal_onAfterSetActive?: () => void }).__internal_onAfterSetActive?.();
+    },
+    /** What Clerk does when it hears that a session has ended by itself. */
+    async handleUnauthenticated() {
+      forget();
+      show(signedOut);
     },
     addListener(listener: (resources: Resources) => void) {
       listeners.add(listener);

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { ViewportInsets } from "@/components/mobile/viewport-insets";
+import { OnePersonPerPage } from "@/components/one-person-per-page";
 import { PerformanceInsights } from "@/components/performance-insights";
 import { ServiceWorker } from "@/components/pwa/service-worker";
 import { ThemeColor } from "@/components/pwa/theme-color";
@@ -147,7 +148,9 @@ export default function RootLayout({
         <ThemeColor />
         <ViewportInsets />
         <ServiceWorker />
-        <Providers>{children}</Providers>
+        <Providers>
+          <OnePersonPerPage>{children}</OnePersonPerPage>
+        </Providers>
       </body>
     </html>
   );

@@ -19,7 +19,7 @@ import { WeatherHourlyStrip } from "./weather-hourly-strip";
 
 /* The inline weather card: everything it shows rides in the phase itself
    (lib/messages.ts) — no table behind it. Temperatures are stored in the
-   units the server fetched; the units preference (settings → general)
+   units the server fetched; the units preference (settings → preferences)
    converts at render so a flip re-paints every widget instantly. */
 
 function convertHourly(

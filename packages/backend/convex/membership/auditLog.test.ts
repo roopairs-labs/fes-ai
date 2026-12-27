@@ -6,6 +6,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
+import { takeOffer } from "./invites.fixtures";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 type T = ReturnType<typeof setup>;
@@ -80,8 +81,10 @@ describe("the workspace audit log", () => {
     const { workspaceId } = await as("pat").mutation(api.membership.access.decideRequest, {
       requestId: request!.requestId, decision: "approve",
     });
-    expect(await lines(t, workspaceId!)).toMatchObject([
-      { actorName: "Pat", event: { kind: "member_joined", userId: "dee", name: "Dee", role: "owner" } },
+    await takeOffer(t, "dee");
+    expect((await lines(t, workspaceId!)).reverse()).toMatchObject([
+      { actorName: "Pat", event: { kind: "invite_sent", role: "owner" } },
+      { actorName: "Dee", event: { kind: "member_joined", userId: "dee", name: "Dee", role: "owner" } },
     ]);
   });
 

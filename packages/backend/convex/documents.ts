@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import { internalMutation, type MutationCtx } from "./_generated/server";
+import { plainDashesAfter } from "./inference/plainDashes";
 import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import {
   applyFindReplaceEdits,
@@ -13,6 +14,7 @@ import {
 } from "./artifactContent";
 import { assertStillAllowed, isStillAllowed, mutation, query } from "./membership/guard";
 import { liveParentThread, requireLiveParentThread } from "./artifactParent";
+import { fileNameLine } from "./listingText";
 
 /** A single targeted edit: replace one exact, unique snippet with another. */
 export const documentEditValidator = findReplaceEditValidator;
@@ -251,9 +253,8 @@ export const patchStreamingContent = internalMutation({
        finalize; nothing watching a half-written document sorts by it. */
     const patch: Record<string, unknown> = {};
     if (title !== doc.title) patch.title = title;
-    if (fileName !== undefined && fileName !== doc.fileName) {
-      patch.fileName = fileName;
-    }
+    const name = fileName === undefined ? undefined : fileNameLine(fileName);
+    if (name !== undefined && name !== doc.fileName) patch.fileName = name;
     if (language !== undefined && language !== doc.language) {
       patch.language = language;
     }
@@ -294,7 +295,7 @@ export const finalizeDocument = internalMutation({
     await ctx.db.patch(documentId, {
       title,
       format,
-      ...(fileName !== undefined ? { fileName } : {}),
+      ...(fileName !== undefined ? { fileName: fileNameLine(fileName) } : {}),
       ...(language !== undefined ? { language } : {}),
       status: "complete",
       updatedAt: Date.now(),
@@ -363,6 +364,7 @@ export const applyDocumentEdits = internalMutation({
     const { ok, applied, failed, content } = applyFindReplaceEdits(
       await readDocumentBody(ctx, doc),
       edits,
+      doc.format === "code" ? undefined : plainDashesAfter,
     );
 
     if (applied > 0) {

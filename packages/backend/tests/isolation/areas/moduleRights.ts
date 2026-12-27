@@ -28,10 +28,10 @@ export const moduleRights = defineArea({
       enabled: false,
     })),
     on.query(api.modulePreferences.get, () => ({}), {
-      acmeGets: (answer) => JSON.stringify(answer) === JSON.stringify({ agents: true, orders: true, requests: false }),
+      acmeGets: (answer) => JSON.stringify(answer) === JSON.stringify({ agents: true, integrations: true, orders: true, requests: false }),
     }),
     on.mutation(api.modulePreferences.save, (side) => ({
-      expectedWorkspaceId: side.workspaceId, agents: false, orders: true, requests: true,
+      expectedWorkspaceId: side.workspaceId, integrations: true, agents: false, orders: true, requests: true,
     })),
     on.mutation(
       api.modulePreferences.save,
@@ -53,4 +53,8 @@ export const moduleRights = defineArea({
       { when: "setup", acmeIsRefused: "ALREADY_CONFIGURED" },
     ),
   ],
+
+  exempt: {
+    "workspaceModules:turnedOff": "Internal. An action passes the id of whoever called it, and the answer comes from their own seat.",
+  },
 });

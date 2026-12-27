@@ -85,6 +85,7 @@ function answer(
 ): RecordedResult {
   const recorded = RECORDED.get(tool);
   if (!recorded?.structuredContent) throw new Error(`No recorded exchange for ${tool}`);
+  if (tool === "nearby") return byDistance(recorded.structuredContent, args, note);
   if (tool !== "find_by_brand") return recorded;
   const cards = recorded.structuredContent.results as CompanyCard[];
   const listed = Array.from({ length: listedInTexas }, (_, i) => ({
@@ -116,16 +117,33 @@ function answer(
   };
 }
 
+/** Cut at `limit`, with the rest counted in the live directory's words. */
+function byDistance(recorded: JsonObject, args: JsonObject, note?: string): RecordedResult {
+  const { limit, radiusMiles } = { ...contractDefaults("nearby"), ...args };
+  const found = recorded.results as CompanyCard[];
+  const results = found.slice(0, Number(limit));
+  const left = found.length - results.length;
+  const notes = [
+    ...(recorded.notes as string[]),
+    ...(left > 0 ? [`${left} more within ${radiusMiles} mi; raise limit to see them.`] : []),
+    ...(note ? [note] : []),
+  ];
+  return { structuredContent: { ...recorded, results, notes } };
+}
+
 /** One turn's tools over the recorded directory. `failures` turns that many
- *  lookups away with HTTP 429 before it recovers. */
+ *  lookups away with HTTP 429 before it recovers, and `failedSaves` that many
+ *  saves to the message. */
 export function recordedDirectory({
   failures = 0,
+  failedSaves = 0,
   geo,
   ...changes
-}: Changes & { failures?: number; geo?: typeof fetch } = {}) {
+}: Changes & { failures?: number; failedSaves?: number; geo?: typeof fetch } = {}) {
   const requests: { tool: string; args: JsonObject }[] = [];
   const writes: FesPhaseWrite[] = [];
   let failuresLeft = failures;
+  let failedSavesLeft = failedSaves;
 
   const fetchDouble = (async (_url: string, init: RequestInit) => {
     const { method, params } = JSON.parse(String(init.body));
@@ -146,6 +164,10 @@ export function recordedDirectory({
   const tools = createFesTools({
     client: createFesClient({ url: "https://directory.example.invalid/mcp/fes", fetch: fetchDouble }),
     onPhase: async (write) => {
+      if (failedSavesLeft > 0) {
+        failedSavesLeft -= 1;
+        throw new Error("The save didn't go through.");
+      }
       writes.push(write);
     },
     geo: { fetch: geo ?? ((async () => Response.json({ results: [] })) as unknown as typeof fetch) },

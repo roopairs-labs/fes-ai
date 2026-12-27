@@ -50,7 +50,8 @@ export const lockedChats = defineArea({
     // Asked for by a tab from before attempts had ids.
     const oldTabs = await say(busy, "assistant", unfinished);
 
-    return { unlocked, everything: [question, reply, followUp, running], locked, prompt, answer, busy, writing, attempt, oldTabs };
+    const lockId = lockOf(tag).salt;
+    return { unlocked, everything: [question, reply, followUp, running], locked, lockId, prompt, answer, busy, writing, attempt, oldTabs };
   },
 
   cases: (on) => [
@@ -67,11 +68,23 @@ export const lockedChats = defineArea({
     on.mutation(api.lockedThreads.removeLock, (side) => ({
       threadId: side.locked, title: "Opened", bodies: bodiesOf([side.prompt, side.answer]),
     })),
-    on.mutation(api.lockedThreads.setLockEnvelope, (side) => ({ threadId: side.locked, lock: NEW_LOCK })),
-    on.mutation(api.lockedThreads.setLockedTitle, (side) => ({ threadId: side.locked, lockedTitle: SEALED })),
+    on.mutation(api.lockedThreads.setLockEnvelope, (side) => ({ threadId: side.locked, lock: NEW_LOCK, lockId: side.lockId })),
+    on.mutation(
+      api.lockedThreads.setLockEnvelope,
+      (side) => ({ threadId: side.locked, lock: NEW_LOCK }),
+      { when: "from an old tab" },
+    ),
+    on.mutation(api.lockedThreads.setLockedTitle, (side) => ({ threadId: side.locked, lockedTitle: SEALED, lockId: side.lockId })),
+    on.mutation(
+      api.lockedThreads.setLockedTitle,
+      (side) => ({ threadId: side.locked, lockedTitle: SEALED }),
+      { when: "from an old tab" },
+    ),
     on.mutation(
       api.lockedThreads.sendLockedMessage,
-      (side) => ({ threadId: side.locked, content: SEALED, model: "Auto", thinking: true, lockedTitle: SEALED, attempts: true }),
+      (side) => ({
+        threadId: side.locked, content: SEALED, model: "Auto", thinking: true, lockedTitle: SEALED, attempts: true, lockId: side.lockId,
+      }),
     ),
     on.mutation(
       api.lockedThreads.sendLockedMessage,
@@ -87,7 +100,7 @@ export const lockedChats = defineArea({
       { when: "failed, from an old tab" },
     ),
     on.mutation(api.lockedThreads.editLockedMessage, (side) => ({
-      threadId: side.locked, messageId: side.prompt, content: SEALED, attempts: true,
+      threadId: side.locked, messageId: side.prompt, content: SEALED, attempts: true, lockId: side.lockId,
       transcriptRevision: REVISION[side.company], promptUpdatedAt: NOW, replyId: side.answer, replyUpdatedAt: NOW,
     })),
     on.mutation(
@@ -96,7 +109,7 @@ export const lockedChats = defineArea({
       { when: "from an old tab", acmeIsRefused: "This page is out of date" },
     ),
     on.mutation(api.lockedThreads.resetLockedTurn, (side) => ({
-      threadId: side.locked, assistantId: side.answer, attempts: true, transcriptRevision: REVISION[side.company],
+      threadId: side.locked, assistantId: side.answer, attempts: true, transcriptRevision: REVISION[side.company], lockId: side.lockId,
     })),
     on.mutation(
       api.lockedThreads.resetLockedTurn,

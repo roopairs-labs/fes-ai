@@ -12,7 +12,7 @@ import {
 } from "react";
 import { IconCloudUpload } from "@tabler/icons-react";
 import { useConvexAuth } from "convex/react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import {
   attachmentRejectionReason,
@@ -264,6 +264,7 @@ export function Composer({
   const searchOn = searchAvailable && searchPref;
   const [thinking, setThinking] = useThinkingPref();
   const coarsePointer = useCoarsePointer();
+  const reduceMotion = useReducedMotion();
   const [expanded, setExpanded] = useState(false);
   /* Mirror of `expanded` for the measurement pass — hysteresis needs the
      previous answer without making the effect depend on (and loop on) it. */
@@ -317,8 +318,9 @@ export function Composer({
     },
   });
   /* Signed out there's nothing to bill a transcription to, and the action
-     would only reject — so the affordance stays hidden rather than broken. */
-  const voiceOffered = isAuthenticated && recorderReady;
+     would only reject — so the affordance stays hidden rather than broken.
+     A locked chat doesn't offer it either. */
+  const voiceOffered = isAuthenticated && recorderReady && !isLocked;
   const voiceActive = voice.status !== "idle";
   const startVoice = voiceOffered ? voice.start : undefined;
 
@@ -978,7 +980,9 @@ export function Composer({
                     marginBottom: expanded ? CONTROLS_ROW_PX : 0,
                     height: textHeight,
                   }}
-                  transition={MORPH_SPRING}
+                  /* MotionConfig stops the height for people who ask for less
+                     motion, but not the margins. */
+                  transition={reduceMotion ? { duration: 0 } : MORPH_SPRING}
                   /* Positioned so the mention backdrop's inset-0 hugs THIS box —
                      unanchored it resolved against the whole pill and painted
                      chips over the corner controls.

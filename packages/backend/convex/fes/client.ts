@@ -50,6 +50,9 @@ export type FesClientConfig = {
 };
 
 export type FesClient = {
+  /** Gets the handshake done ahead of a lookup that is on its way. A failure
+      here is no failure yet: the lookup tries again by itself. */
+  prepare(stop?: AbortSignal): void;
   /** `stop` ends the lookup early: the signal of the reply waiting for it. */
   call<T extends FesToolName>(
     tool: T,
@@ -104,36 +107,45 @@ export function createFesClient(config: FesClientConfig): FesClient {
     return response;
   };
 
+  /** Returns the session to name in later requests, if the server keeps one. */
+  const handshake = async (signal: AbortSignal): Promise<string | undefined> => {
+    const init = await post(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: { name: "fes-ai", version: "1.0.0" },
+        },
+      },
+      signal,
+    );
+    const sessionId = init.headers.get("mcp-session-id") ?? undefined;
+    const initMessage = await readRpcMessage(init, 1);
+    if (initMessage?.error) throw rpcError(initMessage.error);
+
+    /* Stateless servers ignore the ack; stateful ones need it. */
+    await post(
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      signal,
+      sessionId,
+    ).catch(() => {});
+    return sessionId;
+  };
+
+  /* One handshake serves every lookup of this client, so of one chat turn. A
+     lookup that fails drops it, and the next try starts from the beginning. */
+  let ready: Promise<string | undefined> | undefined;
+
   const exchange = async <T extends FesToolName>(
     tool: T,
     args: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<FesToolOutput<T>> => {
     try {
-      const init = await post(
-        {
-          jsonrpc: "2.0",
-          id: 1,
-          method: "initialize",
-          params: {
-            protocolVersion: PROTOCOL_VERSION,
-            capabilities: {},
-            clientInfo: { name: "fes-ai", version: "1.0.0" },
-          },
-        },
-        signal,
-      );
-      const sessionId = init.headers.get("mcp-session-id") ?? undefined;
-      const initMessage = await readRpcMessage(init, 1);
-      if (initMessage?.error) throw rpcError(initMessage.error);
-
-      /* Stateless servers ignore the ack; stateful ones need it. */
-      await post(
-        { jsonrpc: "2.0", method: "notifications/initialized" },
-        signal,
-        sessionId,
-      ).catch(() => {});
-
+      const sessionId = await (ready ??= handshake(signal));
       const response = await post(
         {
           jsonrpc: "2.0",
@@ -154,6 +166,7 @@ export function createFesClient(config: FesClientConfig): FesClient {
       if (message.error) throw rpcError(message.error);
       return parseToolResult(tool, message.result);
     } catch (error) {
+      ready = undefined;
       /* Reading a body can stall or drop after the headers arrived, and the
          deadline aborts it too, so it fails the same way a fetch does. */
       if (error instanceof FesDirectoryError) throw error;
@@ -168,6 +181,11 @@ export function createFesClient(config: FesClientConfig): FesClient {
   };
 
   return {
+    prepare(stop) {
+      if (ready) return;
+      ready = callOutbound("FES Directory", handshake, { timeoutMs, signal: stop });
+      ready.catch(() => {});
+    },
     async call(tool, args, stop) {
       try {
         return await callOutbound(

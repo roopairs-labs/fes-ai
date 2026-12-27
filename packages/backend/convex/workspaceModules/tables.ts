@@ -1,17 +1,16 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-/** The modules the server enforces today, so the ones an admin can switch. */
-export const moduleNameValidator = v.union(v.literal("orders"), v.literal("requests"), v.literal("agents"));
-
-/** Every module with a stored switch. Integrations joins moduleNameValidator
- * once its functions check the switch. */
+/** Every module with a stored switch. */
 export const moduleKeyValidator = v.union(
   v.literal("orders"),
   v.literal("requests"),
   v.literal("agents"),
   v.literal("integrations"),
 );
+
+/** The modules the server enforces today, so the ones an admin can switch. */
+export const moduleNameValidator = moduleKeyValidator;
 
 /* Switches added after Orders and Requests, the same in workspaceModules and
    modulePreferences. Missing means the module's default, which is on, so a

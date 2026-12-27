@@ -5,6 +5,8 @@ import type {
 } from "@whirl/backend/convex/fes/schemas";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 
+import { listingRequestPrefill } from "@/components/requests/request-prefill";
+import type { RequestPrefill } from "@/components/requests/request-service-form";
 import { plural, safeHref, titleFromSlug } from "../fes-format";
 
 /* The results map's data, built from saved FES phases. Pure, so the list,
@@ -36,6 +38,9 @@ export type FesMapView = {
   /** The searched place, when the tool told us where it is. */
   origin: (LngLat & { label: string }) | null;
   companies: MapCompany[];
+  /** What the search was given, for the Request service form in a profile
+   *  opened from here. The map itself doesn't use it. */
+  requestPrefill?: RequestPrefill;
 };
 
 type ListingsResult = FesResultFor<"fes_listings">;
@@ -120,6 +125,7 @@ export function mapViewFromListings(result: ListingsResult, id: string): FesMapV
     heading: summary.heading,
     origin: summary.origin,
     companies: summary.cards.map(mapCompanyFromCard),
+    requestPrefill: listingRequestPrefill(result),
   };
 }
 

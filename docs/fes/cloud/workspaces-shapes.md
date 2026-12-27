@@ -22,7 +22,8 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 - The creator gets a seat with role `owner`. `workspaces.ownerUserId` records who created it and is never used for a permission check: checks read the seat's role.
 - An access request may say what the person is setting up: optional `accessRequests.workspaceKind` (`company`, `brand` or `personal`, never `platform`). Absent reads as a company.
 - `workspaces.updatedAt` is when the name or kind last changed. Absent until the first change.
-- Before anything writes `brand` or `personal`, approving a request has to know about kinds. `decideRequest` (`membership/access.ts`) always creates a `company`, and doesn't look at the kind of an existing workspace it seats someone in. The approve form (`apps/v2/components/team/team-parts.tsx`) offers every workspace except the platform one, which would include a stranger's personal workspace.
+- Approving a request sends an invite, and the person gets their seat by accepting it (`membership/approvals.ts`). `invites.accessRequestId` says which request an invite answers. If an account made that request, only that account can use the invite. The request is `invited` until they join, then `approved`.
+- Approving knows about kinds, so `brand` and `personal` can be written once something asks for them. A new workspace gets the kind on the request. Nobody can be added to the platform workspace or to a personal one, and the approve form (`apps/v2/components/team/team-parts.tsx`) leaves both out.
 - Open, with the workspaces thread as an options doc: one person in several workspaces, with a switcher, as in Slack, Linear or Notion. The tables already allow it. The code gives each person one active seat, so a sole owner can't join another workspace today.
 
 ## 3. Roles and permissions
@@ -42,7 +43,7 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 ## 4. Modules (items 5 and 6)
 
 - Keys: `orders`, `requests`, `agents`, `integrations` (`moduleKeyValidator` in `workspaceModules/tables.ts`).
-- `moduleNameValidator` lists `orders`, `requests` and `agents`. It is what an admin can switch today, so `integrations` joins it together with the server checks that enforce it, not before.
+- `moduleNameValidator` is what an admin can switch today: all four. A new module joins it together with the server checks that enforce it, not before.
 - Storage is one row per member per workspace in two tables: `workspaceModules` (what an admin allows) and `modulePreferences` (what the member shows). `agents` and `integrations` are optional on both. Missing means the module's default, which is on, so rows from before the switch take nothing away.
 - Owners and admins always have every module.
 - The registry is `workspaceModules/registry.ts`, owned by the modules thread and arriving in fes-ai#38. Every key the server accepts needs an entry there, or the typecheck fails. Icons and routes stay in apps/v2.
@@ -77,8 +78,9 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 
 - Write a line with `recordWorkspaceEvent` (`workspaceEvents/record.ts`), in the same mutation as the change, after the write, and only when something changed. The helper fills in names as they are at that moment.
 - The kinds are in `workspaceEvents/validators.ts`: joined, left, removed, role changed, module switched, workspace renamed, and an invite sent, cancelled or given another role. A new kind ships before anything writes it (rule 3). Ask workspace-shapes for one.
-- Written today: joining (`activateSeat`, which names the approver when someone was let in through an access request), leaving, removing, role changes, module switches, workspace renames, and invites that are sent, sent again, given another role or cancelled. When a new invite raises a member's role, the line names whoever sent the invite.
-- An invite that FES AI withdraws itself adds no line. It does that when the person has joined, left, been removed or been given a lower role, which the log already shows. At the limit of 200 open invites it also withdraws ones that no longer work.
+- Written today: joining (`activateSeat`, which names the person who joined), leaving, removing, role changes, module switches, workspace renames, and invites that are sent, sent again, given another role or cancelled. When a new invite raises a member's role, the line names whoever sent the invite. Approving an access request is an invite sent by the approver.
+- Before approvals became invites, approving someone seated them at once. Those older lines name the approver as the one who did it, and stay as they are.
+- An invite that FES AI withdraws itself adds no line. It does that when the person has joined, left, been removed or been given a lower role, which the log already shows, and when someone approved asks for a new invite. At the limit of 200 open invites it also withdraws ones that no longer work.
 - It never holds chat text. Admin reads of private chats stay in `adminReadAudit`, because those rows also grant the read.
 - Nothing reads it yet. The page for owners and admins needs a design first.
 

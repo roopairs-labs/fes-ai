@@ -62,6 +62,7 @@ A native chat tool that asks public manufacturer service locators when FES Direc
 - **Needs:** nothing. ZIP lookups use a keyless public service; results are cached in Convex tables.
 - **Verify:** ask chat for a service agent for an enabled brand near a ZIP that FES Directory doesn't cover. Answers carry "Listed by <manufacturer>".
 - **When a maker's site turns the app away:** the other sources still answer, and the card says that maker's own locator could not be reached and what to do instead. The app asks that host again after an hour, or after a minute if it only said to slow down. Bullseye, which serves Pitco and Southbend, did this to a cloud machine on 2026-12-27.
+- **When a lookup takes too long:** it ends by itself after 40 seconds and shows the companies it has. A source that hadn't answered by then counts as not reached.
 - **What a maker's robots.txt allows** is read once and kept for 24 hours, so a change on their side reaches the app within a day. To stop asking a maker sooner, switch its source off in `locatorConfig.ts`.
 - **By design:** sources with unclear terms stay off until their terms are re-checked.
 

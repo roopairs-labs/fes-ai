@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import schema from "../schema";
 import { hashInviteToken, newInviteToken } from "./invites";
+import { takeOffer } from "./invites.fixtures";
 
 /* An account keeps its Clerk id when its address changes. So a beta request
    follows the person who sent it, and an address a teammate no longer uses
@@ -77,6 +78,7 @@ describe("changing address while waiting for beta access", () => {
     ]);
 
     await staff.mutation(decideRequest, { requestId, decision: "approve" });
+    await takeOffer(t, "pat");
 
     expect((await pat.query(me, {})).member).toMatchObject({ workspaceName: "Shop HVAC", role: "owner" });
     const seats = await t.run((ctx) => ctx.db.query("memberships").collect());
@@ -149,7 +151,7 @@ describe("changing address while waiting for beta access", () => {
     await useAddress(t, "pat", "pat.new@shop.test");
     await staff.mutation(decideRequest, { requestId, decision: "approve" });
     await useAddress(t, "pat", "pat.home@shop.test");
-    expect(await staff.query(listRequests, { status: "approved" })).toMatchObject([{ email: "pat.new@shop.test" }]);
+    expect(await staff.query(listRequests, { status: "invited" })).toMatchObject([{ email: "pat.new@shop.test" }]);
   });
 
   test("a refusal stays with the address it was for, so they can ask from the new one", async () => {
@@ -247,7 +249,7 @@ describe("an address a teammate has stopped using", () => {
   test("nor does a link sent to someone our staff then let in", async () => {
     const t = setup();
     await seedAcme(t);
-    const { spare } = await twoLinks(t);
+    const { used: first, spare } = await twoLinks(t);
     await useAddress(t, "eve", "new@acme.test");
     const { requestAccess, decideRequest } = api.membership.access;
     const { requestId } = await t.withIdentity(person("eve")).mutation(requestAccess, { name: "Eve" });
@@ -255,11 +257,13 @@ describe("an address a teammate has stopped using", () => {
     await t.withIdentity(person("staff")).mutation(decideRequest, {
       requestId, decision: "approve", placement: { kind: "existing_workspace", workspaceId, role: "member" },
     });
+    await takeOffer(t, "eve");
 
     await useAddress(t, "eve", "eve@acme.test");
     await useAddress(t, "cy", "new@acme.test");
-    const opened = t.withIdentity(person("cy")).mutation(api.membership.invites.accept, { token: spare });
-    expect(await code(opened)).toBe("INVITE_REVOKED");
+    const opened = (token: string) =>
+      code(t.withIdentity(person("cy")).mutation(api.membership.invites.accept, { token }));
+    expect([await opened(first), await opened(spare)]).toEqual(["INVITE_REVOKED", "INVITE_USED"]);
   });
 
   test("stays taken until their new address is confirmed", async () => {

@@ -18,6 +18,7 @@ import { GatedImage } from "@/components/editor/gated-image";
 import { BlockMath, InlineMath } from "@/components/editor/math-extension";
 import { MarkdownToolbar } from "@/components/editor/markdown-toolbar";
 import { TableMenu } from "@/components/editor/table-menu";
+import { LinkGuard } from "@/components/thread/link-guard";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 
 /* Lives in its own module so consumers that only need the accessor (the
@@ -95,8 +96,9 @@ export function MarkdownEditor({
 
   /* Position the floating button just above the end of the current
      selection, or just below it when the top of the editor would cut the
-     button off, in coordinates relative to the editor container. Cleared
-     when the selection collapses. */
+     button off, in coordinates relative to the editor container. It stops
+     short of the right edge, so its label stays on one line. Cleared when
+     the selection collapses. */
   const refreshSelection = useCallback(
     (editor: Editor) => {
       if (!onAddSelectionToChat) return;
@@ -117,7 +119,7 @@ export function MarkdownEditor({
       const below = above < 0;
       setSelection({
         top: container.scrollTop + (below ? end.bottom - box.top + 10 : above),
-        left: Math.min(Math.max(end.left - box.left, 12), box.width - 140),
+        left: Math.min(Math.max(end.left - box.left, 12), container.clientWidth - 124),
         below,
         text,
       });
@@ -133,7 +135,8 @@ export function MarkdownEditor({
   const editor = useEditor({
     editable,
     extensions: [
-      StarterKit,
+      /* LinkGuard below opens links, in both views. */
+      StarterKit.configure({ link: { openOnClick: false } }),
       /* Markdown `![alt](url)` images round-trip through tiptap-markdown
          once the node is registered. */
       GatedImage,
@@ -244,14 +247,15 @@ export function MarkdownEditor({
       {editable && editor && <TableMenu editor={editor} />}
       <div
         ref={containerRef}
-        className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
+        data-panel-scroll
+        /* contain: what a document draws stays inside it. */
+        className="relative min-h-0 flex-1 overflow-y-auto outline-none [contain:paint] [scrollbar-gutter:stable_both-edges]"
       >
         {/* Cap the text column for readability — no effect in the narrow
             docked panel, keeps it from sprawling in fullscreen. */}
-        <EditorContent
-          editor={editor}
-          className="mx-auto h-full w-full max-w-3xl"
-        />
+        <LinkGuard className="mx-auto h-full w-full max-w-3xl">
+          <EditorContent editor={editor} className="h-full" />
+        </LinkGuard>
 
         {/* Edit couldn't be pinned to a region: a soft sweep so it registers. */}
         <AnimatePresence>
@@ -283,7 +287,7 @@ export function MarkdownEditor({
               style={{ top: selection.top, left: selection.left }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={handleAddSelection}
-              className="raised absolute z-20 flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1.5 text-[12px]/4 font-medium shadow-md transition-colors duration-150 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
+              className="raised absolute z-20 flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-background px-2.5 py-1.5 text-[12px]/4 font-medium shadow-md transition-colors duration-150 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
             >
               <IconMessagePlus size={14} stroke={2} />
               Add to chat

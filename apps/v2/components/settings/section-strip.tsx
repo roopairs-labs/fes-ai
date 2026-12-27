@@ -1,7 +1,7 @@
 "use client";
 
 import { StoreTabs } from "@/components/integrations/store-tabs";
-import { useSettingsSections } from "@/lib/deployment-features";
+import { useSettingsMenu } from "@/lib/settings-menu";
 import { SECTION_LABELS } from "@/lib/settings-sections";
 import { useView } from "@/lib/view";
 
@@ -14,15 +14,18 @@ import { useView } from "@/lib/view";
  * uses, and it doesn't need a back affordance invented for it. The strip
  * keeps the selected chip in view itself. */
 
+/* Chips have no group headings to say whose "General" it is. */
+const CHIP_LABELS = { ...SECTION_LABELS, workspace: "Workspace" };
+
 export function SectionStrip() {
   const { section, setSection } = useView();
-  const sections = useSettingsSections();
+  const sections = useSettingsMenu().flatMap((group) => group.sections);
 
   return (
     <StoreTabs
       value={section}
       onChange={setSection}
-      tabs={sections.map((key) => ({ value: key, label: SECTION_LABELS[key] }))}
+      tabs={sections.map((key) => ({ value: key, label: CHIP_LABELS[key] }))}
       glide={false}
       /* Bleeds into the pane's px-4 so the row of chips runs edge to edge
          and reads as scrollable, with the padding restored inside. */

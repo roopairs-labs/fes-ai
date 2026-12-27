@@ -92,7 +92,12 @@ describe("what the model reads from a recorded answer", () => {
   test("a profile never claims the side panel is open", async () => {
     const { text } = await run(recordedCall("get_company"));
     expect(text).not.toMatch(/panel is open/i);
-    expect(text).not.toContain("phones and hours included");
+    expect(text).not.toContain("phones included");
+  });
+
+  test("a list of companies doesn't promise hours on every card", async () => {
+    const { text } = await run(recordedCall("nearby"));
+    expect(text).toContain("The user sees this result as cards, phones included, and hours where they're on file.");
   });
 
   test("a brand page names every company with the slug a follow-up needs", async () => {
@@ -142,7 +147,7 @@ describe("an answer longer than the model needs", () => {
     "%s says when there are more results, and only then",
     async (tool) => {
       const call = recordedCall(tool);
-      const more = "More results exist; narrow the search.";
+      const more = `More ${tool === "list_brands" ? "brands" : "companies"} match. Ask to narrow it down.`;
       expect((await run(answering(call, { hasMore: true }))).text).toContain(more);
       expect((await run(answering(call, { hasMore: false }))).text).not.toContain(more);
     },

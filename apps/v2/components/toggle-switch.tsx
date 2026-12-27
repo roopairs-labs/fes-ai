@@ -3,7 +3,9 @@
 /* A little flat switch, sized for menu rows. The knob glides on the
    standalone `translate` property (transition must name it explicitly in
    Tailwind v4). Omit `onCheckedChange` to render it presentational — for
-   rows that are themselves the click target. */
+   rows that are themselves the click target. On touch, the ::before
+   layer is an invisible hit area: the track alone is 18px tall, too little for
+   a thumb. */
 export function ToggleSwitch({
   checked,
   disabled,
@@ -42,7 +44,7 @@ export function ToggleSwitch({
       aria-checked={checked}
       aria-label={ariaLabel}
       onClick={() => onCheckedChange(!checked)}
-      className={`${track} cursor-pointer disabled:cursor-wait disabled:opacity-60 ${
+      className={`${track} cursor-pointer coarse:before:absolute coarse:before:-inset-x-1.5 coarse:before:-inset-y-3 disabled:cursor-wait disabled:opacity-60 ${
         checked ? "" : "hover:bg-black/[0.2] dark:hover:bg-white/[0.25]"
       }`}
     >

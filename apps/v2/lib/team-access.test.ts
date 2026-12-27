@@ -193,6 +193,14 @@ describe("invite states", () => {
     expect(inviteStateForAcceptError({ data: { code: "ALREADY_IN_WORKSPACE" } })).toBe("other_workspace");
     expect(inviteStateForAcceptError({ data: { code: "EMAIL_SEAT_TAKEN" } })).toBe("seat_taken");
   });
+  test("an invite for another account with this email says so, and leads to the front door", () => {
+    const refused = inviteStateForAcceptError({ data: { code: "INVITE_OTHER_ACCOUNT" } });
+    expect(inviteState({ preview, signedIn: true, acceptFailure: refused })).toBe("other_account");
+    expect(inviteFace("other_account", { signedIn: true })).toMatchObject({
+      title: "This invite is for another account",
+      action: "home",
+    });
+  });
   test("until it is known who is looking, only faces that don't depend on it show", () => {
     const face = (status: string, unavailable = false) =>
       inviteState({ preview: { ...preview, status }, signedIn: undefined, unavailable });
