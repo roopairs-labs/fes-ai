@@ -13,6 +13,7 @@ import {
 import { useAskBeforeBigPastePref, useShowStatsPref } from "@/lib/chat-prefs";
 import { useTheme, type Theme } from "@/lib/theme";
 import { useUnitsPref, type UnitsPref } from "@/lib/units";
+import { SectionErrorBoundary } from "../errors/section-error-boundary";
 import { ToggleSwitch } from "../toggle-switch";
 import { ChoiceCapsules } from "./choice-capsules";
 import { PreferencesField } from "./preferences-field";
@@ -109,7 +110,9 @@ export function GeneralSection() {
         {/* Memory itself now has its own tab; this is the hand-written half
             of "what Whirl knows about me", so it stays here. */}
         <SettingsCard>
-          <PreferencesField />
+          <SectionErrorBoundary label="Your instructions" variant="inline">
+            <PreferencesField />
+          </SectionErrorBoundary>
         </SettingsCard>
       </div>
     </>

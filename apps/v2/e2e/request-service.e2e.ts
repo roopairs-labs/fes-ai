@@ -64,7 +64,7 @@ const test = base.extend<{
       await box.fill(question);
       await box.press("Enter");
       await expect(page.getByText(answer)).toBeVisible();
-      const dialog = page.getByRole("dialog");
+      const dialog = page.getByRole("dialog", { name: "Request service" });
       return {
         open: page.getByRole("button", { name: `Request service from ${company}` }),
         dialog,
@@ -79,6 +79,7 @@ async function fillIn({ dialog, problem }: Card, words: string) {
   await dialog.getByLabel("Equipment").fill("Walk-in cooler");
   await problem.fill(words);
   await dialog.getByText("Today", { exact: true }).click();
+  await dialog.getByLabel("Service ZIP").fill("94539");
   await dialog.getByLabel("Contact name").fill("Dana Ortiz");
   await dialog.getByLabel("Contact phone").fill("415-555-0199");
 }
@@ -123,6 +124,26 @@ test("the card for one company opens the form from its button, and the profile f
   // The name's button covers the whole card, so these words can only be clicked through it.
   await page.getByText(/^Service Companies · Lathrop, CA/).click({ force: true });
   await expect(profile).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  // The profile covers the whole screen there, so the form has to open in front of it.
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("a company's profile opens the form, and remembers the request", async ({ page, cardIn }) => {
+    const card = await cardIn("saved", ONE_COMPANY);
+    const { dialog } = card;
+    await page.getByRole("button", { name: ONE_COMPANY.company, exact: true }).click();
+    const open = page.getByRole("tabpanel").getByRole("button", { name: `Request service from ${ONE_COMPANY.company}` });
+    await open.click();
+    await fillIn(card, "Warm since this morning");
+    await dialog.getByRole("button", { name: "Submit request" }).click();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeHidden();
+
+    await open.click();
+    await expect(dialog.getByText("Request recorded for your team.")).toBeVisible();
+  });
 });
 
 test.describe("when the connection drops", () => {
