@@ -106,7 +106,7 @@ test("a purchase request starts from a product found in the stores", async ({ pa
   await page.getByRole("button", { name: "New purchase request" }).first().click();
   const request = page.getByRole("dialog", { name: "New purchase request" });
 
-  await request.getByLabel("Product name or model number").fill("Vulcan fryer thermostat");
+  await request.getByLabel("Product or model number").fill("Vulcan fryer thermostat");
   await request.getByRole("button", { name: "Search" }).click();
   await expect(request.getByText(found("Vulcan fryer thermostat"))).toBeVisible();
   await request.getByRole("button", { name: "Choose: Sample Fryer Thermostat" }).click();
