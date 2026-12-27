@@ -91,6 +91,20 @@ describe("seat email for display", () => {
     expect(await bobLabel(t)).toBe("bob.old@acme.test");
   });
 
+  test("our staff's workspace list names the owner the same way", async () => {
+    vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "eve");
+    const t = setup();
+    await seatBob(t);
+    const owner = async () => {
+      const paginationOpts = { numItems: 10, cursor: null };
+      const list = await t.withIdentity(EVE).query(api.membership.admin.listWorkspacesPage, { paginationOpts });
+      return list.page.map((workspace) => workspace.ownerEmail);
+    };
+    expect(await owner()).toEqual(["bob.old@acme.test"]);
+    await mirror(t, "bob", { primaryEmail: "bob.new@acme.test", primaryEmailVerified: true });
+    expect(await owner()).toEqual(["bob.new@acme.test"]);
+  });
+
   test("access does not move with the address", async () => {
     const t = setup();
     await seatBob(t);
