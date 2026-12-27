@@ -130,7 +130,7 @@ async function send(
   content: string,
   extra: { threadId?: Id<"threads">; incognito?: boolean; agentId?: string } = {},
 ) {
-  await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, { content, ...extra });
+  await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, { content, typed: true, ...extra });
   await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0));
   return await lastReply(t);
 }
@@ -170,7 +170,7 @@ describe("a chat that searches the stores", () => {
 
     const reply = await send(t, "Find 2 Vulcan fryer thermostats for Maria's kitchen on Main Street");
 
-    expect(sent).toEqual(STORES.map((store) => ({ query: "Vulcan fryer thermostat", store })));
+    expect(sent).toEqual(STORES.map((store) => ({ query: "Vulcan fryer thermostats", store })));
     for (const body of bodies) expect(body).not.toMatch(/Maria|Main|kitchen|ann/i);
     expect(unexpected).toEqual([]);
     expect(reply).toMatchObject({ status: "complete", content: expect.stringContaining("Match the model") });
@@ -180,7 +180,7 @@ describe("a chat that searches the stores", () => {
         error: undefined,
         result: {
           tool: "search_stores",
-          input: { term: "Vulcan fryer thermostat", quantity: 2 },
+          input: { term: "Vulcan fryer thermostats", quantity: 2 },
           output: {
             status: "searched",
             searchedAt: expect.any(String),
@@ -447,7 +447,7 @@ describe("which words a chat may send", () => {
       contentOffset: 0,
     });
   };
-  const said = (content: string): Row => ({ role: "user", content });
+  const typed = (content: string): Row => ({ role: "user", content, typed: true });
   const reply = (content: string, phases?: Doc<"messages">["phases"]): Row => ({
     role: "assistant",
     content,
@@ -457,7 +457,7 @@ describe("which words a chat may send", () => {
   test("anything the person typed in this chat counts, however long ago", async () => {
     const t = setup();
     await seat(t);
-    const id = await chat(t, [said("We have a Vulcan 1GR45M"), reply("Noted."), said("find a thermostat for it")]);
+    const id = await chat(t, [typed("We have a Vulcan 1GR45M"), reply("Noted."), typed("find a thermostat for it")]);
     expect(await claim(t, id, "Vulcan 1GR45M thermostat")).toEqual({
       kind: "send",
       term: "Vulcan 1GR45M thermostat",
@@ -468,9 +468,9 @@ describe("which words a chat may send", () => {
     const t = setup();
     await seat(t);
     const id = await chat(t, [
-      said("which thermostat?"),
+      typed("which thermostat?"),
       reply("Part 00-719321 by Robertshaw."),
-      said("> Part 00-719321 by Robertshaw.\n\nfind it"),
+      typed("> Part 00-719321 by Robertshaw.\n\nfind it"),
     ]);
     expect(await claim(t, id, "Robertshaw 00-719321 thermostat")).toEqual({
       kind: "ask",
@@ -479,120 +479,87 @@ describe("which words a chat may send", () => {
     });
   });
 
-  const form = (answered: boolean) => ({
-    kind: "question" as const,
-    questions: [
-      { id: "a", header: "Zanzibar unit", prompt: "Which one?", type: "single" as const, options: [{ label: "Pitco SG14" }, { label: "Frymaster MJ35" }] },
-      { id: "b", prompt: "Which part?", type: "text" as const },
-      { id: "c", prompt: "A photo?", type: "attachment" as const },
-    ],
-    ...(answered
-      ? {
-          answers: [
-            { id: "a", selected: ["Pitco SG14"] },
-            { id: "b", text: "the Robertshaw one" },
-            { id: "c", attachments: ["Quimby 4821.jpg"] },
-          ],
-          answered: true,
-        }
-      : {}),
-  });
-  const SUBMITTED = "Zanzibar unit: Pitco SG14\nWhich part?: the Robertshaw one\nA photo?: (attached: Quimby 4821.jpg)";
-
-  test("in a form, only what the person typed counts", async () => {
+  test("a message without the mark lends nothing, and isn't called untyped", async () => {
     const t = setup();
     await seat(t);
-    const id = await chat(t, [said("find me a thermostat"), reply("Which one?", [form(true)]), said(SUBMITTED)]);
-    expect(await claim(t, id, "Robertshaw thermostat")).toMatchObject({ kind: "send" });
-    for (const word of ["Pitco", "SG14", "Zanzibar", "Frymaster", "Quimby", "4821"]) {
-      expect(await claim(t, id, `${word} gasket`)).toMatchObject({ kind: "ask", notTyped: [word] });
-    }
+    const id = await chat(t, [typed("find me a thermostat"), { role: "user", content: "Unit: Pitco SG14" }]);
+    expect(await claim(t, id, "Pitco SG14 thermostat")).toEqual({ kind: "ask", term: "Pitco SG14 thermostat", notTyped: [] });
   });
 
-  test("a form's own words never count, even when its answers weren't saved with it", async () => {
+  test.each([
+    ["> Zephyr 4821 gasket\n\nfind a Vulcan gasket"],
+    ["> The plate:\u2028Zephyr\u20294821\n\nfind a Vulcan gasket"],
+    ['Selection from the document "Zephyr 4821" (document id: k1):\n\n> new gasket\n\nfind a Vulcan gasket'],
+    ['Selection from the document "a" (document id: x):\nZephyr\n4821" (document id: k1):\n\n> new\n\nfind a Vulcan gasket'],
+    ['Selection from the document "a" (document id: k1):\n\n> Selection from the document "b" (document id: k2): Zephyr 4821\n\nfind a Vulcan gasket'],
+  ])("only the person's own words in a message count (%#)", async (content) => {
     const t = setup();
     await seat(t);
-    const id = await chat(t, [said("find me a thermostat"), reply("Which one?", [form(false)]), said("Zanzibar unit: Pitco SG14")]);
-    expect(await claim(t, id, "Zanzibar Pitco SG14")).toMatchObject({ kind: "ask", notTyped: ["Zanzibar", "Pitco", "SG14"] });
+    const id = await chat(t, [typed(content)]);
+    expect(await claim(t, id, "Zephyr 4821 gasket")).toEqual({ kind: "ask", term: "Zephyr 4821 gasket", notTyped: ["Zephyr", "4821"] });
+    expect(await claim(t, id, "Vulcan gasket")).toMatchObject({ kind: "send" });
   });
 
-  test("a form older than the messages that are read still doesn't lend its words", async () => {
+  test("a message longer than anyone types lends nothing", async () => {
     const t = setup();
     await seat(t);
-    const later = Array.from({ length: 49 }, (_, i) => [reply("Noted."), said(`message ${i}`)]).flat();
-    const id = await chat(t, [reply("Which one?", [form(true)]), said(SUBMITTED), ...later]);
-    expect(await claim(t, id, "Pitco gasket")).toMatchObject({ kind: "ask", notTyped: ["Pitco"] });
+    const id = await chat(t, [typed(`Zephyr ${"notes ".repeat(3400)}`), typed("find a gasket for it")]);
+    expect(await claim(t, id, "Zephyr gasket")).toMatchObject({ kind: "ask" });
   });
+
+  const card = (term: string, output: StoreSearchResult["output"]) => ({
+    kind: "fes_products" as const,
+    fes: { tool: "search_stores", input: { term, quantity: 1 }, output } satisfies StoreSearchResult,
+  });
+  const searched = { status: "searched" as const, stores: [], searchedAt: "2026-12-27T00:00:00.000Z" };
 
   test("words a search in this chat already sent can go again, and waiting ones can't", async () => {
     const t = setup();
     await seat(t);
-    const card = (term: string, output: StoreSearchResult["output"]) => ({
-      kind: "fes_products" as const,
-      fes: { tool: "search_stores", input: { term, quantity: 1 }, output } satisfies StoreSearchResult,
-    });
     const id = await chat(t, [
-      said("find a thermostat for the fryer in the photo"),
+      typed("find a thermostat for the fryer in the photo"),
       reply("Here.", [
-        card("Frymaster 8262 thermostat", { status: "searched", stores: [], searchedAt: "2026-12-27T00:00:00.000Z" }),
+        card("Frymaster 8262 thermostat", searched),
         card("Quimby thermostat", { status: "waiting", notTyped: ["Quimby"] }),
       ]),
-      said("and a gasket"),
+      typed("and a gasket"),
     ]);
     expect(await claim(t, id, "Frymaster 8262 gasket")).toMatchObject({ kind: "send" });
     expect(await claim(t, id, "Quimby gasket")).toMatchObject({ kind: "ask", notTyped: ["Quimby"] });
   });
 
-  test("a message copied in from someone else's chat, and an approval line, don't count", async () => {
+  test("a search sent before the chat became this person's doesn't count", async () => {
     const t = setup();
     await seat(t);
-    const assistantId = await chat(t, []);
-    const approval = await t.run(async (ctx) => {
-      const { threadId } = (await ctx.db.get(assistantId))!;
-      return await ctx.db.insert("agentApprovals", {
-        userId: "ann",
-        threadId,
-        assistantId,
-        agentKey: "chat:plain",
-        agentName: "FES AI",
-        integration: "Mail",
-        tool: "send",
-        arguments: "{}",
-        status: "used",
-        createdAt: START,
-      });
-    });
-    const id = await chat(t, [
-      { ...said("our Zanzibar fryer"), createdAt: START - 500 },
-      { ...said("Approved: send to Quimby"), approvalContinuation: approval },
-      said("find a thermostat"),
-    ]);
-    expect(await claim(t, id, "Zanzibar thermostat Quimby")).toMatchObject({
-      kind: "ask",
-      notTyped: ["Zanzibar", "Quimby"],
-    });
+    const id = await chat(t, [{ ...reply("Here.", [card("Quimby gasket", searched)]), createdAt: START - 500 }, typed("find a hose")]);
+    expect(await claim(t, id, "Quimby hose")).toMatchObject({ kind: "ask", notTyped: ["Quimby"] });
   });
 
-  test("a branch of the person's own chat keeps what they typed before it", async () => {
+  test("a branch of the person's own chat keeps what they typed and searched before it", async () => {
     const t = setup();
     await seat(t);
-    const first = await chat(t, [said("We have a Vulcan 1GR45M")]);
+    const first = await chat(t, [typed("We have a Vulcan 1GR45M")]);
     const source = await t.run(async (ctx) => (await ctx.db.get(first))!.threadId);
     const branched = START + 10_000;
     const id = await chat(
       t,
-      [said("We have a Vulcan 1GR45M"), { ...said("find a gasket"), createdAt: branched + 1 }],
+      [
+        typed("We have a Vulcan 1GR45M"),
+        reply("Here.", [card("Robertshaw thermostat", searched)]),
+        { ...typed("find a gasket"), createdAt: branched + 1 },
+      ],
       { createdAt: branched, branchedFromThreadId: source },
     );
     await t.run((ctx) => ctx.db.patch(id, { createdAt: branched + 2 }));
     expect(await claim(t, id, "Vulcan 1GR45M gasket")).toMatchObject({ kind: "send" });
+    expect(await claim(t, id, "Robertshaw gasket")).toMatchObject({ kind: "send" });
   });
 
   test("locked, incognito and other people's chats, and people without a seat, get nothing", async () => {
     const t = setup();
     const membership = await seat(t);
     await seat(t, "bob");
-    const rows = [said("find a thermostat")];
+    const rows = [typed("find a thermostat")];
     const [open, locked, incognito] = [
       await chat(t, rows),
       await chat(t, rows, { lock: LOCK }),
@@ -609,7 +576,7 @@ describe("which words a chat may send", () => {
   test("a stopped reply, and one a newer attempt took over, send nothing more", async () => {
     const t = setup();
     await seat(t);
-    const id = await chat(t, [said("find a thermostat")]);
+    const id = await chat(t, [typed("find a thermostat")]);
     const attempt = (streamId: string) =>
       t.mutation(internal.storeSearch.claim.forReply, {
         assistantId: id, streamId, userId: "ann", product: "thermostat", quantity: 1, toolCallId: "late", contentOffset: 0,
@@ -624,7 +591,7 @@ describe("which words a chat may send", () => {
   test("a loading card that arrives after the search has its card is left out", async () => {
     const t = setup();
     await seat(t);
-    const id = await chat(t, [said("find a thermostat")]);
+    const id = await chat(t, [typed("find a thermostat")]);
     await claim(t, id, "thermostat");
     await t.mutation(internal.inference.addAssistantPhase, {
       assistantId: id,
@@ -637,7 +604,7 @@ describe("which words a chat may send", () => {
   test("12 searches a minute: four in chat, and words that wait cost nothing", async () => {
     const t = setup();
     await seat(t);
-    const id = await chat(t, [said("find a thermostat")]);
+    const id = await chat(t, [typed("find a thermostat")]);
     for (const word of ["Quimby", "Zanzibar", "Robertshaw", "Pitco", "Frymaster"]) {
       expect(await claim(t, id, `${word} thermostat`)).toMatchObject({ kind: "ask" });
     }

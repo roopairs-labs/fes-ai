@@ -87,7 +87,10 @@ function notSent(decision: Exclude<StoreSearchDecision, { kind: "send" }>): stri
       return "This search is already on screen from earlier in this reply. Don't run it again.";
     case "limit":
       return "Not searched: the user has run too many store searches in the last minute. Tell them to try again in a minute.";
-    case "ask":
-      return `Not searched yet, and nothing was sent. The user didn't type these words: ${decision.notTyped.join(", ")}. The search is on screen in a box with a Search button. In one line, ask them to check the words and press Search. Don't call this tool again for the same product.`;
+    case "ask": {
+      const why =
+        decision.notTyped.length > 0 ? ` The user didn't type these words: ${decision.notTyped.join(", ")}.` : "";
+      return `Not searched yet, and nothing was sent.${why} The search is on screen in a box with a Search button. In one line, ask them to check the words and press Search. Don't call this tool again for the same product.`;
+    }
   }
 }

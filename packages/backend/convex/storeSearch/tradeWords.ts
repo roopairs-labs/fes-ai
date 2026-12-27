@@ -1,7 +1,8 @@
 /* Words the assistant may add to a store search on its own: plain names for
    parts, equipment, materials, sizes and units. A brand, a number, a person,
    a place or anything else must come from the person (chatTerm.ts). Keep it
-   to words that say nothing about who is asking. Singular, lower case. */
+   to words that say nothing about who is asking. Singular, lower case, and
+   sent the way they are written here. */
 
 const PARTS = `
   part assembly kit set pack pair thermostat thermometer thermocouple thermopile
@@ -42,13 +43,13 @@ const QUALITIES = `
   green yellow stainless steel aluminum aluminium brass copper bronze iron cast
   galvanized chrome plastic nylon rubber silicone foam vinyl glass ceramic
   magnetic waterproof outdoor indoor style type size model number series pleated
-  programmable wireless wifi run start
+  programmable wireless wifi run start direct drive
 `;
 
 const UNITS = `
   v volt voltage vac vdc a amp ampere w watt kw hz hertz ph phase hp rpm btu
   mfd uf microfarad in inch ft foot feet mm cm m meter yd yard sq cu oz ounce lb
-  pound kg gram g gal gallon qt quart pt pint l liter ml psi gpm cfm degree f c
+  pound kg gram g ton gal gallon qt quart pt pint l liter ml psi gpm cfm degree f c
   fahrenheit celsius awg gauge od id x diameter length width height merv ct count
 `;
 
@@ -57,3 +58,17 @@ const JOINING = "for with without and or of to by on per fits";
 export const TRADE_WORDS: ReadonlySet<string> = new Set(
   [PARTS, EQUIPMENT, QUALITIES, UNITS, JOINING].join(" ").split(/\s+/).filter(Boolean),
 );
+
+/** A word as it is, and with its plural ending added or removed. */
+export function spellings(word: string): string[] {
+  return [
+    word,
+    ...(word.length > 2 ? [`${word}s`, `${word}es`] : []),
+    ...(word.length > 3 ? [word.replace(/s$/, ""), word.replace(/es$/, ""), word.replace(/ies$/, "y")] : []),
+  ];
+}
+
+/** The list's own spelling of a word, or null when it isn't on the list. */
+export function tradeWord(word: string): string | null {
+  return spellings(word).find((spelling) => TRADE_WORDS.has(spelling)) ?? null;
+}

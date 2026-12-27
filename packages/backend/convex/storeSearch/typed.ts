@@ -1,46 +1,32 @@
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { ownWordsSince } from "../inference/webLinks";
-import { atoms } from "./chatTerm";
+import type { ChatWords } from "./chatTerm";
+import { openText } from "./privateText";
 import type { StoreSearchResult } from "./types";
 
 /* The words in a chat that may go to the stores without asking: what the
-   person typed, and what a search in this chat already sent. Their messages
-   also hold words they only passed on: a quote from a reply, a form's
-   questions and the options they picked, a file's name. Those are left out,
-   so chatTerm.ts can't take the assistant's words for theirs. */
+   person typed, and what a search in this chat already sent. Only a message
+   marked as typed lends its words, so one without the mark costs a press of
+   Search and nothing else. */
 
 /** The newest messages read. */
 const MAX_MESSAGES = 100;
+/** Nobody types more than this. A longer message is a pasted document, and its
+ *  words wait like a file's do. */
+const MAX_TYPED = 20_000;
 
-const QUOTED_LINE = /^\s*>.*$/gm;
+const SELECTION = /Selection from the document "|" \(document id: /;
+const QUOTE = /^[^\S\r\u2028\u2029]*>/m;
 
-/** The words a form put on screen, and the names of files attached to it. */
-function formWords(reply: Doc<"messages">): Set<string> {
-  const shown = (reply.phases ?? []).flatMap((phase) =>
-    phase.kind === "question"
-      ? [
-          ...(phase.questions ?? []).flatMap(({ header, prompt, options }) => [
-            header ?? "",
-            prompt,
-            ...(options ?? []).map(({ label }) => label),
-          ]),
-          ...(phase.answers ?? []).flatMap(({ attachments }) => attachments ?? []),
-        ]
-      : [],
-  );
-  return new Set(shown.flatMap(atoms));
-}
-
-/** The text without those words, cut where each one was. */
-function without(words: ReadonlySet<string>, text: string): string[] {
-  if (words.size === 0) return [text];
-  const pieces: string[][] = [[]];
-  for (const word of text.split(/\s+/)) {
-    if (atoms(word).every((atom) => words.has(atom))) pieces.push([]);
-    else pieces[pieces.length - 1].push(word);
-  }
-  return pieces.filter((piece) => piece.length > 0).map((piece) => piece.join(" "));
+/** The lines of a message the person wrote themselves. "Add to chat" and Quote
+ *  put lines in the message box too: a document's title, which can be any
+ *  text, and lines that start with >. */
+function ownLines(message: string): string {
+  const lines = message.split("\n");
+  const first = lines.findIndex((line) => SELECTION.test(line));
+  const last = lines.findLastIndex((line) => SELECTION.test(line));
+  return lines.filter((line, index) => (index < first || index > last) && !QUOTE.test(line)).join("\n");
 }
 
 /** What this reply's searches sent. A person who pressed Search on a card has
@@ -56,7 +42,7 @@ function sentWords(reply: Doc<"messages">): string[] {
 export async function typedInChat(
   ctx: QueryCtx,
   { thread, reply }: { thread: Doc<"threads">; reply: Doc<"messages"> },
-): Promise<string[]> {
+): Promise<ChatWords> {
   const newest = await ctx.db
     .query("messages")
     .withIndex("by_thread_created_at", (q) =>
@@ -64,14 +50,19 @@ export async function typedInChat(
     )
     .order("desc")
     .take(MAX_MESSAGES);
-  const rows = newest.reverse();
-  // A full page can begin right after a form it doesn't hold, so start at a reply.
-  const start = rows.length < MAX_MESSAGES ? 0 : rows.findIndex(({ role }) => role === "assistant");
   const since = await ownWordsSince(ctx, thread);
-  let shown = new Set<string>();
-  return rows.slice(start).flatMap((row) => {
-    if (row.role === "assistant") shown = formWords(row);
-    if (row.approvalContinuation || row.createdAt < since) return [];
-    return row.role === "assistant" ? sentWords(row) : without(shown, row.content.replace(QUOTED_LINE, " "));
-  });
+
+  const open: string[] = [];
+  const said: string[] = [];
+  for (const row of newest.reverse()) {
+    if (row.role === "assistant") {
+      if (row.createdAt >= since) open.push(...sentWords(row));
+      continue;
+    }
+    if (row.content.length > MAX_TYPED) continue;
+    const text = ownLines(row.content);
+    said.push(text);
+    if (row.typed) open.push(openText(text));
+  }
+  return { open, said };
 }

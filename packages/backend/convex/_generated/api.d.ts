@@ -217,6 +217,7 @@ import type * as storeSearch_chatTerm from "../storeSearch/chatTerm.js";
 import type * as storeSearch_claim from "../storeSearch/claim.js";
 import type * as storeSearch_forModel from "../storeSearch/forModel.js";
 import type * as storeSearch_listings from "../storeSearch/listings.js";
+import type * as storeSearch_privateText from "../storeSearch/privateText.js";
 import type * as storeSearch_quota from "../storeSearch/quota.js";
 import type * as storeSearch_stores from "../storeSearch/stores.js";
 import type * as storeSearch_term from "../storeSearch/term.js";
@@ -475,6 +476,7 @@ declare const fullApi: ApiFromModules<{
   "storeSearch/claim": typeof storeSearch_claim;
   "storeSearch/forModel": typeof storeSearch_forModel;
   "storeSearch/listings": typeof storeSearch_listings;
+  "storeSearch/privateText": typeof storeSearch_privateText;
   "storeSearch/quota": typeof storeSearch_quota;
   "storeSearch/stores": typeof storeSearch_stores;
   "storeSearch/term": typeof storeSearch_term;
