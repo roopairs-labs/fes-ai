@@ -20,15 +20,20 @@ const ISSUER = "https://test.fes.ai";
 const as = (t: T, subject: string) =>
   t.withIdentity({ subject, issuer: ISSUER, tokenIdentifier: `${ISSUER}|${subject}` });
 
-async function start() {
-  const t = setup();
+/** Sam's confirmed address, as Clerk tells us. */
+async function samUses(t: T, primaryEmail: string) {
   await t.mutation(internal.membership.emailVerification.recordClerkUser, {
     subject: "sam",
-    primaryEmail: "sam@team.test",
+    primaryEmail,
     primaryEmailVerified: true,
     deleted: false,
     eventAt: Date.now(),
   });
+}
+
+async function start() {
+  const t = setup();
+  await samUses(t, "sam@team.test");
   await t.run(async (ctx) => {
     const workspaceId = await ctx.db.insert("workspaces", {
       name: "Acme HVAC",
@@ -58,6 +63,12 @@ async function joinByInvite(t: T) {
     });
   });
   await as(t, "sam").mutation(api.membership.invites.accept, { token });
+}
+
+async function removeSam(t: T) {
+  const team = await as(t, "ann").query(api.membership.members.list, {});
+  const { membershipId } = team.find((row) => row.userId === "sam")!;
+  await as(t, "ann").mutation(api.membership.members.remove, { membershipId });
 }
 
 const waiting = async (t: T) =>
@@ -90,15 +101,37 @@ test("after their access ends, only asking again puts them back on the list", as
   const { t, sam } = await start();
   const first = await sam.mutation(requestAccess, { name: "Sam", company: "Acme HVAC" });
   await joinByInvite(t);
-  const team = await as(t, "ann").query(api.membership.members.list, {});
-  const { membershipId } = team.find((row) => row.userId === "sam")!;
-  await as(t, "ann").mutation(api.membership.members.remove, { membershipId });
+  await removeSam(t);
   expect(await waiting(t)).toEqual([]);
 
   const again = await sam.mutation(requestAccess, { name: "Sam" });
   expect(again.requestId).not.toBe(first.requestId);
   expect(await waiting(t)).toEqual(["Sam"]);
   expect((await sam.query(me, {})).pendingRequest).toMatchObject({ status: "pending" });
+});
+
+test("asked again from another address, then joined with the one refused before: the refusal doesn't come back", async () => {
+  const { t, sam, staff } = await start();
+  const refused = await sam.mutation(requestAccess, { name: "Sam" });
+  await staff.mutation(decideRequest, { requestId: refused.requestId, decision: "deny" });
+  await samUses(t, "sam@home.test");
+  await sam.mutation(requestAccess, { name: "Sam" });
+  await samUses(t, "sam@team.test");
+
+  await joinByInvite(t);
+  await removeSam(t);
+
+  expect((await sam.query(me, {})).pendingRequest).toMatchObject({ status: "approved" });
+});
+
+test("a seat with no address on file, which our own staff can have, leaves the request's address alone", async () => {
+  const { t, sam, staff } = await start();
+  await sam.mutation(requestAccess, { name: "Sam" });
+  await t.run(async (ctx) => {
+    const workspace = await ctx.db.query("workspaces").first();
+    await activateSeat(ctx, { workspaceId: workspace!._id, userId: "sam", email: "", role: "owner" });
+  });
+  expect(await staff.query(listRequests, { status: "approved" })).toMatchObject([{ email: "sam@team.test" }]);
 });
 
 test("a request from before asking needed an account closes by its address, and nobody else's does", async () => {

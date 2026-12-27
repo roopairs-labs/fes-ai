@@ -202,6 +202,8 @@ export async function seatStillUses(
 /**
  * A seat is what they were asking for, so nothing of theirs is left waiting.
  * Requests from before asking needed an account are found by their address.
+ * What closes takes the seat's address, as when our staff decide one: with an
+ * older one, a refusal at the seat's address would be their latest answer.
  */
 async function closeOpenRequests(
   ctx: MutationCtx,
@@ -220,7 +222,11 @@ async function closeOpenRequests(
     .take(20);
   for (const request of [...theirs, ...withoutAccount]) {
     if (request.status !== "pending") continue;
-    await ctx.db.patch(request._id, { status: "approved", decidedAt: now });
+    await ctx.db.patch(request._id, {
+      status: "approved",
+      decidedAt: now,
+      email: email || request.email,
+    });
   }
 }
 
