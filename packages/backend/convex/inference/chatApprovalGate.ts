@@ -79,8 +79,10 @@ export function createChatApprovalGate(options: {
     requestApproval: async (action) => {
       // requestApproval re-reads the seat in its own transaction; a refusal
       // ends the turn instead of raising a card.
+      const startedFor = turn.approvalContinuation;
+      let approvalId: Id<"agentApprovals">;
       try {
-        await runMutation(internal.agentApprovals.requestApproval, {
+        approvalId = await runMutation(internal.agentApprovals.requestApproval, {
           userId,
           threadId: turn.threadId,
           assistantId: turn.assistantId,
@@ -96,12 +98,14 @@ export function createChatApprovalGate(options: {
           ...(action.toolCallId
             ? { idempotencyKey: `${turn.assistantId}:${action.toolCallId}` }
             : {}),
+          approvalContinuation: startedFor,
         });
       } catch (error) {
         if (!isAccessDenial(error)) throw error;
         options.onAccessDenied();
         return;
       }
+      if (startedFor && approvalId === startedFor) return { cancelled: true };
       options.onApprovalRequested();
     },
     recheckApproval: (approvalId) =>
