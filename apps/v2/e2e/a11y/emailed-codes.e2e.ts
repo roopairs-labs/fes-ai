@@ -1,0 +1,112 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+import {
+  askedOfClerk,
+  CODE,
+  LEAKED_PASSWORD,
+  listenTo,
+  openDialog,
+  REFUSED,
+} from "./auth-dialog";
+
+/** From the open sign-in dialog to the screen that asks for a new password. */
+async function askForReset(page: Page, dialog: Locator, email = "jo@example.com") {
+  await dialog.getByRole("button", { name: "Forgot password?" }).click();
+  await expect(dialog.getByRole("heading")).toHaveText("Reset your password");
+  await dialog.getByLabel("Email", { exact: true }).fill(email);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("heading")).toHaveText("Set a new password");
+}
+
+test("a refused new password can be changed without a new code", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  await askForReset(page, dialog);
+  const code = dialog.getByLabel("Code", { exact: true });
+  const password = dialog.getByLabel("New password", { exact: true });
+  await password.fill(LEAKED_PASSWORD);
+  await code.fill(CODE);
+  await page.keyboard.press("Enter");
+
+  await expect(dialog.getByRole("alert").last()).toHaveText(REFUSED.leaked);
+  await expect(code).toBeHidden();
+  await expect(password).toBeFocused();
+
+  await password.fill("a password nobody leaked");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  expect(await askedOfClerk(page)).toEqual({ codes: 1, reset: { signOutOfOtherSessions: true } });
+});
+
+test("a refused code stays on screen to be corrected", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  await askForReset(page, dialog);
+  const code = dialog.getByLabel("Code", { exact: true });
+  await code.fill("000000");
+  await dialog.getByLabel("New password", { exact: true }).fill("a password nobody leaked");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert").last()).toHaveText(REFUSED.code);
+
+  await code.fill(CODE);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+});
+
+test("a long email address wraps instead of being cut off", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  await askForReset(page, dialog, `${"long.name.".repeat(6)}jo@example.com`);
+  expect(await dialog.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+});
+
+test("signing in with a leaked password leads to a reset", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+  await dialog.getByLabel("Password", { exact: true }).fill(LEAKED_PASSWORD);
+  await page.keyboard.press("Enter");
+
+  await expect(dialog.getByRole("heading")).toHaveText("Reset your password");
+  const email = dialog.getByLabel("Email", { exact: true });
+  await expect(email).toBeFocused();
+  await expect(email).toHaveValue("jo@example.com");
+  await expect(email).toHaveAccessibleDescription(/found in an online data breach/);
+});
+
+for (const { screen, opener, open } of [
+  {
+    screen: "two-factor",
+    opener: "Sign in",
+    async open(page: Page, dialog: Locator) {
+      await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+      await dialog.getByLabel("Password", { exact: true }).fill("right");
+      await page.keyboard.press("Enter");
+    },
+  },
+  { screen: "password reset", opener: "Sign in", open: askForReset },
+  {
+    screen: "email verification",
+    opener: "Request beta access",
+    async open(page: Page, dialog: Locator) {
+      await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+      await dialog.getByLabel("Password", { exact: true }).fill("a password nobody leaked");
+      await page.keyboard.press("Enter");
+    },
+  },
+] as const) {
+  test(`the ${screen} screen can send a new code, and says so each time`, async ({ page }) => {
+    const { dialog } = await openDialog(page, opener);
+    await open(page, dialog);
+    const status = dialog.getByRole("status");
+    await expect(status).toBeEmpty();
+    const heard = await listenTo(status);
+    const resend = dialog.getByRole("button", { name: "Send a new code" });
+    await resend.press("Enter");
+    await expect.poll(heard).toEqual(["Sending…", "Sent."]);
+    await expect(resend).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(heard).toEqual(["Sending…", "Sent.", "Sending…", "Sent."]);
+    expect(await askedOfClerk(page)).toEqual({ codes: 3 });
+
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("alert").last()).toHaveText(REFUSED.tooMany);
+    await expect(status).toBeEmpty();
+  });
+}

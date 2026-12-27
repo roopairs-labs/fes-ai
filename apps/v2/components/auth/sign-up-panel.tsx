@@ -17,10 +17,10 @@ import {
   Divider,
   ErrorNote,
   GoogleButton,
+  ResendCode,
   StepTitle,
   stepMotion,
   SubmitButton,
-  SubtleAction,
   SwitchHint,
 } from "./bits";
 import { useGoogleEnabled, useNamesEnabled, usePasswordMinLength } from "./auth-strategies";
@@ -121,10 +121,11 @@ export function SignUpPanel({
   };
 
   const handleResend = async () => {
-    if (!signUp || busy) return;
+    if (!signUp || busy) return false;
     setError(null);
     const { error } = await signUp.verifications.sendEmailCode();
     if (error) setError(describeError(error));
+    return !error;
   };
 
   const handleGoogle = async () => {
@@ -230,13 +231,10 @@ export function SignUpPanel({
               describedBy={hintId}
               value={code}
               onChange={setCode}
-              placeholder="123456"
               autoFocus
               required
             />
-            <SubtleAction onClick={handleResend} className="-mt-0.5 self-start">
-              Resend code
-            </SubtleAction>
+            <ResendCode onSend={handleResend} />
             <ErrorNote message={error} />
             <SubmitButton busy={busy}>Verify email</SubmitButton>
           </form>
