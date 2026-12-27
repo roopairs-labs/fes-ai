@@ -6,16 +6,25 @@ import { IconLogin2 } from "@tabler/icons-react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
-import { useDeploymentFeatures } from "@/lib/deployment-features";
+import { useBillingState } from "@/lib/deployment-features";
 import { useRecentUsage } from "@/lib/usage-data";
 import { SettingsCard, SettingsHeader, SettingsRow } from "../settings-rows";
+import { FreeMessagesCard } from "./free-messages-card";
+import { MeterCardSkeleton } from "./meter-card-skeleton";
 import { ModelMixCard } from "./model-mix-card";
 import { UsagePoolCard } from "./usage-pool-card";
 import { UsageTable } from "./usage-table";
 import { UsageTrendCard } from "./usage-trend-card";
 
-/* The usage tab: the wireframe's three panels — model mix donut on the
-   left, pool bar + pace forecast stacked on the right — with the full
+const HEADER = (
+  <SettingsHeader
+    title="Usage"
+    description="What you've used and what's left."
+  />
+);
+
+/* The usage tab: the model mix donut on the left, what's left on the right
+   (today's free messages, or a plan's pool and its forecast), and the full
    request ledger underneath. */
 /* recentUsage returns a bounded window of the newest line items (it never
    scans a whole history), so the charts and ledger say so rather than
@@ -26,15 +35,12 @@ export function UsageSection() {
   const { user, isLoaded } = useUser();
   const rows = useRecentUsage(USAGE_WINDOW);
   const [authOpen, setAuthOpen] = useState(false);
-  const { billing } = useDeploymentFeatures();
+  const billing = useBillingState();
 
   if (isLoaded && !user) {
     return (
       <>
-        <SettingsHeader
-          title="Usage"
-          description="Where every token went, and how much runway is left."
-        />
+        {HEADER}
         <SettingsCard>
           <SettingsRow
             icon={IconLogin2}
@@ -54,20 +60,25 @@ export function UsageSection() {
 
   return (
     <>
-      <SettingsHeader
-        title="Usage"
-        description="Where every token went, and how much runway is left."
-      />
+      {HEADER}
       <div className="flex flex-col gap-4">
         <div className="grid gap-4 md:grid-cols-2">
-          <ModelMixCard rows={rows} />
-          <div className="flex flex-col gap-4">
-            {/* The pool is a plan's allowance; without billing there isn't one. */}
-            {billing && <UsagePoolCard />}
-            <UsageTrendCard rows={rows} />
+          <ModelMixCard rows={rows} billed={billing === "on"} />
+          {/* What's left leads on a phone, where the columns stack. */}
+          <div className="order-first flex flex-col gap-4 md:order-none">
+            {billing === "on" ? (
+              <>
+                <UsagePoolCard />
+                <UsageTrendCard rows={rows} />
+              </>
+            ) : billing === "off" ? (
+              <FreeMessagesCard />
+            ) : (
+              <MeterCardSkeleton />
+            )}
           </div>
         </div>
-        <UsageTable rows={rows} />
+        <UsageTable rows={rows} billed={billing === "on"} />
         <p className="px-1 text-[12.5px] text-muted-foreground">
           The charts and request list cover up to your {USAGE_WINDOW} most
           recent requests, not your full history.
