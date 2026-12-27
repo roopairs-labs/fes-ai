@@ -77,8 +77,13 @@ const fetchInTime = async (address: URL, init: RequestInit & { signal: AbortSign
 // --- why a sign-in can't start ----------------------------------------------
 
 const isBusyOrDown = (status: number) => status === 408 || status === 429 || status >= 500;
-const unreachable = (host: string, advice = "Try again in a moment.") =>
-  new Error(`Couldn't reach ${host}. ${advice}`);
+/** A server that didn't answer. That can pass by itself. */
+class UnreachableError extends Error {
+  constructor(readonly host: string, advice = "Try again in a moment.") {
+    super(`Couldn't reach ${host}. ${advice}`);
+    this.name = "UnreachableError";
+  }
+}
 const NOT_APPROVED =
   "This service only lets approved apps sign in, and FES AI isn't approved there yet. If it offers an API key, use that instead.";
 
@@ -241,12 +246,15 @@ export async function discoverAuthServer(
       if (down) {
         // At the address the person typed, the usual cause is a typo.
         const typed = down === url.host;
-        throw unreachable(down, typed ? "Check the server URL, or try again in a moment." : undefined);
+        throw new UnreachableError(
+          down,
+          typed ? "Check the server URL, or try again in a moment." : undefined,
+        );
       }
       throw new Error(
         misnamed
           ? "OAuth won't work with this server. Its sign-in details don't match its address."
-          : "This server doesn't offer OAuth. Add it again with Headers, plus an API key if it needs one.",
+          : "This server doesn't offer OAuth. Set it up again without OAuth, and add an API key if it needs one.",
       );
     }
     const registrationEndpoint = asString(meta?.registration_endpoint);
@@ -347,7 +355,7 @@ export async function registerClient({
           body,
           redirect: "manual",
         });
-        if (!res || isBusyOrDown(res.status)) throw unreachable(host);
+        if (!res || isBusyOrDown(res.status)) throw new UnreachableError(host);
         if (res.type !== "opaqueredirect" && (res.status < 300 || res.status >= 400)) {
           return res;
         }
@@ -391,7 +399,7 @@ export async function registerClient({
     const data = await readTextCapped(res, MAX_OAUTH_BODY_BYTES)
       .then((text) => JSON.parse(text) as Record<string, unknown> | null)
       .catch(() => null);
-    if (!data && controller.signal.aborted) throw unreachable(host);
+    if (!data && controller.signal.aborted) throw new UnreachableError(host);
     const clientId = asString(data?.client_id);
     if (!clientId) {
       throw new Error("OAuth won't work with this server. It didn't give FES AI a client ID.");
@@ -417,9 +425,12 @@ export async function registerClient({
 export async function discoverAndRegister({
   mcpUrl,
   redirectUri,
+  ownUrl = true,
 }: {
   mcpUrl: string;
   redirectUri: string;
+  /** Whether the person typed the URL. For a store app, somebody else did. */
+  ownUrl?: boolean;
 }): Promise<{ meta: AuthServerMetadata; client: RegisteredClient }> {
   try {
     const meta = await discoverAuthServer(mcpUrl);
@@ -435,10 +446,15 @@ export async function discoverAndRegister({
     return { meta, client };
   } catch (error) {
     if (error instanceof ConvexError) throw error;
+    const reason =
+      error instanceof Error ? error.message : "Couldn't set up sign-in for this server.";
+    if (ownUrl) throw new ConvexError(reason);
+    if (error instanceof UnreachableError) {
+      throw new ConvexError(new UnreachableError(error.host).message);
+    }
+    console.warn(`[mcp] Connect failed at ${new URL(mcpUrl).host}: ${reason}`);
     throw new ConvexError(
-      error instanceof Error
-        ? error.message
-        : "Couldn't set up sign-in for this server.",
+      "This connection can't be set up right now. Ask your workspace admin for help.",
     );
   }
 }

@@ -24,6 +24,14 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 - Leaving a saved value blank keeps it. Renaming its header asks for the value again.
 - A saved value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and an OAuth server has to be connected again.
 
+## When a server can't be used
+
+- Test connection says why in one sentence. A server without any tools counts as connected, with a note that chats can't use it yet.
+- The row keeps how the last test, chat or Connect went. A test of something that isn't saved yet doesn't change it. The saved key typed again counts as saved.
+- A tool that refuses one call doesn't change the row either, because the connection works. The chat shows that one.
+- Saving another address or key clears the old result, and the row says "Not tested yet".
+- The sentences are in `describeMcpFailure` (`inference/mcpDiagnostics.ts`). The ones for Connect are in `inference/mcpOAuth.ts`.
+
 ## What a server has to support
 
 - Streamable HTTP: one address that takes a POST and answers with JSON or an event stream. The older transport, with a separate `/sse` address, is not supported.
@@ -41,4 +49,4 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 | Which addresses may be called | `packages/backend/convex/inference/urlSafety.ts` |
 | The list and the form | `servers-card.tsx` and `mcp-server-form.tsx` in `apps/v2/components/settings/integrations/` |
 
-Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess` and `mcpServerCap` in `packages/backend/convex/membership/`, and `mcp-server-form.test.tsx` next to the form.
+Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess`, `connectionReasons` and `mcpServerCap` in `packages/backend/convex/membership/`, and `mcp-server-form.test.tsx` and `connection-result.test.tsx` next to the form.

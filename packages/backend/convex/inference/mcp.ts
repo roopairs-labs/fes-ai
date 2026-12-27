@@ -202,6 +202,19 @@ async function readRpcMessage(
 
 const MAX_REDIRECTS = 3;
 
+/** A failure that is about the server's address, so trying again won't help.
+ *  Nothing was done there. */
+const addressFailure = (code: "BAD_ADDRESS" | "NOT_MCP", reason: string) =>
+  new McpFailureError(
+    createMcpFailureDiagnostic({
+      operation: "connect",
+      code,
+      reason,
+      retrySafe: false,
+      requestWasSent: false,
+    }),
+  );
+
 /** Asked right before each MCP request and redirect hop; false means the
  *  user lost access, nothing more is sent and AccessEndedError is thrown. */
 export type McpBeforeRequest = () => Promise<boolean>;
@@ -237,7 +250,7 @@ async function mcpFetch(
       if (verdict) throw new McpCallRefusedError(verdict);
     }
     // An aborted signal means this hop never leaves, so it isn't dispatched.
-    if (init.signal?.aborted) throw new Error("The integration request was cancelled.");
+    init.signal?.throwIfAborted();
     onDispatch?.();
     const res = await fetch(current, { ...init, redirect: "manual" });
     const location =
@@ -245,12 +258,16 @@ async function mcpFetch(
     if (!location || !followRedirects) return res;
     const next = new URL(location, current);
     if (next.origin !== current.origin) {
-      throw new Error(
-        "The integration redirected to a different site, so its credentials weren't sent along.",
+      throw addressFailure(
+        "BAD_ADDRESS",
+        `The server's address leads to a different site, ${next.host}, so FES AI stopped there. Check the server URL.`,
       );
     }
     if (hop >= MAX_REDIRECTS) {
-      throw new Error("The integration redirected too many times.");
+      throw addressFailure(
+        "BAD_ADDRESS",
+        "The server's address keeps redirecting. Check the server URL.",
+      );
     }
     current = next;
   }
@@ -265,7 +282,14 @@ async function handshake(
 ): Promise<string | undefined> {
   // Both list + call routes start here, so this one guard covers every JSON-RPC
   // fetch against a server URL (https + non-internal host).
-  assertSafeFetchUrl(url);
+  try {
+    assertSafeFetchUrl(url);
+  } catch (error) {
+    throw addressFailure(
+      "BAD_ADDRESS",
+      error instanceof Error ? error.message : "That URL can't be used.",
+    );
+  }
   const initRes = await mcpFetch(url, {
     method: "POST",
     headers: baseHeaders(headers),
@@ -384,6 +408,9 @@ export class McpAbortedError extends Error {
   }
 }
 
+/** JSON-RPC's code for a method the server doesn't have. */
+const METHOD_NOT_FOUND = -32601;
+
 /** Connect to a server and list the tools it advertises. */
 export async function mcpListTools(
   url: string,
@@ -423,6 +450,8 @@ export async function mcpListTools(
         );
       }
       const msg = await readRpcMessage(res, id);
+      // A server without tools may not know the method at all.
+      if (msg?.error?.code === METHOD_NOT_FOUND) break;
       if (msg?.error) {
         throw new McpFailureError(
           diagnosticFromMcpPayload(
@@ -435,7 +464,16 @@ export async function mcpListTools(
       const result = msg?.result as
         | { tools?: unknown[]; nextCursor?: unknown }
         | undefined;
-      if (Array.isArray(result?.tools)) tools.push(...result.tools);
+      if (Array.isArray(result?.tools)) {
+        tools.push(...result.tools);
+      } else if (page === 0) {
+        // Any web page can answer the requests above. Only an MCP server
+        // answers this one with a list.
+        throw addressFailure(
+          "NOT_MCP",
+          "The server's address answered, but not with a list of MCP tools.",
+        );
+      }
       cursor =
         typeof result?.nextCursor === "string" && result.nextCursor
           ? result.nextCursor
