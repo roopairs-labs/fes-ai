@@ -313,7 +313,7 @@ function reportHeight() {
 function applyTheme(dark: boolean, tokens?: Record<string, string>) {
   const html = document.documentElement;
   html.classList.toggle("dark", dark);
-  html.style.colorScheme = dark ? "dark" : "light";
+  html.style.setProperty("--whirl-scheme", dark ? "dark" : "light");
   if (tokens) {
     for (const [name, value] of Object.entries(tokens)) {
       html.style.setProperty(name, value);

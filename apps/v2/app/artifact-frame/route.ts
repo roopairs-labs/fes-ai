@@ -48,6 +48,9 @@ const SHELL = `<!doctype html>
     overflow-wrap: anywhere;
   }
   html.fill body { background: var(--whirl-bg); overflow-y: auto; }
+  /* Not on the root of an inline card: a page with a dark root is painted
+     solid, and the card behind it wouldn't show. */
+  body, html.fill { color-scheme: var(--whirl-scheme); }
   img, svg, canvas, video { max-width: 100%; height: auto; }
   :focus-visible { outline: 2px solid var(--whirl-accent); outline-offset: 2px; }
 </style>

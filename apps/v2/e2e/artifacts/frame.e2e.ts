@@ -108,3 +108,27 @@ test("a frame opens when the session has gone stale", async ({ request }) => {
   expect(await statusOf("/artifact-frame-x")).toBe(307);
   expect(await statusOf("/mermaid-frame/x")).toBe(307);
 });
+
+test("in dark mode, what is behind an artifact shows through", async ({ page }) => {
+  const artifact = await open(page, `createElement("p", null, "Hours")`);
+  await page.evaluate(() => {
+    const frame = document.querySelector<HTMLIFrameElement>('iframe[title="Artifact"]')!;
+    frame.style.background = "rgb(38, 37, 31)";
+    frame.contentWindow!.postMessage({ type: "whirl-artifact-theme", dark: true }, "*");
+  });
+  await expect(artifact.locator("html")).toHaveClass("dark");
+  await expect(artifact.getByText("Hours")).toBeVisible();
+
+  const color = async () => {
+    const png = await page.screenshot({ clip: { x: 100, y: 300, width: 1, height: 1 } });
+    return page.evaluate(async (data) => {
+      const picture = new Image();
+      picture.src = `data:image/png;base64,${data}`;
+      await picture.decode();
+      const canvas = document.createElement("canvas").getContext("2d")!;
+      canvas.drawImage(picture, 0, 0);
+      return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }, png.toString("base64"));
+  };
+  await expect.poll(color).toEqual([38, 37, 31]);
+});
