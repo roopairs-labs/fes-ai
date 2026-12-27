@@ -10,6 +10,7 @@ import { membershipTables } from "./membership/tables";
 import { sharingTables } from "./sharing/tables";
 import { guestTables } from "./guests/tables";
 import { adminReadTables } from "./adminRead/tables";
+import { workspaceEventTables } from "./workspaceEvents/tables";
 import { uploadTables } from "./uploads/tables";
 import { threadAudienceValidator } from "./sharing/validators";
 import { serviceRequestTables } from "./serviceRequests/tables";
@@ -49,6 +50,7 @@ export default defineSchema({
   ...sharingTables,
   ...guestTables,
   ...adminReadTables,
+  ...workspaceEventTables,
   ...uploadTables,
   ...serviceRequestTables,
   ...modulePreferenceTables,
