@@ -143,3 +143,19 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-22 (fes-ai#78): The browser jobs build the app from scratch. Reusing Next's build cache was about 25 seconds faster, but it can put the previous build's CSS in the new one (fes-ai#101).
 - 2026-12-27 FESA-22 (fes-ai#78): The Bun download cache stays. Dropping it saves about 3 seconds per job, but then every run depends on the npm registry.
 - 2026-12-27 FESA-22 (fes-ai#78): Backend test files keep their isolation. Sharing it would save up to 20 seconds more, but 11 to 15 tests fail that way.
+- 2026-12-27 FESA-54 (fes-ai#53): Only a verified address goes to Resend. An unverified one could before. Someone who verifies later isn't added, but our sign-up form asks for the emailed code before the account exists.
+- 2026-12-27 FESA-54 (fes-ai#53): We keep our own signature check instead of adding Clerk's package. It needs no new backend dependency, and it gave the same verdicts except on malformed headers and the last second of the 5-minute window.
+- 2026-12-27 FESA-54 (fes-ai#53): A deleted person's last email and name stay on their row, as before. Nothing reads them after the deletion.
+- 2026-12-27 FESA-39 (fes-ai#52): The number is read from `__internal_environment`, where the Google button already gets its setting. Clerk marks it internal, so an upgrade could move it. The line would then disappear, and Clerk would still refuse a short password as it does today.
+- 2026-12-27 FESA-39 (fes-ai#52): The length check is ours because the browser's own `minLength` ignores text that a password manager filled in.
+- 2026-12-27 FESA-39 (fes-ai#52): Until Clerk's settings load, no rule is shown rather than a guessed number.
+- 2026-12-27 FESA-44 (fes-ai#123): One field instead of separate first and last names. Clerk stores two, so the first word becomes the first name and the rest the last name.
+- 2026-12-27 FESA-44 (fes-ai#123): Our form requires the name, because Clerk treats it as optional.
+- 2026-12-27 FESA-55 (fes-ai#50): Admins can rename, not only owners. Linear lets admins change the workspace name too ([Linear docs](https://linear.app/docs/workspaces), read Dec 27, 2026).
+- 2026-12-27 FESA-55 (fes-ai#50): A name made only of invisible characters is accepted. Only that workspace's own admins could do it, and they can rename it again.
+- 2026-12-27 FESA-55 (fes-ai#50): Renames aren't recorded yet. The workspace audit log is on its way and has an entry for this. The call goes in once that log is merged.
+- 2026-12-27 FESA-65 (fes-ai#129): Only existing or plainly true wording here. What these pages should say in the long run is David's choice, and will get its own options doc.
+- 2026-12-27 FESA-65 (fes-ai#129): `SITE_LINKS.console` stays for now. Integrations still uses it, and FESA-62 holds that page.
+- 2026-12-27 FESA-16 (fes-ai#70): Moving the map only counts once it has loaded. Before that there are no pins to look at, so an early touch shouldn't cancel the trip to a company.
+- 2026-12-27 FESA-16 (fes-ai#70): Clicking the highlighted row again moves the map. Clicking the highlighted pin on the map still doesn't, because the pin is already in view.
+- 2026-12-27 FESA-16 (fes-ai#70): "Show fewer" still clears a company it would hide, so the list and the map never disagree.

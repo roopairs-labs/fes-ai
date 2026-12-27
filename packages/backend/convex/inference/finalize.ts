@@ -3,14 +3,14 @@ import { v, type Infer } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
-import { captureAiGeneration, captureServerEvent } from "../posthog";
 import { captureBackendPerformance } from "../performance";
-import { flushBraintrust, updateBraintrustSpan } from "../braintrust";
+import { flushBraintrust } from "../braintrust";
 import { addSupermemoryDocument } from "../supermemory";
 import { chargeUsage, FREE_MESSAGES_FEATURE_ID } from "../usageLedger";
 import { accessGateFor } from "../membership/accessGate";
 import { bestEffort } from "./bestEffort";
 import { AI_COST_FEATURE_ID, MODEL_IDS, type ModelKey } from "./billing";
+import { turnTelemetry } from "./turnTelemetry";
 
 // The per-turn bookkeeping that runs AFTER the reply has settled: LLM analytics,
 // usage/billing deduction, the memory write and auto-compaction. None of it is
@@ -67,8 +67,32 @@ function truncate(text: string, cap: number): string {
 // call, which used to take the turn's billing with it.
 const FINALIZE_TEXT_CAP = 100_000;
 
-export function capForFinalize(text: string): string {
+function capForFinalize(text: string): string {
   return truncate(text, FINALIZE_TEXT_CAP);
+}
+
+/**
+ * The words a finalize job carries. An incognito turn's job carries none:
+ * Convex keeps a finished job's arguments for days, and the chat is gone the
+ * moment the person leaves it.
+ */
+export function finalizeWords({
+  incognito,
+  text,
+  latestUserText,
+  analyticsInput,
+}: {
+  incognito: boolean;
+  text: string;
+  latestUserText: string;
+  analyticsInput: { role: string; content: string }[];
+}) {
+  if (incognito) return { text: "", latestUserText: "", analyticsInput: [] };
+  return {
+    text: capForFinalize(text),
+    latestUserText: capForFinalize(latestUserText),
+    analyticsInput,
+  };
 }
 
 /** Rough token count (chars/4) of the conversation actually sent — the
@@ -167,6 +191,8 @@ export async function finalizeAssistantTurn(
   args: FinalizeAssistantTurnArgs,
 ): Promise<void> {
   const modelKey = args.model as ModelKey;
+  const { captureAiGeneration, captureServerEvent, updateBraintrustSpan } =
+    turnTelemetry(args.incognito);
 
   await bestEffort(
     "AI generation analytics",
