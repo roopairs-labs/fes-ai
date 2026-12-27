@@ -162,6 +162,7 @@ export async function requestTitleFromModel({
           timeout: TITLE_TIMEOUT_MS,
         }),
     );
+    if (!(await ctx.runQuery(internal.inference.canNameThread, { threadId }))) return null;
 
     await captureAiGeneration({
       distinctId: titleUserId,
@@ -182,12 +183,7 @@ export async function requestTitleFromModel({
     });
 
     const cleaned = sanitizeTitle(text);
-    console.log("Thread title generation finished.", {
-      threadId,
-      eventName,
-      rawTitle: text,
-      title: cleaned,
-    });
+    console.log("Thread title generation finished.", { threadId, eventName });
     // The model sometimes hands back the very placeholder we're replacing.
     if (cleaned.toLocaleLowerCase() === TITLE_FALLBACK.toLocaleLowerCase()) {
       return null;

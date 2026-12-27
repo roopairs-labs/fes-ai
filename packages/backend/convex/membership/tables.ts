@@ -80,6 +80,9 @@ export const membershipTables = {
     // Absent reads as 0, the round tokenHash belongs to.
     round: v.optional(v.number()),
     delivery: v.optional(inviteDeliveryValidator),
+    // The access request this answers. If an account made it, only that account
+    // may use the invite. Absent on an invite from a teammate.
+    accessRequestId: v.optional(v.id("accessRequests")),
   })
     .index("by_token_hash", ["tokenHash"])
     .index("by_open_grant", ["workspaceId", "email", "acceptedAt", "revokedAt", "expiresAt"])
@@ -96,7 +99,8 @@ export const membershipTables = {
       "expiresAt",
     ])
     .index("by_workspace", ["workspaceId"])
-    .index("by_email", ["email"]),
+    .index("by_email", ["email"])
+    .index("by_accessRequestId", ["accessRequestId"]),
 
   // Links made after the invite itself: one per email sent and one per copy
   // taken. Only hashes, like invites.tokenHash. The email rows are also the
