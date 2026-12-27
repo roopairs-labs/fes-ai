@@ -20,16 +20,12 @@ export function hiddenFiles({ role, attachments = [] }: Pick<Doc<"messages">, "r
 /**
  * What a shared chat shows of a message's words. A form's answer names the
  * files sent with it, such as "Plate: (attached: plate.jpg)" (serializeAnswers
- * in apps/v2/lib/questions.ts), and those names are left out. A copy made
- * before files had a label still has the names, but no attachments.
+ * in apps/v2/lib/questions.ts), and those names are left out. They can be there
+ * without the files, which a lock and older copies take off, so only words a
+ * person typed are left alone.
  */
-export function sharedWords({
-  role,
-  content,
-  attachments,
-  fromSharedChat,
-}: Pick<Doc<"messages">, "role" | "content" | "attachments" | "fromSharedChat">): string {
-  if (role !== "user" || !(attachments?.length || fromSharedChat)) return content;
+export function sharedWords({ role, content, typed }: Pick<Doc<"messages">, "role" | "content" | "typed">): string {
+  if (role !== "user" || typed) return content;
   return content
     .split("\n")
     .map((line) => {

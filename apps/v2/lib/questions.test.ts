@@ -13,11 +13,10 @@ test("a shared chat leaves out the file names a form writes", () => {
     ],
     [
       { id: "place", text: "On the roof (north side)" },
-      { id: "plate", attachments: ["plate (2).jpg", "receipt-88.pdf"] },
+      { id: "plate", attachments: ["plate (2).jpg", "receipt\n88.pdf"] },
     ],
   );
-  const attachments = [{ id: "att_1", name: "plate (2).jpg", size: 1, type: "image/jpeg" }];
 
-  expect(content).toContain("plate (2).jpg");
-  expect(sharedWords({ role: "user", content, attachments })).toBe("Where is it: On the roof (north side)\nRating plate: (attached)");
+  expect(content).toContain("plate (2).jpg, receipt 88.pdf");
+  expect(sharedWords({ role: "user", content })).toBe("Where is it: On the roof (north side)\nRating plate: (attached)");
 });

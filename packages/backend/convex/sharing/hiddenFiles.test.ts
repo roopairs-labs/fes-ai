@@ -66,7 +66,7 @@ async function sharedChat(t: T) {
     ...[storageId, "att_1", "nameplate.jpg", "jpeg", "att_2", "invoice", "pdf", "Paid by"],
     ...["att_3", "plate (2)", "png", "att_4", "receipt", "csv", "Gasket", "att_5"],
   ];
-  return { shareId, details };
+  return { threadId, shareId, details };
 }
 
 async function continueChat(t: T, person: string, shareId: string) {
@@ -144,11 +144,43 @@ test("a continued chat says the same, and so does one continued from that", asyn
   for (const detail of details) expect(JSON.stringify(copies)).not.toContain(detail);
 });
 
-test("a file's name is left out of an older copy too, and other words in brackets stay", () => {
-  const words = "Rating plate: (attached: plate.jpg)";
-  expect(sharedWords({ role: "user", content: words, fromSharedChat: true })).toBe("Rating plate: (attached)");
-  expect(sharedWords({ role: "user", content: words })).toBe(words);
-  expect(sharedWords({ role: "assistant", content: words, fromSharedChat: true })).toBe(words);
+test("a chat that was locked for a while leaves the names out too", async () => {
+  const t = setup();
+  const { threadId } = await sharedChat(t);
+  const gus = t.withIdentity(as("gus"));
+  const words = (await rows(t, threadId)).map(({ content }) => content);
+  const bodies = async (textOf: (index: number) => string) =>
+    (await rows(t, threadId)).map(({ _id, updatedAt }, index) => ({ messageId: _id, updatedAt, content: textOf(index) }));
+  await gus.mutation(api.lockedThreads.lockThread, {
+    threadId,
+    lock: { version: 1, salt: "c2FsdA", iterations: 1, passwordWrapped: "aXY.d3JhcA", recoveryWrapped: "aXY.d3JhcA" },
+    lockedTitle: "wlk1.aXY.c2VhbGVk",
+    bodies: await bodies(() => "wlk1.aXY.c2VhbGVk"),
+  });
+  await gus.mutation(api.lockedThreads.removeLock, { threadId, title: "Nameplate", bodies: await bodies((index) => words[index]!) });
+
+  const { shareId } = await gus.mutation(api.threads.shareThread, { threadId });
+  const page = await t.query(api.threads.getSharedThread, { shareId });
+  const copy = await rows(t, await continueChat(t, "ann", shareId));
+
+  // A lock takes files off for good, so the photo sent without words is gone.
+  const shown = SHOWN.slice(1).map(({ content }) => ({ content, attachments: [] }));
+  expect([page!.messages, copy].map(said)).toEqual([shown, shown]);
+});
+
+test.each([
+  ["a name in an older copy", "Rating plate: (attached: plate.jpg)", "Rating plate: (attached)"],
+  ["a name that looks like the start of a list", "Plate: (attached: scan (attached: old).png)", "Plate: (attached)"],
+  ["other words in brackets", "Where: On the roof (north side)", "Where: On the roof (north side)"],
+  ["a line that goes on after the bracket", "Notes: the sheet (attached: see door) is old", "Notes: the sheet (attached: see door) is old"],
+])("a form's answer: %s", (_what, content, shown) => {
+  expect(sharedWords({ role: "user", content })).toBe(shown);
+});
+
+test("words a person typed, and FES AI's own, stay as they are", () => {
+  const content = "See the plate (attached: front side), then call Gus (north door)";
+  expect(sharedWords({ role: "user", content, typed: true })).toBe(content);
+  expect(sharedWords({ role: "assistant", content })).toBe(content);
 });
 
 test("the model is told a photo or file was there", async () => {
