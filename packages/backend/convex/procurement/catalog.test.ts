@@ -130,7 +130,8 @@ describe("what counts as a product", () => {
 
   test("a long title is cut between characters, never through one", () => {
     expect(titled("x".repeat(400))).toEqual(["x".repeat(160)]);
-    expect(titled(`${"x".repeat(159)}🔥 and more`)).toEqual([`${"x".repeat(159)}🔥`]);
+    expect(titled(`${"x".repeat(158)}🔥 and more`)).toEqual([`${"x".repeat(158)}🔥`]);
+    expect(titled(`${"x".repeat(159)}🔥 and more`)).toEqual(["x".repeat(159)]);
   });
 
   test("a title is one plain line, so a seller can't make it read as two products", () => {

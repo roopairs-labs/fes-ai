@@ -20,12 +20,14 @@ const hosts = {
 export type Store = keyof typeof hosts;
 export type Product = { title: string; url: string; priceCents: number | null };
 
+/** The longest title a purchase request takes. */
 const MAX_TITLE = 160;
 
-/** A seller's title as one line, without characters that don't show. */
+/** A seller's title as one line, without characters that don't show, and
+ *  never cut through an emoji: half of one makes a save fail. */
 function plainTitle(title: string): string {
   const line = title.replace(/[\s\p{Cc}]+/gu, " ").replace(/\p{C}+/gu, "").trim();
-  return [...line].slice(0, MAX_TITLE).join("");
+  return line.slice(0, MAX_TITLE).replace(/[\uD800-\uDBFF]$/, "");
 }
 
 export function readCatalog(raw: string, store: Store): Product[] {
