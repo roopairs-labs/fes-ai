@@ -150,6 +150,20 @@ describe("clearing old reply streams", () => {
     expect(deleted).toBe(20);
     expect(calls).toBeGreaterThan(1);
   });
+
+  test("one call saves little enough to leave room for everyone else", async () => {
+    const t = setup();
+    const streamIds: StreamId[] = [];
+    for (let i = 0; i < 40; i += 1) {
+      const streamId = await stream(t);
+      await reply(t, streamId, { locked: true, content: "c".repeat(100_000) });
+      streamIds.push(streamId);
+    }
+
+    const { done } = await clear(t, streamIds);
+
+    expect(done * 100_000).toBeLessThan(2 * 1024 * 1024);
+  });
 });
 
 describe("resetting locked chats", () => {

@@ -12,11 +12,12 @@ import { clearCompactionSummary } from "./threadCompaction";
 
 const streams = new PersistentTextStreaming(components.persistentTextStreaming);
 
-/** Whether a call can take one more id. Each reads two rows of up to 1 MiB,
- *  and again when it changes them. A call may read 16 MiB. */
+/** Whether a call can take one more id. A changed row is saved whole and counts
+ *  as read twice, so 2 MiB read is about 1 MiB saved. The smallest deployment
+ *  saves 4 MiB a second for everyone, and refuses what comes on top. */
 async function hasRoom(ctx: MutationCtx) {
   const { bytesRead } = await ctx.meta.getTransactionMetrics();
-  return bytesRead.used < 8 * 1024 * 1024;
+  return bytesRead.used < 2 * 1024 * 1024;
 }
 
 /** Deletes the reply streams in `streamIds` that nothing reads any more. A
