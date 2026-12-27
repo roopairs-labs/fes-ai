@@ -30,8 +30,10 @@ export function LinkGuard(props: ComponentProps<"div">) {
       return;
     }
     event.preventDefault();
-    // Dragging over a link's words in a document you edit selects them.
-    if (link instanceof HTMLElement && link.isContentEditable && !getSelection()?.isCollapsed) return;
+    // Dragging over a link's words in a document you edit selects them. A Ctrl
+    // or Cmd click selects its paragraph too, but it's meant for the link.
+    const editing = link instanceof HTMLElement && link.isContentEditable;
+    if (editing && !event.ctrlKey && !event.metaKey && !getSelection()?.isCollapsed) return;
     const address = addressOf(link);
     if (!address) return;
     setUrl(address);

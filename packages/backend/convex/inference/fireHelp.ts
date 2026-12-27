@@ -42,7 +42,7 @@ const FIRST_AID = [
   "(?:keep|open) (?:his|her|their|the) " + BODY + "(?: (?:up|open|still|raised|elevated|clean|cool|covered|straight|back|above (?:the|his|her|their) heart))?\\b(?! of)",
   "stay with " + WHO + THERE,
   "put (?:on )?a tourniquet|d[ae]\\w* (?:\\d+|cinco) (?:golpes|compresiones)|(?:mand|envi)\\w* a (?:alguien|una persona) a la (?:banqueta|calle|acera|entrada|esquina)",
-  "keep " + WHO + " in (?:the )?fresh air|loosen anything tight|lean " + WHO + " forward|push (?:on|in) the (?:center|middle) of (?:the|his|her|their) chest",
+  "keep " + WHO + " in (?:the )?fresh air|(?:take off|remove|loosen) anything tight|lean " + WHO + " forward|push (?:on|in) the (?:center|middle) of (?:the|his|her|their) chest",
   "help " + WHO + " use (?:it|(?:his|her|their|an?) (?:own )?(?:inhaler|epipen))|let " + WHO + " (?:keep )?(?:cough\\w*|breathe)",
   "ask " + WHO + "(?= ?[,:]| (?:how|what|where|if|to (?:cough|breathe))\\b)|ask how (?:they|he|she)",
   "ask (?:(?:the|your) )?(?:rest of (?:the|your) )?(?:crew|staff|team|guests|others|shop next door) (?:who|if|whether|for)",
