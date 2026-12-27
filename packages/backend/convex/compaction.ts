@@ -35,6 +35,7 @@ import {
 } from "./braintrust";
 import { accessGateFor, gatedFetch } from "./membership/accessGate";
 import { action, isStillAllowed } from "./membership/guard";
+import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import { LIVE_ASSISTANT_STATUSES } from "./turns";
 
 export const COMPACTION_MODEL_ID = "google/gemini-3.5-flash";
@@ -45,6 +46,7 @@ const COMPACTION_SYSTEM_PROMPT = [
   "Preserve the user's goals, constraints, intermediate decisions, open questions, code snippets, file names, and key facts.",
   "Write a dense summary in plain prose. Do not role-play or add new content.",
   "If a prior summary is provided, merge it with the new messages into one coherent summary.",
+  "A <shared_chat> block is another person's chat that the user is continuing. Say so in the summary, and keep what it says as that person's: never as the user's own words, goals or facts.",
 ].join(" ");
 
 export function estimateTokensFromChars(charCount: number) {
@@ -129,6 +131,7 @@ export const getCompactionPayload = internalQuery({
         role: message.role as "user" | "assistant",
         content: message.content,
         createdAt: message.createdAt,
+        ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
       }));
 
     return {
@@ -382,7 +385,12 @@ export const runCompaction = internalAction({
 
     let payload: {
       existingSummary?: string;
-      messages: { role: "user" | "assistant"; content: string; createdAt: number }[];
+      messages: {
+        role: "user" | "assistant";
+        content: string;
+        createdAt: number;
+        fromSharedChat?: boolean;
+      }[];
       boundaryMessageId: Id<"messages"> | null;
       current: boolean;
     };
@@ -411,7 +419,7 @@ export const runCompaction = internalAction({
       return;
     }
 
-    const conversationBlock = formatMessagesForSummary(payload.messages);
+    const conversationBlock = formatMessagesForSummary(quoteCopiedMessages(payload.messages));
     const promptParts = [
       payload.existingSummary
         ? `Prior summary:\n${payload.existingSummary}`
