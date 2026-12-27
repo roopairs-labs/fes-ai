@@ -1,9 +1,9 @@
 /**
- * Holds each tool until the reply has read its call. The AI SDK runs a tool as
- * soon as the model has sent the whole call, and some models send a call in one
- * piece. Without this, a quick tool answers before the reply has read that it was
- * called. Its loading state is then added after its answer, and stays until the
- * reply ends.
+ * Holds each tool until the reply has read its call. The AI SDK starts a step's
+ * tools as soon as the model has finished the step, and some models send a call
+ * in one piece. Without this, a quick tool answers before the reply has read that
+ * it was called. Its loading state is then added after its answer, and stays
+ * until the reply ends.
  */
 export function createToolStarts() {
   const calls = new Map<string, { read: Promise<void>; markRead: () => void }>();
