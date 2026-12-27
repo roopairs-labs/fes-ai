@@ -6,7 +6,7 @@
 
 Every company in a chat has a wrench button called "Request service". It opens a form that ends in "Submit request", and the saved request says "Submitted".
 
-Nobody outside the team is told. The form says so in small text above its button: "FES AI does not contact the Service Company. Call them directly to arrange service." The big words say the opposite. Someone with a warm walk-in can press all three and wait for a technician who was never called.
+Nobody outside the team is told. The form does say so. Its first line is "Record a service request for your team", and small text above the button adds "FES AI does not contact the Service Company. Call them directly to arrange service." But the button, the title and the status say the opposite. Someone with a warm walk-in can press through and wait for a technician who was never called.
 
 ## Options
 
@@ -21,7 +21,7 @@ Nobody outside the team is told. The form says so in small text above its button
 | Where | Now | With A |
 |---|---|---|
 | Button on a company, and the title of the form | Request service | Log a service request |
-| Line at the top of the form | None. The note is at the bottom | Saves it for your team. You still need to call the company. |
+| Line at the top of the form | Record a service request for your team. | Saves it for your team. You still need to call the company. |
 | Button that saves it | Submit request | Save request |
 | First status | Submitted | Not contacted yet |
 
