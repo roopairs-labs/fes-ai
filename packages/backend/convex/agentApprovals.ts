@@ -218,30 +218,29 @@ async function revoke(
 }
 
 /** Why this approval, or a card still waiting for one, can't lead to a run any
- *  more, or null when it can. */
-async function deadReason(ctx: QueryCtx | MutationCtx, row: Doc<"agentApprovals">) {
+ *  more, or null when it can. `used` is the chat's used approvals: a long day
+ *  has many, so they are read once for all its cards. */
+async function deadReason(
+  ctx: QueryCtx | MutationCtx,
+  row: Doc<"agentApprovals">,
+  used: Doc<"agentApprovals">[],
+) {
   const age = Date.now() - (row.decidedAt ?? row.createdAt);
   if (age > (row.status === "approved" ? APPROVAL_TTL_MS : PENDING_TTL_MS)) {
     return `It expired. ${ASK_AGAIN}`;
   }
   // A redone reply loses its cards, and they can't be answered any more.
-  if (!cardOf(await ctx.db.get(row.assistantId), row._id)) return REPLY_STOPPED;
-  if (await ranOnAnotherCard(ctx, row)) return ON_ANOTHER_CARD;
+  const card = cardOf(await ctx.db.get(row.assistantId), row._id);
+  if (!card) return REPLY_STOPPED;
+  // A card that warned about that (`repeat`) was asked for after another one
+  // ran the action, so it may run it again.
+  if (!card.repeat && hasRun(used, row)) return ON_ANOTHER_CARD;
   return await approvalBindingProblem(ctx, row);
 }
 
-/** This chat's approvals that ran this action, or tried to. */
-async function runsOf(ctx: QueryCtx | MutationCtx, threadId: Id<"threads">, call: Call) {
-  return (await approvalsWith(ctx, threadId, "used")).filter((row) => sameAction(row, call));
-}
-
-/** Whether another card already ran this action. A card that warned about that
- *  (`repeat`) was asked for afterwards, so it may run it again. */
-async function ranOnAnotherCard(ctx: QueryCtx | MutationCtx, row: Doc<"agentApprovals">) {
-  if (cardOf(await ctx.db.get(row.assistantId), row._id)?.repeat) return false;
-  return (await runsOf(ctx, row.threadId, row)).some(
-    (other) => other._id !== row._id && other.outcome !== "failed",
-  );
+/** Whether one of these used approvals ran this action, or may have. */
+function hasRun(used: Doc<"agentApprovals">[], call: Call) {
+  return used.some((row) => sameAction(row, call) && row.outcome !== "failed");
 }
 
 /** This chat's cards for an action that are open, or approved and not used. */
@@ -273,9 +272,10 @@ async function onLiveCard(
   ctx: MutationCtx,
   threadId: Id<"threads">,
   call: Call,
+  used: Doc<"agentApprovals">[],
 ): Promise<NoCard | null> {
   for (const row of await openCardsFor(ctx, threadId, call)) {
-    if (await deadReason(ctx, row)) continue;
+    if (await deadReason(ctx, row, used)) continue;
     return row.status === "approved" ? "approved" : "waiting";
   }
   return null;
@@ -390,13 +390,14 @@ export const requestApproval = internalMutation({
     }
 
     const call = { serverId: args.serverId, tool: args.tool, arguments: canonical };
-    const runs = await runsOf(ctx, args.threadId, call);
-    const repeat = args.ranBefore === true || runs.some((row) => row.outcome !== "failed");
+    const used = await approvalsWith(ctx, args.threadId, "used");
+    const repeat = args.ranBefore === true || hasRun(used, call);
     // Nobody asked for anything else in a reply an approval started, so it
     // can't offer to run an action a second time. Reading again is harmless.
     const spent =
-      own !== null && (runs.some((row) => row._id === own._id) || (repeat && !args.onlyReads));
-    const noCard = spent ? "used" : await onLiveCard(ctx, args.threadId, call);
+      own !== null &&
+      ((own.status === "used" && sameAction(own, call)) || (repeat && !args.onlyReads));
+    const noCard = spent ? "used" : await onLiveCard(ctx, args.threadId, call, used);
     if (!noCard) await closeOtherCards(ctx, args.threadId, call, ON_NEWER_CARD);
     // Read after closeOtherCards, which may have changed a card on this reply.
     const phases = [...((await ctx.db.get(args.assistantId))?.phases ?? [])];
@@ -496,7 +497,7 @@ export const consumeApproval = internalMutation({
     ) {
       return null;
     }
-    const problem = await deadReason(ctx, row);
+    const problem = await deadReason(ctx, row, await approvalsWith(ctx, row.threadId, "used"));
     if (problem) {
       await revoke(ctx, row, "cancelled", problem);
       return null;
@@ -683,7 +684,7 @@ export const decideApproval = mutation({
       await patchCard(ctx, row, { decision });
       return { status: "denied" };
     }
-    const problem = await deadReason(ctx, row);
+    const problem = await deadReason(ctx, row, await approvalsWith(ctx, row.threadId, "used"));
     if (problem) {
       await revoke(ctx, row, "cancelled", problem);
       return { status: "cancelled" };
@@ -830,14 +831,17 @@ export async function openApprovals(
 ) {
   const dead = new Map<string, string>();
   const behindSummary: MessagePhase[] = [];
-  for (const status of ["pending", "approved"] as const) {
-    for (const row of await approvalsWith(ctx, threadId, status)) {
-      const reason = await deadReason(ctx, row);
-      if (reason) dead.set(row._id, reason);
-      const message = await ctx.db.get(row.assistantId);
-      const card = cardOf(message, row._id);
-      if (card && message && message.createdAt <= summarizedUpTo) behindSummary.push(card);
-    }
+  const open = [
+    ...(await approvalsWith(ctx, threadId, "pending")),
+    ...(await approvalsWith(ctx, threadId, "approved")),
+  ];
+  const used = open.length > 0 ? await approvalsWith(ctx, threadId, "used") : [];
+  for (const row of open) {
+    const reason = await deadReason(ctx, row, used);
+    if (reason) dead.set(row._id, reason);
+    const message = await ctx.db.get(row.assistantId);
+    const card = cardOf(message, row._id);
+    if (card && message && message.createdAt <= summarizedUpTo) behindSummary.push(card);
   }
   return { dead, behindSummary };
 }

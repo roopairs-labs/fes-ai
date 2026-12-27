@@ -60,3 +60,20 @@ describe("an action that was approved before", () => {
     expect(shown({ repeat: true, decision: "approved", outcome: "executed" })).not.toContain(REPEAT);
   });
 });
+
+describe("while the answer is being sent", () => {
+  const buttons = (busy: "approved" | "denied") =>
+    renderToStaticMarkup(<ApprovalCardView phase={phase} busy={busy} />).match(
+      /<button[\s\S]*?<\/button>/g,
+    ) ?? [];
+
+  test("the button that was pressed spins, and neither can be pressed again", () => {
+    for (const busy of ["approved", "denied"] as const) {
+      const [approve, deny] = buttons(busy);
+      expect(approve.includes("animate-spin")).toBe(busy === "approved");
+      expect(deny.includes("animate-spin")).toBe(busy === "denied");
+      expect(approve).toContain('disabled=""');
+      expect(deny).toContain('disabled=""');
+    }
+  });
+});

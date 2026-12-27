@@ -98,12 +98,13 @@ function statusFor(phase: MessagePhase): Status | null {
 
 export function ApprovalCardView({
   phase,
-  busy = false,
+  busy = null,
   generating = false,
   onDecide,
 }: {
   phase: MessagePhase;
-  busy?: boolean;
+  /** The answer being sent, if one is. */
+  busy?: "approved" | "denied" | null;
   /** A reply is still being written; an approval runs once it finishes. */
   generating?: boolean;
   onDecide?: (decision: "approved" | "denied") => void;
@@ -166,16 +167,16 @@ export function ApprovalCardView({
       ) : null}
       {status ? null : (
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
-          <Button size="sm" disabled={busy} onClick={() => onDecide?.("approved")}>
-            {busy ? <Spinner /> : "Approve"}
+          <Button size="sm" disabled={busy !== null} onClick={() => onDecide?.("approved")}>
+            {busy === "approved" ? <Spinner /> : "Approve"}
           </Button>
           <Button
             size="sm"
             variant="ghost"
-            disabled={busy}
+            disabled={busy !== null}
             onClick={() => onDecide?.("denied")}
           >
-            Deny
+            {busy === "denied" ? <Spinner /> : "Deny"}
           </Button>
           <span className="min-w-0 text-[11.5px] text-muted-foreground [overflow-wrap:anywhere]">
             {generating
@@ -196,7 +197,7 @@ export function ApprovalCard({
   generating?: boolean;
 }) {
   const decide = useMutation(api.agentApprovals.decideApproval);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"approved" | "denied" | null>(null);
   if (!phase.tool) return null;
   return (
     <ApprovalCardView
@@ -205,7 +206,7 @@ export function ApprovalCard({
       generating={generating}
       onDecide={(decision) => {
         if (!phase.approvalId || busy) return;
-        setBusy(true);
+        setBusy(decision);
         decide({
           approvalId: phase.approvalId as Id<"agentApprovals">,
           decision,
@@ -213,7 +214,7 @@ export function ApprovalCard({
           .catch((error: unknown) =>
             showToast(errorText(error, "Couldn't record that. Try again.")),
           )
-          .finally(() => setBusy(false));
+          .finally(() => setBusy(null));
       }}
     />
   );
