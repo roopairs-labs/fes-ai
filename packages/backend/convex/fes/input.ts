@@ -1,4 +1,4 @@
-import { abbreviation, placeState } from "./placeCheck";
+import { abbreviation, placeState, tidyPlace } from "./placeCheck";
 
 /* The JSON schemas in tools.ts are a hint to the model, not a check: the AI SDK
    hands `execute` whatever JSON came back. This reads it once, into the one
@@ -58,6 +58,10 @@ export function readInput(
 ): { ok: true; input: FesInput } | { ok: false; problem: string } {
   try {
     const given = "zip" in rules.properties ? flatLocation(givenFields(raw)) : givenFields(raw);
+    const stray = strayDetail(rules, given);
+    if (stray) {
+      throw new UnreadableInput(`${stray} is not a field here. The fields are ${Object.keys(rules.properties).join(", ")}.`);
+    }
     const input: Fields = {};
     for (const [field, rule] of Object.entries(rules.properties)) {
       if (isBlank(given[field])) continue;
@@ -92,6 +96,19 @@ function givenFields(raw: unknown): Fields {
   return Object.fromEntries(Object.entries(raw).filter(([, value]) => !isBlank(value)));
 }
 
+/** A detail only another tool has a field for. A company search that dropped it
+ *  would answer a wider question. Beside a ZIP, a state adds nothing. */
+function strayDetail({ properties }: InputRules, given: Fields): string | undefined {
+  if (!properties.zip || !properties.limit) return undefined;
+  return Object.keys(given).find(
+    (field) =>
+      field in READERS &&
+      !(field in properties) &&
+      READERS[field as keyof FesInput] !== readFormContext &&
+      !(field === "state" && given.zip),
+  );
+}
+
 /** Moves a ZIP or city out of `near`, the directory's own shape, and a ZIP out
  *  of the end of a place ("Fremont, CA 94538"). The ZIP is what gets searched,
  *  so beside it a place that isn't text can go, and so can the rest of an
@@ -117,10 +134,12 @@ const tidy = (text: string) => text.trim().replace(/\s+/g, " ");
 /** A list or object reads as no text, so the reader refuses it. */
 const asText = (value: unknown) => (typeof value === "object" ? "" : String(value).trim());
 
-const readText: Reader = (value, field) => {
+const readText = (value: unknown, field: string) => {
   if (typeof value !== "string") throw new UnreadableInput(`${field} must be text.`);
   return tidy(value);
 };
+
+const readPlace: Reader = (value, field) => tidyPlace(readText(value, field));
 
 /** Only the Request service form reads these, so an odd one is dropped. */
 const readFormContext: Reader = (value) => (typeof value === "string" ? tidy(value) : undefined);
@@ -172,10 +191,10 @@ const readSwitch: Reader = (value, field) => {
   throw new UnreadableInput(`${field} must be true or false.`);
 };
 
-const readSlugs: Reader = (value, field, { items, minItems = 2, maxItems = 4 }) => {
+const readSlugs: Reader = (value, field, { minItems = 2, maxItems = 4 }) => {
   const slugs = (Array.isArray(value) ? value : [])
     .filter((slug) => !isBlank(slug))
-    .map((slug) => readText(slug, field, items ?? { type: "string" }) as string);
+    .map((slug) => readText(slug, field));
   if (slugs.length < minItems || slugs.length > maxItems) {
     throw new UnreadableInput(`${field} must be ${minItems} to ${maxItems} company slugs.`);
   }
@@ -189,7 +208,7 @@ const READERS: Record<keyof FesInput, Reader> = {
   relation: readChoice,
   state: readState,
   zip: readZip,
-  place: readText,
+  place: readPlace,
   radiusMiles: readMiles,
   openNow: readSwitch,
   limit: readLimit,
