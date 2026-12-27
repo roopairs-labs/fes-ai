@@ -4,8 +4,7 @@
 
    Role checks read this table, so changing a value here changes what people
    can do. permissions.test.ts tries every cell through the public functions,
-   so the table can't say one thing while the server does another. Orders
-   (procurement/policy.ts) still names roles itself and has no rows here yet.
+   so the table can't say one thing while the server does another.
 
    Whether a member may use Orders or Requests at all is a separate switch
    (workspaceModules.ts). Plain data, so the web app can import it too. */
@@ -19,6 +18,24 @@ export function roleAtLeast(role: Role, min: Role): boolean {
 }
 
 export const PERMISSIONS = {
+  orders: {
+    view: "member",
+    request: "member",
+    /** Withdraw your own request before anyone approves it. */
+    cancelOwnRequest: "member",
+    approve: "admin",
+    decline: "admin",
+    /** Someone else's request, or a checkout you approved. */
+    cancel: "admin",
+    record: "admin",
+    ship: "admin",
+    deliver: "admin",
+    /** Fix a mistyped order number, total, carrier or tracking number. */
+    correct: "admin",
+    /** Settle a checkout whose approver left, or save a total over the
+     *  approved limit. */
+    reconcile: "owner",
+  },
   requests: {
     view: "member",
     create: "member",

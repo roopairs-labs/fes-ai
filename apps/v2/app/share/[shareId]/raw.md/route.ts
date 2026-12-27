@@ -7,11 +7,11 @@ import {
 } from "@/lib/thread-transcript";
 import { isAccessError } from "@/lib/team-access";
 
-/* The machine-readable transcript: plain markdown over HTTP, no page
-   shell, no client-side hydration — this is the URL the hand-off commands
-   feed to terminal agents, which see exactly what a curl sees. Served as
-   text/plain so browsers display it instead of downloading. The share
-   token stays the only gate, same as the pretty pages. */
+/* The transcript for programs: plain markdown over HTTP, with no page around
+   it. Nothing in the app links here any more, but people have this address in
+   the commands the app used to offer. Served as text/plain so browsers display
+   it instead of downloading. The share token stays the only gate, same as the
+   pretty pages. */
 
 export async function GET(
   request: Request,

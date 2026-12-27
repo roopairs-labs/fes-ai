@@ -1,6 +1,6 @@
 "use client";
 
-import { ClerkProvider, useAuth } from "@clerk/nextjs";
+import { ClerkProvider } from "@clerk/nextjs";
 import { dark } from "@clerk/themes";
 import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
@@ -8,6 +8,7 @@ import { useState } from "react";
 
 import { FunnelTracker } from "@/components/analytics/funnel-tracker";
 import { PostHogIdentity } from "@/components/posthog-identity";
+import { useAuthForConvex } from "@/lib/convex-auth";
 import { useIsDark } from "@/lib/theme";
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -25,7 +26,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         variables: { borderRadius: "0.75rem" },
       }}
     >
-      <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
+      <ConvexProviderWithClerk client={convex} useAuth={useAuthForConvex}>
         <PostHogIdentity />
         <FunnelTracker />
         {children}

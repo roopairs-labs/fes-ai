@@ -18,9 +18,16 @@ describe("where a frame may go", () => {
   test("every page keeps its frames to the app, Clerk, and mail or phone links", async () => {
     for (const path of ["/", "/thread/abc", "/visual/abc", "/share/abc", "/doc/abc", "/settings/account"]) {
       expect(await policyFor(path)).toBe(
-        "frame-src 'self' https://challenges.cloudflare.com https://*.protect.clerk.com mailto: tel:",
+        "frame-ancestors 'self'; frame-src 'self' https://challenges.cloudflare.com https://*.protect.clerk.com mailto: tel:",
       );
     }
+  });
+
+  test("only the app itself shows its pages in a frame", async () => {
+    for (const path of ["/", "/sign-in", "/share/abc", "/connectors/verify", "/no-such-page"]) {
+      expect((await policyFor(path))?.split("; ")).toContain("frame-ancestors 'self'");
+    }
+    expect(framePolicy("preview")).toStartWith("frame-ancestors 'self'; ");
   });
 
   test("the two frame documents keep the stricter policy they send themselves", async () => {

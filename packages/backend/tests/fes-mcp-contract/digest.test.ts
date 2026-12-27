@@ -142,7 +142,7 @@ describe("an answer longer than the model needs", () => {
     "%s says when there are more results, and only then",
     async (tool) => {
       const call = recordedCall(tool);
-      const more = "More results exist; narrow the search.";
+      const more = `More ${tool === "list_brands" ? "brands" : "companies"} match. Ask to narrow it down.`;
       expect((await run(answering(call, { hasMore: true }))).text).toContain(more);
       expect((await run(answering(call, { hasMore: false }))).text).not.toContain(more);
     },

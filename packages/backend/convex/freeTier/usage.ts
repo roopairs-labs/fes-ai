@@ -11,19 +11,22 @@ import { MODEL_IDS } from "../inference/billing";
 import { readTierOverride } from "../models";
 import {
   decideFreeCap,
+  nextShare,
   poolLimit,
   readFreeTierConfig,
   utcDay,
   type FreeModelKey,
   type FreePool,
+  type FreeShare,
 } from "./policy";
 import { activeMembershipFor, isStillAllowed, query } from "../membership/guard";
 
-/* The free tier's counters (rules in ./policy.ts). Each user has their own
-   count, and a workspace's is its active members' added up, so nothing has to
-   be moved when someone joins or leaves. One mutation checks and bumps the
-   user's and the global count, so two people racing can't both take the last
-   message: Convex reruns the loser against the new count. */
+/* The free tier's counters (rules in ./policy.ts). Each user has a count of
+   the messages they bring that are used, and a workspace's is its active
+   members' added up, so nothing has to be moved when someone joins or leaves.
+   One mutation checks and bumps a user's and the global count, so two people
+   racing can't both take the last message: Convex reruns the loser against
+   the new count. */
 
 const GLOBAL_COUNTER = "global";
 /* Members read for one pool. A team this size runs into the limit for the
@@ -41,7 +44,7 @@ function returnedCounter(userId: string): string {
   return `returned:${userId}`;
 }
 
-function readCounter(db: DatabaseReader, day: string, counter: string) {
+export function readCounter(db: DatabaseReader, day: string, counter: string) {
   return db
     .query("freeUsageDaily")
     .withIndex("by_day_and_counter", (q) =>
@@ -50,7 +53,7 @@ function readCounter(db: DatabaseReader, day: string, counter: string) {
     .unique();
 }
 
-async function addToCounter(
+export async function addToCounter(
   ctx: MutationCtx,
   day: string,
   counter: string,
@@ -67,7 +70,7 @@ async function readPool(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   day: string,
-): Promise<FreePool> {
+): Promise<FreePool & { own: FreeShare; teammates: FreeShare[] }> {
   const seat = await activeMembershipFor(ctx, userId);
   const seats = seat
     ? await ctx.db
@@ -77,13 +80,21 @@ async function readPool(
         )
         .take(POOL_MEMBERS_MAX)
     : [];
-  const members = new Set([userId, ...seats.map((row) => row.userId)]);
-  const counts = await Promise.all(
-    [...members].map((id) => readCounter(ctx.db, day, userCounter(id))),
-  );
+  const others = new Set(seats.map((row) => row.userId));
+  others.delete(userId);
+  const readShare = async (id: string): Promise<FreeShare> => {
+    const row = await readCounter(ctx.db, day, userCounter(id));
+    return { userId: id, used: row?.count ?? 0 };
+  };
+  const [own, ...teammates] = await Promise.all([
+    readShare(userId),
+    ...[...others].map(readShare),
+  ]);
   return {
-    members: members.size,
-    used: counts.reduce((sum, row) => sum + (row?.count ?? 0), 0),
+    members: 1 + teammates.length,
+    used: teammates.reduce((sum, share) => sum + share.used, own.used),
+    own,
+    teammates,
   };
 }
 
@@ -105,7 +116,8 @@ const claimResult = v.union(
  *  transaction (membership/guard isStillAllowed), so a member removed
  *  after the turn was queued is refused with reason "access" and no
  *  counter moves: the check and the bump commit together or not at all.
- *  `streamId` ties the message to the reply that took it (returnFreeMessage).
+ *  `streamId` ties the message to the reply that took it, and to whose share
+ *  it came out of (returnFreeMessage).
  *  It is optional only for a turn that was already running at the deploy. */
 export const claimFreeMessage = internalMutation({
   args: {
@@ -133,12 +145,13 @@ export const claimFreeMessage = internalMutation({
     });
     if (!decision.ok) return decision;
 
-    await addToCounter(ctx, day, userCounter(args.userId), 1);
+    const { userId } = nextShare(pool.own, pool.teammates, args.dailyLimit);
+    await addToCounter(ctx, day, userCounter(userId), 1);
     await addToCounter(ctx, day, GLOBAL_COUNTER, 1);
     if (args.streamId) {
       await ctx.db.insert("freeMessageClaims", {
         streamId: args.streamId,
-        userId: args.userId,
+        userId,
         day,
       });
     }
@@ -148,9 +161,9 @@ export const claimFreeMessage = internalMutation({
 
 /** Give back the free message this run of a reply took, because it failed.
  *  Works once per run, and does nothing for a run that took none: the
- *  person's own key, a paid plan, a refused claim. Each person gets back at
- *  most a day's allowance a day, since a reply can fail after steps the
- *  shared key already paid for. */
+ *  person's own key, a paid plan, a refused claim. It goes back to the share
+ *  it came out of, and each share gets back at most a day's allowance a day,
+ *  since a reply can fail after steps the shared key already paid for. */
 export async function returnFreeMessage(
   ctx: MutationCtx,
   streamId: string | undefined,

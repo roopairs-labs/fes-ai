@@ -24,6 +24,17 @@ const TIMEOUT = new Error(
   "Uncaught Error: Function execution timed out (maximum duration: 1s)",
 );
 
+/* Convex's own words when it stops retrying a write that kept colliding, for
+   the app's tables and for its own. */
+const COLLISIONS = [
+  'Documents read from or written to the "freeUsageDaily" table changed while this mutation was being run and on every subsequent retry.',
+  "Data read or written in this mutation changed while it was being run. Consider reducing the amount of data read",
+];
+
+test("writes that kept colliding are transient", () => {
+  for (const words of COLLISIONS) expect(isTransientConvexError(new Error(words))).toBe(true);
+});
+
 test("Convex 1s timeouts are transient; real failures are not", () => {
   expect(isTransientConvexError(TIMEOUT)).toBe(true);
   expect(isTransientConvexError(new Error("Assistant message not found"))).toBe(false);
@@ -141,6 +152,21 @@ test("a failure is logged with the provider's status, after retries and partway 
     { error: "AI_RetryError", statusCode: 503 },
     { error: "ProviderStreamError", statusCode: 502 },
   ]);
+});
+
+test("an ordinary chat's log entry says why it failed and where, each once", () => {
+  const refused = new APICallError({ message: "Only PNG is accepted", url: "https://openrouter.ai", requestBodyValues: {}, statusCode: 400 });
+  // Convex keeps the frames alone in an error's stack. Here the stack starts with the words.
+  const fromHere = errorForLog(refused, { isPrivate: false });
+  expect(fromHere).toEqual({ error: refused.stack!, statusCode: 400 });
+
+  refused.stack = "    at paintImage (../convex/imageWorker.ts:120:14)";
+  expect(errorForLog(refused, { isPrivate: false })).toEqual({
+    error: "AI_APICallError: Only PNG is accepted\n    at paintImage (../convex/imageWorker.ts:120:14)",
+    statusCode: 400,
+  });
+  expect(errorForLog(refused, { isPrivate: true })).toEqual({ error: "AI_APICallError", statusCode: 400 });
+  expect(errorForLog("cut off", { isPrivate: false })).toEqual({ error: "cut off" });
 });
 
 test("a tool past its deadline hands the model a partial-answer note instead of hanging", async () => {

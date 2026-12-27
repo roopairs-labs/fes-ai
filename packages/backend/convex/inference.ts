@@ -392,6 +392,7 @@ export const getRequestForStream = internalQuery({
           ...(doc.fileName ? { fileName: doc.fileName } : {}),
           ...(doc.language ? { language: doc.language } : {}),
           ...(doc.shortId ? { link: documentShareLink(doc.shortId) } : {}),
+          ...(doc.fromSharedChat ? { fromSharedChat: true } : {}),
         })),
     );
 
@@ -417,6 +418,7 @@ export const getRequestForStream = internalQuery({
           ...(row.shortId && (row.bindings?.length ?? 0) === 0
             ? { link: visualShareLink(row.shortId) }
             : {}),
+          ...(row.fromSharedChat ? { fromSharedChat: true } : {}),
         })),
     );
 
@@ -831,6 +833,8 @@ export const setAssistantStats = internalMutation({
     cacheWriteTokens: v.optional(v.number()),
     totalTokens: v.optional(v.number()),
     promptContentTokens: v.optional(v.number()),
+    // Only for a reply that is never charged. A charge saves its own cost.
+    usageCost: v.optional(v.number()),
   },
   handler: async (
     ctx,
@@ -844,6 +848,7 @@ export const setAssistantStats = internalMutation({
       cacheWriteTokens,
       totalTokens,
       promptContentTokens,
+      usageCost,
     },
   ) => {
     const reply = await ctx.db.get(assistantId);
@@ -859,6 +864,8 @@ export const setAssistantStats = internalMutation({
     if (typeof totalTokens === "number") patch.totalTokens = totalTokens;
     if (typeof promptContentTokens === "number")
       patch.promptContentTokens = promptContentTokens;
+    if (typeof usageCost === "number")
+      patch.usageCost = (reply.usageCost ?? 0) + usageCost;
     await ctx.db.patch(assistantId, patch);
   },
 });
@@ -1487,16 +1494,12 @@ export const beginImageGeneration = internalMutation({
     if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
-    let stamped = false;
-    for (let i = phases.length - 1; i >= 0; i -= 1) {
-      const phase = phases[i];
-      if (phase.kind === "image" && phase.pending && !phase.prompt) {
-        phases[i] = { ...phase, prompt, callIdx };
-        stamped = true;
-        break;
-      }
-    }
-    if (!stamped) {
+    // The first open card, so that pictures asked for together keep their order.
+    const index = phases.findIndex((phase) => isWaitingCard(phase, {}));
+    const card = phases[index];
+    if (card?.kind === "image") {
+      phases[index] = { ...card, prompt, callIdx };
+    } else {
       phases.push({ kind: "image", prompt, callIdx, contentOffset, pending: true });
     }
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
@@ -1583,7 +1586,7 @@ export const finalizeLastPendingImage = internalMutation({
       if (storageIds) await recordFileThreads(ctx, assistant.threadId, storageIds);
     };
 
-    const index = phases.findLastIndex((phase) => isWaitingCard(phase, { callIdx, prompt }));
+    const index = phases.findIndex((phase) => isWaitingCard(phase, { callIdx, prompt }));
     const card = phases[index];
     if (card?.kind === "image") {
       phases[index] = buildPhase(card);
@@ -2005,6 +2008,16 @@ export const replyForMemory = internalQuery({
   },
 });
 
+/** Whether a chat can still be named here. A locked chat's name is sealed. */
+export const canNameThread = internalQuery({
+  args: { threadId: v.id("threads") },
+  returns: v.boolean(),
+  handler: async (ctx, { threadId }) => {
+    const thread = await ctx.db.get(threadId);
+    return thread !== null && !thread.lock;
+  },
+});
+
 export const setThreadTitle = internalMutation({
   args: {
     threadId: v.id("threads"),
@@ -2041,22 +2054,30 @@ export const finishTitleRegeneration = internalMutation({
   },
 });
 
+/** Whose chat this is. Scheduled actions run without an auth identity. */
+export const threadOwner = internalQuery({
+  args: { threadId: v.id("threads") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { threadId }) => (await ctx.db.get(threadId))?.userId ?? null,
+});
+
 export const generateThreadTitle = internalAction({
   args: {
     threadId: v.id("threads"),
     prompt: v.string(),
   },
   handler: async (ctx, { threadId, prompt }) => {
+    const userId = await ctx.runQuery(internal.inference.threadOwner, { threadId });
     // No model call for someone whose access ended since the send; the
     // title request re-reads access again right before it leaves.
     const access = createAccessGate(() =>
       ctx.runQuery(internal.membership.turnAccess.threadOwnerStillAllowed, { threadId }),
     );
-    if (!(await access.allowed())) {
+    if (!userId || !(await access.allowed())) {
       await ctx.runMutation(internal.inference.finishTitleRegeneration, { threadId });
       return;
     }
-    await generateThreadTitleForPrompt({ ctx, threadId, prompt, access });
+    await generateThreadTitleForPrompt({ ctx, threadId, userId, prompt, access });
   },
 });
 
