@@ -1,9 +1,15 @@
 import { ConvexError, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
-import type { transitionEvent } from "./tables";
+import { appError } from "../membership/guard";
+import type { corrections, transitionEvent } from "./tables";
 
 type Order = Doc<"purchaseOrders">;
 type Event = Infer<typeof transitionEvent>;
+type Corrections = Infer<typeof corrections>;
+
+/** The most any order can ask for or record: $1,000,000.00. */
+export const MAX_CENTS = 100_000_000;
+
 const transitions = {
   approve: { from: ["requested"], to: "approved" },
   decline: { from: ["requested"], to: "declined" },
@@ -35,6 +41,43 @@ export function nextStatus(
       "Order status changed. Check its history before continuing.",
     );
   return step.to;
+}
+
+/** The rule each receipt and tracking field holds to, recorded or corrected. */
+export const recorded = {
+  orderNumber: (value?: string) => text(value, "vendor order number", 96),
+  carrier: (value?: string) => text(value, "carrier", 60),
+  trackingNumber: (value?: string) => text(value, "tracking number", 100),
+};
+
+function replaced<T extends string | number>(
+  current: T | undefined,
+  change: { from: T; to: T } | undefined,
+  rule: (value: T) => T,
+) {
+  if (!change) return undefined;
+  const to = rule(change.to);
+  if (to === current) return undefined;
+  if (change.from !== current) {
+    throw appError(
+      "ORDER_CHANGED",
+      "Someone changed these details while you were editing. Check what the order says now, then save again.",
+    );
+  }
+  return { from: change.from, to };
+}
+
+/** What a correction really changes, or null when the order already says so.
+ *  Each change names the value it replaces, so a form opened before someone
+ *  else's fix can't undo it, and a field nobody recorded can't be corrected. */
+export function correctionOf(order: Order, changes: Corrections): Corrections | null {
+  const real = {
+    orderNumber: replaced(order.orderNumber, changes.orderNumber, recorded.orderNumber),
+    totalCents: replaced(order.totalCents, changes.totalCents, (value) => cents(value, MAX_CENTS, 0)),
+    carrier: replaced(order.carrier, changes.carrier, recorded.carrier),
+    trackingNumber: replaced(order.trackingNumber, changes.trackingNumber, recorded.trackingNumber),
+  };
+  return Object.values(real).some(Boolean) ? real : null;
 }
 
 export function text(value: string | undefined, field: string, max: number) {

@@ -11,7 +11,7 @@ import { accessMode } from "./guard";
 /* What a verified Clerk webhook delivery does (the route is convex/clerk.ts).
 
    Clerk delivers at least once and in any order, and an operator can replay a
-   message for 30 days
+   message for 30 days, or 7 for a deletion
    (https://clerk.com/docs/guides/development/webhooks/overview). So one
    transaction checks the message id, applies the event and records the id:
    either all of it happened, or Clerk sends the message again. */

@@ -20,6 +20,9 @@ import {
   type QueryCtx,
 } from "../_generated/server";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
+import { roleAtLeast, type Role } from "./permissions";
+
+export { roleAtLeast, type Role };
 
 /* Team beta access control.
 
@@ -50,7 +53,6 @@ import { recordWorkspaceEvent } from "../workspaceEvents/record";
    *Generic variants) wrap every public function outside this folder, so
    enforcement never depends on each handler remembering to call a helper. */
 
-export type Role = "owner" | "admin" | "member";
 export type AccessMode = "public" | "invite_only";
 export type MembershipErrorCode = "NOT_SIGNED_IN" | "NOT_A_MEMBER" | "FORBIDDEN";
 
@@ -71,12 +73,6 @@ type DbCtx = QueryCtx | MutationCtx;
 type AnyCtx = QueryCtx | MutationCtx | ActionCtx;
 
 export const PLATFORM_WORKSPACE_NAME = "Roopairs";
-
-const ROLE_RANK: Record<Role, number> = { member: 1, admin: 2, owner: 3 };
-
-export function roleAtLeast(role: Role, min: Role): boolean {
-  return ROLE_RANK[role] >= ROLE_RANK[min];
-}
 
 export function accessMode(): AccessMode {
   return process.env.FES_ACCESS_MODE === "public" ? "public" : "invite_only";

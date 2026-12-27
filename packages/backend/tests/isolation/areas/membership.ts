@@ -5,13 +5,14 @@ import { defineArea } from "../lib/cases";
 import { NOW } from "../lib/world";
 
 const CONSOLE = "Platform admins decide who gets into the beta, for every company.";
+const SCHEDULED = "Internal. invites.ts schedules it for an invite it just checked, and the create and resend cases run it.";
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Seats, invites and access requests. */
 export const membership = defineArea({
   files: [
-    "membership/access", "membership/admin", "membership/guard", "membership/invites", "membership/members",
-    "membership/workspaceSettings", "membership/accountEvents",
+    "membership/access", "membership/admin", "membership/guard", "membership/inviteEmail", "membership/invites",
+    "membership/members", "membership/workspaceSettings", "membership/accountEvents",
   ],
 
   async seed(ctx, { company, tag, workspaceId, member, me }) {
@@ -23,11 +24,16 @@ export const membership = defineArea({
     const invite = await add("invite");
     const ownerInvite = await add("owner-invite", { role: "owner" });
     const usedInvite = await add("used-invite", { acceptedAt: NOW, acceptedBy: member.userId });
+    const waitingEmail = `invited@${tag}.test`;
+    const waitingInvite = await add("waiting-invite", { email: waitingEmail });
+    await ctx.db.insert("inviteLinks", {
+      inviteId: waitingInvite, workspaceId, email: waitingEmail, tokenHash: `copied-link-to-${tag}`, via: "copy", round: 0,
+    });
     const accessRequest = await ctx.db.insert("accessRequests", {
       email: `newcomer@${tag}.test`, name: `${tag} newcomer`, company, note: "We run six kitchens.",
       status: "pending", createdAt: NOW,
     });
-    return { invite, ownerInvite, usedInvite, accessRequest };
+    return { invite, ownerInvite, usedInvite, waitingEmail, waitingInvite, accessRequest };
   },
 
   cases: (on) => [
@@ -72,7 +78,20 @@ export const membership = defineArea({
     ),
     on.mutation(api.membership.members.remove, (side) => ({ membershipId: side.memberSeat })),
     on.query(api.membership.invites.list, () => ({})),
-    on.mutation(api.membership.invites.create, (side) => ({ email: side.member.email, role: "owner" })),
+    on.mutation(api.membership.invites.create, (side) => ({ email: `new-hire@${side.tag}.test`, role: "owner" })),
+    on.mutation(
+      api.membership.invites.create,
+      (side) => ({ email: side.member.email, role: "owner" }),
+      { when: "for someone already in", acmeIsRefused: "ALREADY_A_MEMBER" },
+    ),
+    on.mutation(
+      api.membership.invites.create,
+      (side) => ({ email: side.waitingEmail, role: "owner" }),
+      { when: "for someone already invited", acmeIsRefused: "ALREADY_INVITED" },
+    ),
+    on.mutation(api.membership.invites.resend, (side) => ({ inviteId: side.waitingInvite })),
+    on.mutation(api.membership.invites.setRole, (side) => ({ inviteId: side.waitingInvite, role: "admin" })),
+    on.mutation(api.membership.invites.copyLink, (side) => ({ inviteId: side.waitingInvite })),
     on.mutation(api.membership.invites.revoke, (side) => ({ inviteId: side.invite })),
     on.mutation(api.membership.invites.revoke, (side) => ({ inviteId: side.ownerInvite }), { when: "for an owner" }),
     on.mutation(
@@ -83,6 +102,10 @@ export const membership = defineArea({
   ],
 
   exempt: {
+    "membership/inviteEmail:send": SCHEDULED,
+    "membership/inviteEmail:begin": SCHEDULED,
+    "membership/inviteEmail:finish": SCHEDULED,
+    "membership/inviteEmail:giveUp": SCHEDULED,
     "membership/members:bootstrapOwner": "Internal. It seats people on the platform admin list, in the platform workspace only.",
     "membership/accountEvents:appointOwner": "Internal. An operator runs it by hand, and it refuses while the workspace has an owner.",
     "membership/accountEvents:endDeletedSeats": "Internal. An operator runs it by hand, across every company on purpose.",
