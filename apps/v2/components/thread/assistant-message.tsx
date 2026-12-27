@@ -431,7 +431,7 @@ function ErrorBanner({
   failedAt: number;
   onRetry?: () => void;
 }) {
-  const { openPricing, openSettings } = useView();
+  const { openPricing, openModelKey } = useView();
   const gate = error.kind === "gate";
   const modelKey = error.kind === "model_key";
   const freeCapResets = useClock((now) => {
@@ -465,7 +465,7 @@ function ErrorBanner({
         {(modelKey || freeCapped) && (
           <button
             type="button"
-            onClick={() => openSettings("models")}
+            onClick={openModelKey}
             className={PRIMARY_PILL}
           >
             {freeCapped ? "Add my key" : "Open Settings"}
