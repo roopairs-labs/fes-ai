@@ -148,32 +148,40 @@ export function RequestServiceForm({
   company,
   prefill,
   defaultContactName = "",
+  draft,
   refused,
   saving = false,
   slow = false,
+  onType,
   onSubmit,
   onCancel,
 }: {
   company: ServiceRequestCompany;
   prefill?: RequestPrefill;
   defaultContactName?: string;
+  /** What was typed here before the form was closed without sending it. */
+  draft?: RequestFields;
   /** This request was refused after its form had closed: show what was typed, and why. */
   refused?: { sent: ServiceRequestInput; problem?: string };
   saving?: boolean;
   /** The save has run long enough to say so and offer a way out. */
   slow?: boolean;
+  onType?: (fields: RequestFields) => void;
   onSubmit: (value: ServiceRequestInput) => Promise<void>;
   onCancel: () => void;
 }) {
   const [fields, setFields] = useState<RequestFields>(() =>
-    refused ? { ...initialFields(), ...refused.sent } : initialFields(prefill, defaultContactName),
+    refused ? { ...initialFields(), ...refused.sent } : (draft ?? initialFields(prefill, defaultContactName)),
   );
   const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Shown first, because a reopened dialog starts at the top.
   const [refusal, setRefusal] = useState(refused?.problem);
-  const set = (key: keyof RequestFields) => (event: { target: { value: string } }) =>
-    setFields((prev) => ({ ...prev, [key]: event.target.value }));
+  const set = (key: keyof RequestFields) => (event: { target: { value: string } }) => {
+    const typed = { ...fields, [key]: event.target.value };
+    setFields(typed);
+    onType?.(typed);
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
