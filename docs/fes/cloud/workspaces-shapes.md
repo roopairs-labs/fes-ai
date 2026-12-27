@@ -37,7 +37,7 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 
 Teams and guests aren't built yet: their tables exist, and nothing creates a row.
 
-Personal sidebar choices never grant anything. The role list is `Role` in `membership/permissions.ts`, next to one table that says who can do what in Requests and on the Team page. New checks read that table with `roleAtLeast`, from the same file. Orders still names its roles in `procurement.ts`.
+Personal sidebar choices never grant anything. The role list is `Role` in `membership/permissions.ts`, next to one table that says who can do what in Orders, in Requests and on the Team page. New checks read that table with `roleAtLeast`, from the same file.
 
 ## 4. Modules (items 5 and 6)
 
@@ -84,7 +84,11 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 
 ## 8. Usage pooled per workspace
 
-Not built yet, and it needs no schema change. Today `freeUsageDaily` counts each person and everyone together. The metering thread will add one count per workspace, in a `workspace:<workspaceId>` row of the same table. The workspace is the sender's active seat at send time, never `thread.workspaceId`. Someone with no seat keeps their own count.
+Built in `freeTier/`, with no schema change. A workspace's active members share one daily allowance: each of them brings `FES_FREE_DAILY_LIMIT` messages, and anyone can use any of them.
+
+- There is no row per workspace. Each person's `user:<userId>` row in `freeUsageDaily` counts how many of the messages they bring are used, and a workspace's use is its active members' rows added up.
+- A message comes out of the sender's own first, and then out of the teammate's with the most left.
+- The workspace is the sender's active seat at send time, never `thread.workspaceId`. Someone with no seat has only their own.
 
 ## 9. Who owns which paths
 

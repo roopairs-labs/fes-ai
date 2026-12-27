@@ -12,13 +12,16 @@ const lockOf = (text: string) => ({
   version: 1, salt: `${text} salt`, iterations: 1000, passwordWrapped: `${text} password`, recoveryWrapped: `${text} recovery key`,
 });
 const NEW_LOCK = lockOf("new");
+/** What the tab opened with the password, sent along for the model to answer. */
+const PROMPT = { role: "user", content: "Is the door seal worn?" };
+const isAskedForAKey = (answer: unknown) => (answer as { status: number }).status === 402;
 
 const bodiesOf = (messageIds: Id<"messages">[]) => messageIds.map((messageId) => ({ messageId, content: SEALED, updatedAt: NOW }));
 const OF_A_TURN = "Internal. A turn passes its own reply, after turnPreflight let it start.";
 
 /** Chats only a password opens. */
 export const lockedChats = defineArea({
-  files: ["lockedThreads"],
+  files: ["lockedThreads", "lockedInference"],
 
   async seed(ctx, side) {
     const { company, tag, workspaceId, me } = side;
@@ -105,6 +108,17 @@ export const lockedChats = defineArea({
       internal.lockedThreads.turnPreflight,
       (side) => ({ userId: side.me.userId, threadId: side.busy, assistantId: side.writing }),
       { ownOnly: ["userId"], acmeGets: (answer) => (answer as { attemptId: string }).attemptId === "acme-second-attempt" },
+    ),
+    // Nobody here has a key for the model, which is what a turn asks for once the chat and the reply are theirs.
+    on.route(
+      "POST /locked-stream",
+      (side) => ({ threadId: side.busy, assistantId: side.writing, attemptId: side.attempt, model: "Auto", messages: [PROMPT] }),
+      { acmeGets: isAskedForAKey },
+    ),
+    on.route(
+      "POST /locked-stream",
+      (side) => ({ threadId: side.busy, assistantId: side.oldTabs, messages: [PROMPT] }),
+      { when: "from an old tab", acmeGets: isAskedForAKey },
     ),
   ],
 

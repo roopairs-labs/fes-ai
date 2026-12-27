@@ -230,7 +230,7 @@ export const getThreadTranscript = internalQuery({
 
     // An answer to another person's question is about them too, even one that
     // was asked for again here. So is one with no question above it: theirs was
-    // only a photo, which isn't copied.
+    // only a photo, and copies made before December 28, 2026 left that out.
     let copiedQuestion = true;
     return messages
       .map((message) => {
