@@ -255,6 +255,11 @@ export function ChatView({
   /* Who answers: the chat's agent, or on home the pick for the next chat.
      Locked chats run in this tab with no server tools, so no agents there. */
   const chatAgent = useChatAgent(threadId, !isLocked && threadKnown);
+  /* The pick outlives a sign-out, so it leaves with whoever made it. */
+  useEffect(() => {
+    if (!signedInUserId) return;
+    return () => setNextChatAgent(null);
+  }, [signedInUserId]);
   /* Session replay records the DOM, so a locked chat on screen is a locked
      chat in a recording — the transcript, and the password on its way into
      the composer. Held off for the whole visit to the thread, not just
