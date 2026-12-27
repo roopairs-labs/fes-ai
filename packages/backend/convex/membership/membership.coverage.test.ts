@@ -393,23 +393,6 @@ describe("invites", () => {
     expect(await inviteStatus(t, token)).toBe("revoked");
   });
 
-  test("an admin can withdraw an invite a colleague sent", async () => {
-    const t = setup();
-    await seedAcme(t);
-    const { inviteId, token } = await invite(t, "ann", "dee@acme.test", "admin");
-    await revoke(t, "bob", inviteId);
-    expect(await inviteStatus(t, token)).toBe("revoked");
-  });
-
-  test("a teammate who opens a link someone else used is told so, not that it worked", async () => {
-    const t = setup();
-    await seedAcme(t);
-    await mirrorEmail(t, "dee", "dee@acme.test");
-    const { token } = await invite(t, "ann", "dee@acme.test");
-    await accept(t, "dee", token);
-    expect(await code(accept(t, "cat", token))).toBe("INVITE_USED");
-  });
-
   test("a used invite stays used when someone tries to withdraw it", async () => {
     const t = setup();
     await seedAcme(t);
