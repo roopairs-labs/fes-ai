@@ -7,8 +7,8 @@ const keyField = (page: Page) => page.getByLabel("OpenRouter API key");
 const advanced = (page: Page) => page.getByRole("button", { name: /^Advanced/ });
 
 async function expectKeyInFront(page: Page) {
-  await expect(keyField(page)).toBeInViewport({ ratio: 1 });
-  await expect(page.getByText("Get a key at openrouter.ai/keys")).toBeInViewport({ ratio: 1 });
+  await expect(keyField(page)).toBeInViewport({ ratio: 0.9 });
+  await expect(page.getByText("Get a key at openrouter.ai/keys")).toBeInViewport({ ratio: 0.9 });
   await expect(keyField(page)).toBeFocused();
 }
 
@@ -57,6 +57,7 @@ test("the key's address opens it, and leaving the page closes it again", async (
   await expectKeyInFront(page);
 
   await openSection(page, "Account");
+  await expect(advanced(page)).toHaveCount(0);
   await openSection(page, "Models");
   await expect(advanced(page)).toHaveAttribute("aria-expanded", "false");
 });

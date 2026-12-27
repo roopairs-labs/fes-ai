@@ -98,6 +98,17 @@ test("the old name never shows again on the way to the new one", async ({ page, 
   expect(new Set((await states()).map(({ text }) => text))).toEqual(new Set(["Dana"]));
 });
 
+test("going back to another section saves the name you're typing", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/settings");
+  await openSection(page, "Account");
+  await firstName(page).fill("Dana");
+  await page.goBack();
+
+  await expect(accountRow(page, "Dana Rivera")).toBeVisible();
+  await expect(page).toHaveURL("/settings");
+});
+
 test("switching to another app saves the name you're typing", async ({ page, signIn }) => {
   await signIn();
   await page.goto("/settings/account");

@@ -75,12 +75,6 @@ export function SettingsView() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [settingsOpen, closeSettings]);
 
-  /* Boxes here save when you leave them. The browser's Back button closes
-     Settings with the cursor still in one. */
-  useEffect(() => {
-    if (!settingsOpen) leaveTextBox(pane.current);
-  }, [settingsOpen]);
-
   const Section = SECTION_VIEWS[shown];
 
   return (
