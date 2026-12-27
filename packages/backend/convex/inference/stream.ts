@@ -145,6 +145,7 @@ import { retryTransient } from "./transient";
 import {
   errorForLog,
   providerStreamError,
+  ReplyCutShortError,
   turnErrorMessage,
   turnFailure,
 } from "./turnErrors";
@@ -716,7 +717,7 @@ export async function runAssistantTurn(
   // Last gate before tokens: take one of today's free messages, or tell the
   // user to come back tomorrow (or bring their own key).
   if (freeTier) {
-    const claim = await ctx.runMutation(
+    const claim = await runMutation(
       internal.freeTier.usage.claimFreeMessage,
       {
         userId: customerId,
@@ -782,8 +783,17 @@ export async function runAssistantTurn(
           requestInfo.thinking && !isImageTurn ? "thinking" : "streaming",
       });
       timings.mark("initialStatus");
-      // Stopped or started over while the turn was getting ready.
-      if (!started) return;
+      // Stopped or started over while the turn was getting ready, so the
+      // model was never asked and the free message it took goes back.
+      if (!started) {
+        if (freeTier) {
+          await bestEffort(
+            "free message return",
+            runMutation(internal.freeTier.usage.returnForStream, { streamId }),
+          );
+        }
+        return;
+      }
 
       let text = "";
       let firstTextDeltaSeen = false;
@@ -2996,6 +3006,8 @@ export async function runAssistantTurn(
           },
         });
 
+        // Whether the model quit before saying its answer was done.
+        let cutShort = false;
         scheduleStopPoll();
         for await (const part of result.fullStream) {
           if (stopped) break;
@@ -3009,6 +3021,10 @@ export async function runAssistantTurn(
               // Each step is its own priced request to OpenRouter — this is
               // the only place the per-step cost is ever visible.
               meter.recordStep(part);
+              // OpenRouter gives every finished answer a reason of its own.
+              cutShort =
+                part.finishReason === "other" &&
+                (part.rawFinishReason ?? "error") === "error";
               if (!protectStepText) break;
               await appendVisibleText(stepOutput.finish(part.finishReason));
               break;
@@ -3474,6 +3490,10 @@ export async function runAssistantTurn(
               // The provider's own failure; its message is shown only when
               // it really is one (turnErrors.ts).
               throw providerStreamError(part.error);
+            case "abort":
+              // Silent past MODEL_STALL_MS. A Stop ends the loop above.
+              cutShort = true;
+              break;
             default:
               break;
           }
@@ -3537,6 +3557,10 @@ export async function runAssistantTurn(
           await settleStopped();
           return;
         }
+
+        // Half an answer isn't a finished one. With nothing written, the
+        // repair below gets a go first.
+        if (cutShort && text.trim()) throw new ReplyCutShortError();
 
         // A turn can end with nothing to show two ways: the model spends every
         // step on tool calls and never writes an answer, or it simply stops
@@ -3769,6 +3793,7 @@ export async function runAssistantTurn(
           // Cards already saved on the message stay; only the reply text
           // says what went wrong (turnErrors.ts).
           content: await failureReply(error),
+          written: error instanceof ReplyCutShortError ? text : undefined,
         });
         timings.mark("error");
         await captureGeneration({ isError: true });

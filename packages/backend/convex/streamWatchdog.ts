@@ -78,26 +78,9 @@ export const sweepStuckAssistantTurns = internalMutation({
           }
         }
 
-        const phases = settledPhases(message.phases);
-        const phasePatch =
-          phases && phases !== message.phases ? { phases } : {};
-
-        if (salvaged.trim().length > 0) {
-          // A visible partial reply reads honestly as cut short.
-          await ctx.db.patch(message._id, {
-            status: "stopped",
-            content: salvaged,
-            ...phasePatch,
-            updatedAt: now,
-          });
-        } else {
-          await ctx.db.patch(message._id, {
-            status: "error",
-            content: INTERRUPTED_TURN_MESSAGE,
-            ...phasePatch,
-            updatedAt: now,
-          });
-        }
+        const patch = failedTurnPatch(message, INTERRUPTED_TURN_MESSAGE, now, salvaged);
+        if (!patch) continue;
+        await ctx.db.patch(message._id, patch);
         // Nobody asked for it to end here, partial text or not.
         await returnFreeMessage(ctx, message.streamId);
         reaped += 1;
@@ -125,17 +108,20 @@ const LIVE: ReadonlySet<string> = new Set(LIVE_STATUSES);
 
 /** The patch that settles a turn whose handler failed, or null when the row
  *  already has a terminal status (the handler wrote its own error). Saved
- *  cards stay; only phases still shimmering are dropped. */
+ *  cards stay; only phases still shimmering are dropped. `written` is the text
+ *  of a reply that went quiet partway: it stays, and reads as cut short. */
 export function failedTurnPatch(
   message: Pick<Doc<"messages">, "status" | "phases">,
   content: string,
   now: number,
+  written = "",
 ) {
   if (!message.status || !LIVE.has(message.status)) return null;
   const phases = settledPhases(message.phases);
   return {
-    status: "error" as const,
-    content,
+    ...(written.trim()
+      ? { status: "stopped" as const, content: written }
+      : { status: "error" as const, content }),
     ...(phases && phases !== message.phases ? { phases } : {}),
     updatedAt: now,
   };
@@ -145,14 +131,18 @@ export function failedTurnPatch(
    the turn's first read timed out). Settle the reply now instead of leaving
    it in Thinking for the watchdog's three-minute window. */
 export const failTurnForStream = internalMutation({
-  args: { streamId: v.string(), content: v.string() },
-  handler: async (ctx, { streamId, content }) => {
+  args: {
+    streamId: v.string(),
+    content: v.string(),
+    written: v.optional(v.string()),
+  },
+  handler: async (ctx, { streamId, content, written }) => {
     const message = await ctx.db
       .query("messages")
       .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
       .first();
     if (!message || message.role !== "assistant") return false;
-    const patch = failedTurnPatch(message, content, Date.now());
+    const patch = failedTurnPatch(message, content, Date.now(), written);
     if (!patch) return false;
     await ctx.db.patch(message._id, patch);
     await returnFreeMessage(ctx, streamId);

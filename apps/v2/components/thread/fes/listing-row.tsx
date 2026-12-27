@@ -126,9 +126,11 @@ export function ListingRow({
    actions are icons at the end of the row, named on hover. On a narrow or
    touch screen they sit under the company instead and show their names.
 
-   A map opened beside the chat in a mid-size window can leave the list under
-   16rem. There the icons drop under the company and the text stops at two
-   lines, or every row would turn into a tall strip of letters. */
+   A map opened beside the chat in a mid-size window leaves the list little
+   room. In a row under 22rem the icons go under the company too, instead of
+   taking a third of its width. Under 16rem the text also stops at two lines,
+   or every row would turn into a tall strip of letters, and under 9rem the
+   icons need the indent's width. */
 export function ResultRow({
   rowKey,
   name,
@@ -178,7 +180,7 @@ export function ResultRow({
         type="button"
         onClick={onSelect}
         aria-pressed={selected}
-        className="flex min-w-0 flex-1 basis-40 items-start gap-2.5 rounded-xl py-2.5 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:pr-2.5 coarse:pr-2.5"
+        className="flex min-w-0 flex-1 basis-40 items-start gap-2.5 rounded-xl py-2.5 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:pr-2.5 coarse:pr-2.5 @min-[9rem]:@max-[22rem]:pr-2.5"
       >
         <span
           className={cn(
@@ -214,9 +216,10 @@ export function ResultRow({
 
       <span
         className={cn(
-          "flex items-center gap-0.5 py-1.5 pr-1.5",
-          "max-md:-mt-0.5 max-md:basis-full max-md:flex-wrap max-md:pt-0 max-md:pl-8 max-md:[&_:is(a,button)_.sr-only]:not-sr-only",
-          "coarse:@3xs:-mt-0.5 coarse:@3xs:basis-full coarse:@3xs:flex-wrap coarse:@3xs:pt-0 coarse:@3xs:pl-8 coarse:@3xs:[&_:is(a,button)_.sr-only]:not-sr-only",
+          "flex flex-wrap items-center gap-0.5 py-1.5 pr-1.5",
+          "@min-[9rem]:@max-[22rem]:-mt-0.5 @min-[9rem]:@max-[22rem]:basis-full @min-[9rem]:@max-[22rem]:pt-0 @min-[9rem]:@max-[22rem]:pl-8",
+          "max-md:-mt-0.5 max-md:basis-full max-md:pt-0 max-md:pl-8 max-md:[&_:is(a,button)_.sr-only]:not-sr-only",
+          "coarse:@3xs:-mt-0.5 coarse:@3xs:basis-full coarse:@3xs:pt-0 coarse:@3xs:pl-8 coarse:@3xs:[&_:is(a,button)_.sr-only]:not-sr-only",
         )}
       >
         {lookupFailed && onRetry && (
