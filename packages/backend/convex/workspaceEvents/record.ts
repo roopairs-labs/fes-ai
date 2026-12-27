@@ -5,7 +5,8 @@ import type { WorkspaceEvent } from "./validators";
 type WithoutName<T> = T extends unknown ? Omit<T, "name"> : never;
 
 /** Their name now, also when the account was just deleted: the Clerk mirror
- *  keeps it. Without one, what their seat in this workspace says. */
+ *  keeps it. Without one, what their seat in this workspace says, or the
+ *  verified address the Team page shows. */
 async function nameOf(ctx: MutationCtx, workspaceId: Id<"workspaces">, userId: string) {
   const account = await ctx.db
     .query("clerkUsers")
@@ -15,7 +16,8 @@ async function nameOf(ctx: MutationCtx, workspaceId: Id<"workspaces">, userId: s
   if (mirrored) return mirrored;
   const seats = ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", userId));
   for await (const seat of seats) {
-    if (seat.workspaceId === workspaceId) return seat.name?.trim() || seat.email;
+    if (seat.workspaceId !== workspaceId) continue;
+    return seat.name?.trim() || (account?.primaryEmailVerified && account.primaryEmail) || seat.email;
   }
   return undefined;
 }

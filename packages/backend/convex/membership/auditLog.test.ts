@@ -134,6 +134,21 @@ describe("the workspace audit log", () => {
     expect(names).toEqual([undefined, "bob@acme.test"]);
   });
 
+  test("someone with no name goes by the verified address they have now, as on the Team page", async () => {
+    const t = setup();
+    const acme = await workspace(t, "Acme");
+    for (const [userId, primaryEmail, primaryEmailVerified] of [
+      ["bob", "bob.new@acme.test", true],
+      ["cy", "cy.new@acme.test", false],
+    ] as const) {
+      await seat(t, acme, userId);
+      await t.run((ctx) => ctx.db.insert("clerkUsers", { subject: userId, primaryEmail, primaryEmailVerified, eventAt: 1, updatedAt: 1 }));
+    }
+    await t.run((ctx) => recordWorkspaceEvent(ctx, { workspaceId: acme, userId: "bob" },
+      { kind: "module_switched", userId: "cy", module: "orders", on: false }));
+    expect(await lines(t, acme)).toMatchObject([{ actorName: "bob.new@acme.test", event: { name: "cy@acme.test" } }]);
+  });
+
   test("a line FES AI wrote itself has no actor, and an invite names the address", async () => {
     const t = setup();
     const acme = await workspace(t, "Acme");
