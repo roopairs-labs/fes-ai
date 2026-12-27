@@ -122,6 +122,11 @@ export function inviteStatus(invite: Doc<"invites">, now = Date.now()): InviteSt
   return "valid";
 }
 
+/** When it was last sent. Sending it again keeps createdAt and moves its end. */
+export function sentAtOf(invite: Doc<"invites">): number {
+  return invite.expiresAt - INVITE_TTL_MS;
+}
+
 export function roundOf(invite: Doc<"invites">): number {
   return invite.round ?? 0;
 }
@@ -544,15 +549,16 @@ async function withdrawSpareInvites(
   for await (const invite of spare) await ctx.db.patch(invite._id, { revokedAt: now });
 }
 
-/** Nobody is left in the workspace. One from our staff would still work, and
- *  put someone in a workspace without an owner. */
+/** Nobody is left in the workspace since `emptySince`. An invite our staff sent
+ *  before would still work, and put someone in a workspace without an owner. */
 export async function withdrawInvitesTo(
   ctx: MutationCtx,
   workspaceId: Id<"workspaces">,
+  emptySince: number,
 ): Promise<void> {
   const now = Date.now();
   for (const invite of await openInvites(ctx, workspaceId, now)) {
-    await ctx.db.patch(invite._id, { revokedAt: now });
+    if (sentAtOf(invite) <= emptySince) await ctx.db.patch(invite._id, { revokedAt: now });
   }
 }
 
@@ -655,7 +661,7 @@ export async function inviteRow(ctx: QueryCtx, invite: Doc<"invites">, now: numb
     status: await currentStatus(ctx, invite, now),
     expiresAt: invite.expiresAt,
     createdAt: invite.createdAt,
-    sentAt: invite.expiresAt - INVITE_TTL_MS,
+    sentAt: sentAtOf(invite),
     delivery: invite.delivery ?? { state: "not_sent" as const },
     alreadyMember: (await seatWithEmail(ctx, invite.workspaceId, invite.email)) !== null,
   };

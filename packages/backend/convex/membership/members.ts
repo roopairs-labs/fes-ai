@@ -81,7 +81,11 @@ export async function endSeat(ctx: MutationCtx, seat: Doc<"memberships">, endedB
     removedBy: endedBy,
   });
   await ctx.db.patch(seat._id, { status: "removed", updatedAt: Date.now() });
-  if (!(await hasPeople(ctx, seat.workspaceId, {}))) await withdrawInvitesTo(ctx, seat.workspaceId);
+  if (await hasPeople(ctx, seat.workspaceId, {})) return;
+  // We can hear late of a deleted account, and have let someone in by then.
+  const account = await ctx.db.query("clerkUsers")
+    .withIndex("by_subject", (q) => q.eq("subject", seat.userId)).first();
+  await withdrawInvitesTo(ctx, seat.workspaceId, account?.deleted ? account.eventAt : Date.now());
 }
 
 async function loadTarget(

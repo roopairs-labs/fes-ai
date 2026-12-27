@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import {
   accept,
@@ -416,6 +416,24 @@ describe("where it lets them in", () => {
     await approve(t, requestId, into(workspaceId, "admin"));
     await takeOffer(t, "dee");
     expect((await me(t, "dee")).member).toMatchObject({ workspaceName: "Sam's Kitchen", role: "admin" });
+  });
+
+  test.each([
+    ["before", "INVITE_REVOKED"],
+    ["since", undefined],
+  ])("nor one whose last person deleted their account, when they were approved %s then", async (when, refused) => {
+    const t = setup();
+    const { workspaceId } = await seedWorkspace(t, "Sam's Kitchen", [["sam", "owner"]]);
+    const { requestId, copied } = await approved(t, async () => into(workspaceId, "admin"));
+    const sentAt = (await approvals(t)).find((row) => row.requestId === requestId)!.sentAt;
+    await pass(t, DAY_MS);
+    // Clerk's message comes a day later either way.
+    const eventAt = when === "before" ? sentAt + MINUTE : sentAt - MINUTE;
+    await t.mutation(internal.membership.clerkEvents.apply, {
+      messageId: "late",
+      event: { type: "user.deleted", subject: "sam", eventAt },
+    });
+    expect(await code(accept(t, "dee", { token: copied }))).toBe(refused);
   });
 
   test.each(["platform", "personal"] as const)("never into a %s workspace that already exists", async (kind) => {
