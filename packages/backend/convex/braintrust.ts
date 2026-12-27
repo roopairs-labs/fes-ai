@@ -94,11 +94,19 @@ function tracedSdk(): typeof ai {
  * `streamText`, traced — the stock AI SDK function when no key is configured.
  * Tool calls inside the loop become nested spans automatically; no per-tool
  * wiring needed.
+ *
+ * The SDK's own telemetry stays off. Nothing here reads it, and outside Node it
+ * leaves a rejected promise unhandled when a model call fails before its first
+ * step (fixed in ai 7.0.119). Convex ends the action over that, before the turn
+ * can save what went wrong.
  */
-export const tracedStreamText: typeof ai.streamText = ((...args) =>
-  tracedSdk().streamText(
-    ...(args as Parameters<typeof ai.streamText>),
-  )) as typeof ai.streamText;
+export const tracedStreamText: typeof ai.streamText = ((
+  options: Parameters<typeof ai.streamText>[0],
+) =>
+  tracedSdk().streamText({
+    ...options,
+    telemetry: { isEnabled: false },
+  })) as typeof ai.streamText;
 
 /** `generateText`, traced. Same deal. */
 export const tracedGenerateText: typeof ai.generateText = ((...args) =>
