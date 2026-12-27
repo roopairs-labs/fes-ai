@@ -45,7 +45,7 @@ async function seatBob(t: T) {
 async function mirror(
   t: T,
   subject: string,
-  row: { primaryEmail?: string; primaryEmailVerified: boolean; deleted?: boolean },
+  row: { primaryEmail?: string; primaryEmailVerified: boolean; deleted?: boolean; name?: string },
 ) {
   await t.run(async (ctx) => {
     const now = Date.now();
@@ -106,5 +106,31 @@ describe("seat email for display", () => {
     expect(bob.email).toBe("bob.new@acme.test");
     const eveMe = await t.withIdentity(EVE).query(api.membership.access.me, {});
     expect(eveMe.member).toBeNull();
+  });
+});
+
+describe("names in the member list", () => {
+  const nameInList = async (t: T) => (await t.withIdentity(BOB).query(api.membership.members.list, {}))[0]!.name;
+  const seatName = (t: T, name: string) =>
+    t.run(async (ctx) => ctx.db.patch((await ctx.db.query("memberships").first())!._id, { name }));
+
+  test("are the ones people use now, not the ones they joined with", async () => {
+    const t = setup();
+    await seatBob(t);
+    expect(await nameInList(t)).toBeNull();
+    await seatName(t, "Robert");
+    expect(await nameInList(t)).toBe("Robert");
+    await mirror(t, "bob", { primaryEmailVerified: false, name: "Bob Builder" });
+    expect(await nameInList(t)).toBe("Bob Builder");
+  });
+
+  test("fall back to the seat's name when Clerk has none, or the account is gone", async () => {
+    for (const row of [{ primaryEmailVerified: true }, { primaryEmailVerified: false, name: "Bob Builder", deleted: true }]) {
+      const t = setup();
+      await seatBob(t);
+      await seatName(t, "Robert");
+      await mirror(t, "bob", row);
+      expect(await nameInList(t)).toBe("Robert");
+    }
   });
 });
