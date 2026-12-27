@@ -14,7 +14,6 @@ import { pinRasterPath, rise } from "@/lib/motion";
 import type { PublicOffer } from "@/lib/public-offer";
 import { FreeOffer } from "./free-offer";
 import { PlanPicker } from "./plan-picker";
-import { PlatinumStrip } from "./platinum-strip";
 
 function PageHeader({ title, lede }: { title: string; lede: string }) {
   return (
@@ -82,10 +81,6 @@ export function PricingPage({ offer }: { offer: PublicOffer }) {
 
             <motion.div {...rise(0.1)} className="mt-8">
               <PlanPicker />
-            </motion.div>
-
-            <motion.div {...rise(0.14)}>
-              <PlatinumStrip className="mt-3" />
             </motion.div>
 
             <motion.p
