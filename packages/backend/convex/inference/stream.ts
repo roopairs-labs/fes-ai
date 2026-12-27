@@ -148,6 +148,7 @@ import {
   turnErrorMessage,
   turnFailure,
 } from "./turnErrors";
+import { wholeText } from "./wholeText";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
@@ -231,16 +232,18 @@ function createChunkAppender(ctx: ActionCtx, streamId: string) {
   const write = (text: string, final: boolean) =>
     ctx.runMutation(components.persistentTextStreaming.lib.addChunk, {
       streamId,
-      text,
+      text: wholeText(text),
       final,
     });
   return {
     // Buffer deltas and land them as each sentence or line ends. Lines count
     // too because a list or a table can have no full stop in it, and readers
-    // see nothing until it lands.
+    // see nothing until it lands. Half an emoji at the end waits for the rest.
     append: async (text: string) => {
       pending += text;
-      const end = /[.!?]/.test(text) ? pending.length : pending.lastIndexOf("\n") + 1;
+      const end = /[.!?]/.test(text)
+        ? pending.replace(/\p{Surrogate}$/u, "").length
+        : pending.lastIndexOf("\n") + 1;
       const chunk = pending.slice(0, end);
       if (!chunk.trim()) return;
       pending = pending.slice(end);
