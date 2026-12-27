@@ -264,14 +264,14 @@ test("every playbook repeating the refrigerant rule puts evacuation before anyth
   expect(BUILTIN_SKILLS.some((s) => /Refrigerant leak \(/.test(s.instructions))).toBe(true);
 });
 
-/* The playbooks said breaker first, then people and 911. Emergency rule 2 says
-   the opposite. */
+/* The playbooks said breaker first, then people and 911. Putting the breaker
+   after 911 was still wrong: it sent someone back into a building on fire. */
 test("every playbook repeating the smoke and sparks rule puts people and 911 ahead of the breaker", () => {
   const lines = BUILTIN_SKILLS.flatMap(({ instructions }) => instructions.match(/^- Burning smell, smoke or sparks.*$/gm) ?? []);
   expect(lines.length).toBeGreaterThan(0);
   for (const line of lines) {
     expect(line).toMatch(
-      /do not touch it\. If there is smoke or fire, get everyone out and call 911\. Only after that, shut it off at the breaker if it can be reached safely/i,
+      /do not touch it\. If there is smoke or fire, get everyone out, call 911, and do not go back in until the fire department says it is safe\. If there is only a burning smell or sparks, shut it off at the breaker if it can be reached safely\. Either way, call a qualified technician\./i,
     );
   }
 });

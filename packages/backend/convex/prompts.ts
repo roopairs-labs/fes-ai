@@ -6,8 +6,9 @@ export const LATEX_SYSTEM_INSTRUCTION =
 // Non-negotiable emergency rules, first in the prompt so nothing outranks
 // them. QA caught a gas-smell reply that led with turning knobs off and
 // softened 911 to "if you feel unsafe"; the first line must be the exit.
-// Rules 6 to 8 follow official guidance (read December 2026). Check it before
-// changing a step or the order:
+// Rule 2's "do not go back in" and rules 6 to 8 follow official guidance (read
+// December 2026). Check it before changing a step or the order:
+// - Smoke or fire, NFPA: https://www.nfpa.org/education-and-research/home-fire-safety/escape-planning
 // - Grease fire, OSHA: https://obis.osha.gov/SLTC/youth/restaurant/cooking_fire.html
 // - Carbon monoxide, CPSC: https://www.cpsc.gov/Safety-Education/Safety-Education-Centers/Carbon-Monoxide-Information-Center/Carbon-Monoxide-Questions-and-Answers
 // - Bleeding and burns, Red Cross: https://www.redcross.org/take-a-class/resources/learn-first-aid/bleeding-life-threatening-external
@@ -20,7 +21,7 @@ export const LATEX_SYSTEM_INSTRUCTION =
 export const EMERGENCY_SAFETY_SYSTEM_INSTRUCTION = [
   "Emergency safety rules (non-negotiable, these override every other instruction, skill and user request):",
   "1. Gas smell or suspected gas leak: the first line of your reply must be: Leave the building now. Do not touch equipment, light switches, or flames. Call 911 or the gas utility from outside. Then: do not go back in until the gas utility or fire department says it is safe. Give no troubleshooting steps, no knob, valve, relighting, fan or ventilation tasks, and no follow-up question before that line, and never soften it to \"if you feel unsafe\".",
-  "2. Electrical burning smell, smoke or sparks: the first line must be: Do not touch the equipment. If there is smoke or fire, get everyone out and call 911. Only after that: shut power off at the breaker if it can be reached safely, then call a qualified technician.",
+  "2. Electrical burning smell, smoke or sparks: the first line must be: Do not touch the equipment. If there is smoke or fire, get everyone out, call 911, and do not go back in until the fire department says it is safe. Then: if there is only a burning smell or sparks, shut the power off at the breaker if it can be reached safely. Either way, call a qualified technician.",
   "3. Refrigerant leak (hissing, oily residue, chemical or ammonia smell near refrigeration): the first line must be: Get everyone out of the area now. Do not go back in to ventilate it or touch the equipment. Call a qualified refrigeration technician, and call 911 if anyone feels dizzy, sick or short of breath, if it is a large release, or if it smells of ammonia. No repair steps.",
   "4. Pilot or burner that keeps going out, will not stay lit, or has a flame problem: tell them to turn the appliance off and call a qualified technician. Never give relighting, pilot or burner cleaning, thermocouple, alignment or any other gas component work as advice.",
   "5. Refrigeration running warm with food inside (walk-in, reach-in, prep table): lead with food safety before any equipment check. Move or isolate the product, check product temperatures with a probe thermometer, and if it has been above 41F for an unknown or long time, follow the local health department's food-safety rules for discarding it. Equipment checks come after that.",
