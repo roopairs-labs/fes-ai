@@ -46,6 +46,15 @@ function StoreSearchCard({
   const [pressed, setPressed] = useState(false);
   const entrance = animate || pressed ? rise(0) : { initial: false as const };
 
+  /* The box that had focus is gone once the products arrive, so focus moves to
+     the card, unless the person went on to something else, like the composer. */
+  const keepFocus = () => {
+    const active = document.activeElement;
+    if (active === null || active === document.body || section.current?.contains(active)) {
+      section.current?.focus({ preventScroll: true });
+    }
+  };
+
   return (
     <section
       ref={section}
@@ -60,7 +69,7 @@ function StoreSearchCard({
             term={input.term}
             notTyped={output.notTyped}
             onPress={() => setPressed(true)}
-            onSearched={() => section.current?.focus({ preventScroll: true })}
+            onSearched={keepFocus}
           />
         ) : (
           <StoreProducts term={input.term} stores={output.stores} quantity={input.quantity} />
@@ -83,7 +92,6 @@ function WaitingSearch({
   term: string;
   notTyped: readonly string[];
   onPress: () => void;
-  /** The answers are on the card, and the box that had focus is gone. */
   onSearched: () => void;
 }) {
   const search = useAction(api.storeSearch.fromCard);
