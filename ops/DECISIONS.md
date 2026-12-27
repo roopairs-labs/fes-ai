@@ -114,3 +114,32 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-54 (fes-ai#56): Not built yet. It waits for that one try on a development instance.
 - 2026-12-27 FESA-55 (fes-ai#64): The notes are recommendations. Whatever costs money, loosens access or erases data waits for David.
 - 2026-12-27 FESA-55 (fes-ai#64): Who can invite, and who can change an admin's role, stay as they are. Both are close to how Linear works.
+- 2026-12-27 FESA-58 (fes-ai#125): Sign-ins that are open while this deploys have to be started again.
+- 2026-12-27 FESA-58 (fes-ai#125): Sign-in details that leave out their server's name still work. They count as belonging to the address they came from.
+- 2026-12-27 FESA-58 (fes-ai#125): A last slash doesn't matter when comparing a server's details with its address. An answer has to match exactly.
+- 2026-12-27 FESA-17 (fes-ai#122): Some emoji are saved in a plainer form, because the character that joins or colors them doesn't show. 👩‍🔧 becomes 👩🔧, and ❤️ becomes ❤, which some systems draw in black and white. The invisible spelling marks used in Persian and some Indian scripts are dropped too.
+- 2026-12-27 FESA-17 (fes-ai#122): Saved listings aren't rewritten. A listing keeps the text it has until its next edit.
+- 2026-12-27 FESA-64 (fes-ai#107): The free model note sits above the list. Without a working key of your own, chat uses one model whatever the switches say. Without the note, someone could turn models on and off and see nothing change.
+- 2026-12-27 FESA-64 (fes-ai#107): Advanced opens by itself in three cases: a link asked for the key, the saved key isn't working, or there is no key at all for chat to use. That is decided when the page opens, so a key that starts working doesn't close the section on someone reading it.
+- 2026-12-27 FESA-64 (fes-ai#107): On a touch screen the cursor isn't put in the field, because the keyboard would cover the page before the person has a key to paste.
+- 2026-12-27 FESA-64 (fes-ai#107): The Advanced card is shared (`components/ui/disclosure.tsx`), so the new Integrations page can use the same one.
+- 2026-12-27 FESA-55 (fes-ai#94): The pages reuse `SignInPanel` and `SignUpPanel` as they are. A change to either form shows up in the window and on the page.
+- 2026-12-27 FESA-55 (fes-ai#94): `/login` and `/signup` redirect instead of showing a second copy.
+- 2026-12-27 FESA-55 (fes-ai#94): After signing in, people land on the home page. Nothing links to these pages with an address to return to, so there is no "return to" yet.
+- 2026-12-27 FESA-55 (fes-ai#94): The card sits about 7 px left of centre where scrollbars take up space. The home and request pages do the same, because `globals.css` reserves room for the scrollbar on every page.
+- 2026-12-27 FESA-35 (fes-ai#47): No "slide a lid over the pan" step: that is advice for a small pan fire at home, and it means going up to the fire. OSHA's restaurant steps start with the alarm, the fire department and the hood system.
+- 2026-12-27 FESA-35 (fes-ai#47): 15 to 20 minutes for every burn: the Red Cross says 5 to 20 for a heat burn and at least 15 for an electrical or chemical one, so one number fits all of them.
+- 2026-12-27 FESA-35 (fes-ai#47): "Water on the fire", not "on it": when a cook is burned too, "it" could be read as the burn, which does need water.
+- 2026-12-27 FESA-35 (fes-ai#47): Getting out comes before CPR only when there is a sign of gas, refrigerant, fire or carbon monoxide: almost every kitchen has gas equipment, and a collapse can be a cardiac arrest, where every minute without CPR counts.
+- 2026-12-27 FESA-35 (fes-ai#47): New rules go after rule 5: tests and rule 6 itself refer to the existing numbers, so those stay the same.
+- 2026-12-27 FESA-35 (fes-ai#3): Word limits of 150, and 80 under cards: "short" had no number, so I picked these. Both are set in `ANSWER_SHAPE`.
+- 2026-12-27 FESA-35 (fes-ai#3): The question form keeps its 4 steps only for making something: this matches the one-question rule without losing the form for documents and plans.
+- 2026-12-27 FESA-56 (fes-ai#43): A hook in the app shell, not a component: it draws nothing, and the shell only mounts for people who have access.
+- 2026-12-27 FESA-56 (fes-ai#43): Report again only when the timezone or locale changed since this tab's last report, so switching tabs costs nothing.
+- 2026-12-27 FESA-31 (fes-ai#40): Fixed weak spots don't fail the test. Otherwise a PR that improves answers would turn red until its author edited this list.
+- 2026-12-27 FESA-31 (fes-ai#40): When a reply's wording is unclear, the check flags it. Someone reads a false alarm. Bad advice that slips through can hurt someone.
+- 2026-12-27 FESA-31 (fes-ai#40): Real replies aren't graded yet. That comes next, because it uses the reply limits in #3.
+- 2026-12-27 FESA-31 (fes-ai#40): The questions come from what the app is for. None are from real chats.
+- 2026-12-27 FESA-22 (fes-ai#78): The browser jobs build the app from scratch. Reusing Next's build cache was about 25 seconds faster, but it can put the previous build's CSS in the new one (fes-ai#101).
+- 2026-12-27 FESA-22 (fes-ai#78): The Bun download cache stays. Dropping it saves about 3 seconds per job, but then every run depends on the npm registry.
+- 2026-12-27 FESA-22 (fes-ai#78): Backend test files keep their isolation. Sharing it would save up to 20 seconds more, but 11 to 15 tests fail that way.
