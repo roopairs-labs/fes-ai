@@ -1,5 +1,6 @@
 "use client";
 
+import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import {
   IconAlertCircleFilled,
   IconArrowRight,
@@ -33,6 +34,22 @@ export function describeError(
 ): string {
   return (
     error?.longMessage || error?.message || "Something went wrong. Try again."
+  );
+}
+
+/** Why a Clerk call didn't go through, or null when it did. With no
+ *  connection Clerk reports no error at all, so the browser is asked too. */
+export function failureOf(error: Parameters<typeof describeError>[0]): string | null {
+  if (navigator.onLine === false) return "You're offline. Check your connection and try again.";
+  return error ? describeError(error) : null;
+}
+
+/** Whether Clerk refused an address because it already has an account. */
+export function isEmailTaken(error: Error | null): boolean {
+  return (
+    error !== null &&
+    isClerkAPIResponseError(error) &&
+    error.errors[0]?.code === "form_identifier_exists"
   );
 }
 

@@ -1,30 +1,30 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { IconLoader2 } from "@tabler/icons-react";
 
 import { FesLogo } from "@/components/fes-logo";
 import { Button } from "@/components/ui/button";
 import {
-  displayInviteEmail,
   inviteFace,
-  ROLE_LABELS,
+  inviteLine,
   type InviteAction,
   type InvitePreview,
   type InviteState,
 } from "@/lib/team-access";
 
-export type AuthPanel = "sign-in" | "sign-up";
-
 /* The invite page's face for each state, presentational so tests render
-   every one. invite-accept.tsx supplies the state and the handlers. */
+   every one. invite-accept.tsx supplies the state, the handlers and the
+   forms. */
 export function InviteCard({
   state,
   preview,
   signedIn = false,
   accountEmail = null,
-  confirmed = true,
-  busy = false,
+  joining = false,
+  offline = false,
   error = null,
+  children,
   onAccept,
   onSignIn,
   onSignOut,
@@ -36,25 +36,30 @@ export function InviteCard({
   signedIn?: boolean;
   /** The signed-in person's own email. */
   accountEmail?: string | null;
-  /** False while Accept can't work yet: Convex hasn't confirmed the sign-in. */
-  confirmed?: boolean;
-  busy?: boolean;
+  joining?: boolean;
+  /** No connection: joining waits for it. */
+  offline?: boolean;
   error?: string | null;
+  /** The forms, for a valid invite opened signed out. */
+  children?: ReactNode;
   onAccept: () => void;
-  /** Opens the auth dialog on this panel. */
-  onSignIn: (panel: AuthPanel) => void;
+  onSignIn: () => void;
   onSignOut: () => void;
   onContinue: () => void;
   onRetry?: () => void;
 }) {
   const face =
-    state === "loading" || state === "ready" || state === "sign_in"
+    state === "loading" ||
+    state === "sign_in" ||
+    state === "confirming" ||
+    state === "ready" ||
+    state === "accepted"
       ? null
-      : inviteFace(state, { signedIn, accountEmail });
+      : inviteFace(state, { signedIn, accountEmail, invitedEmail: preview?.email });
   const actions: Record<InviteAction, { label: string; onPress?: () => void }> = {
     open: { label: "Open FES AI", onPress: onContinue },
     home: { label: "Go to FES AI", onPress: onContinue },
-    sign_in: { label: "Sign in", onPress: () => onSignIn("sign-in") },
+    sign_in: { label: "Sign in", onPress: onSignIn },
     switch_account: { label: "Switch account", onPress: onSignOut },
     retry: { label: "Retry", onPress: onRetry },
   };
@@ -69,41 +74,37 @@ export function InviteCard({
             {preview && state !== "missing" && (
               <>
                 <h1 className="mt-4 text-xl font-semibold tracking-tight">Join {preview.workspaceName}</h1>
-                <dl className="mt-4 w-full divide-y divide-border rounded-lg border border-border text-left text-sm">
-                  <div className="flex justify-between gap-3 px-4 py-2.5">
-                    <dt className="text-muted-foreground">Invited email</dt>
-                    <dd data-invite-email>{displayInviteEmail(preview.email)}</dd>
-                  </div>
-                  <div className="flex justify-between gap-3 px-4 py-2.5">
-                    <dt className="text-muted-foreground">Role</dt>
-                    <dd>{ROLE_LABELS[preview.role]}</dd>
-                  </div>
-                </dl>
+                <p className="mt-1 text-sm text-balance text-muted-foreground">{inviteLine(preview)}</p>
               </>
             )}
-            {state === "ready" && (
-              <Button onClick={onAccept} disabled={busy || !confirmed} className="mt-5 h-10 w-full">
-                {busy ? "Joining" : "Accept invite"}
-              </Button>
-            )}
-            {state === "sign_in" && (
+            {state === "sign_in" && <div className="mt-5 w-full text-left">{children}</div>}
+            {(state === "confirming" || state === "ready" || state === "accepted") && (
               <>
-                <p className="mt-4 text-sm text-balance text-muted-foreground">
-                  Create an account with the invited email to join, or sign in if you already have one.
+                <Button
+                  onClick={onAccept}
+                  disabled={joining || state !== "ready"}
+                  className="mt-5 h-10 w-full"
+                >
+                  {joining && <IconLoader2 className="animate-spin" />}
+                  {joining ? "Joining" : "Accept invite"}
+                </Button>
+                <p
+                  role="status"
+                  className={joining && offline ? "mt-3 text-sm text-balance text-muted-foreground" : "sr-only"}
+                >
+                  {joining &&
+                    (offline
+                      ? "You're offline. You'll join as soon as you're back online."
+                      : `Joining ${preview?.workspaceName}`)}
                 </p>
-                <div className="mt-4 flex w-full flex-col gap-2">
-                  <Button onClick={() => onSignIn("sign-up")} className="h-10 w-full">
-                    Create account
-                  </Button>
-                  <Button variant="ghost" onClick={() => onSignIn("sign-in")} className="h-10 w-full">
-                    Sign in to accept
-                  </Button>
-                </div>
+                {accountEmail && (
+                  <p className="mt-3 text-xs break-all text-muted-foreground">Signed in as {accountEmail}</p>
+                )}
               </>
             )}
             {face && (
               <>
-                <div className="mt-4 w-full" role={state === "accepted" ? "status" : "alert"}>
+                <div className="mt-4 w-full" role="alert">
                   <h2 className="text-base font-semibold">{face.title}</h2>
                   <p className="mt-1 text-sm text-balance break-words text-muted-foreground">{face.body}</p>
                 </div>

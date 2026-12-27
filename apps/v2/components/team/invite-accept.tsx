@@ -1,28 +1,51 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ConvexError } from "convex/values";
 import { useClerk, useUser } from "@clerk/nextjs";
-import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
-import { inviteState, inviteStateForAcceptError, type InvitePreview, type InviteState } from "@/lib/team-access";
+import { AuthPanels, type AuthMode } from "@/components/auth/auth-panels";
+import { useOfflineHint } from "@/lib/connection-hint";
+import {
+  inviteState,
+  inviteStateForAcceptError,
+  teamErrorText,
+  type InvitePreview,
+  type InviteState,
+} from "@/lib/team-access";
 import { teamApi } from "@/lib/team-api";
-import { InviteCard, type AuthPanel } from "./invite-card";
+import { InviteCard } from "./invite-card";
 
-/** /invite/<token>: preview, sign in if needed, then an explicit Accept.
- *  The server checks the token, expiry and the verified email again. */
+/** /invite/<token>. Someone new makes their account here and goes straight
+ *  into the workspace; someone with an account signs in and accepts. The
+ *  server checks the token, the expiry and the confirmed email again. */
 export function InviteAccept({ token }: { token: string }) {
   const { user } = useUser();
-  return <InviteForAccount key={JSON.stringify([token, user?.id, user?.primaryEmailAddressId])} token={token} />;
+  /* Kept out here because everything below starts over with each account. */
+  const [createdUserId, setCreatedUserId] = useState<string | null>(null);
+  return (
+    <InviteForAccount
+      key={JSON.stringify([token, user?.id, user?.primaryEmailAddressId])}
+      token={token}
+      createdHere={!!user && user.id === createdUserId}
+      onCreated={setCreatedUserId}
+    />
+  );
 }
 
-function InviteForAccount({ token }: { token: string }) {
-  /* Clerk says who is signed in. Convex confirms it a moment later, and until
-     then its own answer reads as signed out. */
+function InviteForAccount({
+  token,
+  createdHere,
+  onCreated,
+}: {
+  token: string;
+  /** The account was made on this page, for this invite: no Accept to press. */
+  createdHere: boolean;
+  onCreated: (userId: string) => void;
+}) {
   const { isSignedIn, user } = useUser();
-  const { isAuthenticated } = useConvexAuth();
   const { signOut } = useClerk();
   const router = useRouter();
   const requests = useMemo<RequestForQueries>(
@@ -36,27 +59,46 @@ function InviteForAccount({ token }: { token: string }) {
     const id = setTimeout(() => setSlow(true), 8000);
     return () => clearTimeout(id);
   }, []);
+
+  const offline = useOfflineHint();
   const accept = useMutation(teamApi.acceptInvite);
+  const [accepting, setAccepting] = useState(false);
   const [accepted, setAccepted] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  /* Every opening is a new dialog, so it starts on the panel its button names
-     and not on the one the last visit ended on. */
-  const [auth, setAuth] = useState<{ opening: number; open: boolean; panel: AuthPanel }>({
-    opening: 0,
-    open: false,
-    panel: "sign-in",
-  });
   const [acceptFailure, setAcceptFailure] = useState<InviteState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<AuthMode>("sign-up");
+  /* Every opening is a new dialog, so it starts on sign-in and not on the
+     panel the last visit ended on. */
+  const [dialog, setDialog] = useState({ opening: 0, open: false });
 
   const state = inviteState({
     preview,
     signedIn: isSignedIn,
-    confirmed: isAuthenticated,
     accepted,
     unavailable: result instanceof Error || slow,
     acceptFailure,
   });
+
+  const join = useCallback(async () => {
+    setAccepting(true);
+    setError(null);
+    try {
+      await accept({ token });
+      setAccepted(true);
+      router.replace("/");
+    } catch (err) {
+      const face = inviteStateForAcceptError(err);
+      if (face) setAcceptFailure(face);
+      else setError(teamErrorText(err, "Couldn't accept. Try again."));
+    } finally {
+      setAccepting(false);
+    }
+  }, [accept, router, token]);
+
+  const joinsItself = createdHere && state === "ready";
+  useEffect(() => {
+    if (joinsItself) void join();
+  }, [joinsItself, join]);
 
   return (
     <>
@@ -65,32 +107,28 @@ function InviteForAccount({ token }: { token: string }) {
         preview={preview}
         signedIn={isSignedIn}
         accountEmail={user?.primaryEmailAddress?.emailAddress}
-        confirmed={isAuthenticated}
-        busy={busy}
+        joining={accepting || accepted || (createdHere && !error)}
+        offline={offline}
         error={error}
-        onAccept={() => {
-          setBusy(true);
-          setError(null);
-          accept({ token })
-            .then(() => setAccepted(true))
-            .catch((err: unknown) => {
-              const face = inviteStateForAcceptError(err);
-              if (face) setAcceptFailure(face);
-              else setError(err instanceof ConvexError && typeof err.data?.message === "string"
-                ? err.data.message : "Couldn't accept. Try again.");
-            })
-            .finally(() => setBusy(false));
-        }}
-        onSignIn={(panel) => setAuth(({ opening }) => ({ opening: opening + 1, open: true, panel }))}
+        onAccept={() => void join()}
+        onSignIn={() => setDialog(({ opening }) => ({ opening: opening + 1, open: true }))}
         onSignOut={() => void signOut({ redirectUrl: `/invite/${encodeURIComponent(token)}` })}
         onContinue={() => router.push("/")}
         onRetry={() => window.location.reload()}
-      />
+      >
+        {/* Nothing to do when a form is done: this page follows who is signed in. */}
+        <AuthPanels
+          mode={mode}
+          onModeChange={setMode}
+          onDone={() => {}}
+          invitedEmail={preview?.email}
+          onCreated={onCreated}
+        />
+      </InviteCard>
       <AuthModal
-        key={auth.opening}
-        open={auth.open}
-        initialMode={auth.panel}
-        onOpenChange={(open) => setAuth((prev) => ({ ...prev, open }))}
+        key={dialog.opening}
+        open={dialog.open}
+        onOpenChange={(open) => setDialog((prev) => ({ ...prev, open }))}
       />
     </>
   );

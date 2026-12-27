@@ -7,18 +7,18 @@ import {
   accessGate,
   assignableRoles,
   canRemoveMember,
-  displayInviteEmail,
+  inviteFace,
+  inviteLine,
   inviteState,
   inviteStateForAcceptError,
   isAccessError,
   isGateExempt,
   lockedReason,
-  maskEmail,
-  isInvitePath,
   signUpSubtitle,
   threadIdFromPath,
   teamErrorText,
   type AccessMe,
+  type InvitePreview,
   type TeamMemberRow,
 } from "./team-access";
 
@@ -117,12 +117,25 @@ describe("team role rules", () => {
 });
 
 describe("invite states", () => {
-  const preview = { workspaceName: "Acme", email: "j*****@acme.com", role: "member" as const, status: "valid" };
+  const preview: InvitePreview = {
+    workspaceName: "Acme",
+    inviterName: "Dana Ortiz",
+    email: "jordan@acme.com",
+    role: "member",
+    status: "valid",
+    viewer: "invited",
+  };
   test("each server status has its own face", () => {
     expect(inviteState({ preview: undefined, signedIn: false })).toBe("loading");
     expect(inviteState({ preview: undefined, signedIn: false, unavailable: true })).toBe("unavailable");
     expect(inviteState({ preview: null, signedIn: false })).toBe("missing");
-    for (const [status, face] of [["expired", "expired"], ["accepted", "used"], ["used", "used"], ["revoked", "revoked"]]) {
+    for (const [status, face] of [
+      ["expired", "expired"],
+      ["accepted", "used"],
+      ["used", "used"],
+      ["revoked", "revoked"],
+      ["replaced", "replaced"],
+    ]) {
       expect(inviteState({ preview: { ...preview, status }, signedIn: true })).toBe(face);
     }
   });
@@ -135,6 +148,7 @@ describe("invite states", () => {
     expect(inviteStateForAcceptError({ data: { code: "INVITE_EXPIRED" } })).toBe("expired");
     expect(inviteStateForAcceptError({ data: { code: "INVITE_USED" } })).toBe("used");
     expect(inviteStateForAcceptError({ data: { code: "INVITE_REVOKED" } })).toBe("revoked");
+    expect(inviteStateForAcceptError({ data: { code: "INVITE_REPLACED" } })).toBe("replaced");
     expect(inviteStateForAcceptError(new Error("network"))).toBeNull();
     expect(inviteState({ preview, signedIn: true, accepted: true })).toBe("accepted");
   });
@@ -147,31 +161,45 @@ describe("invite states", () => {
       inviteState({ preview: { ...preview, status }, signedIn: undefined, unavailable });
     expect(face("expired")).toBe("expired");
     expect(face("revoked")).toBe("revoked");
+    expect(face("replaced")).toBe("replaced");
     for (const status of ["valid", "used"]) {
       expect(face(status)).toBe("loading");
       expect(face(status, true)).toBe("unavailable");
     }
   });
-  test("signed in but never confirmed: ends on a retry, not on an Accept that can't work", () => {
-    const waiting = { preview, signedIn: true, confirmed: false };
-    expect(inviteState(waiting)).toBe("ready");
-    expect(inviteState({ ...waiting, unavailable: true })).toBe("unavailable");
-    expect(inviteState({ ...waiting, confirmed: true, unavailable: true })).toBe("ready");
+  test("signed in with another account: says so before Accept is pressed", () => {
+    expect(inviteState({ preview: { ...preview, viewer: "other" }, signedIn: true })).toBe("wrong_email");
   });
-  test("an already masked email is shown as sent", () => {
-    expect(displayInviteEmail("jo***@acme.com")).toBe("jo***@acme.com");
-    expect(displayInviteEmail("jordan@acme.com")).toBe("jo***@acme.com");
+  test("signed in, but the server doesn't know the email yet: waits, then says what is slow", () => {
+    const waiting = (viewer: InvitePreview["viewer"], unavailable = false) =>
+      inviteState({ preview: { ...preview, viewer }, signedIn: true, unavailable });
+    expect(waiting("signed_out")).toBe("confirming");
+    expect(waiting("confirming")).toBe("confirming");
+    expect(waiting("signed_out", true)).toBe("unavailable");
+    expect(waiting("confirming", true)).toBe("unconfirmed");
+    expect(waiting("invited", true)).toBe("ready");
+  });
+  test("right after signing out, the server's last answer doesn't count", () => {
+    expect(inviteState({ preview, signedIn: false })).toBe("sign_in");
+  });
+  test("says who invited you, and as what", () => {
+    expect(inviteLine(preview)).toBe("Dana Ortiz invited you to join as a member.");
+    expect(inviteLine({ inviterName: "Dana Ortiz", role: "admin" })).toBe("Dana Ortiz invited you to join as an admin.");
+    expect(inviteLine({ inviterName: null, role: "owner" })).toBe("You're invited to join as an owner.");
+  });
+  test("a wrong account is told both addresses, once they are known", () => {
+    const body = (over: { accountEmail?: string | null; invitedEmail?: string }) =>
+      inviteFace("wrong_email", { signedIn: true, ...over }).body;
+    expect(body({ accountEmail: "me@home.test", invitedEmail: "jordan@acme.com" })).toBe(
+      "You're signed in as me@home.test, and this invite is for jordan@acme.com. Switch accounts, or ask for an invite to the email you use.",
+    );
+    expect(body({ accountEmail: null })).toMatch(/^This invite is for a different email\./);
   });
   test("access errors are recognized by code or message", () => {
     expect(isAccessError({ data: { code: "NOT_A_MEMBER" }, message: "x" })).toBe(true);
     expect(isAccessError(new Error("[CONVEX Q] Your account does not have access yet."))).toBe(true);
     expect(isAccessError({ data: { code: "FORBIDDEN" } })).toBe(false);
     expect(isAccessError(new Error("timeout"))).toBe(false);
-  });
-  test("masks the invited email", () => {
-    expect(maskEmail("jordan@acme.com")).toBe("jo***@acme.com");
-    expect(maskEmail("j@acme.com")).toBe("j***@acme.com");
-    expect(maskEmail("bad")).toBe("***");
   });
   test("reads the thread id off a thread URL only", () => {
     expect(threadIdFromPath("/thread/abc")).toBe("abc");
@@ -202,18 +230,4 @@ describe("sign-up subtitle", () => {
   test("before the mode loads it never promises instant access", () => {
     expect(signUpSubtitle(undefined)).toBe("Create your account, then request beta access.");
   });
-
-  test("an invite link says how to join instead of asking for beta access", () => {
-    for (const mode of ["invite_only", "public", undefined] as const) {
-      expect(signUpSubtitle(mode, true)).toBe("Use the email you were invited with to join the team.");
-    }
-  });
-
-  test("only invite links count as invite paths", () => {
-    expect(isInvitePath("/invite/abc")).toBe(true);
-    expect(isInvitePath("/invite")).toBe(false);
-    expect(isInvitePath("/request-access")).toBe(false);
-    expect(isInvitePath(null)).toBe(false);
-  });
 });
-
