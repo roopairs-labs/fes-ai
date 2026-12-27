@@ -105,6 +105,8 @@ import type * as inference_dataFrame from "../inference/dataFrame.js";
 import type * as inference_designTasteSkill from "../inference/designTasteSkill.js";
 import type * as inference_documents from "../inference/documents.js";
 import type * as inference_finalize from "../inference/finalize.js";
+import type * as inference_fireGuard from "../inference/fireGuard.js";
+import type * as inference_fireTalk from "../inference/fireTalk.js";
 import type * as inference_generateImage from "../inference/generateImage.js";
 import type * as inference_historySearch from "../inference/historySearch.js";
 import type * as inference_html from "../inference/html.js";
@@ -382,6 +384,8 @@ declare const fullApi: ApiFromModules<{
   "inference/designTasteSkill": typeof inference_designTasteSkill;
   "inference/documents": typeof inference_documents;
   "inference/finalize": typeof inference_finalize;
+  "inference/fireGuard": typeof inference_fireGuard;
+  "inference/fireTalk": typeof inference_fireTalk;
   "inference/generateImage": typeof inference_generateImage;
   "inference/historySearch": typeof inference_historySearch;
   "inference/html": typeof inference_html;

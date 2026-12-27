@@ -1,4 +1,6 @@
-import { jsonSchema, tool } from "ai";
+import { tool } from "ai";
+
+import { checkedSchema } from "./checkedSchema";
 
 const MAX_PROMPT_LENGTH = 4_000;
 
@@ -20,7 +22,7 @@ export function createGenerateImageTool({
   return tool({
     description:
       "Generate one image in the background. It appears automatically in the reply.",
-    inputSchema: jsonSchema<{ prompt: string }>({
+    inputSchema: checkedSchema<{ prompt: string }>({
       type: "object",
       properties: {
         prompt: {
@@ -34,8 +36,10 @@ export function createGenerateImageTool({
       additionalProperties: false,
     }),
     execute: async ({ prompt }) => {
-      const callIdx = callCounter++;
       const cleanPrompt = prompt.trim().slice(0, MAX_PROMPT_LENGTH);
+      // Thrown, so its card stops loading at once and the model can ask again.
+      if (!cleanPrompt) throw new Error("input.prompt must describe the picture");
+      const callIdx = callCounter++;
       try {
         await start({ prompt: cleanPrompt, callIdx });
         return {

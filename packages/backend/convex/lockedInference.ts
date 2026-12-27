@@ -26,6 +26,7 @@ import { toContentParts } from "./inference/attachments";
 import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
+import { fireReply } from "./inference/fireGuard";
 import { createPlainDashes } from "./inference/plainDashes";
 import {
   endedCutShort,
@@ -393,6 +394,17 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         ? { t: "error", message: LOCKED_PAGE_OUT_OF_DATE }
         : { t: "settled" };
     return withCors(new Response(line(event), { status: 409 }));
+  }
+
+  // Smoke or fire gets our own words and no model, ahead of the key and plan
+  // checks below. The tab seals them like any other reply.
+  const emergency = fireReply(messages.at(-1)?.content ?? "");
+  if (emergency) {
+    const events: TurnEvent[] = [
+      { t: "delta", v: emergency },
+      { t: "done", outputTokens: 0, durationMs: 0 },
+    ];
+    return withCors(new Response(events.map(line).join(""), { status: 200 }));
   }
 
   // Anything that stops the turn before it starts settles the message row
