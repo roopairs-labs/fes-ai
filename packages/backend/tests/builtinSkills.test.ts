@@ -135,6 +135,12 @@ test("the brand table covers the top brands, each on its own domain", () => {
   for (const url of brandResourceUrls()) expect(parts).toContain(url);
 });
 
+test("a brand's service link opens a page to find someone on, not a request form", () => {
+  for (const { brand, serviceLocator } of BRAND_RESOURCES) {
+    expect({ brand, isForm: /request/i.test(serviceLocator ?? "") }).toEqual({ brand, isForm: false });
+  }
+});
+
 test("the allowlist rejects other hosts and plain http", () => {
   expect(isAllowedManufacturerUrl("https://www.truemfg.com/support/parts/")).toBe(true);
   expect(isAllowedManufacturerUrl("http://www.truemfg.com/")).toBe(false);
@@ -167,6 +173,12 @@ test("finding a part takes one question at a time, and none when the part is alr
   expect(plate).toMatch(/^1\. Ask for the data plate/);
   expect(part).toMatch(/once you have the data plate, or they can't get it, ask one question if you still can't tell which part they need/i);
   expect(part).toMatch(/photo of the old part that shows any number printed on it\? If they can't, ask what the part does\.$/);
+});
+
+test("asked for a part by name, the stores come first and the one question goes under them", () => {
+  const [before, steps] = findBuiltinSkill("Finding parts")!.instructions.split("Steps:\n");
+  expect(before).toMatch(/ask to find, price or buy a part they name[^.]*start with step 6 and the words they typed\. Then ask your one question[^.]*under the results\./);
+  expect(steps).toMatch(/^6\. When they want to find, price or buy the part, search the stores\./m);
 });
 
 test("the prompt lists the built-ins and tells the model when to load them", () => {

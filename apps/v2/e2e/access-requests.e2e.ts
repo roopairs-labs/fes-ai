@@ -1,9 +1,18 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
-import { PERSON_COOKIE, personCookie } from "./support/clerk-browser";
 import { expect, test } from "./support/fixtures";
-import { PLATFORM_ADMIN_ID } from "./support/people";
-import { baseURL } from "./support/server";
+import type { Person } from "./support/people";
+
+const REQUESTS = "/settings/access-requests";
+
+/** Asks for access as whoever is signed in. */
+async function ask(page: Page, fields: Record<string, string>) {
+  await page.goto("/");
+  const form = page.getByRole("form", { name: "Request access" });
+  for (const [label, value] of Object.entries(fields)) await form.getByLabel(label).fill(value);
+  await form.getByRole("button", { name: "Request access" }).click();
+  await expect(page.getByRole("heading", { name: "Request received" })).toBeVisible();
+}
 
 /** An element's letters from left to right, line by line, the way the eye
  *  reads them. */
@@ -27,18 +36,34 @@ const asDrawn = (element: Locator) =>
       .join("");
   });
 
-test("an address reads as it's written, next to a name in any alphabet", async ({ context, page, signIn }) => {
+test("an address reads as it's written, next to a name in any alphabet", async ({ page, signIn }) => {
   const { email } = await signIn({ seat: "none", firstName: "24dana", lastName: "Ortiz" });
-  await page.goto("/");
-  const form = page.getByRole("form", { name: "Request access" });
-  await form.getByLabel("Name").fill("דנה אורטיז");
-  await form.getByRole("button", { name: "Request access" }).click();
-  await expect(page.getByRole("heading", { name: "Request received" })).toBeVisible();
-
-  const staff = { id: PLATFORM_ADMIN_ID, firstName: "Pat", lastName: "Lee", email: "pat@example.com", workspaceId: null };
-  await context.addCookies([{ name: PERSON_COOKIE, value: personCookie(staff), url: baseURL }]);
-  await page.goto("/team");
+  await ask(page, { Name: "דנה אורטיז" });
+  await signIn({ seat: "platform-admin" });
+  await page.goto(REQUESTS);
   const card = page.locator(`[data-request="${email}"]`);
   await expect(card).toBeVisible();
   expect(await asDrawn(card)).toContain(email);
+});
+
+test("deciding by keyboard moves on to the next request, named for the person", async ({ page, signIn }) => {
+  const bea = await signIn({ seat: "none", firstName: "Bea", lastName: "Kim" });
+  await ask(page, { Company: "Bea Foods" });
+  const dee = await signIn({ seat: "none", firstName: "Dee", lastName: "Cruz" });
+  await ask(page, { Company: "Dee Foods" });
+  await signIn({ seat: "platform-admin" });
+  await page.goto(REQUESTS);
+  const from = ({ firstName, lastName, email }: Person) =>
+    page.getByRole("group", { name: `${firstName} ${lastName} ${email}`, exact: true });
+
+  await from(dee).getByRole("button", { name: "Deny" }).press("Enter");
+  await expect(from(dee)).toHaveCount(0);
+  /* People from other tests can be waiting too, so the next one is anybody. */
+  const here = page.locator(":focus");
+  await expect(here).toHaveRole("group");
+  await expect(here).toHaveAccessibleName(/@example\.com$/);
+
+  await from(bea).getByRole("button", { name: "Approve as owner" }).press("Enter");
+  await expect(from(bea)).toHaveCount(0);
+  await expect(here).toHaveText(/@example\.com|No requests waiting\./);
 });

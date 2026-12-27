@@ -1,14 +1,15 @@
 import { expect, test } from "@playwright/test";
 
-/* Connectors and Integrations left Settings for the Integrations page, and
-   the store's skills went the other way. Bookmarks, shared links and a
-   vendor's sign-in page still hold the old addresses. */
+/* Connectors and Integrations left Settings for the Integrations page. The
+   store's skills and the Team page went the other way. Bookmarks, shared
+   links and a vendor's sign-in page still hold the old addresses. */
 
 const MOVED = {
   "/settings/connectors": "/integrations",
   "/settings/integrations": "/integrations",
   "/settings?section=mcp-servers": "/integrations?section=mcp-servers",
   "/integrations?s=skill-id": "/settings/skills?s=skill-id",
+  "/team": "/settings/members",
 };
 
 for (const [from, to] of Object.entries(MOVED)) {

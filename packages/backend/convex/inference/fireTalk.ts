@@ -2,7 +2,7 @@
    fireGuard.ts. Every pattern sees the message through plain(): lower case, no
    accents, no Markdown, a full stop for each line break. */
 
-function plain(text: string): string {
+export function plain(text: string): string {
   return text
     .normalize("NFC")
     .replace(/(?<!\p{L})s\u00ed(?!\p{L})/giu, "yes") // "sí" is yes and "si" is if
@@ -68,7 +68,7 @@ const THREAT =
 const BEFORE_THREAT = "(?:(?:any|a|of|visible|actual|real|open|signs? of|see|seeing|nada de|ningun|ninguna) )*";
 /** "No smoke or flames", "it isn't smoking", "sin humo ni chispas". */
 const NOT_THERE = new RegExp(
-  "\\b(?:no|not|\\w*n't|(?:ca|wo|do|does|did|is|are|was|were|have|has|ai)nt|never|without|zero|nothing|(?:nobody|no one)(?: has| have)?|sin|ni|nada de)" +
+  "\\b(?:no|not|\\w*n't|(?:ca|wo|do|does|did|is|are|was|were|have|has|ai)nt|never|without|zero|nothing(?:'?s)?|(?:nobody|no one)(?: has| have)?|sin|ni|nada de)" +
     "(?: (?:see|sees|seeing|seen|saw|have|notice|noticed|think (?:it'?s|there'?s|that'?s)|hay|veo|vemos|sale|se ve|tiene|echa|saca|esta|se esta|es|hubo|vi))? " +
     BEFORE_THREAT + THREAT +
     "(?:(?:,| or| and| nor|/|,? no|,? ni|,? o|,? y|,? sin)+ (?:hay )?" + BEFORE_THREAT + THREAT + ")*(?! (?:any ?more|now)\\b)",
@@ -100,7 +100,7 @@ const FOOD =
   /\b(?:food|breads?|pizzas?(?! ovens?)|cookies|toast|buns?|bagels?|fries|rice|meat|chicken|steaks?|burgers?|patt(?:y|ies)|pancakes?|eggs?|cakes?|crusts?|pies?|pastr\w*|croissants?|sauces?|soup|beans|cheese|sugar|caramel|butter|garlic|onions?|roux|coffee|milk|cream|wings?|bacon|fish|shrimp|tortillas?|fajitas?|nuts|edges|bottoms?|tops?)\b|\beverything\b.*\b(?:oven|toaster|griddle|grill|broiler|deck|salamander)\b/;
 /** Something burning that isn't dinner, a smell, a burner or an arm. */
 const BURNING =
-  /\b(?:is|are|it'?s|'s|was|started|still|keeps?)(?: (?:actually|literally|now|still))* burning\b(?=[^a-z]*$|[.,;!?]| (?:in|inside|under|behind|by|near|at|now|right|bad|badly|outside|up (?:there|in)|out (?:back|front|side|of)|and|but|help|what|do|from|over|above|next|real|again|please|on (?!one|both|the (?:left|right|bottom|top|edges|outside|inside)))\b)/g;
+  /\b(?:is|are|it'?s|'s|was|started|still|keeps?)(?: (?:actually|literally|now|still)){0,3} burning\b(?=[^a-z]*$|[.,;!?]| (?:in|inside|under|behind|by|near|at|now|right|bad|badly|outside|up (?:there|in)|out (?:back|front|side|of)|and|but|help|what|do|from|over|above|next|real|again|please|on (?!one|both|the (?:left|right|bottom|top|edges|outside|inside)))\b)/g;
 const NOT_BURNING =
   /\b(?:smel\w*|odou?r|stink\w*|whiff|eyes?|hands?|arms?|fingers?|faces?|mouth|nose|lungs?|chest|heart|legs?|foot|feet|skin|throat|spill\w*|splash\w*|chemicals?|cleaner|degreaser|bleach|lye|acid|sanitizer|candles?|huel\w*|olor)\b|\b(?:pilots?|burners?|elements?|bulbs?)(?: light)? (?:is|are|was|keeps?|still)\b/;
 const NOT_BURNING_ES =
@@ -211,6 +211,81 @@ const BACK_AGAIN = new RegExp("\\b" + BOTH + "\\b[^.?!]{0,60}\\b(?:started (?:up
 const RIGHT_NOW = /\b(?:right now|rn|currently|as we speak|asap|hurry|ahorita|ahora mismo)\b/;
 const NOTHING_SEEN = /\b(?:there'?s|is|see|saw|found) (?:none|nothing)\b|\b(?:don'?t|do not|can'?t|didn'?t) (?:see|find) any(?:thing)?\b|\bno (?:veo|encuentro) nada\b/;
 const CLAUSE = /[,;:()]+|\b(?:also|and|then|plus|y|tambien|entonces|luego)\b/;
+
+/** Sparks from equipment, not from the igniter of a burner. */
+const SPARKS = /\b(?:spark(?:s|ed|ing|y)?|arcing|chi[sz]p(?:a|as|azos?|ea\w*))\b/;
+const IGNITER = /\b(?:ignit\w*|pilots?|burners?|click\w*|encendedor|piloto|quemador\w*)\b/;
+const SHOCK = /\b(?:shock(?:ed|s|ing)?|zapp?(?:ed|s|ing)?|electrocut\w*|toques? electricos?|le dio (?:un )?toques?|corrientazo)\b/;
+export const speaksOfShock = (text: string) => SHOCK.test(plain(text));
+
+/** Food, sayings and staff, which no answer about a breaker has to fear. */
+const NOT_THE_TOPIC =
+  /\bholy smokes?\b|\bsmok(?:e)?y (?:flavou?r|paprika|taste|bacon|sauce|eye)\b|\bsmok(?:e|ed|ing) (?:our|my|your|their|a|an|the)? ?(?:own )?(?:salmon|brisket|bacon|meats?|ribs?|turkey|pork|fish|cheese|sausages?|chicken|wings?|old fashioned|cocktails?|drinks?)\b|\bflam(?:ing|in'?) hot\b|\bfire (?:wings?|noodles?|glass|tables?|sauce|salsa|truck|anyone|vs)\b|\bchicago fire\b|\bsmokey the bear\b|\bchispas de chocolate\b|\b(?:le doy|dar) fire\b|\barde (?:la|el|los|las) (?:mano|brazo|cara|ojos|piel)\w*\b|\bfires at \d|\b(?:over|on|at) (?:a )?(?:low |high |medium |open |slow )?fire\b(?! (?:in|on|at|from|behind|under|inside)\b)(?<!\b(?:is|its|it's|caught|are) on fire)|\bturn the fire (?:down|up)\b|\b(?:fire|lumbre|fuego)\b (?:[\w'-]+ ){0,4}?(?:yellow|orange|blue|amarill\w|low|weak|strong enough|too high|keeps going out|goes out|stay lit|bajo)\b|\bsparks? but no (?:fire|flames?)\b|\b(?:hornilla|quemador|estufa) no da lumbre\b|\bfire (?:someone|somebody|an? (?:employee|cook|server|person))\b|\b(?:furnace|heater|boiler|burners?|it|unit|oven) (?:fires?|won'?t fire|doesn'?t fire)\b/g;
+
+/** Worries, habits, ventilation and names: smoke or fire as a subject. */
+const ONLY_A_TOPIC =
+  /\b(?:prevent\w*|worr(?:y|ied)|afraid|avoid|make sure|complain\w*|could (?:this|it|that|lint|an?|the)|don'?t want|what should (?:my|our|the|we|i)\b.*\bin a|ventilat\w*|ventless|makeup air|(?:hood|filter|purifier|fan) (?:for|that)|exhaust|remove smoke|smell out|no more smoke|during (?:rush|service)|(?:is|are|place|restaurant|bar) (?:called|named)|instagram|article|tickets|e-?mail|cooked over|patio|looks like smoke|dry ice)\b/;
+
+/** "Burning" about dinner, a smell, a burner or a tired team. */
+const BURNS_SOMETHING_ELSE = new RegExp(
+  "\\bburn\\w* (?:smell|odou?r|plastic smell|out|through|calories|question|wood|hot|up|too|cash|fuel|fuses|gas|oil|yellow|orange|blue|on one side|the edges|pancakes|cakes|steaks|waffles|burgers|(?:the |my |our |all |its |every ?\\w* )*(?:food|toast|bread|pizzas?|buns?|bagels?|everything|sauces?|cookies|rice|meat|patties))\\b|" +
+    "\\b(?:smell\\w*|odou?r|stink\\w*|huele\\w*|olor)\\b[^.?!]{0,25}\\b(?:burn\\w*|quem\\w*)|\\b(?:wood|slow|clean)[- ]burn\\w*|" +
+    "\\b(?:pilots?|burners?|flames?|candles?|bulbs?|elements?)(?: light)? (?:(?:is|are|was|keeps?|not|isn'?t|still) )*burn\\w*|" +
+    "\\b(?:food|breads?|pizzas?|cookies|toast|buns?|bagels?|fries|rice|meat|chicken|steaks?|burgers?|patt(?:y|ies)|pancakes?|eggs?|cakes?|crusts?|pies?|sauces?|soup|beans|cheese|sugar|caramel|butter|garlic|onions?|coffee|milk|edges|bottoms?|tops?)\\b[^.?!]{0,15}\\bburn\\w*",
+  "g",
+);
+const ON_SOMEONE =
+  /\b(?:eyes?|hands?|arms?|fingers?|faces?|mouth|nose|lungs?|chest|legs?|foot|feet|skin|throat|spill\w*|splash\w*|chemicals?|cleaner|degreaser|bleach|lye|acid|sanitizer)\b/;
+const BURNS = /\bburnin(?:g|'|\b)|\bembers?\b|\bengulfed\b|\bglowing\b|\b(?:wir\w*|cords?|plugs?|outlets?|panel|plastic|insulation|cables?)\b.{0,40}\bmelting\b|\bmelting\b.{0,20}\b(?:wir\w*|cords?|plugs?|outlets?|panel|plastic|insulation)\b|\bhaz[ey] (?:in|inside|everywhere|and|here|smoke)\b|\b(?:with|of) haze\b|\bquemando\b|\bardiendo\b|\bfl(?:maes|aems|ams|amse)\b|\bfalmes\b|\bignited\b|\bfueguito\b/;
+const CAUGHT_ES = new RegExp("\\b" + CATCHES_FIRE + "\\b.{0,60}\\bprend(?:id[oa]s?|io|ieron)\\b|\\bse (?:nos |me )?prendi(?:o|eron)\\b.{0,120}\\bapag\\w+");
+/** A sign that it is going on as they write. */
+const HAPPENING =
+  /\b(?:right now|rn|just now|happening|as we speak|ahorita|ahora mismo|911|evacuat\w*|spreading|hurry|ayuda|rapido|bomberos|billow\w*|pouring|shooting|growing|creciendo|fill(?:ing|s) up|everywhere|getting (?:bigger|darker|worse|thicker)|still (?:[\w'-]+ ){0,2}(?:smok\w*|going|hot|there|coming|on fire|glowing)|(?:everyone|we|we'?re|i'?m|all|guests) (?:[\w'-]+ ){0,3}outside|(?:is|are|its|it'?s|'s|esta|estan) (?:still |now |already |actually |literally )?(?:on f(?:ire+|ier|yre)|in flames|en llamas|smoking)|blowing|coming (?:out|from|through|up)|comin|into the|se ve|ya (?:llega|agarr\w*|va)|i see|glowing)\b/;
+
+/** "We're on fire" and "going up in flames": a great night, or a real one. Sales
+ *  and wings are only ever a great night. */
+const ON_FIRE =
+  /(?<!\b(?:(?:we|they|i|he|she) (?:were|was)|(?:sales|business|wings?|burgers?|tacos?|menu|specials?|orders?|reviews?|team|crew|staff|chef|cook|hire|catering|playlist)(?:'s| is| are| was| were| be)?)(?: so| really| just| absolutely| literally| straight)? )\b(?:on f(?:ire|ier|yre)|in flames|up in smoke|en llamas)\b/;
+
+/** What a message says about smoke or fire: "now" may be happening, "maybe"
+ *  could be a figure of speech, "cooking" is a pan or oil that smokes, "other"
+ *  is over, planned or only a topic. It leans to "now": a careful sentence too
+ *  many hurts nobody. */
+export type FireTopic = "now" | "maybe" | "cooking" | "other";
+
+export function fireTopic(text: string): FireTopic | null {
+  return literalTopic(text) ?? (ON_FIRE.test(plain(text)) && !ON_SOMEONE.test(plain(text)) ? "maybe" : null);
+}
+
+function literalTopic(text: string): FireTopic | null {
+  if (reportsFire(text)) return "now";
+  const left = threats(text.replace(/\u{1f525}/gu, " ")).replace(NOT_THE_TOPIC, " ");
+  const whole = plain(text);
+  const smokes = SMOKE.test(left);
+  const burns = CAUGHT_ES.test(left) || (!ON_SOMEONE.test(whole) && !NOT_BURNING_ES.test(whole) && BURNS.test(left.replace(BURNS_SOMETHING_ELSE, " ")));
+  const sparks = SPARKS.test(left) && !IGNITER.test(whole) && !SHOCK.test(whole);
+  if (!smokes && !FIRE.test(left) && !burns && !sparks) return null;
+  if (smokes && !FIRE.test(left) && !burns && !sparks && COOKING.test(whole) && !HIDDEN.test(whole)) return "cooking";
+  if (burns) return "now";
+  if (COOKS_WITH_SMOKE.test(whole) && !WIRED.test(whole) && !ABLAZE.test(left)) return null;
+  if (HAPPENING.test(whole)) return "now";
+  const isOver = left
+    .split(/[.?!]+/)
+    .filter((sentence) => SMOKE.test(sentence) || FIRE.test(sentence) || SPARKS.test(sentence))
+    .every((sentence) => SUPPOSED.test(sentence) || HABIT.test(sentence) || NOT_HERE.test(sentence.replace(/\bthink i saw\b|\bthere was (?:smoke|fire|flames)\b/g, "saw")));
+  return isOver || ONLY_A_TOPIC.test(whole) ? "other" : "now";
+}
+
+const FIRE_CREW = /\b(?:fire (?:dept|department|marshall?|crew|chief|guys|fighters?|inspector)|firefighters?|fd|inspector|bomberos)\b/;
+const ALL_CLEAR =
+  /\b(?:clear(?:ed)?|safe|ok|okay|(?:said|says?|told us|let us) (?:it'?s|its|it is|it was|we can|we'?re|we could|go|back)|finished|done|left|dejaron|dicen|seguro|permiso|terminaron|se fueron|visto bueno)\b/;
+const NOT_CLEAR =
+  /\b(?:not|\w+n't|(?:is|was|are|has|have|does|did|ca|wo|do)nt|never|no|nobody|how|wait\w*|min|minutes|soon|tell|ask|think|guess|can i|til|till|until|before|once|when|if|still|again|yet|did|has|have they|aun|todavia|hasta|cuando|sigue|otra vez)\b/;
+/** Whether they say that the fire department has been and it's safe. Their own
+ *  word for it, or a question, isn't enough. */
+export const saysAllClear = (text: string) =>
+  FIRE_CREW.test(plain(text)) &&
+  (plain(text).match(/[^.?!,;]+[.?!,;]*/g) ?? []).some((clause) => ALL_CLEAR.test(clause) && !NOT_CLEAR.test(clause) && !clause.includes("?"));
 
 /** Whether someone clearly reports smoke or fire in front of them. */
 export const reportsFire = (text: string): boolean =>

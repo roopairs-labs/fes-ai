@@ -23,3 +23,21 @@ export const DIRECTION_MARKS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
 export function plainLine(raw: string): string {
   return raw.replace(DIRECTION_MARKS, "").replace(/\s+/g, " ").trim();
 }
+
+/** UNSEEN, without the joiners and variation marks that Persian and Sinhala
+ *  words and many emoji are spelled with. */
+const UNSEEN_IN_A_NAME =
+  /(?![\u200C\u200D\p{Variation_Selector}])[\p{Default_Ignorable_Code_Point}\p{Cf}\uFFFC]|(?!\s)\p{Cc}/gu;
+
+/** A file's name on one plain line, the same on screen as on disk. Empty when
+ *  nothing is left of it. */
+export function fileNameLine(raw: string): string {
+  const name = raw.split(/[\\/]/).pop()!;
+  return name
+    .replace(/[\u2800\u{1D159}]/gu, " ")
+    .replace(UNSEEN_IN_A_NAME, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[<>:"|?*]/g, "-")
+    .replace(/[. \u200C\u200D]+$/, "");
+}

@@ -3,13 +3,17 @@ import { answerPictures } from "./pictures";
 /* OpenRouter's side of a chat: replies a test wrote, streamed the way
    OpenRouter streams them. It also says whether a key works. */
 
-export type Step =
+export type Step = {
+  /** How long the model takes to answer, in milliseconds. */
+  wait?: number;
+} & (
   /** Text for the person to read. */
   | { text: string }
   /** A tool call. The reply goes on to its next step once the tool answers. */
   | { tool: string; input: Record<string, unknown> }
   /** OpenRouter refusing the request with this HTTP status. */
-  | { status: number; message: string };
+  | { status: number; message: string }
+);
 
 export type Reply = {
   /** The message this answers, or a part of it no other test sends. */
@@ -49,15 +53,24 @@ export async function answerModel(request: Request): Promise<Response> {
     return Response.json({ id: "gen-e2e", model, choices: [{ message: { role: "assistant", content } }] });
   }
 
-  const step = messages.slice(asked + 1).filter(({ role }) => role === "assistant").length;
-  return play(model, reply?.steps[step] ?? { text: "No test wrote a reply to this message." });
+  const answered = messages.slice(asked + 1).filter(({ role }) => role === "assistant").length;
+  const step = reply?.steps[answered] ?? { text: "No test wrote a reply to this message." };
+  if (step.wait) await new Promise((done) => setTimeout(done, step.wait));
+  return play(model, step);
 }
 
+const checkedKeys = new Set<string>();
+
 /** A made-up key says how it fares: one with "refused" in it is turned down,
- *  one with "outage" gets no real answer, and any other works. */
+ *  one with "outage" gets no real answer, and any other works. One with both
+ *  gets no real answer the first time and is turned down after that, so no two
+ *  tests can use the same one. */
 function checkKey(key: string): Response {
-  if (key.includes("refused")) return refusal(401, "User not found.");
-  if (key.includes("outage")) return refusal(503, "OpenRouter is down.");
+  const first = !checkedKeys.has(key);
+  checkedKeys.add(key);
+  const refused = key.includes("refused");
+  if (key.includes("outage") && (first || !refused)) return refusal(503, "OpenRouter is down.");
+  if (refused) return refusal(401, "User not found.");
   return Response.json({ data: { label: "e2e" } });
 }
 
