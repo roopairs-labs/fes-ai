@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { MAX_DOCUMENT_BYTES } from "../messageLimits";
+import { failedQueuedUserRow, SHORTENED_NOTE } from "../messageQueue";
 import schema from "../schema";
 
 /* messages.typed: the person wrote this in the message box. The sending tab
@@ -107,6 +109,19 @@ describe("the typed mark", () => {
     await stop(t, threadId, assistantId);
     expect((await rowsOf(t, threadId)).at(-1)?.status).toBe("error");
     expect((await marks(t, threadId)).at(-1)).toEqual(["and this photo", true]);
+  });
+
+  test("comes off a queued message that had to be cut short", () => {
+    const failed = (content: string) =>
+      failedQueuedUserRow(
+        { threadId: "chat" as ThreadId, userId: "ann", content, typed: true },
+        { attachments: [], reply: "Too long to send." },
+        1,
+      );
+    expect(failed("a gasket")).toHaveProperty("typed", true);
+    const cut = failed("a".repeat(MAX_DOCUMENT_BYTES));
+    expect(cut.content.endsWith(SHORTENED_NOTE)).toBe(true);
+    expect(cut).not.toHaveProperty("typed");
   });
 
   test("goes into a branch, and never into someone else's copy", async () => {
