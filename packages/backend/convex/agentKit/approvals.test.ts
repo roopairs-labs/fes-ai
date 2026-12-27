@@ -329,6 +329,29 @@ describe("agent binding and fail-closed continuation (item 4)", () => {
     expect(info.mcpServers).toHaveLength(1);
   });
 
+  test("Retry on that turn keeps the agent's integrations, to ask again, but not the approval", async () => {
+    const { t, request, decide, threadId } = await setup();
+    await decide(await request());
+    const reply = (await t.run((ctx) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_role", (q) => q.eq("threadId", threadId).eq("role", "assistant"))
+        .order("desc")
+        .first(),
+    ))!;
+    await t.run((ctx) => ctx.db.patch(reply._id, { status: "error" }));
+    const redo = await t
+      .withIdentity(alice)
+      .mutation(api.messages.resetAssistantMessage, { threadId, messageId: reply._id });
+    const info = await t.query(internal.inference.getRequestForStream, {
+      streamId: redo.streamId,
+      userId: "alice",
+    });
+    expect(info.agent?.key).toBeDefined();
+    expect(info.mcpServers).toHaveLength(1);
+    expect(info.approvalContinuation).toBeUndefined();
+  });
+
   test("if the agent changes before the continuation runs, it gets no integrations", async () => {
     const { t, request, decide, threadId } = await setup();
     const approvalId = await request();

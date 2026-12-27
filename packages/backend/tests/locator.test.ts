@@ -409,6 +409,35 @@ describe("the tool", () => {
   });
 });
 
+describe("a place that cannot be found", () => {
+  const unknownPlace: Route = (u) =>
+    u.host === "api.zippopotam.us" && u.pathname !== "/robots.txt" ? new Response("{}", { status: 404 }) : null;
+
+  test("an unknown ZIP says so, instead of blaming the lookup", async () => {
+    const { deps } = harness({ routes: [unknownPlace] });
+    await expect(runLocator({ brand: "True", zip: "00000" }, deps)).rejects.toThrow(
+      "ZIP 00000 could not be located. Check the number, or give a city and state.",
+    );
+  });
+
+  test("an unknown city says so and offers the ZIP", async () => {
+    const { deps } = harness({ routes: [unknownPlace] });
+    await expect(runLocator({ brand: "True", place: "Nowhere, CA" }, deps)).rejects.toThrow(
+      "Nowhere, CA could not be located. Check the spelling, or give a ZIP.",
+    );
+  });
+});
+
+describe("the CFESA note", () => {
+  test("explains CFESA rows only when there are some", async () => {
+    const nobodyNear: Route = (u) => (u.host === "cfesa.com" ? new Response("[]") : null);
+    const some = await runLocator(TRUE_94122, harness().deps);
+    expect(some.notes.join(" ")).toContain("CFESA rows are CFESA members");
+    const none = await runLocator(TRUE_94122, harness({ routes: [nobodyNear] }).deps);
+    expect(none.notes.join(" ")).not.toContain("CFESA rows are");
+  });
+});
+
 describe("a source that could not be reached", () => {
   const LOOKUP_HOSTS = ["api.zippopotam.us", "cfesa.com"];
   /** Every maker's host turns us away, as Bullseye did for Pitco and Southbend on 2026-12-27. */
