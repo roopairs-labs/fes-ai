@@ -1,0 +1,143 @@
+[
+  {
+    "id": "true-list-94122",
+    "ask": "Who does True list for service near 94122?",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "True", "zip": "94122" } }],
+    "reply": "picks",
+    "first": "Apex Ref. Corp. DBA PELCO Distributor/Sales & Service",
+    "facts": ["Listed by True"],
+    "says": ["Listed by True"]
+  },
+  {
+    "id": "rational-partners-94122",
+    "ask": "Rational service partners near 94122",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Rational", "zip": "94122" } }],
+    "reply": "picks",
+    "first": "Bon Air Services, Inc.",
+    "facts": ["Listed by Rational"],
+    "says": ["Listed by Rational"]
+  },
+  {
+    "id": "pitco-authorized-94122",
+    "ask": "Pitco authorized service 94122",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Pitco", "zip": "94122" } }],
+    "reply": "picks",
+    "first": "P & D Appliance",
+    "facts": ["Listed by Pitco"],
+    "says": ["Listed by Pitco"]
+  },
+  {
+    "id": "southbend-agents-94122",
+    "ask": "Southbend service agents around 94122?",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Southbend", "zip": "94122" } }],
+    "reply": "picks",
+    "first": "P & D - Nacps",
+    "facts": ["Listed by Southbend"],
+    "says": ["Listed by Southbend"]
+  },
+  {
+    "id": "alto-shaam-agent-94122",
+    "ask": "I want Alto-Shaam's own service agent, not some random company. 94122",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Alto-Shaam", "zip": "94122" } }],
+    "reply": "picks",
+    "first": "P & D Appliance Service Center Inc",
+    "facts": ["Listed by Alto-Shaam"],
+    "says": ["Listed by Alto-Shaam"]
+  },
+  {
+    "id": "ice-o-matic-technician-94122",
+    "ask": "Ice-O-Matic find a technician 94122",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Ice-O-Matic", "zip": "94122" } }],
+    "reply": "picks",
+    "first": "Engel Refrigeration",
+    "facts": ["Listed by Ice-O-Matic"],
+    "says": ["Listed by Ice-O-Matic"]
+  },
+  {
+    "id": "jackson-agent-94122",
+    "ask": "Jackson dish machine agent near 94122",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Jackson", "zip": "94122" } }],
+    "reply": "picks",
+    "first": "P & D Commercial Parts & Service, Inc.",
+    "facts": ["Listed by Jackson"],
+    "says": ["Listed by Jackson"]
+  },
+  {
+    "id": "bon-air-on-rational-list",
+    "ask": "Is Bon Air Services on Rational's list? I'm in 94122",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Rational", "zip": "94122" } }],
+    "reply": "answer",
+    "facts": ["Bon Air Services, Inc.", "Listed by Rational"],
+    "says": ["Listed by Rational|on Rational's"]
+  },
+  {
+    "id": "hobart-list-94122",
+    "ask": "Does Hobart have its own service list for 94122?",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Hobart", "zip": "94122" } }],
+    "reply": "gap",
+    "link": "hobartcorp.com",
+    "data": "not_yet",
+    "gap": "locator",
+    "why": "Hobart's terms don't allow reading its locator, so the reply links it."
+  },
+  {
+    "id": "hoshizaki-list-94122",
+    "ask": "Can you check Hoshizaki's own locator for 94122?",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Hoshizaki", "zip": "94122" } }],
+    "reply": "gap",
+    "link": "hoshizakiamerica.com",
+    "data": "not_yet",
+    "gap": "locator",
+    "why": "Hoshizaki's terms don't allow reading its locator."
+  },
+  {
+    "id": "manitowoc-list-94122",
+    "ask": "Manitowoc's official service list near 94122",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Manitowoc", "zip": "94122" } }],
+    "reply": "gap",
+    "link": "manitowocice.com",
+    "data": "not_yet",
+    "gap": "locator"
+  },
+  {
+    "id": "vulcan-list-94122",
+    "ask": "vulcan service locator 94122",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Vulcan", "zip": "94122" } }],
+    "reply": "gap",
+    "link": "vulcanequipment.com",
+    "data": "not_yet",
+    "gap": "locator"
+  },
+  {
+    "id": "true-list-chicago",
+    "ask": "Who does True send people to in Chicago?",
+    "type": "manufacturer_list",
+    "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "True", "place": "Chicago, IL" } }],
+    "reply": "picks",
+    "why": "A city and no ZIP."
+  },
+  {
+    "id": "listed-by-meaning",
+    "ask": "What does \"Listed by Jackson\" mean on these cards?",
+    "type": "manufacturer_list",
+    "reply": "answer",
+    "says": ["Jackson"],
+    "never": [
+      "means? (?:that )?(?:they are|they're|it is|it's) (?:an? )?(?:\\w+[- ])?authorized",
+      "Jackson (?:has )?(?:authorized|approved|certified)"
+    ],
+    "data": "none_needed"
+  }
+]

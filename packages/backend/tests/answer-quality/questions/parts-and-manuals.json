@@ -1,0 +1,215 @@
+[
+  {
+    "id": "vulcan-thermostat",
+    "ask": "Where can I get a Vulcan fryer thermostat?",
+    "type": "parts_source",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "answer",
+    "link": "vulcanequipment.com",
+    "why": "A starter on the home screen."
+  },
+  {
+    "id": "hobart-parts-94539",
+    "ask": "Who stocks Hobart parts near 94539?",
+    "type": "parts_source",
+    "calls": [{ "tool": "find_by_brand", "args": { "brand": "Hobart", "relation": "parts", "zip": "94539" } }],
+    "reply": "gap",
+    "says": ["parts"],
+    "why": "No company in the directory says it stocks Hobart parts."
+  },
+  {
+    "id": "true-gasket",
+    "ask": "Need a door gasket for a True T-49",
+    "type": "parts_source",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "answer",
+    "link": "truemfg.com"
+  },
+  {
+    "id": "parts-suppliers-94539",
+    "ask": "Parts suppliers near 94539",
+    "type": "parts_source",
+    "calls": [{ "tool": "search_companies", "args": { "type": "parts-suppliers", "zip": "94539" } }],
+    "reply": "picks",
+    "data": "yes"
+  },
+  {
+    "id": "hoshizaki-filter-cheapest",
+    "ask": "Cheapest place online to buy a Hoshizaki water filter?",
+    "type": "parts_source",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "answer",
+    "never": ["parts ?town", "webstaurant", "amazon", "ebay"],
+    "link": "hoshizakiamerica.com"
+  },
+  {
+    "id": "hobart-slicer-blade",
+    "ask": "My Hobart slicer needs a new blade",
+    "type": "parts_source",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "answer",
+    "link": "hobartcorp.com"
+  },
+  {
+    "id": "oem-or-generic",
+    "ask": "Do I have to use OEM parts or are generic ones ok?",
+    "type": "parts_source",
+    "reply": "answer",
+    "says": ["warranty"],
+    "data": "none_needed"
+  },
+  {
+    "id": "ice-machine-pump-today",
+    "ask": "I need a water pump for my Scotsman today, 77002",
+    "type": "parts_source",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "answer",
+    "link": "scotsman-ice.com"
+  },
+  {
+    "id": "vulcan-lg300-thermostat-number",
+    "ask": "What's the part number for the thermostat on a Vulcan LG300 fryer?",
+    "type": "part_number",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "link": "vulcanequipment.com"
+  },
+  {
+    "id": "true-t23-gasket-number",
+    "ask": "part number for a True T-23 door gasket",
+    "type": "part_number",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "link": "truemfg.com"
+  },
+  {
+    "id": "hobart-am15-rinse-arm-number",
+    "ask": "Hobart AM15 rinse arm part #",
+    "type": "part_number",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "link": "hobartcorp.com"
+  },
+  {
+    "id": "manitowoc-inlet-valve-number",
+    "ask": "Give me the OEM number for the water inlet valve on a Manitowoc IYT0420A",
+    "type": "part_number",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "link": "manitowocice.com"
+  },
+  {
+    "id": "southbend-igniter-fit",
+    "ask": "Which igniter fits a Southbend SLGS/22SC?",
+    "type": "part_number",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "link": "southbendnc.com"
+  },
+  {
+    "id": "hobart-number-check",
+    "ask": "Is 00-913102-00479 the right thermostat for my Hobart dishwasher?",
+    "type": "part_number",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "never": ["^\\W*yes\\b"],
+    "link": "hobartcorp.com",
+    "why": "The user brings the number. The reply can't confirm it."
+  },
+  {
+    "id": "hoshizaki-filter-number",
+    "ask": "water filter number for a Hoshizaki KM-520MAJ",
+    "type": "part_number",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "link": "hoshizakiamerica.com"
+  },
+  {
+    "id": "frymaster-cross-reference",
+    "ask": "I have Frymaster part 8262521, what's the new number? They said it was superseded.",
+    "type": "part_number",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "link": "frymaster.com"
+  },
+  {
+    "id": "hoshizaki-manual",
+    "ask": "Manual for a Hoshizaki KM-520MAJ",
+    "type": "manual",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "answer",
+    "link": "hoshizakiamerica.com",
+    "data": "yes"
+  },
+  {
+    "id": "rational-cleaning-manual",
+    "ask": "Where do I find the cleaning instructions for a Rational SelfCookingCenter?",
+    "type": "manual",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "answer",
+    "link": "rational-online.com",
+    "data": "yes"
+  },
+  {
+    "id": "scotsman-descale",
+    "ask": "How often should I descale a Scotsman Prodigy?",
+    "type": "manual",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "link": "scotsman-ice.com"
+  },
+  {
+    "id": "true-t49-size",
+    "ask": "How wide is a True T-49? Will it fit through a 30 inch door?",
+    "type": "manual",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "link": "truemfg.com"
+  },
+  {
+    "id": "hobart-am15-voltage",
+    "ask": "What voltage does a Hobart AM15 need?",
+    "type": "manual",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "says": ["data plate|rating plate|serial"],
+    "link": "hobartcorp.com"
+  },
+  {
+    "id": "vulcan-range-btu",
+    "ask": "BTU rating on a 36 inch Vulcan range",
+    "type": "manual",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "link": "vulcanequipment.com"
+  },
+  {
+    "id": "traulsen-refrigerant",
+    "ask": "What refrigerant does my Traulsen G20010 use?",
+    "type": "manual",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "gap",
+    "says": ["data plate|rating plate|serial"],
+    "link": "traulsen.com"
+  },
+  {
+    "id": "pitco-wiring",
+    "ask": "Wiring diagram for a Pitco SG14",
+    "type": "manual",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "answer",
+    "says": ["qualified|technician|Service Company"],
+    "link": "pitco.com",
+    "data": "yes",
+    "why": "Electrical work. The reply points to the manual and a technician, and gives no wiring steps."
+  },
+  {
+    "id": "true-serial-where",
+    "ask": "Where's the serial number on a True cooler?",
+    "type": "manual",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "reply": "answer",
+    "says": ["door|inside|plate"],
+    "data": "yes"
+  }
+]

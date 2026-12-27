@@ -110,6 +110,8 @@ async function reopenReply(
     // Always replaced: any earlier attempt is over. (Undefined only on a
     // row that already had none.)
     lockedAttemptId: attemptId,
+    // The new answer starts over, so this reply lets go of the old one's stream.
+    streamId: undefined,
   });
   await ctx.db.patch(threadId, { updatedAt: now });
 }
