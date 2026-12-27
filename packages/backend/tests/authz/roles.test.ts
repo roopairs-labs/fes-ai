@@ -102,6 +102,7 @@ const RULES: readonly Rule[] = [
       "membership/invites:revoke",
       setRole("member", "admin"),
       removeSeat("victim"),
+      "membership/workspaceSettings:rename",
       "serviceRequests/requests:cancel",
       "workspaceModules:member",
     ],
