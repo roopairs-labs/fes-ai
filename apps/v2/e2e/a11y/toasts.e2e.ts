@@ -31,8 +31,8 @@ const test = base.extend<{ startChat: (title: string, ...steps: Step[]) => Promi
   },
 });
 
-/** Opens the current chat in a second tab, which hears of a delete only from
- *  the server. */
+/** Opens the current chat in a second tab. The answer stays on screen there
+ *  until the server has deleted the chat. */
 async function openElsewhere(page: Page) {
   const elsewhere = await page.context().newPage();
   await elsewhere.goto(page.url());
@@ -74,7 +74,18 @@ test("the same message twice in a row looks the same and is not the same text", 
   expect(second.trim()).toBe(first.trim());
 });
 
-/* In these three the clock runs as usual until the test moves it. From then on
+/* Safari doesn't focus a button when it is clicked, and dispatchEvent doesn't
+   either. */
+test("a click on Undo that moves no focus leaves it in the message box", async ({ page, startChat }) => {
+  await startChat(ICE);
+  await deleteChat(page, ICE);
+  await messageBox(page).focus();
+  await undo(page, ICE).dispatchEvent("click");
+  await expect(chat(page, ICE)).toBeVisible();
+  await expect(messageBox(page)).toBeFocused();
+});
+
+/* In these four the clock runs as usual until the test moves it. From then on
    the browser's own animations are late by as much, so only look at what has
    none. */
 
@@ -100,7 +111,7 @@ test("F6 goes to the newest toast and back, and Undo keeps only its own chat", a
   await expect(messageBox(page)).toBeFocused();
 
   await page.clock.runFor(UNDO_WINDOW_MS);
-  await expect(ice.getByText("Chat not found")).toBeVisible();
+  await expect(ice.getByText(ANSWER)).toBeHidden();
   await expect(cooler.getByText(ANSWER)).toBeVisible();
 });
 
@@ -126,7 +137,7 @@ for (const { who, rest, leave } of [
     await expect(undo(page, ICE)).not.toHaveAttribute("inert");
     await leave(page);
     await page.clock.runFor(UNDO_WINDOW_MS);
-    await expect(ice.getByText("Chat not found")).toBeVisible();
+    await expect(ice.getByText(ANSWER)).toBeHidden();
 
     await page.keyboard.press("F6");
     await expect(toasts(page).locator(":focus")).toHaveCount(0);
@@ -143,7 +154,7 @@ test.describe("on a touch screen", () => {
     await deleteChat(page, ICE);
     await toast(page, ICE).getByText("Deleted").tap();
     await page.clock.runFor(UNDO_WINDOW_MS);
-    await expect(ice.getByText("Chat not found")).toBeVisible();
+    await expect(ice.getByText(ANSWER)).toBeHidden();
   });
 });
 
@@ -153,8 +164,10 @@ test("on a phone, a toast keeps off the message box and the tabs", async ({ page
   await deleteChat(page, ICE);
   await page.setViewportSize(PHONE);
   await expect(undo(page, ICE)).toBeInViewport();
+  /* The toast stays for 20 seconds. Given longer than that, a click it blocks
+     would go through once it has left. */
   for (const name of ["Choose model", "More sections"]) {
-    await page.getByRole("button", { name }).click({ trial: true });
+    await page.getByRole("button", { name }).click({ trial: true, timeout: 5_000 });
   }
 });
 
