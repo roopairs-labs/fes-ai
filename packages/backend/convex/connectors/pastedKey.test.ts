@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 
@@ -80,6 +80,13 @@ function setup() {
 type T = ReturnType<typeof setup>;
 
 const settle = (t: T) => t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+/** Nobody does anything for 41 minutes, and the clean-up job runs. */
+async function leaveIt(t: T) {
+  vi.advanceTimersByTime(41 * 60 * 1000);
+  await t.mutation(internal.connectors.rows.sweepCleanup, {});
+  await settle(t);
+}
 
 async function install(t: T, serverId: Id<"mcpServers">) {
   const row = (await t.run((ctx) => ctx.db.get(serverId)))!;
@@ -182,7 +189,7 @@ describe("coming back with a pasted key", () => {
     expect(page.origin + page.pathname + page.search).toBe(`${APP}/connectors/verify`);
     const { attempt, ...rest } = Object.fromEntries(new URLSearchParams(page.hash.slice(1)));
     expect(rest).toEqual({ flow: "connector", server: signIn.serverId });
-    expect(attempt).toMatch(/^[0-9a-f]{48}$/);
+    expect(attempt).toMatch(/^page_[0-9a-f]{48}$/);
     expect(attempt).not.toBe(signIn.attempt);
     expect(asked).toEqual([`GET /connected_accounts/${signIn.account}`]);
     expect(await install(t, signIn.serverId)).toEqual({ ...before, attempt: { ...before.attempt, id: attempt } });
@@ -208,6 +215,16 @@ describe("coming back with a pasted key", () => {
     expect(await finishOnPage(t, await comeBack(t, own), alice)).toEqual({ name: "Twilio" });
     await settle(t);
     expect([...held.keys()]).toEqual([own.account]);
+  });
+
+  test("gives every window an id of its own", async () => {
+    const t = setup();
+    const ids: (string | null)[] = [];
+    for (const signIn of [await pressConnect(t), await pressConnect(t, "acmekeys")]) {
+      const page = new URL((await comeBack(t, signIn)).headers.get("Location")!);
+      ids.push(new URLSearchParams(page.hash.slice(1)).get("attempt"));
+    }
+    expect(new Set(ids).size).toBe(2);
   });
 
   test("works once when the window comes back twice at the same moment", async () => {
@@ -309,6 +326,17 @@ describe("finishing on the app's page", () => {
     expect(connected.pinnedAccountId).toBe(signIn.account);
     await expect(finishOnPage(t, answer, alice)).rejects.toThrow(NO_MATCH);
     expect(await install(t, signIn.serverId)).toEqual(connected);
+  });
+
+  test("only takes an id the page was given", async () => {
+    const t = setup();
+    const { serverId, attempt, account } = await pressConnect(t);
+    held.get(account)!.status = "ACTIVE";
+    const before = await install(t, serverId);
+    await expect(
+      t.withIdentity(alice).action(api.connectors.finish.finishConnection, { serverId, attemptId: attempt }),
+    ).rejects.toThrow(NO_MATCH);
+    expect(await install(t, serverId)).toEqual(before);
   });
 
   test("connects it once when the page is open twice", async () => {
@@ -468,6 +496,45 @@ describe("finishing on the app's page", () => {
     expect(await finishOnPage(t, await comeBack(t, second), alice)).toEqual({ name: "Twilio" });
     await settle(t);
     expect([...held.keys()]).toEqual([second.account]);
+  });
+});
+
+describe("a key nobody finishes with", () => {
+  test("is deleted, and the app's page can't finish it any more", async () => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    const answer = await comeBack(t, signIn);
+    await leaveIt(t);
+
+    expect([...held.keys()]).toEqual([]);
+    await expect(finishOnPage(t, answer, alice)).rejects.toThrow(NO_MATCH);
+    const { attempt, status } = await install(t, signIn.serverId);
+    expect({ attempt, status }).toEqual({ attempt: undefined, status: "pending" });
+  });
+
+  test("is deleted when the person who started has lost access", async () => {
+    const t = setup();
+    const endAccess = await seatAlice(t);
+    const signIn = await pressConnect(t);
+    held.get(signIn.account)!.status = "ACTIVE";
+    await endAccess();
+    await leaveIt(t);
+    expect([...held.keys()]).toEqual([]);
+  });
+
+  test("isn't deleted a second time after it was refused", async () => {
+    const t = setup();
+    const endAccess = await seatAlice(t);
+    const signIn = await pressConnect(t);
+    await endAccess();
+    await comeBack(t, signIn);
+    await settle(t);
+    expect([...held.keys()]).toEqual([]);
+
+    asked = [];
+    await leaveIt(t);
+    expect(asked).toEqual([]);
+    expect((await install(t, signIn.serverId)).attempt).toBeUndefined();
   });
 });
 

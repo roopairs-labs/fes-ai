@@ -1,9 +1,9 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import { api, internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 
 // Every sign-in makes an account at Composio. Once we stop using one, it is
@@ -63,7 +63,13 @@ function setup() {
 }
 type T = ReturnType<typeof setup>;
 
+const MINUTE = 60_000;
 const settle = (t: T) => t.finishAllScheduledFunctions(() => vi.runAllTimers());
+/** The ten-minute clean-up job runs, and then everything it started. */
+async function cleanUp(t: T) {
+  await t.mutation(internal.connectors.rows.sweepCleanup, {});
+  await settle(t);
+}
 const install = async (t: T, serverId: Id<"mcpServers">) =>
   (await t.run((ctx) => ctx.db.get(serverId)))!.composio as {
     status: string;
@@ -175,4 +181,165 @@ test("an account Composio hands out again for the next sign-in is kept", async (
   await settle(t);
   expect([...held.keys()]).toEqual(["ca_same"]);
   expect(await finish(t, second)).toContain('"ok":true');
+});
+
+describe("a sign-in nobody finished", () => {
+  test.each([
+    ["the person closed the window", () => {}],
+    ["they approved the app, but the window never came back", (account: string) => void held.set(account, "ACTIVE")],
+  ])("leaves no account behind after 40 minutes when %s", async (_label, arrange) => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    arrange(signIn.account);
+    const { attempt, ...rest } = await install(t, signIn.serverId);
+
+    vi.advanceTimersByTime(39 * MINUTE);
+    await cleanUp(t);
+    expect([...held.keys()]).toEqual([signIn.account]);
+    expect(await install(t, signIn.serverId)).toEqual({ ...rest, attempt });
+
+    vi.advanceTimersByTime(2 * MINUTE);
+    await cleanUp(t);
+    expect([...held.keys()]).toEqual([]);
+    expect(await install(t, signIn.serverId)).toEqual(rest);
+
+    const again = await pressConnect(t);
+    expect(again.serverId).toBe(signIn.serverId);
+    expect(await finish(t, again)).toContain('"ok":true');
+  });
+
+  test("leaves no account behind when it came back while Composio was down", async () => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    down = true;
+    expect(await finish(t, signIn)).toContain('"ok":false');
+    down = false;
+
+    vi.advanceTimersByTime(41 * MINUTE);
+    await cleanUp(t);
+    expect([...held.keys()]).toEqual([]);
+  });
+
+  /** The window comes back at the last moment, and the clean-up runs `later`
+   *  while Composio is still answering. */
+  async function finishDuringCleanUp(t: T, signIn: Awaited<ReturnType<typeof pressConnect>>, later: number) {
+    vi.advanceTimersByTime(30 * MINUTE);
+    let ran = false;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!ran) {
+        ran = true;
+        vi.setSystemTime(Date.now() + later);
+        await t.mutation(internal.connectors.rows.sweepCleanup, {});
+      }
+      return fakeComposio(input, init);
+    });
+    return await finish(t, signIn);
+  }
+
+  test("still connects when it came back at the last moment", async () => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    expect(await finishDuringCleanUp(t, signIn, 9 * MINUTE)).toContain('"ok":true');
+    await settle(t);
+    expect([...held.keys()]).toEqual([signIn.account]);
+    expect(await install(t, signIn.serverId)).toMatchObject({ status: "connected", connectedAccountId: signIn.account });
+  });
+
+  test("connects nothing once the clean-up has closed it", async () => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    expect(await finishDuringCleanUp(t, signIn, 11 * MINUTE)).toContain("This connection changed while you were signing in.");
+    await settle(t);
+    expect([...held.keys()]).toEqual([]);
+    const { connections } = await t.withIdentity(alice).query(api.connectors.overview.overview, {});
+    expect(connections).toMatchObject([{ status: "pending", connectedAt: null, canRevoke: false }]);
+  });
+
+  test("connects nothing when the callback verifier sends it back after the clean-up", async () => {
+    vi.stubEnv("COMPOSIO_CALLBACK_VERIFIER", "true");
+    const t = setup();
+    const signIn = await pressConnect(t);
+    vi.advanceTimersByTime(41 * MINUTE);
+    await cleanUp(t);
+    const late = t.withIdentity(alice).action(api.connectors.flow.completeVerifiedAuth, { sessionUri: signIn.account });
+    await expect(late).rejects.toThrow("doesn't match");
+    await settle(t);
+    expect([...held.keys()]).toEqual([]);
+    expect(await install(t, signIn.serverId)).toMatchObject({ status: "pending" });
+  });
+
+  test("leaves a newer one alone", async () => {
+    const t = setup();
+    await pressConnect(t);
+    vi.advanceTimersByTime(20 * MINUTE);
+    const newer = await pressConnect(t);
+    vi.advanceTimersByTime(21 * MINUTE);
+    await cleanUp(t);
+    expect([...held.keys()]).toEqual([newer.account]);
+    expect(await finish(t, newer)).toContain('"ok":true');
+  });
+
+  test("leaves a connection that works alone", async () => {
+    const t = setup();
+    const live = await pressConnect(t);
+    await finish(t, live);
+    await settle(t);
+    const working = await install(t, live.serverId);
+
+    vi.advanceTimersByTime(41 * MINUTE);
+    await cleanUp(t);
+    expect(await install(t, live.serverId)).toEqual(working);
+
+    await pressConnect(t);
+    vi.advanceTimersByTime(41 * MINUTE);
+    await cleanUp(t);
+    expect([...held.keys()]).toEqual([live.account]);
+    expect(await install(t, live.serverId)).toEqual(working);
+  });
+
+  test.each(["needs_reconnect", "error"] as const)("keeps the app's status when that is %s", async (status) => {
+    const t = setup();
+    const live = await pressConnect(t);
+    await finish(t, live);
+    await settle(t);
+    const before = { ...(await install(t, live.serverId)), status, error: "Reconnect to keep using it." };
+    await t.run((ctx) => ctx.db.patch(live.serverId, { composio: before as Doc<"mcpServers">["composio"] }));
+
+    await pressConnect(t);
+    vi.advanceTimersByTime(41 * MINUTE);
+    await cleanUp(t);
+    expect([...held.keys()]).toEqual([live.account]);
+    expect(await install(t, live.serverId)).toEqual(before);
+  });
+
+  test("is cleaned up in the next run when there are more than 100", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 101; i++) {
+        await ctx.db.insert("mcpServers", {
+          userId: `user_${i}`,
+          name: "Gmail",
+          url: "https://backend.composio.dev",
+          enabled: true,
+          composio: {
+            toolkit: "gmail",
+            status: "pending",
+            attempt: { id: `try_${i}`, connectedAccountId: `ca_${i}`, startedAt: Date.now() },
+          },
+          createdAt: 0,
+          updatedAt: 0,
+        });
+      }
+    });
+    const unfinished = () =>
+      t.run(async (ctx) => {
+        const rows = await ctx.db.query("mcpServers").collect();
+        return rows.filter(({ composio }) => composio && "attempt" in composio).length;
+      });
+    vi.advanceTimersByTime(41 * MINUTE);
+    await t.mutation(internal.connectors.rows.sweepCleanup, {});
+    expect(await unfinished()).toBe(1);
+    await t.mutation(internal.connectors.rows.sweepCleanup, {});
+    expect(await unfinished()).toBe(0);
+  });
 });

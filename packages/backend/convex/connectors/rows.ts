@@ -12,7 +12,7 @@ import { MAX_MCP_SERVERS_PER_USER, SERVER_LIMIT_MESSAGE } from "../mcpServers";
 import { assertStillAllowed, isStillAllowed } from "../membership/guard";
 import { curatedToolkit } from "./catalog";
 import { COMPOSIO_API_BASE } from "./composioApi";
-import { isFullRevoke, isLegacyComposio, needsPin } from "./state";
+import { ATTEMPT_CLOSE_MS, isFullRevoke, isLegacyComposio, needsPin } from "./state";
 import { connectAttemptValidator, type ComposioInstall } from "./validators";
 
 // Internal reads and writes on `mcpServers` rows that carry a Composio
@@ -283,6 +283,8 @@ export const CLEANUP_STALE_MS = 5 * 60_000;
 /** How long Settings keeps saying "Access removed" after a confirmed full
  *  revoke. Partial and failed revokes stay until the user dismisses them. */
 export const REVOKED_SHOWN_MS = 60 * 60_000;
+/** How long a failed revoke rests before asking again starts a new try. */
+const REVOKE_AGAIN_MS = 60_000;
 const SWEEP_LIMIT = 100;
 
 async function scheduleCleanup(ctx: MutationCtx, cleanupId: Id<"composioCleanup">, delayMs: number) {
@@ -449,6 +451,7 @@ export const disconnectRow = internalMutation({
     if (committed.revokeConfirmedAt !== undefined) return "revoking";
     if (committed.deletedAt !== undefined) return "revoke-unconfirmed";
     if (committed.failedAt !== undefined) {
+      if (Date.now() - committed.failedAt < REVOKE_AGAIN_MS) return "revoking";
       await rearmCleanup(ctx, committed, { revoke: true, ...pendingRevoke(committed, true) });
     } else if (committed.revoke !== true) {
       await ctx.db.patch(committed._id, { revoke: true, revokeState: "pending", dismissedAt: undefined });
@@ -626,17 +629,41 @@ export const settleCleanup = internalMutation({
 });
 
 /**
- * Cron (crons.ts, every 10 minutes): re-kick cleanup entries whose run is
- * overdue by more than CLEANUP_STALE_MS with no live lease, i.e. a run that
- * died before settling or was never scheduled, and purge confirmed revokes
- * Settings no longer shows. Bounded per sweep; pushing `nextAttemptAt` to
- * now means a re-kick that dies again is picked up on a later sweep, and
- * the lease in claimCleanup keeps two runners apart.
+ * Close sign-ins nobody finished: the row goes back to how it was before the
+ * sign-in started, and the account it made is queued for deletion. Every
+ * attempt read here comes off its row, also one whose account is queued
+ * already, so the next sweep gets the ones after it.
+ */
+async function closeUnfinished(ctx: MutationCtx, now: number) {
+  const rows = await ctx.db
+    .query("mcpServers")
+    .withIndex("by_composio_attempt_startedAt", (q) =>
+      q.gt("composio.attempt.startedAt", 0).lt("composio.attempt.startedAt", now - ATTEMPT_CLOSE_MS),
+    )
+    .take(SWEEP_LIMIT);
+  for (const row of rows) {
+    const install = currentInstall(row);
+    if (!install?.attempt) continue;
+    const { attempt, ...kept } = install;
+    await patchInstall(ctx, row, kept);
+    if (attempt.cleanupQueuedAt !== undefined) continue;
+    await queueOrphanCleanup(ctx, kept, attempt.connectedAccountId, attempt.id, row.userId);
+  }
+}
+
+/**
+ * Cron (crons.ts, every 10 minutes): close sign-ins nobody finished, re-kick
+ * cleanup entries whose run is overdue by more than CLEANUP_STALE_MS with no
+ * live lease, i.e. a run that died before settling or was never scheduled,
+ * and purge confirmed revokes Settings no longer shows. Bounded per sweep;
+ * pushing `nextAttemptAt` to now means a re-kick that dies again is picked
+ * up on a later sweep, and the lease in claimCleanup keeps two runners apart.
  */
 export const sweepCleanup = internalMutation({
   args: {},
   handler: async (ctx): Promise<number> => {
     const now = Date.now();
+    await closeUnfinished(ctx, now);
     const due = await ctx.db
       .query("composioCleanup")
       .withIndex("by_nextAttemptAt", (q) => q.gt("nextAttemptAt", 0).lt("nextAttemptAt", now - CLEANUP_STALE_MS))

@@ -724,7 +724,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_user", ["userId"])
-    .index("by_composio_connectedAccountId", ["composio.connectedAccountId"]),
+    .index("by_composio_connectedAccountId", ["composio.connectedAccountId"])
+    .index("by_composio_attempt_startedAt", ["composio.attempt.startedAt"]),
 
   // In-flight OAuth authorization-code flows (PKCE). One short-lived row per
   // "Connect" click; looked up by `state` when the provider redirects back to

@@ -68,8 +68,9 @@ crons.interval(
   {},
 );
 
-// Re-kick Composio cleanup runs that died before settling (connectors/rows.ts
-// sweepCleanup). Bounded and lease-guarded.
+// Close connections nobody finished, and re-kick Composio cleanup runs that
+// died before settling (connectors/rows.ts sweepCleanup). Bounded and
+// lease-guarded.
 crons.interval(
   "sweep composio cleanup",
   { minutes: 10 },

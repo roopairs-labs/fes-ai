@@ -11,6 +11,10 @@ import type {
 /** A hosted sign-in older than this can't be completed any more. */
 export const ATTEMPT_TTL_MS = 30 * 60 * 1000;
 
+/** One older than this is closed (rows.closeUnfinished). An action runs for
+ *  ten minutes at most, so a sign-in that came back just in time is done. */
+export const ATTEMPT_CLOSE_MS = ATTEMPT_TTL_MS + 10 * 60 * 1000;
+
 /** Composio's signature tolerance (the SDK's default), in seconds. */
 export const WEBHOOK_TOLERANCE_S = 300;
 

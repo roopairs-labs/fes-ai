@@ -21,6 +21,9 @@ const STALE = "This connection changed while you were signing in. Try connecting
 const UNCONFIRMED =
   "We couldn't confirm who signed in, so nothing was connected. Ask your workspace admin for help.";
 
+/** How the ids start that handOver gives the app's page. */
+const HANDED_OVER = "page_";
+
 /** A connection this link may finish, and the sign-in it belongs to. */
 type Pending = {
   ok: true;
@@ -66,7 +69,7 @@ export async function handOver(
   ctx: ActionCtx,
   { row, attemptId, connectedAccountId }: Pending,
 ): Promise<{ ok: true; attemptId: string } | Refused> {
-  const nextId = newAttemptId();
+  const nextId = HANDED_OVER + newAttemptId();
   const spend = await ctx.runMutation(internal.connectors.rows.useAttempt, {
     serverId: row._id,
     attemptId,
@@ -188,13 +191,14 @@ export async function connectPending(
  * that page (handOver). Only the person who started the connection can finish
  * it. When somebody else with a seat is signed in, it closes and the account
  * they made is deleted. When nobody is, or they have no seat, it can't be
- * finished any more, and the account is deleted once the person who started
- * tries again or removes the app.
+ * finished any more, and rows.closeUnfinished deletes the account. That
+ * happens sooner when the person who started tries again or removes the app.
  */
 export const finishConnection = action({
   args: { serverId: v.string(), attemptId: v.string() },
   handler: async (ctx, { serverId, attemptId }): Promise<{ name: string }> => {
     const userId = await requireUserId(ctx);
+    if (!attemptId.startsWith(HANDED_OVER)) throw new ConvexError(NO_MATCH);
     const pending = await pendingConnection(ctx, {
       serverId,
       attemptId,

@@ -1261,6 +1261,27 @@ describe("session pinning", () => {
     ).rejects.toThrow("couldn't make sure its access was revoked");
   });
 
+  test("a revoke that just failed is tried again only after a minute", async () => {
+    const t = convexTest(schema, modules);
+    const serverId = await connectAndPin(t);
+    const revoke = () => t.withIdentity(alice).action(api.connectors.flow.disconnect, { serverId, revoke: true });
+    composio.failures.set("revoke:ca_1", 4);
+    await revoke();
+    await drain(t);
+    expect(revokeCalls("ca_1")).toHaveLength(4);
+
+    expect(await revoke()).toBe("revoking");
+    await drain(t);
+    expect(revokeCalls("ca_1")).toHaveLength(4);
+    expect(await revocations(t)).toEqual([{ toolkit: "gmail", name: "Gmail", state: "failed" }]);
+
+    vi.advanceTimersByTime(61_000);
+    expect(await revoke()).toBe("revoking");
+    await drain(t);
+    expect(revokeCalls("ca_1")).toHaveLength(5);
+    expect(await revocations(t)).toEqual([{ toolkit: "gmail", name: "Gmail", state: "removed" }]);
+  });
+
   test("a revoke asked for after a plain disconnect revokes before the queued delete", async () => {
     const t = convexTest(schema, modules);
     const serverId = await connectAndPin(t);
