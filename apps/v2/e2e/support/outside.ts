@@ -12,6 +12,7 @@ import { answerDirectory } from "./directory";
 import { answerLimble } from "./limble";
 import { answerModel, setReply } from "./model";
 import { createPerson, deleteAccount } from "./people";
+import { answerResend, emailsTo } from "./resend";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
 import { answerWeather } from "./weather";
@@ -26,6 +27,7 @@ type Answer = (request: Request) => Response | Promise<Response>;
 const SITES: Record<string, Answer> = {
   [CLERK_HOST]: answerClerk,
   "api.open-meteo.com": answerWeather,
+  "api.resend.com": answerResend,
   "fes.directory": answerDirectory,
   "geocoding-api.open-meteo.com": answerWeather,
   "mcp.limblecmms.com": answerLimble,
@@ -95,6 +97,8 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return new Response(null, { status: 204 });
     case "POST /names":
       return new Response(null, { status: 204 });
+    case "GET /emails":
+      return Response.json(emailsTo(url.searchParams.get("to")));
     case "PUT /replies":
       setReply(await request.json());
       return new Response(null, { status: 204 });
