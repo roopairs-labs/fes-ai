@@ -1,0 +1,68 @@
+/* One shape for every connector, whatever sits behind it. Plain data with no
+   server imports, so the web app can read it too. */
+
+/** The groups on the Integrations page, in the order people see them. */
+export const INTEGRATION_CATEGORIES = [
+  "Email and calendar",
+  "Files",
+  "Accounting",
+  "CRM",
+  "Field service",
+  "CMMS and facility",
+  "POS",
+  "Messaging",
+] as const;
+
+export type IntegrationCategory = (typeof INTEGRATION_CATEGORIES)[number];
+
+export type IntegrationLogo =
+  /** Composio's picture for the app, cached by connectors/sync.ts. */
+  | { kind: "composio" }
+  /** A Tabler icon the web app draws. */
+  | { kind: "icon"; icon: "building" | "clipboard" | "receipt" | "tool" };
+
+/** Where the connection comes from. Each app has one source: the first of these
+ *  that works for us, and `why` says how we got there. People never see it.
+ *  FES data is built into chat, so it has no entry. */
+export type IntegrationSource = {
+  from:
+    /** The vendor's own MCP server. */
+    | "vendor"
+    /** Composio, which runs the sign-in and the tools. */
+    | "composio"
+    /** A server we build. */
+    | "ours";
+  why: string;
+};
+
+/** How a person connects it. */
+export type IntegrationConnect =
+  /** Composio's hosted sign-in. `tools` limits the connection to those tools;
+   *  without it the connection has every tool the app offers. */
+  | { kind: "composio"; toolkit: string; tools?: string[] }
+  /** An MCP server with its own sign-in. */
+  | { kind: "oauth"; url: string }
+  /** An MCP server that takes keys the person pastes. */
+  | { kind: "headers"; url: string; headerKeys: string[] };
+
+type IntegrationDetails = {
+  id: string;
+  name: string;
+  /** One line on what chat can do with it. */
+  description: string;
+  category: IntegrationCategory;
+  logo: IntegrationLogo;
+  source: IntegrationSource;
+};
+
+export type LiveIntegration = IntegrationDetails & {
+  status: "live";
+  connect: IntegrationConnect;
+  /** What the person needs from the vendor first. */
+  note?: string;
+};
+
+/** Listed, but not connectable: it carries no address, so nothing can link to it. */
+export type ComingSoonIntegration = IntegrationDetails & { status: "coming-soon" };
+
+export type IntegrationEntry = LiveIntegration | ComingSoonIntegration;
