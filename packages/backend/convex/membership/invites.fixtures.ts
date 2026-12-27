@@ -8,7 +8,6 @@ import schema from "../schema";
 /* Shared by inviteEmail.test.ts and manageInvites.test.ts: a made-up company
    and the few steps every invite test starts with. */
 
-const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -16,7 +15,7 @@ export type Role = "owner" | "admin" | "member";
 export type T = ReturnType<typeof setup>;
 
 export function setup() {
-  return convexTest(schema, modules);
+  return convexTest(schema, import.meta.glob("/convex/**/*.ts"));
 }
 
 /** Signed in with Clerk's plain session token: no email or name claims. */
