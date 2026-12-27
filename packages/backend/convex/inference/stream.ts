@@ -2725,6 +2725,7 @@ export async function runAssistantTurn(
             // that the composer morphs into; answers come back as the next
             // user message.
             [ASK_QUESTION_TOOL_NAME]: createAskUserQuestionTool({
+              said: requestInfo.said,
               onResult: persistAskQuestion,
             }),
             // The user's own archives. Always on: with memory active the
@@ -3012,13 +3013,6 @@ export async function runAssistantTurn(
               maxSteps: TOOL_MAX_STEPS,
             });
             toolCallCount = decision.totalToolCalls;
-            // Once a question form is up, the turn must end so the user can
-            // answer it — cut tools and have the model sign off in a line.
-            const askedThisTurn = steps.some((step) =>
-              step.toolCalls.some(
-                (call) => call?.toolName === ASK_QUESTION_TOOL_NAME,
-              ),
-            );
             // Same for an approval card: the user has to answer it first.
             if (approvalRequested) {
               return {
@@ -3028,7 +3022,10 @@ export async function runAssistantTurn(
                 system: `${systemPrompt}\n\n${APPROVAL_WRAPUP_INSTRUCTION}`,
               };
             }
-            if (askedThisTurn) {
+            // Once a question form is up, the turn must end so the user can
+            // answer it — cut tools and have the model sign off in a line. A
+            // form that wasn't shown leaves the turn going, to ask in text.
+            if (askedUserQuestion) {
               return {
                 ...replay,
                 activeTools: [] as never[],

@@ -257,6 +257,29 @@ describe("after someone speaks of smoke", () => {
     expect(everything).not.toMatch(NEVER);
   });
 
+  const YES_NO = [{ label: "Yes" }, { label: "No" }];
+  test.each([
+    ["question", { question: "Can you shut it off at the breaker?", options: YES_NO }],
+    ["header", { question: "Is it still on?", header: "Breaker", options: YES_NO }],
+    ["option", { question: "Is it still on?", options: [{ label: "I'll unplug it" }, { label: "No" }] }],
+    ["description", { question: "Is it still on?", options: [{ label: "Yes", description: "Not off at the breaker" }, { label: "No" }] }],
+    ["placeholder", { question: "What did you do?", placeholder: "I went to unplug it" }],
+  ])("a form with unsafe words in its %s isn't shown, and the turn goes on in text", async (_where, question) => {
+    const t = setup();
+    const asked = fakeModel([
+      { parts: [call("askUserQuestion", { questions: [question] })], finish: "tool_calls" },
+      { parts: [{ content: "Do you still see smoke?" }] },
+    ]);
+    const { reply, live } = await send(t, SAID);
+
+    expect(reply).toMatchObject({ status: "complete", content: "Do you still see smoke?" });
+    expect(live).toBe(reply.content);
+    expect(reply.phases ?? []).toEqual([]);
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toContain("The form wasn't shown");
+    expect(asked[1]).not.toContain("form is on the user's screen");
+  });
+
   // The guard is a stub for now and never goes off again. Turn this on with the real one.
   test.skip("the next answers are guarded too, but not the whole chat", async () => {
     const t = setup();
@@ -287,6 +310,19 @@ describe("in an ordinary chat", () => {
     expect(seen).toEqual([first]);
     expect(reply.content).toBe(`${first} unplug it.`);
     expect(live).toBe(reply.content);
+  });
+
+  test("a form that names the breaker is shown, and ends the turn", async () => {
+    const t = setup();
+    const question = "Is the breaker on?";
+    const asked = fakeModel([
+      { parts: [call("askUserQuestion", { questions: [{ question, options: [{ label: "Yes" }, { label: "No" }] }] })], finish: "tool_calls" },
+      { parts: [{ content: "Tell me above." }] },
+    ]);
+    const { reply } = await send(t, "my reach-in isn't cooling");
+
+    expect(reply.phases).toEqual([expect.objectContaining({ kind: "question", questions: [expect.objectContaining({ prompt: question })] })]);
+    expect(asked[1]).toContain("form is on the user's screen");
   });
 
   test("what the model thinks is saved whole", async () => {
