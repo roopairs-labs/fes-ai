@@ -60,7 +60,7 @@ export const appointOwner = internalMutation({
  * If people are left without an owner, the last owner's seat stays for now and
  * the answer lists the workspace. Appoint an owner in each and run this again.
  * It can't find an account whose deletion never reached us. Clerk's dashboard
- * can send that message again for 30 days.
+ * can send that message again, but only for 7 days.
  */
 export const endDeletedSeats = internalAction({
   args: { dryRun: v.optional(v.boolean()) },
