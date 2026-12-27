@@ -111,3 +111,4 @@ Ground rule for this whole section: a source is fetched by code only when its ro
 ## J. Added during the run
 71. Standard email invites (top priority, David, Dec 26 10:55 PM). Owners: FESA-23 and FESA-44. Replaces the link-only invite.
 72. Accounts audit against the standard SaaS rule: sign-up, sign-in, password reset, email change, sessions, invites, members and roles, removing people, ownership transfer, workspace settings, personal settings, notifications, billing, deleting an account. Owner: FESA-55. Leads sections F and G; clear fixes are staffed from it.
+Chat: leaving one chat can leave a Stop button on the next one, or hide its question form. Small, there before fes-ai#212, and it clears when you open the chat again. Cause, a tried patch and a browser check: handoffs/FESA-46/leaving-a-chat/README.md. No owner. (FESA-46)
