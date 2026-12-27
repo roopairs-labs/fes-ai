@@ -5,7 +5,8 @@
  * Rules for this table:
  * - Every URL is on the manufacturer's own domain (BRAND_DOMAINS) and
  *   returned HTTP 200 when checked on `verifiedAt`. Recheck with
- *   `bun scripts/verify-fm-brand-urls.ts` before editing.
+ *   `bun scripts/verify-fm-brand-urls.ts` before editing, and open the links
+ *   it lists as "by hand" in a browser yourself.
  * - Never add a third-party parts retailer. A field with no page on the
  *   manufacturer's own domain stays null; the playbook then sends the user to
  *   the manuals or the service locator instead.
