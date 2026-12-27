@@ -55,6 +55,7 @@ import { settleFailedTurn } from "./inference/settleFailedTurn";
 import { accessGateFor, createAccessGate } from "./membership/accessGate";
 import { regenerateThreadTitleFromThread } from "./inference/titleRegen";
 import { generateThreadTitleForPrompt } from "./inference/titles";
+import { wholeText } from "./inference/wholeText";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
 import { documentShareLink, visualShareLink } from "./shareLinks";
@@ -103,7 +104,7 @@ function messageTextForSupermemory(message: {
     const text = attachment.text?.trim();
     if (!text || budget <= 0) continue;
     const body =
-      text.length > budget ? `${text.slice(0, budget)}\n[truncated]` : text;
+      text.length > budget ? `${wholeText(text.slice(0, budget))}\n[truncated]` : text;
     parts.push(`Attachment: ${attachment.name}\n${body}`);
     budget -= Math.min(text.length, budget);
   }
@@ -664,7 +665,7 @@ export const getAssistantStatus = internalQuery({
   handler: async (ctx, { assistantId, streamId }) => {
     const message = await ctx.db.get(assistantId);
     // Whatever ended the reply, to its turn that reads as stopped.
-    if (message && !isOpenAttempt(message, streamId)) return "stopped";
+    if (!isOpenAttempt(message, streamId)) return "stopped";
     return message?.status ?? null;
   },
 });
@@ -681,7 +682,7 @@ export const setAssistantStatus = internalMutation({
   returns: v.boolean(),
   handler: async (ctx, { assistantId, streamId, status, content }) => {
     const reply = await ctx.db.get(assistantId);
-    if (reply && !isOpenAttempt(reply, streamId)) return false;
+    if (!isOpenAttempt(reply, streamId)) return false;
     const patch: Record<string, unknown> = {
       status,
       updatedAt: Date.now(),
@@ -852,7 +853,7 @@ export const setAssistantStats = internalMutation({
     },
   ) => {
     const reply = await ctx.db.get(assistantId);
-    if (reply && !isCurrentAttempt(reply, streamId)) return;
+    if (!reply || !isCurrentAttempt(reply, streamId)) return;
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
     if (typeof outputTokens === "number") patch.outputTokens = outputTokens;
     if (typeof durationMs === "number") patch.durationMs = durationMs;
@@ -1990,6 +1991,24 @@ export const runAssistantTurn = internalAction({
 export const finalizeAssistantTurn = internalAction({
   args: finalizeAssistantTurnArgs,
   handler: finalizeAssistantTurnHandler,
+});
+
+// What memory may keep of a reply once it has ended, or null for nothing: the
+// reply was removed, failed or asked for again, or its chat was locked. Only a
+// lock takes the stream off a reply, so one without it was locked since.
+export const replyForMemory = internalQuery({
+  args: { assistantId: v.id("messages"), streamId: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ stopped: v.boolean(), content: v.string() }),
+  ),
+  handler: async (ctx, { assistantId, streamId }) => {
+    const reply = await ctx.db.get(assistantId);
+    if (!reply || reply.streamId !== streamId || reply.status === "error") return null;
+    const thread = await ctx.db.get(reply.threadId);
+    if (!thread || thread.lock) return null;
+    return { stopped: reply.status === "stopped", content: reply.content };
+  },
 });
 
 export const setThreadTitle = internalMutation({

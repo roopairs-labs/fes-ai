@@ -74,7 +74,7 @@ describe("every connector drops emails from phone and website", () => {
       );
 
       const trueRows = parseTrueStoreSearch(await json("true-store-search.json")).slice(0, 1);
-      noContact(normalizeTrue(trueRows.map((r) => ({ ...r, phone: email, url: email })), SEEN_AT, "https://example.test"));
+      noContact(normalizeTrue(trueRows.map((r) => ({ ...r, phone: email, url: email })), SEEN_AT));
 
       noContact(
         normalizeRational(

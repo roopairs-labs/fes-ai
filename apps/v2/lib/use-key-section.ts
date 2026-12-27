@@ -17,7 +17,7 @@ const isLinked = () => window.location.hash === MODEL_KEY_HASH;
    link asked for the key (useView's openModelKey), or when chat is stuck
    until this person does something about theirs. */
 export function useKeySection() {
-  const { settings } = useModelKey();
+  const { settings, failed, retry } = useModelKey();
   const linked = useSyncExternalStore(subscribe, isLinked, () => false);
   const [section, setSection] = useState<{
     open: boolean;
@@ -27,11 +27,14 @@ export function useKeySection() {
 
   /* Decided once, then left to the person: a key that starts working again
      mustn't fold the section away while they're reading it. */
-  if (section === null && settings && (linked || modelKeyNeedsPerson(settings)))
+  const wanted = linked || (settings && modelKeyNeedsPerson(settings));
+  if (section === null && (settings || failed) && wanted)
     setSection({ open: true, goToKey: linked });
 
   return {
     key: settings?.key ?? null,
+    failed,
+    retry,
     open: section?.open ?? false,
     goToKey: section?.goToKey ?? false,
     setOpen: (open: boolean) => setSection({ open, goToKey: false }),
