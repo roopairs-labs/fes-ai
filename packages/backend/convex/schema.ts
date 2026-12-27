@@ -10,6 +10,7 @@ import { membershipTables } from "./membership/tables";
 import { sharingTables } from "./sharing/tables";
 import { guestTables } from "./guests/tables";
 import { adminReadTables } from "./adminRead/tables";
+import { workspaceEventTables } from "./workspaceEvents/tables";
 import { uploadTables } from "./uploads/tables";
 import { threadAudienceValidator } from "./sharing/validators";
 import { serviceRequestTables } from "./serviceRequests/tables";
@@ -49,6 +50,7 @@ export default defineSchema({
   ...sharingTables,
   ...guestTables,
   ...adminReadTables,
+  ...workspaceEventTables,
   ...uploadTables,
   ...serviceRequestTables,
   ...modulePreferenceTables,
@@ -1005,6 +1007,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_user", ["userId"])
+    // Counts one person's skills waiting for review.
+    .index("by_userId_and_status", ["userId", "status"])
     // Lets the admin approvals queue list pending requests across all users.
     .index("by_status", ["status"]),
 
