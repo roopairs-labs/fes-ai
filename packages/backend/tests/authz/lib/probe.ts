@@ -120,40 +120,76 @@ function call(t: Backend, entry: SurfaceEntry, actor: ActorName, args: Record<st
   throw new Error(`authz probe: ${entry.key} is an HTTP action; probe its route instead`);
 }
 
-async function observe(
-  t: Backend,
-  run: (world: World) => Promise<Outcome>,
-): Promise<ProbeResult> {
-  const world = await seedWorld(t);
-  const before = await snapshot(t);
-  const egressBefore = egressAttempts().length;
-  const outcome = await run(world);
-  const scheduled = await cancelScheduled(t);
-  const after = await snapshot(t);
-  const said = outcome.kind === "ok" ? outcome.value : outcome.kind === "error" ? outcome.message : outcome.code;
-  return {
-    outcome,
-    markers: [...markersIn(said)].sort(),
-    changed: changes(before, after, world).filter(
-      (line) => !line.startsWith("_scheduled_functions"),
-    ),
-    egress: egressAttempts().slice(egressBefore),
-    scheduled,
-  };
+/**
+ * A seeded backend that is reused while calls leave it as they found it and
+ * rebuilt after one that changed something, so every probe starts from the
+ * same world without paying for a new one each time.
+ */
+export class Stage {
+  private constructor(
+    private readonly options: { full?: boolean },
+    private t: Backend,
+    private world: World,
+    private before: Map<string, string>,
+  ) {}
+
+  static async open(options: { full?: boolean } = {}): Promise<Stage> {
+    const { t, world, before } = await Stage.build(options);
+    return new Stage(options, t, world, before);
+  }
+
+  private static async build(options: { full?: boolean }) {
+    const t = newBackend();
+    const world = await seedWorld(t, options);
+    return { t, world, before: await snapshot(t) };
+  }
+
+  /** Runs one call against the stage and reports what it did. */
+  async observe(run: (t: Backend, world: World) => Promise<Outcome>): Promise<ProbeResult> {
+    const { t, world, before } = this;
+    const egressBefore = egressAttempts().length;
+    const outcome = await run(t, world);
+    const scheduled = await cancelScheduled(t);
+    const after = await snapshot(t);
+    const touched = changes(before, after, world);
+    if (touched.length > 0) {
+      const fresh = await Stage.build(this.options);
+      this.t = fresh.t;
+      this.world = fresh.world;
+      this.before = fresh.before;
+    }
+    const said =
+      outcome.kind === "ok" ? outcome.value : outcome.kind === "error" ? outcome.message : outcome.code;
+    return {
+      outcome,
+      markers: [...markersIn(said)].sort(),
+      changed: touched.filter((line) => !line.startsWith("_scheduled_functions")),
+      egress: egressAttempts().slice(egressBefore),
+      scheduled,
+    };
+  }
+
+  /** Calls one function as one actor. */
+  async probe(
+    entry: SurfaceEntry,
+    actor: ActorName,
+    options: { allArgs?: boolean; args?: (world: World) => Record<string, unknown> } = {},
+  ): Promise<ProbeResult> {
+    return await this.observe((t, world) =>
+      attempt(() =>
+        call(t, entry, actor, options.args?.(world) ?? argsFor(entry, world, options.allArgs)),
+      ),
+    );
+  }
 }
 
-/** Calls one function as one actor against a fresh world. */
+/** One call as one actor on a stage of its own. */
 export async function probe(
   entry: SurfaceEntry,
   actor: ActorName,
-  options: { allArgs?: boolean; args?: (world: World) => Record<string, unknown> } = {},
+  options: Parameters<Stage["probe"]>[2] & { full?: boolean } = {},
 ): Promise<ProbeResult> {
-  const t = newBackend();
-  return await observe(t, (world) =>
-    attempt(() =>
-      call(t, entry, actor, options.args?.(world) ?? argsFor(entry, world, options.allArgs)),
-    ),
-  );
+  return await (await Stage.open({ full: options.full })).probe(entry, actor, options);
 }
 
 /** Sends one request to an HTTP route as one actor against a fresh world. */
@@ -162,9 +198,9 @@ export async function probeRoute(
   actor: ActorName,
   init: (world: World) => RequestInit & { query?: string } = () => ({}),
 ): Promise<ProbeResult & { status: number | null }> {
-  const t = newBackend();
   let status: number | null = null;
-  const result = await observe(t, async (world) => {
+  const stage = await Stage.open();
+  const result = await stage.observe(async (t, world) => {
     const { query, ...request } = init(world);
     try {
       const response = await as(t, actor).fetch(`${route.path}${query ?? ""}`, {

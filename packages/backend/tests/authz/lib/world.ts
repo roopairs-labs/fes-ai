@@ -1,18 +1,21 @@
 import type { Id, TableNames } from "../../../convex/_generated/dataModel";
+import { hashInviteToken } from "../../../convex/membership/invites";
 import schema from "../../../convex/schema";
 import { emailOf, PEOPLE, type Backend, type PersonName } from "./backend";
 
 /* The fixture every authz test starts from.
 
-   By hand: two workspaces and the seats, request and invite that define each
-   person in PEOPLE.
+   By hand: the workspaces and the seats, request and invite that define
+   each person in PEOPLE.
 
    From the schema: one row in every other table, owned by the victim (an
    active member of Acme) wherever the table names an owner, with a marker
-   in every required string field. A probe that returns or prints a marker
-   has read a row its caller was never given. Rows are built from the
-   validators in convex/schema.ts, so a new table or field is covered
-   without touching this file. */
+   in every string field. A probe that returns or prints a marker has read a
+   row its caller was never given. Rows are built from the validators in
+   convex/schema.ts, so a new table or field is covered without touching
+   this file. By default a row has its required fields only; `full` fills
+   the optional ones too (a locked chat with a share link, a file with its
+   extracted text), which reaches different code. */
 
 export const SENTINEL = "authz-sentinel:";
 export const INVITE_TOKEN = "authz-open-invite-token";
@@ -53,7 +56,11 @@ export type ValidatorJson =
 export type World = {
   acme: Id<"workspaces">;
   beta: Id<"workspaces">;
-  seats: Record<"member" | "admin" | "owner" | "victim" | "removed" | "outsider", Id<"memberships">>;
+  roopairs: Id<"workspaces">;
+  seats: Record<
+    "member" | "admin" | "owner" | "victim" | "removed" | "outsider" | "staff",
+    Id<"memberships">
+  >;
   /** PEOPLE.pending's undecided access request. */
   request: Id<"accessRequests">;
   /** The open invite to Acme addressed to PEOPLE.invited. Its token is INVITE_TOKEN. */
@@ -71,7 +78,7 @@ export function tableJson(table: string): ValidatorJson {
   return definition.validator.json;
 }
 
-/** Tables a row of `table` must point at (required ids only). */
+/** Tables a value of this shape must point at (required ids only). */
 function requiredTables(json: ValidatorJson, out = new Set<string>()): Set<string> {
   if (json.type === "id") out.add(json.tableName);
   else if (json.type === "array") requiredTables(json.value, out);
@@ -84,13 +91,8 @@ function requiredTables(json: ValidatorJson, out = new Set<string>()): Set<strin
   return out;
 }
 
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-export async function seedWorld(t: Backend): Promise<World> {
-  const inviteHash = await sha256Hex(INVITE_TOKEN);
+export async function seedWorld(t: Backend, { full = false } = {}): Promise<World> {
+  const inviteHash = await hashInviteToken(INVITE_TOKEN);
   return await t.run(async (ctx) => {
     const now = NOW();
     const acme = await ctx.db.insert("workspaces", {
@@ -104,6 +106,12 @@ export async function seedWorld(t: Backend): Promise<World> {
       ownerUserId: PEOPLE.outsider.subject,
       createdAt: now,
       kind: "company",
+    });
+    const roopairs = await ctx.db.insert("workspaces", {
+      name: "Roopairs",
+      ownerUserId: PEOPLE.platformAdmin.subject,
+      createdAt: now,
+      kind: "platform",
     });
 
     const seat = async (
@@ -129,6 +137,7 @@ export async function seedWorld(t: Backend): Promise<World> {
       victim: await seat("victim", acme, "member", "active"),
       removed: await seat("removed", acme, "member", "removed"),
       outsider: await seat("outsider", beta, "owner", "active"),
+      staff: await seat("staff", roopairs, "member", "active"),
     };
 
     // The Clerk webhook mirror: everyone has a verified primary email.
@@ -163,6 +172,14 @@ export async function seedWorld(t: Backend): Promise<World> {
 
     const rows: Record<string, string> = { workspaces: acme };
     const building = new Set<string>();
+
+    /** False for an optional id that would need a row still being built. */
+    const reachable = (json: ValidatorJson, seen = new Set<string>()): boolean =>
+      [...requiredTables(json)].every((table) => {
+        if (building.has(table)) return false;
+        if (rows[table] || seen.has(table) || !(table in schema.tables)) return true;
+        return reachable(tableJson(table), new Set([...seen, table]));
+      });
 
     const valueFor = async (json: ValidatorJson, table: string, path: string): Promise<unknown> => {
       const field = path.split(".").pop()!;
@@ -203,7 +220,7 @@ export async function seedWorld(t: Backend): Promise<World> {
         case "object": {
           const out: Record<string, unknown> = {};
           for (const [name, spec] of Object.entries(json.value)) {
-            if (spec.optional) continue;
+            if (spec.optional && !(full && reachable(spec.fieldType))) continue;
             out[name] = await valueFor(spec.fieldType, table, path ? `${path}.${name}` : name);
           }
           return out;
@@ -233,7 +250,7 @@ export async function seedWorld(t: Backend): Promise<World> {
     rows.memberships = seats.victim;
     rows.accessRequests = request;
     rows.invites = invite;
-    return { acme, beta, seats, request, invite, rows };
+    return { acme, beta, roopairs, seats, request, invite, rows };
   });
 }
 

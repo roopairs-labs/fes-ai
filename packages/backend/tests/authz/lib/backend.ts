@@ -1,24 +1,41 @@
 import { afterEach, beforeEach } from "bun:test";
 import { Glob } from "bun";
 import { convexTest } from "convex-test";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import schema from "../../../convex/schema";
 import { CONVEX_DIR } from "./surface";
 
 /* convex-test under `bun test`. Vite's import.meta.glob is the only missing
-   piece, so the module map is built by hand: every .ts and .js file under
-   convex/ (the generated ones included), minus tests and declarations. */
+   piece, so each module map is built by hand: every .ts and .js file under
+   the folder (the generated ones included), minus tests and declarations. */
 
-const modules: Record<string, () => Promise<unknown>> = {};
-for (const rel of new Glob("**/*.{ts,js}").scanSync({ cwd: CONVEX_DIR })) {
-  if (rel.endsWith(".test.ts") || rel.endsWith(".d.ts")) continue;
-  const path = join(CONVEX_DIR, rel);
-  modules[`/convex/${rel}`] = () => import(path);
+function moduleMap(dir: string, prefix: string) {
+  const map: Record<string, () => Promise<unknown>> = {};
+  for (const rel of new Glob("**/*.{ts,js}").scanSync({ cwd: dir })) {
+    if (rel.endsWith(".test.ts") || rel.endsWith(".d.ts")) continue;
+    const path = join(dir, rel);
+    map[`${prefix}/${rel}`] = () => import(path);
+  }
+  return map;
 }
 
+const modules = moduleMap(CONVEX_DIR, "/convex");
+
+// The streaming component a chat send writes to. Its own test helper needs
+// Vite, so it is registered from the same files that helper globs.
+const STREAMING = "persistentTextStreaming";
+const streamingDir = join(
+  dirname(Bun.resolveSync("@convex-dev/persistent-text-streaming/test", import.meta.dir)),
+  "component",
+);
+const streamingModules = moduleMap(streamingDir, "/component");
+const { default: streamingSchema } = await import(join(streamingDir, "schema.ts"));
+
 export function newBackend() {
-  return convexTest(schema, modules);
+  const t = convexTest(schema, modules);
+  t.registerComponent(STREAMING, streamingSchema, streamingModules);
+  return t;
 }
 
 export type Backend = ReturnType<typeof newBackend>;
@@ -28,7 +45,13 @@ export type AccessMode = "invite_only" | "public";
 
 export const ISSUER = "https://clerk.authz.test";
 
-export type Identity = { subject: string; issuer: string; tokenIdentifier: string };
+export type Identity = {
+  subject: string;
+  issuer: string;
+  tokenIdentifier: string;
+  /** Only on PEOPLE.staff: the role claim Clerk copies from public metadata. */
+  role?: string;
+};
 
 /** A plain Clerk session token: a subject and nothing else (no email or name claims). */
 export function identity(subject: string): Identity {
@@ -36,7 +59,8 @@ export function identity(subject: string): Identity {
 }
 
 /* Everyone the suite acts as. lib/world.ts seeds what each one holds.
-   Acme is the workspace under test; Beta is another company.
+   Acme is the workspace under test; Beta is another company; Roopairs is
+   the platform workspace.
 
    pending        signed in, verified email, a pending access request, no seat
    invited        signed in, verified email, an open invite to Acme not yet accepted, no seat
@@ -46,7 +70,10 @@ export function identity(subject: string): Identity {
    owner          active owner of Acme
    victim         active member of Acme whose private rows the others try to reach
    outsider       active owner of Beta
-   platformAdmin  listed in FES_PLATFORM_ADMIN_USER_IDS */
+   staff          active member of Roopairs whose token carries role "admin",
+                  the claim admin.ts requireAdmin reads (the console)
+   platformAdmin  listed in FES_PLATFORM_ADMIN_USER_IDS, no role claim, no
+                  seat yet (the first mutation creates one) */
 export const PEOPLE = {
   pending: identity("authz_pending"),
   invited: identity("authz_invited"),
@@ -56,8 +83,9 @@ export const PEOPLE = {
   owner: identity("authz_owner"),
   victim: identity("authz_victim"),
   outsider: identity("authz_outsider"),
+  staff: { ...identity("authz_staff"), role: "admin" },
   platformAdmin: identity("user_authz_platform"),
-} as const;
+} as const satisfies Record<string, Identity>;
 
 export type PersonName = keyof typeof PEOPLE;
 /** "visitor" is a caller with no session at all. */
@@ -78,15 +106,40 @@ export function egressAttempts(): readonly string[] {
   return egress;
 }
 
+/** 32 bytes of the same character, base64: a well-formed key that protects nothing. */
+const placeholderKey = (character: string) => btoa(character.repeat(32));
+
+/* Every optional feature switched on, with values that work nowhere. A
+   function that stops at "not configured" would hide whether it checks its
+   caller, so none may. fetch is blocked, so no value is ever sent. */
+const CONFIGURED: Record<string, string> = {
+  AUTUMN_SECRET_KEY: "authz-placeholder",
+  COMPOSIO_API_KEY: "authz-placeholder",
+  COMPOSIO_WEBHOOK_SECRET: "authz-placeholder",
+  CLERK_WEBHOOK_SECRET: `whsec_${placeholderKey("c")}`,
+  CONVEX_SITE_URL: "https://backend.authz.test",
+  EXA_API_KEY: "authz-placeholder",
+  FES_DIRECTORY_MCP_URL: "https://directory.authz.test/mcp",
+  FES_DIRECTORY_MCP_TOKEN: "authz-placeholder",
+  MCP_ENCRYPTION_KEY: placeholderKey("m"),
+  MODEL_KEY_ENCRYPTION_KEY: placeholderKey("k"),
+  OPENROUTER_API_KEY: "authz-placeholder",
+  RESEND_API_KEY: "authz-placeholder",
+  RESEND_AUDIENCE_ID: "authz-placeholder",
+  SUPERMEMORY_API_KEY: "authz-placeholder",
+  VERCEL_WEBHOOK_SECRET: "authz-placeholder",
+};
+
 /**
  * Call once at the top of a describe block (or file). Before each test it
- * sets the access mode and the platform admin list and replaces fetch with
- * one that refuses and records, so no test reaches a real provider. After
- * each test it restores every variable it touched: all bun test files share
- * one process.
+ * sets the access mode, the platform admin list and every feature setting,
+ * and replaces fetch with one that refuses and records, so no test reaches a
+ * real provider. After each test it restores every variable it touched: all
+ * bun test files share one process.
  */
 export function useAuthzEnv(mode: AccessMode, extra: Record<string, string | undefined> = {}) {
   const vars: Record<string, string | undefined> = {
+    ...CONFIGURED,
     FES_ACCESS_MODE: mode,
     FES_PLATFORM_ADMIN_USER_IDS: PEOPLE.platformAdmin.subject,
     FES_OWNER_EMAILS: emailOf("platformAdmin"),
@@ -108,7 +161,7 @@ export function useAuthzEnv(mode: AccessMode, extra: Record<string, string | und
       const url = input instanceof Request ? input.url : String(input);
       egress.push(url);
       throw new Error(`authz harness: outbound request blocked (${url})`);
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
   });
   afterEach(() => {
     globalThis.fetch = realFetch;
