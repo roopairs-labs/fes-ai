@@ -45,6 +45,9 @@ export type InstalledSkill = {
   logoUrl: string | null;
   iconSvg?: string;
   enabled: boolean;
+  /** False while chats can't load it: it left the store, or a change to it
+   *  waits for review. Missing on rows cached before the server sent it. */
+  available?: boolean;
 };
 
 /** Every skill listing, cache-then-live. Null only before the first-ever
@@ -96,6 +99,7 @@ function useInstalledRows(
           logoUrl: row.logoUrl,
           iconSvg: row.iconSvg,
           enabled: row.enabled,
+          available: row.available,
         }),
       ),
     [live],
@@ -103,12 +107,13 @@ function useInstalledRows(
   return useCachedList(INSTALLED_CACHE_KEY, rows);
 }
 
-/** Skills the composer can @mention — enabled installs in the shared
- *  mention shape (the install id rides in `serverId`, v1's convention), so
- *  chips, the palette, and the highlighter handle both kinds without
- *  caring which is which. The composer keeps the two lists separate, so
- *  the send payload can still tell them apart. The cached rows outlive a
- *  sign-out, so without a seat there are none: they'd be someone else's. */
+/** Skills the composer can @mention — enabled installs that chats can load,
+ *  in the shared mention shape (the install id rides in `serverId`, v1's
+ *  convention), so chips, the palette, and the highlighter handle both
+ *  kinds without caring which is which. The composer keeps the two lists
+ *  separate, so the send payload can still tell them apart. The cached rows
+ *  outlive a sign-out, so without a seat there are none: they'd be someone
+ *  else's. */
 export function useMentionableSkills(): MentionTarget[] {
   const hasSeat = useHasSeat();
   const installed = useInstalledRows(
@@ -117,7 +122,7 @@ export function useMentionableSkills(): MentionTarget[] {
   return useMemo(
     () =>
       (hasSeat ? (installed ?? []) : [])
-        .filter((skill) => skill.enabled)
+        .filter((skill) => skill.enabled && skill.available !== false)
         .map((skill) => ({
           serverId: skill.installId,
           name: skill.name,
