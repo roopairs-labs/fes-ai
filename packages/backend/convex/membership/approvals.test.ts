@@ -101,6 +101,7 @@ describe("approving someone", () => {
 
     expect(await canOpen(t, "dee")).toBe(true);
     expect((await me(t, "dee")).member).toMatchObject({ workspaceName: "Dee's Diner", role: "owner" });
+    expect(await preview(t, token)).toMatchObject({ status: "used" });
     expect(await approvals(t)).toEqual([]);
     expect(await as(t, DAVID).query(listRequests, { status: "approved" })).toMatchObject([{ requestId }]);
   });
