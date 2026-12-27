@@ -53,7 +53,12 @@ export const send = internalAction({
       html: workspaceInviteHtml(email),
       text: workspaceInviteText(email),
     });
-    if (!result.ok) console.error("Invite email refused", { inviteId, error: result.error });
+    if (!result.ok) {
+      // The answer may quote our request, link included. Nothing as long as a
+      // token is logged.
+      const error = result.error.replace(/[\w-]{20,}/g, "…");
+      console.error("Invite email refused", { inviteId, error });
+    }
     await ctx.runMutation(internal.membership.inviteEmail.finish, {
       inviteId,
       round,

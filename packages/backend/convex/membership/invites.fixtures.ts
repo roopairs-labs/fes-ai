@@ -1,12 +1,14 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { hashInviteToken, newInviteToken } from "./invites";
 
-/* Shared by inviteEmail.test.ts and manageInvites.test.ts: a made-up company
-   and the few steps every invite test starts with. */
+/* Shared by the invite tests: a made-up company, the few steps each test
+   starts with, and a stand-in for Resend, so nothing is really sent. */
 
 const ISSUER = "https://test.fes.ai";
 
@@ -98,3 +100,127 @@ export const preview = (t: T, token: string) => t.query(api.membership.invites.p
 export const listed = (t: T, viewer = "ann") => as(t, viewer).query(api.membership.invites.list, {});
 export const accept = (t: T, subject: string, args: { token?: string; inviteId?: Id<"invites"> }) =>
   as(t, subject).mutation(api.membership.invites.accept, args);
+export const resend = (t: T, sender: string, inviteId: Id<"invites">) =>
+  as(t, sender).mutation(api.membership.invites.resend, { inviteId });
+export const revoke = (t: T, sender: string, inviteId: Id<"invites">) =>
+  as(t, sender).mutation(api.membership.invites.revoke, { inviteId });
+export const copyLink = async (t: T, sender: string, inviteId: Id<"invites">) =>
+  tokenOf((await as(t, sender).mutation(api.membership.invites.copyLink, { inviteId })).inviteUrl);
+export const me = (t: T, subject: string) => as(t, subject).query(api.membership.access.me, {});
+/** The seats at Acme HVAC whose holder uses this address, as ann sees them. */
+export const seatsOf = async (t: T, email: string) =>
+  (await as(t, "ann").query(api.membership.members.list, {})).filter((seat) => seat.email === email);
+
+/** An invite as it was stored before email: no round, no delivery, and not
+ *  checked against the invites or seats already there. */
+export async function oldInvite(
+  t: T,
+  workspaceId: Id<"workspaces">,
+  email: string,
+  { role = "member" as Role, invitedBy = "ann", expiresIn = 14 * DAY_MS } = {},
+) {
+  const token = newInviteToken();
+  const tokenHash = await hashInviteToken(token);
+  const now = Date.now();
+  const inviteId = await t.run((ctx) =>
+    ctx.db.insert("invites", {
+      workspaceId,
+      email,
+      role,
+      tokenHash,
+      invitedBy,
+      createdAt: now,
+      expiresAt: now + expiresIn,
+    }),
+  );
+  return { inviteId, token };
+}
+
+/** Approves a request from before they needed a sign-in, which makes an invite. */
+export async function approve(t: T, email: string, workspaceId: Id<"workspaces">, role: "admin" | "member" = "member") {
+  const requestId = await t.run((ctx) =>
+    ctx.db.insert("accessRequests", { email, name: "Dee", status: "pending", createdAt: Date.now() }),
+  );
+  return await as(t, "user_david").mutation(api.membership.access.decideRequest, {
+    requestId,
+    decision: "approve",
+    placement: { kind: "existing_workspace", workspaceId, role },
+  });
+}
+
+type Email = {
+  from: string;
+  to: string[];
+  subject: string;
+  html: string;
+  text: string;
+  reply_to?: string;
+};
+
+/** What went out, and how the email service answers. */
+export const mail = {
+  outbox: [] as Email[],
+  answer: (): Response | Promise<Response> => Response.json({ id: "email_1" }),
+};
+
+/** Email set up and switched on, against the stand-in, on a fake clock. */
+export function useMail() {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mail.outbox = [];
+    mail.answer = () => Response.json({ id: "email_1" });
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url !== "https://api.resend.com/emails") throw new Error(`unexpected call to ${url}`);
+      mail.outbox.push(JSON.parse(String(init.body)) as Email);
+      return await mail.answer();
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("FES_INVITE_EMAIL", "on");
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.stubEnv("RESEND_FROM_EMAIL", "FES AI <invites@fes.test>");
+    vi.stubEnv("SITE_URL", "https://beta.fes.test");
+    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "user_david");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+}
+
+/** Enough for what is due now: convex-test's clock runs a little ahead. */
+const MOMENT_MS = 10;
+
+/** Runs what is due after this much time, to its end. */
+export async function pass(t: T, ms = MOMENT_MS) {
+  vi.advanceTimersByTime(ms);
+  await t.finishInProgressScheduledFunctions();
+}
+
+/** Taken before any test fakes the clock. */
+const realTimeout = globalThis.setTimeout;
+
+/** Starts what is due after this much time, without waiting for its end. */
+export async function start(ms = MOMENT_MS) {
+  vi.advanceTimersByTime(ms);
+  await new Promise((resolve) => realTimeout(resolve, 25));
+}
+
+/** Makes the email service wait. It answers when the result is called. */
+export function holdAnswer() {
+  let release!: (response: Response) => void;
+  const held = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  mail.answer = () => held;
+  return (response = Response.json({ id: "email_late" })) => release(response);
+}
+
+/** The one invite link an email carries, as its token. */
+export function linkIn(email: Email | undefined): string {
+  const links = new Set(`${email?.html}\n${email?.text}`.match(/https:\/\/[^\s"<]+\/invite\/[\w-]+/g));
+  expect(links.size).toBe(1);
+  return tokenOf([...links][0]!);
+}

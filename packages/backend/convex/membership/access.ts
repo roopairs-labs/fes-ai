@@ -7,7 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
-import { confirmedEmailFor } from "./emailVerification";
+import { confirmedEmailFor, confirmedEmailOrNull } from "./emailVerification";
 import {
   accessMode,
   activateSeat,
@@ -17,7 +17,6 @@ import {
   isReservedEmail,
   membershipError,
   mirroredName,
-  mirroredPrimaryEmail,
   normalizeEmail,
   PLATFORM_WORKSPACE_NAME,
   requirePlatformAdmin,
@@ -105,15 +104,8 @@ export const me = query({
         email: resolved.email ?? "",
       };
     }
-    // The address comes from the webhook row, not the token (the plain
-    // Clerk session token has no email). A token email that disagrees with
-    // the row means a stale token: show no request rather than a guess.
-    const rowEmail = await mirroredPrimaryEmail(ctx, identity.subject);
-    const tokenEmail =
-      typeof identity.email === "string" && identity.email.trim() !== ""
-        ? normalizeEmail(identity.email)
-        : null;
-    const confirmed = tokenEmail !== null && tokenEmail !== rowEmail ? null : rowEmail;
+    // Without a confirmed address: show no request rather than a guess.
+    const confirmed = await confirmedEmailOrNull(ctx, identity.subject, identity.email);
     const request = member ? null : await latestRequest(ctx, identity.subject, confirmed);
     return {
       signedIn: true,

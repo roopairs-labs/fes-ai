@@ -1,92 +1,45 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { ADDRESS_EMAILS_PER_DAY, RESEND_WAIT_MS, WORKSPACE_EMAILS_PER_DAY } from "./invites";
 import {
   accept,
+  approve,
   as,
   code,
+  copyLink,
   DAY_MS,
   invite,
+  linkIn,
   listed,
+  mail,
   mirror,
+  pass,
   preview,
+  resend,
+  revoke,
   seedAcme,
   seedWorkspace,
   setup,
+  useMail,
   type T,
 } from "./invites.fixtures";
 
 /* The invite email: what it says, what its link is worth, and what the Team
-   screen learns about it. Resend is a stand-in here, so nothing is sent. */
+   screen learns about it. */
 
-type Email = {
-  from: string;
-  to: string[];
-  subject: string;
-  html: string;
-  text: string;
-  reply_to?: string;
-};
-
-let outbox: Email[] = [];
-let answer: () => Response;
-
-/** Runs what is due after this much time. */
-async function pass(t: T, ms: number) {
-  vi.advanceTimersByTime(ms);
-  await t.finishInProgressScheduledFunctions();
-}
-
-/** Enough for what is due now: convex-test's clock runs a little ahead. */
-const MOMENT_MS = 10;
+useMail();
 
 /** Sends what is waiting, then lets the two minutes pass after which an
  *  unanswered email counts as not confirmed. */
 async function deliver(t: T) {
-  await pass(t, MOMENT_MS);
+  await pass(t);
   await pass(t, 2 * 60 * 1000);
 }
 
-/** The one invite link an email carries, as its token. */
-function linkIn(email: Email): string {
-  const links = new Set(`${email.html}\n${email.text}`.match(/https:\/\/[^\s"<]+\/invite\/[\w-]+/g));
-  expect(links.size).toBe(1);
-  return [...links][0]!.split("/invite/")[1]!;
-}
-
-const resend = (t: T, sender: string, inviteId: Id<"invites">) =>
-  as(t, sender).mutation(api.membership.invites.resend, { inviteId });
-const revoke = (t: T, sender: string, inviteId: Id<"invites">) =>
-  as(t, sender).mutation(api.membership.invites.revoke, { inviteId });
 const deliveryOf = async (t: T, inviteId: Id<"invites">) =>
   (await listed(t)).find((row) => row.inviteId === inviteId)?.delivery;
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  outbox = [];
-  answer = () => Response.json({ id: "email_1" });
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    if (url !== "https://api.resend.com/emails") throw new Error(`unexpected call to ${url}`);
-    outbox.push(JSON.parse(String(init.body)) as Email);
-    return answer();
-  });
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.stubEnv("FES_INVITE_EMAIL", "on");
-  vi.stubEnv("RESEND_API_KEY", "re_test");
-  vi.stubEnv("RESEND_FROM_EMAIL", "FES AI <invites@fes.test>");
-  vi.stubEnv("SITE_URL", "https://beta.fes.test");
-  vi.stubEnv("FES_ACCESS_MODE", "invite_only");
-  vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "user_david");
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.restoreAllMocks();
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
-});
 
 describe("what goes out", () => {
   test("one email to the invited address, saying who invited them and where", async () => {
@@ -97,15 +50,15 @@ describe("what goes out", () => {
     expect(await deliveryOf(t, inviteId)).toEqual({ state: "sending" });
     await deliver(t);
 
-    expect(outbox).toHaveLength(1);
-    expect(outbox[0]).toMatchObject({
+    expect(mail.outbox).toHaveLength(1);
+    expect(mail.outbox[0]).toMatchObject({
       from: "FES AI <invites@fes.test>",
       to: ["dee@acme.test"],
       subject: "Bob Admin invited you to Acme HVAC on FES AI",
     });
     // A reply quotes the link, so it must not go to the inviter.
-    expect(outbox[0]!.reply_to).toBeUndefined();
-    for (const body of [outbox[0]!.html, outbox[0]!.text]) {
+    expect(mail.outbox[0]!.reply_to).toBeUndefined();
+    for (const body of [mail.outbox[0]!.html, mail.outbox[0]!.text]) {
       expect(body).toContain("Bob Admin (bob@acme.test) invited you to join Acme HVAC on FES AI.");
       expect(body).toContain("This invite is for dee@acme.test and expires in 14 days.");
     }
@@ -118,10 +71,39 @@ describe("what goes out", () => {
     await mirror(t, "ann", "ann@acme.test", "Ann\r\nBcc: everyone@acme.test");
     await invite(t, "ann");
     await deliver(t);
-    const [email] = outbox;
+    const [email] = mail.outbox;
     expect(email!.subject).not.toMatch(/[\r\n]/);
     expect(email!.html).not.toContain("<script>");
     expect(email!.html).toContain("Tom &amp; &quot;Jo&quot; &lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+
+  test("an inviter with no name on file goes by their address", async () => {
+    const t = setup();
+    await seedAcme(t);
+    await invite(t, "bob");
+    await deliver(t);
+    expect(mail.outbox[0]!.subject).toBe("bob@acme.test invited you to Acme HVAC on FES AI");
+    for (const body of [mail.outbox[0]!.html, mail.outbox[0]!.text]) {
+      expect(body).toContain("bob@acme.test invited you to join Acme HVAC on FES AI.");
+    }
+  });
+
+  test.each([
+    ["add a link", "Overdue https://evil.test/pay", "Overdue https evil. test/pay"],
+    ["add a bare address", "Pay at www.evil.test", "Pay at www. evil. test"],
+    ["turn the text around", "Acme \u202Etset.live\u202C", "Acme tset. live"],
+    ["be cut mid-character", `${"A".repeat(78)}🛠️ Heating`, `${"A".repeat(78)}🛠…`],
+    ["lose ordinary dots", "A.J. St. Mary's A/C, Inc.", "A.J. St. Mary's A/C, Inc."],
+  ])("a name can't %s", async (_, name, shown) => {
+    const t = setup();
+    await seedWorkspace(t, name, [["ann", "owner"]]);
+    await mirror(t, "ann", "ann@acme.test", name);
+    await invite(t, "ann");
+    await deliver(t);
+    expect(mail.outbox[0]!.subject).toBe(`${shown} invited you to ${shown} on FES AI`);
+    expect(mail.outbox[0]!.text).toContain(`${shown} (ann@acme.test) invited you to join ${shown} on FES AI.`);
+    expect(mail.outbox[0]!.text).toContain(`Join ${shown}\n`);
+    linkIn(mail.outbox[0]!);
   });
 
   test("a platform admin's approval names them and keeps their address out", async () => {
@@ -142,9 +124,9 @@ describe("what goes out", () => {
       placement: { kind: "existing_workspace", workspaceId, role: "member" },
     });
     await deliver(t);
-    expect(outbox[0]!.subject).toBe("Pat Platform invited you to Acme HVAC on FES AI");
-    expect(outbox[0]!.reply_to).toBeUndefined();
-    expect(JSON.stringify(outbox[0])).not.toContain("david@roopairs.test");
+    expect(mail.outbox[0]!.subject).toBe("Pat Platform invited you to Acme HVAC on FES AI");
+    expect(mail.outbox[0]!.reply_to).toBeUndefined();
+    expect(JSON.stringify(mail.outbox[0])).not.toContain("david@roopairs.test");
   });
 });
 
@@ -155,7 +137,7 @@ describe("the emailed link", () => {
     await mirror(t, "dee", "dee@acme.test");
     const { token: copied } = await invite(t, "bob");
     await deliver(t);
-    const emailed = linkIn(outbox[0]!);
+    const emailed = linkIn(mail.outbox[0]!);
 
     expect(await preview(t, copied)).toMatchObject({ status: "valid", emailProven: false });
     expect(await preview(t, emailed)).toMatchObject({
@@ -175,6 +157,21 @@ describe("the emailed link", () => {
     expect(await preview(t, emailed)).toMatchObject({ status: "used", emailProven: false });
   });
 
+  test.each([
+    ["JSON", (text: string) => Response.json({ message: `Invalid text: ${text}` }, { status: 422 })],
+    ["plain text", (text: string) => new Response(text.slice(text.indexOf("https://")), { status: 502 })],
+  ])("refused with our request quoted back as %s, it isn't logged and proves nothing", async (_, refuse) => {
+    const t = setup();
+    await seedAcme(t);
+    mail.answer = () => refuse(mail.outbox.at(-1)!.text);
+    await invite(t, "bob");
+    await deliver(t);
+    const emailed = linkIn(mail.outbox[0]!);
+    expect(console.error).toHaveBeenCalledOnce();
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(emailed.slice(0, 20));
+    expect(await preview(t, emailed)).toMatchObject({ status: "valid", emailProven: false });
+  });
+
   test("a resend replaces every earlier link, starts 14 new days and changes the sender", async () => {
     const t = setup();
     const { workspaceId, seats } = await seedAcme(t);
@@ -185,7 +182,7 @@ describe("the emailed link", () => {
     await resend(t, "ann", inviteId);
     await deliver(t);
 
-    const [first, second] = outbox.map(linkIn);
+    const [first, second] = mail.outbox.map(linkIn);
     for (const token of [copied, first!]) {
       expect(await preview(t, token)).toMatchObject({ status: "replaced", emailProven: false });
       expect(await code(accept(t, "dee", { token }))).toBe("INVITE_REPLACED");
@@ -212,7 +209,7 @@ describe("when nothing goes out", () => {
     const { inviteId, token } = await invite(t, "bob");
     await resend(t, "bob", inviteId);
     await deliver(t);
-    expect(outbox).toEqual([]);
+    expect(mail.outbox).toEqual([]);
     expect(await deliveryOf(t, inviteId)).toEqual({ state: "not_sent" });
     expect(await preview(t, token)).toMatchObject({ status: "replaced" });
     expect((await t.query(api.features.get, {})).inviteEmail).toBe(false);
@@ -228,12 +225,12 @@ describe("when nothing goes out", () => {
   ])("%s: the row says so, and sending again works", async (_, failure) => {
     const t = setup();
     await seedAcme(t);
-    answer = failure;
+    mail.answer = failure;
     const { inviteId } = await invite(t, "bob");
     await deliver(t);
     expect(await deliveryOf(t, inviteId)).toEqual({ state: "failed", at: expect.any(Number), reason: "refused" });
 
-    answer = () => Response.json({ id: "email_2" });
+    mail.answer = () => Response.json({ id: "email_2" });
     await resend(t, "bob", inviteId);
     await deliver(t);
     expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "sent" });
@@ -259,7 +256,7 @@ describe("when nothing goes out", () => {
     const { inviteId } = await invite(t, "bob");
     await revoke(t, "bob", inviteId);
     await deliver(t);
-    expect(outbox).toEqual([]);
+    expect(mail.outbox).toEqual([]);
   });
 
   test("a sender who loses the role before it leaves sends nothing, and the row says why", async () => {
@@ -268,7 +265,7 @@ describe("when nothing goes out", () => {
     const { inviteId } = await invite(t, "bob");
     await as(t, "ann").mutation(api.membership.members.setRole, { membershipId: seats.bob!, role: "member" });
     await deliver(t);
-    expect(outbox).toEqual([]);
+    expect(mail.outbox).toEqual([]);
     expect(await listed(t)).toMatchObject([
       { inviteId, status: "revoked", delivery: { state: "failed", reason: "sender_lost_access" } },
     ]);
@@ -282,19 +279,19 @@ describe("limits", () => {
     const { inviteId } = await invite(t, "bob");
     await resend(t, "bob", inviteId);
     await deliver(t);
-    expect(outbox).toHaveLength(1);
-    expect(await preview(t, linkIn(outbox[0]!))).toMatchObject({ status: "valid" });
+    expect(mail.outbox).toHaveLength(1);
+    expect(await preview(t, linkIn(mail.outbox[0]!))).toMatchObject({ status: "valid" });
   });
 
   test("a minute between emails, and a refusal leaves the last link working", async () => {
     const t = setup();
     await seedAcme(t);
     const { inviteId } = await invite(t, "bob");
-    await pass(t, MOMENT_MS);
+    await pass(t);
     const [before] = await listed(t);
     vi.advanceTimersByTime(RESEND_WAIT_MS - 1_000);
     expect(await code(resend(t, "ann", inviteId))).toBe("RATE_LIMITED");
-    expect(await preview(t, linkIn(outbox[0]!))).toMatchObject({ status: "valid" });
+    expect(await preview(t, linkIn(mail.outbox[0]!))).toMatchObject({ status: "valid" });
     expect(await listed(t)).toEqual([before]);
     vi.advanceTimersByTime(2_000);
     expect(await code(resend(t, "ann", inviteId))).toBeUndefined();
@@ -304,15 +301,15 @@ describe("limits", () => {
     const t = setup();
     await seedAcme(t);
     const { inviteId } = await invite(t, "bob");
-    await pass(t, MOMENT_MS);
+    await pass(t);
     await revoke(t, "bob", inviteId);
     const again = await invite(t, "bob", "Dee@acme.test", "admin");
     await pass(t, RESEND_WAIT_MS - 1_000);
-    expect(outbox).toHaveLength(1);
+    expect(mail.outbox).toHaveLength(1);
     expect(await deliveryOf(t, again.inviteId)).toEqual({ state: "sending" });
     await pass(t, 1_000);
-    expect(outbox).toHaveLength(2);
-    expect(await preview(t, linkIn(outbox[1]!))).toMatchObject({ status: "valid", role: "admin" });
+    expect(mail.outbox).toHaveLength(2);
+    expect(await preview(t, linkIn(mail.outbox[1]!))).toMatchObject({ status: "valid", role: "admin" });
     await pass(t, 2 * 60 * 1000);
     expect(await deliveryOf(t, again.inviteId)).toMatchObject({ state: "sent" });
   });
@@ -326,20 +323,20 @@ describe("limits", () => {
       await resend(t, "bob", inviteId);
       await deliver(t);
     }
-    expect(outbox).toHaveLength(ADDRESS_EMAILS_PER_DAY);
+    expect(mail.outbox).toHaveLength(ADDRESS_EMAILS_PER_DAY);
     expect(await code(resend(t, "bob", inviteId))).toBe("RATE_LIMITED");
 
     await revoke(t, "bob", inviteId);
     const again = await invite(t, "bob");
     await deliver(t);
-    expect(outbox).toHaveLength(ADDRESS_EMAILS_PER_DAY);
+    expect(mail.outbox).toHaveLength(ADDRESS_EMAILS_PER_DAY);
     expect(await deliveryOf(t, again.inviteId)).toMatchObject({ state: "failed", reason: "daily_limit" });
     expect(await preview(t, again.token)).toMatchObject({ status: "valid" });
 
     vi.advanceTimersByTime(DAY_MS);
     await resend(t, "bob", again.inviteId);
     await deliver(t);
-    expect(outbox).toHaveLength(ADDRESS_EMAILS_PER_DAY + 1);
+    expect(mail.outbox).toHaveLength(ADDRESS_EMAILS_PER_DAY + 1);
   });
 
   test("a workspace's daily limit stops its emails and nobody else's", async () => {
@@ -364,7 +361,7 @@ describe("limits", () => {
     await invite(t, "gus", "eve@acme.test");
     await deliver(t);
     expect(await deliveryOf(t, refused.inviteId)).toMatchObject({ state: "failed", reason: "daily_limit" });
-    expect(outbox.map((email) => [email.to[0], /Beta Cooling/.test(email.subject)])).toEqual([
+    expect(mail.outbox.map((email) => [email.to[0], /Beta Cooling/.test(email.subject)])).toEqual([
       ["dee@acme.test", false],
       ["eve@acme.test", true],
     ]);

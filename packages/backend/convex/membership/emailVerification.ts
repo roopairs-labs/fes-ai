@@ -43,22 +43,30 @@ export function primaryEmailState(user: ClerkWebhookUser): {
  * because Clerk's plain Convex session token (aud "convex") carries no email
  * claim. When the token does carry one (the "convex" JWT template) it must
  * match the row, so a stale token or a just-changed address can't pass.
- * Throws EMAIL_NOT_CONFIRMED when the row is missing, deleted, unverified or
- * different. Never takes an email from function args.
+ * Null when the row is missing, deleted, unverified or different.
  */
-export async function confirmedEmailFor(
+export async function confirmedEmailOrNull(
   ctx: QueryCtx | MutationCtx,
   subject: string,
   identityEmail?: string,
-): Promise<string> {
+): Promise<string | null> {
   const email = await mirroredPrimaryEmail(ctx, subject);
   const claimed =
     typeof identityEmail === "string" && identityEmail.trim() !== ""
       ? normalizeEmail(identityEmail)
       : null;
-  if (!email || (claimed !== null && claimed !== email)) {
-    throw appError("EMAIL_NOT_CONFIRMED", EMAIL_NOT_CONFIRMED_MESSAGE);
-  }
+  return claimed !== null && claimed !== email ? null : email;
+}
+
+/** confirmedEmailOrNull, throwing EMAIL_NOT_CONFIRMED where that answers null.
+ *  Never takes an email from function args. */
+export async function confirmedEmailFor(
+  ctx: QueryCtx | MutationCtx,
+  subject: string,
+  identityEmail?: string,
+): Promise<string> {
+  const email = await confirmedEmailOrNull(ctx, subject, identityEmail);
+  if (!email) throw appError("EMAIL_NOT_CONFIRMED", EMAIL_NOT_CONFIRMED_MESSAGE);
   return email;
 }
 

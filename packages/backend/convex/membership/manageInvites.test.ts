@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { hashInviteToken, newInviteToken } from "./invites";
 import {
   accept,
   as,
@@ -10,7 +9,9 @@ import {
   DAY_MS,
   invite,
   listed,
+  me,
   mirror,
+  oldInvite,
   preview,
   refusal,
   seedAcme,
@@ -34,27 +35,6 @@ const call = (t: T, caller: string) => ({
   copyLink: async (inviteId: Id<"invites">) =>
     tokenOf((await as(t, caller).mutation(api.membership.invites.copyLink, { inviteId })).inviteUrl),
 });
-
-const me = (t: T, subject: string) => as(t, subject).query(api.membership.access.me, {});
-
-/** An invite `create` would refuse now, stored the way it once was. */
-async function oldInvite(t: T, workspaceId: Id<"workspaces">, email: string, role: Role = "member") {
-  const token = newInviteToken();
-  const tokenHash = await hashInviteToken(token);
-  const now = Date.now();
-  const inviteId = await t.run((ctx) =>
-    ctx.db.insert("invites", {
-      workspaceId,
-      email,
-      role,
-      tokenHash,
-      invitedBy: "ann",
-      createdAt: now,
-      expiresAt: now + 14 * DAY_MS,
-    }),
-  );
-  return { inviteId, token };
-}
 
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
@@ -303,7 +283,7 @@ describe("the invited person", () => {
     const gone = await seedWorkspace(t, "Gone Heating", [["ida", "owner"], ["joe", "admin"]]);
     await mirror(t, "dee", "dee@acme.test");
     await oldInvite(t, acme.workspaceId, "dee@acme.test");
-    const newest = await oldInvite(t, acme.workspaceId, "dee@acme.test", "admin");
+    const newest = await oldInvite(t, acme.workspaceId, "dee@acme.test", { role: "admin" });
     const cancelled = await invite(t, "gus");
     await call(t, "gus").revoke(cancelled.inviteId);
     await invite(t, "joe");
@@ -345,7 +325,7 @@ describe("the invited person", () => {
     const t = setup();
     const { workspaceId } = await seedAcme(t);
     await mirror(t, "bob", "bob@acme.test");
-    const { token } = await oldInvite(t, workspaceId, "bob@acme.test", "member");
+    const { token } = await oldInvite(t, workspaceId, "bob@acme.test");
     for (let press = 0; press < 2; press++) {
       expect(await accept(t, "bob", { token })).toEqual({ workspaceId, role: "admin" });
     }
