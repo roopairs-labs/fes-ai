@@ -105,6 +105,13 @@ function isStallTimeout(error: unknown): boolean {
   );
 }
 
+/** Why something failed and where. On Convex an error's stack has only the where. */
+function wordsAndFrames(error: unknown): string {
+  const words = String(error);
+  const stack = (error instanceof Error && error.stack) || "";
+  return stack.includes(words) ? stack : `${words}\n${stack}`.trim();
+}
+
 /** A failure as the server log keeps it: why, where it came from and the
  *  provider's status, never the request. The words of an error can quote the
  *  chat (a provider repeating the message it refused, a tool its input), so an
@@ -116,9 +123,8 @@ export function errorForLog(error: unknown, { isPrivate }: { isPrivate: boolean 
     status?: number;
     statusCode?: number;
   };
-  const words = error instanceof Error ? (error.stack ?? String(error)) : String(error);
   return {
-    error: isPrivate ? (name ?? typeof error) : words,
+    error: isPrivate ? (name ?? typeof error) : wordsAndFrames(error),
     ...(statusCode !== undefined ? { statusCode } : {}),
   };
 }

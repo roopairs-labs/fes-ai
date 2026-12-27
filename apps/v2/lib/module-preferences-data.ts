@@ -8,9 +8,9 @@ import { api } from "@whirl/backend/convex/_generated/api";
 
 import {
   isOnTeam,
-  NO_MODULES,
   modulePrefsState,
   prefsWorkspace,
+  SEATLESS_MODULES,
   visibleModules,
   type ModulePrefs,
   type ModulePrefsState,
@@ -64,6 +64,6 @@ export function useNavModules(): ModulePrefs & { team: boolean } {
   const state = useModulePrefsState();
   const onTeam = isOnTeam(access);
   const accessRights = useWorkspaceModules();
-  const allowed = accessRights.kind === "ready" ? accessRights : NO_MODULES;
+  const allowed = accessRights.kind === "ready" ? accessRights : SEATLESS_MODULES;
   return { ...visibleModules(onTeam, state, allowed), team: onTeam };
 }
