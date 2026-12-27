@@ -15,6 +15,12 @@ import {
   isExtractableDocument,
 } from "@/lib/document-formats";
 import type { ComposerModel } from "@/lib/models";
+import {
+  AttachmentError,
+  UNREADABLE_IMAGE_MESSAGE,
+  UPLOAD_FAILED_MESSAGE,
+  UPLOAD_OFFLINE_MESSAGE,
+} from "@/lib/upload-errors";
 
 /** What the backend makes of a document: its Markdown, a shrug for a scanned
  *  PDF that should ride on as a file, or a sentence about why not. Taken from
@@ -223,7 +229,9 @@ async function compressImage(file: File): Promise<File> {
   if (!COMPRESSIBLE_IMAGE_TYPES.has(file.type)) return file;
   if (typeof OffscreenCanvas === "undefined") return file;
 
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new AttachmentError(UNREADABLE_IMAGE_MESSAGE);
+  });
   let { width, height } = bitmap;
 
   const longEdge = Math.max(width, height);
@@ -278,7 +286,7 @@ async function compressImage(file: File): Promise<File> {
 
 /** What the composer chip says when the upload POST fails. */
 export function uploadFailureMessage(status: number, bytes: number): string {
-  return status === 413 ? uploadTooLargeMessage(bytes) : `Upload failed (${status})`;
+  return status === 413 ? uploadTooLargeMessage(bytes) : UPLOAD_FAILED_MESSAGE;
 }
 
 /* fetch() can't report upload progress, so the POST to Convex storage goes
@@ -287,6 +295,7 @@ function uploadToStorage(
   url: string,
   type: string,
   body: Blob,
+  signal?: AbortSignal,
   onProgress?: (fraction: number) => void,
 ): Promise<{ storageId: string }> {
   return new Promise((resolve, reject) => {
@@ -304,10 +313,12 @@ function uploadToStorage(
           reject(new Error("Malformed upload response"));
         }
       } else {
-        reject(new Error(uploadFailureMessage(xhr.status, body.size)));
+        reject(new AttachmentError(uploadFailureMessage(xhr.status, body.size)));
       }
     };
-    xhr.onerror = () => reject(new Error("Upload failed"));
+    xhr.onerror = () => reject(new AttachmentError(UPLOAD_OFFLINE_MESSAGE));
+    xhr.onabort = () => reject(signal?.reason);
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(body);
   });
 }
@@ -380,14 +391,14 @@ export async function prepareDirectAttachment(
   const type = getAttachmentType(file);
 
   const rejection = directAttachmentRejection(type);
-  if (rejection) throw new Error(rejection);
+  if (rejection) throw new AttachmentError(rejection);
   /* Checked on what actually sends (after compression): an image that
      can't shrink, like a big GIF, rides whole inside the turn's request,
      which has its own cap (convex/uploads/limits.ts). */
   if (type.startsWith("image/") && file.size > MAX_INLINE_IMAGE_BYTES) {
-    throw new Error(inlineImageTooLargeMessage(file.size));
+    throw new AttachmentError(inlineImageTooLargeMessage(file.size));
   }
-  if (file.size > MAX_UPLOAD_BYTES) throw new Error(uploadTooLargeMessage(file.size));
+  if (file.size > MAX_UPLOAD_BYTES) throw new AttachmentError(uploadTooLargeMessage(file.size));
 
   return {
     id: makeAttachmentId(),
@@ -404,7 +415,7 @@ function readAsDataUrl(file: File): Promise<string> {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () =>
-      reject(new Error(`FES AI cannot read ${file.name}. Attach it again.`));
+      reject(new AttachmentError(`FES AI cannot read ${file.name}. Attach it again.`));
     reader.readAsDataURL(file);
   });
 }
@@ -412,17 +423,19 @@ function readAsDataUrl(file: File): Promise<string> {
 /**
  * Compresses images, reads text files, converts documents to Markdown, and
  * uploads one file to Convex storage, reporting upload progress along the
- * way.
+ * way. Aborting `signal` cancels the upload and starts nothing after it.
  */
 export async function prepareAttachment({
   file: raw,
   getUploadUrl,
   convertDocument,
+  signal,
   onProgress,
 }: {
   file: File;
   getUploadUrl: () => Promise<string>;
   convertDocument: DocumentConverter;
+  signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
 }): Promise<AttachmentUpload> {
   const rawType = getAttachmentType(raw);
@@ -430,15 +443,16 @@ export async function prepareAttachment({
   const type = getAttachmentType(file);
   /* Checked on what actually goes up (after compression), before asking for
      an upload URL: the route would answer 413 anyway. */
-  if (file.size > MAX_UPLOAD_BYTES) throw new Error(uploadTooLargeMessage(file.size));
+  if (file.size > MAX_UPLOAD_BYTES) throw new AttachmentError(uploadTooLargeMessage(file.size));
 
+  signal?.throwIfAborted();
+  const uploadUrl = await getUploadUrl();
+  signal?.throwIfAborted();
   /* Reading a text file and uploading its bytes are independent — run them
      together so neither waits on the other. */
-  const textPromise = isTextAttachment(file) ? file.text() : undefined;
-  const uploadUrl = await getUploadUrl();
   const [{ storageId }, text] = await Promise.all([
-    uploadToStorage(uploadUrl, type, file, onProgress),
-    textPromise,
+    uploadToStorage(uploadUrl, type, file, signal, onProgress),
+    isTextAttachment(file) ? file.text() : undefined,
   ]);
 
   /* Documents convert where their bytes already are — the backend reads them

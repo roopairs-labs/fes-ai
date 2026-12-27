@@ -28,7 +28,8 @@ import type { AttachmentDraft } from "@/lib/use-attachments";
    background fill sweeping across the chip, images wear a hairline bar
    inside the thumb — and when an upload lands, the fill sweeps to 100%
    and evaporates in place. Chips never change size, so the pill never
-   jumps when a bar retires. Red is reserved for failures. */
+   jumps when a bar retires. The one exception is a failure: it wears red,
+   and it needs the room to say what went wrong. */
 
 const CHIP_SPRING = {
   type: "spring",
@@ -111,22 +112,20 @@ function DraftChip({
   const error =
     draft.status === "error" ? (draft.error ?? "Upload failed.") : rejection;
 
-  if (draft.previewUrl) {
+  if (draft.previewUrl && !error) {
     return (
-      <div className="group/att relative w-fit" title={error ?? undefined}>
+      <div className="group/att relative w-fit">
         {/* eslint-disable-next-line @next/next/no-img-element -- object URL preview */}
         <img
           src={draft.previewUrl}
           alt={draft.name}
-          className={`h-14 w-auto min-w-14 max-w-40 rounded-[14px] object-cover ring-1 transition-opacity duration-200 ${
-            error
-              ? "ring-red-500/60"
-              : "ring-black/[0.06] dark:ring-white/[0.08]"
-          } ${uploading ? "opacity-70" : ""}`}
+          className={`h-14 w-auto min-w-14 max-w-40 rounded-[14px] object-cover ring-1 ring-black/[0.06] transition-opacity duration-200 dark:ring-white/[0.08] ${
+            uploading ? "opacity-70" : ""
+          }`}
         />
         {/* Progress lives INSIDE the thumb, so its exit shifts nothing. */}
         <AnimatePresence initial={false}>
-          {uploading && !error && (
+          {uploading && (
             <motion.div
               key="bar"
               initial={{ opacity: 0 }}
@@ -145,12 +144,6 @@ function DraftChip({
             </motion.div>
           )}
         </AnimatePresence>
-        {error && (
-          <div
-            aria-hidden
-            className="absolute inset-x-2 bottom-2 h-1 rounded-full bg-red-500/70"
-          />
-        )}
         <RemoveButton name={draft.name} onRemove={onRemove} />
       </div>
     );
@@ -182,30 +175,40 @@ function DraftChip({
         )}
       </div>
       <div className="relative flex items-center gap-2.5 px-3 py-2">
-        {fileGlyph(
-          draft.name,
-          draft.type,
-          `shrink-0 ${error ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`,
+        {draft.previewUrl ? (
+          /* eslint-disable-next-line @next/next/no-img-element -- object URL preview */
+          <img
+            src={draft.previewUrl}
+            alt=""
+            className="size-8 shrink-0 rounded-lg bg-black/[0.05] object-cover dark:bg-white/[0.06]"
+          />
+        ) : (
+          fileGlyph(
+            draft.name,
+            draft.type,
+            `shrink-0 ${error ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`,
+          )
         )}
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px]/4.5 font-medium">
             {draft.name}
           </div>
-          <div
-            className={`mt-0.5 truncate text-[11.5px]/[14px] tabular-nums ${
-              error
-                ? "text-red-600 dark:text-red-400"
-                : "text-muted-foreground"
-            }`}
-            title={error ?? undefined}
-          >
-            {error ??
-              (uploading
+          {error ? (
+            <p
+              role="alert"
+              className="mt-0.5 text-[11.5px]/[14px] text-red-600 dark:text-red-400"
+            >
+              {error}
+            </p>
+          ) : (
+            <div className="mt-0.5 truncate text-[11.5px]/[14px] text-muted-foreground tabular-nums">
+              {uploading
                 ? `Uploading · ${Math.round(draft.progress * 100)}%`
                 : draft.status === "reading"
                   ? "Reading document…"
-                  : fileSubtitle(draft))}
-          </div>
+                  : fileSubtitle(draft)}
+            </div>
+          )}
         </div>
       </div>
       <RemoveButton name={draft.name} onRemove={onRemove} />
@@ -228,7 +231,7 @@ function RemoveButton({
         event.stopPropagation();
         onRemove();
       }}
-      className="absolute -top-1.5 -right-1.5 flex size-5 cursor-pointer items-center justify-center rounded-full bg-foreground text-background opacity-0 transition-opacity duration-150 group-hover/att:opacity-100 focus-visible:opacity-100"
+      className="absolute -top-1.5 -right-1.5 flex size-5 cursor-pointer items-center justify-center rounded-full bg-foreground text-background opacity-0 transition-opacity duration-150 group-hover/att:opacity-100 focus-visible:opacity-100 coarse:opacity-100"
     >
       <IconX size={11} stroke={2.5} />
     </button>
