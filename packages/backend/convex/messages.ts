@@ -249,9 +249,10 @@ async function hydrateSkillMentions(
   return await Promise.all(
     mentions.map(async (mention) => {
       const install = await getCachedDocument(ctx, cache, mention.installId);
-      const listing = install
+      const row = install
         ? await getCachedDocument(ctx, cache, install.skillId)
         : null;
+      const listing = row && isApproved(row) ? row : null;
       return {
         ...mention,
         logoUrl: listing?.logoId
