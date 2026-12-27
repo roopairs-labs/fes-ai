@@ -44,13 +44,19 @@ export function failureOf(error: Parameters<typeof describeError>[0]): string | 
   return error ? describeError(error) : null;
 }
 
+function refusalCode(error: Error | null): string | undefined {
+  return error !== null && isClerkAPIResponseError(error) ? error.errors[0]?.code : undefined;
+}
+
 /** Whether Clerk refused an address because it already has an account. */
 export function isEmailTaken(error: Error | null): boolean {
-  return (
-    error !== null &&
-    isClerkAPIResponseError(error) &&
-    error.errors[0]?.code === "form_identifier_exists"
-  );
+  return refusalCode(error) === "form_identifier_exists";
+}
+
+/** Whether they signed in from another tab. Clerk doesn't tell this one, so it
+ *  has to load again. */
+export function isSignedInAlready(error: Error | null): boolean {
+  return refusalCode(error) === "session_exists";
 }
 
 export function Spinner({ size = 16 }: { size?: number }) {

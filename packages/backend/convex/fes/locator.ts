@@ -8,11 +8,12 @@ import {
   zippopotamGeocoder,
   zippopotamPlaceGeocoder,
   PoliteHttp,
-  SINGLE_FLIGHT_WAIT_MS,
+  throughStore,
   type Connector,
   type ConnectorCacheStore,
   type GeoPoint,
   type ListingResult,
+  type PoliteHttpOptions,
   type SearchResult,
   type HostGate,
   type SourceOutcome,
@@ -114,16 +115,17 @@ export async function runLocator(
       await sleep(wait);
     }
   };
-  const http = new PoliteHttp({
+  const polite: PoliteHttpOptions = {
     transport: send,
     sleep,
     now,
     gate,
     minIntervalMs: LOCATOR_HOST_INTERVAL_MS,
     ...(signal ? { signal } : {}),
-  });
-
-  const where = await resolveWhere(parsed, deps.store, http);
+  };
+  // Nothing can be answered without the place, so a refusal there is not kept for the next ask.
+  const where = await resolveWhere(parsed, deps.store, new PoliteHttp(polite));
+  const http = new PoliteHttp({ ...polite, store: deps.store });
 
   const relevant = connectors.filter(
     (c) => c.brands.length === 0 || c.brands.some((b) => sameBrand(b, brand)),
@@ -142,30 +144,6 @@ export async function runLocator(
     limit,
     [...onBrand, ...onGeneral].map((c) => c.id).join(","),
   ].join(":");
-  /* A cached answer is keyed by the canonical brand and ZIP, so the brand spelling and the
-     place label shown come from this ask, not the one that filled the cache. */
-  const fromCache = (hit: LocatorOutput): LocatorOutput => ({
-    ...hit,
-    brand,
-    origin: originOf(where),
-    cached: true,
-  });
-  const readAnswer = async () => {
-    const hit = await deps.store.get(resultKey).catch(() => undefined);
-    return isLocatorOutput(hit) ? hit : null;
-  };
-  const hit = await readAnswer();
-  if (hit) return fromCache(hit);
-  // Single flight: when another action is already loading this answer, wait for it.
-  if (deps.store.claim && !(await deps.store.claim(resultKey).catch(() => true))) {
-    const until = now() + SINGLE_FLIGHT_WAIT_MS;
-    while (now() < until) {
-      signal?.throwIfAborted();
-      await sleep(1_000);
-      const late = await readAnswer();
-      if (late) return fromCache(late);
-    }
-  }
 
   const geocodeZip = async (zip: string) => (zip === where.zip ? where.point : null);
   const clientFor = (list: readonly Connector[]) =>
@@ -179,45 +157,59 @@ export async function runLocator(
       cacheTtlMs: LOCATOR_CACHE_TTL_MS,
       store: prefixed(deps.store, `conn:${CACHE_VERSION}:`),
     });
-  const query = { zip: where.zip, radiusMiles, kind: "service_agent" as const };
-  const [brandRun, generalRun] = await Promise.all([
-    onBrand.length > 0 ? clientFor(onBrand).search({ ...query, brand }) : null,
-    onGeneral.length > 0 ? clientFor(onGeneral).search(query) : null,
-  ]);
 
-  const byId = new Map(connectors.map((c) => [c.id, c]));
-  const listings = (run: SearchResult | null) =>
-    (run?.results ?? []).flatMap((row) => {
-      const connector = byId.get(row.source);
-      return connector ? [toListing(row, connector)] : [];
-    });
-  signal?.throwIfAborted();
-  // Manufacturer rows first, then CFESA; duplicates collapse before the one overall cap.
-  const seenIds = new Set<string>();
-  const results = [...listings(brandRun), ...listings(generalRun)]
-    .filter((row) => !seenIds.has(row.id) && seenIds.add(row.id))
-    .slice(0, limit);
+  const askSources = async (): Promise<LocatorOutput> => {
+    const query = { zip: where.zip, radiusMiles, kind: "service_agent" as const };
+    const [brandRun, generalRun] = await Promise.all([
+      onBrand.length > 0 ? clientFor(onBrand).search({ ...query, brand }) : null,
+      onGeneral.length > 0 ? clientFor(onGeneral).search(query) : null,
+    ]);
 
-  const outcomes = [...(brandRun?.sources ?? []), ...(generalRun?.sources ?? [])];
-  const sources: LocatorSourceStatus[] = relevant.map((c) =>
-    isOn(c) ? statusFrom(c, outcomes) : disabledStatus(c, switches),
-  );
+    const byId = new Map(connectors.map((c) => [c.id, c]));
+    const listings = (run: SearchResult | null) =>
+      (run?.results ?? []).flatMap((row) => {
+        const connector = byId.get(row.source);
+        return connector ? [toListing(row, connector)] : [];
+      });
+    signal?.throwIfAborted();
+    // Manufacturer rows first, then CFESA; duplicates collapse before the one overall cap.
+    const seenIds = new Set<string>();
+    const results = [...listings(brandRun), ...listings(generalRun)]
+      .filter((row) => !seenIds.has(row.id) && seenIds.add(row.id))
+      .slice(0, limit);
 
-  const output: LocatorOutput = {
-    brand,
-    origin: originOf(where),
-    radiusMiles,
-    results,
-    sources,
-    notes: notesFor(brand, brandSources, onBrand, onGeneral, sources),
-    cached: false,
-    fetchedAt: new Date(now()).toISOString(),
+    const outcomes = [...(brandRun?.sources ?? []), ...(generalRun?.sources ?? [])];
+    const sources: LocatorSourceStatus[] = relevant.map((c) =>
+      isOn(c) ? statusFrom(c, outcomes) : disabledStatus(c, switches),
+    );
+
+    return {
+      brand,
+      origin: originOf(where),
+      radiusMiles,
+      results,
+      sources,
+      notes: notesFor(brand, brandSources, onBrand, onGeneral, sources, results),
+      cached: false,
+      fetchedAt: new Date(now()).toISOString(),
+    };
   };
-  // A partial answer (a source failed) is not cached, so the next ask retries it.
-  if (!sources.some((s) => s.status === "error")) {
-    await deps.store.set(resultKey, output).catch(() => undefined);
-  }
-  return output;
+
+  let asked = false;
+  const output = await throughStore(
+    deps.store,
+    resultKey,
+    () => {
+      asked = true;
+      return askSources();
+    },
+    { sleep, now, signal },
+    // A partial answer (a source failed) is not cached, so the next ask retries it.
+    (answer) => isLocatorOutput(answer) && !answer.sources.some((s) => s.status === "error"),
+  );
+  /* A cached answer is keyed by the canonical brand and ZIP, so the brand spelling and the
+     place label shown come from this ask, not the one that filled the cache. */
+  return asked ? output : { ...output, brand, origin: originOf(where), cached: true };
 }
 
 /* ---- Labels ---------------------------------------------------------- */
@@ -267,7 +259,7 @@ function toListing(row: ListingResult, connector: Connector): LocatorListing {
 
 function statusFrom(connector: Connector, outcomes: SourceOutcome[]): LocatorSourceStatus {
   const outcome = outcomes.find((o) => o.source === connector.id);
-  const base = { id: connector.id, name: connector.name };
+  const base = { id: connector.id, name: connector.name, url: connector.homepage };
   if (!outcome) return { ...base, status: "skipped", count: 0, note: "not run" };
   switch (outcome.status) {
     case "ok":
@@ -298,18 +290,27 @@ function notesFor(
   onBrand: Connector[],
   onGeneral: Connector[],
   sources: LocatorSourceStatus[],
+  results: LocatorListing[],
 ): string[] {
+  const failed = (c: Connector) => sources.some((s) => s.id === c.id && s.status === "error");
   const notes: string[] = [];
   if (brandSources.length === 0) {
     notes.push(`No ${brand} locator is connected yet.`);
   } else if (onBrand.length === 0) {
     notes.push(`${brand}'s own locator is off pending a terms check.`);
   }
-  if (onGeneral.some((c) => c.id === "cfesa")) {
-    notes.push("CFESA rows are CFESA members near this area. CFESA does not say which brands they service.");
+  if (onBrand.some(failed)) {
+    notes.push(
+      `${brand}'s own locator could not be reached, so the companies it lists are not shown here. To find them, check ${brand}'s website or call ${brand}.`,
+    );
   }
-  for (const failed of sources.filter((s) => s.status === "error")) {
-    notes.push(`${failed.name} could not be reached. Try again later.`);
+  for (const c of onGeneral.filter(failed)) {
+    notes.push(
+      `${c.name} could not be reached, so its members are not shown here. Try again later, or look on ${new URL(c.homepage).host}.`,
+    );
+  }
+  if (results.some((row) => row.labelKind === "per_cfesa")) {
+    notes.push("CFESA rows are CFESA members near this area. CFESA does not say which brands they service.");
   }
   return notes;
 }
@@ -381,7 +382,7 @@ async function resolveWhere(
   if (zip) {
     if (!/^\d{5}$/.test(zip)) throw new LocatorInputError(`"${zip}" is not a 5-digit US ZIP.`);
     const point = await memo(store, `geo:zip:${zip}`, () => zippopotamGeocoder(http)(zip));
-    if (!point) throw new LocatorInputError(`ZIP ${zip} could not be located.`);
+    if (!point) throw new LocatorInputError(`ZIP ${zip} could not be located. Check the number, or give a city and state.`);
     return { zip, point, label: zip };
   }
   const place = typeof input.place === "string" ? input.place.trim() : "";
@@ -390,10 +391,11 @@ async function resolveWhere(
   if (!match) throw new LocatorInputError(`Write the place as City, ST (for example "Fresno, CA").`);
   const city = match[1]!.trim();
   const state = match[2]!.toUpperCase();
-  const found = await memo(store, `geo:place:${city.toLowerCase()}|${state}`, () =>
+  // v2: a point saved before is the first ZIP listed, which can be far from the city's middle.
+  const found = await memo(store, `geo:place:v2:${city.toLowerCase()}|${state}`, () =>
     zippopotamPlaceGeocoder(http)(city, state),
   );
-  if (!found) throw new LocatorInputError(`${city}, ${state} could not be located.`);
+  if (!found) throw new LocatorInputError(`${city}, ${state} could not be located. Check the spelling, or give a ZIP.`);
   return { zip: found.zip, point: found.point, label: `${city}, ${state}` };
 }
 
@@ -417,10 +419,12 @@ async function memo<T>(
 
 function prefixed(store: ConnectorCacheStore, prefix: string): ConnectorCacheStore {
   const claim = store.claim?.bind(store);
+  const release = store.release?.bind(store);
   return {
     get: (key) => store.get(prefix + key),
     set: (key, value) => store.set(prefix + key, value),
     ...(claim ? { claim: (key: string) => claim(prefix + key) } : {}),
+    ...(release ? { release: (key: string) => release(prefix + key) } : {}),
   };
 }
 
@@ -562,13 +566,14 @@ export function createLocatorTool({
 /* ---- What the model reads -------------------------------------------- */
 
 export function summarizeLocatorForModel(output: LocatorOutput): string {
+  const failed = output.sources.filter((s) => s.status === "error");
   const lines = [
     `${output.brand} near ${output.origin.label} (${output.radiusMiles} mi). Not FES Directory listings. ${COVERAGE_NOT_CONFIRMED}. ${HOURS_NOT_CONFIRMED}.`,
   ];
   if (allSourcesFailed(output.sources)) {
     lines.push("The search could not be completed: every source that was checked failed. Nothing was found or ruled out.");
   } else if (output.results.length === 0) {
-    lines.push("No matches.");
+    lines.push(failed.length > 0 ? "No matches in the sources that answered." : "No matches.");
   }
   output.results.forEach((row, i) => {
     const parts = [row.name, row.address, `${row.miles} mi`, row.label, `source: ${row.sourceName}`];
@@ -589,10 +594,16 @@ export function summarizeLocatorForModel(output: LocatorOutput): string {
       ".",
   );
   lines.push(...output.notes);
-  return wrap(
-    lines.join("\n"),
+  lines.push(...failed.flatMap((s) => (s.url ? [`${s.name} page: ${s.url}`] : [])));
+  const rules = [
     'When you mention a result, say where it came from with its label ("Listed by <manufacturer>" or "Per CFESA"). Never call them authorized or verified.',
-  );
+  ];
+  if (failed.length > 0) {
+    rules.push(
+      "A source could not be reached. Say which one in one line and link its page from the data above as the place to check.",
+    );
+  }
+  return wrap(lines.join("\n"), rules.join("\n"));
 }
 
 export function locatorErrorForModel(message: string): string {

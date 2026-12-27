@@ -58,7 +58,7 @@ const read = (markup: string) => ({
   text: words(markup),
   buttons: [...markup.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((match) => words(match[1])),
   labels: [...markup.matchAll(/<label[^>]*>(.*?)<\/label>/g)].map((match) => words(match[1])),
-  disabled: /<button[^>]* disabled=""/.test(markup),
+  disabled: /<button[^>]* (disabled=""|aria-disabled="true")/.test(markup),
   loading: markup.includes('aria-label="Loading"'),
 });
 

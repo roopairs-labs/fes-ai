@@ -135,6 +135,7 @@ describe("invite states", () => {
       ["used", "used"],
       ["revoked", "revoked"],
       ["replaced", "replaced"],
+      ["something new", "missing"],
     ]) {
       expect(inviteState({ preview: { ...preview, status }, signedIn: true })).toBe(face);
     }

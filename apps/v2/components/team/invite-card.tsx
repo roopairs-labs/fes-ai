@@ -23,6 +23,7 @@ export function InviteCard({
   accountEmail = null,
   joining = false,
   offline = false,
+  autoFocus = false,
   error = null,
   children,
   onAccept,
@@ -39,6 +40,8 @@ export function InviteCard({
   joining?: boolean;
   /** No connection: joining waits for it. */
   offline?: boolean;
+  /** Whether a face that comes up puts the focus on its button. */
+  autoFocus?: boolean;
   error?: string | null;
   /** The forms, for a valid invite opened signed out. */
   children?: ReactNode;
@@ -56,6 +59,9 @@ export function InviteCard({
     state === "accepted"
       ? null
       : inviteFace(state, { signedIn, accountEmail, invitedEmail: preview?.email });
+  const named = !!preview && state !== "missing";
+  const FaceTitle = named ? "h2" : "h1";
+  const waitsForConnection = offline && (joining || state === "confirming");
   const actions: Record<InviteAction, { label: string; onPress?: () => void }> = {
     open: { label: "Open FES AI", onPress: onContinue },
     home: { label: "Go to FES AI", onPress: onContinue },
@@ -64,14 +70,14 @@ export function InviteCard({
     retry: { label: "Retry", onPress: onRetry },
   };
   return (
-    <div className="flex min-h-dvh w-full items-center justify-center bg-background px-5 py-10">
+    <main className="flex min-h-dvh w-full items-center justify-center bg-background px-5 py-10">
       <div className="flex w-full max-w-sm flex-col items-center text-center">
         <FesLogo size={36} />
         {state === "loading" ? (
           <IconLoader2 size={20} className="mt-6 animate-spin text-muted-foreground" aria-label="Loading" />
         ) : (
           <>
-            {preview && state !== "missing" && (
+            {named && (
               <>
                 <h1 className="mt-4 text-xl font-semibold tracking-tight">Join {preview.workspaceName}</h1>
                 <p className="mt-1 text-sm text-balance text-muted-foreground">{inviteLine(preview)}</p>
@@ -83,19 +89,20 @@ export function InviteCard({
                 <Button
                   onClick={onAccept}
                   disabled={joining || state !== "ready"}
-                  className="mt-5 h-10 w-full"
+                  focusableWhenDisabled
+                  autoFocus={autoFocus}
+                  className="mt-5 h-10 w-full aria-disabled:opacity-50"
                 >
                   {joining && <IconLoader2 className="animate-spin" />}
                   {joining ? "Joining" : "Accept invite"}
                 </Button>
                 <p
                   role="status"
-                  className={joining && offline ? "mt-3 text-sm text-balance text-muted-foreground" : "sr-only"}
+                  className={waitsForConnection ? "mt-3 text-sm text-balance text-muted-foreground" : "sr-only"}
                 >
-                  {joining &&
-                    (offline
-                      ? "You're offline. You'll join as soon as you're back online."
-                      : `Joining ${preview?.workspaceName}`)}
+                  {waitsForConnection
+                    ? `You're offline. ${joining ? "You'll join as soon as" : "You can accept once"} you're back online.`
+                    : joining && `Joining ${preview?.workspaceName}`}
                 </p>
                 {accountEmail && (
                   <p className="mt-3 text-xs break-all text-muted-foreground">Signed in as {accountEmail}</p>
@@ -105,13 +112,14 @@ export function InviteCard({
             {face && (
               <>
                 <div className="mt-4 w-full" role="alert">
-                  <h2 className="text-base font-semibold">{face.title}</h2>
+                  <FaceTitle className="text-base font-semibold">{face.title}</FaceTitle>
                   <p className="mt-1 text-sm text-balance break-words text-muted-foreground">{face.body}</p>
                 </div>
                 {actions[face.action].onPress && (
                   <Button
                     variant={face.action === "home" ? "outline" : "default"}
                     onClick={actions[face.action].onPress}
+                    autoFocus={autoFocus}
                     className="mt-4 h-10 w-full"
                   >
                     {actions[face.action].label}
@@ -127,6 +135,6 @@ export function InviteCard({
           </>
         )}
       </div>
-    </div>
+    </main>
   );
 }

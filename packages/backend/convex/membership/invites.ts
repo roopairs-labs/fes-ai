@@ -134,6 +134,15 @@ async function senderStillMay(ctx: ReadCtx, invite: Doc<"invites">): Promise<boo
   return seat?.workspaceId === invite.workspaceId && mayInvite(seat.role, invite.role);
 }
 
+/** Who an invite comes from: their seat in that workspace, if they have one, and
+ *  the name that the email, the invite page and the offer all show. */
+export async function inviterOf(ctx: ReadCtx, invite: Doc<"invites">) {
+  const seat = await activeMembershipFor(ctx as QueryCtx, invite.invitedBy);
+  const teammate = seat?.workspaceId === invite.workspaceId ? seat : null;
+  const name = await mirroredName(ctx as QueryCtx, invite.invitedBy);
+  return { teammate, name: name ?? teammate?.name ?? null };
+}
+
 /** inviteStatus, with an invite whose sender may no longer send it shown as withdrawn. */
 export async function currentStatus(
   ctx: ReadCtx,
@@ -245,7 +254,7 @@ export async function openInvitesFor(ctx: ReadCtx, email: string) {
     [...open.values()].map(async (invite) => ({
       inviteId: invite._id,
       workspaceName: (await ctx.db.get(invite.workspaceId))?.name ?? "",
-      inviterName: (await mirroredName(ctx as QueryCtx, invite.invitedBy)) ?? null,
+      inviterName: (await inviterOf(ctx, invite)).name,
       role: invite.role,
       expiresAt: invite.expiresAt,
     })),
@@ -729,7 +738,7 @@ export const preview = query({
     const refused = invite.delivery?.state === "failed" && invite.delivery.reason === "refused";
     return {
       workspaceName: workspace?.name ?? "",
-      inviterName: (await mirroredName(ctx, invite.invitedBy)) ?? null,
+      inviterName: (await inviterOf(ctx, invite)).name,
       email: status === "valid" ? invite.email : maskEmail(invite.email),
       role: invite.role,
       status,

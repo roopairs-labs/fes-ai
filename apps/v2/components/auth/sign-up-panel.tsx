@@ -18,6 +18,7 @@ import {
   failureOf,
   GoogleButton,
   isEmailTaken,
+  isSignedInAlready,
   StepTitle,
   stepMotion,
   SubmitButton,
@@ -102,6 +103,10 @@ export function SignUpPanel({
       password,
       ...nameParts(name),
     });
+    if (isSignedInAlready(refusal)) {
+      window.location.reload();
+      return;
+    }
     /* "Try another email" is no help when the email is locked. */
     const refused =
       invitedEmail && isEmailTaken(refusal)
@@ -133,7 +138,10 @@ export function SignUpPanel({
     setError(null);
     setBusy(true);
 
-    const { error } = await signUp.verifications.verifyEmailCode({ code });
+    /* The code works once. If only signing in failed after it, a second try
+       starts from there. */
+    const { error } =
+      signUp.status === "complete" ? { error: null } : await signUp.verifications.verifyEmailCode({ code });
     const unverified = failureOf(error);
     if (unverified) {
       setError(unverified);

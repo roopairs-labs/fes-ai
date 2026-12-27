@@ -267,6 +267,7 @@ describe("me", () => {
       mode: "invite_only",
       platformAdmin: false,
       member: null,
+      endedSeat: null,
       pendingRequest: null,
       email: null,
       invites: [],

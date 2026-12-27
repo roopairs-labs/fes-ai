@@ -17,7 +17,8 @@ import {
   readHtmlBody,
 } from "./artifactContent";
 import { uniqueDocumentShortId } from "./documents";
-import { deleteApprovalsForThread } from "./agentApprovals";
+import { approvedCallMayBeSent, deleteApprovalsForThread } from "./agentApprovals";
+import { settleIfJobDies } from "./jobWatch";
 import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
@@ -67,12 +68,12 @@ function fallbackTitleFromPrompt(prompt: string) {
 }
 
 async function fallbackTitleForThread(ctx: any, thread: any) {
+  // A locked thread's name and messages are sealed. Lists call it by the
+  // placeholder, and a tab holding the key draws the real name over it.
+  if (thread.lock) return LOCKED_THREAD_TITLE;
   if (thread.title.trim()) {
     return thread.title;
   }
-  // A locked thread's messages are ciphertext, so the prompt fallback below
-  // would put an envelope in the sidebar. Its name is the placeholder.
-  if (thread.lock) return LOCKED_THREAD_TITLE;
 
   // A thread always opens with the user's message, so the first few rows are
   // plenty — and this runs on every sidebar load for as long as the thread
@@ -546,10 +547,11 @@ export const regenerateTitle = mutationGeneric({
       return null;
     }
     await ctx.db.patch(threadId, { titleStatus: "generating" });
-    await ctx.scheduler.runAfter(0, internal.inference.regenerateThreadTitle, {
+    const job = await ctx.scheduler.runAfter(0, internal.inference.regenerateThreadTitle, {
       threadId,
       userId,
     });
+    await settleIfJobDies(ctx, job, internal.inference.finishTitleRegeneration, { threadId });
     return null;
   },
 });
@@ -882,6 +884,21 @@ function forkArtifactPhases(phases: any[] | undefined, copies: Map<string, any>)
 }
 
 /**
+ * Ties copied files to the copied reply that made them, or else the first one
+ * with a card for them. Rolling back past that reply then removes them, as it
+ * does in the chat they came from.
+ */
+async function linkCopiedFiles(ctx: any, messageId: string, phases: any[]) {
+  for (const { documentId, htmlId } of phases) {
+    const fileId = documentId ?? htmlId;
+    const file = fileId ? await ctx.db.get(fileId) : null;
+    if (file && !file.createdByMessageId) {
+      await ctx.db.patch(fileId, { createdByMessageId: messageId });
+    }
+  }
+}
+
+/**
  * Copy a public shared thread into a fresh thread the current user owns, so a
  * visitor can keep the conversation going ("fork this chat"). Mirrors what the
  * share page shows: message text + the documents and visualizations a message
@@ -925,16 +942,7 @@ export const forkSharedThread = mutationGeneric({
         .collect(),
     ]);
 
-    // What the share page shows (getSharedThread): no failed replies, and a
-    // document or visual only where a message has a card for it.
-    const shown = messages.filter(
-      (message: any) => message.role !== "assistant" || message.status !== "error",
-    );
-    const shownIds = new Set(
-      shown.flatMap((message: any) =>
-        publicArtifactPhases(message.phases).map((card) => card.refId),
-      ),
-    );
+    const { shown, fileIds } = sharePageContents(messages);
 
     const newThreadId = await ctx.db.insert("threads", {
       userId,
@@ -949,7 +957,7 @@ export const forkSharedThread = mutationGeneric({
     // read live rows the user actually owns; remember what each card points at.
     const copies = new Map<string, any>();
     for (const doc of docs) {
-      if (!shownIds.has(doc._id as string)) continue;
+      if (!fileIds.has(doc._id as string)) continue;
       if (!hasArtifactBody(doc)) continue;
       const body = await readDocumentBody(ctx, doc);
       if (!body.trim()) continue;
@@ -970,7 +978,7 @@ export const forkSharedThread = mutationGeneric({
     }
 
     for (const viz of html) {
-      if (!shownIds.has(viz._id as string)) continue;
+      if (!fileIds.has(viz._id as string)) continue;
       // The page shows a locked card for one that reads live data, not its body.
       if ((viz.bindings?.length ?? 0) > 0) continue;
       if (viz.status !== "complete" || !hasArtifactBody(viz)) continue;
@@ -1003,17 +1011,22 @@ export const forkSharedThread = mutationGeneric({
       const phases = forkArtifactPhases(message.phases, copies);
       const hasText = Boolean(message.content && message.content.trim());
       if (!hasText && phases.length === 0) continue;
-      await ctx.db.insert("messages", {
+      const messageId = await ctx.db.insert("messages", {
         threadId: newThreadId,
         userId,
         role: message.role,
         content: message.content,
         createdAt: message.createdAt,
         updatedAt: now,
+        // Marked unless the visitor is continuing a chat of their own.
+        ...(source.userId !== userId || message.fromSharedChat
+          ? { fromSharedChat: true }
+          : {}),
         ...(message.role === "assistant"
           ? { status: "complete" as const, phases }
           : {}),
       });
+      await linkCopiedFiles(ctx, messageId, phases);
       copied += 1;
     }
 
@@ -1030,7 +1043,8 @@ export const forkSharedThread = mutationGeneric({
  * across threads, and pending phases from an interrupted run have nothing to
  * show, so they're dropped too.
  */
-function branchArtifactPhases(
+async function branchArtifactPhases(
+  ctx: any,
   phases: any[] | undefined,
   docIdMap: Map<string, any>,
   htmlIdMap: Map<string, any>,
@@ -1053,16 +1067,16 @@ function branchArtifactPhases(
       out.push({ ...phase, htmlId: mapped });
     } else if (phase.kind === "approval") {
       // An approval belongs to the chat it was raised in. The copy keeps the
-      // record but loses the id, so it can't be answered or run from here;
-      // anything that hadn't run yet reads as cancelled.
-      const { approvalId: _dropped, expiresAt: _lapsed, ...rest } = phase;
-      out.push({
-        ...rest,
-        outcome:
-          phase.outcome === "executed" || phase.outcome === "failed"
-            ? phase.outcome
-            : "cancelled",
-      });
+      // record but loses the id, so it can't be answered or run from here. A
+      // card still open reads as cancelled, unless its call may have gone out.
+      const { approvalId, expiresAt: _lapsed, ...rest } = phase;
+      if (rest.outcome || rest.decision === "denied") {
+        out.push(rest);
+        continue;
+      }
+      const mayBeSent =
+        rest.decision === "approved" && (await approvedCallMayBeSent(ctx, approvalId));
+      out.push({ ...rest, outcome: mayBeSent ? "unknown" : "cancelled" });
     } else {
       out.push(phase);
     }
@@ -1189,7 +1203,7 @@ export const branchThread = mutationGeneric({
     let copied = 0;
     for (const message of source) {
       if (message.role === "assistant" && message.status === "error") continue;
-      const phases = branchArtifactPhases(message.phases, docIdMap, htmlIdMap);
+      const phases = await branchArtifactPhases(ctx, message.phases, docIdMap, htmlIdMap);
       const hasText = Boolean(message.content && message.content.trim());
       const hasAttachments = (message.attachments?.length ?? 0) > 0;
       if (!hasText && phases.length === 0 && !hasAttachments) continue;
@@ -1203,6 +1217,7 @@ export const branchThread = mutationGeneric({
         ...(hasAttachments ? { attachments: message.attachments } : {}),
         ...(message.integrations ? { integrations: message.integrations } : {}),
         ...(message.skills ? { skills: message.skills } : {}),
+        ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
         ...(message.role === "assistant"
           ? {
               // A stopped reply stays visibly cut short; everything else copied
@@ -1231,7 +1246,8 @@ export const branchThread = mutationGeneric({
       // Only a copy Convex would refuse outright is refused, and then no
       // branch at all (this mutation writes nothing).
       if (!copiedRowFits(copy)) throw new ConvexError(BRANCH_TOO_LARGE_ERROR);
-      await ctx.db.insert("messages", copy);
+      const copiedId = await ctx.db.insert("messages", copy);
+      await linkCopiedFiles(ctx, copiedId, phases);
       copied += 1;
       // Attachments and copied image phases now show here too.
       await recordFileThreads(
@@ -1377,6 +1393,12 @@ export const rollbackToMessage = mutationGeneric({
 /** Documents and visualizations each listed per thread in the Files pill. */
 const ARTIFACT_LIST_LIMIT = 200;
 
+/** Files copied with a chat all changed at the same moment, so those go by when
+ *  they were made. */
+function oldestFirst(a: any, b: any) {
+  return a.updatedAt - b.updatedAt || a._creationTime - b._creationTime;
+}
+
 export const getThreadArtifacts = queryGeneric({
   args: {
     threadId: v.id("threads"),
@@ -1416,7 +1438,7 @@ export const getThreadArtifacts = queryGeneric({
        invalidates this query at all. */
     const documents = docs
       .filter((d: any) => hasArtifactBody(d))
-      .sort((a: any, b: any) => a.updatedAt - b.updatedAt)
+      .sort(oldestFirst)
       .map((d: any) => ({
         id: d._id as string,
         title: d.title?.trim() || "Untitled document",
@@ -1428,7 +1450,7 @@ export const getThreadArtifacts = queryGeneric({
 
     const visualizations = html
       .filter((h: any) => h.status === "complete" && hasArtifactBody(h))
-      .sort((a: any, b: any) => a.updatedAt - b.updatedAt)
+      .sort(oldestFirst)
       .map((h: any) => ({
         id: h._id as string,
         title: h.title?.trim() || "Visualization",
@@ -1479,6 +1501,20 @@ function publicArtifactPhases(phases: any[] | undefined) {
   return out;
 }
 
+/** What the share page shows of a chat: no failed replies, and a document or
+ *  visual only where a message has a card for it. */
+function sharePageContents(messages: any[]) {
+  const shown = messages.filter(
+    (message) => message.role !== "assistant" || message.status !== "error",
+  );
+  const fileIds = new Set(
+    shown.flatMap((message) =>
+      publicArtifactPhases(message.phases).map((card) => card.refId),
+    ),
+  );
+  return { shown, fileIds };
+}
+
 /**
  * Public, UNAUTHENTICATED read of a shared thread by its token — powers
  * {site}/share/{shareId}. The token is the gate: anyone with the link sees a
@@ -1518,6 +1554,8 @@ export const getSharedThread = queryGeneric({
         .collect(),
     ]);
 
+    const { shown, fileIds } = sharePageContents(rawMessages);
+
     const documents: Record<
       string,
       {
@@ -1530,7 +1568,7 @@ export const getSharedThread = queryGeneric({
       }
     > = {};
     for (const d of docs) {
-      if (!hasArtifactBody(d)) continue;
+      if (!fileIds.has(d._id as string) || !hasArtifactBody(d)) continue;
       const content = await readDocumentBody(ctx, d);
       if (!content.trim()) continue;
       documents[d._id as string] = {
@@ -1557,6 +1595,7 @@ export const getSharedThread = queryGeneric({
       }
     > = {};
     for (const h of html) {
+      if (!fileIds.has(h._id as string)) continue;
       if (h.status !== "complete" || !hasArtifactBody(h)) continue;
       /* An artifact built around the owner's live integration data is
          withheld from a shared transcript exactly like it is from its own
@@ -1621,9 +1660,7 @@ export const getSharedThread = queryGeneric({
       artifacts: ReturnType<typeof publicArtifactPhases>;
       images: string[];
     }> = [];
-    for (const m of rawMessages) {
-      // Drop error turns (gate/overload sentinels) and empty placeholders.
-      if (m.role === "assistant" && m.status === "error") continue;
+    for (const m of shown) {
       // Only artifacts whose row actually resolved to shareable content.
       const artifacts = publicArtifactPhases(m.phases).filter((p) =>
         p.kind === "document"

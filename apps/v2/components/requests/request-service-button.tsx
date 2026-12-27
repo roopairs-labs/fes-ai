@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useAuth, useUser } from "@clerk/nextjs";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { useAuth, useClerk, useUser } from "@clerk/nextjs";
 import { usePathname } from "next/navigation";
 import { IconTool } from "@tabler/icons-react";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
@@ -15,7 +15,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { threadIdFromPath } from "@/lib/team-access";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { useTeamMember } from "@/lib/team-context";
-import { RequestRecorded, RequestServiceForm, type RequestPrefill } from "./request-service-form";
+import { draftFor, dropDraft, keepDraft } from "./request-drafts";
+import { forgetSave, saveFor, showingCard, subscribeToSaves, trackSave, type Save } from "./request-saves";
+import { RequestRecorded, RequestServiceForm, StillSaving, type RequestPrefill } from "./request-service-form";
 
 /** The workspace an open dialog still belongs to, or null once the member
  *  it opened for is gone or now in another workspace. A closed dialog
@@ -101,7 +103,31 @@ function RequestServiceDialog(props: DialogProps) {
   return <CardDialog {...props} creator={creator} />;
 }
 
-type Attempt = { receipt: boolean; key: string };
+type Attempt = { receipt: boolean; key: string; refused?: Save };
+
+/** Where a save leaves its card: on the receipt once it is recorded, and until
+ *  then on the form with what was typed. */
+export function attemptAfter(save: Save): Attempt {
+  return save.state === "recorded"
+    ? { receipt: true, key: save.key }
+    : { receipt: false, key: save.key, refused: save };
+}
+
+/** How long a save runs before the dialog says so and can be closed. */
+const SLOW_SAVE_MS = 5_000;
+
+function useSlow(saving: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!saving) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_SAVE_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [saving]);
+  return slow;
+}
 
 function CardDialog(props: DialogProps & { creator: string }) {
   const { company, creator, workspaceId, savedPhase, companyId, path, onClose } = props;
@@ -119,13 +145,21 @@ function CardDialog(props: DialogProps & { creator: string }) {
       : "skip",
   );
   const [ephemeral] = useState(() => ({ key: newRequestKey(), receipt: false }));
-  const attempt = savedCard ? recovered : ephemeral;
   const [saving, setSaving] = useState(false);
+  const slow = useSlow(saving);
+  const card = JSON.stringify([workspaceId, creator, path, savedPhase, company.source, companyId ?? company.name]);
+  const save = useSyncExternalStore(subscribeToSaves, () => saveFor(card), () => undefined);
+  const attempt = save ? attemptAfter(save) : savedCard ? recovered : ephemeral;
+  useEffect(() => showingCard(card), [card]);
+  const close = () => {
+    forgetSave(card);
+    onClose();
+  };
   return (
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next && !saving) onClose();
+        if (!next && (!saving || slow)) close();
       }}
     >
       <DialogContent className="top-[8vh] max-h-[84vh] max-w-md overflow-y-auto p-5">
@@ -133,7 +167,9 @@ function CardDialog(props: DialogProps & { creator: string }) {
           <DialogTitle>Request service</DialogTitle>
           <DialogDescription>Record a service request for your team.</DialogDescription>
         </DialogHeader>
-        {attempt instanceof Error ? (
+        {save?.state === "waiting" && !saving ? (
+          <StillSaving onClose={close} />
+        ) : attempt instanceof Error ? (
           <div className="flex flex-col gap-3">
             <p role="alert">Couldn’t check for a recorded request. Check Requests before trying again.</p>
             <button type="button" className="self-end text-sm underline" onClick={onClose}>Close</button>
@@ -145,10 +181,13 @@ function CardDialog(props: DialogProps & { creator: string }) {
         ) : (
           <CardJob
             {...props}
+            onClose={close}
             attempt={attempt}
             threadId={threadId}
             saved={!!savedCard}
+            card={card}
             saving={saving}
+            slow={slow}
             setSaving={setSaving}
           />
         )}
@@ -167,14 +206,19 @@ function CardJob({
   attempt,
   saved,
   threadId,
+  card,
   saving,
+  slow,
   setSaving,
 }: DialogProps & {
   creator: string;
   attempt: Attempt;
   saved: boolean;
   threadId: Id<"threads"> | null;
+  /** Names this card to request-saves.ts. */
+  card: string;
   saving: boolean;
+  slow: boolean;
   setSaving: (value: boolean) => void;
 }) {
   const create = useMutation(api.serviceRequests.requests.createBound);
@@ -182,6 +226,7 @@ function CardJob({
   // phone, never another account's details; the field stays editable.
   const { user } = useUser();
   const ownName = user?.id === creator ? (user.fullName?.trim() ?? "") : "";
+  const clerk = useClerk();
   // Pin this draft to the job it opened on, even if another tab submits first.
   const [job, setJob] = useState(attempt);
   if (job.receipt) {
@@ -200,8 +245,15 @@ function CardJob({
       company={company}
       prefill={prefill}
       defaultContactName={ownName}
+      draft={draftFor(card)}
+      refused={job.refused}
       saving={saving}
-      onCancel={onClose}
+      slow={slow}
+      onType={(fields) => keepDraft(card, fields)}
+      onCancel={() => {
+        if (!saving) dropDraft(card);
+        onClose();
+      }}
       onSubmit={async (value) => {
         if (window.location.pathname !== path) {
           onClose();
@@ -209,13 +261,16 @@ function CardJob({
         }
         setSaving(true);
         try {
-          await create({
+          const sending = create({
             ...value,
             workspaceId: workspaceId as Id<"workspaces">,
             expectedCreator: creator,
             requestKey: job.key,
             ...(threadId ? { threadId } : {}),
           });
+          trackSave(card, { key: job.key, sent: value }, sending, () => clerk.user?.id === creator);
+          await sending;
+          dropDraft(card);
           setJob({ receipt: true, key: job.key });
         } finally {
           setSaving(false);

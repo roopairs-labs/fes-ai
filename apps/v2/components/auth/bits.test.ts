@@ -2,7 +2,7 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterEach, expect, test } from "bun:test";
 
-import { failureOf, isEmailTaken } from "./bits";
+import { failureOf, isEmailTaken, isSignedInAlready } from "./bits";
 
 const setOnline = (value: boolean | undefined) =>
   Object.defineProperty(navigator, "onLine", { value, configurable: true });
@@ -21,15 +21,20 @@ test("otherwise it is Clerk's own words, or nothing when the call went through",
   expect(failureOf({})).toBe("Something went wrong. Try again.");
 });
 
-test("an address is taken only when Clerk says so; an accepted one has no error at all", () => {
+test("a taken address and a sign-in from another tab count only when Clerk says so", () => {
   class ClerkRefusal extends Error {
     static kind = "ClerkAPIResponseError";
-    constructor(readonly errors: { code: string }[]) {
+    errors: { code: string }[];
+    constructor(code: string) {
       super();
+      this.errors = [{ code }];
     }
   }
-  expect(isEmailTaken(null)).toBe(false);
-  expect(isEmailTaken(new Error("Failed to fetch"))).toBe(false);
-  expect(isEmailTaken(new ClerkRefusal([{ code: "form_password_pwned" }]))).toBe(false);
-  expect(isEmailTaken(new ClerkRefusal([{ code: "form_identifier_exists" }]))).toBe(true);
+  /* An accepted call has no error at all. */
+  for (const error of [null, new Error("Failed to fetch"), new ClerkRefusal("form_password_pwned")]) {
+    expect(isEmailTaken(error)).toBe(false);
+    expect(isSignedInAlready(error)).toBe(false);
+  }
+  expect(isEmailTaken(new ClerkRefusal("form_identifier_exists"))).toBe(true);
+  expect(isSignedInAlready(new ClerkRefusal("session_exists"))).toBe(true);
 });

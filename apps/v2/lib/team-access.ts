@@ -136,6 +136,7 @@ export type InviteState =
   | "revoked"
   | "replaced"
   | "accepted"
+  | "sign_out_failed"
   | "unavailable";
 
 const ACCEPT_ERROR_STATES: Record<string, InviteState> = {
@@ -163,6 +164,7 @@ export function inviteState({
   accepted = false,
   unavailable = false,
   acceptFailure = null,
+  signOutFailed = false,
 }: {
   preview: InvitePreview | null | undefined;
   /** By Clerk, which knows before the server does; undefined until it has loaded. */
@@ -171,9 +173,11 @@ export function inviteState({
   /** Something failed or is taking too long to load. */
   unavailable?: boolean;
   acceptFailure?: InviteState | null;
+  signOutFailed?: boolean;
 }): InviteState {
   const waiting = unavailable ? "unavailable" : "loading";
   if (accepted) return "accepted";
+  if (signOutFailed) return "sign_out_failed";
   if (preview === undefined) return waiting;
   if (preview === null) return "missing";
   if (preview.status === "expired") return "expired";
@@ -248,6 +252,11 @@ const INVITE_FACES: Record<InviteFaceState, InviteFace> = {
     title: "This email already has a seat",
     body: "Another account with your email is in this workspace. Switch to it, or ask an admin to remove it and try again.",
     action: "switch_account",
+  },
+  sign_out_failed: {
+    title: "Couldn't sign you out",
+    body: "You're still signed in. Check your connection and try again.",
+    action: "retry",
   },
   unavailable: {
     title: "Couldn't load this invite",
