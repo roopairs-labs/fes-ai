@@ -64,13 +64,14 @@ const toolCall = (name: string, input: unknown) =>
 function fakeOpenRouter(answer: (request: { path: string; key: string }) => Response | Promise<Response>) {
   const revoked = new Set<string>();
   const requests: { path: string; key: string }[] = [];
-  const state = { keyInfoDown: false };
+  const state: { keyInfoDown: boolean; onKeyInfo?: () => Promise<void> } = { keyInfoDown: false };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(OPENROUTER, "");
     const key = (new Headers(init?.headers).get("authorization") ?? "").replace("Bearer ", "");
     // Titles and other side jobs are not what these tests watch.
     const sideJob = path === "/chat/completions" && !String(init?.body).includes('"stream":true');
     if (!sideJob) requests.push({ path, key });
+    if (path === "/key") await state.onKeyInfo?.();
     if (path === "/key" && state.keyInfoDown) throw new TypeError("network down");
     if (revoked.has(key)) return refusal(401, "User not found.");
     if (path === "/key") return Response.json({ data: { label: "test" } });
@@ -146,7 +147,22 @@ describe("OpenRouter refuses the person's saved key during a turn", () => {
     await settle(t);
 
     expect(openRouter.keysUsed("/chat/completions")).toEqual([SHARED_KEY]);
+    expect(openRouter.keysUsed("/key")).toEqual([]);
     expect(await getReply(t, assistantId)).toMatchObject({ status: "complete", content: "Check the condenser fan." });
+  });
+
+  test("the prompt still shows when the key can't be marked", async () => {
+    const t = setup();
+    const openRouter = fakeOpenRouter(() => reply("Check the condenser fan."));
+    await saveKey(t, BOB_KEY);
+    openRouter.revoked.add(BOB_KEY);
+    // The saved key can't be read back once the encryption key is gone.
+    openRouter.state.onKeyInfo = async () => void vi.stubEnv("MODEL_KEY_ENCRYPTION_KEY", "");
+
+    const { assistantId } = await send(t, "why is the walk-in warm");
+    await settle(t);
+
+    expect(await getReply(t, assistantId)).toMatchObject({ status: "error", content: KEY_TURNED_DOWN });
   });
 
   test("a message queued behind the failed reply doesn't start on the dead key", async () => {
@@ -228,7 +244,98 @@ describe("OpenRouter refuses the person's saved key during a turn", () => {
   });
 });
 
+describe("the reply moves on while the key check waits", () => {
+  const stop = (t: T, threadId: Id<"threads">, messageId: Id<"messages">) =>
+    t.withIdentity(BOB).mutation(api.messages.updateAssistantMessage, { threadId, messageId, content: "", status: "stopped" });
+
+  test.each([
+    { turn: "a chat reply", options: undefined },
+    { turn: "a picture", options: { model: "Image" } },
+  ])("Stop stays a stop for $turn", async ({ options }) => {
+    const t = setup();
+    const openRouter = fakeOpenRouter(() => reply("Check the condenser fan."));
+    await saveKey(t, BOB_KEY);
+    openRouter.revoked.add(BOB_KEY);
+    const { threadId, assistantId } = await send(t, "why is the walk-in warm", options);
+    openRouter.state.onKeyInfo = async () => {
+      await stop(t, threadId, assistantId);
+    };
+    await settle(t);
+
+    expect(await getReply(t, assistantId)).toMatchObject({ status: "stopped" });
+    expect(await savedKey(t)).toMatchObject({ status: "invalid" });
+  });
+
+  test("a second run isn't overwritten by the first one's failure", async () => {
+    const t = setup();
+    const openRouter = fakeOpenRouter(() => reply("Check the condenser fan."));
+    await saveKey(t, BOB_KEY);
+    openRouter.revoked.add(BOB_KEY);
+    const { threadId, assistantId } = await send(t, "why is the walk-in warm");
+    openRouter.state.onKeyInfo = async () => {
+      openRouter.state.onKeyInfo = undefined;
+      openRouter.revoked.clear();
+      await stop(t, threadId, assistantId);
+      await t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, { threadId, messageId: assistantId });
+      await vi.waitFor(async () => expect((await getReply(t, assistantId))?.status).toBe("complete"));
+    };
+    await settle(t);
+
+    expect(await getReply(t, assistantId)).toMatchObject({ status: "complete", content: "Check the condenser fan." });
+  });
+});
+
+describe("OpenRouter's own trouble", () => {
+  test("a 401 after a retried 503 still counts", async () => {
+    const t = setup();
+    const openRouter = fakeOpenRouter(() => {
+      openRouter.revoked.add(BOB_KEY);
+      return refusal(503, "busy");
+    });
+    await saveKey(t, BOB_KEY);
+
+    const { assistantId } = await send(t, "why is the walk-in warm");
+    await settle(t);
+
+    expect(await getReply(t, assistantId)).toMatchObject({ status: "error", content: KEY_TURNED_DOWN });
+    expect(await savedKey(t)).toMatchObject({ status: "invalid" });
+  });
+
+  test("a good key turned down during an outage comes back on its own", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", SHARED_KEY);
+    const t = setup();
+    const openRouter = fakeOpenRouter(() => reply("Check the condenser fan."));
+    await saveKey(t, BOB_KEY);
+    openRouter.revoked.add(BOB_KEY);
+    const { threadId } = await send(t, "why is the walk-in warm");
+    await settle(t);
+    expect(await savedKey(t)).toMatchObject({ status: "invalid" });
+
+    openRouter.revoked.clear();
+    openRouter.clear();
+    vi.setSystemTime(Date.now() + 2 * 60_000);
+    await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { threadId, content: "and now" });
+    await settle(t);
+
+    expect(openRouter.keysUsed("/chat/completions")).toEqual([BOB_KEY]);
+    expect(await savedKey(t)).toMatchObject({ status: "valid" });
+  });
+});
+
 describe("a working key survives failures that aren't about it", () => {
+  test.each([402, 403])("a picture turn refused with a %i", async (code) => {
+    const t = setup();
+    const openRouter = fakeOpenRouter(() => refusal(code, "Not this one."));
+    await saveKey(t, BOB_KEY);
+    openRouter.clear();
+
+    await send(t, "a walk-in cooler", { model: "Image" });
+    await settle(t);
+
+    expect(await savedKey(t)).toMatchObject({ status: "valid" });
+    expect(openRouter.keysUsed("/key")).toEqual([]);
+  });
+
   test.each([
     { name: "out of credits", code: 402, message: "This request requires more credits." },
     { name: "over the key's own budget", code: 403, message: "Key limit exceeded (daily limit)." },

@@ -1,4 +1,4 @@
-import { APICallError } from "ai";
+import { APICallError, RetryError } from "ai";
 
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
@@ -17,7 +17,8 @@ type Ctx = Pick<ActionCtx, "runQuery" | "runMutation">;
    https://openrouter.ai/docs/api_reference/errors-and-debugging */
 function isUnauthorized(error: unknown): boolean {
   if (error instanceof ImageGenerationHttpError) return error.status === 401;
-  return APICallError.isInstance(error) && error.statusCode === 401;
+  const last = RetryError.isInstance(error) ? error.lastError : error;
+  return APICallError.isInstance(last) && last.statusCode === 401;
 }
 
 /** Marks the saved key, unless it was replaced or removed since. */
@@ -40,8 +41,9 @@ async function markSavedKey(
 /** Whether a request failed because OpenRouter refused the user's own key,
  *  and what to tell them. Null means it failed for another reason. A provider
  *  key the user linked inside OpenRouter can be refused with a 401 too, so
- *  the key info endpoint settles which key it was. The saved key is marked
- *  before this returns, so nothing the caller starts next picks it again. */
+ *  the key info endpoint settles which key it was. Marking the saved key is
+ *  best effort, and done before this returns so the message queued behind the
+ *  failed reply doesn't start on it. */
 export async function rejectedKeyProblem(
   ctx: Ctx,
   {

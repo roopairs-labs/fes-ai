@@ -1979,9 +1979,8 @@ export async function runAssistantTurn(
           await runMutation(internal.inference.clearPendingPhases, {
             assistantId: requestInfo.assistantId,
           });
-          await runMutation(internal.inference.setAssistantStatus, {
-            assistantId: requestInfo.assistantId,
-            status: "error",
+          await runMutation(internal.streamWatchdog.failTurnForStream, {
+            streamId,
             content:
               // A reference image that never made it out of storage isn't the
               // provider's fault — say what actually went wrong.
@@ -3707,9 +3706,8 @@ export async function runAssistantTurn(
         await runMutation(internal.inference.clearPendingPhases, {
           assistantId: requestInfo.assistantId,
         });
-        await runMutation(internal.inference.setAssistantStatus, {
-          assistantId: requestInfo.assistantId,
-          status: "error",
+        await runMutation(internal.streamWatchdog.failTurnForStream, {
+          streamId,
           // Cards already saved on the message stay; only the reply text
           // says what went wrong (turnErrors.ts).
           content: await failureReply(error),
