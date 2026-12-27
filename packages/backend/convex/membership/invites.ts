@@ -689,7 +689,7 @@ export const create = mutation({
     }
     return await createInviteRow(ctx, {
       workspaceId: member.workspaceId,
-      email: cleanEmail(email),
+      email,
       role,
       invitedBy: member.userId,
     });
