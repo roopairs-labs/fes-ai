@@ -15,6 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/lib/integrations-data";
 import type { MessagePhase } from "@/lib/messages";
 import { showToast } from "@/lib/toasts";
+import { ApprovalDetails } from "./approval-details";
 
 /* An agent, or FES AI in a plain chat, asking to take an action
    (convex/agentApprovals.ts). Nothing has happened yet when this card
@@ -25,16 +26,6 @@ import { showToast } from "@/lib/toasts";
    being written); denying closes the card, nothing is sent, and the next
    reply is told you said no. Once decided, the card shows what became of
    the call: it ran, it failed, or it was cancelled or expired. */
-
-/** Pretty-print the call's arguments, falling back to the raw text. */
-function formatArguments(raw: string | undefined): string | null {
-  if (!raw || raw === "{}") return null;
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
-  } catch {
-    return raw;
-  }
-}
 
 function StatusLine({
   icon,
@@ -82,6 +73,13 @@ function statusFor(phase: MessagePhase): { icon: "check" | "x"; text: string } |
   return null;
 }
 
+/** How many actions the button covers: in a tall card, the list of them can be
+ *  above the screen. */
+function approveLabel(actions: number): string {
+  if (actions < 2) return "Approve";
+  return actions === 2 ? "Approve both" : `Approve all ${actions}`;
+}
+
 export function ApprovalCardView({
   phase,
   busy = false,
@@ -94,7 +92,6 @@ export function ApprovalCardView({
   generating?: boolean;
   onDecide?: (decision: "approved" | "denied") => void;
 }) {
-  const args = formatArguments(phase.arguments);
   const status = statusFor(phase);
   const actions = phase.actions ?? [];
   // Long tool names, server labels and arguments must wrap, never widen the
@@ -135,17 +132,13 @@ export function ApprovalCardView({
         ) : null}
         ?
       </p>
-      {args && (
-        <pre className="mt-2 max-h-72 min-w-0 max-w-full overflow-auto rounded-lg bg-background/60 px-3 py-2 font-mono text-[12px]/5 whitespace-pre-wrap break-all text-muted-foreground">
-          {args}
-        </pre>
-      )}
+      <ApprovalDetails raw={phase.arguments} />
       {status ? (
         <StatusLine icon={status.icon}>{status.text}</StatusLine>
       ) : (
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
           <Button size="sm" disabled={busy} onClick={() => onDecide?.("approved")}>
-            {busy ? <Spinner /> : "Approve"}
+            {busy ? <Spinner /> : approveLabel(actions.length)}
           </Button>
           <Button
             size="sm"
