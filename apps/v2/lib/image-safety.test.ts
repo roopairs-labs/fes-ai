@@ -13,21 +13,11 @@ const ORIGINS = firstPartyImageOrigins({
 });
 
 describe("allowed origins", () => {
-  test("app, Convex cloud and the derived Convex site", () => {
-    expect(ORIGINS).toEqual([
-      "https://ai.fes.directory",
-      "https://happy-otter-123.convex.cloud",
-      "https://happy-otter-123.convex.site",
-    ]);
+  test("the app, and the files Convex stores", () => {
+    expect(ORIGINS).toEqual(["https://ai.fes.directory", "https://happy-otter-123.convex.cloud/api/storage/"]);
   });
-  test("a configured site URL wins over the derived one", () => {
-    expect(
-      firstPartyImageOrigins({
-        app: "https://ai.fes.directory",
-        cloud: "https://convex.example.com",
-        site: "https://actions.example.com/x",
-      }),
-    ).toEqual(["https://ai.fes.directory", "https://convex.example.com", "https://actions.example.com"]);
+  test("only the app while there is no Convex address", () => {
+    expect(firstPartyImageOrigins({ app: "https://ai.fes.directory" })).toEqual(["https://ai.fes.directory"]);
   });
 });
 
@@ -36,7 +26,6 @@ describe("imageDecision", () => {
     "https://ai.fes.directory/brand/logo.png",
     "/brand/logo.png",
     "https://happy-otter-123.convex.cloud/api/storage/abc123",
-    "https://happy-otter-123.convex.site/files/abc",
   ]) {
     test(`allowed: ${src}`, () => {
       expect(imageDecision(src, ORIGINS).allowed).toBe(true);
@@ -50,6 +39,9 @@ describe("imageDecision", () => {
     ["https://ai.fes.directory.attacker.example/p.gif", "Image from ai.fes.directory.attacker.example"],
     ["https://ai.fes.directory@attacker.example/p.gif", "Image from attacker.example"],
     ["https://evil-otter.convex.cloud/api/storage/x", "Image from evil-otter.convex.cloud"],
+    ["https://happy-otter-123.convex.cloud/files/abc", "Image from happy-otter-123.convex.cloud"],
+    ["https://happy-otter-123.convex.cloud/api/storage/../abc", "Image from happy-otter-123.convex.cloud"],
+    ["https://happy-otter-123.convex.site/files/abc", "Image from happy-otter-123.convex.site"],
     ["https://ai.fes.directory:8443/p.gif", "Image from ai.fes.directory"],
     ["data:image/png;base64,iVBORw0KGgo=", null],
     ["blob:https://ai.fes.directory/123", null],
