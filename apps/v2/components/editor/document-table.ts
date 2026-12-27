@@ -1,6 +1,7 @@
-import { Table } from "@tiptap/extension-table";
+import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import type { Node } from "@tiptap/pm/model";
 import { TableMap } from "@tiptap/pm/tables";
+import { Extension } from "@tiptap/react";
 
 /* How a table in a document is saved.
 
@@ -106,12 +107,18 @@ function cellText(state: Writer, cell: Node | null): string {
     .replace(/\|/g, "\\|");
 }
 
+/** A Markdown column has one alignment: its header's here, or else the one that
+ *  most of its cells have. */
+function ruleFor([header, ...cells]: (Node | null)[]): string {
+  const most = Object.keys(RULES).find(
+    (align) => cells.filter((cell) => cell?.attrs.align === align).length * 2 > cells.length,
+  );
+  return RULES[header?.attrs.align ?? most] ?? "---";
+}
+
 function writeTable(state: Writer, table: Node) {
   const rows = rowsOf(table);
-  const rules = rows[0].map((_, column) => {
-    const aligned = rows.find((row) => row[column]?.attrs.align);
-    return RULES[aligned?.[column]?.attrs.align] ?? "---";
-  });
+  const rules = rows[0].map((_, column) => ruleFor(rows.map((row) => row[column])));
   rows.forEach((row, index) => {
     state.write("| ");
     state.write(`${row.map((cell) => cellText(state, cell)).join(" | ")} |`);
@@ -148,7 +155,7 @@ function readLineBreaks({ tokens, Token }: Parsed) {
 /** The parser is set up again before every parse, and once is enough. */
 const taught = new WeakSet<MarkdownIt>();
 
-export const DocumentTable = Table.extend({
+const DocumentTable = Table.extend({
   addStorage() {
     return {
       markdown: {
@@ -162,5 +169,41 @@ export const DocumentTable = Table.extend({
         },
       },
     };
+  },
+});
+
+/* TipTap takes a pasted cell's colspan and rowspan as they are written, and
+   with "100%", "" or 0 its table map leaves cells out. So these are read the
+   way the browser reads them, and never reach past the table. */
+const spans = {
+  colspan: {
+    default: 1,
+    parseHTML: (cell: HTMLTableCellElement) => {
+      const rows = Array.from(cell.closest("table")?.rows ?? []);
+      return Math.min(cell.colSpan, Math.max(1, ...rows.map((row) => row.cells.length)));
+    },
+  },
+  rowspan: {
+    default: 1,
+    /* 0 means every row below. */
+    parseHTML: (cell: HTMLTableCellElement) => {
+      const rows = cell.closest("table")?.rows.length ?? 1;
+      return Math.min(cell.rowSpan || rows, rows);
+    },
+  },
+};
+
+/** Tables in the document editor. */
+export const DocumentTables = Extension.create({
+  name: "documentTables",
+  addExtensions() {
+    const [cell, header] = [TableCell, TableHeader].map((type) =>
+      type.extend({
+        addAttributes() {
+          return { ...this.parent?.(), ...spans };
+        },
+      }),
+    );
+    return [DocumentTable.configure({ resizable: true }), TableRow, cell, header];
   },
 });

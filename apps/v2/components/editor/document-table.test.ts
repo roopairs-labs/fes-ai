@@ -1,12 +1,11 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { expect, test } from "bun:test";
-import { TableKit } from "@tiptap/extension-table";
 import { Editor, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
 
-import { DocumentTable } from "./document-table";
+import { DocumentTables } from "./document-table";
 import { getMarkdown } from "./editor-markdown";
 import { GatedImage } from "./gated-image";
 import { BlockMath, InlineMath } from "./math-extension";
@@ -39,8 +38,7 @@ function editorWith(...content: JSONContent[]) {
     extensions: [
       StarterKit,
       GatedImage,
-      DocumentTable,
-      TableKit.configure({ table: false }),
+      DocumentTables,
       InlineMath,
       BlockMath,
       Markdown.configure({ html: false, breaks: true }),
@@ -109,6 +107,25 @@ test("merged cells leave blanks", () => {
   );
 });
 
+test("a heading, a quote and a table in a cell keep their words", () => {
+  const heading = { ...block("heading", "Walk-in"), attrs: { level: 3 } };
+  const cells = [
+    td(heading, "by the door"),
+    td(block("blockquote", p("said Dana"), p("twice"))),
+    td("Log", table(row(td("Order"), td("1042")))),
+  ];
+  expect(saved(table(HEADER, ...cells.map((lines) => row(lines, td("x"))))).split("\n").slice(2)).toEqual([
+    "| Walk-in<br>by the door | x |",
+    "| said Dana<br>twice | x |",
+    "| Log<br>Order<br>1042 | x |",
+  ]);
+});
+
+test("a numbered list in a cell keeps its first number", () => {
+  const list = { ...block("orderedList", block("listItem", p("order")), block("listItem", p("fit"))), attrs: { start: 4 } };
+  expect(saved(table(HEADER, row(td(list), td("x"))))).toEndWith("| 4. order<br>5. fit | x |");
+});
+
 test("a bar, a tag or a formula typed in a cell doesn't break the row", () => {
   const formula = (type: string, latex: string) => ({ type, attrs: { latex } });
   expect(
@@ -119,9 +136,34 @@ test("a bar, a tag or a formula typed in a cell doesn't break the row", () => {
 });
 
 test("a column keeps its alignment", () => {
-  const right = { align: "right" };
-  expect(saved(table(row(th("Unit"), { ...th("Temp"), attrs: right }), row(td("Cooler 1"), { ...td("38 F"), attrs: right })))).toBe(
-    "| Unit | Temp |\n| --- | ---: |\n| Cooler 1 | 38 F |",
+  const aligned = (align: string, made: JSONContent) => ({ ...made, attrs: { align } });
+  const lines = (...rows: JSONContent[]) => saved(table(...rows)).split("\n");
+  expect(lines(row(aligned("left", th("Unit")), aligned("center", th("Temp"))), row(td("Cooler 1"), td("38 F")))[1]).toBe(
+    "| :--- | :---: |",
+  );
+  const cooler = row(td("Cooler 1"), aligned("right", td("38 F")));
+  expect(lines(HEADER, cooler, cooler, row(aligned("right", td("Average")), td("")))[1]).toBe("| --- | ---: |");
+});
+
+test("a row short of cells ends in blanks", () => {
+  expect(saved(table(HEADER, row(td("Cooler 1"))))).toEndWith("| Cooler 1 |  |");
+});
+
+test("bold that ends in a bracket shows no stars", () => {
+  expect(saved(table(HEADER, row(td(p(text("(high)", "bold"), "38 F")), td("x"))))).toEndWith("| **(high**)38 F | x |");
+});
+
+test("two styles side by side in the last cell leave the rest of the document alone", () => {
+  const styles = p(text("door", "bold"), text("open", "italic"));
+  expect(saved(p("Log"), table(HEADER, row(td("Cooler 1"), td(styles))), p("End"))).toBe(
+    "Log\n\n| Unit | Temp |\n| --- | --- |\n| Cooler 1 | **door***open* |\n\nEnd",
+  );
+});
+
+test("a table inside a quote stays in the quote", () => {
+  const formula = { type: "blockMath", attrs: { latex: "a\n= b" } };
+  expect(saved(block("blockquote", table(HEADER, row(td(formula), td("x")))))).toBe(
+    "> | Unit | Temp |\n> | --- | --- |\n> | $$ a = b $$ | x |",
   );
 });
 
@@ -133,13 +175,17 @@ test("a table inside a list stays in the list", () => {
 
 test("a line break in a cell is read back, and nothing else is read as HTML", () => {
   const editor = editorWith(p("Log"));
-  const { md } = (editor.storage as unknown as { markdown: { parser: { md: { render: (text: string) => string } } } })
-    .markdown.parser;
-  const setUp = DocumentTable.storage.markdown.parse.setup as (parser: unknown) => void;
+  const { markdown, table } = editor.storage as unknown as {
+    markdown: { parser: { md: { render: (text: string) => string } } };
+    table: { markdown: { parse: { setup: (parser: unknown) => void } } };
+  };
+  const { md } = markdown.parser;
+  const setUp = table.markdown.parse.setup;
   setUp(md);
   setUp(md);
-  const html = md.render("a<br>b\n\n| a |\n| --- |\n| **one<br>two**<BR />three &lt;br&gt; <b>four</b> `<br>` |");
+  const html = md.render("a<br>b\n\n| Unit<br>(site) |\n| --- |\n| **one<br>two**<BR />three &lt;br&gt; <b>four</b> `<br>` |");
   expect(html).toContain("<p>a&lt;br&gt;b</p>");
+  expect(html).toContain("<th>Unit<br>(site)</th>");
   expect(html).toContain(
     "<td><strong>one<br>two</strong><br>three &lt;br&gt; &lt;b&gt;four&lt;/b&gt; <code>&lt;br&gt;</code></td>",
   );

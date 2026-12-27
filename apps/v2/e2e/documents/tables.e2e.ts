@@ -1,11 +1,18 @@
+import type { Page } from "@playwright/test";
+
 import { expect, test } from "../support/fixtures";
+import type { Reply } from "../support/model";
 
 const LOG = "Cooler log\n\n| Unit | Temp |\n| --- | --- |\n| Cooler 1 | 38 F |\n\nEnd of log.";
-const SHEET = "<table><tr><td>Site</td><td>Hours</td></tr><tr><td>Oakland</td><td>41</td></tr></table>";
-const CELLS = ["Fremont", "", "Unit", "Temp", "Cooler 1, by the door checked at noon", "38 F", "Site", "Hours", "Oakland", "41"];
+const SHEET =
+  '<table><tr><td colspan="100%">March</td></tr><tr><td>Site</td><td>Hours</td></tr><tr><td>Oakland</td><td>41</td></tr></table>';
+const CELLS = [
+  ["Fremont", "", "Unit", "Temp", "Cooler 1, by the door checked at noon", "38 F"],
+  ["March", "", "Site", "Hours", "Oakland", "41"],
+].flat();
 
-test("a document keeps its tables after they're edited", async ({ browserName, page, setReply, signIn }) => {
-  const question = `Start a temperature sheet for ${browserName}.`;
+/** Has FES AI write the log, and returns its editor once it can be typed in. */
+async function openLog(page: Page, setReply: (reply: Reply) => Promise<void>, question: string) {
   await setReply({
     to: question,
     steps: [
@@ -13,15 +20,18 @@ test("a document keeps its tables after they're edited", async ({ browserName, p
       { text: "It is open beside the chat." },
     ],
   });
-  await signIn();
   await page.goto("/");
   await page.getByPlaceholder("Ask anything").fill(question);
   await page.getByPlaceholder("Ask anything").press("Enter");
-  await expect(page.getByText("It is open beside the chat.")).toBeVisible();
-
   const editor = page.locator('.ProseMirror[contenteditable="true"]');
+  await expect(editor.locator("th, td")).toHaveCount(4);
+  return editor;
+}
+
+test("a document keeps its tables after they're edited", async ({ browserName, page, setReply, signIn }) => {
+  await signIn();
+  const editor = await openLog(page, setReply, `Start a temperature sheet for ${browserName}.`);
   const cells = editor.locator("th, td");
-  await expect(cells).toHaveCount(4);
 
   /* The editor learns where a click put the caret a few frames later, and at
      once when something is typed. So something is typed before each key or
@@ -45,11 +55,23 @@ test("a document keeps its tables after they're edited", async ({ browserName, p
     clipboardData.setData("text/html", html);
     element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
   }, SHEET);
-  await expect(cells).toHaveText(CELLS, { useInnerText: true });
+  await expect(editor.getByText("Oakland")).toBeVisible();
 
   /* The save goes out 0.6 seconds after the last change. */
   await page.waitForTimeout(2000);
   await page.reload();
   await page.getByRole("button", { name: /Cooler log sheet/ }).click();
   await expect(cells).toHaveText(CELLS, { useInnerText: true });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("a table's buttons are in front of the document", async ({ browserName, page, setReply, signIn }) => {
+    await signIn();
+    const editor = await openLog(page, setReply, `Start a pocket temperature sheet for ${browserName}.`);
+    await editor.getByText("Cooler 1").click();
+    await page.getByRole("button", { name: "Add row below" }).click();
+    await expect(editor.locator("tr")).toHaveCount(3);
+  });
 });

@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "tiptap-markdown";
 import { AnimatePresence, motion } from "motion/react";
 import { IconMessagePlus } from "@tabler/icons-react";
 
-import { DocumentTable } from "@/components/editor/document-table";
+import { DocumentTables } from "@/components/editor/document-table";
 import {
   EditHighlight,
   clearEditHighlight,
@@ -128,8 +127,7 @@ export function MarkdownEditor({
       /* Markdown `![alt](url)` images round-trip through tiptap-markdown
          once the node is registered. */
       GatedImage,
-      DocumentTable.configure({ resizable: true }),
-      TableKit.configure({ table: false }),
+      DocumentTables,
       InlineMath,
       BlockMath,
       Markdown.configure({
