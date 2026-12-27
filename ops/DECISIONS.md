@@ -93,3 +93,24 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-19 (fes-ai#34): Old order entries stay as they are. For the ones that hold only a name, matching it to a person would be a guess.
 - 2026-12-27 FESA-23 (fes-ai#87): Invites sent by someone who leaves or loses the role stop working, and someone else has to send them again. They work again if that person gets the role back before they expire.
 - 2026-12-27 FESA-23 (fes-ai#87): 200 open invites at a time, the number the list already read.
+- 2026-12-27 FESA-39 (fes-ai#101): Turned off, rather than cleared before each build. It is Next.js's own switch, and it works the same on Vercel and on our machines.
+- 2026-12-27 FESA-64 (fes-ai#85): `/platinum` is a leftover too. It sells the template's own plans. For signed-out visitors it was already an error page.
+- 2026-12-27 FESA-64 (fes-ai#85): The redirects are permanent (308), so search engines drop the old addresses.
+- 2026-12-27 FESA-64 (fes-ai#85): The Resources menu hides itself when it has no links. The arcade was its only one here. It comes back once a link such as Terms is configured.
+- 2026-12-27 FESA-64 (fes-ai#85): The backend stays as it is. A tab opened before this release can still call those functions, and nobody has checked whether production has rows in their tables. The list of what is left is with FESA-27.
+- 2026-12-27 FESA-64 (fes-ai#85): An account on a Platinum plan still counts as paid. `lib/plan.ts` and the plan badge keep the plan's name.
+- 2026-12-27 FESA-39 (fes-ai#26): Visible labels instead of hidden ones: a hidden label fixes the name for screen readers, but everyone else still loses the hint once they type.
+- 2026-12-27 FESA-39 (fes-ai#26): The busy button uses `aria-disabled` instead of `disabled`, because a disabled button loses focus. Each form already ignores a second submit while it is busy.
+- 2026-12-27 FESA-39 (fes-ai#26): One line of the existing `e2e/sign-in.e2e.ts` now finds the password field by its label, because the placeholder is gone.
+- 2026-12-27 FESA-40 (fes-ai#18): Kept the existing wording and swapped "tomorrow" for the time, so there is no new voice to approve.
+- 2026-12-27 FESA-40 (fes-ai#18): "For today" became "for now" in the headlines, because the reset is often later the same day.
+- 2026-12-27 FESA-40 (fes-ai#18): A refusal in the last second before 00:00 UTC can show the next day's time. Sending again works.
+- 2026-12-27 FESA-17 (fes-ai#29): These run under `bun test`, not Vitest, so they fall into a CI step that already exists.
+- 2026-12-27 FESA-17 (fes-ai#29): Every optional feature is switched on with placeholder settings and `fetch` is blocked. Otherwise "not configured" could hide whether a function checks its caller.
+- 2026-12-27 FESA-17 (fes-ai#29): Rows are built from the schema's own validators, so a new table is seeded without editing the tests.
+- 2026-12-27 FESA-47 (fes-ai#22): Rewrite the icons rather than allow `style` in the sanitizer. Allowing it would leave our source check as the only thing stopping CSS in a label.
+- 2026-12-27 FESA-47 (fes-ai#22): Do it at build time rather than register our own icon pack. Mermaid registers its pack again when the first architecture diagram loads, and its "?" icon can't be replaced.
+- 2026-12-27 FESA-54 (fes-ai#56): David has nothing to decide here. The pick adds no second source for who owns an address, no new secret and no Clerk setting.
+- 2026-12-27 FESA-54 (fes-ai#56): Not built yet. It waits for that one try on a development instance.
+- 2026-12-27 FESA-55 (fes-ai#64): The notes are recommendations. Whatever costs money, loosens access or erases data waits for David.
+- 2026-12-27 FESA-55 (fes-ai#64): Who can invite, and who can change an admin's role, stay as they are. Both are close to how Linear works.
