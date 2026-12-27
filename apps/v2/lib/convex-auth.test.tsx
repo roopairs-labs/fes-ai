@@ -92,6 +92,7 @@ describe("the token Convex asks Clerk for", () => {
     ["the browser is offline", offline()],
     ["nothing answers", new Error("Clerk: Network error")],
     ["Clerk is down", answered(503)],
+    ["Clerk has a problem of its own", answered(500)],
     ["Clerk has had too many requests", answered(429)],
   ] as const) {
     test(`comes later when ${what}`, async () => {
@@ -117,6 +118,18 @@ describe("the token Convex asks Clerk for", () => {
     expect(asked).toHaveLength(1);
     await app.leave();
   });
+
+  for (const status of [403, 404, 422]) {
+    test(`is refused at once when Clerk answers ${status}`, async () => {
+      const app = await openApp();
+      failures = [answered(status)];
+      const answer = app.ask();
+      await pass(0);
+      expect(answer.error).toBeInstanceOf(ClerkAPIResponseError);
+      expect(asked).toHaveLength(1);
+      await app.leave();
+    });
+  }
 
   test("stops coming when they sign out while it waits", async () => {
     const app = await openApp();
