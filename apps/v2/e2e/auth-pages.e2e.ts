@@ -40,8 +40,12 @@ test("says so when Clerk can't be reached", async ({ page }) => {
   await page.clock.install();
   await page.route(/\/clerk(\.browser)?\.js/, (route) => route.abort());
   await page.goto("/sign-in");
-  await page.clock.runFor(10_000);
 
-  await expect(page.getByText("Check your connection and try again.")).toBeVisible();
+  /* The page starts its wait once it has hydrated, which can be after the clock
+     first moves on. */
+  await expect(async () => {
+    await page.clock.runFor(10_000);
+    await expect(page.getByText("Check your connection and try again.")).toBeVisible({ timeout: 500 });
+  }).toPass();
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
 });

@@ -1,5 +1,6 @@
 import type { UserContent } from "ai";
 
+import { MCP_LIST_TOOLS_NAME } from "./mcp";
 import type { Id } from "../_generated/dataModel";
 
 export type AttachmentForPrompt = {
@@ -339,9 +340,11 @@ export function assistantHistoryEvents(
   // Tool results are not replayed as provider tool messages on later turns,
   // but the model still needs to know an integration action already ran.
   // Without this note, a terse "continue" after a tool-heavy reply makes it
-  // start the same searches from scratch.
+  // start the same searches from scratch. Reading an app's tool list is left
+  // out: the list is gone on the next turn, so it has to be read again.
   for (const phase of message.phases ?? []) {
     if (phase.kind !== "mcp" || phase.pending) continue;
+    if (phase.tool === MCP_LIST_TOOLS_NAME) continue;
     const label = [phase.server, phase.tool].filter(Boolean).join(" · ");
     if (!label) continue;
     events.push(

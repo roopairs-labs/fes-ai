@@ -109,6 +109,23 @@ describe("pruneFreeUsage", () => {
       "2026-12-23",
     ]);
   });
+
+  test("the record of which reply took a message goes with them", async () => {
+    const t = convexTest(schema, modules);
+    const longAgo = DAY_1 - 10 * 24 * 60 * 60 * 1000;
+    for (const [streamId, now] of [["old", longAgo], ["new", DAY_1]] as const) {
+      await t.mutation(internal.freeTier.usage.claimFreeMessage, {
+        userId: "alice",
+        streamId,
+        now,
+        dailyLimit: 3,
+        globalDailyLimit: 100,
+      });
+    }
+    await t.mutation(internal.freeTier.usage.pruneFreeUsage, { now: DAY_1 });
+    const claims = await t.run((ctx) => ctx.db.query("freeMessageClaims").collect());
+    expect(claims.map((row) => row.streamId)).toEqual(["new"]);
+  });
 });
 
 describe("status", () => {

@@ -7,7 +7,6 @@ import {
   SERVICE_REQUEST_STATUSES,
   STATUS_LABELS,
   statusChangeProblem,
-  URGENCY_LABELS,
   type ServiceRequestCompany,
   type ServiceRequestStatus,
   type ServiceRequestUrgency,
@@ -19,6 +18,7 @@ import type { LogRow, StatusFilter } from "./log-pages";
 import { cn } from "@/lib/utils";
 import { NOT_SENT_LINE } from "./request-copy";
 import { LockedStatus } from "./locked-status";
+import { neededBy, useToday } from "./needed-by";
 import { CallCompany } from "./request-service-form";
 import {
   conflictRevision,
@@ -34,6 +34,7 @@ import {
 
 export type RequestRow = {
   _id: string;
+  _creationTime: number;
   company: ServiceRequestCompany;
   equipment: string;
   brand?: string;
@@ -130,6 +131,7 @@ export function RequestsList({
   loadingMore: boolean;
   loadMore: () => void;
 }) {
+  const today = useToday();
   return (
     <div className="flex flex-col gap-3">
       {rows.length === 0 ? (
@@ -137,7 +139,7 @@ export function RequestsList({
           {more
             ? "The log hasn’t reached the end yet. Load more to continue."
             : filter === "all"
-              ? "No service requests yet. Use Request service on a Service Company in a chat to record one."
+              ? "No service requests yet."
               : filter === "open"
                 ? "No open service requests."
                 : "No service requests with this status."}
@@ -149,18 +151,24 @@ export function RequestsList({
               <button
                 type="button"
                 onClick={() => onOpen(row._id)}
-                className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="block w-full px-4 py-3 text-left hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">
+                <span className="flex items-start gap-3">
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
                     {row.equipment}
                     {row.brand ? ` · ${row.brand}` : ""}
                   </span>
-                  <span className="block truncate text-[12.5px] text-muted-foreground">
-                    {row.companyName} · {URGENCY_LABELS[row.urgency]} · {row.zip} · {when(row.updatedAt)}
+                  <StatusChip status={row.status} />
+                </span>
+                <span className="block text-[12.5px] text-muted-foreground md:truncate">
+                  <span className="block md:inline">
+                    {row.companyName} · {neededBy(row.urgency, row._creationTime, today)}
+                  </span>
+                  <span className="hidden md:inline"> · </span>
+                  <span className="block md:inline">
+                    {row.zip} · Updated {when(row.updatedAt)}
                   </span>
                 </span>
-                <StatusChip status={row.status} />
               </button>
             </li>
           ))}
@@ -185,6 +193,7 @@ export function RequestDetail({
   /** `expectedRevision` is the version the person acted on. The server refuses the change if the request moved since. */
   onUpdate: (status: ServiceRequestStatus, note: string | undefined, expectedRevision: number) => Promise<void>;
 }) {
+  const today = useToday();
   const options = nextStatuses(row, role);
   const revision = requestRevision(row);
   const [draft, setDraft] = useState<StatusDraft>(EMPTY_DRAFT);
@@ -223,7 +232,7 @@ export function RequestDetail({
     <div className="flex flex-col gap-4 text-sm">
       <div className="flex items-center gap-2">
         <StatusChip status={row.status} />
-        <span className="text-[12.5px] text-muted-foreground">{URGENCY_LABELS[row.urgency]}</span>
+        <span className="text-[12.5px] text-muted-foreground">{neededBy(row.urgency, row._creationTime, today)}</span>
       </div>
       <section className="rounded-lg bg-foreground/[0.04] px-3 py-2">
         <div className="font-medium">{row.company.name}</div>
