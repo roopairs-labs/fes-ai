@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 /* Home waits for every module it imports statically, however deep. One such
    import of a package below puts it back in front of every visit, and nothing
    else would fail. Reach these through import() instead: onDemand
-   (lib/on-demand.ts) or next/dynamic. */
+   (lib/on-demand.ts) or next/dynamic. Billing needs no library at all:
+   lib/billing.tsx calls our own functions. */
 const LOADED_LATER = [
   // A chat's messages: markdown, highlighted code, math.
   "streamdown",
@@ -26,6 +27,9 @@ const LOADED_LATER = [
   "maplibre-gl",
   "recharts",
   "sucrase",
+  // Analytics and billing.
+  "posthog-js",
+  "autumn-js",
 ];
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
