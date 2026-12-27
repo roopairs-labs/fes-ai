@@ -55,8 +55,10 @@ export const appointOwner = internalMutation({
  *
  *   npx convex run --prod membership/accountEvents:endDeletedSeats
  *
- * A workspace's last owner keeps their seat, and the answer lists those
- * workspaces. Appoint an owner in each and run this again.
+ * If people are left without an owner, the last owner's seat stays for now and
+ * the answer lists the workspace. Appoint an owner in each and run this again.
+ * It can't find an account whose deletion never reached us. Clerk's dashboard
+ * can send that message again for 30 days.
  */
 export const endDeletedSeats = internalAction({
   args: {},
@@ -85,6 +87,17 @@ const deletedSeatsBatch = v.object({
 });
 type DeletedSeatsBatch = Infer<typeof deletedSeatsBatch>;
 
+/** Whether anyone with an account still has a seat in the workspace. */
+async function someoneIsLeft(ctx: MutationCtx, workspaceId: Id<"workspaces">): Promise<boolean> {
+  const seats = ctx.db
+    .query("memberships")
+    .withIndex("by_workspace_status_role", (q) => q.eq("workspaceId", workspaceId).eq("status", "active"));
+  for await (const seat of seats) {
+    if (!(await isAccountDeleted(ctx, seat.userId))) return true;
+  }
+  return false;
+}
+
 /** One transaction's worth of endDeletedSeats: the next 100 accounts. */
 export const endDeletedSeatsBatch = internalMutation({
   args: { cursor: v.union(v.string(), v.null()) },
@@ -96,7 +109,11 @@ export const endDeletedSeatsBatch = internalMutation({
     for (const account of accounts.page) {
       const seat = account.deleted ? await activeMembershipFor(ctx, account.subject) : null;
       if (!seat) continue;
-      if (seat.role === "owner" && !(await hasOwner(ctx, seat.workspaceId))) {
+      if (
+        seat.role === "owner" &&
+        !(await hasOwner(ctx, seat.workspaceId)) &&
+        (await someoneIsLeft(ctx, seat.workspaceId))
+      ) {
         withoutOwner.push(seat.workspaceId);
         continue;
       }

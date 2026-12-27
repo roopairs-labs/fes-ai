@@ -250,14 +250,61 @@ describe("accounts deleted before their seat ended with them", () => {
     expect(await roster(t, workspaceId)).toEqual({ ann: "removed", olga: "removed", bob: "owner" });
   });
 
-  test("open invites to them are withdrawn, and nobody else's", async () => {
+  test("a last owner loses theirs too when nobody else is left, so they can come back", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    await deletedEarlier(t, "ann");
+    await deletedEarlier(t, "cat");
+    await mirror(t, "ann_again", { email: "ann@acme.test" });
+    const { requestId } = await as(t, "ann_again").mutation(api.membership.access.requestAccess, { name: "Ann" });
+    const letBackIn = () =>
+      codeOf(
+        as(t, "ops").mutation(api.membership.access.decideRequest, {
+          requestId,
+          decision: "approve",
+          placement: { kind: "existing_workspace", workspaceId, role: "admin" },
+        }),
+      );
+    expect(await letBackIn()).toBe("EMAIL_SEAT_TAKEN");
+
+    expect(await cleanup(t)).toEqual({ ended: 2, withoutOwner: [] });
+    expect(await letBackIn()).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", cat: "removed", ann_again: "admin" });
+  });
+
+  test("the answer adds up what every batch did", async () => {
+    const t = setup();
+    const alone = await company(t, { ann: "owner", bob: "admin", cat: "member" });
+    const shared = await company(t, { gus: "owner" });
+    await deletedEarlier(t, "ann");
+    await deletedEarlier(t, "cat");
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 230; i++) {
+        const gone = { userId: `gone_${i}`, email: `gone_${i}@acme.test`, role: i % 2 ? ("owner" as const) : ("member" as const) };
+        await ctx.db.insert("clerkUsers", { subject: gone.userId, primaryEmailVerified: false, deleted: true, eventAt: 1, updatedAt: 1 });
+        await ctx.db.insert("memberships", { workspaceId: shared.workspaceId, ...gone, status: "active", createdAt: 1, updatedAt: 1 });
+      }
+    });
+
+    expect(await cleanup(t)).toEqual({ ended: 231, withoutOwner: [alone.workspaceId] });
+    expect(await roster(t, alone.workspaceId)).toEqual({ ann: "owner", bob: "admin", cat: "removed" });
+    expect(Object.values(await roster(t, shared.workspaceId)).filter((role) => role !== "removed")).toEqual(["owner"]);
+  });
+
+  test("open invites to them are withdrawn, unless they were sent after the deletion", async () => {
     const t = setup();
     const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
     await mirror(t, "cat", { email: "cat@new.test" });
     for (const email of ["cat@acme.test", "cat@new.test", "dee@acme.test"]) await invite(t, "ann", email);
     await deletedEarlier(t, "cat");
+    // They signed up again and are stuck with an invite they can't use yet.
+    await mirror(t, "cat_again", { email: "cat@acme.test" });
+    vi.setSystemTime(Date.now() + 60_000);
+    const newer = await invite(t, "ann", "cat@acme.test");
+    expect(await accept(t, "cat_again", newer)).toBe("EMAIL_SEAT_TAKEN");
     await cleanup(t);
-    expect(await openInvites(t)).toEqual([[workspaceId, "dee@acme.test"]]);
+    expect(await accept(t, "cat_again", newer)).toBe("ok");
+    expect(await openInvites(t)).toEqual([[workspaceId, "dee@acme.test"], [workspaceId, "cat@acme.test"]]);
   });
 });
 
