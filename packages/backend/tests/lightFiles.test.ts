@@ -29,7 +29,7 @@ const typescript = new Bun.Transpiler({ loader: "ts" });
 
 function fileFor(from: string, path: string): string {
   const base = join(dirname(from), path);
-  const file = [base, `${base}.ts`, `${base}.js`].find((name) => /\.[jt]s$/.test(name) && existsSync(name));
+  const file = [base, `${base}.ts`, `${base}.js`, `${base}/index.ts`].find((name) => /\.[jt]s$/.test(name) && existsSync(name));
   if (!file) throw new Error(`${relative(CONVEX, from)} imports ${path}, which isn't there.`);
   return file;
 }

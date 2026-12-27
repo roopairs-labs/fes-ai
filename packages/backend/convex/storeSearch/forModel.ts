@@ -1,4 +1,4 @@
-import { frameWebData } from "../inference/search";
+import { frameWebData } from "../inference/dataFrame";
 import { PRODUCT_VENDOR_LABELS } from "../procurement/productUrl";
 import { listingsInOrder, priceText, storeNotes } from "./listings";
 import { STORE_SEARCH_TOOL_NAME, type StoreAnswer } from "./types";
