@@ -216,6 +216,7 @@ import type * as turns from "../turns.js";
 import type * as uploads_limits from "../uploads/limits.js";
 import type * as uploads_migrate from "../uploads/migrate.js";
 import type * as uploads_ownership from "../uploads/ownership.js";
+import type * as uploads_storedSize from "../uploads/storedSize.js";
 import type * as uploads_tables from "../uploads/tables.js";
 import type * as usageLedger from "../usageLedger.js";
 import type * as userContext from "../userContext.js";
@@ -440,6 +441,7 @@ declare const fullApi: ApiFromModules<{
   "uploads/limits": typeof uploads_limits;
   "uploads/migrate": typeof uploads_migrate;
   "uploads/ownership": typeof uploads_ownership;
+  "uploads/storedSize": typeof uploads_storedSize;
   "uploads/tables": typeof uploads_tables;
   usageLedger: typeof usageLedger;
   userContext: typeof userContext;
