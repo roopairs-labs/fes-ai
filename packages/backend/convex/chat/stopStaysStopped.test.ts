@@ -41,6 +41,7 @@ const BOB_KEY = "sk-or-" + "test-bob";
 const SHARED_KEY = "sk-or-" + "test-shared";
 const PNG = "iVBORw0KGgo=";
 const MAIL_URL = "https://mail.example.com/mcp";
+const MEMORY_URL = "https://api.supermemory.ai";
 
 function setup() {
   const t = convexTest(schema, modules);
@@ -115,22 +116,27 @@ function gmail(message: { id?: number; method?: string; params?: unknown }, emai
 }
 
 /** Answers every model request with `answer`, and keeps the emails Gmail was
- *  asked to send. */
+ *  asked to send and what memory was asked to save. */
 function fakeOutside(answer: (request: ModelRequest) => Response | Promise<Response>) {
   let requests = 0;
   const emails: unknown[] = [];
+  const remembered: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(OPENROUTER, "");
     if (path === "/key") return Response.json({ data: { label: "test" } });
     const body = JSON.parse(String(init?.body ?? "{}"));
     if (path === MAIL_URL) return gmail(body, emails);
+    if (path.startsWith(MEMORY_URL)) {
+      if (path.endsWith("/v3/documents")) remembered.push(body.content);
+      return Response.json({});
+    }
     // Titles and other side jobs are not what these tests watch.
     if (path === "/chat/completions" && !body.stream) return Response.json({}, { status: 400 });
     requests += 1;
     const tools = (body.tools ?? []).map((tool: { function: { name: string } }) => tool.function.name);
     return await answer({ path, messages: body.messages ?? [], tools, signal: init?.signal, nth: requests });
   });
-  return { emails };
+  return { emails, remembered };
 }
 
 /* ---- the turns under test ------------------------------------------- */
@@ -206,14 +212,14 @@ const TURNS: Record<string, Turn> = {
 async function sent(turn: Turn) {
   for (const [name, value] of Object.entries(turn.env ?? {})) vi.stubEnv(name, value);
   const t = setup();
-  const { emails } = fakeOutside(turn.answer);
+  const outside = fakeOutside(turn.answer);
   const asBob = t.withIdentity(BOB);
   if (turn.ownKey) await asBob.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey: BOB_KEY });
   const { threadId, assistantId, streamId } = await asBob.mutation(api.messages.sendUserMessage, {
     content: "why is the walk-in warm",
     ...(turn.options ? { options: { model: "Fast", thinking: false, search: false, ...turn.options } } : {}),
   });
-  return { t, emails, threadId, assistantId, streamId: streamId as string };
+  return { t, ...outside, threadId, assistantId, streamId: streamId as string };
 }
 type Chat = Awaited<ReturnType<typeof sent>>;
 
@@ -393,12 +399,15 @@ test("a save that finds the Stop first cuts the model off too", async () => {
 
 /* ---- a reply deleted right after Stop ------------------------------- */
 
-test("deleting a reply right after Stop ends its turn the way Stop alone does", async () => {
-  /** Whether each turn got its closing job, for Stop before every write. */
-  const closed = async (thenDelete: boolean) => {
-    const turns: boolean[] = [];
+test("a reply deleted right after Stop ends its turn as Stop does, and memory keeps none of it", async () => {
+  const turn = { ...TURNS["a reply that uses a tool"]!, env: { SUPERMEMORY_API_KEY: "sm-" + "test" } };
+  /** For Stop before every write: whether the turn got its closing job, and
+   *  what went to memory. */
+  const ends = async (thenDelete: boolean) => {
+    const closed: boolean[] = [];
+    const remembered: string[] = [];
     await atEveryWrite(
-      () => sent(TURNS["a reply that uses a tool"]!),
+      () => sent(turn),
       async (chat) => {
         await pressStop(chat);
         if (!thenDelete) return;
@@ -411,16 +420,18 @@ test("deleting a reply right after Stop ends its turn the way Stop alone does", 
         );
         await chat.t.withIdentity(BOB).mutation(api.threads.rollbackToMessage, { threadId, messageId: asked!._id });
       },
-      async ({ t }) => {
-        const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
-        turns.push(jobs.some((job) => job.name.includes("finalizeAssistantTurn")));
+      async (chat) => {
+        const jobs = await chat.t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+        closed.push(jobs.some((job) => job.name.includes("finalizeAssistantTurn")));
+        remembered.push(...chat.remembered);
       },
     );
-    return turns;
+    return { closed, remembered };
   };
-  const afterStop = await closed(false);
-  expect(afterStop).toContain(true);
-  expect(await closed(true)).toEqual(afterStop);
+  const afterStop = await ends(false);
+  expect(afterStop.closed).toContain(true);
+  expect(afterStop.remembered).not.toEqual([]);
+  expect(await ends(true)).toEqual({ closed: afterStop.closed, remembered: [] });
 }, 60_000);
 
 /* ---- an action the person approved ---------------------------------- */

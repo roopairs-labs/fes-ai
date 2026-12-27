@@ -2000,6 +2000,24 @@ export const finalizeAssistantTurn = internalAction({
   handler: finalizeAssistantTurnHandler,
 });
 
+// What memory may keep of a reply once it has ended, or null for nothing: the
+// reply was removed, failed or asked for again, or its chat was locked. Only a
+// lock takes the stream off a reply, so one without it was locked since.
+export const replyForMemory = internalQuery({
+  args: { assistantId: v.id("messages"), streamId: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ stopped: v.boolean(), content: v.string() }),
+  ),
+  handler: async (ctx, { assistantId, streamId }) => {
+    const reply = await ctx.db.get(assistantId);
+    if (!reply || reply.streamId !== streamId || reply.status === "error") return null;
+    const thread = await ctx.db.get(reply.threadId);
+    if (!thread || thread.lock) return null;
+    return { stopped: reply.status === "stopped", content: reply.content };
+  },
+});
+
 export const setThreadTitle = internalMutation({
   args: {
     threadId: v.id("threads"),
