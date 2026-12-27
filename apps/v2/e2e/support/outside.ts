@@ -9,6 +9,7 @@ import { buffer } from "node:stream/consumers";
 import { answerClerk, sessionToken } from "./clerk";
 import { clerkScript } from "./clerk-browser";
 import { answerDirectory } from "./directory";
+import { answerLimble } from "./limble";
 import { answerModel, setReply } from "./model";
 import { createPerson } from "./people";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
@@ -24,6 +25,7 @@ type Answer = (request: Request) => Response | Promise<Response>;
 const SITES: Record<string, Answer> = {
   [CLERK_HOST]: answerClerk,
   "fes.directory": answerDirectory,
+  "mcp.limblecmms.com": answerLimble,
   "openrouter.ai": answerModel,
   "mcp.zinc.com": answerStores,
 };

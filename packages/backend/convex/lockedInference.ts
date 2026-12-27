@@ -1,4 +1,4 @@
-import type { ModelMessage } from "ai";
+import type { ModelMessage, UserContent } from "ai";
 
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -18,9 +18,11 @@ import {
   snapshotPlanState,
   UNBILLED_PLAN_STATE,
 } from "./inference/billing";
+import { toContentParts } from "./inference/attachments";
 import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
+import { createPlainDashes } from "./inference/plainDashes";
 import { errorForLog, providerStreamError } from "./inference/turnErrors";
 import { createTurnUsageMeter } from "./inference/turnUsage";
 import { buildLockedSystemPrompt } from "./prompts";
@@ -38,6 +40,7 @@ import {
   gatedFetch,
 } from "./membership/accessGate";
 import { retryTransient } from "./inference/transient";
+import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import {
   inlineImagesRejection,
   jsonShapeProblem,
@@ -146,32 +149,40 @@ type WireMessage = {
   role: "user" | "assistant";
   content: string;
   images?: string[];
+  /** Copied from a chat another person shared (messages.fromSharedChat). */
+  fromSharedChat?: boolean;
 };
 
 /** The provider's messages. A user turn may be images with no text (a
  *  photo sent on its own); assistant turns are text only, and parseBody
- *  refuses images on one rather than drop them here. */
+ *  refuses images on one rather than drop them here. Another person's
+ *  messages go as a quote (sharing/sharedHistory.ts). It is a user turn, and
+ *  so is what follows it: two in a row are merged, as in any other chat. */
 export function toModelMessages(messages: WireMessage[]): ModelMessage[] {
-  return messages.map((message): ModelMessage => {
+  const history: WireMessage[] = quoteCopiedMessages(messages, { answering: true });
+  const turns: ModelMessage[] = [];
+  for (const message of history) {
     if (message.role === "assistant") {
-      return { role: "assistant", content: message.content };
+      turns.push({ role: "assistant", content: message.content });
+      continue;
     }
-    if (!message.images || message.images.length === 0) {
-      return { role: "user", content: message.content };
+    const content = userContent(message);
+    const previous = turns.at(-1);
+    if (previous?.role === "user") {
+      previous.content = [...toContentParts(previous.content), ...toContentParts(content)];
+    } else {
+      turns.push({ role: "user", content });
     }
-    return {
-      role: "user",
-      content: [
-        ...(message.content
-          ? [{ type: "text" as const, text: message.content }]
-          : []),
-        ...message.images.map((image) => ({
-          type: "image" as const,
-          image,
-        })),
-      ],
-    };
-  });
+  }
+  return turns;
+}
+
+function userContent({ content, images }: WireMessage): UserContent {
+  if (!images || images.length === 0) return content;
+  return [
+    ...toContentParts(content),
+    ...images.map((image) => ({ type: "image" as const, image })),
+  ];
 }
 
 /* ---- reading the request --------------------------------------------- */
@@ -265,6 +276,11 @@ function parseBody(raw: unknown) {
     // without the photo.
     body.messages.some(
       (message) => message?.images !== undefined && message?.role !== "user",
+    ) ||
+    // The mark is true or left out. Anything else under that name would be
+    // dropped without a word.
+    body.messages.some(
+      (message) => message?.fromSharedChat !== undefined && message.fromSharedChat !== true,
     )
   ) {
     return null;
@@ -579,6 +595,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       });
 
       log("stream_opened", { thinking });
+      const plainDashes = createPlainDashes();
       for await (const part of result.fullStream) {
         if (accessEnded) throw new AccessEndedError();
         if (Date.now() - lastAccessPollAt >= ACCESS_POLL_INTERVAL_MS) {
@@ -598,7 +615,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
             break;
           case "text-delta":
             produced = true;
-            await emit({ t: "delta", v: part.text });
+            await emit({ t: "delta", v: plainDashes(part.text) });
             break;
           case "error":
             throw providerStreamError(part.error);
