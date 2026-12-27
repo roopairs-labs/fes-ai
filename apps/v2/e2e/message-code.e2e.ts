@@ -1,9 +1,9 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { api } from "@whirl/backend/convex/_generated/api";
-import { getFunctionName, type FunctionReturnType } from "convex/server";
+import { getFunctionName } from "convex/server";
 
 import type { SharedThreadPayload } from "../lib/thread-transcript";
-import { visitSignedOut } from "./support/signed-out";
+import { SIGNED_OUT, visitSignedOut } from "./support/signed-out";
 
 /* What draws a chat's messages is not in the first load (lib/on-demand.ts).
    A shared chat on a site open to everyone is the one chat a signed-out
@@ -12,13 +12,7 @@ import { visitSignedOut } from "./support/signed-out";
 const CHAT = "/share/late-code";
 const FIRST_MESSAGE = "My fryer will not heat";
 
-const ANYONE: FunctionReturnType<typeof api.membership.access.me> = {
-  signedIn: false,
-  mode: "public",
-  platformAdmin: false,
-  member: null,
-  pendingRequest: null,
-};
+const ANYONE: typeof SIGNED_OUT = { ...SIGNED_OUT, mode: "public" };
 
 const SHARED: SharedThreadPayload = {
   title: "Cold fryer",
