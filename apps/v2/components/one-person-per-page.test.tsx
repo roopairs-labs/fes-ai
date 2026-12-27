@@ -1,0 +1,345 @@
+// @ts-expect-error Bun provides this module to its test runner; the Next app
+// intentionally does not include Bun's ambient types in its client tsconfig.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { act, useContext, useEffect, type ReactNode } from "react";
+import { getFunctionName } from "convex/server";
+
+import { storageInTest } from "@/lib/storage-in-test";
+import type { AccessMe } from "@/lib/team-access";
+import { SignOutContext } from "@/lib/team-context";
+import { mountInTest } from "./team/mount-in-test";
+
+/* One browser and two people. The access gate, the lock dialogs and the app's
+   own stores run for real; only Convex and Clerk are stood in for, and only
+   while this file's tests run. */
+
+type Person = "dana" | "omar";
+
+let active = false;
+/** Who Clerk says is here. Undefined while it asks its server to sign them out. */
+let here: Person | null | undefined;
+let mode: AccessMe["mode"];
+/** How Clerk answers a sign-out. */
+let signOutReply: () => Promise<void>;
+/** The sign-ins Clerk's server still has, as its script knows them. */
+let sessions: Person[];
+/** What was asked of Clerk and the browser. */
+let asked: unknown[][];
+/** What our server was asked to save, and by whom. */
+let sent: { by: unknown; name: string }[];
+
+const seat = { workspaceId: "w1", workspaceName: "Acme Kitchens", role: "member" as const, email: "x@acme.test" };
+const me = (): AccessMe => ({ signedIn: !!here, mode, member: here ? seat : null, pendingRequest: null });
+/** Dana has starred a model and Omar has saved nothing yet. */
+const answer = (query: unknown, args: unknown) => {
+  if (args === "skip" || !here || getFunctionName(query as never) !== "modelFavorites:get") return undefined;
+  return here === "dana" ? ["auto", "acme/danas-model"] : null;
+};
+
+const convex = { ...(await import("convex/react")) };
+mock.module("convex/react", () => ({
+  ...convex,
+  useConvexAuth: () =>
+    active ? { isLoading: here === undefined, isAuthenticated: !!here } : convex.useConvexAuth(),
+  useQueries: (requests: Record<string, { query: unknown; args: unknown }>) => {
+    if (!active) return convex.useQueries(requests as never);
+    if ("me" in requests) return { me: me() };
+    return Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => [key, answer(query, args)]));
+  },
+  useQuery: (query: never, args: never) => (active ? answer(query, args) : convex.useQuery(query, args)),
+  useMutation: (ref: never) =>
+    active ? async () => void sent.push({ by: here, name: getFunctionName(ref) }) : convex.useMutation(ref),
+  useConvex: () => (active ? {} : convex.useConvex()),
+  useConvexConnectionState: () =>
+    active
+      ? { isWebSocketConnected: true, hasEverConnected: true, connectionCount: 1 }
+      : convex.useConvexConnectionState(),
+}));
+const clerk = { ...(await import("@clerk/nextjs")) };
+const clerkInTests = {
+  get client() {
+    return { signedInSessions: sessions };
+  },
+  signOut: () => {
+    asked.push(["signOut"]);
+    return signOutReply();
+  },
+};
+mock.module("@clerk/nextjs", () => ({
+  ...clerk,
+  useAuth: () => (active ? { isLoaded: here !== undefined, isSignedIn: !!here, userId: here } : clerk.useAuth()),
+  useClerk: () => (active ? clerkInTests : clerk.useClerk()),
+  useUser: () => (active ? { isLoaded: here !== undefined, isSignedIn: !!here, user: null } : clerk.useUser()),
+}));
+
+const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+const { PathnameContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+const { getComposerDraft, setComposerDraft, useComposerDraft } = await import("@/lib/composer-draft");
+const { takeComposerPrefill, finishComposerPrefill } = await import("@/lib/composer-prefill");
+const { writeCacheWhenIdle } = await import("@/lib/idle-storage");
+const { forgetAllKeys, holdKey, keySessionOf, readPlaintext, rememberPlaintext } = await import("@/lib/locked/keyring");
+const { readThreadMessageCache, writeThreadMessageCache } = await import("@/lib/message-cache");
+const { useModelFavorites } = await import("@/lib/model-favorites");
+const { LockDialogs } = await import("./locked/lock-dialogs");
+const { OnePersonPerPage } = await import("./one-person-per-page");
+const { AccessGate } = await import("./team/access-gate-connected");
+
+/** What a button in the app or on the gate would press. */
+let buttons: { signOut: (address: string) => void; stay: () => void };
+function Buttons() {
+  const context = useContext(SignOutContext);
+  useEffect(() => {
+    buttons = context;
+  });
+  return null;
+}
+function App() {
+  useModelFavorites();
+  return <p>APP, box: {useComposerDraft() || "empty"}</p>;
+}
+const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
+const inBrowser = (children: ReactNode) => (
+  <AppRouterContext.Provider value={router as never}>
+    <PathnameContext.Provider value="/">{children}</PathnameContext.Provider>
+  </AppRouterContext.Provider>
+);
+type Owner = (props: { children: ReactNode }) => ReactNode;
+const app = (Owner: Owner) =>
+  inBrowser(
+    <Owner>
+      <Buttons />
+      <AccessGate pathname="/">
+        <App />
+        <LockDialogs />
+      </AccessGate>
+    </Owner>,
+  );
+
+let saved: ReturnType<typeof storageInTest>;
+let page: Awaited<ReturnType<typeof mountInTest>> | null = null;
+let owner: Owner;
+
+const open = async (person: Person | null) => {
+  await page?.unmount();
+  here = person;
+  sessions = person ? [person] : [];
+  page = await mountInTest(app(owner));
+  Object.assign(location, {
+    reload: () => void asked.push(["reload"]),
+    replace: (address: string) => void asked.push(["open", address]),
+  });
+};
+/** Clerk says who is here now, on the page that is open. */
+const become = async (person: Person | null | undefined) => {
+  here = person;
+  await page!.render(app(owner));
+};
+const leaveThings = () =>
+  act(async () => {
+    saved.local.setItem("integrations-installed", '[{"name":"Dana\'s QuickBooks"}]');
+    saved.local.setItem("theme", "dark");
+    writeThreadMessageCache("danas-chat", [
+      { id: "m1", role: "user", content: "Dana's payroll question", status: "complete", createdAt: 1 } as never,
+    ]);
+    setComposerDraft("Dana's unsent words");
+    holdKey("locked-chat", {} as CryptoKey);
+    rememberPlaintext("sealed", "the locked words");
+  });
+const lockedChat = () => ({ key: keySessionOf("locked-chat"), words: readPlaintext("sealed") });
+const LOCKED = { key: null, words: undefined };
+/** Long enough for a save that waits for an idle moment. */
+const idle = () => new Promise((resolve) => setTimeout(resolve, 250));
+
+beforeAll(() => {
+  active = true;
+});
+beforeEach(() => {
+  saved = storageInTest();
+  owner = OnePersonPerPage;
+  mode = "invite_only";
+  signOutReply = async () => {
+    sessions = [];
+  };
+  asked = [];
+  sent = [];
+});
+afterEach(async () => {
+  await page?.unmount();
+  page = null;
+  forgetAllKeys();
+  setComposerDraft("");
+  finishComposerPrefill(takeComposerPrefill() ?? "");
+  saved.restore();
+});
+afterAll(() => {
+  active = false;
+});
+
+for (const each of ["invite_only", "public"] as const) {
+  describe(`one page, ${each}`, () => {
+    beforeEach(() => {
+      mode = each;
+    });
+
+    test("a session that ends empties the browser and locks every chat again", async () => {
+      await open("dana");
+      await leaveThings();
+      writeCacheWhenIdle("integrations-installed", () => ["still waiting to be saved"]);
+      await become(null);
+      await idle();
+      expect(saved.local.keys()).toEqual(["theme"]);
+      expect(lockedChat()).toEqual(LOCKED);
+      expect(asked).toEqual([]);
+    });
+
+    test("someone else signing in gets a new page, and nothing of the app until then", async () => {
+      await open("dana");
+      await leaveThings();
+      await become(null);
+      await become("omar");
+      expect(page!.text()).toBe("");
+      expect(asked).toEqual([["reload"]]);
+      expect(sent.filter(({ by }) => by === "omar")).toEqual([]);
+    });
+
+    test("the same person finds their unsent message", async () => {
+      await open("dana");
+      await leaveThings();
+      await become(null);
+      await become("dana");
+      expect(page!.text()).toBe("APP, box: Dana's unsent words");
+      expect(asked).toEqual([]);
+    });
+
+    test("opening the app again finds what was saved", async () => {
+      await open("dana");
+      await leaveThings();
+      await open("dana");
+      expect(readThreadMessageCache("danas-chat")).not.toBeNull();
+    });
+  });
+}
+
+test("without this around the app, the next person gets all of it", async () => {
+  owner = ({ children }) => children;
+  await open("dana");
+  await leaveThings();
+  await become(null);
+  await become("omar");
+  expect(page!.text()).toBe("APP, box: Dana's unsent words");
+  expect(readThreadMessageCache("danas-chat")).not.toBeNull();
+  expect(lockedChat()).not.toEqual(LOCKED);
+  expect(sent).toContainEqual({ by: "omar", name: "modelFavorites:save" });
+});
+
+test("a second tab empties what it saved after the first one did", async () => {
+  await open("dana");
+  saved.local.clear();
+  await leaveThings();
+  await become(null);
+  expect(saved.local.keys()).toEqual(["theme"]);
+});
+
+describe("a visitor", () => {
+  test("keeps what they typed when they sign in for the first time", async () => {
+    mode = "public";
+    await open(null);
+    saved.local.setItem("model-favorites", '["auto"]');
+    saved.session.setItem("fes:auth-return-to", "/invite/tok");
+    await act(async () => setComposerDraft("How do I descale this?"));
+    await become("omar");
+    expect(page!.text()).toBe("APP, box: How do I descale this?");
+    expect(saved.local.getItem("model-favorites")).toBe('["auto"]');
+    expect(saved.session.getItem("fes:auth-return-to")).toBe("/invite/tok");
+    expect(asked).toEqual([]);
+  });
+
+  test("keeps what they typed on a page where someone else's session ended", async () => {
+    await open("dana");
+    await leaveThings();
+    await become(null);
+    saved.session.setItem("whirl:composer-prefill", "How do I descale this?");
+    await become("omar");
+    expect(asked).toEqual([["reload"]]);
+    expect(saved.session.getItem("whirl:composer-prefill")).toBe("How do I descale this?");
+  });
+});
+
+describe("Log out", () => {
+  const press = () => act(async () => buttons.signOut("/"));
+  const everything = () => ({ local: saved.local.keys(), draft: getComposerDraft(), locked: lockedChat() });
+
+  test("empties the browser once Clerk has said yes, then opens a new page", async () => {
+    await open("dana");
+    await leaveThings();
+    const before = everything();
+    let sayYes = () => {};
+    signOutReply = () =>
+      new Promise((resolve) => {
+        sayYes = () => {
+          sessions = [];
+          resolve();
+        };
+      });
+    await press();
+    /* Clerk has taken her off the page and waits for its server. */
+    await become(undefined);
+    await become(null);
+    expect(everything()).toEqual(before);
+    expect(asked).toEqual([["signOut"]]);
+
+    await act(async () => sayYes());
+    expect(asked).toEqual([["signOut"], ["open", "/"]]);
+    expect(page!.text()).toBe("");
+    await open(null);
+    expect(saved.local.keys()).toEqual(["theme"]);
+  });
+
+  test("that Clerk refuses leaves everything, and Stay signed in brings the unsent message along", async () => {
+    await open("dana");
+    await leaveThings();
+    const before = everything();
+    signOutReply = async () => {
+      here = null;
+      throw new Error("Clerk: Internal error");
+    };
+    await press();
+    expect(page!.text()).toStartWith("Couldn't sign you out");
+    expect(everything()).toEqual(before);
+
+    await act(async () => buttons.stay());
+    expect(asked).toEqual([["signOut"], ["reload"]]);
+    expect(takeComposerPrefill()).toBe("Dana's unsent words");
+    expect(everything()).toEqual(before);
+  });
+
+  test("without a connection says so at once, asks nobody, and they can carry on", async () => {
+    await open("dana");
+    await leaveThings();
+    const before = everything();
+    Object.assign(navigator, { onLine: false });
+    try {
+      await press();
+    } finally {
+      Reflect.deleteProperty(navigator, "onLine");
+    }
+    expect(page!.text()).toStartWith("Couldn't sign you out");
+    expect(everything()).toEqual(before);
+    await act(async () => buttons.stay());
+    expect(page!.text()).toBe("APP, box: Dana's unsent words");
+    expect(asked).toEqual([]);
+  });
+
+  test("whose connection goes before Clerk heard doesn't count as done", async () => {
+    await open("dana");
+    await leaveThings();
+    const before = everything();
+    signOutReply = async () => {
+      here = null;
+    };
+    await press();
+    expect(page!.text()).toStartWith("Couldn't sign you out");
+    expect(everything()).toEqual(before);
+    expect(asked).toEqual([["signOut"]]);
+  });
+});

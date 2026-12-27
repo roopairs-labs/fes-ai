@@ -11,7 +11,7 @@ import { clerkScript } from "./clerk-browser";
 import { answerDirectory } from "./directory";
 import { answerLimble } from "./limble";
 import { answerModel, setReply } from "./model";
-import { createPerson, deleteAccount } from "./people";
+import { createPerson, deleteAccount, type Person } from "./people";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
 import { answerWeather } from "./weather";
@@ -80,6 +80,8 @@ export async function startOutside(folder: string): Promise<{ certificate: strin
   return { certificate };
 }
 
+const people = new Map<string, Person>();
+
 /** What the page in place of Clerk's script needs, and what a test sets up. */
 async function answerPageOrTest(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -88,8 +90,15 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return new Response(clerkScript(), { headers: { "Content-Type": "text/javascript" } });
     case "GET /token":
       return new Response(sessionToken(url.searchParams.get("user") ?? ""));
-    case "POST /people":
-      return Response.json(await createPerson(await request.json()));
+    case "GET /people": {
+      const person = people.get(url.searchParams.get("email") ?? "");
+      return person ? Response.json(person) : new Response("Nobody has this address.", { status: 404 });
+    }
+    case "POST /people": {
+      const person = await createPerson(await request.json());
+      people.set(person.email, person);
+      return Response.json(person);
+    }
     case "DELETE /people":
       await deleteAccount(url.searchParams.get("id") ?? "");
       return new Response(null, { status: 204 });
