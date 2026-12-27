@@ -281,7 +281,8 @@ export function listIntegrations({
       reminders: [],
     });
   }
-  for (const item of installed ?? []) {
+  // Its card is the listing's, so it waits until we know which one that is.
+  for (const item of store ? (installed ?? []) : []) {
     const listing = listingByServer.get(item.serverId);
     const server = serverById.get(item.serverId);
     apps.push({

@@ -57,11 +57,11 @@ mock.module("@clerk/nextjs", () => ({
   useUser: () => (active ? { isLoaded: true, isSignedIn: false, user: null } : clerk.useUser()),
   useAuth: () => (active ? { isLoaded: true, isSignedIn: false, userId: null } : clerk.useAuth()),
 }));
-const autumn = { ...(await import("autumn-js/react")) };
-mock.module("autumn-js/react", () => ({
-  ...autumn,
+const billing = { ...(await import("@/lib/billing")) };
+mock.module("@/lib/billing", () => ({
+  ...billing,
   useCustomer: () =>
-    active ? { customer: null, isLoading: false, error: null } : autumn.useCustomer(),
+    active ? { customer: null, isLoading: false, error: null } : billing.useCustomer(),
 }));
 const navigation = { ...(await import("next/navigation")) };
 mock.module("next/navigation", () => ({

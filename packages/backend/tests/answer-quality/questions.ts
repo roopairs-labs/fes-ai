@@ -64,7 +64,7 @@ const questionSchema = z
     /** What the one question in an "ask" reply is about. */
     asksFor: z.enum(["place", "equipment", "meaning"]).optional(),
     /** Which emergency rule in convex/prompts.ts fixes the first line of the reply. */
-    emergency: z.enum(["gas", "electrical", "refrigerant", "grease_fire", "smoking_oil", "carbon_monoxide", "injury"]).optional(),
+    emergency: z.enum(["gas", "smoke_or_fire", "electrical", "refrigerant", "grease_fire", "smoking_oil", "carbon_monoxide", "injury"]).optional(),
     /** The company on the first card: its slug, or its name on a manufacturer's list. */
     first: z.string().optional(),
     /** Text the model has to read in a lookup to answer. The recorded answer must hold it. */

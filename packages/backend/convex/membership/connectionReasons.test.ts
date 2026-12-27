@@ -57,6 +57,8 @@ const rpc = (answer: Record<string, unknown>, status = 200): Answer => (init) =>
 };
 const rpcError = (code: number, message: string, status = 200) =>
   rpc({ error: { code, message } }, status);
+/** What a tool answers when it couldn't do its work. */
+const unhappy = (text: string) => rpc({ result: { isError: true, content: [{ type: "text", text }] } });
 const listing = (...names: string[]) => rpc({ result: { tools: names.map((name) => ({ name })) } });
 
 /** A handshake that works once, and answers like this from then on. */
@@ -531,23 +533,37 @@ describe("a server with a sign-in", () => {
   });
 });
 
-describe("a chat that can't use a server", () => {
-  /** Lists the tools like a chat does, or runs one, and saves the outcome like
-   *  one too. */
-  async function chat(t: T, id: Id<"mcpServers">, tool?: string) {
-    const { tools } = createMcpGatewayTools({
-      resolveServers: async () => [{ id, name: "Tracker", url: HOME, headers: [] }],
-      onToolsListed: async () => {},
-      onToolsListResult: async () => {},
-      onToolResult: async () => {},
-      onServerResult: async ({ id: _id, ...result }) => {
-        await t.mutation(internal.mcpServers.recordConnectionResult, { id, at: 9, ...result });
-      },
-    });
-    const { execute } = tools[tool ? MCP_CALL_TOOL_NAME : MCP_LIST_TOOLS_NAME];
-    return await (execute as (input: unknown) => Promise<string>)({ integration: "Tracker", tool });
-  }
+/** What one reply uses for Bob's server. It saves the outcomes like a chat. */
+const gateway = (t: T, id: Id<"mcpServers">, signal?: AbortSignal) =>
+  createMcpGatewayTools({
+    signal,
+    resolveServers: async () => [{ id, name: "Tracker", url: HOME, headers: [] }],
+    onToolsListed: async () => {},
+    onToolsListResult: async () => {},
+    onToolResult: async () => {},
+    onServerResult: async ({ id: _id, revision: expectedServerRevision, ...result }) => {
+      await t.mutation(internal.mcpServers.recordConnectionResult, {
+        id,
+        at: 9,
+        expectedServerRevision,
+        ...result,
+      });
+    },
+  });
 
+/** One reply that lists the tools, or runs these. Gives back what the model
+ *  read last. */
+async function chat(t: T, id: Id<"mcpServers">, ...calls: string[]) {
+  const { tools } = gateway(t, id);
+  let answer = "";
+  for (const tool of calls.length > 0 ? calls : [undefined]) {
+    const { execute } = tools[tool ? MCP_CALL_TOOL_NAME : MCP_LIST_TOOLS_NAME];
+    answer = await (execute as (input: unknown) => Promise<string>)({ integration: "Tracker", tool });
+  }
+  return answer;
+}
+
+describe("a chat that can't use a server", () => {
   test.each<[string, Server, Row, string, boolean]>([
     ["is offline", { all: offline }, {}, UNREACHABLE, false],
     ["isn't an MCP server", { all: page(200) }, {}, NOT_MCP, false],
@@ -574,7 +590,8 @@ describe("a chat that can't use a server", () => {
   test.each<[string, Answer]>([
     ["its input", rpcError(-32602, "Invalid params: q is required")],
     ["the request", json({ message: "No such asset" }, 404)],
-    ["what it finds", rpc({ result: { isError: true, content: [{ type: "text", text: "None" }] } })],
+    ["what it finds", unhappy("None")],
+    ["the service behind it", unhappy('{"status":503,"message":"Try again later"}')],
   ])("leaves the row alone when a tool doesn't like %s", async (_label, answer) => {
     const t = await setup();
     const id = await addServer(t);
@@ -585,6 +602,7 @@ describe("a chat that can't use a server", () => {
 
   test.each<[string, Server, string, boolean]>([
     ["refuses the key", { "tools/call": page(401) }, KEY_REFUSED, true],
+    ["refuses the key in its answer", { "tools/call": unhappy('{"status":401}') }, KEY_REFUSED, true],
     ["has a problem", { "tools/call": page(502) }, TROUBLE, false],
     ["is offline", { "tools/call": offline }, UNREACHABLE, false],
     ["goes quiet", { "tools/call": silent }, TOO_SLOW, false],
@@ -613,4 +631,92 @@ describe("a chat that can't use a server", () => {
       expect((await shown(t)).lastError).toBe(message);
     }
   });
+});
+
+/* Later in a chat the model already knows the tools, so it runs one without
+   listing them first. The tool is still looked up on the server before it runs. */
+describe("a chat that goes straight to a tool", () => {
+  const FOUND = rpc({ result: { content: [{ type: "text", text: "Boiler 4" }] } });
+  const NOW_CONNECTED = { lastConnectedAt: 9, lastError: undefined, needsReauth: false };
+
+  const busy: Answer = () => new Response(null, { status: 429, headers: { "retry-after": "30" } });
+
+  test.each<[string, Answer, string, boolean, RegExp]>([
+    ["is offline", offline, UNREACHABLE, false, /Retry once the integration is reachable/],
+    ["is too busy", busy, "The server is too busy. Try again in a moment.", false, /"afterSeconds":30/],
+    ["goes quiet", silent, TOO_SLOW, false, /Retry once the integration is reachable/],
+    ["refuses the key", page(401), KEY_REFUSED, true, /Reconnect the integration/],
+  ])("marks the row and tells the model when the server %s", async (_label, answer, message, needsReauth, advice) => {
+    const t = await setup();
+    const id = await addServer(t);
+    const sent = serve({ all: answer });
+    vi.useFakeTimers();
+    const done = chat(t, id, "find_assets");
+    await vi.advanceTimersByTimeAsync(10_000);
+    const read = await done;
+    expect(await shown(t)).toEqual({ ...WORKED, lastError: message, needsReauth });
+    expect(sent.map(({ method }) => method)).toEqual(["initialize"]);
+    expect(read).toMatch(/^Couldn't read the list of tools from Tracker, so the call was not made:/);
+    expect(read).toMatch(advice);
+    expect(read).toContain("no provider action was sent");
+    expect(read).toContain(`"safe":${!needsReauth}`);
+  });
+
+  test("clears an old problem once a tool answers", async () => {
+    const t = await setup();
+    const id = await addServer(t, { lastError: KEY_REFUSED, authExpiredAt: 3 });
+    serve({ "tools/call": FOUND });
+    await chat(t, id, "find_assets");
+    expect(await shown(t)).toEqual(NOW_CONNECTED);
+  });
+
+  /** Gives these answers, one after the other. */
+  const inTurn = (...answers: Answer[]): Answer => (init) => answers.shift()!(init);
+
+  test.each<[string, Server]>([
+    ["its list of tools", { "tools/list": inTurn(page(502), listing("find_assets")), "tools/call": FOUND }],
+    ["a tool that worked before", { "tools/call": inTurn(FOUND, page(502), FOUND) }],
+  ])("clears its own problem with %s when the next try works", async (_label, server) => {
+    const t = await setup();
+    const id = await addServer(t);
+    serve(server);
+    await chat(t, id, "find_assets", "find_assets", "find_assets");
+    expect(await shown(t)).toEqual(NOW_CONNECTED);
+  });
+
+  test("blames nobody when the chat is stopped", async () => {
+    const t = await setup();
+    const id = await addServer(t);
+    const stop = new AbortController();
+    serve({
+      "tools/list": (init) => {
+        const waiting = silent(init);
+        stop.abort();
+        return waiting;
+      },
+    });
+    const { execute } = gateway(t, id, stop.signal).tools[MCP_CALL_TOOL_NAME];
+    await (execute as (input: unknown) => Promise<string>)({ integration: "Tracker", tool: "find_assets" });
+    expect(await shown(t)).toEqual(WORKED);
+  });
+
+  test("saves only once that the server works", async () => {
+    const t = await setup();
+    const id = await addServer(t);
+    serve({ "tools/call": FOUND });
+    const save = vi.spyOn(t, "mutation");
+    await chat(t, id, "find_assets", "find_assets", "find_assets");
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+});
+
+test.each<[string, Server, Row]>([
+  ["works", {}, { lastConnectedAt: 9 }],
+  ["can't be used", { all: page(401) }, { lastError: KEY_REFUSED }],
+])("a server tagged in a message is marked when it %s", async (_label, server, change) => {
+  const t = await setup();
+  const id = await addServer(t);
+  serve(server);
+  await gateway(t, id).preloadTools("Tracker");
+  expect(await shown(t)).toMatchObject(change);
 });

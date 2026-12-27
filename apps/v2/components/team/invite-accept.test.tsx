@@ -36,6 +36,7 @@ mock.module("@clerk/nextjs", () => ({
   ...clerk,
   useClerk: () =>
     active ? { signOut: async () => {}, __internal_environment: environment } : clerk.useClerk(),
+  useSignIn: () => (active ? { signIn: {} } : clerk.useSignIn()),
   useSignUp: () => (active ? { signUp: {} } : clerk.useSignUp()),
   useUser: () => {
     if (!active) return clerk.useUser();
