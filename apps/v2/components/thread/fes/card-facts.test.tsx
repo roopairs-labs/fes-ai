@@ -7,14 +7,14 @@ import { FES_TOOLS, type Evidence, type FesResult } from "@whirl/backend/convex/
 import { cfesa } from "../../../../../packages/connectors/src/connectors/cfesa";
 import { jackson } from "../../../../../packages/connectors/src/connectors/jackson";
 
-import { FES_PROFILE_FIXTURE } from "@/test/fixtures/fes";
+import { FES_EMPTY_PROFILE_FIXTURE, FES_PROFILE_FIXTURE } from "@/test/fixtures/fes";
 import { recordedFes } from "@/test/fixtures/fes-recorded";
 import { CompanyProfileView } from "./company-panel";
 import { LocationRow } from "./company-rows";
 import { BrandsTab } from "./company-tab-brands";
 import { CompanyTab, CoverageTab, CredentialsTab } from "./company-tab-sections";
 import type { CompanyProfile } from "./company-tabs";
-import { evidenceText, formatMiles, formatPhone, sourceName, telHref } from "./fes-format";
+import { evidenceText, formatMiles, formatPhone, hoursLine, sourceName, telHref } from "./fes-format";
 import { FES_RENDERERS } from "./renderers";
 
 /* One fact, one reading: a phone, a distance, hours, coverage and a source
@@ -129,6 +129,12 @@ describe("only a manufacturer's own list counts as a manufacturer listing", () =
     expect(text(<CompanyProfileView profile={rep} />)).toContain("Credentials Not on file");
   });
 
+  test("the Credentials count covers everything the tab lists", () => {
+    // One membership and one manufacturer listing; the rep firm has neither.
+    expect(text(<CompanyProfileView profile={FES_PROFILE_FIXTURE} />)).toContain("Credentials 2 Company");
+    expect(text(<CompanyProfileView profile={rep} />)).toContain("Credentials 0 Company");
+  });
+
   test("a real Listed by link still counts", () => {
     const out = text(<BrandsTab profile={FES_PROFILE_FIXTURE} onNavigate={stay} />);
     expect(out).toContain("On manufacturer's locator 1");
@@ -230,5 +236,53 @@ describe("distance and coverage", () => {
     expect(out).toContain("No confirmed service area on file");
     expect(out).not.toMatch(/haven.t published/);
     expect(text(<CoverageTab profile={recordedFes("get_company").output} onNavigate={stay} />)).not.toMatch(/haven.t published/);
+  });
+});
+
+describe("nothing on file says so", () => {
+  test("a company with no locations or brands", () => {
+    const out = text(card({ tool: "get_company", input: {}, output: FES_EMPTY_PROFILE_FIXTURE }));
+    expect(out).toBe("Sierra Hood Cleaning No locations on file · No brands on file");
+  });
+
+  test("a comparison with no facts", () => {
+    const compared = recordedFes("compare_companies");
+    const html = renderToStaticMarkup(<>{card({ ...compared, output: { ...compared.output, rows: [] } })}</>);
+    expect(html).toContain("Nothing on file to compare.");
+    expect(html).not.toContain("<table");
+  });
+
+  test("a location's kind reads as words", () => {
+    const location = { ...FES_PROFILE_FIXTURE.locations[0], kind: "service_center" };
+    expect(text(<LocationRow location={location} />)).toContain("Service Center");
+  });
+
+  test("hours published as a blank", () => {
+    const hours = { state: "as_published", text: " ", openNow: "unknown", evidence: evidence({}) } as const;
+    expect(hoursLine(hours)).toBe("Hours not confirmed");
+  });
+});
+
+describe("a brand's owner", () => {
+  const tiles = recordedFes("list_brands");
+  const page = recordedFes("get_brand");
+
+  test("a brand that is its own company isn't owned by itself", () => {
+    expect(text(card(tiles))).toBe("1 brand Hobart 19 linked companies");
+    expect(text(card(page))).toMatch(/^Hobart Listed by Hobart 0/);
+  });
+
+  test("another owner reads the same on the tile and the page", () => {
+    const owner = { slug: "ali-group", name: "Ali Group" };
+    const brands = tiles.output.brands.map((brand) => ({ ...brand, owner: owner.name }));
+    expect(text(card({ ...tiles, output: { ...tiles.output, brands } }))).toContain("Hobart Owned by Ali Group");
+    expect(text(card({ ...page, output: { ...page.output, owner } }))).toContain("Hobart Owned by Ali Group");
+  });
+
+  test("an owner we don't have is said, not skipped", () => {
+    const brands = tiles.output.brands.map((brand) => ({ ...brand, owner: null }));
+    expect(text(card({ ...tiles, output: { ...tiles.output, brands } }))).toContain("Hobart Owner not on file");
+    const unowned = { ...page.output, owner: null, aliases: ["Hobart Corp"] };
+    expect(text(card({ ...page, output: unowned }))).toContain("Hobart Owner not on file · Also Hobart Corp");
   });
 });

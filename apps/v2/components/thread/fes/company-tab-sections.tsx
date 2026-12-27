@@ -46,7 +46,7 @@ export function OverviewTab({ profile, onNavigate }: CompanyTabProps) {
       <p className="text-[15px]/6">
         {company.description ?? <span className="text-muted-foreground">No description on file.</span>}
       </p>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 @lg:grid-cols-3">
         {glance.map(([to, label, value]) => (
           <button
             key={to}
@@ -226,13 +226,13 @@ export function CompanyTab({ profile }: CompanyTabProps) {
         {reachable.length === 0 ? (
           <p className="text-[13px]/5 text-muted-foreground">No public phone or email on file.</p>
         ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2">
             {reachable.map(({ Icon, text, href }, i) => {
               const tile = cn(WELL, "flex items-center gap-2.5 px-3.5 py-3");
               const face = (
                 <>
                   <Icon size={15} className="shrink-0 text-muted-foreground" />
-                  <span className="truncate text-[14px]/5">{text}</span>
+                  <span className="min-w-0 text-[14px]/5">{text}</span>
                 </>
               );
               return href ? (
@@ -257,7 +257,7 @@ export function CompanyTab({ profile }: CompanyTabProps) {
             {seenOn.map(({ name, evidence }) => (
               <Row
                 key={name}
-                left={<span className="truncate">{name}</span>}
+                left={name}
                 right={<EvidenceMeta evidence={evidence} named={false} />}
               />
             ))}

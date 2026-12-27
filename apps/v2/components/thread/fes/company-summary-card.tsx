@@ -23,7 +23,7 @@ export function CompanySummaryCard({
   const meta = [
     company.types.join(", ") || null,
     company.place,
-    plural(locations.length, "location"),
+    locations.length ? plural(locations.length, "location") : "No locations on file",
     brands.length ? plural(brands.length, "brand") : "No brands on file",
   ]
     .filter(Boolean)
@@ -43,8 +43,8 @@ export function CompanySummaryCard({
         <IconBuildingStore size={16} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="line-clamp-2 text-[14.5px]/5 font-medium tracking-tight">{company.name}</span>
-        <span className="truncate text-[12.5px]/4 text-muted-foreground">{meta}</span>
+        <span className="text-[14.5px]/5 font-medium tracking-tight wrap-anywhere">{company.name}</span>
+        <span className="text-[12.5px]/4 text-muted-foreground">{meta}</span>
       </span>
       <IconChevronRight size={16} className="shrink-0 text-muted-foreground" />
     </motion.button>
