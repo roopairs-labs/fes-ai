@@ -463,3 +463,13 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-40 (fes-ai#196): A member with their own OpenRouter key still adds 30. Their replies run on their key, so those 30 go to the rest of the team.
 - 2026-12-27 FESA-17 (fes-ai#90): The $5 and $500 limits now live in both `autumn.ts` and `apps/v2/lib/extra-usage.ts`, because the backend doesn't import from the web app.
 - 2026-12-27 FESA-17 (fes-ai#90): Each refusal carries a code (`PLAN_UNAVAILABLE`, `TOPUP_AMOUNT` or `PLATINUM_CLOSED`) and a sentence, so the screens can show the reason later.
+- 2026-12-27 FESA-45 (fes-ai#271): Motion stays at 12.42.2. The newest is three major versions on and would touch every animation in the app. This fix doesn't need it.
+- 2026-12-27 FESA-31 (fes-ai#253): The words are taken out instead of marked as old. Why: chat can't repeat what it doesn't read, and it still has the published hours and the current time.
+- 2026-12-27 FESA-46 (fes-ai#212): The rule is in the tray, not in the composer, because the tray is what the unit tests cover.
+- 2026-12-27 FESA-46 (fes-ai#212): One set of files, not one per chat: it takes two chats with open questions to notice, and typed answers don't survive that either.
+- 2026-12-27 FESA-46 (fes-ai#212): A retry that asks for a photo again starts empty, as it does today: the new question can be about something else.
+- 2026-12-27 FESA-46 (fes-ai#212): Files of a question that's answered in another tab stay in memory, out of sight, until the next question. It's one set at most, and they don't go out.
+- 2026-12-27 crew (fes-ai#276): A number on the card, not its place in the list: cards come and go while a reply runs, so a place can shift.
+- 2026-12-27 crew (fes-ai#276): `prompt` stays an optional argument of the job for one release: a job queued before the deploy runs on the new code with its old arguments. It can go in the release after.
+- 2026-12-27 FESA-36 (fes-ai#240): No button for companies the directory lists only as something else, because the form asks for a repair. A company with no type on file still gets it.
+- 2026-12-27 FESA-36 (fes-ai#240): The company's name is the card's button now, stretched over the whole card. A button can't sit inside another button. Screen readers hear the name as the button and the facts as text after it.

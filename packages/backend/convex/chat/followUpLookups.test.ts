@@ -7,7 +7,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { LocatorOutput } from "../fes/locatorTypes";
 import type { FesPhaseKind } from "../fes/kinds";
-import { checkCoverageOutput, compareCompaniesOutput, nearbyOutput } from "../fes/schemas";
+import { checkCoverageOutput, compareCompaniesOutput, getCompanyOutput, nearbyOutput, searchCompaniesOutput } from "../fes/schemas";
 import schema from "../schema";
 import { appendUserTurn } from "../turns";
 
@@ -140,6 +140,44 @@ describe("a follow-up about the cards", () => {
     const places = facts.map((fact) => sees.indexOf(fact));
     expect(places.every((at) => at >= 0)).toBe(true);
     expect(places).toEqual([...places].sort((a, b) => a - b));
+  });
+
+  test("reads the published hours hours later, not who was open back then", async () => {
+    const { ask, answer } = await openChat();
+    const { assistantId } = await ask("Is United Service open? And how do they compare with Bay One?");
+    const comparison = compareCompaniesOutput.parse({
+      companies: [{ slug: "united-service", name: "United Service" }, { slug: "bay-one", name: "Bay One" }],
+      rows: [{ field: "hours", values: ["M - F 7:00a - 4:00p (now closed)", "M - F 6:00a - 9:00p (now open)"] }],
+    });
+    const evidence = { label: "Company website", assertedBy: "company_says" };
+    const profile = getCompanyOutput.parse({
+      company: { slug: "united-service", name: "United Service" },
+      locations: [{ id: "1", kind: "branch", hours: { state: "as_published", text: "M - F 7:00a - 4:00p", openNow: "closed", evidence } }],
+    });
+    await answer(assistantId, "They open at 7.", [
+      { kind: "fes_compare", fes: { tool: "compare_companies", input: { slugs: ["united-service", "bay-one"] }, output: comparison } },
+      { kind: "fes_company", fes: { tool: "get_company", input: { slug: "united-service" }, output: profile } },
+    ]);
+
+    const { sees } = await ask("Are they open?");
+
+    expect(sees).toContain("hours: M - F 7:00a - 4:00p | M - F 6:00a - 9:00p");
+    expect(sees).not.toMatch(/now (open|closed)|(open|closed) now/);
+  });
+
+  test("says that who was open may have changed, when the search was for who is open", async () => {
+    const { ask, answer } = await openChat();
+    const { assistantId } = await ask("Who near 94539 is open now?");
+    const output = searchCompaniesOutput.parse({ results: [company("bay-one", "Bay One", 3.4)] });
+    await answer(assistantId, "Call Bay One.", [
+      { kind: "fes_listings", fes: { tool: "search_companies", input: { zip: "94539", openNow: true }, output } },
+      { kind: "fes_listings", fes: nearby("94539", company("cal-two", "Cal Two", 10.7)) },
+    ]);
+
+    const { sees } = await ask("Is the first one open?");
+
+    expect(sees.match(/Who was open may have changed since/g)).toHaveLength(1);
+    expect(sees.indexOf("may have changed since")).toBeLessThan(sees.indexOf("Bay One (bay-one)"));
   });
 
   test("keeps a list when the same reply went on to check its companies", async () => {
