@@ -93,8 +93,9 @@ function givenFields(raw: unknown): Fields {
 }
 
 /** Moves a ZIP or city out of `near`, the directory's own shape, and a ZIP out
- *  of the end of a place ("Fremont, CA 94538"). Beside a ZIP, a place that
- *  isn't text can go: the ZIP is what gets searched. */
+ *  of the end of a place ("Fremont, CA 94538"). The ZIP is what gets searched,
+ *  so beside it a place that isn't text can go, and so can the rest of an
+ *  address that isn't "City, ST": the city check would have to guess. */
 function flatLocation({ near, ...given }: Fields): Fields {
   const nested: Fields =
     typeof near === "object" ? givenFields(near) : near === undefined ? {} : { place: String(near) };
@@ -106,7 +107,9 @@ function flatLocation({ near, ...given }: Fields): Fields {
   if (flat.zip !== undefined) return flat;
   const place = flat.place.trim();
   const zip = /(?:^|[\s,])(\d{5})(?:-\d{4})?$/.exec(place);
-  return zip ? { ...flat, zip: zip[1], place: place.slice(0, zip.index).replace(/,$/, "") } : flat;
+  if (!zip) return flat;
+  const city = place.slice(0, zip.index).replace(/,$/, "");
+  return { ...flat, zip: zip[1], place: placeState(city) ? city : undefined };
 }
 
 const tidy = (text: string) => text.trim().replace(/\s+/g, " ");
@@ -122,12 +125,13 @@ const readText: Reader = (value, field) => {
 /** Only the Request service form reads these, so an odd one is dropped. */
 const readFormContext: Reader = (value) => (typeof value === "string" ? tidy(value) : undefined);
 
-/** Sent as a number, 02134 arrives without its zero. All zeros stands for no ZIP. */
+/** Sent as a number, 02134 arrives without its zero. The lowest US ZIP is 00501,
+ *  so anything under it (models write 0) stands for none. */
 const readZip: Reader = (value) => {
   const text = typeof value === "number" ? String(value).padStart(5, "0") : asText(value);
   const zip = /^(\d{5})(?:-?\d{4})?$/.exec(text)?.[1];
   if (!zip) throw new UnreadableInput("zip must be a 5-digit US ZIP.");
-  return zip === "00000" ? undefined : zip;
+  return Number(zip) < 501 ? undefined : zip;
 };
 
 const readState: Reader = (value) => {

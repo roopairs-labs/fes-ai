@@ -340,14 +340,20 @@ function nearestFirst<T extends FesToolName>(
   const gap = (card: CompanyCard) =>
     zip ? (card.miles ?? Infinity) : placeGap(place ?? "", card.place ?? "");
   const sorted = [...brand.results].sort((a, b) => gap(a) - gap(b));
-  const searched = brand.hasMore ? `the first ${sorted.length} companies` : "companies";
-  const byState = `Only ${searched} in ${stateName(state)}, not sorted by distance. Share a ZIP to see the nearest first.`;
   return {
     ...brand,
     results: sorted.slice(0, limit),
-    notes: zip ? brand.notes : [byState, ...brand.notes],
+    notes: zip ? brand.notes : [stateNote(state, brand), ...brand.notes],
     hasMore: brand.hasMore || sorted.length > limit,
   } as FesToolOutput<T>;
+}
+
+/** What a city lookup covered, and how to get distances. */
+function stateNote(state: string, { results, hasMore }: FesToolOutput<"find_by_brand">): string {
+  const where = `in ${stateName(state)}`;
+  if (results.length === 0) return `Only companies ${where} were searched. Share a ZIP to see the nearest.`;
+  const which = hasMore ? `the first ${results.length} companies` : "companies";
+  return `Only ${which} ${where}, not sorted by distance. Share a ZIP to see the nearest first.`;
 }
 
 /** Companies listed only by other brands go after the asked brand's (provenance.ts). */

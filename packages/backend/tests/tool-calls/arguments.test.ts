@@ -61,20 +61,37 @@ describe("a ZIP the model wrote another way", () => {
     expect(requests[0].args).toEqual({ zip: "02134" });
   });
 
-  test("a ZIP sent as a number is still checked against the city", async () => {
-    const rows: Record<string, object> = {
-      "11211": { name: "Brooklyn", admin1: "New York", latitude: 40.65, longitude: -73.95 },
-      Buffalo: { name: "Buffalo", admin1: "New York", latitude: 42.886, longitude: -78.878 },
-    };
-    const geo = (async (url: string) =>
-      Response.json({ results: [rows[new URL(url).searchParams.get("name") ?? ""]] })) as unknown as typeof fetch;
-    const { run, requests, onScreen } = recordedDirectory({ geo });
-    const text = await run("nearby", { zip: 11211, place: "Buffalo, NY" });
-    expect(text).toContain("Location conflict");
-    expect(requests).toEqual([]);
-    expect(onScreen()).toEqual([]);
-  });
+  test.each<Input>([{ zip: 11211, place: "Buffalo, NY" }, { place: "Buffalo, NY 11211" }])(
+    "%j is still checked against the city",
+    async (where) => {
+      const { run, requests, onScreen } = recordedDirectory({ geo });
+      const text = await run("find_by_brand", { brand: "Hobart", ...where });
+      expect(text).toContain("Location conflict");
+      expect(requests).toEqual([]);
+      expect(onScreen()).toEqual([]);
+    },
+  );
+
+  test.each(["Portland 04101", "Buffalo, Portland, ME 04101"])(
+    "%s is searched from its ZIP, with no guess at the city",
+    async (place) => {
+      const { run, requests } = recordedDirectory({ geo });
+      await run("search_companies", { query: "ice", place });
+      expect(requests).toEqual([{ tool: "search_companies", args: { query: "ice", near: { zip: "04101" } } }]);
+    },
+  );
 });
+
+/** A geocoder that knows one place by each name. */
+const geo = (async (url: string) => {
+  const rows: Record<string, object> = {
+    "11211": { name: "Brooklyn", admin1: "New York", latitude: 40.65, longitude: -73.95 },
+    Buffalo: { name: "Buffalo", admin1: "New York", latitude: 42.886, longitude: -78.878 },
+    "04101": { name: "Portland", admin1: "Maine", latitude: 43.661, longitude: -70.255 },
+    Portland: { name: "Portland", admin1: "Oregon", latitude: 45.523, longitude: -122.676 },
+  };
+  return Response.json({ results: [rows[new URL(url).searchParams.get("name") ?? ""]] });
+}) as unknown as typeof fetch;
 
 describe("a brand lookup with a city and no ZIP", () => {
   /* The directory cuts a brand's list at 25 with the brand's own listings
@@ -106,7 +123,7 @@ describe("a brand lookup with a city and no ZIP", () => {
     const { run, onScreen } = recordedDirectory();
     const text = await run("find_by_brand", { brand: "Hobart", place: "Boise, ID" });
     expect(cardsOf(onScreen()[0])).toEqual([]);
-    expect(text).toContain("Only companies in Idaho");
+    expect(text).toContain("Only companies in Idaho were searched. Share a ZIP to see the nearest.");
   });
 
   test("keeps the closest when the list is cut", async () => {
@@ -160,7 +177,7 @@ test.each(["Dealers & Distributors", "dealers_and_distributors", "dealers-distri
   },
 );
 
-test.each([0, "00000"])("a ZIP of %p stands for no ZIP", async (zip) => {
+test.each([0, 12, "00000"])("a ZIP of %p stands for no ZIP", async (zip) => {
   const { run, requests, onScreen } = recordedDirectory();
   await run("find_by_brand", { brand: "Hobart", zip });
   expect(requests[0].args).toEqual({ brand: "Hobart" });

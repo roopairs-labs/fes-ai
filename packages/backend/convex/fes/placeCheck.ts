@@ -58,23 +58,21 @@ export async function checkPlaceConflict(
       search(city, deps),
     ]);
     const zipPoint = toPoint(zipRows[0]);
-    /* "Portland" beside a Maine ZIP is Portland, ME: without its state, a city
-       is any city of that name. */
-    const cities = cityRows
-      .filter((row) => !state || abbreviation(row.admin1) === state)
-      .flatMap((row) => toPoint(row) ?? []);
-    const [cityPoint] = cities;
+    const cityRow = state
+      ? cityRows.find((row) => abbreviation(row.admin1) === state)
+      : cityRows[0];
+    const cityPoint = toPoint(cityRow);
     if (!zipPoint || !cityPoint) return { conflict: false };
-    const holdsZip = (city: Point) =>
-      city.postcodes.includes(zip) || milesBetween(zipPoint, city) <= CONFLICT_MILES;
-    if (cities.some(holdsZip)) return { conflict: false };
+    if (cityPoint.postcodes.includes(zip)) return { conflict: false };
+    const miles = milesBetween(zipPoint, cityPoint);
+    if (miles <= CONFLICT_MILES) return { conflict: false };
     return {
       conflict: true,
       zip,
       zipLabel: zipPoint.label,
       place,
       placeLabel: cityPoint.label,
-      miles: Math.round(milesBetween(zipPoint, cityPoint)),
+      miles: Math.round(miles),
     };
   } catch {
     return { conflict: false };
