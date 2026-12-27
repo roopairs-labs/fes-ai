@@ -4,7 +4,7 @@ test("a skill is written, changed and switched off by keyboard", async ({ page, 
   await signIn();
   await page.goto("/settings/skills");
   const newSkill = page.getByRole("button", { name: "New skill" });
-  const name = page.getByLabel("Name");
+  const name = page.getByLabel("Name", { exact: true });
   const instructions = page.getByLabel("Instructions");
 
   await newSkill.press("Enter");

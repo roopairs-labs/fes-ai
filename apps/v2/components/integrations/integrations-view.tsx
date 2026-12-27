@@ -184,7 +184,7 @@ export function IntegrationsView() {
               you connect.
             </p>
           </div>
-          <SearchBox value={query} onChange={setQuery} />
+          <SearchBox filled={query !== ""} onChange={setQuery} />
           <SearchStatus
             text={
               !q
@@ -293,32 +293,38 @@ export function IntegrationsView() {
   );
 }
 
-function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+/* The box keeps its own text. If React held it, the page redrawing just as
+   text lands here, which it does while the list loads, would put the old text
+   back before React heard of the new. */
+function SearchBox({ filled, onChange }: { filled: boolean; onChange: (value: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
+  const clear = () => {
+    if (input.current) input.current.value = "";
+    onChange("");
+  };
   return (
     <label className="flex h-9 w-full max-w-[260px] items-center gap-2 rounded-full bg-well px-3.5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_var(--ring)] max-md:max-w-full">
       <IconSearch size={15} stroke={2} className="shrink-0 text-muted-foreground" />
       <input
         ref={input}
         type="search"
-        value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && value) {
+          if (event.key === "Escape" && filled) {
             event.stopPropagation();
-            onChange("");
+            clear();
           }
         }}
         placeholder="Search integrations"
         aria-label="Search integrations"
         className="w-full min-w-0 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
       />
-      {value && (
+      {filled && (
         <button
           type="button"
           aria-label="Clear search"
           onClick={() => {
-            onChange("");
+            clear();
             input.current?.focus();
           }}
           className="-mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.06] hover:text-foreground coarse:-mr-2.5 coarse:size-8"
