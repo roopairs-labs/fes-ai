@@ -23,6 +23,11 @@ const ANSWERS: Record<string, unknown> = {
   "agents:listAgents": { starters: STARTER_AGENTS, mine: [] },
   "mcpServers:listServers": [],
 };
+const clerk = { ...(await import("@clerk/nextjs")) };
+mock.module("@clerk/nextjs", () => ({
+  ...clerk,
+  useAuth: () => (active ? { userId: "user-a" } : clerk.useAuth()),
+}));
 const convex = { ...(await import("convex/react")) };
 mock.module("convex/react", () => ({
   ...convex,

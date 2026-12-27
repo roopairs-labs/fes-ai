@@ -122,12 +122,12 @@ export function AgentForm({
   onSave: (input: AgentInput) => Promise<void>;
   onCancel: () => void;
   /** Called on every edit, so the page knows closing would lose something. */
-  onChanged: () => void;
+  onChanged?: () => void;
 }) {
   const [draft, storeDraft] = useState<AgentInput>(initial);
   const setDraft = (next: AgentInput) => {
     storeDraft(next);
-    onChanged();
+    onChanged?.();
   };
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

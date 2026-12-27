@@ -28,6 +28,7 @@ async function standIn(path: string, stubs: Record<string, (...args: never[]) =>
   mock.module(path, () => ({ ...real, ...Object.fromEntries(swapped) }));
 }
 let listed = 0;
+await standIn("@clerk/nextjs", { useAuth: () => ({ userId: "user-a" }) });
 await standIn("convex/react", {
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   /* Nothing has answered yet, so the page offers everything. */
