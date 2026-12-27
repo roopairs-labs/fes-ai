@@ -29,8 +29,9 @@ export function isCurrentAttempt(reply: Reply, streamId: string | undefined): bo
 }
 
 /** Whether a turn may still add to its reply: only while the reply is running,
- *  and running for this turn. */
-export function isOpenAttempt(reply: Reply, streamId: string | undefined): boolean {
+ *  and running for this turn. A deleted reply has ended too. */
+export function isOpenAttempt(reply: Reply | null, streamId: string | undefined): boolean {
+  if (!reply) return false;
   if (streamId === undefined) return reply.status !== "stopped";
   return reply.streamId === streamId && LIVE.has(reply.status ?? "");
 }
