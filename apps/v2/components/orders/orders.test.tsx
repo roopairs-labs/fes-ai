@@ -133,6 +133,24 @@ describe("who can move an order", () => {
     expect(filterCounts([], { results: [], status: "Exhausted" }).attention).toBe("0");
   });
 
+  test("a lost or refunded order reads as over, with its own name and nothing left to press", () => {
+    for (const [status, name] of [["lost", "Lost"], ["refunded", "Refunded"]] as const) {
+      const over = order(status, {
+        ...APPROVED,
+        orderNumber: "WM-5582",
+        totalCents: 4_125,
+        history: [...APPROVED.history!, { at: 1_766_000_300_000, by: "Dana Boss", status }],
+      });
+      expect(matchesFilter(status, "closed")).toBe(true);
+      expect(matchesFilter(status, "open")).toBe(false);
+      expect(availableEvents(over, approver)).toEqual([]);
+      const row = <OrderRow order={{ ...over, abandoned: false }} now={1_766_000_400_000} onOpen={() => {}} />;
+      expect(text(renderToStaticMarkup(row))).toContain(name);
+      const detail = <OrderDetail order={over} viewer={approver} busy={null} onEvent={noopEvent} />;
+      expect(text(renderToStaticMarkup(detail))).toContain(`${name} by Dana Boss`);
+    }
+  });
+
   test("filters split open from done", () => {
     expect(matchesFilter("requested", "attention")).toBe(true);
     expect(matchesFilter("shipped", "open")).toBe(true);

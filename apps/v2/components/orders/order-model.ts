@@ -22,6 +22,8 @@ export const ORDER_STATUSES = [
   "ordered",
   "shipped",
   "delivered",
+  "lost",
+  "refunded",
 ] as const;
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
@@ -63,6 +65,8 @@ const NEXT: Record<OrderStatus, readonly OrderEvent[]> = {
   declined: [],
   cancelled: [],
   delivered: [],
+  lost: [],
+  refunded: [],
 };
 
 /** The approver who said yes is the order's only buyer until they record
