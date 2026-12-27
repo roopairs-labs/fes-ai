@@ -217,10 +217,10 @@ async function closeOpenRequests(
     .order("desc")
     .take(20);
   for (const request of [...theirs, ...withoutAccount]) {
-    if (request.status !== "pending") continue;
+    if (request.status !== "pending" && request.status !== "invited") continue;
     await ctx.db.patch(request._id, {
       status: "approved",
-      decidedAt: now,
+      decidedAt: request.decidedAt ?? now,
       email: email || request.email,
     });
   }
