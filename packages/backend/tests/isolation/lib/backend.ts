@@ -1,5 +1,5 @@
 import { convexTest, type TestConvex } from "convex-test";
-import type { GenericDataModel, GenericMutationCtx } from "convex/server";
+import type { GenericDataModel, GenericMutationCtx, HttpRouter } from "convex/server";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
@@ -88,9 +88,16 @@ export const WORKSPACE_TABLES = TABLES.filter(
   (table) => table === "workspaces" || ("workspaceId" in fieldsOf(table) && !PERSONAL_TABLES.includes(table)),
 );
 
+/** Chats, the folders they are kept in, and tables whose rows belong to a chat. */
+export const CHAT_TABLES = TABLES.filter((table) => ["threads", "folders"].includes(table) || "threadId" in fieldsOf(table));
+/** What an argument for one of their ids is called, for functions that take it as plain text. */
+export const CHAT_ID = /^(thread|folder|message|assistant|document|html|queued|approval)Ids?$/;
+
 type AppFunction = {
   file: string;
+  /** For a web route, how it is asked and where it is. */
   name: string;
+  isPublic: boolean;
   args: string[];
   optional: string[];
   idTables: Table[];
@@ -100,14 +107,24 @@ type Registered = {
   isQuery?: boolean;
   isMutation?: boolean;
   isAction?: boolean;
+  isPublic?: boolean;
   exportArgs?: () => string;
 };
 
-/** Every query, mutation and action, public or internal, with its arguments and the tables they name. */
+/** Every query, mutation and action, public or internal, with its arguments and the tables they name. And every web route. */
 export async function appFunctions(): Promise<AppFunction[]> {
+  const modules = new Map<string, Record<string, unknown>>();
+  for (const [file, path] of sources) modules.set(file, await import(path));
+
   const found: AppFunction[] = [];
-  for (const [file, path] of sources) {
-    for (const [exported, value] of Object.entries((await import(path)) as Record<string, unknown>)) {
+  for (const [address, method, handler] of (modules.get("http")!.default as HttpRouter).getRoutes()) {
+    // A browser asks OPTIONS by itself, before the call it is about to make.
+    if (method === "OPTIONS") continue;
+    const [file] = [...modules].find(([, exports]) => Object.values(exports).includes(handler)) ?? ["http"];
+    found.push({ file, name: `${method} ${address}`, isPublic: true, args: [], optional: [], idTables: [] });
+  }
+  for (const [file, exports] of modules) {
+    for (const [exported, value] of Object.entries(exports)) {
       const fn = value as Registered | null;
       if (!(fn?.isQuery || fn?.isMutation || fn?.isAction)) continue;
       const validator = fn.exportArgs?.() ?? "{}";
@@ -115,6 +132,7 @@ export async function appFunctions(): Promise<AppFunction[]> {
       found.push({
         file,
         name: `${file}:${exported}`,
+        isPublic: fn.isPublic === true,
         args: Object.keys(fields),
         optional: Object.keys(fields).filter((arg) => fields[arg]!.optional),
         idTables: [...validator.matchAll(/"tableName":"(\w+)"/g)].map((match) => match[1] as Table),
