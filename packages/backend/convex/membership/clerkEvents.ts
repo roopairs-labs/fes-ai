@@ -88,7 +88,8 @@ export function readClerkEvent(rawBody: string): ClerkEvent | "ignored" | "unrea
 }
 
 /** Internal: applies one verified delivery, once. "stale" means the mirror
- *  already had something newer for this person and kept it. */
+ *  already had something newer for this person and kept it. A deletion we had
+ *  already recorded is stale too, but still ends a seat that was left over. */
 export const apply = internalMutation({
   args: { messageId: v.string(), event: clerkEventValidator },
   returns: v.union(v.literal("applied"), v.literal("stale"), v.literal("duplicate")),

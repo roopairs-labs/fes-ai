@@ -54,7 +54,11 @@ async function revokeOutstanding(ctx: MutationCtx, target: Doc<"memberships">) {
       q.eq("workspaceId", target.workspaceId).eq("email", email)
         .eq("acceptedAt", undefined).eq("revokedAt", undefined).gt("expiresAt", now),
     );
-    for await (const invite of open) await ctx.db.patch(invite._id, { revokedAt: now });
+    for await (const invite of open) {
+      // Sent after the account was deleted, so it's for whoever has the address now.
+      if (identity?.deleted && invite.createdAt > identity.eventAt) continue;
+      await ctx.db.patch(invite._id, { revokedAt: now });
+    }
   }
 }
 

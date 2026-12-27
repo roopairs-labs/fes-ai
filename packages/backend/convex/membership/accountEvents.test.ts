@@ -41,9 +41,9 @@ async function company(t: T, people: Record<string, Role>) {
 
 let sent = 0;
 const mirror = (t: T, id: string, user: { email: string; verified?: boolean }) =>
-  deliver(t, userEvent("user.updated", { id, ...user, updatedAt: ++sent }), { id: `msg_${sent}` });
-const deleteAccount = async (t: T, id: string) => {
-  const res = await deliver(t, userDeleted(id, ++sent), { id: `msg_${sent}` });
+  deliver(t, userEvent("user.updated", { id, ...user, updatedAt: Date.now() }), { id: `msg_${++sent}` });
+const deleteAccount = async (t: T, id: string, deletedAt = Date.now()) => {
+  const res = await deliver(t, userDeleted(id, deletedAt), { id: `msg_${++sent}` });
   expect(res.status).toBe(200);
 };
 /** An account deleted before this existed: the mirror knows, the seat doesn't. */
@@ -53,10 +53,12 @@ const deletedEarlier = (t: T, subject: string) =>
     primaryEmail: null,
     primaryEmailVerified: false,
     deleted: true,
-    eventAt: ++sent,
+    eventAt: Date.now(),
   });
 const invite = (t: T, by: string, email: string) =>
   as(t, by).mutation(api.membership.invites.create, { email, role: "admin" });
+const accept = (t: T, who: string, { inviteUrl }: { inviteUrl: string }) =>
+  codeOf(as(t, who).mutation(api.membership.invites.accept, { token: inviteUrl.split("/invite/")[1]! }));
 const openInvites = (t: T) =>
   t.run(async (ctx) =>
     (await ctx.db.query("invites").collect()).filter((row) => row.revokedAt === undefined).map((row) => [row.workspaceId, row.email]),
@@ -104,6 +106,22 @@ describe("when someone deletes their account", () => {
     expect(errors).not.toHaveBeenCalled();
   });
 
+  test("their seat ends while sign-up is open to everyone too", async () => {
+    vi.stubEnv("FES_ACCESS_MODE", "public");
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    await deleteAccount(t, "cat");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", cat: "removed" });
+  });
+
+  test("a deletion we already knew about ends a seat that was left over", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    await deletedEarlier(t, "cat");
+    await deleteAccount(t, "cat");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", cat: "removed" });
+  });
+
   test("open invites to them are withdrawn, and nobody else's", async () => {
     const t = setup();
     const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
@@ -128,10 +146,20 @@ describe("when someone deletes their account", () => {
     const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
     await deleteAccount(t, "cat");
     await mirror(t, "cat_again", { email: "cat@acme.test" });
-    const { inviteUrl } = await as(t, "ann").mutation(api.membership.invites.create, { email: "cat@acme.test", role: "member" });
-    const token = inviteUrl.split("/invite/")[1]!;
-    expect(await codeOf(as(t, "cat_again").mutation(api.membership.invites.accept, { token }))).toBe("ok");
-    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", cat: "removed", cat_again: "member" });
+    expect(await accept(t, "cat_again", await invite(t, "ann", "cat@acme.test"))).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", cat: "removed", cat_again: "admin" });
+  });
+
+  test("an invite sent after the deletion still works when Clerk's message comes late", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    const deletedAt = Date.now() - 60_000;
+    await mirror(t, "cat_again", { email: "cat@acme.test" });
+    const newer = await invite(t, "ann", "cat@acme.test");
+    expect(await accept(t, "cat_again", newer)).toBe("EMAIL_SEAT_TAKEN");
+    await deleteAccount(t, "cat", deletedAt);
+    expect(await accept(t, "cat_again", newer)).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", cat: "removed", cat_again: "admin" });
   });
 
   test("an owner's seat ends too when another owner stays", async () => {
@@ -154,6 +182,7 @@ describe("when someone deletes their account", () => {
     // The people who are left can go on working, and are only reported once.
     expect(await codeOf(as(t, "bob").mutation(api.membership.invites.create, { email: "new@acme.test", role: "member" }))).toBe("ok");
     await deleteAccount(t, "cat");
+    await deleteAccount(t, "bob");
     expect(errors).toHaveBeenCalledTimes(1);
   });
 
@@ -198,6 +227,24 @@ describe("leaving and stepping down", () => {
     // Olga's seat can still be cleared away.
     expect(await codeOf(ann.mutation(api.membership.members.remove, { membershipId: seats.olga! }))).toBe("ok");
     expect(await roster(t, workspaceId)).toEqual({ ann: "owner", olga: "removed", bob: "admin" });
+  });
+
+  test("an owner can go when the one who stays is listed after a deleted one", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await company(t, { olga: "owner", ann: "owner", pia: "owner" });
+    await deletedEarlier(t, "olga");
+    expect(await codeOf(as(t, "ann").mutation(api.membership.members.remove, { membershipId: seats.ann! }))).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ olga: "owner", ann: "removed", pia: "owner" });
+  });
+
+  test("an owner whose new address isn't verified yet still counts, and so do the invites they sent", async () => {
+    const t = setup();
+    const { seats } = await company(t, { ann: "owner", olga: "owner" });
+    const sentByOlga = await invite(t, "olga", "dee@acme.test");
+    await mirror(t, "olga", { email: "olga@new.test", verified: false });
+    await mirror(t, "dee", { email: "dee@acme.test" });
+    expect(await codeOf(as(t, "ann").mutation(api.membership.members.remove, { membershipId: seats.ann! }))).toBe("ok");
+    expect(await accept(t, "dee", sentByOlga)).toBe("ok");
   });
 
   test("an invite to an address the person never confirmed stays: it may be someone else's", async () => {

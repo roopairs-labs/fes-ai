@@ -26,6 +26,9 @@ export async function onClerkAccountDeleted(ctx: MutationCtx, subject: string): 
  * Makes a member the owner of a workspace whose owners have all deleted their
  * accounts. Refuses while an owner is left, who can do it on the Team page.
  *
+ * If the next owner has no seat yet, have them ask for access and approve them
+ * into this workspace first. An invite from the old owner no longer works.
+ *
  *   npx convex run --prod membership/accountEvents:appointOwner '{"membershipId": "<id>"}'
  */
 export const appointOwner = internalMutation({
