@@ -1,6 +1,6 @@
 "use client";
 
-import { MODULE_COPY, MODULE_KEYS, type ModuleKey } from "@/lib/module-preferences";
+import { MODULE_KEYS, MODULES, type ModuleKey } from "@/lib/module-preferences";
 import { MODULE_ICONS } from "../module-setup/module-option";
 import { SettingsCard } from "../settings/settings-rows";
 import { ToggleSwitch } from "../toggle-switch";
@@ -36,7 +36,7 @@ export function MemberAccessPanel({
       <SettingsCard>
         {MODULE_KEYS.map((module) => {
           const ModuleIcon = MODULE_ICONS[module];
-          const { label, description } = MODULE_COPY[module];
+          const { label, description } = MODULES[module];
           const saving = isSaving(saves, module);
           const save = saves[module];
           return (

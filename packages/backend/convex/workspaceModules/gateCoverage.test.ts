@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
 import schema from "../schema";
-import type { ModuleName } from "../workspaceModules";
+import { ALL_MODULES, MODULE_KEYS, type ModuleKey } from "./registry";
 
 /* Every public function that can reach a module's records must refuse a
    member whose module is off. Nothing here lists those functions: the files
@@ -14,7 +14,7 @@ import type { ModuleName } from "../workspaceModules";
    and the arguments by each function's own validator. A new function that
    forgets requireModule fails here. */
 
-const TABLE: Record<ModuleName, string> = { orders: "purchaseOrders", requests: "serviceRequests" };
+const TABLE: Record<ModuleKey, string> = { orders: "purchaseOrders", requests: "serviceRequests" };
 
 /** Owners and admins always have every module, so a function only they may
  *  call refuses a member by role instead. */
@@ -98,7 +98,7 @@ async function answer(client: ReturnType<T["withIdentity"]>, name: string, fn: R
 }
 
 /** Alice, a member with one module off, owns one row of everything. */
-async function seed(t: T, off: ModuleName): Promise<Rows> {
+async function seed(t: T, off: ModuleKey): Promise<Rows> {
   const now = Date.now();
   return await t.run(async (ctx) => {
     const workspaces = await ctx.db.insert("workspaces", { name: "Acme", ownerUserId: "owner", createdAt: now });
@@ -107,8 +107,7 @@ async function seed(t: T, off: ModuleName): Promise<Rows> {
       status: "active", createdAt: now, updatedAt: now,
     });
     await ctx.db.insert("workspaceModules", {
-      workspaceId: workspaces, userId: "alice", orders: off !== "orders", requests: off !== "requests",
-      updatedBy: "owner", updatedAt: now,
+      workspaceId: workspaces, userId: "alice", ...ALL_MODULES, [off]: false, updatedBy: "owner", updatedAt: now,
     });
     const threads = await ctx.db.insert("threads", { userId: "alice", title: "Cooler", createdAt: now, updatedAt: now });
     const purchaseOrders = await ctx.db.insert("purchaseOrders", {
@@ -129,7 +128,7 @@ async function seed(t: T, off: ModuleName): Promise<Rows> {
 beforeEach(() => vi.stubEnv("FES_ACCESS_MODE", "public"));
 afterEach(() => vi.unstubAllEnvs());
 
-test.each(Object.keys(TABLE) as ModuleName[])(
+test.each(MODULE_KEYS)(
   "a member with %s off is refused by every public function that can reach its records",
   async (module) => {
     const t = convexTest(schema, modules);
