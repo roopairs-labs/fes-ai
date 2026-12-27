@@ -2,7 +2,8 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "../support/fixtures";
 
-const PHONE = { width: 390, height: 844 };
+/** Narrow enough that the last settings tab starts off the screen. */
+const SMALL_PHONE = { width: 320, height: 640 };
 /** Longer than anything in the app takes to move. */
 const SETTLE_MS = 900;
 
@@ -95,10 +96,11 @@ test("a chart, a sent message and a side panel appear without sliding", async ({
   expect.soft(chatBesidePanel).toBe(0);
 });
 
-test("the settings strip on a phone jumps to the chosen tab", async ({ page, signIn }) => {
-  await page.setViewportSize(PHONE);
+test("the settings strip on a small phone jumps to the chosen tab", async ({ page, signIn }) => {
+  await page.setViewportSize(SMALL_PHONE);
   await signIn();
-  await page.goto("/settings/general");
+  await page.goto("/settings");
+  await expect(page.getByLabel("Instructions for FES AI")).toBeEnabled();
   const tab = page.getByRole("tab", { name: "Usage" });
   await expect(tab).not.toBeInViewport();
   /* Not click(), which would scroll the strip before the app does. */
