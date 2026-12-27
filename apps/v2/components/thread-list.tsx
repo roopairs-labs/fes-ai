@@ -29,6 +29,7 @@ import {
   useThreadActions,
   useThreadPaging,
   useThreads,
+  type ThreadSummary,
 } from "@/lib/threads";
 import { shouldLoadMoreThreads } from "@/lib/paged-lists";
 import { FolderSection } from "./folder-section";
@@ -122,23 +123,25 @@ export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
      until then. Same keys either way, so the background swap reconciles
      in place instead of remounting rows. */
   const display = useMemo(() => {
-    if (threads && folders) return { threads, folders };
+    /* A snapshot taken before a thread was locked still holds its real
+       title, and the sidebar paints from it a beat before the listing
+       lands. So does a row kept from a listing that failed. The persisted
+       locked set is written the moment a chat is locked, so it's the one
+       thing here that can't be stale — a row it names wears the
+       placeholder, whatever the snapshot remembers. */
+    const dressed = (thread: ThreadSummary) =>
+      knownLocked.has(thread.id)
+        ? { ...thread, title: LOCKED_THREAD_TITLE, locked: true }
+        : thread;
+    if (threads && folders) {
+      return { threads: kept ? threads.map(dressed) : threads, folders };
+    }
     if (!snapshot) return failed ? { threads: [], folders: folders ?? [] } : null;
     return {
-      /* A snapshot taken before a thread was locked still holds its real
-         title, and the sidebar paints from it a beat before the listing
-         lands. The persisted locked set is written the moment a chat is
-         locked, so it's the one thing here that can't be stale — a row it
-         names wears the placeholder, whatever the snapshot remembers. */
-      threads: snapshot.threads.map((cached) => {
-        const summary = cachedThreadToSummary(cached);
-        return knownLocked.has(cached.id)
-          ? { ...summary, title: LOCKED_THREAD_TITLE, locked: true }
-          : summary;
-      }),
+      threads: snapshot.threads.map((cached) => dressed(cachedThreadToSummary(cached))),
       folders: snapshot.folders.map(cachedFolderToSummary),
     };
-  }, [threads, folders, snapshot, knownLocked, failed]);
+  }, [threads, kept, folders, snapshot, knownLocked, failed]);
 
   const grouped = useMemo(() => {
     if (!display) return null;
