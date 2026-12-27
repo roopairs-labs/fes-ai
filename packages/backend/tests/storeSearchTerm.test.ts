@@ -102,12 +102,32 @@ describe("the rule every search follows", () => {
     expect(checkTerm("  Packard   45/5 \n capacitor ")).toEqual({ ok: true, term: "Packard 45/5 capacitor" });
   });
 
-  test.each(["https://www.homedepot.com/p/x/1", "www.lowes.com/pd/x/1", "bob@example.com", " a ", "x".repeat(121), "fry\u202Eer", "fry\u200Ber", "fry\u0000er"])(
+  test.each(["https://www.homedepot.com/p/x/1", "www.lowes.com/pd/x/1", "bob@example.com", " a ", "x".repeat(121)])(
     "refuses %p",
     (term) => {
       expect(checkTerm(term).ok).toBe(false);
     },
   );
+
+  test("refuses every character that doesn't show in the box, and says so", () => {
+    const hidden = {
+      control: 0x00, softHyphen: 0xad, joiner: 0x34f, hangulFiller: 0x3164, zeroWidth: 0x200b, bidi: 0x202e, invisibleTimes: 0x2062,
+      variation: 0xfe0f, halfwidthFiller: 0xffa0, braille: 0x2800, privateUse: 0xe000, tagLetter: 0xe0061, moreVariation: 0xe0100,
+    };
+    for (const [name, code] of Object.entries(hidden)) {
+      const check = checkTerm(`fry${String.fromCodePoint(code)}er`);
+      expect([name, check]).toEqual([
+        name,
+        { ok: false, message: "This text has hidden characters. Type the name instead of pasting it." },
+      ]);
+    }
+  });
+
+  test("keeps every space, accent, mark and script a person can see", () => {
+    for (const term of ["Électrolux\u00A0E32", "24\u2033 shelf", "热电偶 fryer", "Bosch® 1⁄2\u2009in", "e\u0301lan", "fryer 🔥"]) {
+      expect(checkTerm(term)).toEqual({ ok: true, term: term.replace(/\s+/g, " ") });
+    }
+  });
 });
 
 test("trade words are plain lower-case words, with no numbers in them", () => {
