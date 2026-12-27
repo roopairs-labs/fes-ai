@@ -35,6 +35,7 @@ export const PERMISSIONS = {
     invite: "admin",
     changeRole: "admin",
     remove: "admin",
+    renameWorkspace: "admin",
     /** Invite, promote, demote or remove an owner. */
     manageOwners: "owner",
     /** Turn Orders or Requests on or off for a member. */
