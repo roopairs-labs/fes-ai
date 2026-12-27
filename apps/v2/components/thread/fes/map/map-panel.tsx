@@ -81,8 +81,7 @@ export function MapPanelBody({ view, fullscreen }: { view: FesMapView; fullscree
         <CompanyMap
           pins={pins}
           origin={view.origin}
-          selected={selected}
-          selectedFrom={selection?.viewId === view.id ? selection.from : null}
+          selection={selection?.viewId === view.id ? selection : null}
           onSelect={onSelect}
           dark={dark}
         />

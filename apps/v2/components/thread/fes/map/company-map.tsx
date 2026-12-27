@@ -15,6 +15,8 @@ import {
 } from "maplibre-gl";
 import { IconLoader2 } from "@tabler/icons-react";
 
+import type { MapSelection } from "@/lib/fes-map-selection";
+import { cn } from "@/lib/utils";
 import {
   createOriginElement,
   createPinElement,
@@ -75,18 +77,18 @@ type ClusterEntry = { marker: Marker; element: HTMLElement };
 export function CompanyMap({
   pins,
   origin,
-  selected,
-  selectedFrom,
+  selection,
   onSelect,
   dark,
 }: {
   pins: MapPin[];
   origin: FesMapView["origin"];
-  selected: string | null;
-  selectedFrom: "list" | "map" | null;
+  /** This map's highlighted company, a new object for every pick. */
+  selection: MapSelection;
   onSelect: (slug: string) => void;
   dark: boolean;
 }) {
+  const selected = selection?.slug ?? null;
   const containerRef = useRef<HTMLDivElement>(null);
   /* The map, once its style has loaded; everything below waits for it. */
   const [map, setMap] = useState<MapLibreMap | null>(null);
@@ -107,8 +109,8 @@ export function CompanyMap({
 
   /* Before the framing and pick effects below, which ask the camera. */
   useEffect(() => {
-    cameraRef.current.setPick(selectedFrom === "list" ? selected : null);
-  }, [selected, selectedFrom]);
+    cameraRef.current.setPick(selection?.from === "list" ? selection.slug : null);
+  }, [selection]);
 
   /* Create the map once; tear everything down on unmount. */
   useEffect(() => {
@@ -256,13 +258,19 @@ export function CompanyMap({
       dispatch("load");
       setMap(instance);
     };
-    /* An error (a tile, a glyph) is never fatal by itself: a map that loads
-       anyway is shown, and only a style that misses the deadline fails. */
-    const onError = () => dispatch("error");
+    /* Before the style arrives, the only thing that can fail is the style,
+       and MapLibre asks for it once. After that an error (a tile, a glyph)
+       is never fatal by itself: a map that loads anyway is shown. */
+    let styled = false;
+    const onStyle = () => {
+      styled = true;
+    };
+    const onError = () => dispatch(styled ? "error" : "no-style");
     const deadline = setTimeout(() => dispatch("deadline"), STYLE_LOAD_DEADLINE_MS);
     const onUserMove = (event: { originalEvent?: unknown }) => {
       if (event.originalEvent) cameraRef.current.moved();
     };
+    instance.once("style.load", onStyle);
     instance.once("load", onLoad);
     instance.on("error", onError);
     instance.on("movestart", onUserMove);
@@ -388,12 +396,12 @@ export function CompanyMap({
       padding: fitPadding(map),
       duration: prefersReducedMotion() ? 0 : 500,
     });
-  }, [map, selected, selectedFrom, pins]);
+  }, [map, selected, selection, pins]);
 
   return (
     <div className="fes-map absolute inset-0 bg-surface">
       {/* MapLibre makes its container position: relative, so size it outright. */}
-      <div ref={containerRef} className="h-full w-full" />
+      <div ref={containerRef} className={cn("h-full w-full", failed && !map && "invisible")} />
       {!map && loadState === "loading" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <IconLoader2 size={18} className="animate-spin text-muted-foreground" />
