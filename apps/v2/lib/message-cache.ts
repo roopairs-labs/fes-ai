@@ -100,10 +100,14 @@ export function writeThreadMessageCache(
  * Drop a thread's cached transcript. Locking a chat calls this: the cache
  * holds the conversation as it was *before* the lock, in the clear, and
  * that snapshot must not outlive the moment the thread was sealed.
+ *
+ * The app shell also asks for every locked chat each time the chat list
+ * changes, and nearly always there is nothing to drop.
  */
 export function clearThreadMessageCache(threadId: string) {
   if (typeof window === "undefined") return;
   try {
+    if (window.localStorage.getItem(cacheKey(threadId)) === null) return;
     window.localStorage.removeItem(cacheKey(threadId));
     window.localStorage.setItem(
       INDEX_KEY,
