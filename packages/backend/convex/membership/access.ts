@@ -7,7 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
-import { confirmedEmail, confirmedEmailFor } from "./emailVerification";
+import { confirmedEmailFor, confirmedEmailOrNull } from "./emailVerification";
 import {
   accessMode,
   activateSeat,
@@ -105,7 +105,7 @@ export const me = query({
       };
     }
     // Without a confirmed address: show no request rather than a guess.
-    const confirmed = await confirmedEmail(ctx, identity.subject, identity.email);
+    const confirmed = await confirmedEmailOrNull(ctx, identity.subject, identity.email);
     const request = member ? null : await latestRequest(ctx, identity.subject, confirmed);
     return {
       signedIn: true,

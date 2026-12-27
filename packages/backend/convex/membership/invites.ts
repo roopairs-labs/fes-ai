@@ -10,7 +10,7 @@ import {
 } from "../_generated/server";
 import { emailConfigured } from "../email";
 import { siteUrl } from "../site";
-import { confirmedEmail, confirmedEmailFor } from "./emailVerification";
+import { confirmedEmailFor, confirmedEmailOrNull } from "./emailVerification";
 import {
   activateSeat,
   activeMembershipFor,
@@ -674,7 +674,7 @@ export const revoke = mutation({
 async function viewerOf(ctx: QueryCtx, invite: Doc<"invites">) {
   const identity = await signedInIdentity(ctx);
   if (!identity) return "signed_out" as const;
-  const email = await confirmedEmail(ctx, identity.subject, identity.email);
+  const email = await confirmedEmailOrNull(ctx, identity.subject, identity.email);
   if (!email) return "confirming" as const;
   return email === normalizeEmail(invite.email) ? ("invited" as const) : ("other" as const);
 }

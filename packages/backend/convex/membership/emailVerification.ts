@@ -52,7 +52,7 @@ export function primaryEmailState(user: ClerkWebhookUser): {
  * match the row, so a stale token or a just-changed address can't pass.
  * Null when the row is missing, deleted, unverified or different.
  */
-export async function confirmedEmail(
+export async function confirmedEmailOrNull(
   ctx: QueryCtx | MutationCtx,
   subject: string,
   identityEmail?: string,
@@ -65,14 +65,14 @@ export async function confirmedEmail(
   return claimed !== null && claimed !== email ? null : email;
 }
 
-/** confirmedEmail, throwing EMAIL_NOT_CONFIRMED where that answers null.
+/** confirmedEmailOrNull, throwing EMAIL_NOT_CONFIRMED where that answers null.
  *  Never takes an email from function args. */
 export async function confirmedEmailFor(
   ctx: QueryCtx | MutationCtx,
   subject: string,
   identityEmail?: string,
 ): Promise<string> {
-  const email = await confirmedEmail(ctx, subject, identityEmail);
+  const email = await confirmedEmailOrNull(ctx, subject, identityEmail);
   if (!email) throw appError("EMAIL_NOT_CONFIRMED", EMAIL_NOT_CONFIRMED_MESSAGE);
   return email;
 }

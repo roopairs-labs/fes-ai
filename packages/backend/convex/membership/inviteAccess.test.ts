@@ -142,7 +142,7 @@ describe("who gets a seat", () => {
     const second = await oldInvite(t, workspaceId, "dee@acme.test", { role: "admin" });
     await accept(t, "dee", { token: first.token });
     const [seat] = await seatsOf(t, "dee");
-    await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seat!._id });
+    await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seat!.membershipId });
     expect((await me(t, "dee")).invites).toEqual([]);
     for (const { token, inviteId } of [first, second]) {
       for (const args of [{ token }, { inviteId }]) {
@@ -227,7 +227,7 @@ describe("what a link is worth", () => {
     expect(await preview(t, token)).toMatchObject({ status: "used" });
     expect(await code(accept(t, "cat", { token }))).toBe("INVITE_USED");
     const [seat] = await seatsOf(t, "dee");
-    await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seat!._id });
+    await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seat!.membershipId });
     await invite(t, "bob");
     expect(await preview(t, token)).toMatchObject({ status: "used" });
   });
