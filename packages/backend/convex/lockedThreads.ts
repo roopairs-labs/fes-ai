@@ -1,5 +1,7 @@
+import { PersistentTextStreaming, type StreamId } from "@convex-dev/persistent-text-streaming";
 import { ConvexError, v } from "convex/values";
 
+import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
@@ -336,6 +338,7 @@ export const lockThread = mutationGeneric({
 
     const messages = await scrubUnsealable(ctx, threadId);
 
+    const streamIds: string[] = [];
     for (const message of messages) {
       const sealed = sealedBodies.get(message._id);
       if (sealed === undefined) continue;
@@ -344,8 +347,14 @@ export const lockThread = mutationGeneric({
         sealed: true,
         attachments: undefined,
         phases: message.role === "assistant" ? [] : undefined,
+        streamId: undefined,
         updatedAt: now,
       });
+      if (message.streamId) streamIds.push(message.streamId);
+    }
+    // Scheduled with the sealed rows, so it runs only once they are saved.
+    if (streamIds.length > 0) {
+      await ctx.scheduler.runAfter(0, internal.lockedThreads.deleteReplyStreams, { streamIds });
     }
 
     await ctx.db.patch(threadId, {
@@ -370,6 +379,31 @@ export const lockThread = mutationGeneric({
     await deleteApprovalsForThread(ctx, threadId);
     await bumpTranscriptRevision(ctx, threadId, thread);
 
+    return null;
+  },
+});
+
+const persistentTextStreaming = new PersistentTextStreaming(components.persistentTextStreaming);
+
+/** Deleting a stream schedules one function, and a mutation may schedule 1,000. */
+const STREAMS_PER_RUN = 500;
+
+/** The streams of the replies a lock just sealed. */
+export const deleteReplyStreams = internalMutation({
+  args: { streamIds: v.array(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { streamIds }) => {
+    for (const streamId of streamIds.slice(0, STREAMS_PER_RUN)) {
+      try {
+        await persistentTextStreaming.deleteStream(ctx, streamId as StreamId);
+      } catch {
+        // Already gone. The rest still go.
+      }
+    }
+    const rest = streamIds.slice(STREAMS_PER_RUN);
+    if (rest.length > 0) {
+      await ctx.scheduler.runAfter(0, internal.lockedThreads.deleteReplyStreams, { streamIds: rest });
+    }
     return null;
   },
 });

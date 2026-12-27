@@ -8,5 +8,5 @@ test("a signed-out visitor opens sign-in from the home page", async ({ page }) =
   const dialog = page.getByRole("dialog", { name: "Sign in to FES AI" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("textbox", { name: "Email" })).toBeFocused();
-  await expect(dialog.getByPlaceholder("Password")).toBeVisible();
+  await expect(dialog.getByLabel("Password", { exact: true })).toBeVisible();
 });

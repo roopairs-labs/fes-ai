@@ -11,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { showToast } from "@/lib/toasts";
 import { SettingsCard, SettingsHeader, SettingsRow } from "./settings-rows";
-import { RedeemPerkCard } from "./redeem-perk-card";
 
 const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -228,7 +227,6 @@ export function AccountSection() {
               }
             />
           </SettingsCard>
-          <RedeemPerkCard />
           <SettingsCard>
             <SettingsRow
               title="Log out"

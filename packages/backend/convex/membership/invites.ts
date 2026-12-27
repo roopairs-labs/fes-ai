@@ -20,6 +20,8 @@ import {
   profileFor,
   requireMember,
   roleAtLeast,
+  signedInIdentity,
+  type Role,
 } from "./guard";
 import { roleValidator } from "./validators";
 
@@ -30,6 +32,9 @@ import { roleValidator } from "./validators";
 const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{20,100}$/;
+
+/** Open invites a workspace may have at once, so `list` can show them all. */
+export const MAX_OPEN_INVITES = 200;
 
 type InviteStatus = "valid" | "expired" | "used" | "revoked";
 
@@ -64,6 +69,77 @@ export function inviteStatus(invite: Doc<"invites">, now = Date.now()): InviteSt
   return "valid";
 }
 
+/** Owners may invite at any role, admins at any but owner. */
+function mayInvite(sender: Role, role: Role): boolean {
+  return roleAtLeast(sender, role === "owner" ? "owner" : "admin");
+}
+
+/**
+ * An invite stands on its sender's right to send it, read at the time of
+ * use: a platform admin, or an active seat in that workspace whose role may
+ * still invite at this one.
+ */
+async function senderStillMay(
+  ctx: { db: QueryCtx["db"] },
+  invite: Doc<"invites">,
+): Promise<boolean> {
+  if (isPlatformAdminUserId(invite.invitedBy)) return true;
+  const seat = await activeMembershipFor(ctx as QueryCtx, invite.invitedBy);
+  return seat?.workspaceId === invite.workspaceId && mayInvite(seat.role, invite.role);
+}
+
+/** inviteStatus, with an invite whose sender may no longer send it shown as withdrawn. */
+async function currentStatus(
+  ctx: { db: QueryCtx["db"] },
+  invite: Doc<"invites">,
+  now = Date.now(),
+): Promise<InviteStatus> {
+  const status = inviteStatus(invite, now);
+  return status === "valid" && !(await senderStillMay(ctx, invite)) ? "revoked" : status;
+}
+
+/** Not used, withdrawn or expired, newest first. */
+async function openInvites(
+  ctx: { db: QueryCtx["db"] },
+  workspaceId: Id<"workspaces">,
+  now: number,
+): Promise<Doc<"invites">[]> {
+  return await ctx.db
+    .query("invites")
+    .withIndex("by_workspaceId_and_acceptedAt_and_revokedAt_and_expiresAt", (q) =>
+      q
+        .eq("workspaceId", workspaceId)
+        .eq("acceptedAt", undefined)
+        .eq("revokedAt", undefined)
+        .gt("expiresAt", now),
+    )
+    .order("desc")
+    .take(MAX_OPEN_INVITES);
+}
+
+/** Refuses a new invite past the limit. Invites whose sender may no longer
+ *  send them seat nobody, so at the limit those are withdrawn to make room. */
+async function requireRoom(
+  ctx: MutationCtx,
+  workspaceId: Id<"workspaces">,
+  now: number,
+): Promise<void> {
+  const open = await openInvites(ctx, workspaceId, now);
+  if (open.length < MAX_OPEN_INVITES) return;
+  let madeRoom = false;
+  for (const invite of open) {
+    if (await senderStillMay(ctx, invite)) continue;
+    await ctx.db.patch(invite._id, { revokedAt: now });
+    madeRoom = true;
+  }
+  if (!madeRoom) {
+    throw appError(
+      "TOO_MANY_INVITES",
+      `This workspace already has ${MAX_OPEN_INVITES} open invites. Revoke some you no longer need, then try again.`,
+    );
+  }
+}
+
 function cleanEmail(raw: string): string {
   const email = normalizeEmail(raw);
   if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
@@ -91,6 +167,7 @@ export async function createInviteRow(
   const email = cleanEmail(input.email);
   const token = newInviteToken();
   const now = Date.now();
+  await requireRoom(ctx, input.workspaceId, now);
   const expiresAt = now + INVITE_TTL_MS;
   const inviteId = await ctx.db.insert("invites", {
     workspaceId: input.workspaceId,
@@ -120,9 +197,7 @@ export const create = mutation({
   args: { email: v.string(), role: roleValidator },
   handler: async (ctx, { email, role }) => {
     const member = await requireMember(ctx, { minRole: "admin" });
-    if (role === "owner" && member.role !== "owner") {
-      throw membershipError("FORBIDDEN");
-    }
+    if (!mayInvite(member.role, role)) throw membershipError("FORBIDDEN");
     const { inviteId, inviteUrl, expiresAt } = await createInviteRow(ctx, {
       workspaceId: member.workspaceId,
       email,
@@ -133,24 +208,23 @@ export const create = mutation({
   },
 });
 
+/** Every open invite, however many used or withdrawn ones came after it. */
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const member = await requireMember(ctx, { minRole: "admin" });
-    const rows = await ctx.db
-      .query("invites")
-      .withIndex("by_workspace", (q) => q.eq("workspaceId", member.workspaceId))
-      .order("desc")
-      .take(200);
     const now = Date.now();
-    return rows.map((row) => ({
-      inviteId: row._id,
-      email: row.email,
-      role: row.role,
-      status: inviteStatus(row, now),
-      expiresAt: row.expiresAt,
-      createdAt: row.createdAt,
-    }));
+    const rows = await openInvites(ctx, member.workspaceId, now);
+    return await Promise.all(
+      rows.map(async (row) => ({
+        inviteId: row._id,
+        email: row.email,
+        role: row.role,
+        status: await currentStatus(ctx, row, now),
+        expiresAt: row.expiresAt,
+        createdAt: row.createdAt,
+      })),
+    );
   },
 });
 
@@ -183,7 +257,7 @@ export const preview = query({
       workspaceName: workspace?.name ?? "",
       email: maskEmail(invite.email),
       role: invite.role,
-      status: inviteStatus(invite),
+      status: await currentStatus(ctx, invite),
     };
   },
 });
@@ -197,7 +271,7 @@ export const preview = query({
 export const accept = mutation({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) throw membershipError("NOT_SIGNED_IN");
     const userId = identity.subject;
     const { name } = await profileFor(ctx, identity);
@@ -214,6 +288,9 @@ export const accept = mutation({
     if (invite.revokedAt) throw appError("INVITE_REVOKED", "This invite was withdrawn.");
     if (invite.expiresAt <= Date.now()) {
       throw appError("INVITE_EXPIRED", "This invite has expired. Ask for a new one.");
+    }
+    if (!(await senderStillMay(ctx, invite))) {
+      throw appError("INVITE_REVOKED", "This invite was withdrawn.");
     }
     const email = await confirmedEmailFor(ctx, userId, identity.email);
     if (email !== normalizeEmail(invite.email)) {

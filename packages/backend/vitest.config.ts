@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
@@ -7,21 +7,12 @@ export default defineConfig({
     // suites test the open product, so they run in explicit public mode;
     // convex/membership tests stub the mode they need per test.
     env: { FES_ACCESS_MODE: process.env.FES_ACCESS_MODE ?? "public" },
-    include: [
-      "convex/slots/**/*.test.ts",
-      "convex/modelKeys.test.ts",
-      "convex/freeTier.test.ts",
-      "convex/connectors/**/*.test.ts",
-      "convex/fes/**/*.test.ts",
-      "convex/agentKit/**/*.test.ts",
-      "convex/procurement/**/*.test.ts",
-      "convex/serviceRequests/**/*.test.ts",
-      "convex/membership/**/*.test.ts",
-      "convex/modulePreferences/**/*.test.ts",
-      "convex/workspaceModules/**/*.test.ts",
-      "convex/sharing/**/*.test.ts",
-      "convex/uploads/**/*.test.ts",
-      "convex/chat/**/*.test.ts",
-    ],
+    include: ["convex/**/*.test.ts"],
+    // This one uses bun:test and runs under `bun test`.
+    exclude: [...configDefaults.exclude, "convex/lockedPolicy.test.ts"],
+    // The first test in a file also loads the backend's modules, about a
+    // second of work. On a busy CI machine that alone can pass Vitest's
+    // default of 5 seconds.
+    testTimeout: 30_000,
   },
 });
