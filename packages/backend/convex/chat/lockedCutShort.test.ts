@@ -21,23 +21,30 @@ const says = (content: string) => ({ ...CHUNK, choices: [{ index: 0, delta: { ro
 const ends = (reason: string) => ({ ...CHUNK, choices: [{ index: 0, delta: {}, finish_reason: reason }] });
 const written = says("Check the fan.");
 
-/** What the model sends. `stays` leaves the connection open after it. */
+/** What the model sends. `stays` leaves the connection open, until `finish` sends the rest. */
 function provide(chunks: object[], { stays = false } = {}) {
+  let finish = (_rest: object[]) => {};
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     if (String(input).endsWith("/key")) return Response.json({ data: { label: "test" } });
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
-        for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`));
+        const send = (chunk: object) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`));
+        finish = (rest) => {
+          rest.forEach(send);
+          controller.close();
+        };
+        chunks.forEach(send);
         if (!stays) return controller.close();
         init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
       },
     });
     return new Response(body, { headers: { "content-type": "text/event-stream" } });
   });
+  return { finish: (rest: object[]) => finish(rest) };
 }
 
-/** Bob, on his own OpenRouter key, asks one question in a locked chat. */
-async function ask() {
+/** Bob, on his own OpenRouter key, asks one question in a locked chat. `stop` is his Stop button. */
+async function open() {
   const t = convexTest(schema, modules);
   await t.run((ctx) => ctx.db.insert("zeroRetentionModels", { slugs: [MODEL_IDS.Fast], updatedAt: 1 }));
   const bob = t.withIdentity(BOB);
@@ -53,7 +60,7 @@ async function ask() {
     thinking: false,
     attempts: true,
   });
-  return await bob.fetch("/locked-stream", {
+  const response = await bob.fetch("/locked-stream", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -65,7 +72,18 @@ async function ask() {
       messages: [{ role: "user", content: "Why is the walk-in warm?" }],
     }),
   });
+  const stop = () =>
+    bob.mutation(api.lockedThreads.finishLockedTurn, {
+      threadId,
+      assistantId,
+      attemptId,
+      content: "wlk1.aXY.c2VhbGVk",
+      status: "stopped",
+    });
+  return { response, stop };
 }
+
+const ask = async () => (await open()).response;
 
 const linesOf = async (response: Response) =>
   (await response.text()).trim().split("\n").map((line) => JSON.parse(line) as { t: string; message?: string });
@@ -77,6 +95,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -111,4 +130,29 @@ test("a reply with nothing in it isn't saved as a finished one", async () => {
 test.each(["stop", "length"])("a reply that ends with %s is finished", async (reason) => {
   provide([written, ends(reason)]);
   expect((await linesOf(await ask())).map((line) => line.t)).toEqual(["delta", "done"]);
+});
+
+/* Convex ends the whole action when a request's signal is aborted twice, and
+   whatever the turn still had to do is lost (docs/fes/cloud/connector-reliability.md). */
+test("a tab that stops the reply and then closes cancels the request once", async () => {
+  const abort = AbortController.prototype.abort;
+  let repeats = 0;
+  vi.spyOn(AbortController.prototype, "abort").mockImplementation(function (this: AbortController, reason) {
+    if (this.signal.aborted) repeats += 1;
+    abort.call(this, reason);
+  });
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+  const model = provide([written], { stays: true });
+  const { response, stop } = await open();
+  const reader = response.body!.getReader();
+  await reader.read();
+  await stop();
+  await reader.cancel();
+  model.finish([ends("stop")]);
+
+  const event = (name: string) => ["locked_turn", expect.objectContaining({ event: name })];
+  await vi.waitFor(() => expect(log.mock.calls).toEqual(expect.arrayContaining([event("client_gone")])));
+  expect(log.mock.calls).toEqual(expect.arrayContaining([event("turn_settled")]));
+  expect(repeats).toBe(0);
 });

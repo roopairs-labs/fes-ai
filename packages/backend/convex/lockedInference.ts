@@ -570,21 +570,25 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
 
   const runTurn = async () => {
     const abort = new AbortController();
+    // Only once: in Convex a second abort ends the whole action.
+    const cancelRequest = (reason?: unknown) => {
+      if (!abort.signal.aborted) abort.abort(reason);
+    };
     let accessEnded = false;
     let clientGone = false;
     onTurnAccessEnded = () => {
       accessEnded = true;
       log(turnSettled ? "turn_settled" : "access_ended");
-      abort.abort(new AccessEndedError());
+      cancelRequest(new AccessEndedError());
     };
     onClientGone = () => {
       if (clientGone) return;
       clientGone = true;
       log("client_gone");
-      abort.abort();
+      cancelRequest();
     };
     if (access.denied) onTurnAccessEnded();
-    const deadline = setTimeout(() => abort.abort(), TURN_TIMEOUT_MS);
+    const deadline = setTimeout(() => cancelRequest(), TURN_TIMEOUT_MS);
     const beat = setInterval(() => {
       // A provider that has gone quiet sends no parts to poll on, so the
       // beat re-reads access too.
