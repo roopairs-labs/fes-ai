@@ -91,7 +91,9 @@ export function SignUpPanel({
     setBusy(true);
     captureEvent(ANALYTICS_EVENTS.signupStarted, { method: "email" });
 
-    const created = await signUp.password({ emailAddress: email, password, ...nameParts(name) });
+    /* Not signUp.password: that updates an attempt left at the code step, and
+       keeps whatever this one doesn't mention, like the last name. */
+    const created = await signUp.create({ emailAddress: email, password, ...nameParts(name) });
     /* "Try another email" is no help when the email is locked. */
     const refused =
       invitedEmail && isEmailTaken(created.error)
@@ -200,7 +202,8 @@ export function SignUpPanel({
                 autoComplete="name"
                 label="Name"
                 value={name}
-                onChange={setName}
+                /* So a name of only spaces counts as empty. */
+                onChange={(value) => setName(value.trimStart())}
                 required
                 autoFocus={!!invitedEmail}
               />
