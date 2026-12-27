@@ -46,7 +46,7 @@ The manifest pins 12 skills to [convex/agent-skills at d06f2e4](https://github.c
 - Review: convex-authz, convex-reviewer, convex-test, convex-verify.
 - Change planning: convex-migrate, convex-deploy-guard.
 
-Do not launch dev servers, push a deployment to prove a change, install dependencies, seed a cloud database, or change credentials because a skill suggests it. Use the project guard and the in-memory tests. Work from matching docs for the installed runtime. The skill pin is not a runtime upgrade. Do not run the 1.45.0 MCP: production target checks changed in 1.51.2. A future MCP needs a separate local deployment or dev-only credentials, 1.52.0 or later reviewed CLI, no production flags, and disabled data, run, runOneoffQuery, logs, envGet, envList, envSet and envRemove tools. Check the available tools and target before use. Flags alone are not an account boundary.
+Do not launch dev servers, push a deployment to prove a change, install dependencies, seed a cloud database, or change credentials because a skill suggests it. Use the project guard and the in-memory tests. This rule is about the shared cloud deployments: a throwaway Convex backend on your own machine, with made-up values, is fine. Work from matching docs for the installed runtime. The skill pin is not a runtime upgrade. Do not run the 1.45.0 MCP: production target checks changed in 1.51.2. A future MCP needs a separate local deployment or dev-only credentials, 1.52.0 or later reviewed CLI, no production flags, and disabled data, run, runOneoffQuery, logs, envGet, envList, envSet and envRemove tools. Check the available tools and target before use. Flags alone are not an account boundary.
 
 ## MCP and CLI decisions
 
@@ -55,7 +55,7 @@ Do not launch dev servers, push a deployment to prove a change, install dependen
 | Clerk CLI `4.8.0` | Not installed. A human may run `npx clerk@4.8.0 doctor` with dev keys. | It also mutates API and config. Never `--fix` or `init` from an agent. |
 | Clerk MCP (`mcp.clerk.com`) | Deferred | It acts as the signed-in user in the selected workspace. Revisit only with an isolated low-privilege dev workspace. |
 | `@clerk/agent-toolkit` | Skip | It gives an in-app agent Backend API authority. It does not check auth correctness. |
-| Convex CLI | Existing workspace dependency, run from `packages/backend` | Codegen only for agents. No `deploy`, no env edits. |
+| Convex CLI | Existing workspace dependency, run from `packages/backend` | For agents: codegen, and a throwaway local backend with made-up values. On a cloud deployment, no `deploy` and no env edits. |
 | Convex MCP | Not configured | Default tools write to dev and read some prod metadata. If enabled later: dev-scoped credential, `--disable-tools` for `run`, `data`, `logs`, `runOneoffQuery` and env tools. |
 | Vercel CLI `69.1.0` | CI only | Pinned in `.github/workflows`. No agent deploys. |
 | Vercel MCP | Deferred | Serves account and deployment data. Revisit only for approved nonprod scope. |
