@@ -12,7 +12,8 @@ import { ALL_MODULES, MODULE_KEYS, type ModuleKey } from "./registry";
    member whose module is off. Nothing here lists those functions: the files
    are found by the table they name, the functions by what the files export,
    and the arguments by each function's own validator. A new function that
-   forgets requireModule fails here. */
+   forgets requireModule fails here, and so does a way for another file to
+   reach the records, because this test can't see whether that file checks. */
 
 const TABLE: Record<ModuleKey, string> = { orders: "purchaseOrders", requests: "serviceRequests" };
 
@@ -32,12 +33,19 @@ type Rows = Record<string, string>;
 type Registered = {
   isPublic?: boolean;
   isHttp?: boolean;
+  isInternal?: boolean;
   isQuery?: boolean;
   isMutation?: boolean;
   exportArgs?: () => string;
 };
 
-async function publicFunctions(table: string): Promise<[name: string, fn: Registered][]> {
+/** An HTTP route, an internal function or a helper that takes ctx. */
+function calledFromElsewhere(fn: Registered | undefined): boolean {
+  if (!fn || fn.isPublic) return false;
+  return Boolean(fn.isHttp || fn.isInternal) || (typeof fn === "function" && /^[^(]*\(ctx\b/.test(String(fn)));
+}
+
+async function waysIn(table: string): Promise<[name: string, fn: Registered][]> {
   const names = new RegExp(`["'\`]${table}["'\`]`);
   const paths = Object.keys(sources).filter((path) => names.test(sources[path]!));
   const found = await Promise.all(
@@ -45,7 +53,7 @@ async function publicFunctions(table: string): Promise<[name: string, fn: Regist
       const file = path.slice("/convex/".length, -".ts".length);
       const exported = Object.entries((await modules[path]!()) as Record<string, Registered | undefined>);
       return exported
-        .filter(([, fn]) => fn?.isPublic || fn?.isHttp)
+        .filter(([, fn]) => fn?.isPublic || calledFromElsewhere(fn))
         .map(([name, fn]): [string, Registered] => [`${file}:${name}`, fn!]);
     }),
   );
@@ -86,7 +94,7 @@ function sample(type: ValidatorJSON, rows: Rows): Value {
 /** What the caller got back: an error code, or why there was none. */
 async function answer(client: ReturnType<T["withIdentity"]>, name: string, fn: Registered, rows: Rows): Promise<string> {
   try {
-    if (fn.isHttp) return "HTTP routes need their own test";
+    if (calledFromElsewhere(fn)) return "needs its own test, through whatever calls it";
     const args = sample(JSON.parse(fn.exportArgs!()) as ValidatorJSON, rows) as Record<string, Value>;
     if (fn.isQuery) await client.query(makeFunctionReference<"query">(name), args);
     else if (fn.isMutation) await client.mutation(makeFunctionReference<"mutation">(name), args);
@@ -134,7 +142,7 @@ test.each(MODULE_KEYS)(
     const t = convexTest(schema, modules);
     const rows = await seed(t, module);
     const alice = t.withIdentity({ subject: "alice", issuer: "https://test.fes.ai", tokenIdentifier: "https://test.fes.ai|alice" });
-    const functions = await publicFunctions(TABLE[module]);
+    const functions = await waysIn(TABLE[module]);
     expect(functions.length).toBeGreaterThan(0);
 
     const answers: Record<string, string> = {};
