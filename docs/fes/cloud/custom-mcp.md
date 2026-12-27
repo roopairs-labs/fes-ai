@@ -22,6 +22,7 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 
 - Values are encrypted when they are saved and never sent back to the browser. The form only knows that one exists.
 - Leaving a saved value blank keeps it. Renaming its header asks for the value again.
+- Connect asks for the permissions the MCP server says it needs (`scopes_supported` in the server's own document). It adds `offline_access` where the sign-in server offers that, so the sign-in can be renewed. When the server doesn't say what it needs, Connect asks for everything the sign-in server lists.
 - A saved value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and an OAuth server has to be connected again.
 
 ## What a server has to support
