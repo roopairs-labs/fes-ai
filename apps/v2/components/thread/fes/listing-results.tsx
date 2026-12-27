@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { motion } from "motion/react";
 import { askedBrand } from "@whirl/backend/convex/fes/provenance";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
@@ -23,8 +23,8 @@ import { LocateCompanies } from "./map/locate-companies";
 import { MapToggle } from "./map/map-toggle";
 import { countLabel, mapViewFromListings, summarizeListings } from "./map/map-view";
 import { useCompanyPoints } from "./map/use-company-points";
+import { useShortList } from "./use-short-list";
 
-const COLLAPSED_COUNT = 6;
 const WIDE_SCREEN = "(min-width: 768px)";
 
 /* The short results list for search_companies, nearby and find_by_brand,
@@ -47,7 +47,6 @@ export function ListingResults({
   /** The reply is still streaming, so this result just arrived. */
   live?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const { cards, heading, notes, hasMore } = summarizeListings(result);
   const view = useMemo(() => mapViewFromListings(result, mapId), [result, mapId]);
   const points = useCompanyPoints(view);
@@ -56,8 +55,7 @@ export function ListingResults({
   const panel = useArtifactPanel();
   const mapOpen = panel.target?.kind === "map" && panel.target.view.id === view.id;
   const selectedIndex = cards.findIndex((card) => card.slug === selected);
-  const showAll = expanded || selectedIndex >= COLLAPSED_COUNT;
-  const shown = showAll ? cards : cards.slice(0, COLLAPSED_COUNT);
+  const { open, shown, canFold, toggle } = useShortList(cards, selectedIndex);
   const brand = askedBrand(result);
   const requestPrefill = useMemo(() => listingRequestPrefill(result), [result]);
 
@@ -108,16 +106,13 @@ export function ListingResults({
         </ol>
       )}
 
-      {cards.length > COLLAPSED_COUNT && (
+      {canFold && (
         <button
           type="button"
-          onClick={() => {
-            if (showAll && selectedIndex >= COLLAPSED_COUNT) selectMapCompany(null);
-            setExpanded(!showAll);
-          }}
+          onClick={toggle}
           className="self-start rounded-full px-2 py-1 text-[12.5px]/4 text-muted-foreground transition-colors duration-150 hover:text-foreground"
         >
-          {showAll ? "Show fewer" : `Show all ${cards.length}`}
+          {open ? "Show fewer" : `Show all ${cards.length}`}
         </button>
       )}
 
