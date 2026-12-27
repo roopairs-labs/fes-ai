@@ -1,7 +1,7 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-import { laterModuleFields } from "../workspaceModules/tables";
+import { optionalModuleFields } from "../workspaceModules/tables";
 
 /** The modules a member chose to show next to chat. Both false is chat-only. */
 export const modulePreferencesValidator = v.object({
@@ -19,7 +19,7 @@ export const modulePreferenceTables = {
     userId: v.string(),
     orders: v.boolean(),
     requests: v.boolean(),
-    ...laterModuleFields,
+    ...optionalModuleFields,
     updatedAt: v.number(),
   }).index("by_workspaceId_and_userId", ["workspaceId", "userId"]),
 };

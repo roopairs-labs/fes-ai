@@ -16,16 +16,17 @@ export const moduleKeyValidator = v.union(
 /* Switches added after Orders and Requests, the same in workspaceModules and
    modulePreferences. Missing means the module's default, which is on, so a
    row from before the switch takes nothing away. */
-export const laterModuleFields = {
+export const optionalModuleFields = {
   agents: v.optional(v.boolean()),
   integrations: v.optional(v.boolean()),
 };
 
 /* What a workspace admin lets one ordinary member use, one row per member
    per workspace, keyed by the Clerk subject. A missing row means the admin
-   never restricted them, so both modules are on. Rows outlive removal, so a
+   never restricted them, so every module is on. Rows outlive removal, so a
    member who rejoins the same workspace gets their restriction back instead
-   of full access. Owners and admins always have both, whatever a row says.
+   of full access. Owners and admins always have every module, whatever a
+   row says.
    Separate from modulePreferences, which only changes what a member sees. */
 export const workspaceModuleTables = {
   workspaceModules: defineTable({
@@ -34,7 +35,7 @@ export const workspaceModuleTables = {
     userId: v.string(),
     orders: v.boolean(),
     requests: v.boolean(),
-    ...laterModuleFields,
+    ...optionalModuleFields,
     // Clerk user id of the admin who last changed a switch.
     updatedBy: v.string(),
     updatedAt: v.number(),

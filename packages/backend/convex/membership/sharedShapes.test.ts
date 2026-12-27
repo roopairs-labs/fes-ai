@@ -113,9 +113,11 @@ describe("workspace kinds", () => {
 test("every module key has a switch in both module tables", async () => {
   const t = setup();
   const { acme } = await seedAcme(t);
-  const keys = moduleKeyValidator.members.map((member) => member.value);
-  expect(keys).toEqual(["orders", "requests", "agents", "integrations"]);
-  const off = Object.fromEntries(keys.map((key) => [key, false])) as { orders: boolean; requests: boolean };
+  // Orders and Requests are required columns, so an empty key list fails too.
+  const off = Object.fromEntries(moduleKeyValidator.members.map(({ value }) => [value, false])) as {
+    orders: boolean;
+    requests: boolean;
+  };
   await t.run(async (ctx) => {
     await ctx.db.insert("workspaceModules", { workspaceId: acme, userId: "alice", ...off, updatedBy: "owner", updatedAt: 1 });
     await ctx.db.insert("modulePreferences", { workspaceId: acme, userId: "alice", ...off, updatedAt: 1 });

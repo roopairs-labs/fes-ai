@@ -48,7 +48,7 @@ export const sharingTables = {
   /* The people a Selected-audience chat is shared with. One row per (chat,
      person), ever: removing sets active false and removedAt, adding again
      reactivates the row, like teamMembers. Only members of the chat's
-     workspace; people outside it are threadGuests. Nothing writes here yet. */
+     workspace; people outside it are threadGuests. */
   threadParticipants: defineTable({
     threadId: v.id("threads"),
     // Copied from the chat, so "Shared with me" and the cleanup when a seat
