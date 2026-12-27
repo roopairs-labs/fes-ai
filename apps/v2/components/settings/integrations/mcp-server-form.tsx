@@ -16,6 +16,7 @@ import type {
 import { Spinner } from "@/components/ui/spinner";
 
 import { ConnectionResult } from "./connection-result";
+import { FormBanner } from "./form-banner";
 
 type HeaderRow = { key: string; value: string };
 
@@ -47,6 +48,7 @@ export type McpServerFormInitial = {
 export function McpServerForm({
   server,
   initial,
+  notice,
   onSave,
   onTest,
   onConnect,
@@ -55,6 +57,8 @@ export function McpServerForm({
 }: {
   server?: McpServer;
   initial?: McpServerFormInitial;
+  /** Something the person should know before they go on. */
+  notice?: string;
   onSave: (args: {
     name: string;
     url: string;
@@ -168,6 +172,12 @@ export function McpServerForm({
 
   return (
     <div className="flex flex-col gap-3">
+      {notice && (
+        <FormBanner tone="warning" role="alert">
+          {notice}
+        </FormBanner>
+      )}
+
       <label className="flex flex-col gap-1.5">
         <FieldLabel>Name</FieldLabel>
         <Input

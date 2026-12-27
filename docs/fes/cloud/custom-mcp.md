@@ -25,6 +25,7 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 - Connect asks for the permissions the MCP server says it needs (`scopes_supported` in the server's own document). It adds `offline_access` where the sign-in server offers that, so the sign-in can be renewed. When the server doesn't say what it needs, Connect asks for everything the sign-in server lists.
 - A saved value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and an OAuth server has to be connected again.
 - A renewed sign-in keeps the permissions the person allowed on the service's page. That can be more or less than Connect asked for, so the renewal doesn't name any.
+- A server that's removed elsewhere while its form is open keeps the form, with what was typed. It can be added again, but its saved values and sign-in are gone.
 
 ## When a server can't be used
 
@@ -51,4 +52,4 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 | Which addresses may be called | `packages/backend/convex/inference/urlSafety.ts` |
 | The list and the form | `servers-card.tsx` and `mcp-server-form.tsx` in `apps/v2/components/settings/integrations/` |
 
-Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess`, `connectionReasons` and `mcpServerCap` in `packages/backend/convex/membership/`, and `mcp-server-form.test.tsx` and `connection-result.test.tsx` next to the form.
+Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess`, `connectionReasons` and `mcpServerCap` in `packages/backend/convex/membership/`, and `servers-card.test.tsx`, `mcp-server-form.test.tsx` and `connection-result.test.tsx` next to the form.
