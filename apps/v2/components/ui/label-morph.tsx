@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { SHED_BLUR } from "@/lib/motion";
+import { useTurn } from "@/lib/use-turn";
 
 const VERB_INTERVAL_MS = 3000;
 
@@ -65,11 +66,12 @@ export function LabelMorph({
   ellipsis?: boolean;
   className?: string;
 }) {
+  const turn = useTurn(text);
   return (
     <span className={`relative inline-flex ${className}`}>
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.span
-          key={text}
+          key={turn}
           initial={{ opacity: 0, y: 8, filter: "blur(5px)" }}
           animate={{
             opacity: 1,

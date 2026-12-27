@@ -11,6 +11,7 @@ import {
   useIncognitoSweep,
 } from "@/lib/incognito";
 import { pinRasterPath } from "@/lib/motion";
+import { useTurn } from "@/lib/use-turn";
 import { ConfirmDialog } from "./confirm-dialog";
 
 /* The ghost button floating in the home face's top-right corner — the
@@ -30,6 +31,7 @@ export function IncognitoToggle() {
   const { enabled, threadId } = useIncognitoState();
   const { enter, leave } = useIncognitoActions();
   const [confirming, setConfirming] = useState(false);
+  const turn = useTurn(enabled);
 
   /* Leaving mid-chat deletes it — that deserves a beat of hesitation.
      With nothing sent yet there's nothing to lose, so just slip out. */
@@ -54,7 +56,7 @@ export function IncognitoToggle() {
         <span className="relative size-[18px]">
           <AnimatePresence initial={false}>
             <motion.span
-              key={enabled ? "on" : "off"}
+              key={turn}
               initial={{ opacity: 0, scale: 0.6, rotate: -12 }}
               animate={{ opacity: 1, scale: 1, rotate: 0 }}
               exit={{ opacity: 0, scale: 0.6, rotate: 12 }}

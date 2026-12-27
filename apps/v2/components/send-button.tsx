@@ -13,6 +13,7 @@ import { useLayoutEffect, useState } from "react";
 import { createStopToVoiceGuard } from "@/lib/composer-keys";
 
 import { pinRasterPath } from "@/lib/motion";
+import { useTurn } from "@/lib/use-turn";
 import { SquishButton } from "./squish-button";
 
 /* The composer's action button: one persistent pill that wears several
@@ -83,10 +84,7 @@ export function SendButton({
   const pressVoice = () => {
     if (voiceGuard.allowsVoice()) onVoice?.();
   };
-  /* An icon that comes back is a new one. Motion 12 can bring the old one
-     back invisible when it returns before it has left the page. */
-  const [face, setFace] = useState({ state, turn: 0 });
-  if (face.state !== state) setFace({ state, turn: face.turn + 1 });
+  const turn = useTurn(state);
   return (
     <SquishButton
       aria-label={LABELS[state]}
@@ -113,7 +111,7 @@ export function SendButton({
     >
       <AnimatePresence initial={false}>
         <motion.span
-          key={face.turn}
+          key={turn}
           {...ICON_POP}
           transformTemplate={pinRasterPath}
           className="absolute inset-0 flex items-center justify-center"
