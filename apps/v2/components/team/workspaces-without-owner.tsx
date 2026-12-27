@@ -17,8 +17,8 @@ import { SELECT } from "./role-picker";
 const PAGE_SIZE = 50;
 const PEOPLE_MAX = 50;
 
-/** For the platform admin: the workspaces whose only owner deleted their
- *  account. Shows nothing while there are none. */
+/** For the platform admin: the workspaces with people in them and no owner.
+ *  Shows nothing while there are none. */
 export function WorkspacesWithoutOwner() {
   return (
     <SectionErrorBoundary label="Workspaces without an owner" variant="inline">
@@ -45,7 +45,7 @@ export function WithoutOwnerPanel({ workspaces }: { workspaces: WorkspaceWithout
     <section>
       <SettingsGroupHeader
         title="Workspaces without an owner"
-        description="Their only owner deleted their account. Ask the team who should take over, then choose that person here to get the command that makes them the owner."
+        description="Their only owner left or deleted their account. Ask the team who should take over, then choose that person here to get the command that makes them the owner."
       />
       <SettingsCard>
         <ul className="divide-y divide-border">

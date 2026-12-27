@@ -103,12 +103,17 @@ describe("a workspace that lost its only owner", () => {
     expect(await picker(t)).toMatchObject([{ name: "Pair", hasOwner: false }, { name: "Solo", hasOwner: false, memberCount: 0 }]);
   });
 
-  test("is listed once someone is let back into an empty one", async () => {
+  const leave = (t: T, membershipId: Id<"memberships">) =>
+    as(t, "ann").mutation(api.membership.members.remove, { membershipId });
+  test.each([
+    ["left", leave],
+    ["deleted their account", (t: T) => deleteAccount(t, "ann")],
+  ])("is listed once someone is let back into one whose only person %s", async (_, goAway) => {
     const t = setup();
-    const { workspaceId } = await seedWorkspace(t, "Solo", [["ann", "owner"]]);
-    await deleteAccount(t, "ann");
+    const { workspaceId, seats } = await seedWorkspace(t, "Solo", [["ann", "owner"]]);
+    await goAway(t, seats.ann!);
     expect(await listed(t)).toEqual([]);
-    // They come back with a new account, and our staff can't let anyone in as an owner.
+    // Our staff can't let anyone in as an owner.
     const now = Date.now();
     await t.run((ctx) =>
       ctx.db.insert("memberships", {

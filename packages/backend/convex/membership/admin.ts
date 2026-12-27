@@ -143,10 +143,11 @@ async function peopleLeft(ctx: QueryCtx, workspaceId: Id<"workspaces">) {
 }
 
 /**
- * The workspaces on one page where people are left but no owner is, because
- * the only one deleted their account. Most pages have none, so the client
- * loads them all. The seat ids are for appointOwner (accountEvents.ts). A
- * workspace nobody is left in isn't one of them: there is nobody to appoint.
+ * The workspaces on one page with people in them but no owner. The only one
+ * deleted their account, or was alone and left before our staff let someone
+ * back in. Most pages have none, so the client loads them all. The seat ids
+ * are for appointOwner (accountEvents.ts). An empty workspace isn't one of
+ * them: there is nobody to appoint.
  */
 export const listWithoutOwnerPage = query({
   args: { paginationOpts: paginationOptsValidator },
