@@ -503,7 +503,7 @@ describe("checkout changes queued on another device", () => {
     await alice.mutation(api.procurement.reconcile, { ...target, resolution });
     const order = (await orders(bob))[0];
     expect(order).toMatchObject({ status: "ordered", totalCents: 0, buyerId: "devon" });
-    expect(order.history.at(-1)).toMatchObject({ reconciled: true, reconciledBy: "alice" });
+    expect(order.history.at(-1)).toMatchObject({ reconciled: true, reconciledBy: "alice", byUserId: "alice" });
   });
 });
 
@@ -537,8 +537,24 @@ describe("correcting a recorded receipt", () => {
     });
     expect(after.history.slice(0, -1)).toEqual(before.history);
     expect(after.history.at(-1)).toMatchObject({
-      by: "devon@example.test", status: "shipped", corrected: changes, correctedBy: "devon",
+      by: "devon@example.test", byUserId: "devon", status: "shipped", corrected: changes,
     });
+  });
+
+  test("every step says who did it by id, so two people with one name stay apart", async () => {
+    const { t, alice, devon, target, read } = await shipped();
+    await t.run(async (ctx) => {
+      const name = "Sam Rivera";
+      const [owner] = await ctx.db.query("clerkUsers").collect();
+      await ctx.db.patch(owner!._id, { name });
+      for (const seat of await ctx.db.query("memberships").collect()) await ctx.db.patch(seat._id, { name });
+    });
+    await alice.mutation(transition, { ...target, event: "deliver" });
+    const changes = { orderNumber: { from: "WM-5582", to: "WM-55821" } };
+    await devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes });
+    const { history } = await read();
+    expect(history.slice(-2).map((step) => step.by)).toEqual(["Sam Rivera", "Sam Rivera"]);
+    expect(history.map((step) => step.byUserId)).toEqual(["bob", "devon", "devon", "devon", "alice", "devon"]);
   });
 
   test("a delivered order can still be corrected, one field at a time", async () => {

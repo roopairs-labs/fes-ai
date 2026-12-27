@@ -209,7 +209,7 @@ describe("a corrected order's history", () => {
           orderNumber: { from: "WM-5582", to: "WM-55821" },
           totalCents: { from: 4_125, to: 41_250 },
         },
-        correctedBy: "user_olive",
+        byUserId: "user_olive",
       },
       { at: 1_766_000_400_000, by: "Dana Boss", status: "delivered" },
     ],
