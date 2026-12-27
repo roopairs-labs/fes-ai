@@ -143,6 +143,15 @@ describe("the address the documents are about", () => {
     expect((await discoverAuthServer(MCP)).resource).toBe(resource);
   });
 
+  test("may have an @ in its path", async () => {
+    const server = "https://mcp.example.com/@acme/mcp";
+    serve({
+      ["https://mcp.example.com/.well-known/oauth-protected-resource/@acme/mcp"]: pointsTo(AUTH, server),
+      [`${AUTH}/.well-known/oauth-authorization-server`]: signInDoc(AUTH),
+    });
+    expect((await discoverAuthServer(server)).resource).toBe(server);
+  });
+
   test("defaults to the server when they don't say", async () => {
     serve(documents(undefined));
     expect((await discoverAuthServer(MCP)).resource).toBe(MCP);
@@ -155,6 +164,10 @@ describe("the address the documents are about", () => {
     ["a path that only starts the same", "https://mcp.example.com/mc"],
     ["a longer path", "https://mcp.example.com/mcp/other"],
     ["not an address", "mcp"],
+    ["the server with a user name", "https://login.example.org@mcp.example.com/mcp"],
+    ["the server with a password", "https://:login.example.org@mcp.example.com/mcp"],
+    ["the server with a part after a #", `${MCP}#tools`],
+    ["the server with an empty part after a #", `${MCP}#`],
   ])("can't be %s", async (_label, resource) => {
     serve(documents(resource));
     await expect(discoverAuthServer(MCP)).rejects.toThrow(

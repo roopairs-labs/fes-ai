@@ -211,6 +211,17 @@ describe("request service dialog", () => {
     expect(ok.ok).toBe(true);
   });
 
+  test("a company with long details can still be requested", () => {
+    const fields = {
+      ...initialFields({ equipment: "Walk-in cooler", zip: "94122" }, "Jo"),
+      urgency: "today" as const,
+      problem: "Warm box since 6am",
+      contactPhone: "415-555-0199",
+    };
+    const sourceLabel = `Listed by ${"Hobart, ".repeat(80)}True`;
+    expect(buildRequest(fields, { ...company, slug: "a".repeat(150), sourceLabel })).toMatchObject({ ok: true });
+  });
+
   test("after submit it says recorded, not sent, with a call link", () => {
     const out = text(renderToStaticMarkup(<RequestRecorded company={company} onDone={() => {}} />));
     expect(out).toContain("Request recorded for your team.");
