@@ -105,6 +105,25 @@ describe("seat email for display", () => {
     expect(await owner()).toEqual(["bob.new@acme.test"]);
   });
 
+  test("our staff's workspace list names whoever owns it now, once the first owner has left", async () => {
+    vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "eve");
+    const t = setup();
+    await seatBob(t);
+    const [bobsSeat, catsSeat] = await t.run(async (ctx) => {
+      const seat = (await ctx.db.query("memberships").first())!;
+      const { workspaceId } = seat;
+      const now = Date.now();
+      const cat = { workspaceId, userId: "cat", email: "cat@acme.test", role: "admin" as const, status: "active" as const };
+      return [seat._id, await ctx.db.insert("memberships", { ...cat, createdAt: now, updatedAt: now })];
+    });
+    await t.withIdentity(BOB).mutation(api.membership.members.setRole, { membershipId: catsSeat, role: "owner" });
+    await t.withIdentity(BOB).mutation(api.membership.members.remove, { membershipId: bobsSeat });
+
+    const paginationOpts = { numItems: 10, cursor: null };
+    const list = await t.withIdentity(EVE).query(api.membership.admin.listWorkspacesPage, { paginationOpts });
+    expect(list.page).toMatchObject([{ ownerEmail: "cat@acme.test", memberCount: 1 }]);
+  });
+
   test("access does not move with the address", async () => {
     const t = setup();
     await seatBob(t);

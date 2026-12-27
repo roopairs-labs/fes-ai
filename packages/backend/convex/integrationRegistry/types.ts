@@ -15,11 +15,13 @@ export const INTEGRATION_CATEGORIES = [
 
 export type IntegrationCategory = (typeof INTEGRATION_CATEGORIES)[number];
 
-export type IntegrationLogo =
-  /** Composio's picture for the app, cached by connectors/sync.ts. */
-  | { kind: "composio" }
-  /** A Tabler icon the web app draws. */
-  | { kind: "icon"; icon: "building" | "clipboard" | "receipt" | "tool" };
+/** The app's logo, on a white tile. The file is in apps/v2/public/logos, and
+ *  docs/fes/integration-logos.md says where it came from. */
+export type IntegrationLogo = {
+  file: string;
+  /** The tile's color, for a mark that doesn't show up on white. */
+  tile?: string;
+};
 
 /** Where the connection comes from. Each app has one source: the first of these
  *  that works for us, and `why` says how we got there. No screen shows it, but
