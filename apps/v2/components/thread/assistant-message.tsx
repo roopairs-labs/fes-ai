@@ -434,7 +434,7 @@ function ErrorBanner({
   error: MessageError;
   onRetry?: () => void;
 }) {
-  const { openPricing, openSettings } = useView();
+  const { openPricing, openModelKey } = useView();
   const gate = error.kind === "gate";
   const modelKey = error.kind === "model_key";
   /* Same way out as a missing key: Settings > Models. Retrying a cap only
@@ -463,7 +463,7 @@ function ErrorBanner({
         {(modelKey || freeCap) && (
           <button
             type="button"
-            onClick={() => openSettings("models")}
+            onClick={openModelKey}
             className={PRIMARY_PILL}
           >
             {freeCap ? "Add my key" : "Open Settings"}
