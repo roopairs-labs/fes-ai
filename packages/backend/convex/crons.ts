@@ -112,8 +112,8 @@ crons.interval(
   {},
 );
 
-// Processed Clerk webhook ids are only needed to drop redeliveries; Svix
-// retries for about three days, so a week is plenty.
+// Processed Clerk webhook ids are only needed to drop redeliveries. Clerk can
+// replay a message for 30 days, so they are kept for 35.
 crons.interval(
   "prune clerk webhook events",
   { hours: 1 },
