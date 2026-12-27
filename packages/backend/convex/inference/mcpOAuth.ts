@@ -11,6 +11,7 @@
 import { ConvexError } from "convex/values";
 
 import { isAccessDenial } from "../membership/accessGate";
+import { callOutbound, OutboundTimeoutError } from "../outbound/call";
 import { decryptSecret } from "./crypto";
 import { assertSafeFetchUrl, readTextCapped, ResponseTooLargeError } from "./urlSafety";
 
@@ -547,11 +548,40 @@ function oauthErrorIn(body: unknown): { error: string; description?: string } | 
   return { error, ...(description ? { description } : {}) };
 }
 
+/** One token request, its answer included. Longer than discovery gets, because
+ *  a renewal we give up on may still have replaced the stored refresh token. */
+const TOKEN_TIMEOUT_MS = 15_000;
+
+/**
+ * Send one token request, and never the same one again: a code works once, and
+ * a refresh token the server has already replaced can end the sign-in.
+ */
 async function postToken(
   tokenEndpoint: string,
   params: Record<string, string | undefined>,
   clientSecret?: string,
   transport: TokenTransport = {},
+): Promise<OAuthTokens> {
+  try {
+    return await callOutbound(
+      "Sign-in server",
+      (signal) => requestToken(tokenEndpoint, params, clientSecret, { ...transport, signal }),
+      { timeoutMs: TOKEN_TIMEOUT_MS, signal: transport.signal },
+    );
+  } catch (error) {
+    if (!(error instanceof OutboundTimeoutError)) throw error;
+    throw new TokenRequestUnknownError(
+      "The sign-in server took too long to answer. Try connecting again.",
+      { cause: error },
+    );
+  }
+}
+
+async function requestToken(
+  tokenEndpoint: string,
+  params: Record<string, string | undefined>,
+  clientSecret: string | undefined,
+  transport: TokenTransport,
 ): Promise<OAuthTokens> {
   assertSafeFetchUrl(tokenEndpoint);
   const body = new URLSearchParams();
