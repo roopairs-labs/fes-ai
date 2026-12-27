@@ -107,7 +107,9 @@ describe("open invites", () => {
     await addInvites(t, workspaceId, "bob", 250, { revokedAt: now });
     await addInvites(t, workspaceId, "bob", 250, { acceptedAt: now, acceptedBy: "eve" });
     await addInvites(t, workspaceId, "bob", 250, { expiresAt: now - 1 });
-    expect((await listed(t)).map((row) => row.inviteId)).toEqual([inviteId]);
+    const [first, ...rest] = await listed(t);
+    expect(first).toMatchObject({ inviteId, status: "valid" });
+    expect(new Set(rest.map((row) => row.status))).toEqual(new Set(["expired"]));
   });
 
   test("the newest comes first", async () => {

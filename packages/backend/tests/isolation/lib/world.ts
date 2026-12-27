@@ -77,6 +77,9 @@ export const SETTINGS: Record<string, string> = {
   FES_PLATFORM_ADMIN_USER_IDS: platformAdmin.userId,
   FES_OWNER_EMAILS: platformAdmin.email,
   SITE_URL: "https://fes.test",
+  FES_INVITE_EMAIL: "on",
+  RESEND_API_KEY: "made-up",
+  RESEND_FROM_EMAIL: "invites@fes.test",
 };
 
 /**
