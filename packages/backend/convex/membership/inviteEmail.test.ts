@@ -22,6 +22,7 @@ import {
   seedAcme,
   seedWorkspace,
   setup,
+  start,
   useMail,
   type T,
 } from "./invites.fixtures";
@@ -232,6 +233,32 @@ describe("when nothing goes out", () => {
 
     mail.answer = () => Response.json({ id: "email_2" });
     await resend(t, "bob", inviteId);
+    await deliver(t);
+    expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "sent" });
+  });
+
+  test("a service that never answers is let go after 15 seconds", async () => {
+    const limit = new AbortController();
+    const limits = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    mail.answer = (signal) =>
+      new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)));
+    const t = setup();
+    await seedAcme(t);
+    const { inviteId } = await invite(t, "bob");
+    await start();
+    expect(await deliveryOf(t, inviteId)).toEqual({ state: "sending" });
+    expect(limits).toHaveBeenCalledWith(15_000);
+
+    limit.abort(new DOMException("The operation timed out.", "TimeoutError"));
+    await start();
+    expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "failed", reason: "unconfirmed" });
+  });
+
+  test("an email it accepted counts as sent, even when the rest of the answer is lost", async () => {
+    const t = setup();
+    await seedAcme(t);
+    mail.answer = () => new Response(new ReadableStream({ start: (body) => body.error(new TypeError("cut off")) }));
+    const { inviteId } = await invite(t, "bob");
     await deliver(t);
     expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "sent" });
   });
