@@ -5,7 +5,7 @@ import { IconPlus } from "@tabler/icons-react";
 import { useCustomer } from "autumn-js/react";
 
 import { Button } from "@/components/ui/button";
-import { billingAnswer, chargeCard } from "@/lib/billing-answer";
+import { billingAnswer, chargeCard, UnconfirmedError } from "@/lib/billing-answer";
 import {
   clampTopupAmount,
   EXTRA_USAGE_FEATURE_ID,
@@ -63,9 +63,13 @@ export function TopUpCard() {
           options: [{ featureId: EXTRA_USAGE_FEATURE_ID, quantity: value }],
         }),
       );
-    } catch {
-      // The charge itself failed — safe to let the user retry.
-      showToast("Couldn't add extra usage. Try again.");
+    } catch (error) {
+      showToast(
+        error instanceof UnconfirmedError
+          ? "Payment unconfirmed. Check your balance."
+          : "Couldn't add extra usage. Try again.",
+      );
+      await refetch();
       setBusy(false);
       return;
     }

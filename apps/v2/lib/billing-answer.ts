@@ -3,13 +3,21 @@
    the client is already opening. Every purchase and cancellation reads its
    answer here, so neither can pass for a success. */
 
-type Answer<T> = { data: T | null; error: unknown };
+type Answer<T> = { data: T | null; error: unknown; statusCode?: number };
 
-/** What the billing service said yes to. Throws when it said no. */
+/** No clear answer came back, so it may have gone through. */
+export class UnconfirmedError extends Error {}
+
+/** What the billing service said yes to. Throws its refusal when it said no,
+ *  and UnconfirmedError when nobody can say. Only a 4xx is a clear no, except
+ *  429: Autumn sends it while another payment for them is still running. */
 export async function billingAnswer<T>(call: Promise<Answer<T>>): Promise<T> {
-  const { data, error } = await call;
-  if (error || !data) throw error ?? new Error("Billing sent no answer.");
-  return data;
+  const { data, error, statusCode = 0 } = await call.catch(
+    (lost: unknown): Answer<T> => ({ data: null, error: lost }),
+  );
+  if (data && !error) return data;
+  if (error && statusCode >= 400 && statusCode < 500 && statusCode !== 429) throw error;
+  throw new UnconfirmedError("Billing sent no clear answer.", { cause: error });
 }
 
 /** "done" once the saved card was charged, "paying" while the browser is on

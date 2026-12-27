@@ -1,12 +1,18 @@
 // @ts-expect-error Bun provides this module to its runner, not the app's tsconfig.
 import { describe, expect, test } from "bun:test";
 
-import { billingAnswer, chargeCard } from "./billing-answer";
+import { billingAnswer, chargeCard, UnconfirmedError } from "./billing-answer";
 
 /* Autumn's client never throws. These are the shapes it answers with. */
 const REFUSED = {
   data: null,
   error: { message: "Your card was declined.", code: "card_declined" },
+  statusCode: 400,
+};
+/* It may have gone through: the answer never got back. */
+const LOST = {
+  data: null,
+  error: { message: "Connection lost while action was in flight", code: "convex_action_failed" },
 };
 const DONE = {
   data: { customer_id: "user_olivia", product_ids: ["mega"], code: "ok", message: "ok" },
@@ -26,8 +32,11 @@ describe("billingAnswer", () => {
     await expect(billingAnswer(Promise.resolve(REFUSED))).rejects.toEqual(REFUSED.error);
   });
 
-  test("no answer at all throws too", async () => {
-    await expect(billingAnswer(Promise.resolve({ data: null, error: null }))).rejects.toThrow();
+  test("an answer that got lost is unconfirmed, not a refusal", async () => {
+    const answers = [LOST, { ...LOST, statusCode: 500 }, { ...LOST, statusCode: 429 }, { data: null, error: null }];
+    for (const answer of answers) {
+      await expect(billingAnswer(Promise.resolve(answer))).rejects.toBeInstanceOf(UnconfirmedError);
+    }
   });
 });
 
@@ -40,8 +49,8 @@ describe("chargeCard", () => {
     expect(await chargeCard(Promise.resolve(PAY_FIRST))).toBe("paying");
   });
 
-  test("a declined card and a lost connection both throw", async () => {
+  test("a declined card throws its refusal, and a lost answer says so", async () => {
     await expect(chargeCard(Promise.resolve(REFUSED))).rejects.toEqual(REFUSED.error);
-    await expect(chargeCard(Promise.reject(new Error("offline")))).rejects.toThrow("offline");
+    await expect(chargeCard(Promise.resolve(LOST))).rejects.toBeInstanceOf(UnconfirmedError);
   });
 });

@@ -9,7 +9,7 @@ import { AuthModal } from "@/components/auth/auth-modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { billingAnswer, chargeCard } from "@/lib/billing-answer";
+import { billingAnswer, chargeCard, UnconfirmedError } from "@/lib/billing-answer";
 import { captureCheckoutStarted } from "@/lib/funnel";
 import { findActivePlanProduct } from "@/lib/plan";
 import { showToast } from "@/lib/toasts";
@@ -221,8 +221,14 @@ export function PlanPicker({
         // The subscription succeeded; fresh data will arrive on its own.
       }
       onComplete?.();
-    } catch {
-      showToast("Couldn't change your plan. Try again.");
+    } catch (error) {
+      showToast(
+        error instanceof UnconfirmedError
+          ? "Change unconfirmed. Check your plan."
+          : "Couldn't change your plan. Try again.",
+      );
+      await refetch();
+      refetchPrices();
     } finally {
       setBusyPlan(null);
     }
