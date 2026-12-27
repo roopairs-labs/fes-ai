@@ -2,6 +2,7 @@ import { jsonSchema, tool, type Tool } from "ai";
 
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
+import { checkedSchema } from "./checkedSchema";
 import {
   createMcpFailureDiagnostic,
   diagnosticFromHttpResponse,
@@ -877,7 +878,7 @@ export function createMcpGatewayTools({
 
   const callTool = tool({
     description: "Run a listed tool from a connected integration.",
-    inputSchema: jsonSchema<{
+    inputSchema: checkedSchema<{
       integration: string;
       tool: string;
       arguments?: string;
