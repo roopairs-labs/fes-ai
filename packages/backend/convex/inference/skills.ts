@@ -1,4 +1,6 @@
-import { jsonSchema, tool, type Tool } from "ai";
+import { tool, type Tool } from "ai";
+
+import { checkedSchema } from "./checkedSchema";
 
 // The model's gateway to the user's installed skills, mirroring the MCP
 // gateway pattern (see mcp.ts): the system prompt carries only each skill's
@@ -49,7 +51,7 @@ export function createLoadSkillTool({
 
   return tool({
     description: "Load an installed skill's instructions.",
-    inputSchema: jsonSchema<{ skill: string }>({
+    inputSchema: checkedSchema<{ skill: string }>({
       type: "object",
       properties: {
         skill: {
