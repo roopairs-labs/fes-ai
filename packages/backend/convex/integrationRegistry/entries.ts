@@ -64,7 +64,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
   {
     id: "outlook",
     name: "Outlook",
-    description: "Search, read and send email, and manage your calendar.",
+    description: "Read and send email, and manage your calendar.",
     category: "Email and calendar",
     logo: { kind: "composio" },
     source: { from: "composio", why: "Microsoft's own MCP server is billed by use." },
