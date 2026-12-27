@@ -11,8 +11,9 @@ import {
 } from "./locatorConfig";
 
 /* Storage for manufacturer_locator: a 24 h cache of locator answers, full
-   source lists, geocodes and hosts that turned us away, plus one request slot
-   per host so every action together stays at one request per 2 s per host.
+   source lists, geocodes, each site's robots.txt and hosts that turned us away,
+   plus one request slot per host so every action together stays at one request
+   per 2 s per host.
    Only these two tables are written. FES Directory data is never touched. */
 
 export const getCache = internalQuery({
