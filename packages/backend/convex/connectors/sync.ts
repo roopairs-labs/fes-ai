@@ -108,6 +108,12 @@ export const refreshIfStale = action({
   handler: async (ctx): Promise<null> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity || !composioApiKey()) return null;
+    const taken: boolean = await ctx.runMutation(internal.connectors.quota.take, {
+      userId: identity.subject,
+      kind: "refresh",
+    });
+    // Nobody clicked anything, and a refresh moments ago already did this.
+    if (!taken) return null;
     await ctx.runMutation(internal.connectors.rows.queueUnpinnedForUser, {
       userId: identity.subject,
     });

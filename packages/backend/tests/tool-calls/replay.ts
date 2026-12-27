@@ -85,6 +85,7 @@ function answer(
 ): RecordedResult {
   const recorded = RECORDED.get(tool);
   if (!recorded?.structuredContent) throw new Error(`No recorded exchange for ${tool}`);
+  if (tool === "nearby") return byDistance(recorded.structuredContent, args, note);
   if (tool !== "find_by_brand") return recorded;
   const cards = recorded.structuredContent.results as CompanyCard[];
   const listed = Array.from({ length: listedInTexas }, (_, i) => ({
@@ -114,6 +115,20 @@ function answer(
   return {
     structuredContent: { ...recorded.structuredContent, results, notes, hasMore: matches.length > results.length },
   };
+}
+
+/** Cut at `limit`, with the rest counted in the live directory's words. */
+function byDistance(recorded: JsonObject, args: JsonObject, note?: string): RecordedResult {
+  const { limit, radiusMiles } = { ...contractDefaults("nearby"), ...args };
+  const found = recorded.results as CompanyCard[];
+  const results = found.slice(0, Number(limit));
+  const left = found.length - results.length;
+  const notes = [
+    ...(recorded.notes as string[]),
+    ...(left > 0 ? [`${left} more within ${radiusMiles} mi; raise limit to see them.`] : []),
+    ...(note ? [note] : []),
+  ];
+  return { structuredContent: { ...recorded, results, notes } };
 }
 
 /** One turn's tools over the recorded directory. `failures` turns that many
