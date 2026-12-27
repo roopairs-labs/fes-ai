@@ -330,17 +330,16 @@ export function useThreadExists(
   enabled: boolean,
 ): boolean | undefined {
   const plausible = Boolean(threadId) && looksLikeConvexId(threadId!);
-  const { kept } = useThreadList(enabled);
   const threads = useThreads(enabled);
   const listed =
     plausible && threads?.some((thread) => thread.id === threadId) === true;
   const answer = useQuery(
     api.threads.existsForCurrentUser,
-    enabled && plausible && threadId && (!listed || kept) ? { threadId } : "skip",
+    enabled && plausible && threadId && !listed ? { threadId } : "skip",
   );
   if (!threadId) return undefined;
   if (!plausible) return false;
-  return answer ?? (listed || undefined);
+  return listed ? true : answer;
 }
 
 const NO_RUNNING_THREADS: ReadonlySet<string> = new Set();
