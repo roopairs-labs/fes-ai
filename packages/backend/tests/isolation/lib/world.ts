@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, setSystemTime, spyOn } from "bun:test";
+import { afterEach, beforeEach, setDefaultTimeout, setSystemTime, spyOn } from "bun:test";
 
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MutationCtx } from "../../../convex/_generated/server";
@@ -82,9 +82,11 @@ export const SETTINGS: Record<string, string> = {
 /**
  * The settings, one access mode, a clock that stands still, random values that
  * repeat and no network, so the same call in two worlds gives the same answer
- * unless the worlds differ.
+ * unless the worlds differ. One test opens many worlds, so each gets as long as
+ * vitest.config.ts allows, not bun's 5 seconds.
  */
 export function applySettings(accessMode: "invite_only" | "public") {
+  setDefaultTimeout(30_000);
   const settings = { ...SETTINGS, FES_ACCESS_MODE: accessMode };
   let before: [string, string | undefined][] = [];
   let spies: { mockRestore: () => void }[] = [];
