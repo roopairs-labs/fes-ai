@@ -6,7 +6,7 @@ import { ComposioApiError, ComposioNotConfiguredError } from "./composioApi";
 // for developers (status codes, auth config ids), so those go to the log and
 // the person gets a sentence that says what to do next.
 
-const UNREACHABLE = "Couldn't reach Composio. Try again in a moment.";
+const UNREACHABLE = "The connection service didn't answer. Try again in a moment.";
 
 /** Both places a sign-in comes back to (finish.ts and flow.completeVerifiedAuth). */
 export const SIGN_IN_NOT_FINISHED = "The sign-in didn't finish. Try connecting again.";

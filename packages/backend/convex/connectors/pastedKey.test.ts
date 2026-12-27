@@ -222,7 +222,7 @@ describe("coming back with a pasted key", () => {
   test.each([
     ["Composio has no key yet", () => {}, NOT_FINISHED],
     ["Composio couldn't use the key", ({ account }: SignIn) => void (held.get(account)!.status = "FAILED"), NOT_FINISHED],
-    ["Composio is down", () => void (down = true), "Couldn't reach Composio. Try again in a moment."],
+    ["Composio is down", () => void (down = true), "The connection service didn't answer. Try again in a moment."],
   ])("closes the link and deletes the account when %s", async (_label, arrange, reason) => {
     const t = setup();
     const signIn = await pressConnect(t);
@@ -461,7 +461,7 @@ describe("finishing on the app's page", () => {
     const first = await pressConnect(t);
     const answer = await comeBack(t, first);
     down = true;
-    await expect(finishOnPage(t, answer, alice)).rejects.toThrow("Couldn't reach Composio. Try again in a moment.");
+    await expect(finishOnPage(t, answer, alice)).rejects.toThrow("The connection service didn't answer. Try again in a moment.");
     down = false;
 
     const second = await pressConnect(t);

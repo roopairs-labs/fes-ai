@@ -264,7 +264,7 @@ describe("connect start", () => {
       ),
     );
     await expect(t.withIdentity(alice).action(api.connectors.flow.connect, { toolkit: "gmail" })).rejects.toThrow(
-      "Couldn't reach Composio. Try again in a moment.",
+      "The connection service didn't answer. Try again in a moment.",
     );
   });
 
