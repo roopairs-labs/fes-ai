@@ -262,6 +262,15 @@ describe("request service dialog", () => {
     expect(buildRequest(fields, { ...company, slug: "a".repeat(150), sourceLabel })).toMatchObject({ ok: true });
   });
 
+  test("a phone number with no link to dial is still shown", () => {
+    const recorded = (phone?: string) =>
+      renderToStaticMarkup(<RequestRecorded company={{ ...company, phone }} onDone={() => {}} />);
+    const lettered = recorded("800-FIX-COLD");
+    expect(text(lettered)).toContain("800-FIX-COLD");
+    expect(lettered).not.toMatch(/No phone on file|tel:/);
+    expect(text(recorded())).toContain("No phone on file for Bay Cold Service.");
+  });
+
   test("after submit it says recorded, not sent, with a call link", () => {
     const out = text(renderToStaticMarkup(<RequestRecorded company={company} onDone={() => {}} />));
     expect(out).toContain("Request recorded for your team.");
