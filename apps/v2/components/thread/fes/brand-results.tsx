@@ -78,11 +78,17 @@ function BrandTiles({
   );
 }
 
+/** Why nobody is on the brand's own list, in the directory's words. It goes where the list would be. */
+function whyNoList({ brand, servicers, notes }: BrandPageResult["output"]): string | undefined {
+  if (servicers.listedBy.length > 0) return undefined;
+  return notes.find((note) => note.includes(`Listed by ${brand.name}`));
+}
+
 /** What the page leaves out: other states when one was asked for, then what the directory says. */
 function pageNotes({ input, output }: BrandPageResult): string[] {
   const oneState =
     typeof input.state === "string" ? [`Showing results for ${input.state.toUpperCase()} only.`] : [];
-  return [...oneState, ...output.notes];
+  return [...oneState, ...output.notes.filter((note) => note !== whyNoList(output))];
 }
 
 function BrandPage({ output }: { output: BrandPageResult["output"] }) {
@@ -98,7 +104,11 @@ function BrandPage({ output }: { output: BrandPageResult["output"] }) {
         <h3 className="text-[15px]/5 font-medium tracking-tight">{output.brand.name}</h3>
         {about && <p className="text-[12.5px]/4 text-muted-foreground">{about}</p>}
       </div>
-      <CompanyList title={`Listed by ${output.brand.name}`} companies={output.servicers.listedBy} />
+      <CompanyList
+        title={`Listed by ${output.brand.name}`}
+        companies={output.servicers.listedBy}
+        none={whyNoList(output)}
+      />
       <CompanyList title="Company says it services" companies={output.servicers.companySays} />
       {output.repsByRegion.length > 0 ? (
         output.repsByRegion.map((region) => (
@@ -113,12 +123,20 @@ function BrandPage({ output }: { output: BrandPageResult["output"] }) {
   );
 }
 
-function CompanyList({ title, companies }: { title: string; companies: BrandCompany[] }) {
+function CompanyList({
+  title,
+  companies,
+  none = "None on file",
+}: {
+  title: string;
+  companies: BrandCompany[];
+  none?: string;
+}) {
   return (
     <div>
       <SectionHead title={title} count={companies.length} />
       {companies.length === 0 ? (
-        <p className="text-[12.5px]/4 text-muted-foreground">None on file</p>
+        <p className="text-[12.5px]/4 text-muted-foreground">{none}</p>
       ) : (
         <ul className="flex flex-wrap gap-x-3 gap-y-1">
           {companies.map((company) => (

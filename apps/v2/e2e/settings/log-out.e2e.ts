@@ -2,18 +2,13 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "../support/fixtures";
 
-const failure = (page: Page) => page.getByText("Couldn't log you out. Try again.");
+/** The next sign-out doesn't get through, as without a connection. */
+const failOnce = (page: Page) => page.route("**/sign-out", (route) => route.abort(), { times: 1 });
 
-/** The next try fails, as it does without a connection. */
-const failOnce = (page: Page) =>
-  page.evaluate(() => {
-    const { Clerk: clerk } = window as unknown as { Clerk: { signOut: () => Promise<void> } };
-    const { signOut } = clerk;
-    clerk.signOut = async () => {
-      clerk.signOut = signOut;
-      throw new TypeError("Failed to fetch");
-    };
-  });
+async function saysTheyAreStillSignedIn(page: Page) {
+  await expect(page.getByRole("heading", { name: "Couldn't sign you out" })).toBeVisible();
+  await expect(page.getByText("You're still signed in. Check your connection and try again.")).toBeVisible();
+}
 
 test("Log out in Account says so when it fails, and works the next time", async ({ page, signIn }) => {
   await signIn();
@@ -23,21 +18,20 @@ test("Log out in Account says so when it fails, and works the next time", async 
   await failOnce(page);
 
   await logOut.click();
-  await expect(failure(page)).toBeVisible();
-
-  await logOut.click();
+  await saysTheyAreStillSignedIn(page);
+  await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 });
 
-test("Log out in the account menu says so when it fails", async ({ page, signIn }) => {
+test("Log out in the account menu says so when it fails, and they can stay", async ({ page, signIn }) => {
   await signIn();
   await page.goto("/");
   const menu = page.getByRole("button", { name: /Sam Rivera/ });
-  await expect(menu).toBeVisible();
+  await menu.click();
   await failOnce(page);
 
-  await menu.click();
   await page.getByRole("menuitem", { name: "Log out" }).click();
-  await expect(failure(page)).toBeVisible();
+  await saysTheyAreStillSignedIn(page);
+  await page.getByRole("button", { name: "Stay signed in" }).click();
   await expect(menu).toBeVisible();
 });
