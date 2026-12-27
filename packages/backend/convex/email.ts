@@ -25,8 +25,8 @@ export function emailConfigured(): boolean {
 export type SendEmailResult = { ok: true; id: string | null } | {
   ok: false;
   error: string;
-  /** No answer came, so it may have gone out all the same. */
-  maybeSent?: true;
+  /** No answer came, or only a server error, so it may have gone out all the same. */
+  maybeSent?: boolean;
 };
 
 /** Pull Resend's human-readable message out of an error body, if there is one. */
@@ -95,7 +95,7 @@ export async function sendEmail({
 
   const body = await response.text().catch(() => "");
   if (!response.ok) {
-    return { ok: false, error: describeFailure(response.status, body) };
+    return { ok: false, error: describeFailure(response.status, body), maybeSent: response.status >= 500 };
   }
 
   let id: string | null = null;

@@ -160,7 +160,7 @@ describe("the emailed link", () => {
 
   test.each([
     ["JSON", (text: string) => Response.json({ message: `Invalid text: ${text}` }, { status: 422 })],
-    ["plain text", (text: string) => new Response(text.slice(text.indexOf("https://")), { status: 502 })],
+    ["plain text", (text: string) => new Response(text.slice(text.indexOf("https://")), { status: 422 })],
   ])("refused with our request quoted back as %s, it isn't logged and proves nothing", async (_, refuse) => {
     const t = setup();
     await seedAcme(t);
@@ -222,6 +222,7 @@ describe("when nothing goes out", () => {
 
   test.each([
     ["Resend refuses it", "refused", () => Response.json({ message: "Domain not verified" }, { status: 403 })],
+    ["Resend has an error of its own", "unconfirmed", () => new Response("Bad gateway", { status: 502 })],
     ["the connection breaks", "unconfirmed", () => { throw new TypeError("network down"); }],
   ])("%s: the row says %s, and sending again works", async (_, reason, failure) => {
     const t = setup();
