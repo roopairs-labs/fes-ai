@@ -253,8 +253,17 @@ export function CompanyMap({
     };
     instance.on("render", syncMarkers);
 
+    /* Moving the map only counts once it is showing: a touch on the empty
+       map while it loads must not cost a picked row its trip. The wheel is
+       asked about separately because MapLibre leaves the person's event off
+       the move that a first wheel notch starts. */
+    const onUserMove = (event: { originalEvent?: unknown }) => {
+      if (event.originalEvent) cameraRef.current.moved();
+    };
     const onLoad = () => {
       clearTimeout(deadline);
+      instance.on("movestart", onUserMove);
+      instance.on("wheel", onUserMove);
       dispatch("load");
       setMap(instance);
     };
@@ -267,13 +276,9 @@ export function CompanyMap({
     };
     const onError = () => dispatch(styled ? "error" : "no-style");
     const deadline = setTimeout(() => dispatch("deadline"), STYLE_LOAD_DEADLINE_MS);
-    const onUserMove = (event: { originalEvent?: unknown }) => {
-      if (event.originalEvent) cameraRef.current.moved();
-    };
     instance.once("style.load", onStyle);
     instance.once("load", onLoad);
     instance.on("error", onError);
-    instance.on("movestart", onUserMove);
 
     /* The panel resizes by drag and by fullscreen, not just with the window. */
     const observer = new ResizeObserver(() => instance.resize());
