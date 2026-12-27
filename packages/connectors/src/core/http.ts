@@ -1,5 +1,5 @@
 import { RobotsDisallowedError, SourceFormatError, SourceHttpError, SourceNetworkError } from "./errors";
-import { ALLOW_ALL, DISALLOW_ALL, parseRobots, type RobotsRules } from "./robots";
+import { DISALLOW_ALL, parseRobots, type RobotsRules } from "./robots";
 
 export const USER_AGENT_TOKEN = "FES-AI-Connectors";
 export const USER_AGENT = `${USER_AGENT_TOKEN}/0.1 (+https://github.com/roopairs-labs/fes-ai/tree/main/packages/connectors)`;
@@ -35,6 +35,8 @@ export type PoliteHttpOptions = {
    * Defaults to this instance's memory.
    */
   store?: HostStore;
+  /** Keeps each site's robots.txt for `robotsTtlMs`, so clients that share it don't ask again. */
+  robotsStore?: HostStore;
   /** Stops waits and requests (the user pressed Stop, or a deadline passed). */
   signal?: AbortSignal;
 };
@@ -52,6 +54,9 @@ type Answer = { response: Response; text: string };
 
 /** A host we leave alone until `until`, and the HTTP status that said so. */
 type Quiet = { until: number; status: number };
+
+/** A site's robots.txt as we read it, empty when it has none, and how long we go by it. */
+type KeptRobots = { text: string; until: number };
 
 /** The most of one answer we read. The largest real one is Rational's list, 1.3 MB on 2026-12-27. */
 const MAX_ANSWER_MIB = 4;
@@ -85,6 +90,7 @@ export class PoliteHttp {
   private readonly gate: HostGate;
   private readonly signal: AbortSignal | undefined;
   private readonly store: HostStore;
+  private readonly robotsStore: HostStore | undefined;
   private readonly robots = new Map<string, RobotsEntry>();
 
   constructor(options: PoliteHttpOptions = {}) {
@@ -98,6 +104,7 @@ export class PoliteHttp {
     this.robotsTtlMs = options.robotsTtlMs ?? 24 * 60 * 60 * 1_000;
     this.gate = options.gate ?? memoryGate(this.now, this.sleep);
     this.store = options.store ?? memoryStore();
+    this.robotsStore = options.robotsStore;
   }
 
   async text(url: string, request: PoliteRequest = {}): Promise<string> {
@@ -181,9 +188,21 @@ export class PoliteHttp {
     const cached = this.robots.get(target.origin);
     if (cached && this.now() < cached.expiresAt) return cached.rules;
     const entry: RobotsEntry = { rules: Promise.resolve(DISALLOW_ALL), expiresAt: this.now() + this.robotsTtlMs };
-    entry.rules = this.fetchRobots(target, entry);
+    entry.rules = this.readRobots(target, entry);
     this.robots.set(target.origin, entry);
     return entry.rules;
+  }
+
+  private async readRobots(target: URL, entry: RobotsEntry): Promise<RobotsRules> {
+    const kept = (await this.robotsStore?.get(robotsKey(target.origin)).catch(() => undefined)) as KeptRobots | undefined;
+    if (!kept || kept.until <= this.now()) return this.fetchRobots(target, entry);
+    entry.expiresAt = kept.until;
+    return parseRobots(kept.text, USER_AGENT_TOKEN);
+  }
+
+  private async keepRobots(origin: string, kept: KeptRobots): Promise<RobotsRules> {
+    await this.robotsStore?.set(robotsKey(origin), kept).catch(() => undefined);
+    return parseRobots(kept.text, USER_AGENT_TOKEN);
   }
 
   /** RFC 9309: 4xx means no rules; 429, 5xx or a network failure means stay out for a while. */
@@ -197,8 +216,8 @@ export class PoliteHttp {
           url = new URL(location, url);
           continue;
         }
-        if (response.ok) return parseRobots(text, USER_AGENT_TOKEN);
-        if (response.status >= 400 && response.status < 500 && response.status !== 429) return ALLOW_ALL;
+        const none = response.status >= 400 && response.status < 500 && response.status !== 429;
+        if (response.ok || none) return this.keepRobots(target.origin, { text, until: entry.expiresAt });
         const retry = await this.leaveAlone(url.host, response);
         entry.expiresAt = this.now() + (retry ?? ROBOTS_UNAVAILABLE_TTL_MS);
         return DISALLOW_ALL;
@@ -265,6 +284,10 @@ function memoryStore(): HostStore {
 
 function quietKey(host: string): string {
   return `quiet:${host}`;
+}
+
+function robotsKey(origin: string): string {
+  return `robots:${origin}`;
 }
 
 /** `response.text()` that gives up on an answer once it passes MAX_ANSWER_MIB. */

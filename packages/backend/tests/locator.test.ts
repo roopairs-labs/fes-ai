@@ -524,6 +524,21 @@ describe("review findings", () => {
     expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(10_000);
   });
 
+  test("the next lookup reads no robots.txt again, and keeps to the first one's Crawl-delay", async () => {
+    const store = memoryStore();
+    const routes = [trueRobots("User-agent: *\nCrawl-delay: 10")];
+    await runLocator(TRUE_94122, harness({ store, routes }).deps);
+    const { deps, seen, sentAt } = harness({ store, routes });
+    /* True was asked a moment ago, by the first lookup. */
+    await deps.claimHostSend("www.truemfg.com", 0);
+    const started = deps.now!();
+    const out = await runLocator({ ...TRUE_94122, radiusMiles: 40 }, deps);
+    expect(out.cached).toBe(false);
+    expect(seen.map((r) => r.url.pathname)).not.toContain("/robots.txt");
+    const asked = sentAt.filter((s) => s.host === "www.truemfg.com").map((s) => s.at - started);
+    expect(asked).toEqual([10_000]);
+  });
+
   test("a redirect off the source's origin is never followed", async () => {
     const redirect: Route = (u) =>
       u.host === "www.truemfg.com" && u.pathname === "/wp-admin/admin-ajax.php"
