@@ -561,7 +561,7 @@ describe("artifacts need a live parent chat", () => {
       });
       // The chat is deleted out from under a stream that already opened rows.
       await ctx.db.delete(threadId);
-      return { documentId, htmlId };
+      return { threadId, documentId, htmlId };
     });
     await t.mutation(internal.documents.patchStreamingContent, { documentId: ids.documentId, title: "T", content: "late" });
     await t.mutation(internal.documents.finalizeDocument, {
@@ -575,11 +575,13 @@ describe("artifacts need a live parent chat", () => {
     const docEdit = await t.mutation(internal.documents.applyDocumentEdits, {
       documentId: ids.documentId,
       userId: "ann",
+      threadId: ids.threadId,
       edits: [{ find: "old", replace: "new" }],
     });
     const vizEdit = await t.mutation(internal.html.applyHtmlEdits, {
       htmlId: ids.htmlId,
       userId: "ann",
+      threadId: ids.threadId,
       edits: [{ find: "old", replace: "new" }],
     });
     expect([docEdit.ok, vizEdit.ok]).toEqual([false, false]);
