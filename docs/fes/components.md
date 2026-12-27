@@ -26,7 +26,7 @@ FES renderers register in `components/thread/fes/renderers.tsx`, keyed by phase 
 | `CompanyPanel` | `slug: string`, `profile?: GetCompanyOutput` | Loads `api.fes.actions.getCompany` when `profile` is missing. Tabs: Overview, Brands and services, Coverage and locations, Credentials, Company. |
 | `CoverageCheck` | `result: FesResultFor<"fes_coverage">` | Big state line, reason, nearest branch, evidence. Company name falls back to the slug. |
 | `BrandResults` | `result: FesResultFor<"fes_brands">` | `list_brands`: brand tiles with link counts. `get_brand`: owner, aliases, then Listed by / Company says / Reps by region / Parts / Dealers sections. |
-| `CompareTable` | `result: FesResultFor<"fes_compare">` | Field column plus 2 to 4 company columns. "Not on file" renders muted. Scrolls sideways on narrow screens. |
+| `CompareTable` | `result: FesResultFor<"fes_compare">` | Field column plus 2 to 4 company columns. Cells go through `compare-cells.ts`, so they read like the other cards. What the directory doesn't know renders muted. Scrolls sideways on narrow screens. |
 | `FesCardState` | `kind`, `pending`, `error` | Shared frame for streaming (skeleton rows) and error (warm notice with the readable message). |
 
 ## States
@@ -44,9 +44,23 @@ Each component handles these. "n/a" means the state can't happen for that tool.
 | missing hours | "Hours not confirmed" | per location "Hours not confirmed" | n/a | n/a | "Not on file" |
 | unconfirmed coverage | pill "Coverage not confirmed" (state `unknown`) | Coverage tab: "Coverage not confirmed" | state `unknown` reads "Coverage not confirmed" | n/a | value from server |
 
+## One fact, one reading
+
+The same fact reads the same on every card. The helpers are in `fes-format.ts` and `fes-ui.tsx`, and `card-facts.test.tsx` checks them against the recorded answers in `docs/fes/mcp-transcripts` (`test/fixtures/fes-recorded.ts`). A new card uses these instead of printing the field.
+
+| Fact | Use | Reads as |
+|---|---|---|
+| Phone | `PhoneLink`, or `formatPhone` with `telHref` | "(714) 630-3569", a call link. An extension shows but is never dialled. What can't be dialled shows as plain text. |
+| Distance | `formatMiles` | "3.4 mi" under ten, then whole miles |
+| Hours | `hoursLine` | as published, or "Hours not confirmed". Never open or closed now. |
+| Coverage | `coverageText` | the directory's reason, or "Coverage not confirmed" |
+| Source | `sourceName`, `uniqueSources` | a name, never an id like `jackson_wws`, and once per source |
+| Who said it | `evidenceText` | "Listed by Jackson", "Company says it services Hobart", "Per CFESA member directory" |
+
 ## Honest-label rules (enforced in render tests)
 
-- "Listed by {brand}" only for issuer evidence. Company-asserted brands read "Company says".
+- "Listed by {brand}" only for issuer evidence. A company's claim opens with "Company says".
+- "On manufacturer's locator" and "Manufacturer listings" count only `listed_by` links with issuer evidence (`isManufacturerListing`). A MAFSI rep list is issuer-backed but is not a manufacturer's list.
 - Never "verified" or "authorized".
 - Hours show as published, else "Hours not confirmed". Never a guessed time.
 - Coverage `unknown` reads "Coverage not confirmed".
