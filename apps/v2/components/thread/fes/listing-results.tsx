@@ -14,6 +14,7 @@ import {
 import { cachedCompanyProfile, retryCompanyLocation } from "@/lib/fes-locations";
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
+import { panelCoversChat } from "@/lib/panel-room";
 import { listingRequestPrefill } from "@/components/requests/request-prefill";
 import { EMPTY_LISTINGS, MORE_COMPANIES } from "./empty-copy";
 import { cn } from "@/lib/utils";
@@ -59,7 +60,7 @@ export function ListingResults({
   const requestPrefill = useMemo(() => listingRequestPrefill(result), [result]);
 
   useEffect(() => {
-    if (live && view.companies.length > 0) autoOpenMapPanel(view);
+    if (live && view.companies.length > 0 && !panelCoversChat()) autoOpenMapPanel(view);
   }, [live, view]);
 
   return (

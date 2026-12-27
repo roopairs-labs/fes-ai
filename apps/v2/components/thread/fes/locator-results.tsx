@@ -13,6 +13,7 @@ import {
 import { autoOpenMapPanel, openMapPanel, useArtifactPanel } from "@/lib/artifact-panel";
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
+import { panelCoversChat } from "@/lib/panel-room";
 import { RequestServiceButton } from "@/components/requests/request-service-button";
 import { locatorRequestPrefill } from "@/components/requests/request-prefill";
 import type { RequestPrefill } from "@/components/requests/request-service-form";
@@ -62,7 +63,7 @@ export function LocatorResults({
   const requestPrefill = useMemo(() => locatorRequestPrefill(result), [result]);
 
   useEffect(() => {
-    if (live && mappable) autoOpenMapPanel(view);
+    if (live && mappable && !panelCoversChat()) autoOpenMapPanel(view);
   }, [live, mappable, view]);
 
   return (

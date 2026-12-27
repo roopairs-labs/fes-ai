@@ -90,3 +90,23 @@ test("text added from a document that covers the chat shows in the message box",
   await expect(messageBox(page)).toHaveValue(new RegExp(`> ${line}`));
   await expect(messageBox(page)).toBeFocused();
 });
+
+test("Search keeps what you type when the panel starts to cover the chat", async ({ page, setReply, signIn }) => {
+  const question = "Which companies fix dishwashers near 94539?";
+  const answer = "These are the closest.";
+  await setReply({ to: question, steps: [{ tool: "nearby", input: { zip: "94539" } }, { text: answer }] });
+  await signIn();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ask(page, question, answer);
+  const edge = page.getByRole("button", { name: "Resize panel" });
+  await expect(edge).toBeVisible();
+
+  const search = page.getByRole("dialog", { name: "Search chats" }).getByRole("textbox");
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("fry");
+  await page.setViewportSize({ width: 820, height: 800 });
+  await expect(edge).toHaveCount(0);
+  await page.keyboard.type("er");
+  await expect(search).toHaveValue("fryer");
+});

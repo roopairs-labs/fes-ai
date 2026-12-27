@@ -4,7 +4,6 @@ import { useSyncExternalStore } from "react";
 import type { FesToolOutput } from "@whirl/backend/convex/fes/schemas";
 
 import type { FesMapView } from "@/components/thread/fes/map/map-view";
-import { panelCoversChat } from "@/lib/panel-room";
 
 /* Which artifact (document, full HTML page, FES company profile, or the FES
    results map) the side panel is showing,
@@ -70,11 +69,11 @@ export function openMapPanel(view: FesMapView) {
   set({ ...state, target: { kind: "map", view } });
 }
 
-/* A fresh search pops the map open once, and only beside the list. Where the
-   panel would cover the chat, the list's Map button opens it instead. It
-   never replaces a document or page someone is reading. */
+/* A fresh search pops the map open once, on wide screens only (on a phone
+   the panel covers the chat, so the list's Map button opens it instead).
+   It never replaces a document or page someone is reading. */
 export function autoOpenMapPanel(view: FesMapView) {
-  if (autoOpened.has(view.id) || panelCoversChat()) return;
+  if (autoOpened.has(view.id)) return;
   autoOpened.add(view.id);
   const current = state.target?.kind;
   if (current === "document" || current === "html") return;

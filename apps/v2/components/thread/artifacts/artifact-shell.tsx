@@ -27,7 +27,7 @@ import {
   readDocumentPanelWidth,
   snapDocumentPanelWidth,
 } from "@/lib/document-panel";
-import { usePanelCoversChat, usePanelRowWidth, widestBesideChat } from "@/lib/panel-room";
+import { isFocusOutside, usePanelCoversChat, usePanelRowWidth, widestBesideChat } from "@/lib/panel-room";
 import { cn } from "@/lib/utils";
 
 /* The right-hand artifact panel shell, shared by the document and HTML
@@ -93,7 +93,8 @@ export function EmbeddedPanel({
   const asideRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const aside = asideRef.current;
-    if (covers && !aside?.contains(document.activeElement)) aside?.focus({ preventScroll: true });
+    if (!covers || !aside || aside.contains(document.activeElement)) return;
+    if (!isFocusOutside(aside.parentElement)) aside.focus({ preventScroll: true });
   }, [covers]);
 
   /* The pane overlays the content region while fullscreen — and must stay

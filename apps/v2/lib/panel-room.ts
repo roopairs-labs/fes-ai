@@ -39,6 +39,13 @@ export function panelCoversChat(): boolean {
   return !window.matchMedia("(min-width: 768px)").matches || widestBesideChat(rowWidth) === null;
 }
 
+/** Whether someone is in the sidebar or in a dialog. The panel leaves the
+ *  focus there, both when it opens over the chat and when it closes. */
+export function isFocusOutside(row: Element | null | undefined): boolean {
+  const focused = document.activeElement;
+  return focused !== document.body && !row?.contains(focused);
+}
+
 function subscribe(onChange: () => void) {
   listeners.add(onChange);
   return () => listeners.delete(onChange);

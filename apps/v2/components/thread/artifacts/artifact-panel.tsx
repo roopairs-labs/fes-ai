@@ -50,7 +50,7 @@ import {
   useLiveDocument,
   useLiveHtmlArtifact,
 } from "@/lib/live-artifacts";
-import { panelCoversChat, usePanelCoversChat, watchPanelRow } from "@/lib/panel-room";
+import { isFocusOutside, panelCoversChat, usePanelCoversChat, watchPanelRow } from "@/lib/panel-room";
 import { documentUrl } from "@/lib/share";
 import { showToast } from "@/lib/toasts";
 import { useDocumentText } from "@/lib/use-document-text";
@@ -112,14 +112,14 @@ function PanelRow() {
   }, [isChatCovered]);
 
   /* Not in the cleanup above: React would move the focus back into the
-     closing panel. Someone who went on to the sidebar keeps their place. */
+     closing panel. */
   useLayoutEffect(() => {
     if (isOpen) return;
     const focused = focusedRef.current;
     focusedRef.current = null;
-    const now = document.activeElement;
-    const isElsewhere = now !== document.body && !markRef.current?.parentElement?.contains(now);
-    if (focused instanceof HTMLElement && !isElsewhere) focused.focus({ preventScroll: true });
+    if (focused instanceof HTMLElement && !isFocusOutside(markRef.current?.parentElement)) {
+      focused.focus({ preventScroll: true });
+    }
   }, [isOpen]);
 
   return <span ref={markRef} hidden />;
