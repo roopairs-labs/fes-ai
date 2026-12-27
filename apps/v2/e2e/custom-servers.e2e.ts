@@ -55,6 +55,7 @@ test("someone adds their own server with a key, and a chat uses it", async ({ pa
   await page.getByPlaceholder("Ask anything").press("Enter");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByText("Boiler 4, on Friday.")).toBeVisible();
+  await expect(page.getByText("You approved this. It ran.")).toBeVisible();
 
   /* Only an answer from the server says so. */
   await openServers(page);
