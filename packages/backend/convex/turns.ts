@@ -378,6 +378,8 @@ export async function appendUserTurn(
     createdAt: now + 1,
     updatedAt: now + 1,
     status,
+    // Starts the watchdog's clock (streamWatchdog.ts); the turn keeps it going.
+    heartbeatAt: now,
     phases: [],
     streamId,
     model,
