@@ -68,6 +68,8 @@ type Changes = {
   milesFarther?: number;
   /** Gives these companies, by slug, a confirmed service area. */
   confirmedArea?: Record<string, CoverageState>;
+  /** Adds one more note from the directory. */
+  note?: string;
 };
 
 /** A brand lookup also follows the directory's documented query
@@ -77,7 +79,7 @@ type Changes = {
 function answer(
   tool: string,
   args: JsonObject,
-  { listedInTexas = 0, milesFarther = 0, confirmedArea = {} }: Changes,
+  { listedInTexas = 0, milesFarther = 0, confirmedArea = {}, note }: Changes,
 ): RecordedResult {
   const recorded = RECORDED.get(tool);
   if (!recorded?.structuredContent) throw new Error(`No recorded exchange for ${tool}`);
@@ -104,8 +106,9 @@ function answer(
       coverage: state ? { ...coverage, state, reason: "Serves Alameda County, CA", via: "county" } : coverage,
     };
   });
+  const notes = [...(recorded.structuredContent.notes as string[]), ...(note ? [note] : [])];
   return {
-    structuredContent: { ...recorded.structuredContent, results, hasMore: matches.length > results.length },
+    structuredContent: { ...recorded.structuredContent, results, notes, hasMore: matches.length > results.length },
   };
 }
 

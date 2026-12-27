@@ -44,12 +44,32 @@ describe("a brand search near a ZIP", () => {
     expect(text).not.toContain(FARTHER[0]);
   });
 
+  test("counts 100 miles as within 100 miles", async () => {
+    // Golden State Equipment Repair, 84.1 miles away in the recording.
+    expect((await search(REPAIR, { milesFarther: 15.9 })).slugs).toEqual(WITHIN_100);
+  });
+
+  test("keeps a directory note that doesn't count the list", async () => {
+    const note = 'No Hobart service list is on file, so no company reads "Listed by Hobart".';
+    expect((await search(REPAIR, { note })).notes).toEqual([notShown(8), note]);
+  });
+
   test("with nothing that close, shows the farther ones nearest first and says so", async () => {
     const { slugs, notes, text } = await search(REPAIR, { milesFarther: 100 });
     expect(slugs).toEqual([...WITHIN_100, ...FARTHER, ...NO_DISTANCE]);
     expect(notes[0]).toBe(NOTHING_CLOSE);
     expect(notes.join(" ")).toContain("Coverage not confirmed");
     expect(text).toContain(NOTHING_CLOSE);
+  });
+
+  /* The directory sends 25 at most, the brand's own listings first, so someone
+     closer can be missing from the list it sent. */
+  test("only speaks for the companies listed when the directory had more", async () => {
+    const { slugs, notes, hasMore } = await search({ brand: "Hobart", zip: "94539" }, { listedInTexas: 30 });
+    expect(slugs).toHaveLength(25);
+    expect(slugs).not.toContain(WITHIN_100[0]);
+    expect(notes[0]).toBe(NOTHING_CLOSE);
+    expect(hasMore).toBe(true);
   });
 
   test.each(["covered", "edge"] as const)(
