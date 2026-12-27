@@ -9,7 +9,7 @@ Where variables live: every connector secret is a Convex environment variable on
 | Variable | Needed by | Required |
 |---|---|---|
 | `COMPOSIO_API_KEY` | Settings > Connectors, admin Extensions | Yes, for any Composio connector |
-| `COMPOSIO_CALLBACK_VERIFIER` | Composio sign-ins finish on the app's `/connectors/verify` page | Optional. When on, Composio's project setting must point at that page (below) |
+| `COMPOSIO_CALLBACK_VERIFIER` | Composio sign-ins finish on the app's `/connectors/verify` page | Yes in production, where it is on and has to stay on. Composio's project setting must point at that page (below) |
 | `COMPOSIO_WEBHOOK_SECRET` | Composio expiry webhook (`/composio/webhook`) | Recommended, for "Needs reconnect" on expiry |
 | `MCP_ENCRYPTION_KEY` | Custom MCP servers and OAuth presets (encrypted headers and tokens) | Yes, for Settings > Integrations |
 | `FES_DIRECTORY_MCP_URL` | FES Directory tools in chat | Yes, for FES search |
@@ -22,9 +22,9 @@ Each user connects their own SaaS account through Composio's hosted sign-in. Cha
 
 Each registry entry's `source` says why the app uses Composio and not the vendor's own MCP server. The vendor pages behind those reasons, read on December 27, 2026: [Google's servers](https://developers.google.com/workspace/guides/configure-mcp-servers) and [Google's app review](https://developers.google.com/workspace/gmail/api/auth/scopes), [Microsoft](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Intuit](https://developer.intuit.com/app/developer/qbo/docs/get-started/develop-your-mcp-app), [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector), [Salesforce](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview), [Notion](https://developers.notion.com/guides/mcp/build-mcp-client), [Airtable](https://airtable.com/developers/agents/mcp/getting-started) and [Twilio](https://www.twilio.com/docs/ai/mcp).
 
-- **Needs:** `COMPOSIO_API_KEY`. Optional `COMPOSIO_CALLBACK_VERIFIER` and `COMPOSIO_WEBHOOK_SECRET`.
+- **Needs:** `COMPOSIO_API_KEY`, and `COMPOSIO_CALLBACK_VERIFIER` in production. `COMPOSIO_WEBHOOK_SECRET` is optional.
 - **Vendor setup (Composio dashboard, the project the API key belongs to):**
-  1. If `COMPOSIO_CALLBACK_VERIFIER` is on, set the project's callback verifier URL to `<app origin>/connectors/verify`. If it is on and this URL is missing or wrong, no connection can finish.
+  1. Set the project's callback verifier URL to `<app origin>/connectors/verify`, then `COMPOSIO_CALLBACK_VERIFIER=on`. Production has both, read in the Composio and Convex dashboards on December 27, 2026, and has to keep both: with only one of them, no OAuth connection can finish. A deployment without them finishes sign-ins on the callback instead.
   2. Add a webhook to `https://<deployment>.convex.site/composio/webhook` for the `connected_account.expired` event, and put its signing secret in `COMPOSIO_WEBHOOK_SECRET`.
   3. Each curated toolkit needs an auth config Composio can use. Toolkits with Composio-managed auth work as is. A toolkit without managed auth (check the toolkit page in Composio's catalog) needs a custom auth config created with the app's own credentials for that provider, or removal from the registry.
   4. Check the Composio plan's tool-call allowance against expected use, including any separate cap on Composio-managed apps.
