@@ -178,6 +178,31 @@ describe("status", () => {
   });
 });
 
+describe("features:get, the daily count the pricing pages print", () => {
+  /* Read signed out: those pages are public. It has to be the number
+     freeTier/policy.ts enforces. */
+  async function freeMessagesPerDay() {
+    const t = convexTest(schema, modules);
+    return (await t.query(api.features.get, {})).freeMessagesPerDay;
+  }
+
+  test("follows FES_FREE_DAILY_LIMIT", async () => {
+    expect(await freeMessagesPerDay()).toBe(30);
+    vi.stubEnv("FES_FREE_DAILY_LIMIT", "12");
+    expect(await freeMessagesPerDay()).toBe(12);
+  });
+
+  test("a closed free tier promises nothing", async () => {
+    vi.stubEnv("FES_FREE_DAILY_LIMIT", "0");
+    expect(await freeMessagesPerDay()).toBeNull();
+  });
+
+  test("no deployment key promises nothing", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    expect(await freeMessagesPerDay()).toBeNull();
+  });
+});
+
 describe("claimFreeMessage access re-check", () => {
   async function seat(t: ReturnType<typeof convexTest>, userId: string) {
     return await t.run(async (ctx) => {

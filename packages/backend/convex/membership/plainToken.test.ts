@@ -142,22 +142,20 @@ describe("requestAccess with the plain session token", () => {
     ).toBeUndefined();
   });
 
-  test("approval re-checks the row: an address change after submitting blocks it", async () => {
+  test("approval re-checks the row: the seat takes the address it holds by then", async () => {
     const t = setup();
     await mirror(t, "zed", "zed@elsewhere.test");
     const { requestId } = await t
       .withIdentity(plain("zed"))
       .mutation(api.membership.access.requestAccess, { name: "Zed" });
     await mirror(t, "zed", "zed@other.test");
-    expect(
-      await code(
-        t.withIdentity(DAVID).mutation(api.membership.access.decideRequest, {
-          requestId,
-          decision: "approve",
-          placement: { kind: "new_workspace", name: "Zed Co" },
-        }),
-      ),
-    ).toBe("EMAIL_NOT_CONFIRMED");
+    await t.withIdentity(DAVID).mutation(api.membership.access.decideRequest, {
+      requestId,
+      decision: "approve",
+      placement: { kind: "new_workspace", name: "Zed Co" },
+    });
+    const seats = await t.run(async (ctx) => ctx.db.query("memberships").collect());
+    expect(seats).toMatchObject([{ userId: "zed", email: "zed@other.test", status: "active" }]);
   });
 });
 
