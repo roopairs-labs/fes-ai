@@ -145,6 +145,25 @@ test("the card for one company opens the form from its button, and the profile f
   await expect(profile).toBeVisible();
 });
 
+test("a search that comes in while the form is open leaves the form alone", async ({ page, setReply, cardIn }, { project }) => {
+  const { problem } = await cardIn("saved", ONE_COMPANY);
+  await page.getByRole("button", { name: ONE_COMPANY.company, exact: true }).click();
+  await page.getByRole("tabpanel").getByRole("button", { name: `Request service from ${ONE_COMPANY.company}` }).click();
+  await problem.fill("Warm since this morning");
+
+  // On a wide screen a new search opens its map in the side panel. A second tab can ask while this one has the form open.
+  const question = `${NEARBY.ask} Asked in a second tab, ${project.name}`;
+  await setReply({ to: question, steps: [{ tool: "nearby", input: { zip: "94539" } }, { text: NEARBY.answer }] });
+  const secondTab = await page.context().newPage();
+  await secondTab.goto(page.url());
+  // Until the chat has loaded, Enter sends nothing.
+  await expect(secondTab.getByText(ONE_COMPANY.answer)).toBeVisible();
+  await secondTab.getByPlaceholder("Ask anything").fill(question);
+  await secondTab.getByPlaceholder("Ask anything").press("Enter");
+  await expect(page.getByText(NEARBY.answer)).toBeVisible();
+  await expect(problem).toHaveValue("Warm since this morning");
+});
+
 test.describe("on a phone", () => {
   // The profile covers the whole screen there, so the form has to open in front of it.
   test.use({ viewport: { width: 390, height: 844 } });
@@ -156,7 +175,11 @@ test.describe("on a phone", () => {
     const open = page.getByRole("tabpanel").getByRole("button", { name: `Request service from ${ONE_COMPANY.company}` });
     await open.click();
     await fillIn(card, "Warm since this morning");
-    await dialog.getByRole("button", { name: "Submit request" }).click();
+    await dialog.getByRole("button", { name: "Submit request" }).press("Enter");
+    // Pressed while it saves, Tab must not get to the profile behind.
+    for (let presses = 0; presses < 3; presses += 1) await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "Done" })).toBeVisible();
+    await expect(dialog.locator(":focus")).toBeVisible();
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(dialog).toBeHidden();
 
@@ -226,6 +249,31 @@ test.describe("when the connection drops", () => {
       await expect(page.getByRole("button", { name: /Cal West Service Inc/ })).toHaveCount(1);
     });
   }
+
+  test("closing a receipt gives the focus back to the button", async ({ page, cardIn }) => {
+    const card = await cardIn("saved", ONE_COMPANY);
+    const { dialog, connection } = card;
+    const company = page.getByRole("button", { name: ONE_COMPANY.company, exact: true });
+    const open = page.getByRole("tabpanel").getByRole("button", { name: `Request service from ${ONE_COMPANY.company}` });
+    await company.click();
+    await open.click();
+    await fillIn(card, "Warm since this morning");
+    connection.hold("received");
+    await dialog.getByRole("button", { name: "Submit request" }).click();
+    await expect(dialog.getByRole("form")).toBeFocused();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Close profile" }).click();
+    connection.release();
+    await expect(page.getByText("Request recorded for your team.")).toBeVisible();
+
+    // Opened again, the dialog starts on the receipt.
+    await company.click();
+    await open.press("Enter");
+    await expect(dialog.getByRole("button", { name: "Done" })).toBeVisible();
+    await expect(dialog.locator(":focus")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(open).toBeFocused();
+  });
 
   test("a second job keeps its form", async ({ page, cardIn }) => {
     const card = await cardIn("saved");

@@ -641,3 +641,26 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-40 (fes-ai#353): Chat titles also run on the shared key without a limit. They cost about a hundredth of a cent each, and they come in the next PR.
 - 2026-12-27 FESA-43 (fes-ai#262): An unknown kind of account is refused. The kinds that need no provider are listed in `connectors/composioApi.ts`. If Composio adds one, it has to be added there. Bill.com and Google service accounts aren't on the list, because Composio's types give them an address to send the person to.
 - 2026-12-27 FESA-43 (fes-ai#262): The functions go live a few minutes before the page. In between, a pasted key ends with "This link was already used or is incomplete." These apps can't connect today either.
+- 2026-12-27 FESA-63 (fes-ai#319): Choosing a product always replaces the name, even one somebody typed. Otherwise an approver could see one product's name next to another product's link.
+- 2026-12-27 FESA-63 (fes-ai#319): It asks all three stores at once, like the chat does, so people can compare prices without searching three times.
+- 2026-12-27 FESA-45 (fes-ai#328): Autumn's library is dropped instead of loading later. Later would still cost 73 KB, and a plan would show even later than today.
+- 2026-12-27 FESA-45 (fes-ai#328): PostHog waits until the page has finished loading, so it never competes with the page. The cost is the early leavers above.
+- 2026-12-27 FESA-58 (fes-ai#396): The row is saved at most once a reply while the server works: a chat can call a tool many times, and one "Connected" is enough. Every failure is saved.
+- 2026-12-27 FESA-58 (fes-ai#396): When the list of tools can't be read, the tool still isn't run: that rule is as before. Only the reason is new.
+- 2026-12-27 FESA-44 (fes-ai#395): The email is locked, not just filled in. Another account can't take this invite, so signing in with one only led to the "Wrong account" screen.
+- 2026-12-27 FESA-39 (fes-ai#382): Fades and color changes stay. The setting is about movement, and a fade still shows that something changed.
+- 2026-12-27 FESA-39 (fes-ai#382): Loading spinners keep turning, so people can see that something is happening.
+- 2026-12-27 FESA-39 (fes-ai#382): The chat still follows a reply while it's being written, one line at a time.
+- 2026-12-27 FESA-58 (fes-ai#362): The new details wait with the sign-in, not on the server's row: chats read the server's row, so nothing there may change until the sign-in works.
+- 2026-12-27 FESA-58 (fes-ai#362): Nothing on the page says a sign-in is open: the app works as before, so there is nothing to do about it.
+- 2026-12-27 FESA-20 (fes-ai#400): 40 seconds: it has to end before chat's own 45 seconds, and before a lookup's 60 second hold on its place runs out. That way it only ever gives back its own.
+- 2026-12-27 FESA-20 (fes-ai#400): A list that wasn't there in time counts as not reached. The answer isn't saved, so asking again tries that maker again. What did arrive is saved.
+- 2026-12-27 FESA-20 (fes-ai#400): The text decides what is a robots.txt, not the content type. Some sites send a block page as plain text, and some send a real robots.txt as something else.
+- 2026-12-27 FESA-19 (fes-ai#386): A new connection, not a page reload. The front page shows in about half a second. After a reload the browser would have to start the whole app again first.
+- 2026-12-27 FESA-36 (fes-ai#344): What came in while the form was open doesn't open when it closes. A panel that jumps open on Cancel would be a surprise too. Picking a company in the list opens the map, and the document has its card in the chat.
+- 2026-12-27 FESA-36 (fes-ai#344): This goes for every Request service form, also the ones opened from a results list or a card.
+- 2026-12-27 FESA-43 (fes-ai#407): Remove no longer waits for Composio. If the last try fails too, the admin isn't told, and the log names what is left. The other way was to keep the app in the list as "being removed", and somebody would have to come back for it.
+- 2026-12-27 FESA-43 (fes-ai#407): People who installed a removed app still keep a dead entry until they remove it, as before.
+- 2026-12-27 FESA-54 (fes-ai#383): Each person in the list still costs three lookups. The review of fes-ai#350 worked out that a page with 27 such workspaces of 50 people each would go over Convex's limit. Getting it down to one means changing `guard.ts`, which every access check goes through, and we're far from that size.
+- 2026-12-27 FESA-44 (fes-ai#352): Our server makes the account, because it's the one that can check the link and vouch for the address. The password passes through it once, in the request that makes the account, and is neither stored nor logged.
+- 2026-12-27 FESA-44 (fes-ai#352): An account from an earlier try opens with the password they type, so pressing Create account again after a hiccup just signs them in.

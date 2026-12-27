@@ -105,11 +105,22 @@ export function CallCompany({ company }: { company: ServiceRequestCompany }) {
   );
 }
 
+/** Takes over the focus from the form it replaces, or from the edge of the dialog:
+ *  Tab rests there for a frame, and the field it would go to next is gone. A dialog
+ *  that opens with this leaves the focus on its button for now, to give it back
+ *  there on closing. */
+const takeOverFocus = (node: HTMLElement | null) => {
+  const focused = document.activeElement;
+  if (focused === document.body || focused?.hasAttribute("data-base-ui-focus-guard")) {
+    node?.focus({ preventScroll: true });
+  }
+};
+
 export function RequestRecorded({ company, onDone, onAnother }: {
   company: ServiceRequestCompany; onDone: () => void; onAnother?: () => void;
 }) {
   return (
-    <div className="flex flex-col items-start gap-2" role="status">
+    <div ref={takeOverFocus} tabIndex={-1} className="flex flex-col items-start gap-2 outline-none" role="status">
       <IconCircleCheckFilled size={24} />
       <p className="text-sm font-medium">{RECORDED_LINE}</p>
       <p className="text-[13px] text-muted-foreground">{NOT_SENT_LINE}</p>
@@ -201,7 +212,7 @@ export function RequestServiceForm({
     onType?.(typed);
   };
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving || inFlight.current) return;
     const built = buildRequest(fields, company);
@@ -210,6 +221,8 @@ export function RequestServiceForm({
       return;
     }
     inFlight.current = true;
+    // Saving disables the button with the focus, and Tab could go on to what is behind the dialog.
+    event.currentTarget.focus({ preventScroll: true });
     setError(null);
     setRefusal(undefined);
     try {
@@ -222,7 +235,7 @@ export function RequestServiceForm({
   };
 
   return (
-    <form onSubmit={submit} aria-label={`Request service from ${company.name}`} className="flex flex-col gap-3">
+    <form onSubmit={submit} tabIndex={-1} aria-label={`Request service from ${company.name}`} className="flex flex-col gap-3 outline-none">
       <fieldset disabled={saving} className="flex min-w-0 flex-col gap-3">
         {refusal && <Problem>{refusal}</Problem>}
         <div className="rounded-lg bg-foreground/[0.04] px-3 py-2">
