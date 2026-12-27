@@ -113,7 +113,8 @@ let root: Root;
 
 beforeAll(() => {
   active = true;
-  Object.assign(page, { window: { HTMLIFrameElement: class {} }, IS_REACT_ACT_ENVIRONMENT: true });
+  const window = Object.assign(new EventTarget(), { HTMLIFrameElement: class {} });
+  Object.assign(page, { window, IS_REACT_ACT_ENVIRONMENT: true });
 });
 beforeEach(() => {
   Object.assign(world, START);

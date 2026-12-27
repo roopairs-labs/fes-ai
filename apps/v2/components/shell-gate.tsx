@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { ThreadsProvider } from "@/lib/threads";
 import { AccessGate } from "./team/access-gate-connected";
+import { UnsentDeletes } from "./unsent-deletes";
 
 /* The access gate, then the shared sidebar subscription, in that order.
    ThreadsProvider (and every thread query under it) mounts only once `me`
@@ -20,6 +21,7 @@ export function ShellGate({
   return (
     <AccessGate pathname={pathname}>
       <ThreadsProvider>{children}</ThreadsProvider>
+      <UnsentDeletes />
     </AccessGate>
   );
 }
