@@ -4,14 +4,14 @@ Every request the backend sends to someone else's server: how long it may take, 
 
 ## Where it stands
 
-**Already bounded:** FES Directory, the manufacturer locators, integrations (signing in, listing and calling tools), chat replies, locked chats and store search.
+**Already bounded:** FES Directory, the manufacturer locators, integrations (signing in, listing and calling tools), chat replies, pictures asked for in a chat reply, locked chats, shortening a long chat and store search.
 
 **Still open, in the order they will be closed:**
 
 1. **A tool that hangs, weather first.** Neither weather request has a time limit, and weather is on in every chat. With a silent weather server, a reply in the browser was still waiting after 135 seconds. The chat's own two-minute limit doesn't end it: the AI SDK (7.0.22) only acts on that limit when the next piece of the reply arrives, and none does while a tool hangs.
 2. **What the model hears about a skipped integration.** When a sign-in can't be renewed in time, the integration sits that reply out. The model is then told it isn't connected, which is wrong.
-3. **Composio.** No request has a time limit, so a silent answer leaves the connect window waiting.
-4. **Dictation and images.** No time limit. A dropped connection during dictation reads as a general server error, and a picture can stay loading.
+3. **Composio.** No request has a time limit, so a silent answer leaves the connect window waiting. fes-ai#74 gives the connection requests 20 seconds. The admin console's requests still need one.
+4. **Dictation, and pictures from the Image model.** No time limit. A dropped connection during dictation reads as a general server error, and a picture can keep loading until Convex ends the action.
 5. **Calls that are off until a key is set.** Web search, the page reader, memory, email and analytics.
 
 ## Rules for a new call
@@ -41,9 +41,11 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 | Chat replies (`inference/stream.ts`) | Ends after 120 s of silence from the model. A tool that hangs is not covered | Model retries | Follows the provider's retry headers | "The model stopped responding, so I ended this reply instead of leaving you waiting." |
 | Repair of an empty reply (`inference/replyRepair.ts`) | 60 s for each repair, retries included | Model retries | None | The reply ends with the provider's error |
 | Locked chats (`lockedInference.ts`) | 5 min for the reply | Model retries | None | "This reply took too much time. FES AI stopped it." |
-| Images (`inference/image.ts`) | **None** | No | None | The provider's error. If the server stays silent, the picture keeps loading until Convex ends the action |
+| A picture asked for in a chat reply (`imageWorker.ts`) | 5 min | No | None | "Couldn't make that image". If the job dies, the card says so about a minute later |
+| A picture from the Image model (`inference/image.ts`) | **None** | No | None | The provider's error. If the server stays silent, the picture keeps loading until Convex ends the action |
+| Pictures fetched by link: an old attachment, or a made picture that comes back as a link (`inference/image.ts`) | **None** for an attachment. A made picture shares the limit of the request that made it | No | Attachments over 8 MiB and made pictures over 16 MiB are not read | "Couldn't be downloaded" for an attachment. A made picture is left out |
 | Chat titles, starters, store categories (`inference/titles.ts`, `suggestions/generate.ts`, `storeCategorize.ts`) | None | Model retries | None | The default title, the ready-made starters, or the next run six hours later |
-| Shortening a long chat (`compaction.ts`) | None | Model retries | None | The chat keeps its full history. The person can't send while it runs. The background jobs work covers this one |
+| Shortening a long chat (`compaction.ts`) | 4 min, retries included | Model retries | None | The chat keeps its full history. The person can't send while it runs. If the job dies, the chat opens again after 5 minutes |
 | Dictation (`transcription.ts`) | **None** | No | None | A sentence by status code. A dropped connection reads as a general server error |
 | Check of a person's own model key (`modelKeys/openrouter.ts`) | 8 s | No | None | "Couldn't reach OpenRouter. Try again in a moment." |
 | Model lookup in the admin console (`models.ts`) | None | No | None | An error in the console |
@@ -56,9 +58,10 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 |---|---|---|---|---|
 | Listing an integration's tools (`inference/mcp.ts`) | 8 s for the handshake and up to five pages | No | Answers over 4 MiB are not read | The other integrations still load |
 | Calling an integration's tool (`inference/mcp.ts`) | 8 s with the handshake | Never. It may already have acted | Answers over 4 MiB are not read | Says whether the call failed, or was sent and can't be confirmed |
-| Finding and registering with a sign-in server (`inference/mcpOAuth.ts`) | 8 s each | No | Answers over 1 MiB are not read | A sentence in the connect window |
-| Sign-in token, first and renewed (`inference/mcpOAuth.ts`) | 15 s | Never. A code works once, and a renewal may already have replaced the token | Answers over 1 MiB are not read | A renewal sits this use out and is tried on the next one. The connect window says the server took too long |
-| Composio connections (`connectors/composioApi.ts`) | **None** | Setup after 10 s, 1 min and 5 min. Cleanup after 30 s, 2 min and 10 min | A 429 counts as worth trying again in both | "Couldn't reach Composio. Try again in a moment." |
+| Finding and registering with a sign-in server (`inference/mcpOAuth.ts`) | 8 s each | No | Answers over 1 MiB are not read | The connect window closes, and a sentence says why |
+| Sign-in token, first and renewed (`inference/mcpOAuth.ts`) | 15 s | Never. A code works once, and a renewal may already have replaced the token | Answers over 1 MiB are not read | A renewal sits this use out and is tried on the next one. Someone connecting reads "Try connecting again. The server didn't finish this sign-in." |
+| Composio connections (`connectors/composioApi.ts`) | **None**, or 20 s once fes-ai#74 merges | Setup after 10 s, 1 min and 5 min. Cleanup after 30 s, 2 min and 10 min | A 429 counts as worth trying again in both | "Couldn't reach Composio. Try again in a moment." |
+| Daily refresh of the app list (`connectors/sync.ts`) | **None**, or 20 s a request once fes-ai#74 merges | The next day, or when someone opens Settings > Connectors and the list is over a day old | None | The last good list stays |
 | Composio extensions in the admin console (`composio.ts`) | **None** | No | None | An error in the console. A failed add is undone |
 
 ### Off until a key is set
@@ -68,8 +71,10 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 | Web search and page reader (`inference/search.ts`, `inference/webFetch.ts`) | `EXA_API_KEY` | None | No | The model gets the vendor's raw error text |
 | Memory (`supermemory.ts`) | `SUPERMEMORY_API_KEY` | 5 s when a reply looks something up. None elsewhere | No | The reply goes on without it |
 | Billing (`usageLedger.ts`, `inference/billing.ts`, `slots/billing.ts`) | `AUTUMN_SECRET_KEY` | 20 s for a charge, 25 s for a prize pass. None for plan checks | A charge up to 8 times, with one idempotency key. A prize pass never | The charge stays on the books until it lands |
-| Email (`email.ts`, `clerk.ts`) | `RESEND_API_KEY` | None | No for email. Clerk sends a failed sign-up event again | The caller gets a sentence saying why |
+| Email (`email.ts`) | `RESEND_API_KEY` | None | No | The caller gets a sentence saying why |
+| Adding a new account to the mailing list (`clerk.ts`) | `RESEND_API_KEY`, `RESEND_AUDIENCE_ID` | 15 s | After 1 min, 10 min and 1 h, for no answer, a 408, a 429 or a 5xx | A line in the server log. The sign-up doesn't wait for it |
 | Analytics and tracing (`posthog.ts`, `axiom.ts`, `braintrust.ts`) | `POSTHOG_PROJECT_TOKEN`, `AXIOM_TOKEN`, `BRAINTRUST_API_KEY` | None on the request. 4 s around some of them | No | Errors are dropped. A silent server can still hold up the step that waits for it |
+| What free chats cost today (`posthog.ts`) | `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_FREE_COST_ENDPOINT` | None | On the next run, ten minutes later | The last amount it read stays in use |
 
 ### Not reachable in production
 

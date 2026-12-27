@@ -180,8 +180,8 @@ const MEMORY_LOOKUP_TIMEOUT_MS = 5_000;
 const SERVER_LOAD_REFRESH_AFTER_MS = 60_000;
 const SLOW_STREAM_LOG_THRESHOLD_MS = 2_000;
 // Per-call bounds for directory and locator lookups (toolDeadline.ts). The FES
-// client gives each request 10 s and a call can take two (session + call);
-// a locator may queue up to 30 s behind its host gate before fetching.
+// client ends a whole lookup after 10 s, its second try included; a locator
+// may queue up to 30 s behind its host gate before fetching.
 const FES_TOOL_DEADLINE_MS = 30_000;
 const LOCATOR_TOOL_DEADLINE_MS = 45_000;
 // Longest silence allowed between stream parts, tool time included.
