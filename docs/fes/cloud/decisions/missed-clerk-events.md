@@ -24,9 +24,9 @@ The person keeps their seat. If they were the only owner, they still count as on
 npx convex run --deployment <name> membership/clerkEvents:apply '{"messageId": "by-hand-<user id>", "event": {"type": "user.deleted", "subject": "<user id>", "eventAt": <when it was deleted, in milliseconds>}}'
 ```
 
-If you don't know when it was deleted, use the current time. That also withdraws invites sent to that person after the deletion.
+If you don't know when it was deleted, use the current time. That also withdraws invites sent to any of their addresses after the deletion.
 
-`<name>` is production's full name from the Convex dashboard, such as `joyful-capybara-123`, with nothing in front of it. In a checkout linked to a local Convex database without a Convex account, `--prod`, `--deployment prod` and `--deployment prod:joyful-capybara-123` all quietly run against the local one.
+`<name>` is production's full name from the Convex dashboard, such as `joyful-capybara-123`, with nothing in front of it. In a checkout whose local Convex database was set up without a Convex account, `--prod`, `--deployment prod` and `--deployment prod:joyful-capybara-123` all quietly run against the local one.
 
 Check in Clerk's dashboard first that the account is gone. A deletion is final here, so doing this to someone who still has an account locks them out.
 

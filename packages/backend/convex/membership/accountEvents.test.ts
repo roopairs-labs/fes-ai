@@ -462,16 +462,31 @@ describe("appointing an owner", () => {
     expect(await roster(t, workspaceId)).toEqual({ ann: "removed", cat: "member", sue: "owner" });
   });
 
-  test("isn't for our own workspace, where a platform admin becomes an owner by using the app", async () => {
-    const t = setup();
-    const { workspaceId, seats } = await company(t, { ann: "owner", bob: "admin" });
+  /** Our own workspace, whose owner's account is gone. */
+  async function ourOwn(t: T, people: Record<string, Role>) {
+    const { workspaceId, seats } = await company(t, { ann: "owner", ...people });
     await t.run((ctx) => ctx.db.patch(workspaceId, { kind: "platform" }));
     await deleteAccount(t, "ann");
+    return { workspaceId, seats };
+  }
+
+  test("in our own workspace is only for platform admins, and one without a seat gets it by using the app", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await ourOwn(t, { bob: "admin" });
     expect(await appoint(t, seats.bob!)).toBe("PLATFORM_WORKSPACE");
     expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "admin" });
 
     await invite(t, "ops", "new@fes.test");
     expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "admin", ops: "owner" });
+  });
+
+  test("in our own workspace works for a platform admin who joined it as something else", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await ourOwn(t, { ops: "admin" });
+    await invite(t, "ops", "new@fes.test");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", ops: "admin" });
+    expect(await appoint(t, seats.ops!)).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", ops: "owner" });
   });
 
   test("needs an active seat and an account", async () => {

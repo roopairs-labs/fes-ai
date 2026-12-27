@@ -147,8 +147,8 @@ async function peopleLeft(ctx: QueryCtx, workspaceId: Id<"workspaces">) {
  * deleted their account, or was alone and left before our staff let someone
  * back in. Most pages have none, so the client loads them all. The seat ids
  * are for appointOwner (accountEvents.ts). An empty workspace isn't one of
- * them: there is nobody to appoint. Nor is our own, which seats platform
- * admins only.
+ * them: there is nobody to appoint. Nor is our own, whose owners are our
+ * platform admins: only the log says when that one has none.
  */
 export const listWithoutOwnerPage = query({
   args: { paginationOpts: paginationOptsValidator },
