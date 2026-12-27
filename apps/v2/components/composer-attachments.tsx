@@ -72,8 +72,12 @@ export function ComposerAttachments({
   return (
     /* pt/px clear the remove button's -1.5 overhang — the tray's reveal
        wrapper is overflow-hidden (it animates height), so anything poking
-       past the padding gets shaved. */
-    <div className="flex flex-wrap gap-2 px-2 pt-2 pb-2">
+       past the padding gets shaved. Failures take room, so a tray full of
+       them scrolls instead of pushing the textbox off a phone. */
+    <motion.div
+      layoutScroll
+      className="relative flex max-h-[40dvh] flex-wrap gap-2 overflow-y-auto overscroll-contain px-2 pt-2 pb-2"
+    >
       <AnimatePresence mode="popLayout" initial={false}>
         {drafts.map((draft) => (
           <motion.div
@@ -92,7 +96,7 @@ export function ComposerAttachments({
           </motion.div>
         ))}
       </AnimatePresence>
-    </div>
+    </motion.div>
   );
 }
 
@@ -176,11 +180,11 @@ function DraftChip({
       </div>
       <div className="relative flex items-center gap-2.5 px-3 py-2">
         {draft.previewUrl ? (
-          /* eslint-disable-next-line @next/next/no-img-element -- object URL preview */
-          <img
-            src={draft.previewUrl}
-            alt=""
-            className="size-8 shrink-0 rounded-lg bg-black/[0.05] object-cover dark:bg-white/[0.06]"
+          /* A background, so a picture that won't open is a plain tile and
+             not the browser's broken-image icon. */
+          <div
+            className="size-8 shrink-0 rounded-lg bg-black/[0.05] bg-cover bg-center dark:bg-white/[0.06]"
+            style={{ backgroundImage: `url("${draft.previewUrl}")` }}
           />
         ) : (
           fileGlyph(
@@ -196,7 +200,7 @@ function DraftChip({
           {error ? (
             <p
               role="alert"
-              className="mt-0.5 text-[11.5px]/[14px] text-red-600 dark:text-red-400"
+              className="mt-0.5 text-[11.5px]/[14px] break-words text-red-700 dark:text-red-300"
             >
               {error}
             </p>

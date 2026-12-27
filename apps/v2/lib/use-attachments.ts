@@ -208,7 +208,7 @@ export function useAttachments({
 
   /** The files in the tray right now, in order, once every one has landed. A
    * message goes with exactly these or not at all: one that fails, or is
-   * taken out, holds the send right away. */
+   * taken out, calls the send off right away and says so. */
   const resolve = useCallback(async (): Promise<AttachmentUpload[]> => {
     const uploads = [...uploadsRef.current.values()];
     try {
@@ -217,8 +217,16 @@ export function useAttachments({
         Promise.all(uploads.map(({ result }) => result)).then(send, holdSend);
       });
     } catch (reason) {
-      if (reason !== TAKEN_OUT) {
-        showToast("That didn't send. A file didn't upload.");
+      showToast(
+        reason === TAKEN_OUT
+          ? "That didn't send. A file was taken out."
+          : "That didn't send. A file didn't upload.",
+      );
+      /* The files that stayed in the tray are still for the next try. Once
+         the composer is gone, there is none. */
+      const inTray = new Set(uploadsRef.current.values());
+      for (const upload of uploads) {
+        if (!inTray.has(upload)) upload.controller.abort();
       }
       throw reason;
     } finally {

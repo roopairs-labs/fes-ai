@@ -61,6 +61,16 @@ class UploadRequest {
   }
 }
 
+/** Reads a file the way a browser does, for a locked chat. */
+class Reader {
+  result = "";
+  onload?: () => void;
+  async readAsDataURL(file: File) {
+    this.result = `data:${file.type};base64,${btoa(await file.text())}`;
+    this.onload?.();
+  }
+}
+
 /* React asks its container for little more than listeners as long as nothing
    is drawn into it, and the harness draws nothing. */
 const inert = (nodeType: number, rest: object = {}) => ({
@@ -77,6 +87,7 @@ const globals = globalThis as Record<string, unknown>;
 const STAND_INS = {
   window: page.defaultView,
   XMLHttpRequest: UploadRequest,
+  FileReader: Reader,
   OffscreenCanvas: class {},
   createImageBitmap: () => openImage(),
   IS_REACT_ACT_ENVIRONMENT: true,
@@ -93,12 +104,13 @@ afterAll(() => {
 
 type Tray = ReturnType<typeof useAttachments>;
 let tray: Tray;
+let locked: boolean;
 let toasts: Toast[];
 let leave: () => void;
 /** Shows the composer with the files of one question. */
 let ask: (question: string) => void;
 function Composer({ owner, onRender }: { owner: string; onRender: (tray: Tray, toasts: Toast[]) => void }) {
-  onRender(useAttachments({ owner }), useToasts());
+  onRender(useAttachments({ owner, direct: locked }), useToasts());
   return null;
 }
 function openComposer() {
@@ -123,6 +135,7 @@ const answer = (name: string, status: number, body?: unknown) =>
 const lands = (name: string, storageId: string) => answer(name, 200, { storageId });
 const chip = (name: string) => tray.drafts.find((draft) => draft.name === name);
 const inTray = () => tray.drafts.map((draft) => draft.name);
+const said = () => toasts.map(({ message }) => message);
 const outcome = (send: Promise<unknown>) => send.then(() => "sent", () => "held");
 const ids = (files: { storageId: string }[]) => files.map((file) => file.storageId);
 const note = (name: string) => new File(["compressor log"], name, { type: "text/plain" });
@@ -135,6 +148,7 @@ beforeEach(() => {
   uploadUrl = async () => "https://upload.test/file";
   readDocument = async () => ({ kind: "text", text: "# Manual" });
   openImage = async () => ({ width: 1, height: 1, close() {} });
+  locked = false;
   openComposer();
 });
 afterEach(() => {
@@ -184,9 +198,9 @@ describe("taking a file out of the tray", () => {
     await attach(pdf, note("one.txt"));
     await lands("manual.pdf", "s1");
     const sending = outcome(tray.resolve());
-    act(() => tray.remove(chip("manual.pdf")!.id));
+    await act(async () => tray.remove(chip("manual.pdf")!.id));
     expect(await sending).toBe("held");
-    expect(toasts).toEqual([]);
+    expect(said()).toEqual(["That didn't send. A file was taken out."]);
 
     const again = tray.resolve();
     await lands("one.txt", "s2");
@@ -230,11 +244,26 @@ describe("leaving the page", () => {
     await attach(photo, note("one.txt"));
     const preview = chip("plate.png")!.previewUrl!;
     const sending = tray.resolve();
+    await attach(note("late.txt"));
     leave();
     expect(await opens(preview)).toBe(false);
+    expect(UploadRequest.sent["late.txt"].state).toBe("stopped");
     await lands("one.txt", "s2");
     await lands("plate.png", "s1");
     expect(ids(await sending)).toEqual(["s1", "s2"]);
+  });
+
+  test.each([
+    ["before", () => leave(), () => {}],
+    ["after", () => {}, () => leave()],
+  ])("%s one of a message's files fails, stops the rest", async (_when: string, before: () => void, after: () => void) => {
+    await attach(note("one.txt"), note("two.txt"));
+    const sending = outcome(tray.resolve());
+    before();
+    await answer("two.txt", 500);
+    expect(await sending).toBe("held");
+    after();
+    expect(UploadRequest.sent["one.txt"].state).toBe("stopped");
   });
 });
 
@@ -255,6 +284,18 @@ describe("another question in the same composer", () => {
     await lands("one.txt", "s1");
     expect(ids(await sending)).toEqual(["s1"]);
   });
+});
+
+test("a locked chat's file stays in the tab", async () => {
+  leave();
+  locked = true;
+  openComposer();
+  let asked = 0;
+  uploadUrl = async () => `https://upload.test/${(asked += 1)}`;
+  await attach(photo);
+  expect(await tray.resolve()).toMatchObject([{ name: "plate.png", storageId: "", dataUrl: "data:image/png;base64,cGl4ZWxz" }]);
+  expect(asked).toBe(0);
+  expect(UploadRequest.sent).toEqual({});
 });
 
 describe("a file that doesn't upload", () => {
@@ -292,7 +333,7 @@ describe("a file that doesn't upload", () => {
     await answer("two.txt", 500);
     expect(await sending).toBe("held");
     await settle();
-    expect(toasts.map(({ message }) => message)).toEqual(["That didn't send. A file didn't upload."]);
+    expect(said()).toEqual(["That didn't send. A file didn't upload."]);
     expect(chip("two.txt")?.status).toBe("error");
 
     act(() => tray.remove(chip("two.txt")!.id));
