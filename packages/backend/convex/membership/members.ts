@@ -4,6 +4,7 @@ import type { Doc } from "../_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
 import {
   appError,
+  displayEmailFor,
   ensureOwnerSeat,
   isPlatformAdminUserId,
   membershipError,
@@ -96,15 +97,18 @@ export const list = query({
     }
     // Same order as before the index change: oldest seat first.
     rows.sort((a, b) => a._creationTime - b._creationTime);
-    return rows.map((row) => ({
-      membershipId: row._id,
-      userId: row.userId,
-      email: row.email,
-      name: row.name ?? null,
-      role: row.role,
-      createdAt: row.createdAt,
-      isYou: row.userId === member.userId,
-    }));
+    return await Promise.all(
+      rows.map(async (row) => ({
+        membershipId: row._id,
+        userId: row.userId,
+        // Their address today, not the one the seat was created with.
+        email: (await displayEmailFor(ctx, row.userId, row.email)) ?? "",
+        name: row.name ?? null,
+        role: row.role,
+        createdAt: row.createdAt,
+        isYou: row.userId === member.userId,
+      })),
+    );
   },
 });
 
