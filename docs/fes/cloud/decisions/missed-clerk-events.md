@@ -12,9 +12,19 @@ It happens when:
 - our endpoint fails for longer than the retries last: 7 retries over about 28 hours ([Svix](https://docs.svix.com/retries), which delivers Clerk's webhooks)
 - the signing secret on our side is wrong for that long
 
-Today someone has to replay the message in Clerk's dashboard, which works for 30 days. A change to the person's Clerk profile sends a new message too, but they can't open their profile in our app until they're let in.
+Today someone has to replay the message in Clerk's dashboard, which works for 30 days, or 7 for a deletion. A change to the person's Clerk profile sends a new message too, but they can't open their profile in our app until they're let in.
 
 Clerk says not to build sign-up on this: "if you are onboarding a new user, you can't rely on the webhook delivery as part of that flow" ([webhooks overview](https://clerk.com/docs/guides/development/webhooks/overview)).
+
+## A deletion that never arrived
+
+The person keeps their seat. If they were the only owner, they still count as one, so `appointOwner` refuses to name another. After those 7 days, give our backend the message by hand:
+
+```
+npx convex run --prod membership/clerkEvents:apply '{"messageId": "by-hand-<user id>", "event": {"type": "user.deleted", "subject": "<user id>", "eventAt": <now, in milliseconds>}}'
+```
+
+Check in Clerk's dashboard first that the account is gone. A deletion is final here, so doing this to someone who still has an account locks them out.
 
 ## Options
 

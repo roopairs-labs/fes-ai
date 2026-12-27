@@ -61,18 +61,26 @@ const GLOBALS = {
   IS_REACT_ACT_ENVIRONMENT: true,
 };
 
-export async function mountInTest(element: ReactNode) {
-  Object.assign(globalThis, GLOBALS);
+export async function mountInTest(element: ReactNode, address = "/") {
+  const location = new URL(address, "https://fes.test");
+  const history = {
+    replaceState(_state: unknown, _title: string, next: string) {
+      location.href = new URL(next, location).href;
+    },
+  };
+  const globals = { ...GLOBALS, location, history };
+  Object.assign(globalThis, globals);
   const { createRoot } = await import("react-dom/client");
   const container = page.createElement("div");
   const root = createRoot(container as unknown as Element);
   await act(async () => root.render(element));
   return {
     text: () => container.textContent.replace(/\s+/g, " ").trim(),
+    address: () => location.pathname + location.search + location.hash,
     render: (next: ReactNode) => act(async () => root.render(next)),
     async unmount() {
       await act(async () => root.unmount());
-      for (const name of Object.keys(GLOBALS)) Reflect.deleteProperty(globalThis, name);
+      for (const name of Object.keys(globals)) Reflect.deleteProperty(globalThis, name);
     },
   };
 }
