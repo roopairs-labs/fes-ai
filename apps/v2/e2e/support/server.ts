@@ -1,36 +1,28 @@
-/* Where the browser tests find the app, and how Playwright starts it.
-   playwright.config.ts takes both exports as they are, so the harness can
-   grow here (a Clerk double, a local Convex backend, model doubles) without
-   the config changing.
-
-   The app under test is the production build, never `next dev`: dev
-   overlays and on-demand compiles skew timing and what a page contains. */
-
-const HOST = "127.0.0.1";
 const PORT = 3100;
 
-export const baseURL = `http://${HOST}:${PORT}`;
+/* Not 127.0.0.1. Next renames loopback hosts to `localhost` inside the proxy,
+   so on a server bound to 127.0.0.1 the same-URL rewrite Clerk makes there
+   looks like another origin, and Next forwards every page request back to
+   itself until it times out. */
+export const baseURL = `http://localhost:${PORT}`;
 
-/* Stand-ins that parse as keys and open nothing. They are assembled at run
-   time so no key-shaped literal sits in a public repo. The host is under
-   .invalid, a name that can never resolve, so no test reaches Clerk. The
-   live shape matters: with a test-shaped key Clerk redirects every
-   signed-out page load to that host first. */
-const CLERK_PUBLISHABLE_KEY = `pk_live_${btoa("clerk.e2e.invalid$")}`;
-const CLERK_SECRET_KEY = ["sk", "live", "e2e"].join("_");
+/* .invalid never resolves (RFC 2606), so no test can reach Clerk. */
+export const CLERK_HOST = "clerk.e2e.invalid";
 
+/** Builds and serves the app the way production does, with stand-in keys. */
 export const webServer = {
-  command: `bun run build && bunx next start --hostname ${HOST} --port ${PORT}`,
-  url: `${baseURL}/about`,
+  command: `bun run build && bunx next start --port ${PORT}`,
+  url: baseURL,
   reuseExistingServer: !process.env.CI,
-  /* The build is most of this: about a minute locally, more on a busy
-     runner. */
   timeout: 300_000,
+  /* Build errors go to stdout, which Playwright hides by default. */
+  stdout: "pipe" as const,
   env: {
-    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: CLERK_PUBLISHABLE_KEY,
-    CLERK_SECRET_KEY,
-    /* Nothing listens here yet, so pages render signed out and without
-       data. 3210 and 3211 are where a local Convex backend serves. */
+    /* Assembled here so that nothing key-shaped sits in a public repo. "live"
+       because with a test key Clerk first redirects a signed-out visitor to
+       its own host. */
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: `pk_live_${btoa(`${CLERK_HOST}$`)}`,
+    CLERK_SECRET_KEY: ["sk", "live", "e2e"].join("_"),
     NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:3210",
     NEXT_PUBLIC_CONVEX_SITE_URL: "http://127.0.0.1:3211",
     NEXT_PUBLIC_SITE_URL: baseURL,
