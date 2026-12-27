@@ -49,6 +49,7 @@ const ACROSS: Record<string, string> = {
   "procurement:orderById, purchaseOrders": "Turns the text in a link into an id, then checks the order's workspace.",
   "serviceRequests/requests:orderedLog, serviceRequests": "Picks one of two indexes, and both start from the workspace.",
   "sharing/teams:memberRow, teamMembers": "Starts from a team, which is in one workspace.",
+  "workspaceEvents/record:nameOf, memberships": "One person's seats, of which it keeps the one in this workspace.",
 };
 
 /* Any other lookup can read, count or be cut short by another company's rows,

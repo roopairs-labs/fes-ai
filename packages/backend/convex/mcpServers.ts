@@ -31,7 +31,16 @@ const MAX_NAME_LENGTH = 60;
 const MAX_URL_LENGTH = 2048;
 const MAX_HEADER_KEY_LENGTH = 120;
 const MAX_HEADER_VALUE_LENGTH = 4096;
+// What fits in a header (RFC 9110, section 5). Anything else fails while the
+// request is built, before it's sent.
+const HEADER_NAME = /^[\w!#$%&'*+.^`|~-]+$/;
+const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]+$/;
+// The request sets these. One typed by hand names another site or cuts the
+// request short.
+const REQUEST_HEADERS = new Set(["host", "content-length"]);
 
+const SERVER_GONE_MESSAGE = "That server doesn't exist anymore.";
+const missingValueMessage = (key: string) => `Enter a value for "${key}".`;
 // A saved header value or sign-in belongs to the exact address it was saved
 // for. Testing or saving another address asks for it again.
 const retypeHeaderMessage = (key: string) =>
@@ -78,8 +87,8 @@ function toView(row: Doc<"mcpServers">): ServerView {
     name: row.name,
     url: row.url,
     enabled: row.enabled,
-    // Composio connectors live in Settings > Connectors, not with the
-    // hand-added servers.
+    // Composio connectors have their own list, apart from the hand-added
+    // servers.
     fromStore: row.integrationId !== undefined || row.composio !== undefined,
     authMode: row.authMode ?? "headers",
     headers: (row.headers ?? []).map((h) => ({
@@ -105,25 +114,75 @@ async function requireUserId(ctx: {
 function normalizeUrl(raw: string): string {
   const url = raw.trim();
   if (url.length > MAX_URL_LENGTH) {
-    throw new Error("That URL is too long.");
+    throw new ConvexError("That URL is too long.");
+  }
+  if (!/^https:\/\//i.test(url)) {
+    throw new ConvexError("Enter a full https:// URL for the server.");
   }
   // Requires https and rejects internal hosts — secrets ride on this URL, and
   // we fetch it server-side, so plain http / private hosts aren't allowed.
-  assertSafeFetchUrl(url);
+  let parsed: URL;
+  try {
+    parsed = assertSafeFetchUrl(url);
+  } catch (error) {
+    throw new ConvexError(error instanceof Error ? error.message : "That URL can't be used.");
+  }
+  // Header values are encrypted when they're saved. The URL isn't.
+  if (parsed.username || parsed.password) {
+    throw new ConvexError(
+      "Take the username and password out of the URL. Use a header for them instead.",
+    );
+  }
   return url;
 }
 
 function normalizeName(raw: string): string {
   const name = raw.trim().slice(0, MAX_NAME_LENGTH);
-  if (!name) throw new Error("Give the server a name.");
+  if (!name) throw new ConvexError("Give the server a name.");
   return name;
+}
+
+/** Why a header can't be sent as typed, or null when it can. */
+function headerProblem({ key, value = "" }: HeaderInput): string | null {
+  if (!key) return "Give each header a name.";
+  if (key.length > MAX_HEADER_KEY_LENGTH) return "A header name is too long.";
+  if (!HEADER_NAME.test(key)) {
+    return `"${key}" can't be a header name. Use letters, numbers and dashes.`;
+  }
+  if (REQUEST_HEADERS.has(key.toLowerCase())) {
+    return `"${key}" is set for you, so it can't be added here.`;
+  }
+  if (value.length > MAX_HEADER_VALUE_LENGTH) return "A header value is too long.";
+  if (value && !HEADER_VALUE.test(value)) {
+    return `The value for "${key}" has a character that can't be sent, such as "…" or a line break. Copy it again.`;
+  }
+  return null;
+}
+
+/** The headers from the form, trimmed and without its empty rows. Throws with
+ *  the reason when one can't be sent, or is there twice. */
+function normalizeHeaders(input: HeaderInput[]): HeaderInput[] {
+  const headers = input
+    .map((h) => ({ key: h.key.trim(), value: h.value?.trim() || undefined }))
+    .filter((h) => h.key || h.value)
+    .slice(0, MAX_HEADERS_PER_SERVER);
+  const seen = new Set<string>();
+  for (const header of headers) {
+    const problem = headerProblem(header);
+    if (problem) throw new ConvexError(problem);
+    const name = header.key.toLowerCase();
+    if (seen.has(name)) throw new ConvexError(`"${header.key}" is in the list twice. Keep one.`);
+    seen.add(name);
+  }
+  return headers;
 }
 
 /**
  * Build the stored header rows from client input, encrypting any newly supplied
  * value and reusing the existing ciphertext (matched by key) when the value was
- * left blank — so editing a server without re-typing a secret keeps it. At a
- * new address (`addressChanged`) a blank one is refused instead.
+ * left blank — so editing a server without re-typing a secret keeps it. A blank
+ * one is refused at a new address (`addressChanged`), or with nothing saved
+ * under its name.
  */
 async function buildHeaderRows(
   input: HeaderInput[] | undefined,
@@ -131,32 +190,20 @@ async function buildHeaderRows(
   addressChanged = false,
 ): Promise<{ key: string; valueCipher: string }[]> {
   if (!input) return existing ?? [];
-  const trimmed = input
-    .map((h) => ({ key: h.key.trim(), value: h.value }))
-    .filter((h) => h.key.length > 0)
-    .slice(0, MAX_HEADERS_PER_SERVER);
-
   const existingByKey = new Map(
     (existing ?? []).map((h) => [h.key, h.valueCipher]),
   );
 
   const rows: { key: string; valueCipher: string }[] = [];
-  for (const h of trimmed) {
-    if (h.key.length > MAX_HEADER_KEY_LENGTH) {
-      throw new Error("A header name is too long.");
-    }
-    if (h.value === undefined || h.value === "") {
-      // Keep the existing secret for this key; skip the header entirely if it's
-      // brand new with no value (nothing to store).
-      const prior = existingByKey.get(h.key);
-      if (prior && addressChanged) throw new ConvexError(retypeHeaderMessage(h.key));
-      if (prior) rows.push({ key: h.key, valueCipher: prior });
+  for (const { key, value } of normalizeHeaders(input)) {
+    if (value) {
+      rows.push({ key, valueCipher: await encryptSecret(value) });
       continue;
     }
-    if (h.value.length > MAX_HEADER_VALUE_LENGTH) {
-      throw new Error("A header value is too long.");
-    }
-    rows.push({ key: h.key, valueCipher: await encryptSecret(h.value) });
+    const prior = existingByKey.get(key);
+    if (!prior) throw new ConvexError(missingValueMessage(key));
+    if (addressChanged) throw new ConvexError(retypeHeaderMessage(key));
+    rows.push({ key, valueCipher: prior });
   }
   return rows;
 }
@@ -224,13 +271,16 @@ export const updateServer = mutation({
   handler: async (ctx, { id, name, url, headers }) => {
     const userId = await requireUserId(ctx);
     const row = await ctx.db.get(id);
-    if (!row || row.userId !== userId) throw new Error("Server not found");
+    if (!row || row.userId !== userId) throw new ConvexError(SERVER_GONE_MESSAGE);
     if (row.composio !== undefined && (url !== undefined || headers !== undefined)) {
       throw new ConvexError(CONNECTOR_MESSAGE);
     }
 
-    const nextUrl = url !== undefined ? normalizeUrl(url) : undefined;
-    const urlChanged = nextUrl !== undefined && nextUrl !== row.url;
+    // The form sends the URL with every edit. One that stays the same isn't
+    // checked again, so a stricter check never blocks a rename.
+    const nextUrl =
+      url !== undefined && url.trim() !== row.url ? normalizeUrl(url) : undefined;
+    const urlChanged = nextUrl !== undefined;
     // An OAuth server's tokens are minted for a specific resource. If the URL
     // changes, the stored grant must not be reused — sending it to the new host
     // would leak a bearer token. Drop the grant and force a reconnect.
@@ -273,7 +323,7 @@ export const setServerEnabled = mutation({
   handler: async (ctx, { id, enabled }) => {
     const userId = await requireUserId(ctx);
     const row = await ctx.db.get(id);
-    if (!row || row.userId !== userId) throw new Error("Server not found");
+    if (!row || row.userId !== userId) throw new ConvexError(SERVER_GONE_MESSAGE);
     await ctx.db.patch(id, { enabled, updatedAt: Date.now() });
     return null;
   },
@@ -287,7 +337,7 @@ export const removeServer = mutation({
   handler: async (ctx, { id }) => {
     const userId = await requireUserId(ctx);
     const row = await ctx.db.get(id);
-    if (!row || row.userId !== userId) throw new Error("Server not found");
+    if (!row || row.userId !== userId) throw new ConvexError(SERVER_GONE_MESSAGE);
     await removeRowWithProviderCleanup(ctx, row, false);
     return null;
   },
@@ -451,32 +501,21 @@ export const testConnection = action({
     if (autumnSecretKey) {
       const autumn = new Autumn({ secretKey: autumnSecretKey });
       const paid = await isPaidCustomer({ autumn, customerId });
-      if (!paid) throw new Error("MCP servers are a paid feature.");
-    }
-
-    let normalizedUrl: string;
-    try {
-      normalizedUrl = normalizeUrl(url);
-    } catch (error) {
-      return {
-        ok: false,
-        toolCount: 0,
-        tools: [],
-        error: error instanceof Error ? error.message : "Invalid URL",
-      };
+      if (!paid) throw new ConvexError("MCP servers are a paid feature.");
     }
 
     let row: Doc<"mcpServers"> | null = null;
     if (id) {
       row = await ctx.runQuery(internal.mcpServers.getServerInternal, { id });
       if (!row || row.userId !== customerId) {
-        throw new Error("Server not found");
+        throw new ConvexError(SERVER_GONE_MESSAGE);
       }
       if (row.composio !== undefined) {
         return { ok: false, toolCount: 0, tools: [], error: CONNECTOR_MESSAGE };
       }
     }
 
+    const normalizedUrl = url.trim() === row?.url ? row.url : normalizeUrl(url);
     const addressChanged = row !== null && normalizedUrl !== row.url;
 
     // Every outbound request below (the OAuth refresh POST and each MCP
@@ -577,23 +616,20 @@ export const testConnection = action({
       const savedByKey = new Map(
         (row?.headers ?? []).map((h) => [h.key, h.valueCipher]),
       );
-      for (const h of headers ?? []) {
-        const key = h.key.trim();
-        if (!key) continue;
-        if (h.value !== undefined && h.value !== "") {
-          resolved.push({ key, value: h.value });
-        } else if (savedByKey.has(key)) {
-          if (addressChanged) {
-            return { ok: false, toolCount: 0, tools: [], error: retypeHeaderMessage(key) };
-          }
-          try {
-            resolved.push({
-              key,
-              value: await decryptSecret(savedByKey.get(key)!),
-            });
-          } catch {
-            // Skip a header we can't decrypt rather than failing the test.
-          }
+      for (const { key, value } of normalizeHeaders(headers ?? [])) {
+        if (value) {
+          resolved.push({ key, value });
+          continue;
+        }
+        const saved = savedByKey.get(key);
+        if (!saved) throw new ConvexError(missingValueMessage(key));
+        if (addressChanged) {
+          return { ok: false, toolCount: 0, tools: [], error: retypeHeaderMessage(key) };
+        }
+        try {
+          resolved.push({ key, value: await decryptSecret(saved) });
+        } catch {
+          // Skip a header we can't decrypt rather than failing the test.
         }
       }
     }

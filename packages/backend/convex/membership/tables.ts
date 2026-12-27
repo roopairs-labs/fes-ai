@@ -134,7 +134,7 @@ export const membershipTables = {
     .index("by_primaryEmail", ["primaryEmail"]),
 
   // Svix message ids already processed, so a redelivery is a no-op.
-  // Pruned after 7 days by the hourly cron.
+  // Pruned after 35 days by the hourly cron.
   clerkWebhookEvents: defineTable({
     svixId: v.string(),
     receivedAt: v.number(),
