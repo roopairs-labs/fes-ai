@@ -245,6 +245,7 @@ import type * as userContext from "../userContext.js";
 import type * as userMemory from "../userMemory.js";
 import type * as validators from "../validators.js";
 import type * as workspaceModules from "../workspaceModules.js";
+import type * as workspaceModules_registry from "../workspaceModules/registry.js";
 import type * as workspaceModules_tables from "../workspaceModules/tables.js";
 import type * as zeroRetention from "../zeroRetention.js";
 
@@ -492,6 +493,7 @@ declare const fullApi: ApiFromModules<{
   userMemory: typeof userMemory;
   validators: typeof validators;
   workspaceModules: typeof workspaceModules;
+  "workspaceModules/registry": typeof workspaceModules_registry;
   "workspaceModules/tables": typeof workspaceModules_tables;
   zeroRetention: typeof zeroRetention;
 }>;

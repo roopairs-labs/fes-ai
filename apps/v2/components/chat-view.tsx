@@ -900,7 +900,7 @@ export function ChatView({
                   {...TRIM_FADE}
                   className="pointer-events-auto"
                 >
-                  {/* Signed-in members who never picked their sidebar get
+                  {/* Signed-in members who never picked their menu get
                       one quiet chip here; it never stands in the composer's
                       way and is gone for good once they choose. */}
                   {chatFaceOffersSetup({
@@ -908,7 +908,7 @@ export function ChatView({
                     incognito: incognito.enabled,
                     signedIn: isAuthenticated,
                   }) && (
-                    <SectionErrorBoundary label="Sidebar setup" variant="compact">
+                    <SectionErrorBoundary label="Menu setup" variant="compact">
                       <ModuleSetupOffer />
                     </SectionErrorBoundary>
                   )}

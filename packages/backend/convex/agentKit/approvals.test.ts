@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
-import { APPROVAL_TTL_MS } from "../agentApprovals";
+import { APPROVAL_RETENTION_MS, APPROVAL_TTL_MS } from "../agentApprovals";
 import { mcpServerRevision, sha256Hex } from "./binding";
 
 /* The approval ledger's bindings: what an approval is tied to (full
@@ -478,7 +478,7 @@ describe("approval rows follow the chat's lifecycle (item 5)", () => {
   });
 });
 
-describe("branching and rollback (item 6)", () => {
+describe("branching and rollback (item 6)", { timeout: 30_000 }, () => {
   test("a branch copies the card inert: no approval id, shown as cancelled", async () => {
     const { t, request, threadId, assistantId } = await setup();
     await request();
@@ -500,6 +500,119 @@ describe("branching and rollback (item 6)", () => {
     expect(card).toBeDefined();
     expect(card).not.toHaveProperty("approvalId");
     expect(card).toMatchObject({ outcome: "cancelled" });
+  });
+
+  /** Branch at the card's reply and send in the copy: the card it shows, and
+   *  what its next reply is told became of the call. */
+  async function branchCard({ t, threadId, assistantId }: Awaited<ReturnType<typeof setup>>) {
+    const asAlice = t.withIdentity(alice);
+    const copy = await asAlice.mutation(api.threads.branchThread, {
+      threadId,
+      messageId: assistantId,
+    });
+    const sent = await asAlice.mutation(api.messages.sendUserMessage, {
+      threadId: copy.threadId,
+      content: "Did that go out?",
+    });
+    const turn = await t.query(internal.inference.getRequestForStream, {
+      streamId: sent.streamId,
+      userId: "alice",
+    });
+    const messages = await t.run((ctx) =>
+      ctx.db
+        .query("messages")
+        .withIndex("by_thread_created_at", (q) => q.eq("threadId", copy.threadId))
+        .collect(),
+    );
+    const card = messages.flatMap((m) => m.phases ?? []).find((p) => p.kind === "approval");
+    return { card, told: JSON.stringify(turn.messages) };
+  }
+
+  test.each([
+    ["ran", { ok: true }, "executed", "it already ran successfully"],
+    ["failed", { ok: false }, "failed", "it ran and failed"],
+    ["was sent but never confirmed", { ok: false, delivery: "unknown" }, "unknown", "whether it worked is unknown"],
+    ["was cancelled before it was sent", { ok: false, delivery: "not_sent" }, "cancelled", "it did not run"],
+  ] as const)("a copied card still says its call %s", async (_name, result, outcome, line) => {
+    const chat = await setup();
+    const approvalId = await chat.request();
+    await chat.decide(approvalId);
+    expect(await chat.consume()).toBe(approvalId);
+    await chat.t.mutation(internal.agentApprovals.recordApprovalOutcome, { approvalId, ...result });
+    const { card, told } = await branchCard(chat);
+    expect(card).toMatchObject({ decision: "approved", outcome });
+    expect(card).not.toHaveProperty("approvalId");
+    expect(told).toContain(line);
+  });
+
+  test("a copy made before the approved call has a result never says nothing was sent", async () => {
+    const chat = await setup();
+    const { t, threadId, assistantId } = chat;
+    const approvalId = await chat.request();
+    // Approved behind a reply that is then rolled back: the call still goes
+    // out, when the chat's next reply settles.
+    await t.run((ctx) =>
+      ctx.db.insert("messages", {
+        threadId,
+        userId: "alice",
+        role: "assistant",
+        content: "",
+        createdAt: Date.now() + 10,
+        updatedAt: Date.now() + 10,
+        status: "streaming",
+      }),
+    );
+    await chat.decide(approvalId);
+    await t
+      .withIdentity(alice)
+      .mutation(api.threads.rollbackToMessage, { threadId, messageId: assistantId });
+    const waiting = await branchCard(chat);
+    await t.mutation(internal.messageQueue.drain, { threadId });
+    const started = await branchCard(chat);
+    expect(await chat.consume()).toBe(approvalId);
+    const sending = await branchCard(chat);
+    await t.mutation(internal.agentApprovals.recordApprovalOutcome, { approvalId, ok: true });
+    for (const { card, told } of [waiting, started, sending]) {
+      expect(card).toMatchObject({ decision: "approved", outcome: "unknown" });
+      expect(told).toContain("Do not run it again; ask the user to check the result first.");
+    }
+  });
+
+  test("an approval whose reply ended without making the call copies as cancelled", async () => {
+    const chat = await setup();
+    const approvalId = await chat.request();
+    await chat.decide(approvalId);
+    await chat.t.run(async (ctx) => {
+      const { continuationStreamId } = (await ctx.db.get(approvalId))!;
+      const reply = (await ctx.db.query("messages").collect()).find(
+        (message) => message.streamId === continuationStreamId,
+      );
+      await ctx.db.patch(reply!._id, { status: "complete", content: "I couldn't find that site." });
+    });
+    const { card, told } = await branchCard(chat);
+    expect(card).toMatchObject({ outcome: "cancelled" });
+    expect(told).toContain("the request was cancelled and it did not run");
+  });
+
+  test("an approval used up long ago with no result copies as unknown", async () => {
+    const chat = await setup();
+    const approvalId = await chat.request();
+    await chat.decide(approvalId);
+    expect(await chat.consume()).toBe(approvalId);
+    await chat.t.mutation(internal.agentApprovals.pruneExpiredApprovals, {
+      now: Date.now() + APPROVAL_RETENTION_MS + 60_000,
+    });
+    expect(await chat.t.run((ctx) => ctx.db.get(approvalId))).toBeNull();
+    expect((await branchCard(chat)).card).toMatchObject({ outcome: "unknown" });
+  });
+
+  test("a denied card stays denied in the copy", async () => {
+    const chat = await setup();
+    await chat.decide(await chat.request(), "denied");
+    const { card, told } = await branchCard(chat);
+    expect(card).toMatchObject({ decision: "denied" });
+    expect(card).not.toHaveProperty("outcome");
+    expect(told).toContain("the user denied it");
   });
 
   test("an approval whose reply was deleted can't be answered", async () => {
