@@ -60,6 +60,11 @@ test("an artifact shows without what it asks another site for, and names the sit
   expect(asked).toEqual([]);
 });
 
+test("an artifact makes no peer connections", async ({ page }) => {
+  const { artifact } = await show(page, `<p id="peers"></p><script>peers.textContent = "Peers: " + typeof RTCPeerConnection;</script>`);
+  await expect(artifact.getByText("Peers: undefined")).toBeVisible();
+});
+
 test("a link moves within the artifact or does nothing", async ({ page }) => {
   const asked = await watchElsewhere(page);
   const { artifact, blocked } = await show(

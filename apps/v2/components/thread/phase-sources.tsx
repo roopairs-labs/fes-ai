@@ -3,6 +3,7 @@
 import { IconExternalLink } from "@tabler/icons-react";
 
 import type { SearchSource } from "@/lib/messages";
+import { safeHref } from "./fes/fes-format";
 
 function hostname(url: string): string {
   try {
@@ -18,7 +19,7 @@ export function PhaseSources({ sources }: { sources: SearchSource[] }) {
       {sources.map((source, index) => (
         <a
           key={`${source.url}-${index}`}
-          href={source.url}
+          href={safeHref(source.url) ?? undefined}
           target="_blank"
           rel="noreferrer"
           className="group/source flex min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 transition-colors duration-150 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"

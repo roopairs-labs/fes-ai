@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useUser } from "@clerk/nextjs";
-import { IconSearch, IconSparkles } from "@tabler/icons-react";
+import { useQuery } from "convex/react";
+import { IconSearch, IconSparkles, IconX } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
+import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { AuthModal } from "@/components/auth/auth-modal";
 import { SettingsCard, SettingsRow } from "@/components/settings/settings-rows";
@@ -100,6 +102,16 @@ export function IntegrationsView() {
     else if (window.location.pathname !== "/integrations" || !params.has("section")) return;
     window.history.replaceState(null, "", "/integrations");
   }, []);
+
+  /* A copied link can outlive its listing. The list saved from the last visit
+     can't tell, so this waits for today's. */
+  const storeLoaded = useQuery(api.integrationStore.listStore) !== undefined;
+  const gone = dialog?.kind === "listing" && storeLoaded && !openListing;
+  useEffect(() => {
+    if (!gone) return;
+    setDialog(null);
+    showToast("That integration isn't offered any more.");
+  }, [gone]);
 
   /* Escape backs out to chats, unless a dialog or menu owns the key. */
   useEffect(() => {
@@ -248,10 +260,12 @@ export function IntegrationsView() {
 }
 
 function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
   return (
     <label className="flex h-9 w-full max-w-[260px] items-center gap-2 rounded-full bg-well px-3.5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_var(--ring)] max-md:max-w-full">
       <IconSearch size={15} stroke={2} className="shrink-0 text-muted-foreground" />
       <input
+        ref={input}
         type="search"
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -263,8 +277,21 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
         }}
         placeholder="Search integrations"
         aria-label="Search integrations"
-        className="w-full bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+        className="w-full min-w-0 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
       />
+      {value && (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={() => {
+            onChange("");
+            input.current?.focus();
+          }}
+          className="-mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.06] hover:text-foreground coarse:-mr-2.5 coarse:size-8"
+        >
+          <IconX size={14} stroke={2} />
+        </button>
+      )}
     </label>
   );
 }

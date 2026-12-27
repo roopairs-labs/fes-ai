@@ -3,6 +3,7 @@ import { internal } from "./_generated/api";
 import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { isAdminIdentity, requireAdmin } from "./adminIdentity";
+import { deleteListing } from "./composio";
 import { decryptSecret } from "./inference/crypto";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
@@ -545,16 +546,13 @@ export const setEnabled = mutation({
   },
 });
 
-/** Delete an integration, its branding files, and any legacy key for good. */
+/** Delete an integration for good, wherever the console lists it. */
 export const remove = mutation({
   args: { id: v.id("integrations") },
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const row = await requireOwnedIntegration(ctx, userId, args.id);
-    // Its logo and banner keep their bytes (uploads/ownership.ts,
-    // convex-standard section 8): the files may be another listing's,
-    // field's, chat's or queued turn's too.
-    await ctx.db.delete(args.id);
+    await deleteListing(ctx, row);
     return null;
   },
 });
