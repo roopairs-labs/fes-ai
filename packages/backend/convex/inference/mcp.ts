@@ -41,6 +41,8 @@ export { MAX_MCP_TOOLS, MCP_CALL_TOOL_NAME, MCP_LIST_TOOLS_NAME };
 
 const PROTOCOL_VERSION = "2025-06-18";
 const REQUEST_TIMEOUT_MS = 8_000;
+/** A tool name as the MCP spec asks for it, plus the "/" and ":" some apps use. */
+const TOOL_NAME = /^[\w./:-]{1,128}$/;
 /** Most tools/list pages read for one listing (MCP pagination). */
 const MAX_LIST_PAGES = 5;
 /** Per-call cap on how much tool output we hand back to the model. */
@@ -914,7 +916,8 @@ export function createMcpGatewayTools({
       required: ["integration", "tool"],
     }),
     execute: async (input, options) => {
-      const toolName = input.tool;
+      // Anything but a plain name counts as a tool the app doesn't have.
+      const toolName = TOOL_NAME.test(input.tool) ? input.tool : "";
       // Every exit path reports a result so the chat's pending "Using a tool"
       // chip always settles into a finalized state instead of dangling.
       const fail = async (
@@ -1014,7 +1017,9 @@ export function createMcpGatewayTools({
           createMcpFailureDiagnostic({
             operation: toolName,
             code: "TOOL_NOT_REGISTERED",
-            reason: `${server.name} doesn't offer a tool named "${toolName}".`,
+            reason: toolName
+              ? `${server.name} doesn't offer a tool named "${toolName}".`
+              : `${server.name} has no tool by that name that can run. A tool's name has to be 1 to 128 letters, digits or _ . / : -.`,
             retryGuidance: `Call ${MCP_LIST_TOOLS_NAME} to see its tools; no provider action was sent.`,
             requestWasSent: false,
           }),

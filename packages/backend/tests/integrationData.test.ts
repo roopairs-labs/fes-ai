@@ -36,11 +36,15 @@ function connect({
     return method === "tools/call" ? call(id) : result({})(id);
   }) as typeof fetch;
   const chips: (string | undefined)[] = [];
+  const names: string[] = [];
   const { tools, preloadTools } = createMcpGatewayTools({
     resolveServers: async () => [{ id: "s1", name, url: "https://orders.example.com/mcp", headers: [] }],
     onToolsListed: async () => {},
     onToolsListResult: async ({ error }) => void chips.push(error),
-    onToolResult: async ({ error }) => void chips.push(error),
+    onToolResult: async ({ tool, error }) => {
+      names.push(tool);
+      chips.push(error);
+    },
   });
   const run = (tool: string, input: Record<string, unknown>) =>
     (tools[tool].execute as (input: unknown, options: unknown) => Promise<string>)(
@@ -50,6 +54,8 @@ function connect({
   return {
     /** What the chat shows for each failed call. */
     chips,
+    /** The tool name each call leaves in the chat. */
+    names,
     call: (input: Record<string, unknown> = {}) => run(MCP_CALL_TOOL_NAME, { tool: "get_order", ...input }),
     list: () => run(MCP_LIST_TOOLS_NAME, {}),
     preload: () => preloadTools(name),
@@ -170,5 +176,24 @@ describe("an app's tools", () => {
     const block = prompt.match(/(?<=\nWork Orders:\n)<integration_tools[^]*<\/integration_tools>/)?.[0] ?? "";
     expectWholeList(inside(block, "integration_tools"));
     expect(prompt.replace(block, "")).not.toContain("Use the order number");
+  });
+
+  test("a call runs only when the tool has a plain name", async () => {
+    const LONGEST = "a".repeat(128);
+    for (const name of ["get_order", "orders.get-one_v2", "orders/get:one", LONGEST]) {
+      const app = connect({ tools: [{ name }] });
+      expect(inside(await app.call({ tool: name }), "integration_data")).toBe("done");
+      expect(app.names).toEqual([name]);
+    }
+    for (const name of ["get order", "get_order\nnow", 'get_"order"', "get_order<b>", `${LONGEST}a`]) {
+      const app = connect({ tools: [{ name }] });
+      const refusal = await app.call({ tool: name });
+      expect(JSON.parse(refusal).error).toMatchObject({
+        code: "TOOL_NOT_REGISTERED",
+        reason: expect.stringContaining("has to be 1 to 128 letters, digits or _ . / : -"),
+      });
+      expect(refusal).not.toContain(name);
+      expect(app.names).toEqual([""]);
+    }
   });
 });
