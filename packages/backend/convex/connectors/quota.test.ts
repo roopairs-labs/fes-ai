@@ -6,6 +6,7 @@ import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { CURATED_TOOLKITS } from "./catalog";
+import { currentInstall } from "./rows";
 
 /* Every request to Composio carries the app's one key, so each person gets so
    many a minute. Composio is a stand-in here that counts what reaches it. */
@@ -134,6 +135,16 @@ describe("starting a sign-in", () => {
     await start();
   });
 
+  test("somebody else's connection is refused, and uses none of them", async () => {
+    const t = setup();
+    const { serverId } = await connect(t);
+    const reconnect = () => t.withIdentity(BEN).action(api.connectors.flow.reconnect, { serverId });
+    await times(20, () => expectNoneLeft(reconnect, "That connector isn't yours to connect."));
+
+    await times(12, () => connect(t, BEN));
+    await expectNoneLeft(() => connect(t, BEN), NO_TRIES_LEFT);
+  });
+
   test("an app that needs no sign-in is kept, and can be connected a minute later", async () => {
     const t = setup();
     const id = await storeApp(t, { noAuth: true });
@@ -158,7 +169,28 @@ test("finishing a sign-in has its own 12 a minute", async () => {
 
   await times(12, () => expect(finish(t)).rejects.toThrow("The sign-in didn't finish. Try connecting again."));
   await expectNoneLeft(() => finish(t), NO_TRIES_LEFT);
+  await connect(t, BEN);
   await expect(finish(t, BEN)).rejects.toThrow("The sign-in didn't finish.");
+});
+
+test("opening that page with nothing to finish uses none of them, and has 12 of its own", async () => {
+  const t = setup();
+  const over = () => expect(finish(t)).rejects.toThrow("This sign-in already finished or was cancelled.");
+  await times(12, over);
+  expect(requests).toBe(12);
+  await expectNoneLeft(() => finish(t), NO_TRIES_LEFT);
+
+  const { serverId } = await connect(t);
+  await times(12, () => expect(finish(t)).rejects.toThrow("The sign-in didn't finish."));
+  await expectNoneLeft(() => finish(t), NO_TRIES_LEFT);
+
+  // That sign-in came back and failed, so it isn't waiting any more.
+  await t.run(async (ctx) => {
+    const install = currentInstall(await ctx.db.get(serverId))!;
+    await ctx.db.patch(serverId, { composio: { ...install, attempt: { ...install.attempt!, usedAt: 1 } } });
+  });
+  vi.advanceTimersByTime(60_000);
+  await over();
 });
 
 test("opening the list of apps asks Composio 5 times a minute at most, and never fails", async () => {

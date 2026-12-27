@@ -4,10 +4,10 @@
    and the rest never do. */
 
 export type TabKey = "chat" | "history" | "orders" | "integrations" | "more";
-export type MoreItem = "agents" | "requests" | "team" | "settings";
+export type MoreItem = "agents" | "requests" | "members" | "settings";
 
 export function mobileSections(
-  nav: { agents: boolean; orders: boolean; requests: boolean; team: boolean },
+  nav: { agents: boolean; orders: boolean; requests: boolean; members: boolean },
   incognito: boolean,
 ): { tabs: TabKey[]; more: MoreItem[] } {
   const tabs: TabKey[] = ["chat"];
@@ -18,7 +18,7 @@ export function mobileSections(
   const more: MoreItem[] = [];
   if (nav.agents) more.push("agents");
   if (nav.requests) more.push("requests");
-  if (nav.team) more.push("team");
+  if (nav.members) more.push("members");
   more.push("settings");
   return { tabs, more };
 }

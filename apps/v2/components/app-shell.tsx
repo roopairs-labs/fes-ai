@@ -67,9 +67,6 @@ const OrdersView = awayView(() =>
 const AgentsView = awayView(() =>
   import("./agents/agents-view").then((module) => ({ View: module.AgentsView })),
 );
-const TeamView = awayView(() =>
-  import("./team/team-view").then((module) => ({ View: module.TeamView })),
-);
 const RequestsView = awayView(() =>
   import("./requests/requests-view").then((module) => ({ View: module.RequestsView })),
 );
@@ -110,7 +107,7 @@ function useWarmAwayFace() {
 }
 
 /** Everything that isn't the chat: they share the page slide's second face. */
-type AwayFaceName = "settings" | "integrations" | "agents" | "history" | "team" | "requests" | "orders";
+type AwayFaceName = "settings" | "integrations" | "agents" | "history" | "requests" | "orders";
 
 const AWAY_LABELS: Record<AwayFaceName, string> = {
   settings: "Settings",
@@ -118,7 +115,6 @@ const AWAY_LABELS: Record<AwayFaceName, string> = {
   agents: "Agents",
   history: "Your chats",
   orders: "Orders",
-  team: "Team",
   requests: "Service requests",
 };
 
@@ -182,8 +178,6 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
             <AgentsView />
           ) : face === "orders" ? (
             <OrdersView />
-          ) : face === "team" ? (
-            <TeamView />
           ) : face === "requests" ? (
             <RequestsView />
           ) : (
@@ -223,7 +217,6 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
     historyOpen,
     agentsOpen,
     ordersOpen,
-    teamOpen,
     requestsOpen,
     section,
     threadId,
@@ -240,11 +233,9 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
           ? "orders"
           : historyOpen
             ? "history"
-            : teamOpen
-              ? "team"
-              : requestsOpen
-                ? "requests"
-                : null;
+            : requestsOpen
+              ? "requests"
+              : null;
   useWarmAwayFace();
   const { isAuthenticated } = useConvexAuth();
   useDeviceContextReport(isAuthenticated);
@@ -307,9 +298,11 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
         <SectionErrorBoundary label="Status" variant="silent">
           <UsageMultiplierBanner />
         </SectionErrorBoundary>
+        {/* The page that isn't showing waits a little to the side. Clipped
+            here, so `main` has nothing sideways to scroll to. */}
         <PageSlide
           page={awayFace === null ? 1 : 2}
-          className="min-h-0 flex-1"
+          className="min-h-0 flex-1 overflow-x-clip"
           pageClassName="flex flex-col"
           one={
             <SectionErrorBoundary

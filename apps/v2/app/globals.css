@@ -1007,4 +1007,32 @@ body {
        own scrollbar-gutter utilities. */
     scrollbar-gutter: stable;
   }
+  /* The browser draws an open list itself, and draws it light unless told. */
+  .dark select {
+    color-scheme: dark;
+  }
+}
+
+/* For people who ask their device for less motion: colors and fades still
+   ease, but nothing slides, grows or turns on the way. Motion's animations
+   follow the same rule through MotionConfig in app/providers.tsx. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-property:
+      color, background-color, border-color, outline-color, box-shadow, fill,
+      stroke, opacity, visibility !important;
+  }
+
+  /* Where menus, popovers and dialogs come in from and go out to. */
+  [data-open],
+  [data-closed] {
+    --tw-enter-scale: 1 !important;
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-exit-scale: 1 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+  }
 }

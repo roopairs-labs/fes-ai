@@ -221,6 +221,82 @@ describe("what can't work is refused, with the reason", () => {
   });
 });
 
+/* A chat asks for a server by its name, in any capitals. Of two with one name
+   it uses the older, for as long as that one works. */
+describe("a name that's taken is refused", () => {
+  const TAKEN = "You already have a server called Tracker. Rename that one, or pick another name.";
+  const SPELLINGS = [
+    ["the same name", "Tracker"],
+    ["the same name in other capitals", " tracKER "],
+  ];
+
+  test.each(SPELLINGS)("adding: %s", async (_label, name) => {
+    const t = setup();
+    await seat(t);
+    await addRow(t, { enabled: false });
+    const before = await rows(t);
+    const added = asBob(t).mutation(api.mcpServers.addServer, { name, url: "https://other.example.com/mcp" });
+    expect(await added.catch(sentence)).toBe(TAKEN);
+    expect(await rows(t)).toEqual(before);
+  });
+
+  test.each(SPELLINGS)("renaming: %s", async (_label, name) => {
+    const t = setup();
+    await seat(t);
+    await addRow(t);
+    const id = await addRow(t, { name: "Orders" });
+    const before = await rows(t);
+    const renamed = asBob(t).mutation(api.mcpServers.updateServer, { id, name, url: MCP_URL });
+    expect(await renamed.catch(sentence)).toBe(TAKEN);
+    expect(await rows(t)).toEqual(before);
+  });
+
+  test("the name of an app from Integrations, which can't be edited here", async () => {
+    const t = setup();
+    await seat(t);
+    await addRow(t, { name: "Gmail", composio: { toolkit: "gmail", status: "pending" } });
+    const added = asBob(t).mutation(api.mcpServers.addServer, { name: "gmail", url: MCP_URL });
+    expect(await added.catch(sentence)).toBe(
+      "You already have an app called Gmail. Pick another name for this server.",
+    );
+  });
+
+  test("but not a server's own name, in new capitals too", async () => {
+    const t = setup();
+    await seat(t);
+    const id = await addRow(t);
+    for (const name of ["Tracker", "TRACKER"]) {
+      await asBob(t).mutation(api.mcpServers.updateServer, { id, name, url: MCP_URL });
+      expect((await rows(t))[0].name).toBe(name);
+    }
+  });
+
+  test("nor a name somebody else's server has", async () => {
+    const t = setup();
+    await seat(t);
+    await addRow(t, { userId: "amy" });
+    await addRow(t, { userId: "amy", name: "Orders" });
+    const id = await asBob(t).mutation(api.mcpServers.addServer, { name: "Tracker", url: MCP_URL });
+    await asBob(t).mutation(api.mcpServers.updateServer, { id, name: "Orders" });
+    expect((await rows(t)).at(-1)).toMatchObject({ userId: "bob", name: "Orders" });
+  });
+
+  test("two servers that already share a name can still be edited, paused and resumed", async () => {
+    const t = setup();
+    await seat(t);
+    const ids = [await addRow(t), await addRow(t)];
+    for (const [index, id] of ids.entries()) {
+      const headers = [{ key: "X-Key", value: `new-${index}` }];
+      await asBob(t).mutation(api.mcpServers.updateServer, { id, name: "Tracker", url: MCP_URL, headers });
+      expect(await headersOf((await rows(t))[index])).toEqual({ "X-Key": `new-${index}` });
+      for (const enabled of [false, true]) {
+        await asBob(t).mutation(api.mcpServers.setServerEnabled, { id, enabled });
+        expect((await rows(t))[index].enabled).toBe(enabled);
+      }
+    }
+  });
+});
+
 describe("what works is still taken", () => {
   test("header names and values with every character that can be sent", async () => {
     const t = setup();

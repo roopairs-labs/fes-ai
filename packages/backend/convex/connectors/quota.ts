@@ -16,6 +16,7 @@ const PER_MINUTE: Record<ConnectorRequest, number> = {
   search: 60,
   connect: 12,
   finish: 12,
+  revisit: 12,
   // One refresh can ask about every app on our list.
   refresh: 5,
 };
