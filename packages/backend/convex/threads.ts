@@ -26,6 +26,7 @@ import { modelKeyValidator } from "./validators";
 import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
+import { hiddenFiles } from "./sharing/hiddenFiles";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
 import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
 
@@ -547,7 +548,7 @@ export const regenerateTitle = mutationGeneric({
       return null;
     }
     await ctx.db.patch(threadId, { titleStatus: "generating" });
-    const job = await ctx.scheduler.runAfter(0, internal.inference.regenerateThreadTitle, {
+    const job = await ctx.scheduler.runAfter(0, internal.replyJobs.regenerateThreadTitle, {
       threadId,
       userId,
     });
@@ -799,9 +800,9 @@ async function linkCopiedFiles(ctx: any, messageId: string, phases: any[]) {
  * visitor can keep the conversation going ("fork this chat"). Mirrors what the
  * share page shows: message text + the documents and visualizations a message
  * has a card for — deep-copied into new owned rows, with phase references
- * remapped and fresh public tokens minted. Generated pictures, reasoning, search
- * sources, tool calls, attachments, the model and stream state are all dropped.
- * Returns the new thread id.
+ * remapped and fresh public tokens minted. A photo or file sent with a question
+ * is only named (hiddenFiles). Generated pictures, reasoning, search sources, tool
+ * calls, the model and stream state are all dropped. Returns the new thread id.
  */
 export const forkSharedThread = mutationGeneric({
   args: {
@@ -840,6 +841,11 @@ export const forkSharedThread = mutationGeneric({
 
     const { shown, fileIds } = sharePageContents(messages);
 
+    // Marks what another person wrote or made. In a copy of the visitor's own
+    // chat, that is only what was already marked.
+    const mark = (row: any) =>
+      source.userId !== userId || row.fromSharedChat ? { fromSharedChat: true } : {};
+
     const newThreadId = await ctx.db.insert("threads", {
       userId,
       title: source.title?.trim() || "Shared conversation",
@@ -869,6 +875,7 @@ export const forkSharedThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueDocumentShortId(ctx as any),
         updatedAt: now,
+        ...mark(doc),
       });
       copies.set(doc._id as string, { documentId: id, title: doc.title });
     }
@@ -891,6 +898,7 @@ export const forkSharedThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueHtmlShortId(ctx),
         updatedAt: now,
+        ...mark(viz),
       });
       copies.set(viz._id as string, {
         htmlId: id,
@@ -905,8 +913,9 @@ export const forkSharedThread = mutationGeneric({
     let copied = 0;
     for (const message of shown) {
       const phases = forkArtifactPhases(message.phases, copies);
+      const attachments = hiddenFiles(message);
       const hasText = Boolean(message.content && message.content.trim());
-      if (!hasText && phases.length === 0) continue;
+      if (!hasText && phases.length === 0 && attachments.length === 0) continue;
       const messageId = await ctx.db.insert("messages", {
         threadId: newThreadId,
         userId,
@@ -914,10 +923,8 @@ export const forkSharedThread = mutationGeneric({
         content: message.content,
         createdAt: message.createdAt,
         updatedAt: now,
-        // Marked unless the visitor is continuing a chat of their own.
-        ...(source.userId !== userId || message.fromSharedChat
-          ? { fromSharedChat: true }
-          : {}),
+        ...mark(message),
+        ...(attachments.length > 0 ? { attachments } : {}),
         ...(message.role === "assistant"
           ? { status: "complete" as const, phases }
           : {}),
@@ -1066,6 +1073,7 @@ export const branchThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueDocumentShortId(ctx as any),
         updatedAt: now,
+        ...(doc.fromSharedChat ? { fromSharedChat: true } : {}),
       });
       docIdMap.set(docId, id);
     }
@@ -1089,6 +1097,7 @@ export const branchThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueHtmlShortId(ctx),
         updatedAt: now,
+        ...(viz.fromSharedChat ? { fromSharedChat: true } : {}),
       });
       htmlIdMap.set(htmlId, id);
     }
@@ -1116,6 +1125,7 @@ export const branchThread = mutationGeneric({
         ...(message.integrations ? { integrations: message.integrations } : {}),
         ...(message.skills ? { skills: message.skills } : {}),
         ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
+        ...(message.typed ? { typed: true } : {}),
         ...(message.role === "assistant"
           ? {
               // A stopped reply stays visibly cut short; everything else copied
@@ -1418,7 +1428,8 @@ function sharePageContents(messages: any[]) {
  * {site}/share/{shareId}. The token is the gate: anyone with the link sees a
  * live, read-only view of the conversation (it tracks the real thread). Returns
  * a deliberately trimmed payload — message text + the documents/visualizations
- * whirl authored — and never attachments, reasoning, sources, or tool details.
+ * whirl authored — and never reasoning, sources, or tool details. A photo or file
+ * sent with a question is only named (hiddenFiles).
  */
 export const getSharedThread = queryGeneric({
   args: {
@@ -1531,7 +1542,7 @@ export const getSharedThread = queryGeneric({
     /* Whirl-generated pictures ride two ways: the paint tool's image
        phase (already absolute public storage URLs) and the Image tier's
        assistant attachments (hydrated here). User attachments stay
-       private — only assistant rows are read. */
+       private — only assistant rows are read, and hiddenFiles names theirs. */
     const generatedImageUrls = async (m: any): Promise<string[]> => {
       if (m.role !== "assistant") return [];
       const urls: string[] = [];
@@ -1557,6 +1568,7 @@ export const getSharedThread = queryGeneric({
       createdAt: number;
       artifacts: ReturnType<typeof publicArtifactPhases>;
       images: string[];
+      attachments: ReturnType<typeof hiddenFiles>;
     }> = [];
     for (const m of shown) {
       // Only artifacts whose row actually resolved to shareable content.
@@ -1566,8 +1578,9 @@ export const getSharedThread = queryGeneric({
           : visualizations[p.refId] !== undefined,
       );
       const images = await generatedImageUrls(m);
+      const attachments = hiddenFiles(m);
       const hasText = Boolean(m.content && m.content.trim());
-      if (!hasText && artifacts.length === 0 && images.length === 0) continue;
+      if (!hasText && artifacts.length === 0 && images.length === 0 && attachments.length === 0) continue;
       messages.push({
         id: m._id as string,
         role: m.role as "user" | "assistant",
@@ -1575,6 +1588,7 @@ export const getSharedThread = queryGeneric({
         createdAt: m.createdAt as number,
         artifacts,
         images,
+        attachments,
       });
     }
 

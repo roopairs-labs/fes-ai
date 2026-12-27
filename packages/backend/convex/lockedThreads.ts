@@ -58,6 +58,12 @@ export const LOCKED_THREAD_TITLE = "Locked chat";
 /** Statuses that mean a turn is still writing into the thread. */
 const LIVE_STATUSES = new Set(["thinking", "searching", "streaming"]);
 
+/** Whether any reply in a transcript is still being written. Any of them can
+ *  be, not only the newest: an older reply can be retried. */
+function isAnyReplyLive(messages: any[]): boolean {
+  return messages.some((message) => LIVE_STATUSES.has(message.status));
+}
+
 /** Stable code the client retries on: its read of the transcript is stale. */
 export const TRANSCRIPT_CHANGED = "TRANSCRIPT_CHANGED";
 
@@ -145,6 +151,9 @@ export async function bumpIfLocked(ctx: any, threadId: string) {
  *  (another tab edited, retried or sent). Nothing is written. */
 export const LOCKED_CHAT_CHANGED =
   "This chat changed in another tab. Reload to continue.";
+
+/** What a failed reply says when its tab sent no reason. */
+const LOCKED_REPLY_FAILED = "This reply did not complete.";
 
 function newAttemptId(): string {
   return crypto.randomUUID();
@@ -308,19 +317,29 @@ export const lockThread = mutationGeneric({
       );
     }
 
+    const preScrub = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .collect();
+
     // A turn still writing would land plaintext on a row this mutation has
     // already sealed, straight past the lock. Checked before anything is
     // touched, so a refusal costs the thread nothing.
-    const live = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_role", (q: any) =>
-        q.eq("threadId", threadId).eq("role", "assistant"),
-      )
-      .order("desc")
-      .first();
-    if (live && LIVE_STATUSES.has(live.status)) {
+    if (isAnyReplyLive(preScrub)) {
       throw new ConvexError(
         "Wait for the reply to complete. Then lock this chat.",
+      );
+    }
+
+    // A queued message is plain text the server sends later, and it can't
+    // send into a locked chat. It is the owner's to send or remove first.
+    const queued = await ctx.db
+      .query("queuedMessages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .first();
+    if (queued) {
+      throw new ConvexError(
+        "Wait for your queued messages to send, or remove them. Then lock this chat.",
       );
     }
 
@@ -335,10 +354,6 @@ export const lockThread = mutationGeneric({
        that are to delete what it couldn't seal or to stop. Deleting is
        silent data loss to save the user one retry, so: stop. Checked
        before the scrub, so a refusal leaves the thread untouched. */
-    const preScrub = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .collect();
     assertTranscriptCovered(preScrub, bodies, "lock");
 
     const messages = await scrubUnsealable(ctx, threadId);
@@ -454,16 +469,14 @@ export const removeLock = mutationGeneric({
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) return null;
 
+    const current = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .collect();
+
     // A locked turn still writing would land ciphertext on a thread this
     // mutation has just opened.
-    const live = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_role", (q: any) =>
-        q.eq("threadId", threadId).eq("role", "assistant"),
-      )
-      .order("desc")
-      .first();
-    if (live && LIVE_STATUSES.has(live.status)) {
+    if (isAnyReplyLive(current)) {
       throw new ConvexError(
         "Wait for the reply to complete. Then remove the lock.",
       );
@@ -472,10 +485,6 @@ export const removeLock = mutationGeneric({
     // Same all-or-nothing rule as lockThread: a row the client never opened
     // would stay sealed with no lock left to open it, and a row edited after
     // the client read it would be overwritten with stale text.
-    const current = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .collect();
     assertTranscriptCovered(current, bodies, "unlock");
 
     const now = Date.now();
@@ -605,14 +614,16 @@ export const finishLockedTurn = mutationGeneric({
   args: {
     threadId: v.id("threads"),
     assistantId: v.id("messages"),
-    /** The reply, sealed. Empty means nothing was generated. */
+    /** The reply, sealed, or the reason it failed, sealed too. Empty means
+     *  there is neither. */
     content: v.string(),
     status: v.union(
       v.literal("complete"),
       v.literal("stopped"),
       v.literal("error"),
     ),
-    /** Plain text, ours not the model's — an error we wrote ourselves. */
+    /** Accepted from older tabs and never stored: a reason is kept only
+     *  sealed, in `content`. */
     errorMessage: v.optional(v.string()),
     outputTokens: v.optional(v.number()),
     durationMs: v.optional(v.number()),
@@ -627,7 +638,6 @@ export const finishLockedTurn = mutationGeneric({
       assistantId,
       content,
       status,
-      errorMessage,
       outputTokens,
       durationMs,
       attemptId,
@@ -652,15 +662,13 @@ export const finishLockedTurn = mutationGeneric({
     assertSealedFits(content);
 
     const now = Date.now();
-    const failed = status === "error";
+    const sealed = content.length > 0;
     await ctx.db.patch(assistantId, {
-      // An error message is our own copy, so it rides in the clear and the
-      // client renders it verbatim (nothing sealed to open).
-      content: failed ? (errorMessage ?? "This reply did not complete.") : content,
+      content: status === "error" && !sealed ? LOCKED_REPLY_FAILED : content,
       // Only a body that actually holds ciphertext is flagged sealed — a
       // stopped turn that produced nothing has an empty one, and claiming
       // otherwise would send the client looking for an envelope.
-      sealed: !failed && content.length > 0 ? true : undefined,
+      sealed: sealed ? true : undefined,
       status,
       updatedAt: now,
       heartbeatAt: undefined,
@@ -929,8 +937,8 @@ export const beat = internalMutation({
 
 /**
  * Settle a locked turn that failed before the tab could seal anything —
- * a gate rejection, a provider error, a missing key, ended access. Written
- * in the clear because it's our copy, not the conversation.
+ * a gate rejection, a missing key, ended access. Written in the clear
+ * because it's our copy, not the conversation.
  *
  * Only onto the same live attempt (lockedAttemptId) in a thread that is
  * still locked. A row

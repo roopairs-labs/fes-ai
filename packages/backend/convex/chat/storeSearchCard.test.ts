@@ -2,14 +2,15 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 import type { StoreSearchResult } from "../storeSearch/types";
 
 /* The store search a person runs by hand: from a card that waits in their
-   chat, or one store at a time. Zinc's product search is a stand-in, so what
-   it receives here is everything that would leave the app. */
+   chat, from a purchase request, or one store at a time. Zinc's product search
+   is a stand-in, so what it receives here is everything that would leave the
+   app. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
@@ -209,6 +210,47 @@ describe("pressing Search on a waiting card", () => {
     expect(sent).toHaveLength(3);
   });
 
+  test("two tabs pressing at once ask the stores once, and the card keeps the words they were sent", async () => {
+    const t = setup();
+    await seat(t);
+    const id = await waitingChat(t);
+    let second: Promise<unknown> | undefined;
+    const sent = stores(async (store) => {
+      second ??= press(t, id, "Pitco igniter").catch((error: Error) => error.message);
+      await second;
+      return answers(store);
+    });
+    await press(t, id);
+
+    expect(await second).toContain("This search is already running.");
+    expect(sent.map(({ query }) => query)).toEqual(Array(3).fill("Frymaster 8262 thermostat"));
+    expect((await card(t, id)).fes).toMatchObject({
+      input: { term: "Frymaster 8262 thermostat" },
+      output: { status: "searched" },
+    });
+  });
+
+  test("a search that was cut off can be run again after 20 seconds, and can't answer late", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await seat(t);
+    const sent = stores();
+    const output = { status: "waiting" as const, notTyped: ["Frymaster", "8262"], askedAt: Date.now() };
+    const id = await waitingChat(t, {}, { ...WAITING, output });
+    vi.setSystemTime(Date.now() + 19_000);
+    await expect(press(t, id)).rejects.toThrow("This search is already running.");
+    expect(sent).toEqual([]);
+
+    vi.setSystemTime(Date.now() + 1_000);
+    const late = { messageId: id, userId: "ann", waitingFor: WAITING.input.term, askedAt: output.askedAt, term: "late", stores: [] };
+    stores(async (store) => {
+      await expect(t.mutation(internal.storeSearch.card.fill, late)).rejects.toThrow("isn't waiting any more");
+      return answers(store);
+    });
+    await press(t, id);
+    expect((await card(t, id)).fes).toMatchObject({ input: { term: "Frymaster 8262 thermostat" }, output: { status: "searched" } });
+  });
+
   test.each<[string, (t: T, id: Id<"messages">) => Promise<void>]>([
     [
       "the chat is locked",
@@ -233,7 +275,7 @@ describe("pressing Search on a waiting card", () => {
       return answers(store);
     });
     await expect(press(t, id)).rejects.toThrow("This search isn't waiting any more.");
-    expect((await card(t, id)).fes).toEqual(WAITING);
+    expect((await card(t, id)).fes).toEqual({ ...WAITING, output: { ...WAITING.output, askedAt: expect.any(Number) } });
   });
 
   test("with two cards waiting in one reply, only the one pressed runs", async () => {
@@ -266,6 +308,62 @@ describe("pressing Search on a waiting card", () => {
     vi.setSystemTime(Date.now() + 61_000);
     await press(t, fifth);
     expect(sent).toHaveLength(15);
+  });
+});
+
+describe("searching from a purchase request", () => {
+  const search = (t: T, term: string, who: string | null = "ann") =>
+    (who ? t.withIdentity(as(who)) : t).action(api.storeSearch.everyStore, { term });
+  const ok = (store: string) => ({ store, status: "ok", products: [found(store)] });
+
+  test("asks every store for the words in the box, and nothing more", async () => {
+    const t = setup();
+    await seat(t);
+    const sent = stores();
+    expect(await search(t, "  Vulcan   thermostat ")).toEqual([ok("homedepot"), ok("lowes"), ok("amazon")]);
+    expect(sent).toEqual(
+      ["homedepot", "lowes", "amazon"].map((store) => ({ query: "Vulcan thermostat", store })),
+    );
+  });
+
+  test("sends nothing for a link, an email, or someone without a seat", async () => {
+    const t = setup();
+    const sent = stores();
+    await expect(search(t, "Vulcan thermostat")).rejects.toThrow("does not have access");
+    await expect(search(t, "Vulcan thermostat", null)).rejects.toThrow("Sign in");
+    await seat(t);
+    for (const term of ["https://www.lowes.com/pd/1000", "ann@example.test", "x"]) {
+      await expect(search(t, term)).rejects.toThrow();
+    }
+    expect(sent).toEqual([]);
+  });
+
+  test("a store that fails is named as failed, and the others still count", async () => {
+    const t = setup();
+    await seat(t);
+    stores((store) => (store === "lowes" ? new Response("busy", { status: 503 }) : answers(store)));
+    expect(await search(t, "Vulcan thermostat")).toEqual([
+      ok("homedepot"),
+      { store: "lowes", status: "failed" },
+      ok("amazon"),
+    ]);
+  });
+
+  test("says so when no store answers", async () => {
+    const t = setup();
+    await seat(t);
+    stores(() => new Response("busy", { status: 503 }));
+    await expect(search(t, "Vulcan thermostat")).rejects.toThrow("None of the stores answered. Try again in a minute.");
+  });
+
+  test("counts one search for each store, against the same limit as the chat", async () => {
+    const t = setup();
+    await seat(t);
+    const sent = stores();
+    await press(t, await waitingChat(t));
+    for (let i = 0; i < 3; i += 1) await search(t, "Vulcan thermostat");
+    await expect(search(t, "Vulcan thermostat")).rejects.toThrow("Too many searches. Please wait a minute.");
+    expect(sent).toHaveLength(12);
   });
 });
 

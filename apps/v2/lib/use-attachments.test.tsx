@@ -16,7 +16,7 @@ let active = false;
 let uploadUrl: () => Promise<string>;
 let readDocument: () => Promise<unknown>;
 let openImage: () => Promise<unknown>;
-const convex = await import("convex/react");
+const convex = { ...(await import("convex/react")) };
 const standIn = (ref: unknown) =>
   getFunctionName(ref as never) === "messages:generateAttachmentUploadUrl"
     ? () => uploadUrl()
@@ -107,9 +107,9 @@ let tray: Tray;
 let locked: boolean;
 let toasts: Toast[];
 let leave: () => void;
-/** Shows the composer with the files of one question. */
-let ask: (question: string) => void;
-function Composer({ owner, onRender }: { owner: string; onRender: (tray: Tray, toasts: Toast[]) => void }) {
+/** Shows the composer with one question, or on a page that asks nothing. */
+let ask: (question?: string) => void;
+function Composer({ owner, onRender }: { owner?: string; onRender: (tray: Tray, toasts: Toast[]) => void }) {
   onRender(useAttachments({ owner, direct: locked }), useToasts());
   return null;
 }
@@ -264,6 +264,28 @@ describe("leaving the page", () => {
     expect(await sending).toBe("held");
     after();
     expect(UploadRequest.sent["one.txt"].state).toBe("stopped");
+  });
+});
+
+describe("a look at a page that asks nothing", () => {
+  test("leaves a question's files where they were", async () => {
+    await attach(photo, note("one.txt"));
+    await lands("plate.png", "s1");
+    const preview = chip("plate.png")!.previewUrl!;
+    ask();
+    await lands("one.txt", "s2");
+    ask("q1");
+    expect(inTray()).toEqual(["plate.png", "one.txt"]);
+    expect(await opens(preview)).toBe(true);
+    expect(ids(await tray.resolve())).toEqual(["s1", "s2"]);
+  });
+
+  test("doesn't pass them on to the next question", async () => {
+    await attach(photo);
+    ask();
+    ask("q2");
+    expect(inTray()).toEqual([]);
+    expect(UploadRequest.sent["plate.png"].state).toBe("stopped");
   });
 });
 

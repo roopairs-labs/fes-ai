@@ -65,6 +65,11 @@ describe("Alto-Shaam", () => {
     });
   });
 
+  test("links to the page with the map, not to the data behind it", async () => {
+    const rows = normalizeAltoShaam(parseAltoShaam(await json("alto-shaam-getdata.json")), SEEN_AT);
+    expect([...new Set(rows.map((r) => r.sourceUrl))]).toEqual(["https://www.alto-shaam.com/en/how-to-buy"]);
+  });
+
   test("sends the page's POST with the XHR header", async () => {
     const { transport, seen } = fixtureTransport();
     await createConnectorClient({ transport, sleep: noSleep }).run("alto-shaam", {
@@ -79,11 +84,7 @@ describe("Alto-Shaam", () => {
 
 describe("True", () => {
   test("decodes names and carries True's published program in the label", async () => {
-    const rows = normalizeTrue(
-      parseTrueStoreSearch(await json("true-store-search.json")),
-      SEEN_AT,
-      "https://example.test",
-    );
+    const rows = normalizeTrue(parseTrueStoreSearch(await json("true-store-search.json")), SEEN_AT);
     expect(rows.map((r) => r.name)).toEqual([
       "Apex Ref. Corp. DBA PELCO Distributor/Sales & Service",
       "East Bay Refrigeration (Hayward)",
@@ -93,6 +94,12 @@ describe("True", () => {
       address: "2430 Sprig Court Suite #E & #F, Concord, CA 94520",
       evidenceLabel: "Listed by True (Ice Preferred)",
     });
+  });
+
+  test("links to the locator's page, not to the search behind it", async () => {
+    const { transport } = fixtureTransport();
+    const { results } = await createConnectorClient({ transport, sleep: noSleep }).run("true-mfg", { lat: 37.7593, lng: -122.4836 });
+    expect([...new Set(results.map((r) => r.sourceUrl))]).toEqual(["https://www.truemfg.com/support/service-locator/"]);
   });
 
   test("asks the locator for the search point and radius in miles", async () => {

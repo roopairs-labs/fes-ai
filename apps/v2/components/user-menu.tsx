@@ -1,6 +1,6 @@
 "use client";
 
-import { useClerk, useUser } from "@clerk/nextjs";
+import { useUser } from "@clerk/nextjs";
 import Link from "next/link";
 import {
   IconCreditCardFilled,
@@ -10,7 +10,6 @@ import {
   IconSettingsFilled,
   IconSunFilled,
 } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import {
   DropdownMenuContent,
@@ -22,12 +21,14 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useCustomer } from "@/lib/billing";
 import {
   formatFreeMessagesLeft,
   formatResetsIn,
   type UsageSummary,
 } from "@/lib/plan";
 import { useCachedUsage } from "@/lib/usage-cache";
+import { useSignOut } from "@/lib/team-context";
 import { useTheme, type Theme } from "@/lib/theme";
 import { useFreeTierStatus } from "@/lib/use-free-tier";
 import { useView } from "@/lib/view";
@@ -130,7 +131,7 @@ export function UserMenuContent({
   /** False on a deployment without billing: free messages, no plans. */
   billing?: boolean;
 }) {
-  const { signOut } = useClerk();
+  const signOut = useSignOut();
   const { theme, setTheme } = useTheme();
   const { openSettings } = useView();
   /* Read with the menu closed, so the count is there when it opens. */
@@ -150,7 +151,7 @@ export function UserMenuContent({
       {billing ? (
         <PlanUsage />
       ) : (
-        freeTier?.active && (
+        freeTier?.active && freeTier.dailyLimit > 0 && (
           <MenuTop>
             <FreeMessagesMeter freeTier={freeTier} />
           </MenuTop>
@@ -196,12 +197,7 @@ export function UserMenuContent({
 
       <DropdownMenuSeparator />
 
-      <DropdownMenuItem
-        className={ITEM}
-        onClick={() => {
-          void signOut();
-        }}
-      >
+      <DropdownMenuItem className={ITEM} onClick={signOut}>
         <IconLogout size={15} className={ICON} />
         Log out
       </DropdownMenuItem>

@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction } from "convex/react";
 import { IconArrowLeft, IconKeyFilled, IconTool } from "@tabler/icons-react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
-import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { IntegrationLogo } from "@/components/integration-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +16,8 @@ import {
 } from "@/lib/integrations-data";
 import { useModelAccess } from "@/lib/model-access";
 import { ensureInstalled, needsSignInFlow } from "@/lib/store-install";
+import { useLatched } from "@/lib/use-latched";
+import { useOpening } from "@/lib/use-opening";
 import { useView } from "@/lib/view";
 import {
   CopyLinkButton,
@@ -36,16 +37,35 @@ import {
    inline on the step they belong to, never in a toast you might miss. */
 type Step = "details" | "apiKey" | "oauth" | "done";
 
+type WindowProps = {
+  onClose: () => void;
+  /** Signed-out mode: set to intercept installs with the sign-in modal. */
+  onRequireAuth?: () => void;
+};
+
+/** Every opening gets a window of its own. An app can take seconds to answer,
+ *  and an answer that comes after its window was closed must not show up in
+ *  the next app's. */
 export function IntegrationInstallModal({
   integration,
+  ...props
+}: WindowProps & { integration: StoreIntegration | null }) {
+  // The exit animation still shows the listing after the caller nulls it.
+  const listing = useLatched(integration);
+  const opening = useOpening(integration?.id ?? null);
+  return (
+    listing && (
+      <InstallWindow key={opening} listing={listing} open={integration !== null} {...props} />
+    )
+  );
+}
+
+function InstallWindow({
+  listing,
+  open,
   onClose,
-  /** Signed-out mode: set to intercept installs with the sign-in modal. */
   onRequireAuth,
-}: {
-  integration: StoreIntegration | null;
-  onClose: () => void;
-  onRequireAuth?: () => void;
-}) {
+}: WindowProps & { listing: StoreIntegration; open: boolean }) {
   const install = useAction(api.integrationStore.install);
   const startOAuth = useAction(api.mcpOAuthFlow.startOAuth);
   const startComposio = useAction(api.integrationStore.startComposioConnect);
@@ -56,57 +76,53 @@ export function IntegrationInstallModal({
   const [step, setStep] = useState<Step>("details");
   const [busy, setBusy] = useState(false);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
-  const [serverId, setServerId] = useState<Id<"mcpServers"> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const open = integration !== null;
-  /* The dialog's exit animation still shows content after the caller nulls
-     the listing — latch the last one so the card never blanks mid-close.
-     Latched on commit, not during render: the latch is only ever read once
-     `integration` has gone null, which is at least a commit later, so an
-     effect is early enough — and a render React discards can't leave the
-     wrong listing behind to flash on the way out. */
-  const lastRef = useRef<StoreIntegration | null>(null);
-  useEffect(() => {
-    if (integration) lastRef.current = integration;
-  }, [integration]);
-  const listing = integration ?? lastRef.current;
-
-  // Fresh slate whenever a different listing opens.
-  useEffect(() => {
-    if (!open) return;
-    setStep("details");
-    setBusy(false);
-    setSecrets({});
-    setServerId(null);
-    setError(null);
-  }, [open, integration?.id]);
-
   // The OAuth popup posts back through its opener; while the waiting step
-  // is up, that message is ours.
+  // is up, that message is ours. It's only needed for what went wrong: once
+  // the sign-in worked, the listing itself turns connected.
   useOAuthResult(({ ok, error: message }) => {
-    if (step !== "oauth") return;
-    if (ok) setStep("done");
-    else setError(message ?? "The sign-in didn't finish. Try again.");
+    if (step !== "oauth" || ok) return;
+    setError(message ?? "The sign-in didn't finish. Try again.");
   });
 
-  const beginOAuth = useCallback(
-    async (id: Id<"mcpServers">) => {
-      setError(null);
-      // Composio-backed listings sign in through Composio's hosted link
-      // flow; everything else runs MCP-spec OAuth. Same popup, same
-      // callback dialect.
-      await openAuthPopup(async () =>
-        listing?.composioConnect
+  const connected = listing.installedConnected;
+  useEffect(() => {
+    if (connected) setStep((current) => (current === "oauth" ? "done" : current));
+  }, [connected]);
+
+  const signIn = async () => {
+    setError(null);
+    setBusy(true);
+    setStep("oauth");
+    let added = false;
+    try {
+      const opened = await openAuthPopup(async () => {
+        const id = await ensureInstalled(listing, { install, reconnect });
+        added = true;
+        // Composio-backed listings sign in through Composio's hosted link
+        // flow; everything else runs MCP-spec OAuth. Same popup, same
+        // callback dialect.
+        return listing.composioConnect
           ? (await startComposio({ id })).redirectUrl
-          : (await startOAuth({ id })).authorizationUrl,
+          : (await startOAuth({ id })).authorizationUrl;
+      });
+      if (!opened) setError("The sign-in window was closed.");
+    } catch (cause) {
+      if (!added) setStep("details");
+      setError(
+        errorText(
+          cause,
+          added ? "Couldn't start the sign-in. Try again." : "Couldn't install that. Try again.",
+        ),
       );
-    },
-    [listing, startOAuth, startComposio],
-  );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const onInstall = async () => {
-    if (!listing || busy) return;
+    if (busy) return;
     if (onRequireAuth) {
       onRequireAuth();
       return;
@@ -116,21 +132,11 @@ export function IntegrationInstallModal({
       setStep("apiKey");
       return;
     }
+    if (needsSignInFlow(listing)) return signIn();
     setBusy(true);
     try {
-      const id = await ensureInstalled(listing, { install, reconnect });
-      if (needsSignInFlow(listing)) {
-        setServerId(id);
-        setStep("oauth");
-        // A failed launch surfaces on the waiting step, where retry lives.
-        try {
-          await beginOAuth(id);
-        } catch (cause) {
-          setError(errorText(cause, "Couldn't start the sign-in. Try again."));
-        }
-      } else {
-        setStep("done");
-      }
+      await ensureInstalled(listing, { install, reconnect });
+      setStep("done");
     } catch (cause) {
       setError(errorText(cause, "Couldn't install that. Try again."));
     } finally {
@@ -139,7 +145,7 @@ export function IntegrationInstallModal({
   };
 
   const onSubmitSecrets = async () => {
-    if (!listing || busy) return;
+    if (busy) return;
     const filled = listing.authFields.map((field) => ({
       key: field.key,
       value: (secrets[field.key] ?? "").trim(),
@@ -159,8 +165,6 @@ export function IntegrationInstallModal({
       setBusy(false);
     }
   };
-
-  if (!listing) return null;
 
   const installed = listing.installedConnected;
   // An install that never finished connecting: offer to pick it up.
@@ -313,7 +317,7 @@ export function IntegrationInstallModal({
               </label>
             ))}
             {error && (
-              <p className="text-[12.5px] break-words text-destructive">
+              <p role="alert" className="text-[12.5px] break-words text-destructive">
                 {error}
               </p>
             )}
@@ -358,20 +362,7 @@ export function IntegrationInstallModal({
               <p className="mt-1.5 max-w-xs break-words text-[13px] leading-relaxed text-muted-foreground">
                 {error}
               </p>
-              <Button
-                className="mt-5 h-10 w-full"
-                onClick={() => {
-                  if (serverId)
-                    void beginOAuth(serverId).catch((cause: unknown) =>
-                      setError(
-                        errorText(
-                          cause,
-                          "Couldn't start the sign-in. Try again.",
-                        ),
-                      ),
-                    );
-                }}
-              >
+              <Button className="mt-5 h-10 w-full" onClick={() => void signIn()}>
                 Try signing in again
               </Button>
             </>
@@ -384,9 +375,16 @@ export function IntegrationInstallModal({
                 Waiting for you to sign in
               </h2>
               <p className="mt-1.5 max-w-xs break-words text-[13px] leading-relaxed text-muted-foreground">
-                Finish connecting {listing.name} in the popup window. We'll take
-                it from there.
+                Finish connecting {listing.name} in the window that opened.
               </p>
+              <Button
+                variant="secondary"
+                className="mt-5 h-10 w-full"
+                disabled={busy}
+                onClick={() => void signIn()}
+              >
+                Open the window again
+              </Button>
             </>
           )}
         </div>

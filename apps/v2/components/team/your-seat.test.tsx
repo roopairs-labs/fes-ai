@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { TeamMemberRow } from "@/lib/team-access";
-import { LEAVE_BLOCK_COPY, type SeatActor } from "@/lib/workspace-seat";
+import { HAND_OVER_FIRST, ONLY_ONE_HERE, type SeatActor } from "@/lib/workspace-seat";
 import { YourSeat } from "./your-seat";
 
 const OWNER: TeamMemberRow = { membershipId: "m1", userId: "ann", email: "ann@acme.test", name: "Ann", role: "owner" };
@@ -19,49 +19,40 @@ function seat(actor: SeatActor, members: TeamMemberRow[]) {
       mode="invite_only"
       members={members}
       actor={actor}
-      onMakeOwner={async () => {}}
       onLeave={async () => {}}
     />,
   );
   const leave = /<button[^>]*>Leave<\/button>/.exec(markup)?.[0] ?? "";
   return {
-    markup,
     text: markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " "),
-    offersOwnership: markup.includes('aria-label="Person to make an owner"'),
     leaveShown: leave !== "",
     leaveDisabled: / disabled=""/.test(leave),
   };
 }
 
 describe("your place in the workspace", () => {
-  test("the only owner is told to hand over first, and can pick any teammate", () => {
+  test("the only owner is told to hand over first", () => {
     const out = seat({ userId: "ann", role: "owner" }, [OWNER, ADMIN, MEMBER]);
-    expect(out.offersOwnership).toBe(true);
-    expect(out.markup).toContain('value="m3"');
-    expect(out.markup).toContain('value="m4"');
-    expect(out.markup).not.toContain('value="m1"');
     expect(out.leaveDisabled).toBe(true);
-    expect(out.text).toContain(LEAVE_BLOCK_COPY.only_owner);
+    expect(out.text).toContain(HAND_OVER_FIRST);
   });
 
   test("with a second owner, an owner can leave", () => {
     const out = seat({ userId: "ann", role: "owner" }, [OWNER, SECOND_OWNER]);
     expect(out.leaveShown).toBe(true);
     expect(out.leaveDisabled).toBe(false);
-    expect(out.offersOwnership).toBe(false); // everyone else already owns it
   });
 
-  test("an owner with no teammates can't leave and is told why", () => {
+  test("an owner with no teammates can leave, and is told that nobody can open it after that", () => {
     const out = seat({ userId: "ann", role: "owner" }, [OWNER]);
-    expect(out.offersOwnership).toBe(false);
-    expect(out.leaveDisabled).toBe(true);
-    expect(out.text).toContain(LEAVE_BLOCK_COPY.only_person);
+    expect(out.leaveShown).toBe(true);
+    expect(out.leaveDisabled).toBe(false);
+    expect(out.text).toContain(ONLY_ONE_HERE);
   });
 
-  test("admins and members can leave but never hand out ownership", () => {
+  test("admins and members can leave", () => {
     for (const actor of [ADMIN, MEMBER]) {
       const out = seat(actor, [OWNER, ADMIN, MEMBER]);
-      expect(out.offersOwnership).toBe(false);
       expect(out.leaveShown).toBe(true);
       expect(out.leaveDisabled).toBe(false);
       expect(out.text).toContain("including your own chats. To come back, you need a new invite.");

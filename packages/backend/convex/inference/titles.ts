@@ -1,11 +1,10 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { Autumn } from "autumn-js";
 
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { THREAD_TITLE_SYSTEM_PROMPT } from "../prompts";
-import { hasUsageBalance } from "./billing";
+import { mayRunFreeJob } from "../freeTier/jobs";
 import { resolveOpenRouterKey } from "../modelKeys/resolve";
 import { captureAiGeneration } from "../posthog";
 import { APP_NAME, siteUrl } from "../site";
@@ -15,6 +14,7 @@ import {
   tracedGeneration,
   tracedGenerateText,
 } from "../braintrust";
+import { wholeText } from "./wholeText";
 
 export const TITLE_MODEL_ID = "google/gemini-2.5-flash-lite";
 const TITLE_TIMEOUT_MS = 30 * 1000;
@@ -32,7 +32,7 @@ export function sanitizeTitle(raw: string) {
   cleaned = cleaned.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ");
   cleaned = cleaned.replace(/[.!?…]+$/g, "").trim();
   if (cleaned.length > TITLE_MAX_CHARS) {
-    cleaned = `${cleaned.slice(0, TITLE_MAX_CHARS - 1).trimEnd()}…`;
+    cleaned = `${wholeText(cleaned.slice(0, TITLE_MAX_CHARS - 1)).trimEnd()}…`;
   }
   return cleaned;
 }
@@ -77,55 +77,45 @@ async function setThreadTitle({
 /**
  * One shot at the title model, shared by every naming path.
  *
- * Returns a sanitized title, or `null` when we couldn't get one — no key, no
- * budget, nothing to summarize, or the model fell over. Callers decide what a
- * miss means: a brand-new thread falls back to the user's prompt, a
- * regeneration keeps the title it already had.
- *
- * `customerId` is for callers that know who they're working for. Scheduled
- * actions carry no auth identity, so without it the balance gate can't run.
+ * Returns a sanitized title, or `null` when we couldn't get one — no key, the
+ * shared key's daily limit, nothing to summarize, or the model fell over.
+ * Callers decide what a miss means: a brand-new thread falls back to the
+ * user's prompt, a regeneration keeps the title it already had.
  */
 export async function requestTitleFromModel({
   ctx,
   threadId,
+  userId,
   system,
   prompt,
   eventName,
-  customerId,
   access,
 }: {
   ctx: ActionCtx;
   threadId: Id<"threads">;
+  /** The thread's owner. */
+  userId: string;
   system: string;
   prompt: string;
   eventName: string;
-  customerId?: string;
   /** The thread owner's access, re-read right before each request. */
   access: AccessGate;
 }): Promise<string | null> {
-  const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
-  const identity = await ctx.auth.getUserIdentity();
-  const billableUserId = customerId ?? identity?.subject ?? null;
-
   // The thread owner's own key when they've added one, so titles work on a
   // deployment without OPENROUTER_API_KEY (modelKeys/resolve.ts).
-  const openRouterKey = await resolveOpenRouterKey(ctx, billableUserId);
+  const openRouterKey = await resolveOpenRouterKey(ctx, userId);
   if (!openRouterKey.ok) return null;
   const openRouterApiKey = openRouterKey.apiKey;
 
-  if (autumnSecretKey && billableUserId) {
-    const autumn = new Autumn({ secretKey: autumnSecretKey });
-    // Generate a title only when there's budget in either bucket to cover it.
-    const allowed = await hasUsageBalance({
-      autumn,
-      customerId: billableUserId,
-    });
-    if (!allowed) return null;
-  }
-
-  const trimmedPrompt = prompt.trim();
+  const trimmedPrompt = wholeText(prompt.trim());
   if (!trimmedPrompt) return null;
   if (!(await access.allowed())) return null;
+  const allowed = await mayRunFreeJob(ctx, {
+    userId,
+    job: "title",
+    keySource: openRouterKey.source,
+  });
+  if (!allowed) return null;
 
   try {
     console.log("Thread title generation started.", {
@@ -141,11 +131,10 @@ export async function requestTitleFromModel({
     });
     const model = openRouter.chat(TITLE_MODEL_ID);
 
-    const titleUserId = billableUserId ?? "system";
     const titleStartedAt = Date.now();
     const { text, usage } = await tracedGeneration(
       {
-        userId: titleUserId,
+        userId,
         eventId: `${threadId}:${eventName}`,
         convoId: threadId,
         eventName,
@@ -161,9 +150,10 @@ export async function requestTitleFromModel({
           timeout: TITLE_TIMEOUT_MS,
         }),
     );
+    if (!(await ctx.runQuery(internal.inference.canNameThread, { threadId }))) return null;
 
     await captureAiGeneration({
-      distinctId: titleUserId,
+      distinctId: userId,
       traceId: threadId,
       model: TITLE_MODEL_ID,
       provider: "openrouter",
@@ -181,12 +171,7 @@ export async function requestTitleFromModel({
     });
 
     const cleaned = sanitizeTitle(text);
-    console.log("Thread title generation finished.", {
-      threadId,
-      eventName,
-      rawTitle: text,
-      title: cleaned,
-    });
+    console.log("Thread title generation finished.", { threadId, eventName });
     // The model sometimes hands back the very placeholder we're replacing.
     if (cleaned.toLocaleLowerCase() === TITLE_FALLBACK.toLocaleLowerCase()) {
       return null;
@@ -206,11 +191,13 @@ export async function requestTitleFromModel({
 export async function generateThreadTitleForPrompt({
   ctx,
   threadId,
+  userId,
   prompt,
   access,
 }: {
   ctx: ActionCtx;
   threadId: Id<"threads">;
+  userId: string;
   prompt: string;
   access: AccessGate;
 }) {
@@ -218,6 +205,7 @@ export async function generateThreadTitleForPrompt({
   const title = await requestTitleFromModel({
     ctx,
     threadId,
+    userId,
     system: THREAD_TITLE_SYSTEM_PROMPT,
     prompt: `Message: "${prompt.trim()}"\nTitle:`,
     eventName: "thread_title",

@@ -1,5 +1,7 @@
+import { answerPictures } from "./pictures";
+
 /* OpenRouter's side of a chat: replies a test wrote, streamed the way
-   OpenRouter streams them. */
+   OpenRouter streams them. It also says whether a key works. */
 
 export type Step =
   /** Text for the person to read. */
@@ -30,7 +32,10 @@ type ChatRequest = {
 };
 
 export async function answerModel(request: Request): Promise<Response> {
-  if (new URL(request.url).pathname !== "/api/v1/chat/completions") return refusal(404, "No stand-in for this.");
+  const { pathname } = new URL(request.url);
+  if (pathname === "/api/v1/key") return checkKey(request.headers.get("authorization") ?? "");
+  if (pathname === "/api/v1/images") return answerPictures(request);
+  if (pathname !== "/api/v1/chat/completions") return refusal(404, "No stand-in for this.");
 
   const { model, stream, messages }: ChatRequest = await request.json();
   const asked = messages.findLastIndex(({ role }) => role === "user");
@@ -46,6 +51,14 @@ export async function answerModel(request: Request): Promise<Response> {
 
   const step = messages.slice(asked + 1).filter(({ role }) => role === "assistant").length;
   return play(model, reply?.steps[step] ?? { text: "No test wrote a reply to this message." });
+}
+
+/** A made-up key says how it fares: one with "refused" in it is turned down,
+ *  one with "outage" gets no real answer, and any other works. */
+function checkKey(key: string): Response {
+  if (key.includes("refused")) return refusal(401, "User not found.");
+  if (key.includes("outage")) return refusal(503, "OpenRouter is down.");
+  return Response.json({ data: { label: "e2e" } });
 }
 
 function play(model: string, step: Step): Response {

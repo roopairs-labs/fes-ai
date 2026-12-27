@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { IconPlus } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import { Button } from "@/components/ui/button";
+import { useCustomer } from "@/lib/billing";
+import { billingAnswer, chargeCard, UnconfirmedError } from "@/lib/billing-answer";
 import {
   clampTopupAmount,
   EXTRA_USAGE_FEATURE_ID,
@@ -54,14 +55,25 @@ export function TopUpCard() {
 
   const finishAttach = async (value: number) => {
     setBusy(true);
+    let charge: "done" | "paying";
     try {
-      await attach({
-        productId: EXTRA_USAGE_PRODUCT_ID,
-        options: [{ featureId: EXTRA_USAGE_FEATURE_ID, quantity: value }],
-      });
-    } catch {
-      // The charge itself failed — safe to let the user retry.
-      showToast("Couldn't add extra usage. Try again.");
+      charge = await chargeCard(
+        attach({
+          productId: EXTRA_USAGE_PRODUCT_ID,
+          options: [{ featureId: EXTRA_USAGE_FEATURE_ID, quantity: value }],
+        }),
+      );
+    } catch (error) {
+      showToast(
+        error instanceof UnconfirmedError
+          ? "Payment unconfirmed. Check your balance."
+          : "Couldn't add extra usage. Try again.",
+      );
+      await refetch();
+      setBusy(false);
+      return;
+    }
+    if (charge === "paying") {
       setBusy(false);
       return;
     }
@@ -81,11 +93,12 @@ export function TopUpCard() {
     if (busy || !customValid) return;
     setBusy(true);
     try {
-      const result = await checkout({
-        productId: EXTRA_USAGE_PRODUCT_ID,
-        options: [{ featureId: EXTRA_USAGE_FEATURE_ID, quantity: amount }],
-      });
-      const url = (result as { data?: { url?: string | null } })?.data?.url;
+      const { url } = await billingAnswer(
+        checkout({
+          productId: EXTRA_USAGE_PRODUCT_ID,
+          options: [{ featureId: EXTRA_USAGE_FEATURE_ID, quantity: amount }],
+        }),
+      );
       if (url) {
         window.location.href = url;
         return;

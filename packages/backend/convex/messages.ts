@@ -10,6 +10,7 @@ import { components, internal } from "./_generated/api";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
 import { isCurrentAttempt } from "./inference/replyAttempt";
+import { wholeText } from "./inference/wholeText";
 import { isApproved } from "./integrationListing";
 import { settleIfJobDies } from "./jobWatch";
 import { drainQueuedMessages } from "./messageQueue";
@@ -68,7 +69,7 @@ const persistentTextStreaming = new PersistentTextStreaming(
 
 function titlePromptInput(content: string) {
   const normalized = content.replace(/\s+/g, " ").trim();
-  return normalized.slice(0, TITLE_INPUT_MAX_CHARS);
+  return wholeText(normalized.slice(0, TITLE_INPUT_MAX_CHARS));
 }
 
 function sanitizeTitle(raw: string) {
@@ -689,6 +690,9 @@ export const sendUserMessage = mutationGeneric({
      *  `sending` flag stops that one. Optional: older tabs send none and
      *  behave as before. */
     clientSendId: v.optional(v.string()),
+    /** The person wrote this in the message box (messages.typed). Left out
+     *  for an answer to a form, and by older tabs. */
+    typed: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
@@ -702,6 +706,7 @@ export const sendUserMessage = mutationGeneric({
       incognito,
       agentId,
       clientSendId,
+      typed,
     },
   ) => {
     const userId = await getCurrentUserId(ctx);
@@ -811,12 +816,12 @@ export const sendUserMessage = mutationGeneric({
         model,
         userName: await displayNameFromIdentity(ctx),
         now,
-        ...(clientSendId ? { sentAs: { clientSendId } } : {}),
+        sentAs: { clientSendId, typed },
       },
     );
 
     if (scheduleTitleFor !== null) {
-      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.replyJobs.generateThreadTitle, {
         threadId: resolvedThreadId,
         prompt: scheduleTitleFor,
       });
@@ -917,7 +922,7 @@ export const updateUserMessage = mutationGeneric({
         titleStatus: "generating",
         updatedAt: now,
       });
-      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.replyJobs.generateThreadTitle, {
         threadId,
         prompt: titlePrompt,
       });

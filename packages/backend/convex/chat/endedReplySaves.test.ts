@@ -35,6 +35,15 @@ const UNFINISHED: MessagePhase[] = [
   { kind: "document", op: "create", pending: true },
   { kind: "html", op: "create", mode: "inline", pending: true },
   { kind: "fes_listings", toolCallId: "call_1", pending: true },
+  {
+    kind: "fes_products",
+    toolCallId: "call_2",
+    fes: {
+      tool: "search_stores",
+      input: { term: "fan motor", quantity: 1 },
+      output: { status: "searched", stores: [], searchedAt: "2026-12-27T08:00:00.000Z" },
+    },
+  },
 ];
 
 type Reply = { status: "streaming" | "stopped" | "complete" | "error"; streamId?: string };
@@ -48,6 +57,15 @@ async function chatWith(reply: Reply) {
   const ids = await t.run(async (ctx) => {
     const at = { createdAt: 1, updatedAt: 1 };
     const threadId = await ctx.db.insert("threads", { userId: "bob", title: "Cooler", ...at });
+    const workspaceId = await ctx.db.insert("workspaces", { name: "Bob's", ownerUserId: "bob", createdAt: 1 });
+    await ctx.db.insert("memberships", {
+      workspaceId,
+      userId: "bob",
+      email: "bob@example.com",
+      role: "owner",
+      status: "active",
+      ...at,
+    });
     const madeByBob = { threadId, userId: "bob", title: "", content: "Check the fan first.", updatedAt: 1 };
     const documentId = await ctx.db.insert("documents", madeByBob);
     const htmlId = await ctx.db.insert("htmlArtifacts", { ...madeByBob, kind: "inline", status: "streaming" });
@@ -143,6 +161,14 @@ const SAVES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   "inference:setAssistantStats": () => ({ outputTokens: 5 }),
   "inference:setAssistantStatus": () => ({ status: "streaming", content: "It started again." }),
   "inference:storeGeneratedImage": () => ({ bytes: new TextEncoder().encode("png").buffer, contentType: "image/png" }),
+  "storeSearch/claim:answered": () => ({ userId: "bob", toolCallId: "call_2", stores: [{ store: "lowes", status: "failed" }] }),
+  "storeSearch/claim:forReply": () => ({
+    userId: "bob",
+    toolCallId: "call_3",
+    contentOffset: 0,
+    product: "door gasket",
+    quantity: 1,
+  }),
 };
 
 /** These still go through for a reply's own run after it has ended. They
@@ -178,9 +204,12 @@ const NOT_A_TURN_SAVE: Record<string, string> = {
   "usageLedger:openCharge": "a charge for work already done",
 };
 
+type How = { namesItsRun?: boolean; deleted?: boolean };
+
 /** What one save does to `reply` when the turn behind OWN_RUN makes it. */
-async function tryOne(name: string, reply: Reply, namesItsRun = true) {
+async function tryOne(name: string, reply: Reply, { namesItsRun = true, deleted = false }: How = {}) {
   const { t, ids, saved } = await chatWith(reply);
+  if (deleted) await t.run((ctx) => ctx.db.delete(ids.assistantId));
   const before = await saved();
   const run = name === "inference:finalizeLastPendingImage" ? "expectedStreamId" : "streamId";
   const message = name === "html:createStreamingHtml" ? "createdByMessageId" : "assistantId";
@@ -190,13 +219,16 @@ async function tryOne(name: string, reply: Reply, namesItsRun = true) {
       ...(namesItsRun ? { [run]: OWN_RUN } : {}),
       ...SAVES[name]!(ids),
     })
-    .catch((error: Error) => expect(error.message, name).toContain("This reply has ended."));
+    .catch((error: Error) => {
+      // Without its reply, a save may fail however it likes.
+      if (!deleted) expect(error.message, name).toContain("This reply has ended.");
+    });
   return { before, after: await saved() };
 }
 type Tried = Awaited<ReturnType<typeof tryOne>>;
 
 /** The saves that did something they shouldn't have. */
-async function offenders(names: string[], wrong: (tried: Tried, name: string) => boolean, ...how: [Reply, boolean?]) {
+async function offenders(names: string[], wrong: (tried: Tried, name: string) => boolean, ...how: [Reply, How?]) {
   const found: string[] = [];
   for (const name of names) if (wrong(await tryOne(name, ...how), name)) found.push(name);
   return found;
@@ -238,10 +270,14 @@ test.each([
   expect(await offenders(Object.keys(SAVES), changed, { status: "streaming", streamId })).toEqual([]);
 });
 
+test("the turn behind a deleted reply changes nothing in the chat", async () => {
+  expect(await offenders(Object.keys(SAVES), changed, { status: "stopped", streamId: OWN_RUN }, { deleted: true })).toEqual([]);
+});
+
 test("a turn from before the release can't undo a Stop either", async () => {
   // It names no run. Starting a picture always did.
   const names = Object.keys(SAVES).filter((name) => name !== "inference:beginImageGeneration");
-  expect(await offenders(names, undoesAnEnding, { status: "stopped", streamId: OWN_RUN }, false)).toEqual([]);
+  expect(await offenders(names, undoesAnEnding, { status: "stopped", streamId: OWN_RUN }, { namesItsRun: false })).toEqual([]);
 });
 
 test("the list has every internal save that names a message", async () => {

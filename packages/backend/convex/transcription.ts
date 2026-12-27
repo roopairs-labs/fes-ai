@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { type ActionCtx } from "./_generated/server";
 import { AI_COST_FEATURE_ID } from "./inference/billing";
+import { mayRunFreeJob } from "./freeTier/jobs";
 import { chargeUsage } from "./usageLedger";
 import { rejectedKeyProblem } from "./modelKeys/rejection";
 import {
@@ -11,6 +12,7 @@ import {
   type ResolvedModelKey,
 } from "./modelKeys/resolve";
 import { action } from "./membership/guard";
+import { callOutbound, OutboundTimeoutError } from "./outbound/call";
 
 /* Dictation. The composer records a clip, drops it in storage, and hands the
    id here; this turns it into text and throws the bytes away. One request to
@@ -25,6 +27,10 @@ const OPENROUTER_TRANSCRIPTIONS_URL =
    before the loading state gets boring, and cheap enough that dictation
    doesn't need its own meter. */
 const TRANSCRIPTION_MODEL = "openai/whisper-large-v3-turbo";
+
+/* OpenRouter gives up on the provider behind it after 60 seconds. This leaves
+   room to hear that from it, and ends a request it goes silent on. */
+const TRANSCRIPTION_TIMEOUT_MS = 90 * 1000;
 
 /* The composer stops recording well before this (see lib/use-voice-input.ts);
    the check here is the backstop for a clip that gets past the UI. */
@@ -71,6 +77,14 @@ function transcriptionFailureMessage(
   return "Voice input couldn't transcribe that. Try again?";
 }
 
+/* MODEL_KEY, because the way out is Settings > Models: the composer offers
+   that button instead of Try again (apps/v2/lib/model-key.ts). */
+const VOICE_LIMIT = {
+  code: "MODEL_KEY",
+  message:
+    "You've reached today's limit for voice input. Add your own OpenRouter key in Settings > Models, or try again tomorrow.",
+};
+
 /** Turn a recorded clip into text. The clip is deleted either way — a
  * dictation is a keystroke, not an attachment, and nothing should outlive the
  * words it became. */
@@ -105,6 +119,13 @@ export const transcribe = action({
         );
       }
 
+      const allowed = await mayRunFreeJob(ctx, {
+        userId: identity.subject,
+        job: "voice",
+        keySource: openRouterKey.source,
+      });
+      if (!allowed) throw new ConvexError(VOICE_LIMIT);
+
       /* Re-wrap rather than forwarding the storage handle straight into the
          multipart body. The blob that comes back out of storage carries
          whatever content type the upload was labelled with, and the one thing
@@ -126,32 +147,43 @@ export const transcribe = action({
          come from; at zero it at least stops embellishing. */
       form.append("temperature", "0");
 
-      const response = await fetch(OPENROUTER_TRANSCRIPTIONS_URL, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${openRouterKey.apiKey}` },
-        body: form,
+      const payload = await callOutbound(
+        "OpenRouter transcription",
+        async (signal) => {
+          const response = await fetch(OPENROUTER_TRANSCRIPTIONS_URL, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${openRouterKey.apiKey}` },
+            body: form,
+            signal,
+          });
+
+          if (!response.ok) {
+            const detail = await response.text().catch(() => "");
+            console.error(
+              `Transcription failed (${response.status}): ${detail.slice(0, 500)}`,
+            );
+            const keyProblem = await rejectedKeyProblem(ctx, {
+              error: response,
+              userId: identity.subject,
+              key: openRouterKey,
+            });
+            if (keyProblem) throw modelKeyError(keyProblem);
+            throw new ConvexError(
+              transcriptionFailureMessage(response.status, openRouterKey.source),
+            );
+          }
+
+          return (await response.json()) as {
+            text?: string;
+            usage?: { cost?: number };
+          };
+        },
+        { timeoutMs: TRANSCRIPTION_TIMEOUT_MS },
+      ).catch((error: unknown) => {
+        if (!(error instanceof OutboundTimeoutError)) throw error;
+        console.error(error.message);
+        throw new ConvexError("Voice input took too long to answer. Try again?");
       });
-
-      if (!response.ok) {
-        const detail = await response.text().catch(() => "");
-        console.error(
-          `Transcription failed (${response.status}): ${detail.slice(0, 500)}`,
-        );
-        const keyProblem = await rejectedKeyProblem(ctx, {
-          error: response,
-          userId: identity.subject,
-          key: openRouterKey,
-        });
-        if (keyProblem) throw modelKeyError(keyProblem);
-        throw new ConvexError(
-          transcriptionFailureMessage(response.status, openRouterKey.source),
-        );
-      }
-
-      const payload = (await response.json()) as {
-        text?: string;
-        usage?: { cost?: number };
-      };
       const text = (payload.text ?? "").trim();
 
       /* Dictation is AI spend like any other, so it draws on `ai_cost` and
@@ -202,7 +234,8 @@ async function billTranscription({
   );
   await chargeUsage(ctx, {
     customerId: userId,
-    idempotencyKey: `transcription:${clip}`,
+    // One key per request: the same clip sent again is paid for again.
+    idempotencyKey: `transcription:${clip}:${crypto.randomUUID()}`,
     feature: AI_COST_FEATURE_ID,
     amount: cost * (multiplierEvent?.multiplier ?? 1),
     source: "transcription",

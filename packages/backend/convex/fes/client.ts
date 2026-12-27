@@ -1,3 +1,4 @@
+import { readTextCapped, ResponseTooLargeError } from "../inference/urlSafety";
 import { callOutbound, isTransientStatus, OutboundTimeoutError } from "../outbound/call";
 import { FES_TOOLS, type FesToolName, type FesToolOutput } from "./schemas";
 
@@ -14,6 +15,8 @@ import { FES_TOOLS, type FesToolName, type FesToolOutput } from "./schemas";
 const PROTOCOL_VERSION = "2025-06-18";
 /** For the whole lookup: the handshake, the answer and any second try. */
 const DEFAULT_TIMEOUT_MS = 10_000;
+/** The most of one answer we read, the same as for a connected app. */
+const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 
 export type FesErrorCode =
   | "not_configured"
@@ -47,9 +50,11 @@ export type FesClientConfig = {
 };
 
 export type FesClient = {
+  /** `stop` ends the lookup early: the signal of the reply waiting for it. */
   call<T extends FesToolName>(
     tool: T,
     args: Record<string, unknown>,
+    stop?: AbortSignal,
   ): Promise<FesToolOutput<T>>;
 };
 
@@ -152,12 +157,18 @@ export function createFesClient(config: FesClientConfig): FesClient {
       /* Reading a body can stall or drop after the headers arrived, and the
          deadline aborts it too, so it fails the same way a fetch does. */
       if (error instanceof FesDirectoryError) throw error;
+      if (error instanceof ResponseTooLargeError) {
+        throw new FesDirectoryError(
+          "bad_response",
+          "FES Directory's answer was too long to read. Try again shortly.",
+        );
+      }
       throw transportError(error, signal);
     }
   };
 
   return {
-    async call(tool, args) {
+    async call(tool, args, stop) {
       try {
         return await callOutbound(
           "FES Directory",
@@ -165,6 +176,7 @@ export function createFesClient(config: FesClientConfig): FesClient {
           {
             timeoutMs,
             retryIf: (error) => error instanceof FesDirectoryError && error.transient,
+            signal: stop,
           },
         );
       } catch (error) {
@@ -253,7 +265,7 @@ async function readRpcMessage(
   response: Response,
   id: number,
 ): Promise<RpcMessage | null> {
-  const body = await response.text();
+  const body = await readTextCapped(response, MAX_ANSWER_BYTES);
   if (!body.trim()) return null;
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("text/event-stream")) {

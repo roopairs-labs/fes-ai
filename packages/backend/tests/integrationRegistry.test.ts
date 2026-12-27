@@ -66,7 +66,7 @@ const app = (over: Partial<LiveIntegration>): LiveIntegration => ({
   name: "Acme",
   description: "Work orders.",
   category: "CMMS and facility",
-  logo: { kind: "icon", icon: "tool" },
+  logo: { file: "acme.svg" },
   source: { from: "vendor", why: "Acme runs its own MCP server." },
   status: "live",
   connect: { kind: "oauth", url: "https://mcp.acme.test/mcp" },

@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "tiptap-markdown";
 import { AnimatePresence, motion } from "motion/react";
 import { IconMessagePlus } from "@tabler/icons-react";
 
+import { DocumentTables } from "@/components/editor/document-table";
 import {
   EditHighlight,
   clearEditHighlight,
@@ -41,7 +41,13 @@ function insertedSpan(prev: string, next: string): string {
 }
 
 /** A floating "add to chat" button anchored to the current text selection. */
-type SelectionAnchor = { top: number; left: number; text: string };
+type SelectionAnchor = {
+  top: number;
+  left: number;
+  /** Under the text, because there was no room above it. */
+  below: boolean;
+  text: string;
+};
 
 /**
  * A TipTap rich-text editor that reads and writes Markdown. Hand it a
@@ -51,6 +57,7 @@ type SelectionAnchor = { top: number; left: number; text: string };
  */
 export function MarkdownEditor({
   value,
+  revision = 0,
   onChange,
   editable = true,
   onEditorReady,
@@ -59,6 +66,8 @@ export function MarkdownEditor({
   onAddSelectionToChat,
 }: {
   value: string;
+  /** Goes up to show `value` again after typing, even if it's the same text. */
+  revision?: number;
   onChange?: (markdown: string) => void;
   editable?: boolean;
   /** Surfaces the editor instance (e.g. so a parent toolbar can export it). */
@@ -85,7 +94,8 @@ export function MarkdownEditor({
   const [selection, setSelection] = useState<SelectionAnchor | null>(null);
 
   /* Position the floating button just above the end of the current
-     selection, in coordinates relative to the editor container. Cleared
+     selection, or just below it when the top of the editor would cut the
+     button off, in coordinates relative to the editor container. Cleared
      when the selection collapses. */
   const refreshSelection = useCallback(
     (editor: Editor) => {
@@ -103,9 +113,12 @@ export function MarkdownEditor({
       }
       const end = editor.view.coordsAtPos(to);
       const box = container.getBoundingClientRect();
+      const above = end.top - box.top - 40;
+      const below = above < 0;
       setSelection({
-        top: end.top - box.top + container.scrollTop - 40,
+        top: container.scrollTop + (below ? end.bottom - box.top + 10 : above),
         left: Math.min(Math.max(end.left - box.left, 12), box.width - 140),
+        below,
         text,
       });
     },
@@ -124,7 +137,7 @@ export function MarkdownEditor({
       /* Markdown `![alt](url)` images round-trip through tiptap-markdown
          once the node is registered. */
       GatedImage,
-      TableKit.configure({ table: { resizable: true } }),
+      DocumentTables,
       InlineMath,
       BlockMath,
       Markdown.configure({
@@ -195,7 +208,7 @@ export function MarkdownEditor({
       cancelAnimationFrame(flashFrame);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [normalized, editor]);
+  }, [normalized, revision, editor]);
 
   useEffect(
     () => () => {
@@ -205,7 +218,9 @@ export function MarkdownEditor({
   );
 
   useEffect(() => {
-    editor?.setEditable(editable);
+    /* Quietly (`false`): TipTap reports this switch as an edit otherwise, and
+       the panel would save text nobody typed over the finished document. */
+    editor?.setEditable(editable, false);
   }, [editable, editor]);
 
   useEffect(() => {
@@ -261,9 +276,9 @@ export function MarkdownEditor({
           {selection && onAddSelectionToChat ? (
             <motion.button
               type="button"
-              initial={{ opacity: 0, y: 4, scale: 0.96 }}
+              initial={{ opacity: 0, y: selection.below ? -4 : 4, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 4, scale: 0.96 }}
+              exit={{ opacity: 0, y: selection.below ? -4 : 4, scale: 0.96 }}
               transition={{ duration: 0.16, ease: [0.22, 0.61, 0.36, 1] }}
               style={{ top: selection.top, left: selection.left }}
               onMouseDown={(e) => e.preventDefault()}

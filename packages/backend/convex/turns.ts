@@ -167,7 +167,7 @@ export async function scheduleAssistantTurn(
     userName,
   }: { streamId: string; userId: string; userName?: string },
 ) {
-  await ctx.scheduler.runAfter(0, internal.inference.runAssistantTurn, {
+  await ctx.scheduler.runAfter(0, internal.replyJobs.runAssistantTurn, {
     streamId,
     userId,
     ...(userName !== undefined ? { userName } : {}),
@@ -196,7 +196,7 @@ export function userMessageRow({
   skillMentions: SkillMention[] | undefined;
   now: number;
   approvalId?: Id<"agentApprovals">;
-  /** The sending tab's id for this send (findSentTurn). */
+  /** What the sending tab said about this send. */
   sentAs?: SentAs;
 }) {
   return {
@@ -216,11 +216,13 @@ export function userMessageRow({
 
 /* ---- send idempotency ------------------------------------------------ */
 
-/** A send's own id from the tab (optional: older tabs send none), and the
- *  queued row it came through, if any. */
+/** A send's own id from the tab (optional: older tabs send none), the queued
+ *  row it came through, if any, and whether the person wrote it in the
+ *  message box (messages.typed). */
 export type SentAs = {
   clientSendId?: string;
   queuedFrom?: Id<"queuedMessages">;
+  typed?: boolean;
 };
 
 /** How long a repeated send id still finds the first send. */
@@ -230,11 +232,10 @@ export const CLIENT_SEND_WINDOW_MS = 10 * 60_000;
 export const CLIENT_SEND_SCAN = 50;
 const CLIENT_SEND_ID_MAX = 64;
 
-export function sentAsFields(sentAs: SentAs | undefined) {
-  if (!sentAs?.clientSendId) return {};
+export function sentAsFields({ clientSendId, queuedFrom, typed }: SentAs = {}) {
   return {
-    clientSendId: sentAs.clientSendId,
-    ...(sentAs.queuedFrom ? { queuedFrom: sentAs.queuedFrom } : {}),
+    ...(clientSendId ? { clientSendId, ...(queuedFrom ? { queuedFrom } : {}) } : {}),
+    ...(typed ? { typed } : {}),
   };
 }
 
@@ -347,7 +348,7 @@ export async function appendUserTurn(
     /** True when the row comes from an existing one (a queued turn) whose
      *  size the caller already checked. */
     copied?: boolean;
-    /** The sending tab's id for this send (findSentTurn). */
+    /** What the sending tab said about this send. */
     sentAs?: SentAs;
   },
 ) {
@@ -378,6 +379,8 @@ export async function appendUserTurn(
     createdAt: now + 1,
     updatedAt: now + 1,
     status,
+    // Starts the watchdog's clock (streamWatchdog.ts); the turn keeps it going.
+    heartbeatAt: now,
     phases: [],
     streamId,
     model,

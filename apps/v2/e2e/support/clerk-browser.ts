@@ -13,7 +13,8 @@ export function clerkScript(): string {
   return `(${clerkInPage})(${JSON.stringify(OUTSIDE_URL)}, ${JSON.stringify(PERSON_COOKIE)})`;
 }
 
-type Resources = { client: object; session: object | null; user: object | null; organization: null };
+/** Clerk leaves out the session and the person while it signs someone out. */
+type Resources = { client: object; session?: object | null; user?: object | null; organization: null };
 
 /** Runs in the page. It has the parts of `window.Clerk` that the app and
  *  @clerk/nextjs read. Opening any page with `?as=owner` (or admin, member,
@@ -25,6 +26,7 @@ function clerkInPage(outside: string, cookie: string) {
   const signedOut: Resources = { client: {}, session: null, user: null, organization: null };
   const signIn = { signIn: {}, errors: {}, fetchStatus: "idle" };
   const signUp = { signUp: {}, errors: {}, fetchStatus: "idle" };
+  const listeners = new Set<(resources: Resources) => void>();
 
   function signedIn(person: Person): Resources {
     const session = {
@@ -33,7 +35,11 @@ function clerkInPage(outside: string, cookie: string) {
       lastActiveToken: { jwt: { claims: { sub: person.id, aud: "convex" } } },
       getToken: async () => (await fetch(`${outside}/token?user=${person.id}`)).text(),
     };
-    const user = {
+    return { client: {}, session, user: userOf(person), organization: null };
+  }
+
+  function userOf(person: Person) {
+    return {
       id: person.id,
       firstName: person.firstName,
       lastName: person.lastName,
@@ -42,8 +48,23 @@ function clerkInPage(outside: string, cookie: string) {
       imageUrl: "",
       primaryEmailAddress: { emailAddress: person.email },
       createdAt: new Date(),
+      async update(names: { firstName?: string; lastName?: string }) {
+        const response = await fetch(`${outside}/names`, { method: "POST", body: JSON.stringify(names) });
+        if (!response.ok) throw await response.json();
+        remember(Object.assign(person, names));
+        show({ ...clerk.__internal_lastEmittedResources, user: userOf(person) });
+      },
     };
-    return { client: {}, session, user, organization: null };
+  }
+
+  function remember(person: Person) {
+    document.cookie = `${cookie}=${encodeURIComponent(JSON.stringify(person))}; path=/`;
+  }
+
+  /** Tells the app who is here now. */
+  function show(resources: Resources) {
+    Object.assign(clerk, resources, { __internal_lastEmittedResources: resources });
+    for (const listener of listeners) listener(resources);
   }
 
   async function whoIsHere(): Promise<Person | null> {
@@ -56,33 +77,38 @@ function clerkInPage(outside: string, cookie: string) {
     const response = await fetch(`${outside}/people`, { method: "POST", body: JSON.stringify({ seat }) });
     if (!response.ok) throw new Error(`Could not sign in as ${seat}: ${await response.text()}`);
     const person: Person = await response.json();
-    document.cookie = `${cookie}=${encodeURIComponent(JSON.stringify(person))}; path=/`;
+    remember(person);
     url.searchParams.delete("as");
     history.replaceState(history.state, "", url);
     return person;
   }
 
-  Object.assign(window, {
-    __internal_ClerkUICtor: class {},
-    Clerk: {
-      ...signedOut,
-      loaded: false,
-      __internal_lastEmittedResources: signedOut,
-      async load() {
-        const person = await whoIsHere();
-        const resources = person ? signedIn(person) : signedOut;
-        Object.assign(this, resources, { __internal_lastEmittedResources: resources, loaded: true });
-      },
-      async signOut({ redirectUrl = "/" } = {}) {
-        document.cookie = `${cookie}=; path=/; max-age=0`;
-        location.assign(redirectUrl);
-      },
-      addListener: () => () => {},
-      __internal_state: {
-        signInSignal: () => signIn,
-        signUpSignal: () => signUp,
-        __internal_effect: () => () => {},
-      },
+  const clerk = {
+    ...signedOut,
+    loaded: false,
+    __internal_lastEmittedResources: signedOut,
+    async load() {
+      const person = await whoIsHere();
+      clerk.loaded = true;
+      show(person ? signedIn(person) : signedOut);
     },
-  });
+    /* Like Clerk's own, it takes the person off the page before its server has
+       answered, and leaves it that way if the request fails. */
+    async signOut({ redirectUrl = "/" } = {}) {
+      show({ client: {}, session: undefined, user: undefined, organization: null });
+      await fetch(`${outside}/sign-out`, { method: "POST" });
+      document.cookie = `${cookie}=; path=/; max-age=0`;
+      location.assign(redirectUrl);
+    },
+    addListener(listener: (resources: Resources) => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    __internal_state: {
+      signInSignal: () => signIn,
+      signUpSignal: () => signUp,
+      __internal_effect: () => () => {},
+    },
+  };
+  Object.assign(window, { __internal_ClerkUICtor: class {}, Clerk: clerk });
 }

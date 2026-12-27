@@ -22,6 +22,7 @@ import {
   seedAcme,
   seedWorkspace,
   setup,
+  start,
   useMail,
   type T,
 } from "./invites.fixtures";
@@ -159,7 +160,7 @@ describe("the emailed link", () => {
 
   test.each([
     ["JSON", (text: string) => Response.json({ message: `Invalid text: ${text}` }, { status: 422 })],
-    ["plain text", (text: string) => new Response(text.slice(text.indexOf("https://")), { status: 502 })],
+    ["plain text", (text: string) => new Response(text.slice(text.indexOf("https://")), { status: 422 })],
   ])("refused with our request quoted back as %s, it isn't logged and proves nothing", async (_, refuse) => {
     const t = setup();
     await seedAcme(t);
@@ -221,6 +222,7 @@ describe("when nothing goes out", () => {
 
   test.each([
     ["Resend refuses it", "refused", () => Response.json({ message: "Domain not verified" }, { status: 403 })],
+    ["Resend has an error of its own", "unconfirmed", () => new Response("Bad gateway", { status: 502 })],
     ["the connection breaks", "unconfirmed", () => { throw new TypeError("network down"); }],
   ])("%s: the row says %s, and sending again works", async (_, reason, failure) => {
     const t = setup();
@@ -232,6 +234,32 @@ describe("when nothing goes out", () => {
 
     mail.answer = () => Response.json({ id: "email_2" });
     await resend(t, "bob", inviteId);
+    await deliver(t);
+    expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "sent" });
+  });
+
+  test("a service that never answers is let go after 15 seconds", async () => {
+    const limit = new AbortController();
+    const limits = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    mail.answer = (signal) =>
+      new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)));
+    const t = setup();
+    await seedAcme(t);
+    const { inviteId } = await invite(t, "bob");
+    await start(t);
+    expect(await deliveryOf(t, inviteId)).toEqual({ state: "sending" });
+    expect(limits).toHaveBeenCalledWith(15_000);
+
+    limit.abort(new DOMException("The operation timed out.", "TimeoutError"));
+    await start(t);
+    expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "failed", reason: "unconfirmed" });
+  });
+
+  test("an email it accepted counts as sent, even when the rest of the answer is lost", async () => {
+    const t = setup();
+    await seedAcme(t);
+    mail.answer = () => new Response(new ReadableStream({ start: (body) => body.error(new TypeError("cut off")) }));
+    const { inviteId } = await invite(t, "bob");
     await deliver(t);
     expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "sent" });
   });

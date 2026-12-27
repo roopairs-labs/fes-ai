@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { IconBolt, IconCloudOff, IconFlame } from "@tabler/icons-react";
+import { IconBolt, IconFlame } from "@tabler/icons-react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
-import { useOfflineHint } from "@/lib/connection-hint";
 import { useModelAccess } from "@/lib/model-access";
 import { dismissUpdateToast, showToast, showUpdateToast } from "@/lib/toasts";
 import { useView } from "@/lib/view";
+import { OfflinePill } from "./offline-pill";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -107,27 +107,8 @@ export function ComposerStatusPills() {
           High demand
         </button>
       )}
-      <OfflinePill />
+      <OfflinePill>Offline. Messages send when you&rsquo;re back.</OfflinePill>
       <UsageMultiplierBadge />
-    </div>
-  );
-}
-
-/* Quiet, not an alarm: sends still work, they just wait for the
-   connection (lib/connection-hint.ts). Its own component, so connection
-   changes re-render only this. */
-function OfflinePill() {
-  const offline = useOfflineHint();
-  return (
-    // A real box, always rendered: Safari drops display:contents elements
-    // (and their live region) from the accessibility tree.
-    <div role="status" aria-live="polite" className="flex items-center">
-      {offline && (
-        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground">
-          <IconCloudOff size={12} aria-hidden />
-          Offline. Messages send when you&rsquo;re back.
-        </span>
-      )}
     </div>
   );
 }

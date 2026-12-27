@@ -32,6 +32,7 @@ import {
   takeComposerPrefill,
 } from "@/lib/composer-prefill";
 import { registerQuoteInsert } from "@/lib/composer-ingest";
+import { isStarter } from "@/lib/fes-starters";
 import { claimSharedText } from "@/lib/share-target";
 import {
   latchIncognitoThread,
@@ -58,6 +59,7 @@ import {
 } from "@/lib/messages";
 import { useModelPref } from "@/lib/model-pref";
 import { EASE_OUT, pinRasterPath, SHED_BLUR } from "@/lib/motion";
+import { overlayOpen } from "@/lib/open-overlay";
 import {
   findPendingQuestion,
   type QuestionAnswer,
@@ -330,7 +332,8 @@ export function ChatView({
   const [isGenerating, setIsGenerating] = useState(false);
   /* The newest unanswered askUserQuestion form, if the thread's latest
      reply raised one — the composer morphs into it. Keyed by message so
-     re-renders (and streamed phase patches) never reset the form. */
+     re-renders (and streamed phase patches) never reset the form, and by
+     stream because a retry asks a new question in the same message. */
   const [pendingQuestion, setPendingQuestion] = useState<{
     key: string;
     threadId: string;
@@ -352,7 +355,7 @@ export function ChatView({
       setPendingQuestion((current) => {
         const next = question
           ? {
-              key: `${forThreadId}:${question.messageId}`,
+              key: `${forThreadId}:${question.messageId}:${question.streamId ?? ""}`,
               threadId: forThreadId,
               messageId: question.messageId,
               questions: question.questions,
@@ -383,7 +386,8 @@ export function ChatView({
      the browser deliver the keystroke to the textarea itself. Stays out
      of the way whenever a real input has focus (model search, ⌘K modal),
      any popup or dialog is up, or a focused button is being activated
-     with space. */
+     with space. A form keeps its keys too: when FES AI asks something, the
+     composer takes a moment to go, and focus put in it then would be lost. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -399,7 +403,8 @@ export function ChatView({
         active instanceof HTMLInputElement ||
         active instanceof HTMLTextAreaElement ||
         active instanceof HTMLSelectElement ||
-        (active instanceof HTMLElement && active.isContentEditable)
+        (active instanceof HTMLElement && active.isContentEditable) ||
+        active?.closest("form")
       )
         return;
       if (
@@ -408,12 +413,7 @@ export function ChatView({
           active instanceof HTMLAnchorElement)
       )
         return;
-      if (
-        document.querySelector(
-          "[data-popup-open], [role='dialog'], [role='menu']",
-        )
-      )
-        return;
+      if (overlayOpen()) return;
       /* This face can be the shell's hidden side (settings open) — never
          steal keystrokes into an invisible composer. */
       const composer = composerRef.current;
@@ -572,6 +572,8 @@ export function ChatView({
       const targetThreadId = await actions.send({
         threadId: threadId ?? undefined,
         text,
+        /* An answer to a form comes through here too, and isn't the draft. */
+        typed: capture.fromDraft || isStarter(text),
         model,
         attachments,
         search: gates.search,
@@ -626,6 +628,7 @@ export function ChatView({
       await queueActions.queue({
         threadId,
         text,
+        typed: capture.fromDraft,
         model,
         attachments,
         search: gates.search,
@@ -751,7 +754,9 @@ export function ChatView({
                 {threadMissing ? (
                   <ThreadNotFound onBackHome={openHome} />
                 ) : (
-                  <ThreadErrorBoundary onBackHome={openHome}>
+                  <ThreadErrorBoundary
+                    onBackHome={incognito.enabled ? undefined : openHome}
+                  >
                     {isLocked ? (
                       <LockedThread
                         key={threadId}

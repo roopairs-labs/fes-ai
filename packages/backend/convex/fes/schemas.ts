@@ -1,8 +1,14 @@
 import { z } from "zod";
 
-import type { FesPhaseKind } from "./kinds";
+import type { FesPhaseKind, FesToolName } from "./kinds";
 
-export { FES_PHASE_KINDS, isFesPhaseKind, type FesPhaseKind } from "./kinds";
+export {
+  FES_PHASE_KINDS,
+  isFesPhaseKind,
+  isFesToolName,
+  type FesPhaseKind,
+  type FesToolName,
+} from "./kinds";
 
 /* The FES Directory tool contract (docs/fes/fes-mcp-contract.json, generated
    by fes-app; real exchanges in docs/fes/mcp-transcripts).
@@ -262,13 +268,7 @@ export const FES_TOOLS = {
   list_brands: { phase: "fes_brands", output: listBrandsOutput },
   get_brand: { phase: "fes_brands", output: getBrandOutput },
   compare_companies: { phase: "fes_compare", output: compareCompaniesOutput },
-} as const satisfies Record<string, { phase: FesPhaseKind; output: z.ZodType }>;
-
-export type FesToolName = keyof typeof FES_TOOLS;
-
-export function isFesToolName(name: string): name is FesToolName {
-  return Object.hasOwn(FES_TOOLS, name);
-}
+} as const satisfies Record<FesToolName, { phase: FesPhaseKind; output: z.ZodType }>;
 
 export type Evidence = z.infer<typeof evidenceSchema>;
 export type Coverage = z.infer<typeof coverageSchema>;

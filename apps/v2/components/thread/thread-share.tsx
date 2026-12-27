@@ -7,21 +7,23 @@ import {
   IconCopy,
   IconLink,
   IconLoader2,
-  IconMarkdown,
   IconShare2,
   IconWorld,
 } from "@tabler/icons-react";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { TranscriptHandoffDialog } from "@/components/share/transcript-handoff-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { threadSharePath, threadShareUrl } from "@/lib/share";
+import {
+  threadSharePath,
+  threadShareUrl,
+  threadTranscriptPath,
+} from "@/lib/share";
 import { useTeamAccess } from "@/lib/team-context";
 import { useThreadActions, useThreadSummary } from "@/lib/threads";
 import { showToast } from "@/lib/toasts";
@@ -53,7 +55,6 @@ export function ThreadShare({ threadId }: { threadId: string }) {
   const [copied, setCopied] = useState(false);
   const [confirmingStop, setConfirmingStop] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
 
   const shareId = thread?.shareId ?? localShareId;
   const shared = shareId !== null && shareId !== undefined;
@@ -171,15 +172,20 @@ export function ThreadShare({ threadId }: { threadId: string }) {
                     Open
                     <IconArrowUpRight size={14} stroke={2} />
                   </Button>
-                  {/* Hand-off commands + the raw markdown link — for
-                      resuming elsewhere, not for reading. */}
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => setTranscriptOpen(true)}
+                    nativeButton={false}
+                    render={
+                      <a
+                        href={threadTranscriptPath(shareId)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      />
+                    }
                   >
-                    <IconMarkdown size={14} stroke={2} />
                     Transcript
+                    <IconArrowUpRight size={14} stroke={2} />
                   </Button>
                 </div>
                 <Button
@@ -199,7 +205,8 @@ export function ThreadShare({ threadId }: { threadId: string }) {
               </div>
               <p className="mt-1 text-[12.5px]/4.5 text-muted-foreground">
                 {audience} The link shows live, read-only messages, documents and
-                visualizations. Thinking, sources and attachments stay private.
+                visualizations. Thinking, sources and the photos and files you
+                sent stay private. Readers see that one was there.
               </p>
               <Button
                 className="mt-3 w-full"
@@ -217,14 +224,6 @@ export function ThreadShare({ threadId }: { threadId: string }) {
           )}
         </PopoverContent>
       </Popover>
-
-      {typeof shareId === "string" && (
-        <TranscriptHandoffDialog
-          shareId={shareId}
-          open={transcriptOpen}
-          onOpenChange={setTranscriptOpen}
-        />
-      )}
 
       <ConfirmDialog
         open={confirmingStop}

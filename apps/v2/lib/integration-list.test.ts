@@ -93,7 +93,6 @@ const installed = (patch: Partial<InstalledIntegration> = {}): InstalledIntegrat
 
 const overview = (patch: Partial<Overview> = {}): Overview => ({
   configured: true,
-  curated: [],
   connections: [],
   revocations: [],
   ...patch,
@@ -196,6 +195,13 @@ describe("an app through Composio", () => {
     expect(connection?.status).toBe("paused");
   });
 
+  test("its card says which account signed in, once Composio has", () => {
+    const connections = [composio("gmail", { account: "sam@example.com" }), composio("airtable")];
+    const patch = { overview: overview({ connections }) };
+    expect(card("Gmail", patch).connection?.account).toBe("sam@example.com");
+    expect(card("Airtable", patch).connection?.account).toBeNull();
+  });
+
   test("a disconnect still being followed up stays on the card", () => {
     const gmail = card("Gmail", { overview: overview({ revocations: [reminder("gmail", "Gmail")] }) });
     expect(gmail.connection).toBeNull();
@@ -250,6 +256,11 @@ describe("an approved listing", () => {
     expect(acme.connection).toMatchObject({ status: "needs_reconnect", signIn: "oauth" });
   });
 
+  test("waits for the listings, so it doesn't show twice while the page loads", () => {
+    const { apps } = list({ store: null, installed: [installed()] });
+    expect(apps.some(({ name }) => name === "Acme Parts")).toBe(false);
+  });
+
   test("one failed call doesn't break it", () => {
     const acme = card("Acme Parts", { installed: [installed({ lastError: "Timed out" })] });
     expect(acme.connection).toMatchObject({ status: "connected", error: "Timed out" });
@@ -260,6 +271,31 @@ describe("an approved listing", () => {
     const acme = card("Acme Parts", { installed: [installed()] });
     expect(acme.connect).toBeNull();
     expect(acme.connection?.serverId).toBe(serverId("acme-row"));
+  });
+});
+
+describe("logos", () => {
+  test("our own list shows the ones we bundle, on a tile", () => {
+    expect(card("Gmail").logo).toEqual({ url: "/logos/gmail.svg", tile: "#fff" });
+    expect(card("Limble").logo).toEqual({ url: "/logos/limble.svg", tile: "#040723" });
+    expect(list().soon.find(({ id }) => id === "square")?.logo).toEqual({
+      url: "/logos/square.svg",
+      tile: "#fff",
+    });
+  });
+
+  test("a listing's own picture fills its card", () => {
+    const { logo } = card("Acme Parts", { store: [listing({ logoUrl: "https://files.test/acme.png" })] });
+    expect(logo.url).toBe("https://files.test/acme.png");
+    expect(logo.tile).toBeUndefined();
+  });
+
+  test("an app from the wider catalog keeps its logo once connected", () => {
+    const connections = [composio("jira", { name: "Jira" })];
+    expect(card("Jira", { overview: overview({ connections }) }).logo).toEqual({
+      url: "https://logos.composio.dev/api/jira",
+      tile: "#fff",
+    });
   });
 });
 

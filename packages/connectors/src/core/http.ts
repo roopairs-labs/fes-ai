@@ -1,5 +1,5 @@
-import { RobotsDisallowedError, SourceHttpError, SourceNetworkError } from "./errors";
-import { ALLOW_ALL, DISALLOW_ALL, parseRobots, type RobotsRules } from "./robots";
+import { RobotsDisallowedError, SourceFormatError, SourceHttpError, SourceNetworkError } from "./errors";
+import { DISALLOW_ALL, parseRobots, type RobotsRules } from "./robots";
 
 export const USER_AGENT_TOKEN = "FES-AI-Connectors";
 export const USER_AGENT = `${USER_AGENT_TOKEN}/0.1 (+https://github.com/roopairs-labs/fes-ai/tree/main/packages/connectors)`;
@@ -35,6 +35,8 @@ export type PoliteHttpOptions = {
    * Defaults to this instance's memory.
    */
   store?: HostStore;
+  /** Keeps each site's robots.txt for `robotsTtlMs`, so clients that share it don't ask again. */
+  robotsStore?: HostStore;
   /** Stops waits and requests (the user pressed Stop, or a deadline passed). */
   signal?: AbortSignal;
 };
@@ -47,9 +49,17 @@ export type PoliteRequest = {
 
 type RobotsEntry = { rules: Promise<RobotsRules>; expiresAt: number };
 
+/** A response and its body. Only an ok one is read, so `text` is empty for the others. */
+type Answer = { response: Response; text: string };
+
 /** A host we leave alone until `until`, and the HTTP status that said so. */
 type Quiet = { until: number; status: number };
 
+/** A site's robots.txt as we read it, empty when it has none, and how long we go by it. */
+type KeptRobots = { text: string; until: number };
+
+/** The most of one answer we read. The largest real one is Rational's list, 1.3 MB on 2026-12-27. */
+const MAX_ANSWER_MIB = 4;
 const MAX_REDIRECTS = 3;
 const MAX_ROBOTS_REDIRECTS = 5;
 /** How long an answer that turns us away keeps us off the host when it names no Retry-After. */
@@ -80,6 +90,7 @@ export class PoliteHttp {
   private readonly gate: HostGate;
   private readonly signal: AbortSignal | undefined;
   private readonly store: HostStore;
+  private readonly robotsStore: HostStore | undefined;
   private readonly robots = new Map<string, RobotsEntry>();
 
   constructor(options: PoliteHttpOptions = {}) {
@@ -93,6 +104,7 @@ export class PoliteHttp {
     this.robotsTtlMs = options.robotsTtlMs ?? 24 * 60 * 60 * 1_000;
     this.gate = options.gate ?? memoryGate(this.now, this.sleep);
     this.store = options.store ?? memoryStore();
+    this.robotsStore = options.robotsStore;
   }
 
   async text(url: string, request: PoliteRequest = {}): Promise<string> {
@@ -105,7 +117,7 @@ export class PoliteHttp {
       const rules = await this.rulesFor(target);
       if (!rules.isAllowed(target.pathname + target.search)) throw new RobotsDisallowedError(current);
       const delayMs = Math.max(this.minIntervalMs, (rules.crawlDelaySeconds ?? 0) * 1_000);
-      const response = await this.dispatch(target, delayMs, currentRequest);
+      const { response, text } = await this.dispatch(target, delayMs, currentRequest);
       const location = isRedirect(response.status) ? response.headers.get("location") : null;
       if (location) {
         if (hop >= MAX_REDIRECTS) throw new SourceHttpError(url, response.status);
@@ -120,7 +132,7 @@ export class PoliteHttp {
         await this.leaveAlone(target.host, response);
         throw new SourceHttpError(current, response.status);
       }
-      return response.text();
+      return text;
     }
   }
 
@@ -134,7 +146,7 @@ export class PoliteHttp {
   }
 
   /** Gate, then send once. Network failures pass only the error name (URLs can carry keys). */
-  private async dispatch(target: URL, delayMs: number, request: PoliteRequest): Promise<Response> {
+  private async dispatch(target: URL, delayMs: number, request: PoliteRequest): Promise<Answer> {
     this.signal?.throwIfAborted();
     await this.stopIfQuiet(target);
     await abortable(this.gate(target.host, delayMs, this.signal), this.signal);
@@ -142,9 +154,9 @@ export class PoliteHttp {
     await this.stopIfQuiet(target);
     this.signal?.throwIfAborted();
     try {
-      return await this.send(target.href, request);
+      return await this.send(target, request);
     } catch (error) {
-      if (this.signal?.aborted) throw error;
+      if (this.signal?.aborted || error instanceof SourceFormatError) throw error;
       throw new SourceNetworkError(target.href, error instanceof Error ? error.name : "network error");
     }
   }
@@ -176,9 +188,16 @@ export class PoliteHttp {
     const cached = this.robots.get(target.origin);
     if (cached && this.now() < cached.expiresAt) return cached.rules;
     const entry: RobotsEntry = { rules: Promise.resolve(DISALLOW_ALL), expiresAt: this.now() + this.robotsTtlMs };
-    entry.rules = this.fetchRobots(target, entry);
+    entry.rules = this.readRobots(target, entry);
     this.robots.set(target.origin, entry);
     return entry.rules;
+  }
+
+  private async readRobots(target: URL, entry: RobotsEntry): Promise<RobotsRules> {
+    const kept = (await this.robotsStore?.get(robotsKey(target.origin)).catch(() => undefined)) as KeptRobots | undefined;
+    if (!kept || kept.until <= this.now()) return this.fetchRobots(target, entry);
+    entry.expiresAt = kept.until;
+    return parseRobots(kept.text, USER_AGENT_TOKEN);
   }
 
   /** RFC 9309: 4xx means no rules; 429, 5xx or a network failure means stay out for a while. */
@@ -186,14 +205,18 @@ export class PoliteHttp {
     let url = new URL("/robots.txt", target.origin);
     try {
       for (let hop = 0; hop <= MAX_ROBOTS_REDIRECTS; hop++) {
-        const response = await this.dispatch(url, this.minIntervalMs, {});
+        const { response, text } = await this.dispatch(url, this.minIntervalMs, {});
         const location = isRedirect(response.status) ? response.headers.get("location") : null;
         if (location) {
           url = new URL(location, url);
           continue;
         }
-        if (response.ok) return parseRobots(await response.text(), USER_AGENT_TOKEN);
-        if (response.status >= 400 && response.status < 500 && response.status !== 429) return ALLOW_ALL;
+        const none = response.status >= 400 && response.status < 500 && response.status !== 429;
+        if (response.ok || none) {
+          const kept: KeptRobots = { text, until: entry.expiresAt };
+          if (isRobotsAnswer(response)) await this.robotsStore?.set(robotsKey(target.origin), kept).catch(() => undefined);
+          return parseRobots(text, USER_AGENT_TOKEN);
+        }
         const retry = await this.leaveAlone(url.host, response);
         entry.expiresAt = this.now() + (retry ?? ROBOTS_UNAVAILABLE_TTL_MS);
         return DISALLOW_ALL;
@@ -211,15 +234,22 @@ export class PoliteHttp {
     }
   }
 
-  private send(url: string, request: PoliteRequest): Promise<Response> {
+  private async send(target: URL, request: PoliteRequest): Promise<Answer> {
+    const done = new AbortController();
     const init: RequestInit = {
       method: request.method ?? "GET",
       headers: { "user-agent": USER_AGENT, ...request.headers },
-      signal: combine(timeoutSignal(this.timeoutMs), this.signal),
+      signal: combine(combine(timeoutSignal(this.timeoutMs), done.signal), this.signal),
       redirect: "manual",
     };
     if (request.body !== undefined) init.body = request.body;
-    return this.transport(url, init);
+    const response = await this.transport(target.href, init);
+    try {
+      return { response, text: response.ok ? await bodyText(response, target.host) : "" };
+    } finally {
+      // Convex downloads even a cancelled or unread body to its end. Only an abort stops it.
+      done.abort();
+    }
   }
 }
 
@@ -253,6 +283,32 @@ function memoryStore(): HostStore {
 
 function quietKey(host: string): string {
   return `quiet:${host}`;
+}
+
+function robotsKey(origin: string): string {
+  return `robots:${origin}`;
+}
+
+/** The file itself, or word that there is none. A 403, or an HTML page in the file's place, may soon be over. */
+function isRobotsAnswer(response: Response): boolean {
+  if (response.ok) return !/html/i.test(response.headers.get("content-type") ?? "");
+  return response.status === 404 || response.status === 410;
+}
+
+/** `response.text()` that gives up on an answer once it passes MAX_ANSWER_MIB. */
+async function bodyText(response: Response, host: string): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > MAX_ANSWER_MIB * 1024 * 1024) throw new SourceFormatError(host, `more than ${MAX_ANSWER_MIB} MiB`);
+    text += decoder.decode(value, { stream: true });
+  }
 }
 
 function isRedirect(status: number): boolean {

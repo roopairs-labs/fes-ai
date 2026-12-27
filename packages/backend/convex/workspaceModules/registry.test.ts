@@ -11,9 +11,12 @@ import { ALL_MODULES, MODULE_KEYS, moduleLabels, type ModuleKey } from "./regist
 
 const modules = import.meta.glob("/convex/**/*.ts");
 
-const REFUSAL: Record<ModuleKey, string> = {
-  orders: "Your access to Orders is turned off in this workspace. Ask a workspace admin to turn it on.",
-  requests: "Your access to Service requests is turned off in this workspace. Ask a workspace admin to turn it on.",
+const offText = (label: string) =>
+  `Your access to ${label} is turned off in this workspace. Ask a workspace admin to turn it on.`;
+const REFUSAL: Record<ModuleKey, unknown> = {
+  agents: offText("Agents"),
+  orders: { code: "MODULE_DISABLED", module: "orders", message: offText("Orders") },
+  requests: { code: "MODULE_DISABLED", module: "requests", message: offText("Service requests") },
 };
 
 test.each(MODULE_KEYS)("an admin can turn off %s alone for a member, and turn it back on", async (module) => {
@@ -39,11 +42,16 @@ test.each(MODULE_KEYS)("an admin can turn off %s alone for a member, and turn it
   await turn(false);
   expect(await as("alice").query(api.workspaceModules.mine, {})).toMatchObject({ ...ALL_MODULES, [module]: false });
   const page = { workspaceId, expectedActorUserId: "alice", paginationOpts: { numItems: 1, cursor: null } };
+  const agent = {
+    name: "Walk-in Watch", instructions: "Help with walk-in coolers.", tools: { builtin: [], integrations: [] },
+    skills: [], permissions: { mode: "read_only" as const }, trigger: { kind: "chat" as const },
+  };
   const open: Record<ModuleKey, () => Promise<unknown>> = {
+    agents: () => as("alice").mutation(api.agents.createAgent, agent),
     orders: () => as("alice").query(api.procurement.overview, {}),
     requests: () => as("alice").query(api.serviceRequests.requests.listPage, page),
   };
-  await expect(open[module]()).rejects.toMatchObject({ data: { code: "MODULE_DISABLED", module, message: REFUSAL[module] } });
+  await expect(open[module]()).rejects.toMatchObject({ data: REFUSAL[module] });
 
   await turn(true);
   expect(await as("alice").query(api.workspaceModules.mine, {})).toMatchObject(ALL_MODULES);

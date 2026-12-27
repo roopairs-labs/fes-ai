@@ -32,6 +32,20 @@ vi.mock("/convex/inference/stream.ts", async (importOriginal) => {
   return { ...original, runAssistantTurn };
 });
 
+/** Runs before a turn asks whether the person still has access. */
+const accessChecks = vi.hoisted(() => ({ before: async (): Promise<void> => {} }));
+vi.mock("../membership/accessGate", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../membership/accessGate")>();
+  const accessGateFor: typeof original.accessGateFor = (ctx, userId, options) => {
+    const check = original.stillAllowedCheck(ctx, userId);
+    return original.createAccessGate(async () => {
+      await accessChecks.before();
+      return await check();
+    }, options);
+  };
+  return { ...original, accessGateFor };
+});
+
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
 const BOB = { subject: "bob", issuer: ISSUER, tokenIdentifier: `${ISSUER}|bob` };
@@ -41,6 +55,7 @@ const BOB_KEY = "sk-or-" + "test-bob";
 const SHARED_KEY = "sk-or-" + "test-shared";
 const PNG = "iVBORw0KGgo=";
 const MAIL_URL = "https://mail.example.com/mcp";
+const MEMORY_URL = "https://api.supermemory.ai";
 
 function setup() {
   const t = convexTest(schema, modules);
@@ -115,22 +130,27 @@ function gmail(message: { id?: number; method?: string; params?: unknown }, emai
 }
 
 /** Answers every model request with `answer`, and keeps the emails Gmail was
- *  asked to send. */
+ *  asked to send and what memory was asked to save. */
 function fakeOutside(answer: (request: ModelRequest) => Response | Promise<Response>) {
   let requests = 0;
   const emails: unknown[] = [];
+  const remembered: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(OPENROUTER, "");
     if (path === "/key") return Response.json({ data: { label: "test" } });
     const body = JSON.parse(String(init?.body ?? "{}"));
     if (path === MAIL_URL) return gmail(body, emails);
+    if (path.startsWith(MEMORY_URL)) {
+      if (path.endsWith("/v3/documents")) remembered.push(body.content);
+      return Response.json({});
+    }
     // Titles and other side jobs are not what these tests watch.
     if (path === "/chat/completions" && !body.stream) return Response.json({}, { status: 400 });
     requests += 1;
     const tools = (body.tools ?? []).map((tool: { function: { name: string } }) => tool.function.name);
     return await answer({ path, messages: body.messages ?? [], tools, signal: init?.signal, nth: requests });
   });
-  return { emails };
+  return { emails, remembered };
 }
 
 /* ---- the turns under test ------------------------------------------- */
@@ -206,14 +226,14 @@ const TURNS: Record<string, Turn> = {
 async function sent(turn: Turn) {
   for (const [name, value] of Object.entries(turn.env ?? {})) vi.stubEnv(name, value);
   const t = setup();
-  const { emails } = fakeOutside(turn.answer);
+  const outside = fakeOutside(turn.answer);
   const asBob = t.withIdentity(BOB);
   if (turn.ownKey) await asBob.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey: BOB_KEY });
   const { threadId, assistantId, streamId } = await asBob.mutation(api.messages.sendUserMessage, {
     content: "why is the walk-in warm",
     ...(turn.options ? { options: { model: "Fast", thinking: false, search: false, ...turn.options } } : {}),
   });
-  return { t, emails, threadId, assistantId, streamId: streamId as string };
+  return { t, ...outside, threadId, assistantId, streamId: streamId as string };
 }
 type Chat = Awaited<ReturnType<typeof sent>>;
 
@@ -242,8 +262,9 @@ const tryAgain = (chat: Chat) =>
     messageId: chat.assistantId,
   });
 
-/** Runs every scheduled function, moving the fake clock when one waits on it. */
-const settle = (t: T) => t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(20));
+/** Runs every scheduled function, moving the fake clock when one waits on it.
+ *  With a smaller step, the same work takes less of the clock's time. */
+const settle = (t: T, step = 20) => t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(step));
 
 /**
  * Runs the turn once for each write it makes, with `act` right before that
@@ -311,12 +332,14 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.useFakeTimers();
   turnWrites.before = async () => {};
+  accessChecks.before = async () => {};
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   vi.stubEnv("MODEL_KEY_ENCRYPTION_KEY", btoa(String.fromCharCode(...bytes)));
   vi.stubEnv("OPENROUTER_API_KEY", SHARED_KEY);
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -362,6 +385,106 @@ describe.each(Object.entries(TURNS))("%s", (_name, turn) => {
     expect(mixed).toEqual([]);
   }, 60_000);
 });
+
+/* ---- the model's answer --------------------------------------------- */
+
+test("a save that finds the Stop first cuts the model off too", async () => {
+  const input = JSON.stringify({ title: "Walk-in checklist", content: ADVICE });
+  const pieces = (input.match(/.{1,4}/g) ?? []).map((piece) => ({ tool_calls: [{ index: 0, function: { arguments: piece } }] }));
+  let writing: ModelRequest | undefined;
+  const chat = await sent({
+    answer: (request) => {
+      writing = request;
+      const call = { index: 0, id: "call_1", type: "function", function: { name: "createDocument", arguments: "" } };
+      return streamed([{ tool_calls: [call] }, ...pieces], "tool_calls", request.signal);
+    },
+    ends: "complete",
+  });
+  // The turn looks for a Stop every 400 ms. This one lands before the save
+  // that opens the document, and that save is back before the next look.
+  let pressed = false;
+  turnWrites.before = async () => {
+    if (!writing || pressed) return;
+    pressed = true;
+    await pressStop(chat);
+  };
+  await settle(chat.t, 5);
+  expect((await replyOf(chat)).status).toBe("stopped");
+  expect(writing?.signal?.aborted).toBe(true);
+}, 60_000);
+
+// After a request has used a controller's signal, a second abort() ends the
+// whole action in Convex. Here it does nothing, so this counts them instead.
+test.each([
+  ["at that moment", 0],
+  ["just after", 30],
+])("Stop cancels the model's request once, also when access ends %s", async (_when, later) => {
+  const { abort } = AbortController.prototype;
+  const cancels = new Map<AbortController, number>();
+  vi.spyOn(AbortController.prototype, "abort").mockImplementation(function (this: AbortController, reason) {
+    cancels.set(this, (cancels.get(this) ?? 0) + 1);
+    abort.call(this, reason);
+    const endAccess = () => vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    if (later) setTimeout(endAccess, later);
+    else endAccess();
+  });
+  const warn = vi.spyOn(console, "warn");
+  // The turn looks for a Stop every 400 ms. A check that takes longer is still
+  // waiting when the request is cancelled, and then finds that access ended.
+  accessChecks.before = () => pause(500);
+  const twice: string[] = [];
+  await atEveryWrite(
+    async () => {
+      vi.clearAllTimers();
+      vi.stubEnv("FES_ACCESS_MODE", "public");
+      cancels.clear();
+      return await sent(TURNS["a reply that writes a document"]!);
+    },
+    async (chat) => void (await pressStop(chat)),
+    async (_chat, when) => {
+      if ([...cancels.values()].some((times) => times > 1)) twice.push(when);
+    },
+  );
+  expect(twice).toEqual([]);
+  expect(warn).toHaveBeenCalledWith("assistant_turn_access_ended", expect.anything());
+}, 60_000);
+
+/* ---- a reply deleted right after Stop ------------------------------- */
+
+test("a reply deleted right after Stop ends its turn as Stop does, and memory keeps none of it", async () => {
+  const turn = { ...TURNS["a reply that uses a tool"]!, env: { SUPERMEMORY_API_KEY: "sm-" + "test" } };
+  /** For Stop before every write: whether the turn got its closing job, and
+   *  what went to memory. */
+  const ends = async (thenDelete: boolean) => {
+    const closed: boolean[] = [];
+    const remembered: string[] = [];
+    await atEveryWrite(
+      () => sent(turn),
+      async (chat) => {
+        await pressStop(chat);
+        if (!thenDelete) return;
+        const { threadId } = chat;
+        const asked = await chat.t.run((ctx) =>
+          ctx.db
+            .query("messages")
+            .withIndex("by_thread_role", (q) => q.eq("threadId", threadId).eq("role", "user"))
+            .first(),
+        );
+        await chat.t.withIdentity(BOB).mutation(api.threads.rollbackToMessage, { threadId, messageId: asked!._id });
+      },
+      async (chat) => {
+        const jobs = await chat.t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+        closed.push(jobs.some((job) => job.name.includes("finalizeAssistantTurn")));
+        remembered.push(...chat.remembered);
+      },
+    );
+    return { closed, remembered };
+  };
+  const afterStop = await ends(false);
+  expect(afterStop.closed).toContain(true);
+  expect(afterStop.remembered).not.toEqual([]);
+  expect(await ends(true)).toEqual({ closed: afterStop.closed, remembered: [] });
+}, 60_000);
 
 /* ---- an action the person approved ---------------------------------- */
 

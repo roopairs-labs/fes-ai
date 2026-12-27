@@ -35,19 +35,27 @@ type Card = {
   connection: Awaited<ReturnType<typeof holdableConnection>>;
 };
 
+const NEARBY = {
+  ask: "Who repairs coolers near 94539?",
+  lookup: { tool: "search_companies", input: { zip: "94539" } },
+  answer: "Cal West is the closest.",
+  company: "Cal West Service Inc",
+};
+const ONE_COMPANY = {
+  ask: "What do you know about United Service Technologies?",
+  lookup: { tool: "get_company", input: { slug: "united-service-technologies-inc" } },
+  answer: "They repair cooking equipment.",
+  company: "United Service Technologies, Inc",
+};
+
 const test = base.extend<{
-  /** Asks for companies in a new chat and gives back one company's card. */
-  cardIn: (chat: "saved" | "incognito") => Promise<Card>;
+  /** Asks about companies in a new chat and gives back one company's card. */
+  cardIn: (chat: "saved" | "incognito", about?: typeof NEARBY | typeof ONE_COMPANY) => Promise<Card>;
 }>({
   cardIn: async ({ page, setReply, signIn }, provide, { project, title }) => {
-    await provide(async (chat) => {
-      const question = `Who repairs coolers near 94539? ${title} ${project.name}`;
-      const answer = "Cal West is the closest.";
-      await setReply({
-        to: question,
-        title: "Walk-in cooler repair",
-        steps: [{ tool: "search_companies", input: { zip: "94539" } }, { text: answer }],
-      });
+    await provide(async (chat, { ask, lookup, answer, company } = NEARBY) => {
+      const question = `${ask} ${title} ${project.name}`;
+      await setReply({ to: question, title: "Walk-in cooler repair", steps: [lookup, { text: answer }] });
       await signIn();
       const connection = await holdableConnection(page);
       await page.goto("/");
@@ -56,9 +64,9 @@ const test = base.extend<{
       await box.fill(question);
       await box.press("Enter");
       await expect(page.getByText(answer)).toBeVisible();
-      const dialog = page.getByRole("dialog");
+      const dialog = page.getByRole("dialog", { name: "Request service" });
       return {
-        open: page.getByRole("button", { name: "Request service from Cal West Service Inc" }),
+        open: page.getByRole("button", { name: `Request service from ${company}` }),
         dialog,
         problem: dialog.getByLabel("What's wrong?"),
         connection,
@@ -71,6 +79,7 @@ async function fillIn({ dialog, problem }: Card, words: string) {
   await dialog.getByLabel("Equipment").fill("Walk-in cooler");
   await problem.fill(words);
   await dialog.getByText("Today", { exact: true }).click();
+  await dialog.getByLabel("Service ZIP").fill("94539");
   await dialog.getByLabel("Contact name").fill("Dana Ortiz");
   await dialog.getByLabel("Contact phone").fill("415-555-0199");
 }
@@ -98,6 +107,61 @@ test("closing the form keeps what was typed, until Cancel", async ({ page, cardI
 
   await open.click();
   await expect(problem).toHaveValue("");
+});
+
+test("the card for one company opens the form from its button, and the profile from anywhere else", async ({
+  page,
+  cardIn,
+}) => {
+  const { open, dialog } = await cardIn("saved", ONE_COMPANY);
+  const profile = page.getByRole("button", { name: "Close profile" });
+  await open.click();
+  await expect(dialog.getByText(ONE_COMPANY.company, { exact: true })).toBeVisible();
+  await expect(profile).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // The name's button covers the whole card, so these words can only be clicked through it.
+  await page.getByText(/^Service Companies · Lathrop, CA/).click({ force: true });
+  await expect(profile).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  // The profile covers the whole screen there, so the form has to open in front of it.
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("a company's profile opens the form, and remembers the request", async ({ page, cardIn }) => {
+    const card = await cardIn("saved", ONE_COMPANY);
+    const { dialog } = card;
+    await page.getByRole("button", { name: ONE_COMPANY.company, exact: true }).click();
+    const open = page.getByRole("tabpanel").getByRole("button", { name: `Request service from ${ONE_COMPANY.company}` });
+    await open.click();
+    await fillIn(card, "Warm since this morning");
+    await dialog.getByRole("button", { name: "Submit request" }).click();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeHidden();
+
+    await open.click();
+    await expect(dialog.getByText("Request recorded for your team.")).toBeVisible();
+  });
+
+  test("a form opened while the map is still sliding away can be filled in", async ({ page, cardIn }) => {
+    const { problem } = await cardIn("saved", { ...NEARBY, lookup: { tool: "nearby", input: { zip: "94539" } } });
+    await page.getByRole("listitem").getByRole("button", { name: /United Service Technologies/ }).first().click();
+    const openProfile = page.getByRole("dialog").getByRole("button", { name: `Open profile for ${ONE_COMPANY.company}` });
+    const open = page.getByRole("tabpanel").getByRole("button", { name: `Request service from ${ONE_COMPANY.company}` });
+    await openProfile.click();
+    await expect(open).toBeVisible();
+
+    // The second time the profile is there at once, so the form can open before the map has gone.
+    await page.getByRole("button", { name: "Back to map" }).click();
+    await openProfile.click();
+    await open.dispatchEvent("click");
+    await expect(page.getByLabel("Close map")).toHaveCount(0);
+    await problem.click();
+    await page.keyboard.type("Warm since this morning");
+    await expect(problem).toHaveValue("Warm since this morning");
+  });
 });
 
 test.describe("when the connection drops", () => {

@@ -4,7 +4,7 @@ import { afterAll, expect, mock, test } from "bun:test";
 import type { ComponentProps, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { ALL_MODULES, type ModuleFlags } from "@/lib/module-preferences";
+import { ALL_MODULES, NO_MODULES, type ModuleFlags } from "@/lib/module-preferences";
 import type { SidebarRow } from "./sidebar-row";
 
 /* Which module rows the desktop rail draws, where each one goes and which one
@@ -57,14 +57,16 @@ function rail(modules: ModuleFlags) {
 }
 
 test("the rail shows only the modules a member has, and each opens its own page", () => {
-  const always = [["Integrations", "openIntegrations"], ["Agents", "openAgents"]];
+  const integrations = ["Integrations", "openIntegrations"];
   const team = ["Team", "openTeam"];
+  const agents = ["Agents", "openAgents"];
   const orders = ["Orders", "openOrders"];
   const requests = ["Service requests", "openRequests"];
-  expect(rail({ orders: true, requests: true })).toEqual([...always, orders, requests, team]);
-  expect(rail({ orders: false, requests: true })).toEqual([...always, requests, team]);
-  expect(rail({ orders: true, requests: false })).toEqual([...always, orders, team]);
-  expect(rail({ orders: false, requests: false })).toEqual([...always, team]);
+  expect(rail(ALL_MODULES)).toEqual([integrations, agents, orders, requests, team]);
+  expect(rail({ ...ALL_MODULES, agents: false })).toEqual([integrations, orders, requests, team]);
+  expect(rail({ ...ALL_MODULES, orders: false })).toEqual([integrations, agents, requests, team]);
+  expect(rail({ ...ALL_MODULES, requests: false })).toEqual([integrations, agents, orders, team]);
+  expect(rail(NO_MODULES)).toEqual([integrations, team]);
 });
 
 test("a row lights up on the page it opens, and on no other", () => {
