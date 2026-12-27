@@ -54,6 +54,11 @@ function ToastCard({ toast }: { toast: Toast }) {
   );
 }
 
+/* Orca stays silent on a message that matches the last one it read. A no-break
+   space at the end of every second toast keeps two in a row from matching. */
+const unlikeTheLast = (toast: Toast) =>
+  toast.id % 2 ? toast : { ...toast, message: `${toast.message}\u00a0` };
+
 const neverChanges = () => () => {};
 
 /* Blurs first, so that focus leaves the toast even with nowhere to go back to. */
@@ -134,7 +139,7 @@ export function Toaster() {
     >
       <AnimatePresence mode="popLayout">
         {toasts.map((toast) => (
-          <ToastCard key={toast.id} toast={toast} />
+          <ToastCard key={toast.id} toast={unlikeTheLast(toast)} />
         ))}
       </AnimatePresence>
     </section>,
