@@ -98,14 +98,13 @@ export async function resolveOpenRouterKey(
   let status: ModelKeyStatus = row.status;
   if (status !== "valid") {
     const check = await checkOpenRouterKey(apiKey);
-    if (check !== "unreachable") {
-      status = check;
-      await ctx.runMutation(internal.modelKeys.manage.recordCheck, {
-        id: row._id,
-        keyCipher: row.keyCipher,
-        status,
-      });
-    }
+    const answered = check !== "unreachable";
+    if (answered) status = check;
+    await ctx.runMutation(internal.modelKeys.manage.recordCheck, {
+      id: row._id,
+      keyCipher: row.keyCipher,
+      ...(answered ? { status } : {}),
+    });
   }
   return pickOpenRouterKey({
     userKey: status === "valid" ? { status, apiKey } : { status },
