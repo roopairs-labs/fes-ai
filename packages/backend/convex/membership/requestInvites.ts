@@ -39,17 +39,3 @@ export async function withdrawAnswers(
     if (isWaiting(invite)) await ctx.db.patch(invite._id, { revokedAt: now });
   }
 }
-
-/**
- * Whether this account may use the invite. One that answers an access request
- * is for the account that asked. Someone else may have its address by now.
- */
-export async function isFor(
-  ctx: ReadCtx,
-  invite: Doc<"invites">,
-  userId: string,
-): Promise<boolean> {
-  if (!invite.accessRequestId) return true;
-  const request = await ctx.db.get(invite.accessRequestId);
-  return request !== null && (!request.userId || request.userId === userId);
-}

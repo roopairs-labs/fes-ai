@@ -99,7 +99,7 @@ export const list = query({
     const rows = await Promise.all(
       requests.map(async (request) => {
         const invite = await inviteAnswering(ctx, request._id);
-        // Cancelled by someone in that workspace, or used.
+        // Used, or someone in that workspace cancelled it or sent it as their own.
         if (!invite || invite.revokedAt || invite.acceptedAt) return null;
         const workspace = await ctx.db.get(invite.workspaceId);
         return {
@@ -132,7 +132,7 @@ export const resend = mutation({
   handler: async (ctx, { requestId }) => {
     const { userId } = await requirePlatformAdmin(ctx);
     const { invite } = await loadInvited(ctx, requestId);
-    await sendAgain(ctx, invite, userId);
+    await sendAgain(ctx, invite, { invitedBy: userId, accessRequestId: requestId });
     return null;
   },
 });

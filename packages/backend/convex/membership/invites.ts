@@ -31,7 +31,6 @@ import {
   type Role,
 } from "./guard";
 import { PERMISSIONS } from "./permissions";
-import { isFor } from "./requestInvites";
 import {
   inviteDeliveryValidator,
   inviteStatusValidator,
@@ -75,6 +74,11 @@ type ReadCtx = { db: QueryCtx["db"] };
 type InviteStatus = "valid" | "expired" | "used" | "revoked";
 type LinkStatus = InviteStatus | "replaced";
 type FoundInvite = { invite: Doc<"invites">; via: "email" | "copy"; round: number };
+type Sending = {
+  invitedBy: string;
+  /** The access request it answers. Then only the account that asked can use it. */
+  accessRequestId?: Id<"accessRequests">;
+};
 
 function base64url(bytes: Uint8Array): string {
   let binary = "";
@@ -158,6 +162,14 @@ export async function currentStatus(
 ): Promise<InviteStatus> {
   const status = inviteStatus(invite, now);
   return status === "valid" && !(await senderStillMay(ctx, invite)) ? "revoked" : status;
+}
+
+/** Whether this account may use the invite. One that answers an access request
+ *  is for the account that asked: someone else may have its address by now. */
+async function isFor(ctx: ReadCtx, invite: Doc<"invites">, userId: string): Promise<boolean> {
+  if (!invite.accessRequestId) return true;
+  const request = await ctx.db.get(invite.accessRequestId);
+  return request !== null && (!request.userId || request.userId === userId);
 }
 
 // --- Finding invites ---------------------------------------------------------
@@ -401,18 +413,21 @@ async function recordSent(ctx: MutationCtx, invite: Doc<"invites">): Promise<voi
 }
 
 /** A new round: 14 more days, a new email, and every earlier link stops
- *  working. Whoever renews an invite becomes its sender. With no email left
- *  today it is still renewed, and the row says the link has to be copied. */
+ *  working. Whoever renews an invite becomes its sender, and it is for anyone
+ *  with the address unless they name the access request it answers. With no
+ *  email left today it is still renewed, and the row says the link has to be
+ *  copied. */
 async function renew(
   ctx: MutationCtx,
   invite: Doc<"invites">,
-  changes: { invitedBy: string; role?: Role; accessRequestId?: Id<"accessRequests"> },
+  { accessRequestId, ...changes }: Sending & { role?: Role },
 ): Promise<Doc<"invites">> {
   const now = Date.now();
   if (invite.expiresAt <= now) await requireRoom(ctx, invite.workspaceId, now);
   const round = roundOf(invite) + 1;
   await ctx.db.patch(invite._id, {
     ...changes,
+    accessRequestId,
     round,
     expiresAt: now + INVITE_TTL_MS,
     delivery: undefined,
@@ -473,14 +488,7 @@ async function requireNotAMember(
  */
 export async function createInviteRow(
   ctx: MutationCtx,
-  input: {
-    workspaceId: Id<"workspaces">;
-    email: string;
-    role: Role;
-    invitedBy: string;
-    /** The access request it answers. Then only the account that asked can use it. */
-    accessRequestId?: Id<"accessRequests">;
-  },
+  input: Sending & { workspaceId: Id<"workspaces">; email: string; role: Role },
 ): Promise<{ inviteId: Id<"invites">; inviteUrl: string; expiresAt: number }> {
   const { workspaceId, email, role, invitedBy, accessRequestId } = input;
   await requireNotAMember(ctx, workspaceId, email);
@@ -536,6 +544,18 @@ async function withdrawSpareInvites(
   for await (const invite of spare) await ctx.db.patch(invite._id, { revokedAt: now });
 }
 
+/** Nobody is left in the workspace. One from our staff would still work, and
+ *  put someone in a workspace without an owner. */
+export async function withdrawInvitesTo(
+  ctx: MutationCtx,
+  workspaceId: Id<"workspaces">,
+): Promise<void> {
+  const now = Date.now();
+  for (const invite of await openInvites(ctx, workspaceId, now)) {
+    await ctx.db.patch(invite._id, { revokedAt: now });
+  }
+}
+
 // --- The inviter's side ------------------------------------------------------
 
 /** An invite in the caller's workspace that they may manage. */
@@ -585,13 +605,13 @@ async function requireWorking(ctx: MutationCtx, invite: Doc<"invites">): Promise
 export async function sendAgain(
   ctx: MutationCtx,
   invite: Doc<"invites">,
-  sentBy: string,
+  sending: Sending,
 ): Promise<void> {
   await requireNotAMember(ctx, invite.workspaceId, invite.email);
   if (inviteEmailReady() && (await currentStatus(ctx, invite)) === "valid") {
     await requireResendAllowed(ctx, invite);
   }
-  await renew(ctx, invite, { invitedBy: sentBy });
+  await renew(ctx, invite, sending);
 }
 
 /** A link to pass on by hand. Earlier copies keep working until a resend. */
@@ -699,7 +719,7 @@ export const resend = mutation({
   returns: v.null(),
   handler: async (ctx, { inviteId }) => {
     const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
-    await sendAgain(ctx, await loadWaiting(ctx, member, inviteId), member.userId);
+    await sendAgain(ctx, await loadWaiting(ctx, member, inviteId), { invitedBy: member.userId });
     return null;
   },
 });

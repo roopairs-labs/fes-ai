@@ -689,9 +689,8 @@ export const sendUserMessage = mutationGeneric({
      *  `sending` flag stops that one. Optional: older tabs send none and
      *  behave as before. */
     clientSendId: v.optional(v.string()),
-    /** The person wrote this in the message box (messages.typed). Nothing
-     *  sends or saves it yet. It is accepted a release early, so that going
-     *  back to this one doesn't stop a newer tab from sending. */
+    /** The person wrote this in the message box (messages.typed). Left out
+     *  for an answer to a form, and by older tabs. */
     typed: v.optional(v.boolean()),
   },
   handler: async (
@@ -706,6 +705,7 @@ export const sendUserMessage = mutationGeneric({
       incognito,
       agentId,
       clientSendId,
+      typed,
     },
   ) => {
     const userId = await getCurrentUserId(ctx);
@@ -815,7 +815,7 @@ export const sendUserMessage = mutationGeneric({
         model,
         userName: await displayNameFromIdentity(ctx),
         now,
-        ...(clientSendId ? { sentAs: { clientSendId } } : {}),
+        sentAs: { clientSendId, typed },
       },
     );
 

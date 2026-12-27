@@ -353,16 +353,20 @@ describe("who it lets in", () => {
     expect(await ask(t, "eve")).not.toBe(requestId);
   });
 
-  test("an admin who sends it again doesn't open it to anyone else", async () => {
+  test("whoever has the address, once an admin there sends it again as their own", async () => {
     const t = setup();
-    await approved(t, async () => into((await seedAcme(t)).workspaceId));
+    const { requestId } = await approved(t, async () => into((await seedAcme(t)).workspaceId));
     await pass(t, DAY_MS);
-    const [row] = await listed(t);
-    await resendAsTeammate(t, "ann", row!.inviteId);
+    const [row] = await listed(t, "bob");
+    await resendAsTeammate(t, "bob", row!.inviteId);
     await pass(t);
-    await mirror(t, "dee", "dee@home.test");
-    await mirror(t, "eve", "dee@diner.test");
-    expect(await code(accept(t, "eve", { token: linkIn(mail.outbox[1]) }))).toBe("INVITE_OTHER_ACCOUNT");
+    expect(await approvals(t)).toEqual([]);
+    expect(await code(as(t, DAVID).mutation(cancel, { requestId }))).toBe("NOT_FOUND");
+
+    expect((await me(t, "dee")).invites).toMatchObject([{ inviteId: row!.inviteId, workspaceName: "Acme HVAC" }]);
+    await accept(t, "dee", { token: linkIn(mail.outbox[1]) });
+    expect((await me(t, "dee")).member).toMatchObject({ workspaceName: "Acme HVAC", role: "member" });
+    expect(await as(t, DAVID).query(listRequests, { status: "approved" })).toMatchObject([{ requestId }]);
   });
 
   test("whoever has the address, for a request from before asking needed an account", async () => {
@@ -395,6 +399,25 @@ describe("who it lets in", () => {
 });
 
 describe("where it lets them in", () => {
+  test("not a workspace that everyone has left since, unless our staff approve that again", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await seedWorkspace(t, "Sam's Kitchen", [["sam", "owner"], ["pat", "member"]]);
+    const { requestId, copied } = await approved(t, async () => into(workspaceId, "admin"));
+    const leave = (who: string) =>
+      as(t, who).mutation(api.membership.members.remove, { membershipId: seats[who]! });
+    await leave("pat");
+    expect(await preview(t, copied)).toMatchObject({ status: "valid" });
+    await leave("sam");
+    expect(await code(accept(t, "dee", { token: copied }))).toBe("INVITE_REVOKED");
+    expect(await me(t, "dee")).toMatchObject({ pendingRequest: { status: "invite_ended" }, invites: [] });
+    expect(await approvals(t)).toEqual([]);
+
+    await as(t, "dee").mutation(askAgain, {});
+    await approve(t, requestId, into(workspaceId, "admin"));
+    await takeOffer(t, "dee");
+    expect((await me(t, "dee")).member).toMatchObject({ workspaceName: "Sam's Kitchen", role: "admin" });
+  });
+
   test.each(["platform", "personal"] as const)("never into a %s workspace that already exists", async (kind) => {
     const t = setup();
     await mirror(t, "dee", "dee@diner.test");

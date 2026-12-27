@@ -32,6 +32,7 @@ import {
   takeComposerPrefill,
 } from "@/lib/composer-prefill";
 import { registerQuoteInsert } from "@/lib/composer-ingest";
+import { isStarter } from "@/lib/fes-starters";
 import { claimSharedText } from "@/lib/share-target";
 import {
   latchIncognitoThread,
@@ -569,6 +570,8 @@ export function ChatView({
       const targetThreadId = await actions.send({
         threadId: threadId ?? undefined,
         text,
+        /* An answer to a form comes through here too, and isn't the draft. */
+        typed: capture.fromDraft || isStarter(text),
         model,
         attachments,
         search: gates.search,
@@ -623,6 +626,7 @@ export function ChatView({
       await queueActions.queue({
         threadId,
         text,
+        typed: capture.fromDraft,
         model,
         attachments,
         search: gates.search,
