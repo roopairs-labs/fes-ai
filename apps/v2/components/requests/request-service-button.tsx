@@ -170,7 +170,11 @@ function CardDialog(props: DialogProps & { creator: string }) {
         if (!next && (!saving || slow)) close();
       }}
     >
-      <DialogContent className="top-[8vh] max-h-[84vh] max-w-md overflow-y-auto p-5">
+      {/* z-75: in front of the company profile, which covers a phone's screen at z-70. */}
+      <DialogContent
+        className="top-[8vh] z-75 max-h-[84vh] max-w-md overflow-y-auto p-5"
+        backdropClassName="z-75"
+      >
         <DialogHeader className="mb-3">
           <DialogTitle>Request service</DialogTitle>
           <DialogDescription>Record a service request for your team.</DialogDescription>
