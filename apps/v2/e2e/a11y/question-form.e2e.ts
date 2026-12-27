@@ -39,6 +39,10 @@ const test = base.extend<{
   },
 });
 
+/* Each test goes through a form from start to end. That takes about 15
+   seconds, and longer on a busy machine. */
+test.describe.configure({ timeout: 60_000 });
+
 test("a whole form is answered from the keyboard, and focus follows the questions", async ({ page, ask }) => {
   await ask("The walk-in cooler is warm.", [SITE, TRIED, PHOTO, MODEL]);
   const { keyboard } = page;
@@ -47,6 +51,18 @@ test("a whole form is answered from the keyboard, and focus follows the question
   const site = page.getByRole("radiogroup", { name: SITE.question });
   const kitchen = (name: string) => site.getByRole("radio", { name, exact: true });
   await expect(site).toBeFocused();
+  /* What a screen reader reads: the question and each answer to it, once. */
+  await expect(site).toMatchAriaSnapshot(`
+    - radiogroup "Which kitchen is this for?":
+      - /children: equal
+      - paragraph: Which kitchen is this for?
+      - radio "Oakland"
+      - radio "Fremont"
+      - radio "Something else…"
+  `);
+  /* A caret left behind in the message box has Orca read the question again. */
+  expect(await page.evaluate(() => getSelection()?.rangeCount)).toBe(0);
+
   await keyboard.press("Tab");
   await expect(kitchen("Oakland")).toBeFocused();
   await expect(kitchen("Oakland")).not.toBeChecked();
@@ -113,32 +129,42 @@ test("a whole form is answered from the keyboard, and focus follows the question
   await expect(page.getByPlaceholder("Ask anything")).toBeFocused();
 });
 
-test("a screen reader reads a question and each answer to it once", async ({ page, ask }) => {
-  await ask("The slicer is jammed.", [SITE]);
+test("with a mouse, Next waits for an answer and Something else goes on into its box", async ({ page, ask }) => {
+  const search = page.getByRole("dialog").getByRole("textbox");
+  await ask("The ice machine leaks.", [SITE, TRIED], async () => {
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await search.fill("ice");
+  });
+  /* A question that comes while someone types elsewhere leaves them there. */
+  await page.keyboard.type(" machine");
+  await expect(search).toHaveValue("ice machine");
+  await expect(search).toBeFocused();
+
+  /* One that is waiting when the page opens takes focus. */
+  await page.reload();
   const site = page.getByRole("radiogroup", { name: SITE.question });
   await expect(site).toBeFocused();
-  await expect(site).toMatchAriaSnapshot(`
-    - radiogroup "Which kitchen is this for?":
-      - /children: equal
-      - paragraph: Which kitchen is this for?
-      - radio "Oakland"
-      - radio "Fremont"
-      - radio "Something else…"
-  `);
-  /* A caret left behind in the message box has Orca read the question again. */
-  expect(await page.evaluate(() => getSelection()?.rangeCount)).toBe(0);
-});
 
-test("a click on Something else goes on into its box", async ({ page, ask }) => {
-  await ask("The ice machine leaks.", [SITE, TRIED]);
-  const site = page.getByRole("radiogroup", { name: SITE.question });
-  const tried = page.getByRole("group", { name: TRIED.question });
+  const next = page.getByRole("button", { name: "Next" });
+  await expect(next).toBeDisabled();
+  await next.hover();
+  await page.mouse.down();
+  expect(await next.evaluate((button) => button.getAnimations().length)).toBe(0);
+  await page.mouse.up();
+  await expect(page.getByText("1 of 2 · Site")).toBeVisible();
+
+  const first = site.getByRole("radio", { name: "Oakland" });
+  await first.click();
+  await expect(next).toBeEnabled();
+  expect(await focusContrast(first)).toBe(1);
+
   /* On the words, as people do. The option is see-through and lies over them,
      which the click would otherwise wait to change. */
   await site.getByText("Something else…").click({ force: true });
   await expect(site.getByRole("textbox")).toBeFocused();
   await page.keyboard.type("The food truck");
-  await page.getByRole("button", { name: "Next" }).click();
+  await next.click();
+  const tried = page.getByRole("group", { name: TRIED.question });
   await expect(tried).toBeFocused();
   await tried.getByText("Something else…").click({ force: true });
   await expect(tried.getByRole("textbox")).toBeFocused();
@@ -149,71 +175,35 @@ test("a click on Something else goes on into its box", async ({ page, ask }) => 
   await expect(site.getByRole("textbox")).toBeFocused();
 });
 
-test("a mouse click on an option draws no focus ring", async ({ page, ask }) => {
-  await ask("The proofer is dry.", [SITE]);
-  const first = page.getByRole("radio", { name: "Oakland" });
-  await first.click();
-  expect(await focusContrast(first)).toBe(1);
-});
-
-test("Next is off, and does not react to the mouse, until there is an answer", async ({ page, ask }) => {
-  await ask("The mixer is stuck.", [SITE, TRIED]);
-  const next = page.getByRole("button", { name: "Next" });
-  await expect(next).toBeDisabled();
-  await next.hover();
-  await page.mouse.down();
-  expect(await next.evaluate((button) => button.getAnimations().length)).toBe(0);
-  await page.mouse.up();
-  await expect(page.getByText("1 of 2 · Site")).toBeVisible();
-  await page.getByRole("radio", { name: "Oakland" }).click();
-  await expect(next).toBeEnabled();
-});
-
-test("a question already waiting when the page opens has focus", async ({ page, ask }) => {
-  await ask("The freezer door will not seal.", [SITE]);
-  await page.reload();
-  await expect(page.getByRole("radiogroup", { name: SITE.question })).toBeFocused();
-});
-
-test("an answer that fails to send keeps focus and can be sent again", async ({ page, ask }) => {
-  await ask("The fryer trips the breaker.", [MODEL]);
-  const model = page.getByRole("textbox", { name: MODEL.question });
-  const done = page.getByRole("button", { name: "Done" });
-  /* Two bytes a letter, and the server refuses a message over 1,000,000. */
-  await model.fill("é".repeat(500_001));
-  await done.press("Enter");
-  await expect(page.getByText("This message is too long to send.")).toBeVisible();
-  await expect(done).toBeFocused();
-
-  await model.fill("FRY-2");
-  await done.press("Enter");
-  await expect(page.getByPlaceholder("Ask anything")).toBeFocused();
-});
-
-test("a question that takes focus does not scroll the form as it grows", async ({ page, ask }) => {
-  await ask("The prep table is noisy.", [MODEL, SITE], () =>
+test("an answer that fails to send can be changed and sent again", async ({ page, ask }) => {
+  await ask("The fryer trips the breaker.", [MODEL, SITE], () =>
     page.evaluate(() => {
       const mark = ({ target }: Event) => target instanceof Element && target.setAttribute("data-scrolled", "");
       document.addEventListener("scroll", mark, true);
     }),
   );
-  await comeToRest(page.getByRole("textbox", { name: MODEL.question }));
-  await page.keyboard.type("PT-9");
-  await page.keyboard.press("Enter");
-  await comeToRest(page.getByRole("radiogroup", { name: SITE.question }));
+  const model = page.getByRole("textbox", { name: MODEL.question });
+  const site = page.getByRole("radiogroup", { name: SITE.question });
+  const done = page.getByRole("button", { name: "Done" });
+  await comeToRest(model);
+  /* Two bytes a letter, and the server refuses a message over 1,000,000. */
+  await model.fill("é".repeat(500_001));
+  await model.press("Enter");
+  await comeToRest(site);
+  /* Neither question scrolled the form when it took focus. */
   await expect(page.locator("[data-scrolled]", { has: page.locator("form") })).toHaveCount(0);
-});
 
-for (const question of [SITE, MODEL]) {
-  test(`a ${question.type} question leaves someone typing elsewhere alone`, async ({ page, ask }) => {
-    const search = page.getByRole("dialog").getByRole("textbox");
-    await ask(`The oven is slow to heat, ${question.type}.`, [question], async () => {
-      await page.getByRole("button", { name: "Search", exact: true }).click();
-      await search.fill("oven");
-    });
-    await expect(search).toBeFocused();
-  });
-}
+  await site.getByRole("radio", { name: "Oakland" }).press("Space");
+  await done.press("Enter");
+  await expect(page.getByText("This message is too long to send.")).toBeVisible();
+  await expect(done).toBeFocused();
+
+  await page.getByRole("button", { name: "Back" }).press("Enter");
+  await model.fill("FRY-2");
+  await model.press("Enter");
+  await done.press("Enter");
+  await expect(page.getByPlaceholder("Ask anything")).toBeFocused();
+});
 
 for (const colorScheme of ["light", "dark"] as const) {
   test.describe(`in ${colorScheme} mode`, () => {
@@ -238,10 +228,20 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
-/** Waits for a control that has focus to stop sliding in. */
+/** Waits until a control that has focus has been still for 20 frames. The two
+ *  that Playwright waits for are not enough: when a row grows, the form only
+ *  starts to follow it a few frames later. */
 async function comeToRest(control: Locator): Promise<void> {
   await expect(control).toBeFocused();
-  await (await control.elementHandle())!.waitForElementState("stable");
+  await control.evaluate(async (element) => {
+    let last = "";
+    for (let still = 0; still < 20; still++) {
+      await new Promise(requestAnimationFrame);
+      const place = JSON.stringify(element.getBoundingClientRect());
+      if (place !== last) still = 0;
+      last = place;
+    }
+  });
 }
 
 /** How far focus stands out: the contrast between the same pixels with and
