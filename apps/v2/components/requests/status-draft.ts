@@ -2,10 +2,9 @@ import type { ServiceRequestStatus } from "@whirl/backend/convex/serviceRequests
 
 /* The status choice and note someone is writing on an open request, or the
    question whether to cancel it, pinned to the request version they started
-   from. A live update to the row never
-   moves that pin: a change made while they were writing has to be seen and
-   acknowledged before anything is sent (requests.ts checks the same version
-   again when the change lands). */
+   from. A live update to the row never moves that pin: a change made while
+   they were writing has to be seen and acknowledged before anything is sent
+   (requests.ts checks the same version again when the change lands). */
 
 export type StatusDraft = {
   next: ServiceRequestStatus | "";

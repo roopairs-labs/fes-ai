@@ -40,7 +40,8 @@ const test = base.extend<{ openRequest: () => Promise<OpenRequest> }>({
       });
       await page.goto("/requests");
       await page.getByRole("button", { name: new RegExp(`^${EQUIPMENT}`) }).press("Enter");
-      const detail = page.getByRole("dialog", { name: EQUIPMENT });
+      // The question covers the request, which hides it from getByRole.
+      const detail = page.getByRole("dialog", { name: EQUIPMENT, includeHidden: true });
       return {
         detail,
         question: page.getByRole("dialog", { name: "Cancel this request?" }),
