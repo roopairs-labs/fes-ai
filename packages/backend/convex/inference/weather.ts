@@ -18,6 +18,10 @@ export type DefaultLocation = {
   timeZone?: string;
 };
 
+/** What the model gets in place of a name for the person's saved location. */
+const SAVED_LOCATION_NOTE =
+  "The user's saved exact location. Its city isn't known, so don't name one.";
+
 /** The payload persisted onto the assistant message's weather phase. */
 export type WeatherPhasePayload = WeatherSnapshot & {
   /** True when we fell back to the timezone-derived city (no precise fix). */
@@ -58,7 +62,7 @@ function formatWeatherForModel(
   return {
     place: approximate
       ? `${place} (approximate, derived from timezone, not GPS)`
-      : place,
+      : (place ?? SAVED_LOCATION_NOTE),
     timezone,
     units,
     current: {
@@ -148,7 +152,7 @@ export function createWeatherTool({
 
       let latitude: number;
       let longitude: number;
-      let place: string;
+      let place: string | undefined;
       let approximate = false;
 
       if (requested) {
@@ -169,7 +173,7 @@ export function createWeatherTool({
         // "Here", with a precise fix the user has shared.
         latitude = defaultLocation.latitude;
         longitude = defaultLocation.longitude;
-        place = defaultLocation.place ?? "your location";
+        place = defaultLocation.place;
       } else {
         // "Here", but only timezone-coarse — geocode the timezone's city.
         const city = cityFromTimeZone(defaultLocation.timeZone);
@@ -193,13 +197,6 @@ export function createWeatherTool({
       }
 
       const snapshot = await forecast({ latitude, longitude, place, units });
-
-      // For a precise "here" fix we had no place name; borrow the city from the
-      // timezone the forecast resolved to so the widget reads nicely.
-      if (!requested && !approximate && place === "your location") {
-        const city = cityFromTimeZone(snapshot.timezone);
-        if (city) snapshot.place = city;
-      }
 
       await onResult({ ...snapshot, approximate }, visible);
 

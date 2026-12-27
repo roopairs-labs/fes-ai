@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { SharedThread } from "@/components/share/shared-thread";
 import { ShareAccessGate } from "@/components/team/access-gate-connected";
+import { WarmMessages } from "@/components/thread/thread-view";
 import { publicPageMetadata } from "@/lib/seo";
 
 /* The public read-only page for a shared conversation. Lives outside the
@@ -30,8 +31,11 @@ export default async function SharePage({
 }) {
   const { shareId } = await params;
   return (
-    <ShareAccessGate>
-      <SharedThread shareId={shareId} />
-    </ShareAccessGate>
+    <>
+      <WarmMessages />
+      <ShareAccessGate>
+        <SharedThread shareId={shareId} />
+      </ShareAccessGate>
+    </>
   );
 }

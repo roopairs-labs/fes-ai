@@ -28,6 +28,7 @@ type AskUserQuestionInput = {
   }[];
 };
 
+const QUESTION_TYPES: QuestionSpec["type"][] = ["single", "multi", "text", "attachment"];
 const MAX_QUESTIONS = 4;
 const MAX_OPTIONS = 6;
 
@@ -72,7 +73,7 @@ export function createAskUserQuestionTool({
               },
               type: {
                 type: "string",
-                enum: ["single", "multi", "text", "attachment"],
+                enum: QUESTION_TYPES,
                 description:
                   "single = pick one option, multi = pick any number, text = short free-text answer, attachment = ask the user to attach files.",
               },
@@ -137,7 +138,10 @@ export function createAskUserQuestionTool({
           .slice(0, MAX_OPTIONS);
         // A choice question with fewer than two real options isn't a choice —
         // degrade it to a text step instead of showing a one-button "poll".
-        const requested = raw.type ?? (options.length >= 2 ? "single" : "text");
+        // A type the form doesn't have is picked the same way as a missing one.
+        const requested =
+          QUESTION_TYPES.find((type) => type === raw.type) ??
+          (options.length >= 2 ? "single" : "text");
         const type =
           (requested === "single" || requested === "multi") &&
           options.length < 2

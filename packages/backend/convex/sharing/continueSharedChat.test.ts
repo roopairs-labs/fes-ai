@@ -137,6 +137,8 @@ const mixedChat = (t: T) =>
     await say("assistant", "A small app too.", { phases: [await visual("App", { kind: "inline", runtime: "react" })] });
     const renamed = await visual("Current name", { kind: "inline" });
     await say("assistant", "One more page.", { phases: [{ ...renamed, title: "Working name" } as Phase] });
+    const retitled = await document("Current plan");
+    await say("assistant", "One more plan.", { phases: [{ ...retitled, title: "Working plan" } as Phase] });
     await say("assistant", "I changed the plan.", { phases: [{ ...plan, op: "edit", editCount: 2 } as Phase] });
     await say("assistant", "Your jobs at a glance.", { phases: [await visual("Held back", LIVE_DATA)] });
     await say("assistant", "", { phases: [await visual("Held back alone", LIVE_DATA)] });
@@ -250,6 +252,7 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
     expect(files.map(({ title }) => title).sort()).toEqual([
       "App",
       "Current name",
+      "Current plan",
       "Late page",
       "Page",
       "Plan",
@@ -275,6 +278,7 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
       "And one made after the link.",
       "A small app too.",
       "One more page.",
+      "One more plan.",
       "I changed the plan.",
       "Your jobs at a glance.",
       "This page is not done.",
@@ -304,9 +308,9 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
 
     expect(turn.messages.at(-1)?.role).toBe("user");
     expect(JSON.stringify(turn.messages.at(-1))).toContain("What should I do first?");
-    expect(turn.threadDocuments.map(({ title }) => title).sort()).toEqual(["Plan", "Timer"]);
+    expect(turn.threadDocuments.map(({ title }) => title).sort()).toEqual(["Current plan", "Plan", "Timer"]);
     expect(turn.threadHtmlArtifacts.map(({ title }) => title).sort()).toEqual(["App", "Current name", "Late page", "Page"]);
-    for (const title of ["Held back", "Half a page", "Failed draft", "Dropped", "No card", "Working name"]) {
+    for (const title of ["Held back", "Half a page", "Failed draft", "Dropped", "No card", "Working name", "Working plan"]) {
       expect(JSON.stringify(turn)).not.toContain(title);
     }
   });
@@ -319,5 +323,54 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
     await continueChat(t);
 
     expect([await sharePage(t), await filesIn(t, source)]).toEqual(before);
+  });
+});
+
+describe("what the share page is sent", () => {
+  const page = async (t: T) =>
+    (await t
+      .withIdentity(as("ann"))
+      .query(api.threads.getSharedThread, { shareId: SHARE_ID, sandboxedPreview: true }))!;
+  const files = ({ documents, visualizations }: Awaited<ReturnType<typeof page>>) =>
+    Object.keys({ ...documents, ...visualizations }).sort();
+
+  test("the files its messages have a card for, and no others", async () => {
+    const t = setup();
+    await mixedChat(t);
+
+    const sent = await page(t);
+
+    const cards = sent.messages.flatMap(({ artifacts }) => artifacts.map(({ refId }) => refId as string));
+    expect(cards.length).toBeGreaterThan(0);
+    expect(files(sent)).toEqual([...new Set(cards)].sort());
+  });
+
+  test("nothing from a reply that is being made again", async () => {
+    const t = setup();
+    const threadId = await sharedChat(t, async ({ say, document, visual }) => {
+      await say("user", "What does this cooler need?");
+      await say("assistant", "Here is the plan.", { phases: [await document("Plan"), await visual("Page")] });
+    });
+    expect(files(await page(t))).toHaveLength(2);
+
+    const reply = await t.run((ctx) =>
+      ctx.db.query("messages").withIndex("by_thread_role", (q) => q.eq("threadId", threadId).eq("role", "assistant")).unique(),
+    );
+    await t.withIdentity(as("gus")).mutation(api.messages.resetAssistantMessage, { threadId, messageId: reply!._id });
+
+    expect(files(await page(t))).toEqual([]);
+  });
+
+  test("a file whose only card left is an update to it", async () => {
+    const t = setup();
+    await sharedChat(t, async ({ say, document, visual }) => {
+      const [plan, guide] = [await document("Plan"), await visual("Guide")];
+      await say("assistant", "", { status: "streaming", phases: [] });
+      await say("assistant", "I changed both.", {
+        phases: [plan, guide].map((card) => ({ ...card, op: "edit", editCount: 1 }) as Phase),
+      });
+    });
+
+    expect(files(await page(t))).toHaveLength(2);
   });
 });

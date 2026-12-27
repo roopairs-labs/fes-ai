@@ -26,6 +26,7 @@ import { Sidebar } from "./sidebar";
 import { LockDialogs } from "./locked/lock-dialogs";
 import { Toaster } from "./toaster";
 import { ShellGate } from "./shell-gate";
+import { messageRows, WarmMessages } from "./thread/thread-view";
 import {
   DeploymentWatcher,
   ResetNoticeDialog,
@@ -90,6 +91,8 @@ function useWarmAwayFace() {
     /* After first paint and only when the main thread is free — this must
        never compete with the chat face becoming interactive. */
     const warm = () => {
+      /* First in line: from home, the likeliest next thing is a message. */
+      messageRows.warm();
       void importSettings();
       void importIntegrations();
       void importAgents();
@@ -199,10 +202,14 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
      the shell (and none of its queries, the shared thread listing
      included) mounts until `me` says member. */
   const pathname = usePathname() ?? "/";
+  const { threadId } = useView();
   return (
-    <ShellGate pathname={pathname}>
-      <ShellFrame>{children}</ShellFrame>
-    </ShellGate>
+    <>
+      {threadId && <WarmMessages />}
+      <ShellGate pathname={pathname}>
+        <ShellFrame>{children}</ShellFrame>
+      </ShellGate>
+    </>
   );
 }
 
@@ -240,7 +247,8 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
   useDeviceContextReport(isAuthenticated);
   /* Shares the sidebar's subscription — no extra wire traffic. */
   const threads = useThreads(isAuthenticated);
-  const { exhausted: allThreadsLoaded } = useThreadPaging(isAuthenticated);
+  const { exhausted: allThreadsLoaded, kept } =
+    useThreadPaging(isAuthenticated);
   /* From the listing when it's loaded, otherwise fetched on its own (an old
      thread opened from search or a link, past the sidebar's loaded pages). */
   const activeThread = useThreadSummary(threadId, isAuthenticated);
@@ -255,13 +263,14 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
     if (!threads) return;
     /* Until every page is in, the listing is partial: it can add or clear
        the rows it holds but must not forget locked threads it hasn't
-       loaded yet. */
-    const seen = activeThread ? [...threads, activeThread] : threads;
+       loaded yet. Rows kept from a failed listing say nothing new. */
+    const listed = kept ? [] : threads;
+    const seen = activeThread ? [...listed, activeThread] : listed;
     syncLockedIds(seen, allThreadsLoaded);
     for (const thread of seen) {
       if (thread.locked) clearThreadMessageCache(thread.id);
     }
-  }, [threads, activeThread, allThreadsLoaded]);
+  }, [threads, activeThread, allThreadsLoaded, kept]);
 
   /* pushState navigation never touches the server, so the tab title is
      ours to keep honest. The server-rendered metadata covers first paint. */

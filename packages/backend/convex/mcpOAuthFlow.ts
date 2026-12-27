@@ -40,6 +40,8 @@ import {
 // inference/mcpOAuth.ts respectively); this file is just the Convex functions
 // that drive the flow against the `mcpServers` / `mcpOAuthFlows` tables.
 
+const SERVER_GONE = "That server doesn't exist anymore.";
+
 /** Close a server's open sign-ins. Finishing one afterwards stores nothing. */
 export async function closeOAuthFlows(ctx: MutationCtx, serverId: Id<"mcpServers">) {
   const open = await ctx.db
@@ -81,7 +83,7 @@ export const beginOAuthFlow = internalMutation({
   },
   handler: async (ctx, args) => {
     const server = await ctx.db.get(args.serverId);
-    if (!server) throw new Error("Server not found");
+    if (!server) throw new ConvexError(SERVER_GONE);
     await assertStillAllowed(ctx, server.userId);
     if (server.url !== args.serverUrl) {
       throw new ConvexError(
@@ -299,7 +301,7 @@ export const startOAuth = action({
     if (autumnSecretKey) {
       const autumn = new Autumn({ secretKey: autumnSecretKey });
       if (!(await isPaidCustomer({ autumn, customerId }))) {
-        throw new Error("MCP servers are a paid feature.");
+        throw new ConvexError("MCP servers are a paid feature.");
       }
     }
 
@@ -307,7 +309,7 @@ export const startOAuth = action({
       id,
     });
     if (!server || server.userId !== customerId) {
-      throw new Error("Server not found");
+      throw new ConvexError(SERVER_GONE);
     }
 
     const siteUrl = process.env.CONVEX_SITE_URL;
@@ -360,18 +362,26 @@ export const startOAuth = action({
 });
 
 const LINK_EXPIRED = "This sign-in link has expired. Try connecting again.";
+const UNFINISHED = "Try connecting again. The server didn't finish this sign-in.";
+const turnedDown = (code: string) =>
+  `Try connecting again. The server turned this sign-in down (${code}).`;
 
 /** A failed code exchange, in words for the person who started the sign-in. */
-function exchangeFailure(error: unknown): unknown {
-  if (error instanceof TokenRequestRejectedError) {
-    return new ConvexError(
-      `Try connecting again. The server turned this sign-in down (${error.error}).`,
-    );
-  }
-  if (error instanceof TokenRequestUnknownError) {
-    return new ConvexError("Try connecting again. The server didn't finish this sign-in.");
-  }
+export function exchangeFailure(error: unknown): unknown {
+  if (error instanceof TokenRequestRejectedError) return new ConvexError(turnedDown(error.error));
+  if (error instanceof TokenRequestUnknownError) return new ConvexError(UNFINISHED);
   return error;
+}
+
+/** Why a provider sent somebody back without a code, in words for that person. */
+export function noCodeReason(answer: URLSearchParams): string {
+  const refused = answer.get("error");
+  if (!refused) return UNFINISHED;
+  const reason =
+    refused === "access_denied"
+      ? "The sign-in was declined, so nothing was connected."
+      : turnedDown(refused);
+  return answer.get("error_description") || reason;
 }
 
 /**
@@ -439,7 +449,7 @@ export const disconnectOAuth = mutation({
     if (!identity) throw new ConvexError("Not authenticated");
     const server = await ctx.db.get(id);
     if (!server || server.userId !== identity.subject) {
-      throw new Error("Server not found");
+      throw new ConvexError(SERVER_GONE);
     }
     if (server.oauth) {
       await ctx.db.patch(id, {
@@ -517,7 +527,7 @@ export function finishInApp({
   iss,
   ...values
 }: {
-  flow: "server";
+  flow: "server" | "scan";
   state: string;
   code: string;
   iss: string[];
@@ -558,7 +568,6 @@ export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
     await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
     return fail(UNCONFIRMED_ANSWER);
   }
-  if (refused) return fail(answer.get("error_description") || refused);
-  if (!code) return fail("Missing authorization code.");
+  if (refused || !code) return fail(noCodeReason(answer));
   return finishInApp({ flow: "server", state: flow.state, code, iss: answer.getAll("iss") });
 });

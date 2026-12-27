@@ -8,38 +8,38 @@ Where variables live: every connector secret is a Convex environment variable on
 
 | Variable | Needed by | Required |
 |---|---|---|
-| `COMPOSIO_API_KEY` | Settings > Connectors, admin Extensions | Yes, for any Composio connector |
-| `COMPOSIO_CALLBACK_VERIFIER` | Composio sign-ins finish on the app's `/connectors/verify` page | Optional. When on, Composio's project setting must point at that page (below) |
+| `COMPOSIO_API_KEY` | The Composio apps on the Integrations page, admin Extensions | Yes, for any Composio connector |
+| `COMPOSIO_CALLBACK_VERIFIER` | Composio sign-ins finish on the app's `/connectors/verify` page | Yes in production, where it is on and has to stay on. Composio's project setting must point at that page (below) |
 | `COMPOSIO_WEBHOOK_SECRET` | Composio expiry webhook (`/composio/webhook`) | Recommended, for "Needs reconnect" on expiry |
-| `MCP_ENCRYPTION_KEY` | Custom MCP servers and OAuth presets (encrypted headers and tokens) | Yes, for Settings > Integrations |
+| `MCP_ENCRYPTION_KEY` | Custom MCP servers and OAuth presets (encrypted headers and tokens) | Yes, for every app on the Integrations page that isn't a Composio one |
 | `FES_DIRECTORY_MCP_URL` | FES Directory tools in chat | Yes, for FES search |
 | `FES_DIRECTORY_MCP_TOKEN` | FES Directory, only when the endpoint requires a bearer token | Optional |
 | `SITE_URL` | App links in server-built pages | Yes |
 
-## 1. Composio toolkits (Settings > Connectors)
+## 1. Composio toolkits (the Integrations page)
 
-Each user connects their own SaaS account through Composio's hosted sign-in. Chat then calls that toolkit's tools through a per-user Tool Router session pinned to the connected account (`packages/backend/convex/connectors/*`). The curated list comes from the integration registry, `packages/backend/convex/integrationRegistry/entries.ts`; any other toolkit in Composio's catalog is reachable through "More" search.
+Each user connects their own SaaS account through Composio's hosted sign-in. Chat then calls that toolkit's tools through a per-user Tool Router session pinned to the connected account (`packages/backend/convex/connectors/*`). The curated list comes from the integration registry, `packages/backend/convex/integrationRegistry/entries.ts`; any other toolkit in Composio's catalog is reachable through "Show more apps" at the bottom of the page.
 
 Each registry entry's `source` says why the app uses Composio and not the vendor's own MCP server. The vendor pages behind those reasons, read on December 27, 2026: [Google's servers](https://developers.google.com/workspace/guides/configure-mcp-servers) and [Google's app review](https://developers.google.com/workspace/gmail/api/auth/scopes), [Microsoft](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Intuit](https://developer.intuit.com/app/developer/qbo/docs/get-started/develop-your-mcp-app), [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector), [Salesforce](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview), [Notion](https://developers.notion.com/guides/mcp/build-mcp-client), [Airtable](https://airtable.com/developers/agents/mcp/getting-started) and [Twilio](https://www.twilio.com/docs/ai/mcp).
 
-- **Needs:** `COMPOSIO_API_KEY`. Optional `COMPOSIO_CALLBACK_VERIFIER` and `COMPOSIO_WEBHOOK_SECRET`.
+- **Needs:** `COMPOSIO_API_KEY`, and `COMPOSIO_CALLBACK_VERIFIER` in production. `COMPOSIO_WEBHOOK_SECRET` is optional.
 - **Vendor setup (Composio dashboard, the project the API key belongs to):**
-  1. If `COMPOSIO_CALLBACK_VERIFIER` is on, set the project's callback verifier URL to `<app origin>/connectors/verify`. If it is on and this URL is missing or wrong, no connection can finish.
+  1. Set the project's callback verifier URL to `<app origin>/connectors/verify`, then `COMPOSIO_CALLBACK_VERIFIER=on`. Production has both, read in the Composio and Convex dashboards on December 27, 2026, and has to keep both: with only one of them, no OAuth connection can finish. A deployment without them finishes sign-ins on the callback instead.
   2. Add a webhook to `https://<deployment>.convex.site/composio/webhook` for the `connected_account.expired` event, and put its signing secret in `COMPOSIO_WEBHOOK_SECRET`.
   3. Each curated toolkit needs an auth config Composio can use. Toolkits with Composio-managed auth work as is. A toolkit without managed auth (check the toolkit page in Composio's catalog) needs a custom auth config created with the app's own credentials for that provider, or removal from the registry.
   4. Check the Composio plan's tool-call allowance against expected use, including any separate cap on Composio-managed apps.
   5. Instant: every session the app creates from now on sets `instant: false`, so it never spends from the org's Composio balance through Composio-owned accounts, whatever the project's "Instant Toolkits" setting (https://docs.composio.dev/docs/instant-tools). Sessions stored before that keep Composio's default (Instant permitted) until they are recreated: a pinned session on its next re-pin, a link session when Composio drops it, and a stored no-auth session only when the row is removed and added again. Keep the project's "Instant Toolkits" setting off (its default) to cover them.
-- **After deploying session pinning:** run `npx convex run connectors/migrate:pinSessions` once. Settings also re-pins a user's rows when they open it.
+- **After deploying session pinning:** run `npx convex run connectors/migrate:pinSessions` once. The Integrations page also re-pins a user's rows when they open it.
 - **Verify:**
-  1. As a seated member, open Settings > Connectors and connect a curated toolkit. You go to Composio's sign-in, then back to the app.
-  2. The row reads "Finishing setup…" briefly, then "Connected". In a new chat, ask for something only that toolkit can answer and check its tools are offered.
+  1. As a seated member, open Integrations and connect one of the Composio apps. You go to Composio's sign-in, then back to the app.
+  2. The card reads "Finishing setup…" briefly, then "Connected". In a new chat, ask for something only that toolkit can answer and check its tools are offered.
   3. Run `npx convex run connectors/migrate:health`: `unpinned` should be 0 a minute after connecting.
-  4. Choose "Disconnect and revoke access". Settings says it is still removing access, then "Access removed" once Composio confirms a full revoke, asks you to check the app when Composio reports only part of the grant revoked, or says it couldn't confirm (some providers can't be revoked programmatically). `health` then shows `cleanup.pending` back at 0.
+  4. Choose "Disconnect and revoke access" from the card's menu. The card says it is still removing access, then "Access removed" once Composio confirms a full revoke, asks you to check the app when Composio reports only part of the grant revoked, or says it couldn't confirm (some providers can't be revoked programmatically). `health` then shows `cleanup.pending` back at 0.
 - **Watch:** `health.cleanup.failed` counts provider deletes that outlasted their retries and revokes Composio didn't confirm; check it after a Composio outage.
 
 ## 2. Admin Extensions (Composio store listings)
 
-A platform admin picks a Composio toolkit on the console's Extensions page (`convex/composio.ts`). That creates a Composio-managed auth config and a v3 MCP server, and adds a pre-approved listing to the integrations store. Users install it and connect through the same per-user session flow as Settings > Connectors.
+A platform admin picks a Composio toolkit on the console's Extensions page (`convex/composio.ts`). That creates a Composio-managed auth config and a v3 MCP server, and adds a pre-approved listing to the integrations store. Users install it and connect through the same per-user session flow as the other Composio apps.
 
 - **Needs:** `COMPOSIO_API_KEY`, plus the verifier and webhook setup above.
 - **Vendor setup:** none beyond section 1. Adding a toolkit creates an auth config and MCP server in the Composio project. Toolkits without managed auth fail at add time with Composio's error, by design.
@@ -64,7 +64,7 @@ A native chat tool that asks public manufacturer service locators when FES Direc
 - **When a maker's site turns the app away:** the other sources still answer, and the card says that maker's own locator could not be reached and what to do instead. The app asks that host again after an hour, or after a minute if it only said to slow down. Bullseye, which serves Pitco and Southbend, did this to a cloud machine on 2026-12-27.
 - **By design:** sources with unclear terms stay off until their terms are re-checked.
 
-## 5. Facility software presets (Settings > Integrations)
+## 5. Facility software (the Integrations page)
 
 Prefilled custom MCP servers for maintenance and work-order systems (the registry's entries that don't use Composio, evidence in `docs/fes/facility-software-mcp.md`). They are normal `mcpServers` rows. OAuth uses dynamic client registration with the callback `https://<deployment>.convex.site/mcp/oauth/callback`.
 
@@ -90,5 +90,8 @@ A user adds any MCP URL with headers or OAuth.
 - **Verify:** add a public MCP server, press Test, then use it in chat.
 - **Finishing a sign-in:** the provider returns to `https://<deployment>.convex.site/mcp/oauth/callback`, which sends the browser on to `<app origin>/connectors/verify`. The sign-in finishes on that page, and only for the person who started it. `SITE_URL` has to be the address people open the app at.
 - **Changing an address:** a saved header value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and a server that uses OAuth has to be connected again.
-- **"Check the server URL" on Connect:** the server's own sign-in details are for another address. The usual cause is an older address that ends in `/sse`. Use the one in the vendor's current docs, which usually ends in `/mcp`.
+- **When Connect fails,** the message says why. Three of them need more than another try:
+  - **"This server's sign-in details are for a different address."** The usual cause is an older address that ends in `/sse`. Use the one in the vendor's current docs, which usually ends in `/mcp`.
+  - **"This service only lets approved apps sign in."** The vendor has to add FES AI first, with the callback `https://<deployment>.convex.site/mcp/oauth/callback`. Until then only an API key works, if the vendor has them.
+  - **"This server doesn't offer OAuth."** Remove the server and add it again with Headers.
 - **Limits:** a paid feature.
