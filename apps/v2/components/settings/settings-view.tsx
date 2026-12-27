@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
-import { useSettingsSections } from "@/lib/deployment-features";
+import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { paneFlip } from "@/lib/motion";
 import { settingsPath } from "@/lib/settings-sections";
 import { useView } from "@/lib/view";
@@ -39,14 +39,14 @@ const SECTION_VIEWS = {
 export function SettingsView() {
   const { settingsOpen, section, closeSettings } = useView();
 
-  /* A section this deployment has switched off (memory, billing) still has
-     an address. Opening it lands on General, where the menu starts. */
-  const available = useSettingsSections().includes(section);
-  const shown = available ? section : "general";
+  /* Memory still has an address where this deployment has it switched off.
+     Opening it lands on General, where the menu starts. */
+  const memoryOff = !useDeploymentFeatures().memory && section === "memory";
+  const shown = memoryOff ? "general" : section;
   useEffect(() => {
-    if (settingsOpen && !available)
+    if (settingsOpen && memoryOff)
       window.history.replaceState(null, "", settingsPath("general"));
-  }, [settingsOpen, available]);
+  }, [settingsOpen, memoryOff]);
 
   /* Escape backs out to chats — unless a dialog or menu is up, which owns
      the key. */
