@@ -12,6 +12,7 @@ type ProviderSettings = { enabled?: boolean; authenticatable?: boolean };
 export type ClerkEnvironmentLike =
   | {
       userSettings?: {
+        attributes?: { first_name?: { enabled?: boolean } };
         authenticatableSocialStrategies?: readonly string[];
         social?: Record<string, ProviderSettings | undefined>;
         passwordSettings?: { min_length?: number };
@@ -54,4 +55,10 @@ export function useGoogleEnabled(): boolean {
 
 export function usePasswordMinLength(): number | undefined {
   return passwordMinLength(useClerkEnvironment());
+}
+
+/** Whether Clerk keeps names. When it doesn't, it refuses a sign-up that
+ *  sends one. */
+export function useNamesEnabled(): boolean {
+  return useClerkEnvironment()?.userSettings?.attributes?.first_name?.enabled === true;
 }
