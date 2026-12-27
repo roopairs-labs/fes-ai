@@ -166,6 +166,10 @@ export type MessagePhase = {
      request was voided (cancelled / expired), or it was sent and access
      ended before its answer came back (unknown). */
   outcome?: "executed" | "failed" | "cancelled" | "expired" | "unknown";
+  /* Why a cancelled one didn't run, and what to do about it. */
+  reason?: string;
+  /* You already approved this same action in this chat, and it may have run. */
+  repeat?: boolean;
   expiresAt?: number;
   /* FES Directory results (fes_* kinds): the parsed tool result, typed by
      the backend contract (convex/fes/schemas.ts). fes_locator carries a

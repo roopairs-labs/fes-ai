@@ -107,6 +107,13 @@ export async function mountInTest(element: ReactNode, address = "/") {
   };
   const globals = { ...GLOBALS, location, history };
   Object.assign(globalThis, globals);
+  /* What a page listens for on the window goes with the page. */
+  const { addEventListener } = globalThis;
+  const added: Parameters<typeof removeEventListener>[] = [];
+  globalThis.addEventListener = (...listener: Parameters<typeof removeEventListener>) => {
+    added.push(listener);
+    addEventListener(...listener);
+  };
   focused = null;
   const { createRoot } = await import("react-dom/client");
   const container = page.createElement("div");
@@ -131,6 +138,8 @@ export async function mountInTest(element: ReactNode, address = "/") {
     submit: (text: string) => act(async () => container.find(text)?.submit()),
     async unmount() {
       await act(async () => root.unmount());
+      globalThis.addEventListener = addEventListener;
+      for (const listener of added) removeEventListener(...listener);
       for (const name of Object.keys(globals)) Reflect.deleteProperty(globalThis, name);
     },
   };

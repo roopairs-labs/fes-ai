@@ -45,14 +45,17 @@ export function ConvexConnection({ children }: { children: ReactNode }) {
     last.current = client;
   }, [client]);
 
-  /* Asks before the page goes away with something unsent. */
+  /* Asks before the page goes away with something unsent. A log-out opens a new
+     page too, but by then there is nothing left to stay for. */
+  const signingOut = sessionId === undefined && Boolean(held.sessionId);
   useEffect(() => {
+    if (signingOut) return;
     const warn = (event: BeforeUnloadEvent) => {
       if (client.connectionState().hasInflightRequests) event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [client]);
+  }, [client, signingOut]);
 
   return (
     <ConvexProviderWithClerk client={client} useAuth={useAuthForConvex}>

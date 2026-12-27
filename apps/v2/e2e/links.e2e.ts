@@ -122,6 +122,13 @@ test("in a document that is open for editing", async ({ page, setReply, signIn }
   await page.setViewportSize({ width: 390, height: 844 });
   await expectAsksFirst(page, link);
 
+  // A Ctrl or Cmd click asks too.
+  await link.click({ modifiers: ["ControlOrMeta"] });
+  const dialog = page.getByRole("dialog", { name: "Open external link?" });
+  await expect(dialog).toContainText(ADDRESS);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
   // Dragging over its words only selects them.
   const { x, y, width, height } = (await link.boundingBox())!;
   await page.mouse.move(x + 2, y + height / 2);
@@ -129,7 +136,7 @@ test("in a document that is open for editing", async ({ page, setReply, signIn }
   await page.mouse.move(x + width - 4, y + height / 2, { steps: 4 });
   await page.mouse.up();
   await expect(page.getByRole("button", { name: "Add to chat" })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Open external link?" })).toBeHidden();
+  await expect(dialog).toBeHidden();
 });
 
 test("a pasted link stays inside the document", async ({ page, setReply, signIn }) => {

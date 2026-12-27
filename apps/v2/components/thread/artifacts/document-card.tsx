@@ -52,10 +52,10 @@ export function DocumentCard({
      user watches it fill in. Edits don't auto-open (the user may not be
      looking at that doc). */
   useEffect(() => {
-    if (phase.pending && !isEdit && phase.documentId) {
+    if (working && !isEdit && phase.documentId) {
       autoOpenStreamingDocument(phase.documentId);
     }
-  }, [phase.pending, phase.documentId, isEdit]);
+  }, [working, phase.documentId, isEdit]);
 
   if (state === "hidden") return null;
 
