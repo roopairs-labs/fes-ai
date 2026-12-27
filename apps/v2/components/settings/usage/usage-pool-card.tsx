@@ -1,7 +1,7 @@
 "use client";
 
-import { useCustomer } from "autumn-js/react";
 
+import { useCustomer } from "@/lib/billing";
 import { readExtraUsage } from "@/lib/extra-usage";
 import { formatUsd } from "@/lib/money";
 import {

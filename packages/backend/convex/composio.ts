@@ -7,7 +7,7 @@ import {
   internalQuery,
   type QueryCtx,
 } from "./_generated/server";
-import { isAdminIdentity, requireAdmin } from "./admin";
+import { isAdminIdentity, requireAdmin } from "./adminIdentity";
 import { action, query } from "./membership/guard";
 
 // Admin-curated Composio extensions. Rather than exposing Composio's entire

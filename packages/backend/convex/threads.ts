@@ -555,7 +555,7 @@ export const regenerateTitle = mutationGeneric({
       });
     }
     await ctx.db.patch(threadId, { titleStatus: "generating" });
-    const job = await ctx.scheduler.runAfter(0, internal.inference.regenerateThreadTitle, {
+    const job = await ctx.scheduler.runAfter(0, internal.replyJobs.regenerateThreadTitle, {
       threadId,
       userId,
     });

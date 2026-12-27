@@ -1,7 +1,7 @@
 import type { Tool } from "ai";
 
 import { ACCESS_ENDED_TOOL_RESULT } from "../inference/accessGuard";
-import { isFesToolName } from "../fes/schemas";
+import { isFesToolName } from "../fes/kinds";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import type { McpCallAuthorizer, McpDelivery } from "../inference/mcp";
 import type { BuiltinToolGrant, ResolvedAgent } from "./spec";
