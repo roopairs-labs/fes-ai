@@ -1,10 +1,11 @@
-/* The app's own origin for a sandboxed frame's CSP.
+/* The app's own origin for the artifact frame's CSP.
 
    A frame embedded with `sandbox="allow-scripts"` and no `allow-same-origin`
    runs in an opaque origin, and WebKit (Safari and every iOS browser)
    resolves CSP `'self'` against that opaque origin, so the frame's own
-   runtime script is refused (WebKit bug 316847). The frames' CSPs therefore
-   name the real origin next to `'self'`.
+   runtime script is refused (WebKit bug 316847). The artifact frame's CSP
+   therefore names the real origin next to `'self'`; the Mermaid frame uses a
+   nonce instead (lib/mermaid-frame.ts).
 
    The origin comes from the request (forwarded host and proto first, as on
    Vercel, then the request URL), but only when it is one we serve from: the

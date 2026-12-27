@@ -5,10 +5,10 @@ import { describe, expect, test } from "bun:test";
 import {
   MAX_MERMAID_SOURCE,
   MERMAID_FRAME_SANDBOX,
-  MERMAID_FRAME_SHELL,
   MERMAID_RUNTIME_PATH,
   createFrameRenderer,
   mermaidFrameCsp,
+  mermaidFrameShell,
   mermaidSvgId,
   readFrameMessage,
   readRenderRequest,
@@ -16,8 +16,9 @@ import {
 } from "./mermaid-frame";
 import { MERMAID_SANITIZE, MERMAID_SECURE_KEYS } from "./mermaid-safety";
 
-const SITE = "https://ai.fes.directory";
-const MERMAID_FRAME_CSP = mermaidFrameCsp(SITE);
+const NONCE = "q83vEjRWeJCrze8SNFZ4kA==";
+const MERMAID_FRAME_CSP = mermaidFrameCsp(NONCE);
+const MERMAID_FRAME_SHELL = mermaidFrameShell(NONCE);
 
 function directive(name: string): string | undefined {
   return MERMAID_FRAME_CSP.split(";")
@@ -31,10 +32,13 @@ describe("mermaid frame policy", () => {
     expect(directive("connect-src")).toBe("connect-src 'none'");
     expect(directive("img-src")).toBe("img-src data:");
     expect(directive("font-src")).toBe("font-src data:");
-    // The app's own origin is named for WebKit (lib/frame-origin.ts); it is
-    // the only host anywhere in the policy.
-    expect(directive("script-src")).toBe(`script-src 'self' ${SITE}`);
-    expect(MERMAID_FRAME_CSP.replace(SITE, "")).not.toMatch(/https?:|\*|blob:|unsafe-eval|wasm/);
+    expect(MERMAID_FRAME_CSP).not.toMatch(/https?:|\*|blob:|unsafe-eval|wasm/);
+  });
+
+  test("the runtime is allowed by nonce alone, so the policy depends on no host", () => {
+    // Safari 18 to 26.4 resolves 'self' against the sandbox's opaque origin
+    // and refuses the runtime (WebKit bug 316847).
+    expect(directive("script-src")).toBe(`script-src 'nonce-${NONCE}'`);
   });
 
   test("the frame is sandboxed without same-origin, both on the iframe and in the CSP", () => {
@@ -46,7 +50,7 @@ describe("mermaid frame policy", () => {
   test("the shell loads only the runtime and has no inline script", () => {
     const scripts = [...MERMAID_FRAME_SHELL.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
     expect(scripts).toHaveLength(1);
-    expect(scripts[0][1].trim()).toBe(`src="${MERMAID_RUNTIME_PATH}"`);
+    expect(scripts[0][1].trim()).toBe(`nonce="${NONCE}" src="${MERMAID_RUNTIME_PATH}"`);
     expect(scripts[0][2]).toBe("");
     expect(MERMAID_FRAME_SHELL).not.toMatch(/https?:\/\/|<link|<img|url\(/i);
   });
