@@ -62,7 +62,16 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
       "--disable-beacon",
       join(folder, "db.sqlite3"),
     ],
-    { env: { ...process.env, SSL_CERT_FILE: certificate }, stdio: ["ignore", output, output] },
+    {
+      env: {
+        ...process.env,
+        SSL_CERT_FILE: certificate,
+        /* Convex stops a query or mutation after one second. Healthy ones
+           take longer than that here once a few browsers share the machine. */
+        DATABASE_UDF_USER_TIMEOUT_SECONDS: "10",
+      },
+      stdio: ["ignore", output, output],
+    },
   ).once("exit", (code) => {
     console.error(`The Convex backend stopped with ${code}. Its log: ${log}`);
     process.exit(1);

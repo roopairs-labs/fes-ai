@@ -7,10 +7,12 @@ import { ConvexHttpClient } from "convex/browser";
 import { sessionToken } from "./clerk";
 import { CONVEX_SITE_URL, CONVEX_URL } from "./server";
 
+const SEATS = ["owner", "admin", "member", "none"] as const;
+
 export type NewPerson = {
   /** Their role in a workspace. "none" is someone who signed up and has not
    *  been let in. */
-  seat?: "owner" | "admin" | "member" | "none";
+  seat?: (typeof SEATS)[number];
   /** For an admin or a member: whose team they join. A new one if left out. */
   workspaceId?: string;
   firstName?: string;
@@ -37,6 +39,7 @@ export async function createPerson({
   firstName = "Sam",
   lastName = "Rivera",
 }: NewPerson): Promise<Person> {
+  if (!SEATS.includes(seat)) throw new Error(`"${seat}" is not a seat. Use ${SEATS.join(", ")}.`);
   const key = randomUUID().slice(0, 8);
   const person = {
     id: `user_e2e_${key}`,

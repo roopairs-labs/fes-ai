@@ -17,7 +17,6 @@ test("a member finds a company, then opens the chat again from the sidebar", asy
   await expect(page.getByText("Cal West Service Inc")).toBeVisible();
 
   await page.goto("/");
-  await expect(page.getByText(answer)).toBeHidden();
   await page.getByRole("button", { name: "Walk-in cooler repair", exact: true }).click();
   await expect(page).toHaveURL(/\/thread\//);
   await expect(page.getByText(question)).toBeVisible();

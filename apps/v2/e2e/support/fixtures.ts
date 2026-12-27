@@ -1,11 +1,13 @@
-import { test as base } from "@playwright/test";
+import { expect as baseExpect, test as base } from "@playwright/test";
 
 import { PERSON_COOKIE, personCookie } from "./clerk-browser";
 import type { Reply } from "./model";
 import type { NewPerson, Person } from "./people";
 import { baseURL, OUTSIDE_URL } from "./server";
 
-export { expect } from "@playwright/test";
+/** A reply takes about three seconds to show, and longer on a busy machine.
+ *  Playwright's own limit is five. */
+export const expect = baseExpect.configure({ timeout: 15_000 });
 
 type Fixtures = {
   /** Makes a new person and signs this browser in as them. Without options
