@@ -1,7 +1,12 @@
+import type { Page } from "@playwright/test";
+
 import { expect, test } from "./support/fixtures";
 
 /* "Add to chat" sits above the text selected in a document, or below it when
    the top of the document would cut the button off. */
+
+/** It opens by itself only when the page is quick enough to see it being written. */
+const openDocument = (page: Page, title: string) => page.getByRole("button", { name: `${title} Document Open` }).click();
 
 const steps = Array.from({ length: 40 }, (_, index) => `Step ${index + 1}: wipe it down.`);
 
@@ -18,6 +23,7 @@ test("Add to chat shows whole on the top line of a document", async ({ browserNa
   await page.goto("/");
   await page.getByPlaceholder("Ask anything").fill(question);
   await page.getByPlaceholder("Ask anything").press("Enter");
+  await openDocument(page, "Fryer checklist");
 
   const editor = page.locator('.ProseMirror[contenteditable="true"]');
   const button = page.getByRole("button", { name: "Add to chat" });
@@ -50,6 +56,7 @@ test("Add to chat leaves a word at the end of a long line readable", async ({ br
   await page.goto("/");
   await page.getByPlaceholder("Ask anything").fill(question);
   await page.getByPlaceholder("Ask anything").press("Enter");
+  await openDocument(page, "Cooler checklist");
 
   const editor = page.locator('.ProseMirror[contenteditable="true"]');
   const button = page.getByRole("button", { name: "Add to chat" });
