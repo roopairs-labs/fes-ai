@@ -28,13 +28,13 @@ export function PersonalizationSection() {
     <>
       <SettingsHeader
         title="Personalization"
-        description="Your corner of FES AI. Paint it how you like."
+        description="The colors you see, and what shows on the home page."
       />
       <div className="flex flex-col gap-4">
         <SettingsCard>
           <SettingsRow
             title="Accent color"
-            description={`Buttons, toggles, and highlights all pick it up. Currently wearing ${accentLabel(accent)}.`}
+            description={`The color of buttons, switches, and highlights. Now set to ${accentLabel(accent)}.`}
           >
             <AccentPicker
               value={accent}
@@ -44,7 +44,7 @@ export function PersonalizationSection() {
           </SettingsRow>
           <SettingsRow
             title="Background color"
-            description="Your color takes over the sidebar and gently tints everything else."
+            description="Colors the sidebar, with a lighter tint on everything else."
             control={
               <ToggleSwitch
                 checked={tint.enabled}
@@ -60,7 +60,7 @@ export function PersonalizationSection() {
         <SettingsCard>
           <SettingsRow
             title="Home suggestions"
-            description="A couple of conversation starters under the composer, reshuffled every visit."
+            description="Example questions under the message box on the home page."
             control={
               <ToggleSwitch
                 checked={showSuggestions}
@@ -74,7 +74,7 @@ export function PersonalizationSection() {
         <SettingsCard>
           <SettingsRow
             title="Reset personalization"
-            description="Back to graphite ink, a neutral canvas, and starters on the home screen."
+            description={`Goes back to ${accentLabel(DEFAULT_ACCENT)}, no background color, and home suggestions on.`}
             control={
               <Button variant="secondary" disabled={isDefault} onClick={reset}>
                 <IconRestore size={16} />

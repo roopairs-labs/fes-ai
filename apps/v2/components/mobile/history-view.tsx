@@ -4,10 +4,13 @@ import { useState } from "react";
 import { IconPencilPlus, IconSearch } from "@tabler/icons-react";
 import { useConvexAuth } from "convex/react";
 
+import { Button } from "@/components/ui/button";
 import { DialogTrigger } from "@/components/ui/dialog";
 import { SearchModal } from "@/components/search-modal";
 import { ThreadList } from "@/components/thread-list";
 import { UserButton } from "@/components/user-button";
+import { useFolders } from "@/lib/folders";
+import { useThreadPaging, useThreads } from "@/lib/threads";
 import { useView } from "@/lib/view";
 
 /* The rail, as a page.
@@ -27,11 +30,15 @@ export function HistoryView() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const signedOut = !isLoading && !isAuthenticated;
   const [searchOpen, setSearchOpen] = useState(false);
+  const threads = useThreads(isAuthenticated);
+  const { exhausted } = useThreadPaging(isAuthenticated);
+  const folders = useFolders(isAuthenticated);
+  const empty = exhausted && threads?.length === 0 && folders?.length === 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-3 pt-[max(1rem,env(safe-area-inset-top))]">
       <header className="mb-2 flex shrink-0 items-center gap-1 px-1.5">
-        <h1 className="mr-auto text-xl font-semibold tracking-tight">Chats</h1>
+        <h1 className="mr-auto text-xl font-semibold tracking-tight">History</h1>
         <SearchModal
           open={searchOpen}
           onOpenChange={setSearchOpen}
@@ -70,6 +77,13 @@ export function HistoryView() {
           <p className="mt-10 px-1.5 text-center text-[13.5px]/5 text-muted-foreground">
             Your chats show up here once you&rsquo;re signed in.
           </p>
+        ) : empty ? (
+          <div className="mt-10 flex flex-col items-center gap-3 px-1.5 text-center">
+            <p className="text-[13.5px]/5 text-muted-foreground">
+              No chats yet. Ask about any equipment to start one.
+            </p>
+            <Button onClick={openHome}>New chat</Button>
+          </div>
         ) : (
           <ThreadList />
         )}

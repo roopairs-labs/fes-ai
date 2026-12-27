@@ -41,7 +41,7 @@ export const report = mutation({
       if (
         existing.timeZone === tz &&
         existing.locale === loc &&
-        existing.unitsSystem === unitsSystem
+        (unitsSystem === undefined || existing.unitsSystem === unitsSystem)
       ) {
         return null;
       }

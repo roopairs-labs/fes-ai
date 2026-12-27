@@ -32,12 +32,13 @@ import {
   parseMessageError,
   type ChatMessage,
   type MessageError,
-  type FreeCapReason,
   type ModelKeyProblem,
 } from "@/lib/messages";
+import { freeCapCopy, freeResetAt, resetTimeLabel } from "@/lib/free-tier";
 import { buildMessageRenderPlan } from "@/lib/message-render-plan";
 import { useIsImageModelKey } from "@/lib/model-catalog";
 import { isCompactPhase } from "@/lib/phase-activity";
+import { useClock } from "@/lib/use-clock";
 import { useTypewriter } from "@/lib/use-typewriter";
 import { useView } from "@/lib/view";
 import { ArtifactActivityScope } from "./artifacts/artifact-activity";
@@ -94,23 +95,10 @@ const MODEL_KEY_COPY: Record<
   },
 };
 
-const FREE_CAP_COPY: Record<
-  FreeCapReason,
-  { headline: string; subline: string }
-> = {
-  user: {
-    headline: "That's all your free messages for today.",
-    subline:
-      "Come back tomorrow for a fresh batch, or add your own OpenRouter key in Settings > Models to keep going now.",
-  },
-  global: {
-    headline: "The free tier is all tapped out for today.",
-    subline:
-      "Come back tomorrow, or add your own OpenRouter key in Settings > Models to keep going now.",
-  },
-};
-
-function errorCopy(error: MessageError): {
+function errorCopy(
+  error: MessageError,
+  freeCapResets: string | null,
+): {
   headline: string;
   subline: string;
 } {
@@ -123,7 +111,7 @@ function errorCopy(error: MessageError): {
     case "model_key":
       return MODEL_KEY_COPY[error.problem];
     case "free_cap":
-      return FREE_CAP_COPY[error.reason];
+      return freeCapCopy(error.reason, freeCapResets);
     case "overload":
       return {
         headline: "FES AI is a little overloaded right now.",
@@ -172,9 +160,12 @@ export function AssistantMessage({
 
   /* Keep both snapshots in play during the terminal handoff — the finished
      row and the stream body can lead each other by a render or two. */
+  const loaded = terminal || !message.streamId || persisted !== undefined;
   const sourceText = terminal
     ? message.content
-    : furthestAssistantText(persisted?.text, message.content);
+    : loaded
+      ? furthestAssistantText(persisted?.text, message.content)
+      : undefined;
   const stopped = message.status === "stopped";
   const { text, caughtUp } = useTypewriter(sourceText, sawLive, stopped);
 
@@ -182,9 +173,9 @@ export function AssistantMessage({
      of the exact committed typewriter frame so it can freeze here instead
      of persisting the network buffer that has not been shown yet. */
   useLayoutEffect(() => {
-    if (!message.streamId || terminal) return;
+    if (!message.streamId || terminal || !loaded) return;
     rememberDisplayedAssistantText(message.streamId, text);
-  }, [message.streamId, terminal, text]);
+  }, [message.streamId, terminal, loaded, text]);
 
   /* Release the stream record when this mount stops being the live view of
      it — settling, retrying onto a fresh stream, or unmounting entirely.
@@ -402,7 +393,13 @@ export function AssistantMessage({
         {planChildren}
       </ArtifactActivityScope>
       {imageTurn && <GeneratedImageSlot message={message} />}
-      {error && <ErrorBanner error={error} onRetry={onRetry} />}
+      {error && (
+        <ErrorBanner
+          error={error}
+          failedAt={message.updatedAt ?? message.createdAt}
+          onRetry={onRetry}
+        />
+      )}
       {message.status === "stopped" && (
         <div className="mt-2 flex items-center gap-1.5 text-[13px]/4 font-medium text-muted-foreground">
           <IconPlayerStopFilled size={12} />
@@ -429,18 +426,26 @@ export function AssistantMessage({
 
 function ErrorBanner({
   error,
+  failedAt,
   onRetry,
 }: {
   error: MessageError;
+  /** When the reply failed: a free cap lifts at the first reset after it. */
+  failedAt: number;
   onRetry?: () => void;
 }) {
-  const { openPricing, openSettings } = useView();
+  const { openPricing, openModelKey } = useView();
   const gate = error.kind === "gate";
   const modelKey = error.kind === "model_key";
-  /* Same way out as a missing key: Settings > Models. Retrying a cap only
-     hits the cap again, so no retry button. */
-  const freeCap = error.kind === "free_cap";
-  const { headline, subline } = errorCopy(error);
+  const freeCapResets = useClock((now) => {
+    if (error.kind !== "free_cap") return null;
+    const resetsAt = freeResetAt(failedAt);
+    return now < resetsAt ? resetTimeLabel(resetsAt, now) : null;
+  });
+  /* Until the count resets, a retry only hits the cap again. The way out is
+     the same as for a missing key: Settings > Models. */
+  const freeCapped = freeCapResets !== null;
+  const { headline, subline } = errorCopy(error, freeCapResets);
 
   return (
     <div className="flex w-full max-w-md flex-col gap-3 rounded-2xl bg-well px-4 py-3.5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]">
@@ -460,13 +465,13 @@ function ErrorBanner({
         </div>
       </div>
       <div className="flex items-center gap-2 pl-[27.5px]">
-        {(modelKey || freeCap) && (
+        {(modelKey || freeCapped) && (
           <button
             type="button"
-            onClick={() => openSettings("models")}
+            onClick={openModelKey}
             className={PRIMARY_PILL}
           >
-            {freeCap ? "Add my key" : "Open Settings"}
+            {freeCapped ? "Add my key" : "Open Settings"}
           </button>
         )}
         {modelKey && onRetry && (
@@ -474,7 +479,7 @@ function ErrorBanner({
             Try again
           </button>
         )}
-        {modelKey || freeCap ? null : gate ? (
+        {modelKey || freeCapped ? null : gate ? (
           <button
             type="button"
             onClick={openPricing}

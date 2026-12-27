@@ -13,7 +13,8 @@
 
 import type { LanguageModel, ModelMessage } from "ai";
 
-import { tracedGenerateText, tracedGeneration } from "../braintrust";
+import { errorForLog } from "./turnErrors";
+import { turnTelemetry } from "./turnTelemetry";
 import { reportedCostUsd } from "./turnUsage";
 
 /** Metadata tag for the failure this module exists to make visible. */
@@ -129,6 +130,7 @@ function retryRouting(failedProvider: string | undefined) {
 }
 
 export type ReplyRepairTrace = {
+  incognito: boolean;
   userId: string;
   assistantId: string;
   threadId: string;
@@ -153,6 +155,7 @@ async function runRepairPass(params: {
   usage: RepairUsage;
 }> {
   const { model, system, messages, routing, attempt, trace } = params;
+  const { generateText, tracedGeneration } = turnTelemetry(trace.incognito);
   return tracedGeneration(
     {
       userId: trace.userId,
@@ -172,7 +175,7 @@ async function runRepairPass(params: {
       },
     },
     async () => {
-      const result = await tracedGenerateText({
+      const result = await generateText({
         model,
         system: `${system}\n\n${REPAIR_INSTRUCTION}`,
         messages,
@@ -249,6 +252,7 @@ export async function repairFinalReply(params: {
       };
     } catch (error) {
       const empty = error instanceof EmptyModelReplyError;
+      const reason = errorForLog(error, { isPrivate: params.trace.incognito });
       if (empty) {
         failedProvider = error.provider;
         usage = addUsage(usage, error.usage);
@@ -260,7 +264,7 @@ export async function repairFinalReply(params: {
           ? { finishReason: error.finishReason }
           : {}),
         empty,
-        error: error instanceof Error ? error.message : String(error),
+        ...reason,
       });
       // A repair is a bonus pass on an already-long turn: it can be slow, it
       // can be rate-limited, and it must never take the reply down with it.
@@ -270,7 +274,7 @@ export async function repairFinalReply(params: {
         attempt,
         empty,
         provider: empty ? error.provider : undefined,
-        error: error instanceof Error ? error.message : String(error),
+        ...reason,
       });
     }
   }

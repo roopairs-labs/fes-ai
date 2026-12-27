@@ -75,6 +75,7 @@ function ActivityGlyph({
     case "history":
       return <IconHistory size={size} stroke={2} />;
     case "integrationSuggestion":
+    case "fes_products":
       return <IconBuildingStore size={size} stroke={2} />;
     case "question":
       return <IconMessageQuestion size={size} stroke={2} />;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useClerk, useUser } from "@clerk/nextjs";
+import { useUser } from "@clerk/nextjs";
 import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
@@ -10,6 +10,7 @@ import { teamApi } from "@/lib/team-api";
 import { WorkspaceModulesProvider } from "@/lib/workspace-modules";
 import { TeamAccessContext } from "@/lib/team-context";
 import { AccessGateView, BetaLanding, RequestAccessScreen } from "./access-gate";
+import { AccountLine } from "./account-line";
 
 function LandingWithAuth() {
   const [authMode, setAuthMode] = useState<"sign-in" | "sign-up" | null>(null);
@@ -32,7 +33,6 @@ function LandingWithAuth() {
 
 function RequestAccessConnected({ me }: { me: AccessMe }) {
   const requestAccess = useMutation(teamApi.requestAccess);
-  const { signOut } = useClerk();
   const { user } = useUser();
   return (
     <RequestAccessScreen
@@ -41,7 +41,7 @@ function RequestAccessConnected({ me }: { me: AccessMe }) {
       onSubmit={async (args) => {
         await requestAccess(args);
       }}
-      onSignOut={() => void signOut({ redirectUrl: "/" })}
+      accountLine={<AccountLine />}
     />
   );
 }
@@ -67,11 +67,18 @@ export function AccessGate({
   const result = useQueries(requests).me as AccessMe | Error | undefined;
   const failed = result instanceof Error;
   const me = failed ? undefined : result;
+  /* Every wait gets the full limit. Signing out starts a new one, often long
+     after the page opened, and must not begin on the error screen. */
+  const waiting = isLoading || me === undefined;
   const [timedOut, setTimedOut] = useState(false);
   useEffect(() => {
+    if (!waiting) return;
     const id = setTimeout(() => setTimedOut(true), ME_TIMEOUT_MS);
-    return () => clearTimeout(id);
-  }, []);
+    return () => {
+      clearTimeout(id);
+      setTimedOut(false);
+    };
+  }, [waiting]);
   /* Fails closed: loading, then "Couldn't check your access" on an error
      or timeout. The shell mounts only once this fresh answer says public
      or member; nothing cached from an earlier visit counts. */
