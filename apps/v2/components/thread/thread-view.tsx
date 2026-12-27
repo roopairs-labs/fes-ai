@@ -313,17 +313,23 @@ export function ThreadNotFound({ onBackHome }: { onBackHome: () => void }) {
    plain way back instead of a white screen. */
 export class ThreadErrorBoundary extends Component<
   { children: ReactNode; onBackHome: () => void },
-  { failed: boolean; needsReload: boolean }
+  { failed: boolean; codeMissing: boolean }
 > {
-  state = { failed: false, needsReload: false };
+  state = { failed: false, codeMissing: false };
 
   static getDerivedStateFromError(error: unknown) {
-    return { failed: true, needsReload: isChunkLoadError(error) };
+    return { failed: true, codeMissing: isChunkLoadError(error) };
   }
 
+  /* A reload ends an incognito chat and closes a locked one, so the rows'
+     code is asked for once more first. If it still doesn't come, or other
+     code is missing, a deploy has removed it and only a reload helps. */
   private retry = () => {
-    if (this.state.needsReload) window.location.reload();
-    else this.setState({ failed: false });
+    const again = () => this.setState({ failed: false });
+    const reload = () => window.location.reload();
+    if (!this.state.codeMissing) again();
+    else if (messageRows.current()) reload();
+    else messageRows.load().then(again, reload);
   };
 
   render() {

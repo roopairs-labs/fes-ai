@@ -5,8 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { onDemand, useOnDemand } from "./on-demand";
 
-/* The hook's life in a browser (the wait, the failure, the retry) is covered
-   by opening real chats; there is no DOM in this test runner. */
+/* This test runner has no DOM: the hook's wait, failure and retry are tested
+   in a browser, in e2e/message-code.e2e.ts. */
 
 describe("code loaded on demand", () => {
   test("loads once, however many ask for it", async () => {
@@ -45,7 +45,9 @@ describe("code loaded on demand", () => {
       return { version: 1 };
     });
 
+    // Nobody else asks here: an unhandled failure would fail the run.
     code.warm();
+    await new Promise((done) => setTimeout(done));
     await expect(code.load()).rejects.toThrow("offline");
     expect(code.current()).toBeNull();
 

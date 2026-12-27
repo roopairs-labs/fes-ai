@@ -27,6 +27,7 @@ import type { ChatMessage, MessagePhase } from "@/lib/messages";
 import { useOnDemand } from "@/lib/on-demand";
 import type { SharedThreadPayload } from "@/lib/thread-transcript";
 import { showToast } from "@/lib/toasts";
+import { NotAvailable } from "./not-available";
 
 /* The public face of a shared conversation: the real thread view, wearing
    its read-only manners. The unauthenticated getSharedThread query hands
@@ -39,6 +40,10 @@ import { showToast } from "@/lib/toasts";
    place, and new turns appear as the owner keeps chatting. */
 
 const COPY_FLASH_MS = 1600;
+
+/* The access check in front of this page takes a moment: fetch what draws
+   the messages during it. */
+if (typeof window !== "undefined") messageRows.warm();
 
 export function SharedThread({ shareId }: { shareId: string }) {
   const thread = useQuery(api.threads.getSharedThread, { shareId, sandboxedPreview: true }) as
@@ -270,24 +275,5 @@ function ContinueButton({ shareId }: { shareId: string }) {
       <span className="max-sm:hidden">Continue this chat</span>
       <span className="sm:hidden">Continue</span>
     </Button>
-  );
-}
-
-export function NotAvailable() {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-      <FesLogo size={32} />
-      <div>
-        <div className="text-[15px]/5 font-medium">
-          This conversation isn&apos;t available
-        </div>
-        <div className="mt-1 text-[13px]/5 text-muted-foreground">
-          The link may have been turned off by its owner.
-        </div>
-      </div>
-      <Button nativeButton={false} render={<a href="/" />}>
-        Start your own chat
-      </Button>
-    </div>
   );
 }

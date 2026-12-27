@@ -7,9 +7,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/* Home waits for every module the shell imports statically, however deep. One
-   such import of a package below puts it back in front of every visit, and
-   nothing else would fail. Reach these through import() instead: onDemand
+/* Home waits for every module it imports statically, however deep. One such
+   import of a package below puts it back in front of every visit, and nothing
+   else would fail. Reach these through import() instead: onDemand
    (lib/on-demand.ts) or next/dynamic. */
 const LOADED_LATER = [
   // A chat's messages: markdown, highlighted code, math.
@@ -29,13 +29,20 @@ const LOADED_LATER = [
 ];
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
-const SHELL = ["app/layout.tsx", "app/(shell)/layout.tsx"];
+const HOME = [
+  "instrumentation-client.ts",
+  "app/layout.tsx",
+  "app/error.tsx",
+  "app/global-error.tsx",
+  "app/(shell)/layout.tsx",
+  "app/(shell)/page.tsx",
+];
 const EXTENSIONS = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
 
-/** Who first imports each file and package the shell reaches statically. */
+/** Who first imports each file and package home reaches statically. */
 function staticImports(): Map<string, string | null> {
   const transpiler = new Transpiler({ loader: "tsx" });
-  const importer = new Map<string, string | null>(SHELL.map((file) => [file, null]));
+  const importer = new Map<string, string | null>(HOME.map((file) => [file, null]));
   for (const file of importer.keys()) {
     if (!/\.tsx?$/.test(file)) continue;
     const source = readFileSync(join(APP, file), "utf8");
@@ -67,7 +74,7 @@ function chainTo(name: string): string[] {
   return chain;
 }
 
-test("the walk follows the shell down to its packages", () => {
+test("the walk follows home down to its packages", () => {
   expect(chainTo("convex").length).toBeGreaterThan(1);
   expect(importer.has("components/thread/thread-view.tsx")).toBe(true);
 });
