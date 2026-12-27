@@ -288,7 +288,7 @@ test("every playbook keeps the breaker out of its smoke and fire step, and offer
     const fire = instructions.match(/^- Smoke or fire, except oil that smokes but is not burning: .*$/m)?.[0];
     expect(fire).toMatch(/get everyone out now, then call 911 from outside\. Do not go back in for anything until the fire department says it is safe\. Do not touch the equipment, unplug it or turn it off\.$/);
     const smell = instructions.match(/^- Burning smell or sparks from equipment, with no smoke or fire: .*$/m)?.[0];
-    expect(smell).toMatch(/do not touch it, keep everyone away and call a qualified technician\. For a burning smell without sparks, shut it off at the breaker if it can be reached safely\.$/);
+    expect(smell).toMatch(/do not touch it, keep everyone away and call a qualified technician\. For a burning smell without sparks, shut it off at the breaker if it can be reached safely, never at the plug or at a switch or disconnect on or near the equipment\.$/);
   }
 });
 
