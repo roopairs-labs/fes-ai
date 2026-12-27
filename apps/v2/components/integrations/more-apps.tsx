@@ -41,7 +41,9 @@ export function MoreApps({
   const found = (count: number) =>
     query ? matchCount(count, "more app", query) : `${plural(count, "more app")}.`;
   const status = (
-    <SearchStatus text={searching || !items ? "" : items.length === 0 ? none : found(items.length)} />
+    <SearchStatus
+      text={searching || !items ? "" : items.length === 0 ? none : found(items.length)}
+    />
   );
 
   if (items && items.length > 0) {
