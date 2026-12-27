@@ -633,3 +633,11 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-29 (fes-ai#306): Reads answer with nothing instead of refusing, because a chat has to carry on without its agent. Orders and Service requests refuse reads.
 - 2026-12-27 FESA-17 (fes-ai#303): 60 searches, because the box asks again while somebody types. 12 starts and 12 finishes: more than somebody connecting apps one after another needs, with room for a few that go wrong. 5 refreshes, because each can ask about every app on our list.
 - 2026-12-27 FESA-17 (fes-ai#303): A small counter of our own, like the store search's, and not `@convex-dev/rate-limiter` yet. Every test that reaches a connection would have to register that component. `docs/fes/convex-standard.md` (P2-4) now says to move all of these limits in one change.
+- 2026-12-27 FESA-36 (fes-ai#374): Fixed in the shared stack, not in the form. Every window opened from a panel had the same problem. FESA-39, who looks after that file, agreed.
+- 2026-12-27 crew (fes-ai#356): The tool waits, instead of its loading state being taken away afterwards: one place covers every tool, and a slow tool still shows that it's loading.
+- 2026-12-27 FESA-40 (fes-ai#353): The numbers are in `convex/freeTier/jobs.ts`. Each person brings 30 free messages a day, so 100 recordings is about three for each. After a summary, a chat needs about 100,000 more tokens before its next one.
+- 2026-12-27 FESA-40 (fes-ai#353): Someone at the voice limit finds out after recording, because only the server has the count. It should be very rare.
+- 2026-12-27 FESA-40 (fes-ai#353): A summary that fails at the provider still counts.
+- 2026-12-27 FESA-40 (fes-ai#353): Chat titles also run on the shared key without a limit. They cost about a hundredth of a cent each, and they come in the next PR.
+- 2026-12-27 FESA-43 (fes-ai#262): An unknown kind of account is refused. The kinds that need no provider are listed in `connectors/composioApi.ts`. If Composio adds one, it has to be added there. Bill.com and Google service accounts aren't on the list, because Composio's types give them an address to send the person to.
+- 2026-12-27 FESA-43 (fes-ai#262): The functions go live a few minutes before the page. In between, a pasted key ends with "This link was already used or is incomplete." These apps can't connect today either.
