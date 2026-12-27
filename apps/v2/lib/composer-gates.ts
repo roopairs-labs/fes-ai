@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { ComposerModel, ThinkingLevel } from "@/lib/models";
 import { showToast } from "@/lib/toasts";
+import { useHasSeat, useMemberQuery } from "@/lib/use-member-query";
 
 /* The composer's search/thinking gates, remembered like the model pick —
    but synced (modelFavorites pattern): localStorage paints instantly and
@@ -103,8 +104,8 @@ let migrationPushed = false;
 let inFlight = 0;
 
 function useSyncedGates() {
-  const { isAuthenticated } = useConvexAuth();
-  const server = useQuery(api.composerGates.get, isAuthenticated ? {} : "skip");
+  const hasSeat = useHasSeat();
+  const server = useMemberQuery(api.composerGates.get, {}, "composer toggles");
   /* Deliberately not optimistic: the local store is already the instant
      paint, and patching the query cache too would make a *failed* save
      roll the cache back to the pre-toggle row — which then arrives as a
@@ -147,7 +148,7 @@ function useSyncedGates() {
   const set = useCallback(
     (next: ComposerGates) => {
       setLocal(next);
-      if (!isAuthenticated) return;
+      if (!hasSeat) return;
       inFlight++;
       save(next)
         .catch(() =>
@@ -159,7 +160,7 @@ function useSyncedGates() {
           inFlight--;
         });
     },
-    [isAuthenticated, save],
+    [hasSeat, save],
   );
 
   return set;

@@ -14,7 +14,7 @@ import type { ChatMessage } from "../messages";
 
 let active = false;
 const calls: string[] = [];
-const before = await import("convex/react");
+const before = { ...(await import("convex/react")) };
 mock.module("convex/react", () => ({
   ...before,
   useMutation: (ref: unknown) => {
@@ -25,14 +25,19 @@ mock.module("convex/react", () => ({
       throw new Error(`reached ${name}`);
     };
   },
-  useQuery: (ref: unknown, args: unknown) => {
-    if (!active) return before.useQuery(ref as never, args as never);
-    return getFunctionName(ref as never) === "zeroRetention:lockedModels"
-      ? { tiers: ["Fast"], slugs: [], known: true }
-      : undefined;
+  useQueries: (requests: Record<string, { query: unknown }>) => {
+    if (!active) return before.useQueries(requests as never);
+    return Object.fromEntries(
+      Object.entries(requests).map(([key, { query }]) => [
+        key,
+        getFunctionName(query as never) === "zeroRetention:lockedModels"
+          ? { tiers: ["Fast"], slugs: [], known: true }
+          : undefined,
+      ]),
+    );
   },
 }));
-const clerk = await import("@clerk/nextjs");
+const clerk = { ...(await import("@clerk/nextjs")) };
 mock.module("@clerk/nextjs", () => ({
   ...clerk,
   useAuth: () => (active ? { getToken: async () => null } : clerk.useAuth()),

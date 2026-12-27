@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo } from "react";
-import { useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import {
   isClearedForLockedThread,
@@ -10,6 +9,7 @@ import {
 } from "@whirl/backend/convex/lockedPolicy";
 
 import type { ComposerModel } from "../models";
+import { useOptionalQuery } from "../use-optional-query";
 
 /* Which models a locked chat may run, from the server.
  *
@@ -21,10 +21,15 @@ import type { ComposerModel } from "../models";
  *
  * Closed until it answers. A locked chat that can't yet verify a model's
  * retention refuses to send rather than guessing, so `known` starts false
- * and the composer says why. */
+ * and the composer says why. A failed read stays closed the same way: every
+ * chat asks this, and an ordinary one has to keep working without it. */
 
 export function useLockedModelPolicy(enabled: boolean): LockedModelPolicy {
-  const live = useQuery(api.zeroRetention.lockedModels, enabled ? {} : "skip");
+  const live = useOptionalQuery(
+    api.zeroRetention.lockedModels,
+    enabled ? {} : "skip",
+    "locked chat models",
+  );
   return live ?? NO_LOCKED_MODELS;
 }
 

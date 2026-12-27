@@ -2,11 +2,13 @@
 
 import { useMemo } from "react";
 import { useConvexAuth, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { useCachedList } from "./cached-list";
 import type { MentionTarget } from "./integrations";
+import { useMemberQuery } from "./use-member-query";
 
 /* Client bindings for the store's Skills tab — the integration store's
    little sibling. A skill is just instruction text the model pulls in on
@@ -74,10 +76,14 @@ export function useSkillStore(): StoreSkill[] | null {
  *  signed out (callers gate the signed-out face before this matters). */
 export function useInstalledSkills(): InstalledSkill[] | null {
   const { isAuthenticated } = useConvexAuth();
-  const live = useQuery(
-    api.skillStore.listInstalled,
-    isAuthenticated ? {} : "skip",
+  return useInstalledRows(
+    useQuery(api.skillStore.listInstalled, isAuthenticated ? {} : "skip"),
   );
+}
+
+function useInstalledRows(
+  live: FunctionReturnType<typeof api.skillStore.listInstalled> | undefined,
+): InstalledSkill[] | null {
   const rows = useMemo(
     () =>
       live?.map(
@@ -103,7 +109,9 @@ export function useInstalledSkills(): InstalledSkill[] | null {
  *  caring which is which. The composer keeps the two lists separate, so
  *  the send payload can still tell them apart. */
 export function useMentionableSkills(): MentionTarget[] {
-  const installed = useInstalledSkills();
+  const installed = useInstalledRows(
+    useMemberQuery(api.skillStore.listInstalled, {}, "mentionable skills"),
+  );
   return useMemo(
     () =>
       (installed ?? [])

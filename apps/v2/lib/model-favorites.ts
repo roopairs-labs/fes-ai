@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import { CHAT_MODELS, isCustomModelKey } from "@/lib/models";
 import { showToast } from "@/lib/toasts";
+import { useHasSeat, useMemberQuery } from "@/lib/use-member-query";
 
 /* Which models the user pinned into the compact picker. The preset tiers
    start favorited; admin catalog models start unpinned (they live in the
@@ -89,11 +90,8 @@ let migrationPushed = false;
 export function useModelFavorites() {
   const favorites = useSyncExternalStore(subscribe, snapshot, () => DEFAULT_SET);
 
-  const { isAuthenticated } = useConvexAuth();
-  const server = useQuery(
-    api.modelFavorites.get,
-    isAuthenticated ? {} : "skip",
-  );
+  const hasSeat = useHasSeat();
+  const server = useMemberQuery(api.modelFavorites.get, {}, "favorite models");
   const save = useMutation(api.modelFavorites.save);
   // Saves in flight — the server echoing an older list mid-toggle must not
   // snap the star back; the post-save push converges everyone anyway.
@@ -122,7 +120,7 @@ export function useModelFavorites() {
     if (next.has(key)) next.delete(key);
     else next.add(key);
     setLocal(next);
-    if (!isAuthenticated) return;
+    if (!hasSeat) return;
     inFlight.current++;
     save({ keys: [...next] })
       .catch(() =>
