@@ -907,11 +907,11 @@ function forkArtifactPhases(
 /**
  * Copy a public shared thread into a fresh thread the current user owns, so a
  * visitor can keep the conversation going ("fork this chat"). Mirrors exactly
- * what the share exposes: message text + the documents and visualizations whirl
- * authored — deep-copied into new owned rows, with phase references remapped and
- * fresh public tokens minted. Reasoning, search sources, tool calls, attachments
- * and stream state are all dropped. Returns the new thread id; the caller seeds
- * it with the visitor's first message.
+ * what the share page shows: message text + the documents and visualizations a
+ * message has a card for — deep-copied into new owned rows, with phase
+ * references remapped and fresh public tokens minted. Reasoning, search sources,
+ * tool calls, attachments and stream state are all dropped. Returns the new
+ * thread id; the caller seeds it with the visitor's first message.
  */
 export const forkSharedThread = mutationGeneric({
   args: {
@@ -948,6 +948,17 @@ export const forkSharedThread = mutationGeneric({
         .collect(),
     ]);
 
+    // What the share page shows (getSharedThread): no failed replies, and a
+    // document or visual only where a message has a card for it.
+    const shown = messages.filter(
+      (message: any) => message.role !== "assistant" || message.status !== "error",
+    );
+    const shownIds = new Set(
+      shown.flatMap((message: any) =>
+        publicArtifactPhases(message.phases).map((card) => card.refId),
+      ),
+    );
+
     const newThreadId = await ctx.db.insert("threads", {
       userId,
       title: source.title?.trim() || "Shared conversation",
@@ -961,6 +972,7 @@ export const forkSharedThread = mutationGeneric({
     // read live rows the user actually owns; remember the id remap for phases.
     const docIdMap = new Map<string, any>();
     for (const doc of docs) {
+      if (!shownIds.has(doc._id as string)) continue;
       if (!hasArtifactBody(doc)) continue;
       const body = await readDocumentBody(ctx, doc);
       if (!body.trim()) continue;
@@ -982,6 +994,9 @@ export const forkSharedThread = mutationGeneric({
 
     const htmlIdMap = new Map<string, any>();
     for (const viz of html) {
+      if (!shownIds.has(viz._id as string)) continue;
+      // The page shows a locked card for one that reads live data, not its body.
+      if ((viz.bindings?.length ?? 0) > 0) continue;
       if (viz.status !== "complete" || !hasArtifactBody(viz)) continue;
       const body = await readHtmlBody(ctx, viz);
       if (!body) continue;
@@ -989,6 +1004,7 @@ export const forkSharedThread = mutationGeneric({
         threadId: newThreadId,
         userId,
         kind: viz.kind,
+        ...(viz.runtime ? { runtime: viz.runtime } : {}),
         title: viz.title,
         contentId: await createHtmlBody(ctx, body),
         hasContent: true,
@@ -1003,8 +1019,7 @@ export const forkSharedThread = mutationGeneric({
     // (remapped) document/HTML phases only. Original timestamps are kept so the
     // history stays ordered and the visitor's seeded message lands after it.
     let copied = 0;
-    for (const message of messages) {
-      if (message.role === "assistant" && message.status === "error") continue;
+    for (const message of shown) {
       const phases = forkArtifactPhases(message.phases, docIdMap, htmlIdMap);
       const hasText = Boolean(message.content && message.content.trim());
       if (!hasText && phases.length === 0) continue;
