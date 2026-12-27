@@ -49,7 +49,9 @@ export function OverviewTab({ profile, onNavigate }: CompanyTabProps) {
       <p className="text-[15px]/6">
         {company.description ?? <span className="text-muted-foreground">No description on file.</span>}
       </p>
-      {serviceCompany && <RequestServiceButton labelled company={serviceCompany} companyId={company.slug} />}
+      {serviceCompany && (
+        <RequestServiceButton labelled company={serviceCompany} savedPhase="profile" companyId={company.slug} />
+      )}
       <div className="grid grid-cols-1 gap-2 @lg:grid-cols-3">
         {glance.map(([to, label, value]) => (
           <button
