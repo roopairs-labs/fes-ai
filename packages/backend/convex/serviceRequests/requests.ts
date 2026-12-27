@@ -4,6 +4,7 @@ import { ConvexError, v, type ObjectType } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { mutation, query, requireMember } from "../membership/guard";
+import { PERMISSIONS } from "../membership/permissions";
 import { requireModule } from "../workspaceModules";
 import {
   LIMITS,
@@ -61,7 +62,7 @@ const REQUEST_KEY = /^[a-zA-Z0-9_-]{8,72}$/;
 type CreateArgs = ObjectType<typeof serviceRequestInputFields>;
 
 async function record(ctx: MutationCtx, args: CreateArgs, expectedCreator?: string) {
-  const member = await requireMember(ctx);
+  const member = await requireMember(ctx, { minRole: PERMISSIONS.requests.create });
   await requireModule(ctx, member, "requests");
   const { workspaceId, requestKey, threadId, ...input } = args;
   if (workspaceId !== member.workspaceId) {
@@ -138,7 +139,7 @@ export const cardAttempt = query({
     companyId: v.string(),
   },
   handler: async (ctx, { workspaceId, expectedCreator, threadId, savedPhase, source, companyId }) => {
-    const member = await requireMember(ctx);
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.requests.create });
     await requireModule(ctx, member, "requests");
     if (
       member.workspaceId !== workspaceId ||
@@ -188,7 +189,7 @@ export const listPage = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, { workspaceId, expectedActorUserId, status, paginationOpts }) => {
-    const member = await requireMember(ctx);
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.requests.view });
     await requireModule(ctx, member, "requests", expectedActorUserId);
     checkWorkspace(workspaceId, member.workspaceId);
     if (
@@ -224,7 +225,7 @@ export const listPage = query({
 export const list = query({
   args: { status: v.optional(serviceRequestStatusValidator) },
   handler: async (ctx, { status }) => {
-    const member = await requireMember(ctx);
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.requests.view });
     await requireModule(ctx, member, "requests");
     const rows = await orderedLog(ctx, member.workspaceId, status).take(LIST_LIMIT);
     return rows.map((row) => ({ ...row, mine: row.createdBy === member.userId }));
@@ -238,7 +239,7 @@ export const get = query({
     expectedActorUserId: v.optional(v.string()),
   },
   handler: async (ctx, { id, workspaceId, expectedActorUserId }) => {
-    const member = await requireMember(ctx);
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.requests.view });
     await requireModule(ctx, member, "requests", expectedActorUserId);
     checkWorkspace(workspaceId, member.workspaceId);
     const row = await loadInWorkspace(ctx, id, member.workspaceId);

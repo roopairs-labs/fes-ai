@@ -27,6 +27,7 @@ import {
   historyEventsBlock,
   hydrateAttachmentUrls,
   messageContentForModel,
+  recentLookups,
   toContentParts,
   withHistoryEvents,
   type AttachmentStorage,
@@ -479,11 +480,12 @@ export const getRequestForStream = internalQuery({
       modelMessages.push({ role: "user", content });
     };
 
+    const lookups = recentLookups(hydratedHistory);
     let pendingEvents: string[] = [];
-    for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks })) {
+    for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
       if (message.role === "assistant") {
         pendingEvents.push(
-          ...assistantHistoryEvents(message, { shareLinks, runNow: approvalContinuation ?? null }),
+          ...assistantHistoryEvents(message, { shareLinks, lookups, runNow: approvalContinuation ?? null }),
         );
         const prose = message.content.trim();
         // A failed reply's text is our error, not something the model said.

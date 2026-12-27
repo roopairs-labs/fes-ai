@@ -229,6 +229,7 @@ describe("reviewing skills (invite_only)", () => {
     const install = { installId, enabled: true, installedAt: 1 };
     const neutral = {
       ...install,
+      available: false,
       name: "Unavailable skill",
       author: undefined,
       description: undefined,
@@ -242,6 +243,7 @@ describe("reviewing skills (invite_only)", () => {
     };
     const approved = {
       ...install,
+      available: true,
       name: FORM.name,
       author: FORM.author,
       description: "Superheat and subcooling",
@@ -253,7 +255,7 @@ describe("reviewing skills (invite_only)", () => {
 
     // Switching a skill off doesn't change what an admin approved.
     await as(t, "outsider").mutation(api.skills.setEnabled, { id, enabled: false });
-    expect(await shown()).toEqual(approved);
+    expect(await shown()).toEqual({ ...approved, available: false });
 
     const next = {
       name: "Next name",
@@ -271,9 +273,13 @@ describe("reviewing skills (invite_only)", () => {
     expect(await shown()).toEqual({
       ...install,
       ...next,
+      available: true,
       logoUrl: expect.any(String),
       verified: false,
     });
+
+    await as(t, "outsider").mutation(api.skills.remove, { id });
+    expect(await shown()).toEqual({ ...neutral, name: "Removed skill" });
   });
 });
 
