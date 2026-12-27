@@ -163,15 +163,18 @@ for (const mode of ["public", "invite_only"] as const) {
           userId: "alice", threadId: s.threadId, agentKey: s.agent, serverId: call.serverId,
           serverRevision: call.serverRevision, tool: "create_work_order", arguments: '{"site":"Main St"}',
         };
-        const approvalId = await s.t.mutation(internal.agentApprovals.requestApproval, {
-          ...action, integration: "Work Orders", assistantId: call.assistantId,
-        });
+        const ask = () =>
+          s.t.mutation(internal.agentApprovals.requestApproval, {
+            ...action, integration: "Work Orders", assistantId: call.assistantId,
+          });
+        const approvalId = await ask();
         const approve = () =>
           s.as("alice").mutation(api.agentApprovals.decideApproval, { approvalId, decision: "approved" });
         const use = () => s.t.mutation(internal.agentApprovals.consumeApproval, { ...action, approvalId });
         const stillBound = () => s.t.mutation(internal.agentApprovals.approvalStillBound, { approvalId, userId: "alice" });
         const row = () => s.t.run((ctx) => ctx.db.get(approvalId));
-        return { ...s, approve, use, stillBound, row };
+        const cards = async () => (await s.t.run((ctx) => ctx.db.query("agentApprovals").collect())).length;
+        return { ...s, ask, approve, use, stillBound, row, cards };
       }
 
       test("goes out while Agents is on", async () => {
@@ -179,6 +182,15 @@ for (const mode of ["public", "invite_only"] as const) {
         await approve();
         expect(await use()).not.toBeNull();
         expect(await stillBound()).toBeNull();
+      });
+
+      test("isn't put to them if it's turned off while the agent is still replying", async () => {
+        const { turn, ask, cards } = await asked();
+        await ask();
+        expect(await cards()).toBe(2);
+        await turn(false);
+        expect(await refusal(ask())).not.toBeNull();
+        expect(await cards()).toBe(2);
       });
 
       test("is cancelled if they approve it after it was turned off", async () => {
