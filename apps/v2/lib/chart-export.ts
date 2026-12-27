@@ -350,6 +350,8 @@ function fileName(title: string): string {
   return `${slug || "chart"}.png`;
 }
 
+const NO_PICTURE = "Your browser couldn't turn it into a picture.";
+
 /**
  * Save the card as a PNG at 2×. Throws with a readable reason — the caller
  * turns it into a toast rather than letting a click do nothing.
@@ -386,21 +388,21 @@ export async function downloadChartPng({
     } catch {
       // The browser only ever says "the source image cannot be decoded",
       // which tells nobody anything. Say what it means instead.
-      throw new Error("The chart didn't survive being turned into a picture.");
+      throw new Error(NO_PICTURE);
     }
 
     const canvas = document.createElement("canvas");
     canvas.width = Math.ceil(width * SCALE);
     canvas.height = Math.ceil(height * SCALE);
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("This browser wouldn't give up a canvas.");
+    if (!context) throw new Error(NO_PICTURE);
     context.scale(SCALE, SCALE);
     context.drawImage(image, 0, 0, width, height);
 
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, "image/png"),
     );
-    if (!blob) throw new Error("The image came back empty.");
+    if (!blob) throw new Error(NO_PICTURE);
 
     const pngUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");

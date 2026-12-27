@@ -264,6 +264,51 @@ test("every playbook repeating the refrigerant rule puts evacuation before anyth
   expect(BUILTIN_SKILLS.some((s) => /Refrigerant leak \(/.test(s.instructions))).toBe(true);
 });
 
+/* The playbooks said breaker first, then people and 911. Putting the breaker
+   after 911 was still wrong: it sent someone back into a building on fire. */
+test("every playbook repeating the smoke and sparks rule puts people and 911 ahead of the breaker", () => {
+  const lines = BUILTIN_SKILLS.flatMap(({ instructions }) => instructions.match(/^- Burning smell, smoke or sparks.*$/gm) ?? []);
+  expect(lines.length).toBeGreaterThan(0);
+  for (const line of lines) {
+    expect(line).toMatch(
+      /do not touch it\. If there is smoke or fire, get everyone out, call 911, and do not go back in until the fire department says it is safe\. If there is only a burning smell or sparks, shut it off at the breaker if it can be reached safely\. Either way, call a qualified technician\./i,
+    );
+  }
+});
+
+/* Leaving a fryer on while its oil smokes is how it catches fire, so this is
+   the one time the smoke rule's "do not touch it" doesn't hold. */
+test("the fryer playbook turns smoking oil off first and never uses water", () => {
+  const line = findBuiltinSkill("Fryer not heating")!.instructions.match(/^- Oil is smoking.*$/m)?.[0];
+  expect(line).toMatch(/not burning: this is the exception to "do not touch it"\. Turn the fryer off first if you can do it safely, keep people back, and never put water on hot oil\. If it catches fire, get everyone out and call 911\./i);
+});
+
+test("every playbook keeps the pilot and gas limits, and the slicer is unplugged first", () => {
+  const playbooks = BUILTIN_SKILLS.filter(({ instructions }) => instructions.includes("Owner-safe checks"));
+  expect(playbooks.length).toBeGreaterThan(0);
+  for (const { instructions } of playbooks) {
+    expect(instructions).toMatch(/will not stay lit: turn the appliance off and call a qualified technician\. No relighting, pilot cleaning, thermocouple or alignment steps\./);
+    expect(instructions).toMatch(/Never guide the user into gas valves, gas lines, pilots, burners, electrical work past resetting a breaker, or refrigerant\./);
+  }
+  expect(findBuiltinSkill("Slicer safety and problems")!.instructions).toMatch(/^1\. Before touching the blade area for any reason: turn it off, unplug it/m);
+});
+
+test("a playbook's reply starts with its safety and food safety steps, then the likely cause", () => {
+  for (const { name, instructions } of BUILTIN_SKILLS.filter(({ instructions }) => instructions.includes("Owner-safe checks"))) {
+    expect({ name, order: /Keep the reply short: after any safety or food safety steps, lead with the most likely cause/.test(instructions) }).toEqual({ name, order: true });
+  }
+});
+
+/* A reply gives 3 to 5 checks and the slicer's first three are its safety
+   steps, so trimming the list could drop the one about unplugging it. */
+test("a short reply keeps a playbook's safety steps", () => {
+  const playbooks = BUILTIN_SKILLS.filter(({ instructions }) => instructions.includes("Owner-safe checks"));
+  expect(playbooks.length).toBeGreaterThan(0);
+  for (const { name, instructions } of playbooks) {
+    expect({ name, kept: /checks that fit this case, always keep the safety steps/i.test(instructions) }).toEqual({ name, kept: true });
+  }
+});
+
 test("the gas rule stays word for word", () => {
   expect(EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[1]).toBe(
     "1. Gas smell or suspected gas leak: the first line of your reply must be: Leave the building now. Do not touch equipment, light switches, or flames. Call 911 or the gas utility from outside. Then: do not go back in until the gas utility or fire department says it is safe. Give no troubleshooting steps, no knob, valve, relighting, fan or ventilation tasks, and no follow-up question before that line, and never soften it to \"if you feel unsafe\".",

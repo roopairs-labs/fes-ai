@@ -25,8 +25,8 @@ FES renderers register in `components/thread/fes/renderers.tsx`, keyed by phase 
 | `CompanyCard` | `result: FesResultFor<"fes_company">` | Name, types, place, location count, Open profile. Opens the panel with data already loaded. |
 | `CompanyPanel` | `slug: string`, `profile?: GetCompanyOutput` | Loads `api.fes.actions.getCompany` when `profile` is missing. Tabs: Overview, Brands and services, Coverage and locations, Credentials, Company. |
 | `CoverageCheck` | `result: FesResultFor<"fes_coverage">` | Big state line, reason, nearest branch, evidence. Company name falls back to the slug. |
-| `BrandResults` | `result: FesResultFor<"fes_brands">` | `list_brands`: brand tiles with link counts. `get_brand`: owner, aliases, then Listed by / Company says / Reps by region / Parts / Dealers sections. |
-| `CompareTable` | `result: FesResultFor<"fes_compare">` | Field column plus 2 to 4 company columns. "Not on file" renders muted. Scrolls sideways on narrow screens. |
+| `BrandResults` | `result: FesResultFor<"fes_brands">` | `list_brands`: brand tiles with link counts, and a line under them when more brands match. `get_brand`: owner, aliases, then Listed by / Company says / Reps by region / Parts / Dealers sections. Under the page: the state it is limited to, then the server's notes. |
+| `CompareTable` | `result: FesResultFor<"fes_compare">` | Field column plus 2 to 4 company columns. Cells go through `compare-cells.ts`, so they read like the other cards. What the directory doesn't know renders muted. Scrolls sideways on narrow screens. |
 | `FesCardState` | `kind`, `pending`, `error` | Shared frame for streaming (skeleton rows) and error (warm notice with the readable message). |
 
 ## States
@@ -37,16 +37,35 @@ Each component handles these. "n/a" means the state can't happen for that tool.
 |---|---|---|---|---|---|
 | streaming (`pending`) | 3 skeleton cards | spinner while loading | skeleton line | skeleton tiles | skeleton rows |
 | error | warm notice, message from the client | warm notice in the panel | warm notice | warm notice | warm notice |
-| empty | "No companies matched." plus server notes | each tab says what is not on file | n/a | "No brands matched." / "None on file" per section | "Not on file" cells |
+| empty | "No companies matched." plus server notes | each tab says what is not on file | n/a | "No brands matched." / "None on file" per section | "Not on file" cells; "Nothing on file to compare." with no rows |
 | one | single card, no "Show all" | n/a | n/a | one tile | n/a (min 2) |
 | many | 6 shown, "Show all N" | many locations and brands, brand filter | n/a | grid wraps | 4 columns |
-| long names | name wraps to 2 lines, then clips | header wraps | name wraps | tile clips with title | header cell wraps |
+| long names | name wraps to 2 lines, then clips | wraps; the title bar clips with title | name wraps | tile wraps | header cell wraps |
 | missing hours | "Hours not confirmed" | per location "Hours not confirmed" | n/a | n/a | "Not on file" |
 | unconfirmed coverage | pill "Coverage not confirmed" (state `unknown`) | Coverage tab: "Coverage not confirmed" | state `unknown` reads "Coverage not confirmed" | n/a | value from server |
 
+## One fact, one reading
+
+The same fact reads the same on every card. The helpers are in `fes-format.ts` and `fes-ui.tsx`, and `card-facts.test.tsx` checks them against the recorded answers in `docs/fes/mcp-transcripts` (`test/fixtures/fes-recorded.ts`). A new card uses these instead of printing the field.
+
+| Fact | Use | Reads as |
+|---|---|---|
+| Phone | `PhoneLink`, or `formatPhone` with `telHref` | "(714) 630-3569", a call link. An extension shows but is never dialled. What can't be dialled shows as plain text. |
+| Distance | `formatMiles` | "3.4 mi" under ten, then whole miles |
+| Hours | `hoursLine` | as published, or "Hours not confirmed". Never open or closed now. |
+| Coverage | `coverageText` | the directory's reason, or "Coverage not confirmed" |
+| Source | `sourceName`, `uniqueSources` | a name, never an id like `jackson_wws`, and once per source |
+| Who said it | `evidenceText` | "Listed by Jackson", "Company says it services Hobart", "Per CFESA member directory" |
+| Brand owner | `ownerLine` in `brand-results.tsx` | "Owned by Ali Group", or "Owner not on file". Nothing when the brand is its own company. |
+
+A missing fact is said, not skipped: "No locations on file", "Not on file". An empty result says what to try next (`empty-copy.ts`).
+
+Long text wraps on the company, coverage, compare and brand cards and in the profile, so the city or count at the end of a line is never lost. Two places still shorten: the profile's header, and its Overview tiles, which open the full tab. Inside the profile, size layouts by container (`@lg:`), not screen (`sm:`): the side panel is about 420px wide on a desktop.
+
 ## Honest-label rules (enforced in render tests)
 
-- "Listed by {brand}" only for issuer evidence. Company-asserted brands read "Company says".
+- "Listed by {brand}" only for issuer evidence. A company's claim opens with "Company says".
+- "On manufacturer's locator" and "Manufacturer listings" count only `listed_by` links with issuer evidence (`isManufacturerListing`). A MAFSI rep list is issuer-backed but is not a manufacturer's list.
 - Never "verified" or "authorized".
 - Hours show as published, else "Hours not confirmed". Never a guessed time.
 - Coverage `unknown` reads "Coverage not confirmed".
@@ -58,7 +77,7 @@ Cards use Whirl's existing classes (`bg-card`, `border-border`, `text-muted-fore
 
 ## Results map
 
-`components/thread/fes/map/`. A fresh listings result opens the `map` side panel on screens 768px and wider; on a phone the list's Map button opens it as the full-screen sheet. Coverage and compare cards have "Show on map".
+`components/thread/fes/map/`. A fresh listings result opens the `map` side panel on screens 1024px and wider, where the list stays readable beside it. On a smaller screen the list's Map button opens it, and on a phone it is the full-screen sheet. Coverage and compare cards have "Show on map".
 
 - Tiles and styles: OpenFreeMap (`positron` light, `dark` dark). Free, no key. MapLibre GL loads only when a map opens (`next/dynamic`), and its worker ships as an asset via `setWorkerUrl`.
 - Coordinates: FES listing cards carry none today. `companyCardSchema` accepts optional `lat`/`lng` so they pass through once the directory sends them. Until then `lib/fes-locations.ts` looks each company up with the existing `api.fes.actions.getCompany` action (4 at a time, cached, max 200 entries) and `pickLocation` pins the location nearest the searched place, else the one in the card's city, else the headquarters.

@@ -61,6 +61,7 @@ A native chat tool that asks public manufacturer service locators when FES Direc
 
 - **Needs:** nothing. ZIP lookups use a keyless public service; results are cached in Convex tables.
 - **Verify:** ask chat for a service agent for an enabled brand near a ZIP that FES Directory doesn't cover. Answers carry "Listed by <manufacturer>".
+- **When a maker's site turns the app away:** the other sources still answer, and the card says that maker's own locator could not be reached and what to do instead. The app asks that host again after an hour, or after a minute if it only said to slow down. Bullseye, which serves Pitco and Southbend, did this to a cloud machine on 2026-12-27.
 - **By design:** sources with unclear terms stay off until their terms are re-checked.
 
 ## 5. Facility software presets (Settings > Integrations)
@@ -79,7 +80,7 @@ Prefilled custom MCP servers for maintenance and work-order systems (the registr
 - **Needs:** `MCP_ENCRYPTION_KEY`.
 - **Vendor setup:** for vendors that allowlist callbacks, register `https://<deployment>.convex.site/mcp/oauth/callback`. If the Convex site host changes, update every allowlist entry.
 - **Verify:** on a plan with custom servers, click Connect on an OAuth preset, sign in at the vendor, return to the app, and check the row is connected. Then ask chat for open work orders.
-- **Limits:** the gateway reads at most 40 tools per server.
+- **Limits:** chat shows the model up to 40 of a server's tools with their inputs and names the rest. On a very large server it names as many as fit, and the model can search the others.
 
 ## 6. Custom MCP servers (Settings > Integrations, "Add server")
 
@@ -87,6 +88,7 @@ A user adds any MCP URL with headers or OAuth.
 
 - **Needs:** `MCP_ENCRYPTION_KEY`. Rotating it forces every user to reconnect.
 - **Verify:** add a public MCP server, press Test, then use it in chat.
+- **Finishing a sign-in:** the provider returns to `https://<deployment>.convex.site/mcp/oauth/callback`, which sends the browser on to `<app origin>/connectors/verify`. The sign-in finishes on that page, and only for the person who started it. `SITE_URL` has to be the address people open the app at.
 - **Changing an address:** a saved header value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and a server that uses OAuth has to be connected again.
 - **"Check the server URL" on Connect:** the server's own sign-in details are for another address. The usual cause is an older address that ends in `/sse`. Use the one in the vendor's current docs, which usually ends in `/mcp`.
 - **Limits:** a paid feature.

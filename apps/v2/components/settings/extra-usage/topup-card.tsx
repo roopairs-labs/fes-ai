@@ -103,7 +103,7 @@ export function TopUpCard() {
   return (
     <SettingsCard>
       <div className="p-4">
-        <span className="text-sm font-medium">Load up extra usage</span>
+        <span className="text-sm font-medium">Add extra usage</span>
         <p className="mt-0.5 text-[13px]/[18px] text-muted-foreground">
           Spent only after your plan&apos;s usage runs out. $1 = $1 of usage,
           never expires.
