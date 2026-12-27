@@ -159,7 +159,7 @@ test.describe("on a touch screen", () => {
 });
 
 for (const { on, size, clear } of [
-  { on: "a computer", size: { width: 1280, height: 800 }, clear: ["Choose model", "Start voice input"] },
+  { on: "a computer", size: { width: 1280, height: 800 }, clear: ["Choose model", "Send message"] },
   { on: "a phone", size: PHONE, clear: ["Choose model", "More sections"] },
 ]) {
   test(`on ${on}, a toast keeps off the buttons at the bottom of a chat`, async ({ page, startChat }) => {
@@ -167,6 +167,8 @@ for (const { on, size, clear } of [
     await startChat(COOLER);
     await deleteChat(page, ICE);
     await page.setViewportSize(size);
+    /* Until something is typed, Send is a microphone, or off in a browser that can't record. */
+    await messageBox(page).fill("Hi");
     await expect(undo(page, ICE)).toBeInViewport();
     /* The toast stays for 20 seconds. Given longer than that, a click it
        blocks would go through once it has left. */
