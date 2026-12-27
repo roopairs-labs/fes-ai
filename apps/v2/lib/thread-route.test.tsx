@@ -9,23 +9,34 @@ import { getFunctionName } from "convex/server";
    tests (membership/pagination.test.ts); here the client turns them into
    the pane's state without throwing, and never sends a malformed id. */
 
-type Answers = { summary: unknown; exists: boolean | undefined };
+type Answers = { summary: unknown; exists: boolean | Error | undefined };
 let answers: Answers = { summary: undefined, exists: undefined };
 const issued: Array<{ name: string; args: unknown }> = [];
+
+const ask = (query: unknown, args: unknown = {}) => {
+  if (args === "skip") return undefined;
+  const name = getFunctionName(query as never);
+  issued.push({ name, args });
+  if (name === "threads:getForCurrentUser") return answers.summary;
+  if (name === "threads:existsForCurrentUser") return answers.exists;
+  if (name === "threads:listPinnedForCurrentUser") return [];
+  return undefined;
+};
 
 const realConvexReact = await import("convex/react");
 mock.module("convex/react", () => ({
   ...realConvexReact,
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
-  useQuery: (query: unknown, args: unknown = {}) => {
-    if (args === "skip") return undefined;
-    const name = getFunctionName(query as never);
-    issued.push({ name, args });
-    if (name === "threads:getForCurrentUser") return answers.summary;
-    if (name === "threads:existsForCurrentUser") return answers.exists;
-    if (name === "threads:listPinnedForCurrentUser") return [];
-    return undefined;
+  useQuery: (query: unknown, args: unknown) => {
+    const answer = ask(query, args);
+    if (answer instanceof Error) throw answer;
+    return answer;
   },
+  /* Optional reads (lib/use-optional-query.ts) come through here. */
+  useQueries: (queries: Record<string, { query: unknown; args: unknown }>) =>
+    Object.fromEntries(
+      Object.entries(queries).map(([key, { query, args }]) => [key, ask(query, args)]),
+    ),
   usePaginatedQuery: (query: unknown, args: unknown) => {
     if (args !== "skip") issued.push({ name: getFunctionName(query as never), args });
     return { results: [], status: "Exhausted", isLoading: false, loadMore: () => {} };
@@ -96,6 +107,11 @@ describe("opening /thread/<id>", () => {
     const html = render(VALID, { summary: null, exists: true });
     expect(text(html)).not.toContain("Chat not found");
     expect(text(html)).toContain("PANE found unlisted");
+  });
+
+  test("when the check itself fails the chat still opens, and its messages say what's wrong", () => {
+    const html = render(VALID, { summary: undefined, exists: new Error("Server Error") });
+    expect(text(html)).toContain("PANE found");
   });
 
   test("while the answer is pending the pane is loading, not not-found", () => {

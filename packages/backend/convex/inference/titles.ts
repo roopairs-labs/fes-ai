@@ -17,6 +17,7 @@ import {
 } from "../braintrust";
 
 export const TITLE_MODEL_ID = "google/gemini-2.5-flash-lite";
+const TITLE_TIMEOUT_MS = 30 * 1000;
 const TITLE_MAX_CHARS = 60;
 export const TITLE_FALLBACK = "New thread";
 const TITLE_FALLBACK_WORDS = 5;
@@ -157,6 +158,7 @@ export async function requestTitleFromModel({
           prompt: trimmedPrompt,
           maxOutputTokens: 24,
           temperature: 0.2,
+          timeout: TITLE_TIMEOUT_MS,
         }),
     );
 

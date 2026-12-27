@@ -29,42 +29,56 @@ export type OutboundLimits = {
   timeoutMs: number;
   /** Which failures get a second try. Leave it out unless sending the request twice is harmless. */
   retryIf?: (error: unknown) => boolean;
+  /** Stops the call early: the signal of the chat reply that is waiting for it. */
+  signal?: AbortSignal;
 };
 
 /**
  * Runs `exchange` and returns what it returns. `exchange` reads the bodies it
  * needs itself, so the limit covers them too. Throws an OutboundTimeoutError
- * at the limit; every other error comes through as `exchange` threw it.
+ * at the limit; every other error comes through as `exchange` threw it, also
+ * after a stop. A call stopped before it starts sends nothing.
  */
 export async function callOutbound<T>(
   service: string,
   exchange: (signal: AbortSignal) => Promise<T>,
-  { timeoutMs, retryIf }: OutboundLimits,
+  { timeoutMs, retryIf, signal: caller }: OutboundLimits,
 ): Promise<T> {
+  if (caller?.aborted) throw caller.reason;
   const controller = new AbortController();
   const endsAt = Date.now() + timeoutMs;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  /* The one place this aborts. In Convex's runtime a second abort() on the same
-     controller throws outside any try block and ends the whole action. */
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
+  let end = () => {};
+  /* The one place this aborts, and only once. In Convex's runtime a second
+     abort() on the same controller throws outside any try block and ends the
+     whole action. */
+  const ended = new Promise<never>((_, reject) => {
+    end = () => {
+      if (controller.signal.aborted) return;
+      clearTimeout(timer);
       controller.abort();
-      timer = setTimeout(reject, STOP_GRACE_MS);
-    }, timeoutMs);
+      timer = setTimeout(() => reject(caller?.reason), STOP_GRACE_MS);
+    };
   });
-  const attempt = () => Promise.race([exchange(controller.signal), limit]);
+  timer = setTimeout(end, timeoutMs);
+  caller?.addEventListener("abort", end);
+  const attempt = () => Promise.race([exchange(controller.signal), ended]);
 
   try {
     return await attempt().catch(async (error: unknown) => {
       const pause = RETRY_PAUSE_MS * (0.5 + Math.random() / 2);
-      if (Date.now() + pause >= endsAt || !retryIf?.(error)) throw error;
+      const canRetry = !controller.signal.aborted && Date.now() + pause < endsAt;
+      if (!canRetry || !retryIf?.(error)) throw error;
       console.warn(`[outbound] ${service} failed, trying once more`);
       await new Promise((resolve) => setTimeout(resolve, pause));
+      if (controller.signal.aborted) throw error;
       return attempt();
     });
   } catch (error) {
-    throw controller.signal.aborted ? new OutboundTimeoutError(service, timeoutMs) : error;
+    const timedOut = controller.signal.aborted && !caller?.aborted;
+    throw timedOut ? new OutboundTimeoutError(service, timeoutMs) : error;
   } finally {
     clearTimeout(timer);
+    caller?.removeEventListener("abort", end);
   }
 }
