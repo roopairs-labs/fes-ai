@@ -219,6 +219,7 @@ import type * as supermemory from "../supermemory.js";
 import type * as supermemoryManage from "../supermemoryManage.js";
 import type * as supermemorySearch from "../supermemorySearch.js";
 import type * as svix from "../svix.js";
+import type * as threadCleanup from "../threadCleanup.js";
 import type * as threadCompaction from "../threadCompaction.js";
 import type * as threads from "../threads.js";
 import type * as transcription from "../transcription.js";
@@ -454,6 +455,7 @@ declare const fullApi: ApiFromModules<{
   supermemoryManage: typeof supermemoryManage;
   supermemorySearch: typeof supermemorySearch;
   svix: typeof svix;
+  threadCleanup: typeof threadCleanup;
   threadCompaction: typeof threadCompaction;
   threads: typeof threads;
   transcription: typeof transcription;
