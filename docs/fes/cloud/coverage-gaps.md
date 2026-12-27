@@ -1,6 +1,6 @@
 # Test coverage gaps (C25)
 
-Measured on 2026-12-27, on `21332c25` plus the membership tests added with this update. It counts every test CI runs except the browser tests.
+Measured on 2026-12-27, on `013a47a9` plus the membership tests added with this update. It counts every test CI runs except the browser tests.
 
 ## The four modules finished first
 
@@ -8,37 +8,37 @@ Paths are under `packages/backend/convex/`. "Was" is `e0aac3d`, before this work
 
 | Module | Lines no test runs | Branches no test takes |
 |---|---|---|
-| `membership/` | 7 of 893 (was 25 of 523) | 29 of 681 (was 70 of 420) |
+| `membership/` | 7 of 896 (was 25 of 523) | 29 of 681 (was 70 of 420) |
 | `procurement.ts`, `procurement/` | 1 of 382 (was 22 of 348) | 6 of 396 (was 67 of 364) |
-| `serviceRequests/` | 0 of 162 (was 1 of 153) | 0 of 166 (was 5 of 158) |
+| `serviceRequests/` | 0 of 162 (was 1 of 153) | 0 of 164 (was 5 of 158) |
 | `sharing/`, `shareLinks.ts` | 0 of 172 (was 2 of 150) | 3 of 149 (was 14 of 138) |
 
 The lines still open:
 
-- `membership/guard.ts` 559-571 and 704 are `requireAccess` and `actionGeneric`. Nothing calls them, so a test would protect nothing.
+- `membership/guard.ts` 555-567 and 700 are `requireAccess` and `actionGeneric`. Nothing calls them, so a test would protect nothing.
 - `procurement/zincSandbox.ts` 199 passes on an unexpected fault while looking up an earlier order.
 
 ## Biggest gaps in the rest of the backend
 
 | File | Lines not run | Line coverage |
 |---|---|---|
-| `inference/stream.ts` | 214 | 73.9% |
+| `inference/stream.ts` | 119 | 85.5% |
 | `models.ts` | 118 | 47.3% |
-| `inference.ts` | 73 | 87.5% |
 | `supermemoryManage.ts` | 71 | 9.0% |
 | `admin.ts` | 70 | 57.1% |
-| `inference/reactArtifact.ts` | 65 | 14.5% |
+| `inference.ts` | 66 | 88.7% |
 | `inference/chartBinding.ts` | 61 | 44.5% |
 | `storeCategorize.ts` | 57 | 9.5% |
-| `compaction.ts` | 56 | 71.3% |
+| `compaction.ts` | 55 | 72.4% |
 | `threads.ts` | 53 | 89.2% |
-| `inference/mcp.ts` | 49 | 83.4% |
 | `composio.ts` | 48 | 69.8% |
 | `suggestions/generate.ts` | 46 | 23.3% |
+| `inference/mcp.ts` | 45 | 84.7% |
 | `userMemory.ts` | 43 | 41.9% |
 | `transcription.ts` | 42 | 19.2% |
+| `artifactBackfill.ts` | 41 | 10.9% |
 
-All of `convex/` together: 14,695 executable lines, 83.9% run by a test.
+All of `convex/` together: 14,730 executable lines, 85.5% run by a test.
 
 This is ranked by line count only. Apart from `threads.ts` and `inference.ts`, nobody has checked yet which of these files FES AI still uses.
 
@@ -64,7 +64,7 @@ The largest logic files in `lib` that no test loads are `message-queue.ts`, `use
 
 ## How it was measured
 
-Backend numbers merge the test runs CI does. A line or branch counts as covered when any of them runs it. Bun reports lines but not branches, so the bun tests run a second time under Vitest for the branch numbers. 36 of those 82 files need Bun and fail there, so the real branch figures are better than shown.
+Backend numbers merge the test runs CI does. A line or branch counts as covered when any of them runs it. Bun reports lines but not branches, so the bun tests run a second time under Vitest for the branch numbers. 36 of those 83 files need Bun and fail there, so the real branch figures are better than shown.
 
 ```sh
 cd packages/backend

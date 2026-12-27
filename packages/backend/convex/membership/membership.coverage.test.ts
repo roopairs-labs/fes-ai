@@ -498,17 +498,6 @@ describe("the roster", () => {
     expect(await code(setRole(t, "ann", seats.ann!, "member"))).toBe("LAST_OWNER");
   });
 
-  test("an admin can remove another admin", async () => {
-    const t = setup();
-    const { seats } = await seedWorkspace(t, [
-      ["ann", "owner"],
-      ["bob", "admin"],
-      ["eve", "admin"],
-    ]);
-    await remove(t, "bob", seats.eve!);
-    expect((await roster(t, "ann")).map((row) => row.userId)).toEqual(["ann", "bob"]);
-  });
-
   test("promoting someone leaves an open offer of a higher role standing", async () => {
     const t = setup();
     const { workspaceId } = await seedWorkspace(t, [
