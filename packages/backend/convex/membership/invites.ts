@@ -347,19 +347,24 @@ async function requireResendAllowed(ctx: MutationCtx, invite: Doc<"invites">): P
 
 // --- Sending -----------------------------------------------------------------
 
-/** Sends the email when it is set up. Otherwise the row says it wasn't sent. */
+/** Sends the email when it is set up. Otherwise the row says it wasn't sent.
+ *  An address invited again right after a cancel waits out the minute. */
 async function queueEmail(
   ctx: MutationCtx,
-  inviteId: Id<"invites">,
+  invite: Doc<"invites">,
   round: number,
 ): Promise<void> {
   if (!inviteEmailReady()) return;
-  await ctx.db.patch(inviteId, { delivery: { state: "sending" } });
-  await ctx.scheduler.runAfter(0, internal.membership.inviteEmail.send, { inviteId, round });
-  await ctx.scheduler.runAfter(EMAIL_TIMEOUT_MS, internal.membership.inviteEmail.giveUp, {
-    inviteId,
-    round,
-  });
+  const attempt = { inviteId: invite._id, round };
+  const [latest = 0] = await emailsTo(ctx, invite);
+  const wait = Math.max(0, latest + RESEND_WAIT_MS - Date.now());
+  await ctx.db.patch(invite._id, { delivery: { state: "sending" } });
+  await ctx.scheduler.runAfter(wait, internal.membership.inviteEmail.send, attempt);
+  await ctx.scheduler.runAfter(
+    wait + EMAIL_TIMEOUT_MS,
+    internal.membership.inviteEmail.giveUp,
+    attempt,
+  );
 }
 
 /** A new round: 14 more days, a new email, and every earlier link stops
@@ -379,7 +384,7 @@ async function renew(
     expiresAt: now + INVITE_TTL_MS,
     delivery: undefined,
   });
-  await queueEmail(ctx, invite._id, round);
+  await queueEmail(ctx, invite, round);
   return (await ctx.db.get(invite._id))!;
 }
 
@@ -468,7 +473,7 @@ export async function createInviteRow(
     expiresAt,
     createdAt: now,
   });
-  await queueEmail(ctx, inviteId, 0);
+  await queueEmail(ctx, (await ctx.db.get(inviteId))!, 0);
   return { inviteId, inviteUrl: inviteUrlFor(token), expiresAt };
 }
 
@@ -477,29 +482,37 @@ export async function createInviteRow(
 /** An invite in the caller's workspace that they may manage. */
 async function loadInvite(
   ctx: MutationCtx,
+  member: MemberContext,
   inviteId: Id<"invites">,
-): Promise<{ member: MemberContext; invite: Doc<"invites"> }> {
-  const member = await requireMember(ctx, { minRole: "admin" });
+): Promise<Doc<"invites">> {
   const invite = await ctx.db.get(inviteId);
   if (!invite || invite.workspaceId !== member.workspaceId) {
     throw appError("NOT_FOUND", "That invite no longer exists.");
   }
   if (!mayInvite(member.role, invite.role)) throw membershipError("FORBIDDEN");
-  return { member, invite };
+  return invite;
 }
 
 /** loadInvite, for changes that only make sense while nobody has used it. */
-async function loadWaiting(ctx: MutationCtx, inviteId: Id<"invites">) {
-  const loaded = await loadInvite(ctx, inviteId);
-  if (loaded.invite.acceptedAt) throw appError("INVITE_USED", "They already joined.");
-  if (loaded.invite.revokedAt) throw appError("INVITE_REVOKED", "That invite was cancelled.");
-  return loaded;
+async function loadWaiting(
+  ctx: MutationCtx,
+  member: MemberContext,
+  inviteId: Id<"invites">,
+): Promise<Doc<"invites">> {
+  const invite = await loadInvite(ctx, member, inviteId);
+  if (invite.acceptedAt) throw appError("INVITE_USED", "They already joined.");
+  if (invite.revokedAt) throw appError("INVITE_REVOKED", "That invite was cancelled.");
+  return invite;
 }
 
 /** loadWaiting, for changes to an invite whose link has to work. */
-async function loadWorking(ctx: MutationCtx, inviteId: Id<"invites">) {
-  const loaded = await loadWaiting(ctx, inviteId);
-  const status = await currentStatus(ctx, loaded.invite);
+async function loadWorking(
+  ctx: MutationCtx,
+  member: MemberContext,
+  inviteId: Id<"invites">,
+): Promise<Doc<"invites">> {
+  const invite = await loadWaiting(ctx, member, inviteId);
+  const status = await currentStatus(ctx, invite);
   if (status === "expired") {
     throw appError("INVITE_EXPIRED", "That invite has expired. Resend it first.");
   }
@@ -509,7 +522,7 @@ async function loadWorking(ctx: MutationCtx, inviteId: Id<"invites">) {
       "The person who sent that invite can't invite people any more. Resend it first.",
     );
   }
-  return loaded;
+  return invite;
 }
 
 /** Refuses an address whose invite is still open, and hands back that invite's
@@ -596,7 +609,8 @@ export const resend = mutation({
   args: { inviteId: v.id("invites") },
   returns: v.null(),
   handler: async (ctx, { inviteId }) => {
-    const { member, invite } = await loadWaiting(ctx, inviteId);
+    const member = await requireMember(ctx, { minRole: "admin" });
+    const invite = await loadWaiting(ctx, member, inviteId);
     await requireNotAMember(ctx, invite.workspaceId, invite.email);
     await renew(ctx, invite, { invitedBy: member.userId });
     return null;
@@ -609,7 +623,8 @@ export const setRole = mutation({
   args: { inviteId: v.id("invites"), role: roleValidator },
   returns: v.null(),
   handler: async (ctx, { inviteId, role }) => {
-    const { member, invite } = await loadWorking(ctx, inviteId);
+    const member = await requireMember(ctx, { minRole: "admin" });
+    const invite = await loadWorking(ctx, member, inviteId);
     if (!mayInvite(member.role, role)) throw membershipError("FORBIDDEN");
     if (role !== invite.role) {
       await ctx.db.patch(invite._id, { role, invitedBy: member.userId });
@@ -623,7 +638,8 @@ export const copyLink = mutation({
   args: { inviteId: v.id("invites") },
   returns: v.object({ inviteUrl: v.string() }),
   handler: async (ctx, { inviteId }) => {
-    const { invite } = await loadWorking(ctx, inviteId);
+    const member = await requireMember(ctx, { minRole: "admin" });
+    const invite = await loadWorking(ctx, member, inviteId);
     return { inviteUrl: await takeCopy(ctx, invite) };
   },
 });
@@ -632,7 +648,8 @@ export const revoke = mutation({
   args: { inviteId: v.id("invites") },
   returns: v.null(),
   handler: async (ctx, { inviteId }) => {
-    const { invite } = await loadInvite(ctx, inviteId);
+    const member = await requireMember(ctx, { minRole: "admin" });
+    const invite = await loadInvite(ctx, member, inviteId);
     if (!invite.acceptedAt && !invite.revokedAt) {
       await ctx.db.patch(inviteId, { revokedAt: Date.now() });
     }

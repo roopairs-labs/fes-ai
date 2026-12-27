@@ -40,19 +40,18 @@ export const send = internalAction({
       tokenHash: await hashInviteToken(token),
     });
     if (!details) return null;
-    const { inviterEmail } = details;
     const email = {
       ...details,
       url: inviteUrlFor(token),
       expiresInDays: INVITE_TTL_DAYS,
       logoUrl: `${siteUrl()}/fes-ai-mark.png`,
     };
+    // No reply-to: a reply quotes the link, and the inviter must never hold it.
     const result = await sendEmail({
       to: email.to,
       subject: workspaceInviteSubject(email),
       html: workspaceInviteHtml(email),
       text: workspaceInviteText(email),
-      ...(inviterEmail ? { replyTo: inviterEmail } : {}),
     });
     if (!result.ok) console.error("Invite email refused", { inviteId, error: result.error });
     await ctx.runMutation(internal.membership.inviteEmail.finish, {
