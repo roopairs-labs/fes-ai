@@ -33,18 +33,21 @@ export function PermissionPill({ mode }: { mode: Agent["permissions"]["mode"] })
 
 export function AgentCard({
   agent,
+  searchOn,
   onStart,
   onCopy,
   onEdit,
   onDelete,
 }: {
   agent: Agent;
+  /** Whether this deployment can search the web (lib/deployment-features). */
+  searchOn: boolean;
   onStart: () => void;
   onCopy?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
 }) {
-  const capabilities = agentCapabilityLabels(agent);
+  const capabilities = agentCapabilityLabels(agent, searchOn);
   return (
     <article className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4">
       <div className="flex items-start gap-3">
