@@ -21,7 +21,7 @@ type Writer = {
 };
 
 /** A web address typed out in full. A backslash in one is read as part of it. */
-const ADDRESS = /((?:https?|ftp):\/\/[^\s<>]+)/;
+const ADDRESS = /((?:https?|ftp):\/\/[\p{L}\d][\p{L}\d.-]*(?:[:/?#][^\s<>]*)?)/u;
 
 const isLetterOrDigit = (character = "") => /[^\W_]/.test(character);
 
@@ -94,7 +94,7 @@ function writeLineBreak(state: Writer, _node: Node, parent: Node, index: number)
   if (parent.type.name === "heading") return state.write(" ");
   const before = parent.maybeChild(index - 1);
   /* The space keeps the backslash out of an address. */
-  const afterAddress = before && !isLink(before) && /:\/\/\S+$/.test(before.text ?? "");
+  const afterAddress = before?.text && !isLink(before) && before.text.split(ADDRESS).at(-1) === "";
   state.write(afterAddress ? " \\\n" : "\\\n");
   /* Starts the next line, "> " in a quote included. tiptap-markdown looks there
      for the bold or italic mark that follows, and would write over the "> ". */

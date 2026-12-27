@@ -29,9 +29,10 @@ test("a formula between single dollar signs is still a formula", () => {
 });
 
 test("a price range stays a price range", () => {
-  expect(normalizeMathDelimiters("Price: $$ to $$$ each")).toBe("Price: \\$\\$ to \\$\\$$ each");
-  expect(normalizeMathDelimiters("Price: $$-$$$")).toBe("Price: \\$\\$-\\$\\$$");
-  expect(normalizeMathDelimiters("Price: $$, or $$$")).toBe("Price: \\$\\$, or \\$\\$$");
+  for (const range of ["$$ to $$$", "$$-$$$", "$$, or $$$", "$$$ and $$$$"]) {
+    const saved = range.replace(/\$/g, "\\$&");
+    expect(normalizeMathDelimiters(`Price: ${range} each, $x^2$`)).toBe(`Price: ${saved} each, $$x^2$$`);
+  }
   for (const text of ["$$x - y$$", "$$\nab\n$$", "$$t_o$$"]) expect(normalizeMathDelimiters(text)).toBe(text);
 });
 
@@ -64,4 +65,23 @@ test("backslashes someone typed, code and link addresses stay as they are", () =
   ]) {
     expect(normalizeMathDelimiters(text)).toBe(text);
   }
+});
+
+test("a formula next to another keeps to itself, whatever is in it", () => {
+  for (const text of [
+    "Two visits are $$\\$45 \\times 2 = \\$90$$ and $$\\$50 \\times 3$$.",
+    "$$f[x](y)$$, $$g$$",
+    "$$\\text{if $x$ is 5}$$ or $$y$$",
+    "$$\\text{see \\(x\\)}$$ - $$y$$",
+    "2 x $45=$90, and $$P = V I$$",
+    "$$\nP = V I\n$$\n\nand $$x$$",
+  ]) {
+    expect(normalizeMathDelimiters(text)).toBe(text);
+  }
+  expect(normalizeMathDelimiters("\\(f[x](y)\\) and \\([a, b](t)\\)")).toBe("$$f[x](y)$$ and $$[a, b](t)$$");
+});
+
+test("two dollar signs with no partner in the paragraph start nothing", () => {
+  const text = "The place is $$, says \\(x\\).\n\nSo is $$ here, with $y = 2$.";
+  expect(normalizeMathDelimiters(text)).toBe("The place is $$, says $$x$$.\n\nSo is $$ here, with $$y = 2$$.");
 });

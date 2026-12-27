@@ -96,6 +96,7 @@ const TYPED = [
   "![door](photo)",
   "Unit ]3[",
   "Serial #",
+  "Allow https://*.example.com and https://*.example.org",
   "Ends in a backslash \\",
 ];
 
