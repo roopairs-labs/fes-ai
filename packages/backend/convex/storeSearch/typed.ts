@@ -1,6 +1,6 @@
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { ownWordsSince } from "../inference/webLinks";
+import { ownLines, ownWordsSince } from "../inference/webLinks";
 import type { ChatWords } from "./chatTerm";
 import { openText } from "./privateText";
 import type { StoreSearchResult } from "./types";
@@ -15,19 +15,6 @@ const MAX_MESSAGES = 100;
 /** Nobody types more than this. A longer message is a pasted document, and its
  *  words wait like a file's do. */
 const MAX_TYPED = 20_000;
-
-const SELECTION = /Selection from the document "|" \(document id: /;
-const QUOTE = /^[^\S\r\u2028\u2029]*>/m;
-
-/** The lines of a message the person wrote themselves. "Add to chat" and Quote
- *  put lines in the message box too: a document's title, which can be any
- *  text, and lines that start with >. */
-function ownLines(message: string): string {
-  const lines = message.split("\n");
-  const first = lines.findIndex((line) => SELECTION.test(line));
-  const last = lines.findLastIndex((line) => SELECTION.test(line));
-  return lines.filter((line, index) => (index < first || index > last) && !QUOTE.test(line)).join("\n");
-}
 
 /** What this reply's searches sent. A person who pressed Search on a card has
  *  approved its words, and asking about them again would be odd. */
