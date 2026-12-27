@@ -9,8 +9,9 @@ import {
   FES_PROFILE_FIXTURE,
 } from "@/test/fixtures/fes";
 import { LOCATOR_FIXTURES } from "@/test/fixtures/fes-locator";
+import { STORE_SEARCH_FIXTURES } from "@/test/fixtures/store-search";
 
-const FIXTURES = [...FES_FIXTURES, ...LOCATOR_FIXTURES];
+const FIXTURES = [...FES_FIXTURES, ...LOCATOR_FIXTURES, ...STORE_SEARCH_FIXTURES];
 
 const PROFILES = [
   { id: "profile-full", label: "Profile panel: full", profile: FES_PROFILE_FIXTURE },
@@ -26,7 +27,7 @@ export function FesGallery() {
       <main className="min-w-0 flex-1 overflow-y-auto px-6 py-8">
         <h1 className="mb-1 text-[20px]/7 font-medium">FES cards</h1>
         <p className="mb-8 text-[13px]/5 text-muted-foreground">
-          {FIXTURES.length} phase states plus two profiles. Fixtures live in test/fixtures/fes.ts and fes-locator.ts.
+          {FIXTURES.length} phase states plus two profiles. Fixtures live in test/fixtures: fes.ts, fes-locator.ts and store-search.ts.
         </p>
         <div className="flex max-w-2xl flex-col gap-10">
           {FIXTURES.map((fixture) => (
