@@ -11,14 +11,16 @@ import schema from "../../convex/schema";
 import { recordedGeocoder } from "./places";
 import type { ExpectedCall, Turn } from "./questions";
 import { DIRECTORY_URL, recordedDirectory, type DirectoryRequest } from "./recordings";
+import { madeUpStore, STORE_SEARCH_URL } from "./stores";
 import type { SavedResult } from "./toolbox";
 
 /* Asks a question in the app itself. The message goes through the real chat
    turn (convex/inference/stream.ts) of someone on the Free plan, so the model
    gets the instructions, tools and history it gets live, and the reply goes
    through everything the app does to it before it is saved. FES Directory and
-   the manufacturers answer from recordings. Only a request to the model can
-   leave this process, and only through the `Model` passed in. */
+   the manufacturers answer from recordings, and the stores with made-up
+   products. Only a request to the model can leave this process, and only
+   through the `Model` passed in. */
 
 /* ---- The model ------------------------------------------------------- */
 
@@ -114,6 +116,7 @@ const network = (async (input: string | URL | Request, init: RequestInit = {}) =
   const turn = openTurn.getStore();
   if (!turn) throw new Error(`${url.origin} was fetched outside a turn`);
   if (url.href === DIRECTORY_URL) return turn.directory.fetch(url, init);
+  if (url.href === STORE_SEARCH_URL) return madeUpStore(String(init.body));
   if (url.host === "geocoding-api.open-meteo.com") return recordedGeocoder.fetch!(url.href);
   if (url.host !== "openrouter.ai") return fixtureTransport().transport(url.href, init);
   const request = JSON.parse(String(init.body)) as ModelRequest;
@@ -163,7 +166,7 @@ async function openChat() {
     send(content: string, model: Model): Promise<Answer> {
       const turn: OpenTurn = { model, requests: [], directory: recordedDirectory() };
       return openTurn.run(turn, async () => {
-        const { assistantId } = await person.mutation(api.messages.sendUserMessage, { content, ...(threadId ? { threadId } : {}) });
+        const { assistantId } = await person.mutation(api.messages.sendUserMessage, { content, typed: true, ...(threadId ? { threadId } : {}) });
         await t.finishAllScheduledFunctions(() => {});
         const message = (await t.run((ctx) => ctx.db.get(assistantId as Id<"messages">)))!;
         threadId = message.threadId;

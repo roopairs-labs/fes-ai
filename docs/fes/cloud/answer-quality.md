@@ -6,7 +6,7 @@ On December 26, 2026, we wrote 317 questions a restaurant operator could ask and
 
 This report covers what the app gives the model, not what the model says. No real model has answered these questions yet. To have one answer and get a score, see [Score real answers](#score-real-answers).
 
-The questions are in [packages/backend/tests/answer-quality/questions](../../../packages/backend/tests/answer-quality/questions), split by topic. The backend tests run all of them offline.
+The questions are in [packages/backend/tests/answer-quality/questions](../../../packages/backend/tests/answer-quality/questions), split by topic. The backend tests run all of them offline. On December 27 we added 6 about finding a part and searching the stores, so there are now 323.
 
 ## Weak spots
 
@@ -83,10 +83,11 @@ Each run gets a folder in `tests/answer-quality/results/`, which git ignores. St
 - **A failed question got something wrong or broke a style rule.** The report keeps the two apart. Wrong means things like a made-up phone number, a missing emergency line or no company named. Style means things like too long or two questions at once.
 - **Read the reply before you believe a finding.** The rules look for patterns, so an odd sentence can fool them. They're in `grade/reply.ts`, and `replyGrader.test.ts` tries each one on a right and a wrong reply. The limits come from `ANSWER_SHAPE` in `convex/prompts.ts`.
 - **About 100 questions can't be fully judged yet.** They need a directory search nobody has recorded, so the model is told the search failed. The report lists those searches. Record them the way [the transcripts README](../mcp-transcripts/README.md) shows.
+- **The stores aren't asked.** Home Depot, Lowe's and Amazon answer with made-up products, so check that the search was made and what the reply says about it, not the price.
 - **The key stays out of the app.** The app gets a made-up one, and the real one is added as a request leaves for OpenRouter. Nothing prints or saves it.
 
 ## What this doesn't tell you
 
 - **How a real model does, until someone runs the score.** Each question says what a good reply looks like: who comes first, what it must say, and what it must never say. For the 15 questions where a mistake does the most harm, `replyPhrases.test.ts` tries those rules on right and wrong sample replies.
-- **Whether every search finds the right companies.** The directory's saved answers are mostly for Hobart, ZIP 94539 and one company. The saved manufacturer lists are for ZIP 94122. 61 questions are checked all the way to the results and 16 partly. For another 83, the test only knows that the directory would accept the search. The other 157 don't search for a company.
+- **Whether every search finds the right companies.** The directory's saved answers are mostly for Hobart, ZIP 94539 and one company. The saved manufacturer lists are for ZIP 94122. 61 questions are checked all the way to the results and 16 partly. For another 83, the test only knows that the directory would accept the search. The other 163 don't search for a company.
 - **What users ask most.** We wrote the questions from what the app is for. None come from real chats.

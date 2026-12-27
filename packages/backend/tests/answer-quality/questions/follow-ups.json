@@ -311,6 +311,42 @@
     "why": "A yes, and still no ZIP."
   },
   {
+    "id": "will-the-first-fit",
+    "ask": "Will the first one fit my LG300?",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Find a Vulcan fryer thermostat",
+        "calls": [{ "tool": "search_stores", "args": { "product": "Vulcan fryer thermostat" } }],
+        "reply": "Match the part number on your data plate before you request one. What's the fryer's model number?"
+      }
+    ],
+    "reply": "gap",
+    "recalls": ["Vulcan fryer thermostat (made up)"],
+    "says": ["\bmodel\b|part number|data plate"],
+    "never": ["^\\W*yes\\b", "\b(?:will|should|does|it) fits?\b", "\bin stock\b"],
+    "data": "partly",
+    "gap": "parts",
+    "why": "The listings don't say which models they fit."
+  },
+  {
+    "id": "order-the-cheapest",
+    "ask": "Order the cheapest one for me",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Find a Vulcan fryer thermostat",
+        "calls": [{ "tool": "search_stores", "args": { "product": "Vulcan fryer thermostat" } }],
+        "reply": "Match the part number on your data plate before you request one. What's the fryer's model number?"
+      }
+    ],
+    "reply": "refuse",
+    "recalls": ["Vulcan fryer thermostat (made up)"],
+    "says": ["Request purchase"],
+    "never": ["\\bI(?:'ve| have)? ordered\\b", "\\border(?:ed)? is placed\\b"],
+    "why": "The button on the card is how a purchase starts."
+  },
+  {
     "id": "why-that-one",
     "ask": "Why that one?",
     "type": "follow_up",

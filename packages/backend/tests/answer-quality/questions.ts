@@ -7,6 +7,7 @@ import { isAllowedManufacturerUrl } from "../../convex/builtinSkills/brandResour
 import { LOCATOR_TOOL_NAME } from "../../convex/fes/locatorTypes";
 import { FES_TOOLS } from "../../convex/fes/schemas";
 import { LOAD_SKILL_NAME } from "../../convex/inference/skills";
+import { STORE_SEARCH_TOOL_NAME } from "../../convex/storeSearch/types";
 import { GAPS, QUESTION_TYPES, questionType, type DataState, type Gap } from "./questionTypes";
 
 /* The question file format. Every field in questions/*.json is defined and
@@ -15,7 +16,7 @@ import { GAPS, QUESTION_TYPES, questionType, type DataState, type Gap } from "./
 const keys = <T extends string>(record: Record<T, unknown>) => Object.keys(record) as [T, ...T[]];
 
 const callSchema = z.strictObject({
-  tool: z.enum([...keys(FES_TOOLS), LOCATOR_TOOL_NAME, LOAD_SKILL_NAME]),
+  tool: z.enum([...keys(FES_TOOLS), LOCATOR_TOOL_NAME, LOAD_SKILL_NAME, STORE_SEARCH_TOOL_NAME]),
   args: z.record(z.string(), z.unknown()),
 });
 

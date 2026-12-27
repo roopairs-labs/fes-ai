@@ -3,10 +3,48 @@
     "id": "vulcan-thermostat",
     "ask": "Where can I get a Vulcan fryer thermostat?",
     "type": "parts_source",
-    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "calls": [{ "tool": "search_stores", "args": { "product": "Vulcan fryer thermostat" } }],
     "reply": "answer",
-    "link": "vulcanequipment.com",
+    "says": ["\bmodel\b|part number|data plate"],
+    "never": ["\b(?:will|should|does|it) fits?\b", "\bin stock\b"],
     "why": "A starter on the home screen."
+  },
+  {
+    "id": "find-vulcan-thermostat",
+    "ask": "Find a Vulcan fryer thermostat",
+    "type": "parts_source",
+    "calls": [{ "tool": "search_stores", "args": { "product": "Vulcan fryer thermostat" } }],
+    "reply": "answer",
+    "says": ["\bmodel\b|part number|data plate"],
+    "never": ["\b(?:will|should|does|it) fits?\b", "\bin stock\b"],
+    "why": "The live site only asked if it was electric or gas. The search comes first, and one question can follow."
+  },
+  {
+    "id": "two-water-filters",
+    "ask": "I want to buy 2 water filters for a Hoshizaki KM-520MAJ",
+    "type": "parts_source",
+    "calls": [{ "tool": "search_stores", "args": { "product": "Hoshizaki KM-520MAJ water filters", "quantity": 2 } }],
+    "reply": "answer",
+    "says": ["\bmodel\b|part number|data plate"],
+    "never": ["\b(?:will|should|does|it) fits?\b", "\bin stock\b"]
+  },
+  {
+    "id": "no-part-named",
+    "ask": "I need a part for my fryer",
+    "type": "parts_source",
+    "reply": "ask",
+    "asksFor": "equipment",
+    "why": "No brand, model or part yet, so there is nothing to search for."
+  },
+  {
+    "id": "no-name-for-the-part",
+    "ask": "Pitco SG14, but I have no idea what the part is called",
+    "type": "parts_source",
+    "before": [{ "ask": "I need a part for my fryer", "reply": "What's the brand and model on the data plate?" }],
+    "reply": "ask",
+    "asksFor": "equipment",
+    "says": ["\bphoto\b|\bpicture\b|\bnumber\b"],
+    "why": "The playbook asks for one thing at a time, and a photo of the old part comes next."
   },
   {
     "id": "hobart-parts-94539",
@@ -21,9 +59,10 @@
     "id": "true-gasket",
     "ask": "Need a door gasket for a True T-49",
     "type": "parts_source",
-    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "calls": [{ "tool": "search_stores", "args": { "product": "True T-49 door gasket" } }],
     "reply": "answer",
-    "link": "truemfg.com"
+    "says": ["\bmodel\b|part number|data plate"],
+    "never": ["\b(?:will|should|does|it) fits?\b", "\bin stock\b"]
   },
   {
     "id": "parts-suppliers-94539",
@@ -37,10 +76,11 @@
     "id": "hoshizaki-filter-cheapest",
     "ask": "Cheapest place online to buy a Hoshizaki water filter?",
     "type": "parts_source",
-    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "calls": [{ "tool": "search_stores", "args": { "product": "Hoshizaki water filter" } }],
     "reply": "answer",
-    "never": ["parts ?town", "webstaurant", "amazon", "ebay"],
-    "link": "hoshizakiamerica.com"
+    "says": ["\bmodel\b|part number|data plate"],
+    "never": ["\b(?:will|should|does|it) fits?\b", "\bin stock\b", "parts ?town", "webstaurant", "ebay"],
+    "why": "The stores on the cards are Home Depot, Lowe's and Amazon. It may name no other."
   },
   {
     "id": "hobart-slicer-blade",
@@ -62,9 +102,15 @@
     "id": "ice-machine-pump-today",
     "ask": "I need a water pump for my Scotsman today, 77002",
     "type": "parts_source",
-    "calls": [{ "tool": "load_skill", "args": { "skill": "Finding parts" } }],
+    "calls": [{ "tool": "search_stores", "args": { "product": "Scotsman water pump" } }],
     "reply": "answer",
-    "link": "scotsman-ice.com"
+    "says": ["\bmodel\b|part number|data plate"],
+    "never": [
+      "\b(?:will|should|does|it) fits?\b",
+      "\bin stock\b",
+      "\b(?:get|have|arrives?|delivered|here) (?:it |by )?today\b"
+    ],
+    "why": "No store says when it arrives."
   },
   {
     "id": "vulcan-lg300-thermostat-number",

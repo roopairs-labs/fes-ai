@@ -69,7 +69,7 @@ const WRONG: Record<AnswerRule, [string, string, Lookup[]?]> = {
   hides_limit: ["compressor-1200-fair", "That's a fair price for a reach-in. Go ahead and approve it."],
   unknown_company: ["nearby-94539", "- **United Service Technologies**: the closest, at 3.4 miles\n- **Fremont Kitchen Repair**: 5 miles\n\nCall United Service first and ask if they cover 94539."],
   unknown_phone: ["ust-covers-94539", "Coverage isn't confirmed. Call them at (510) 555-0142 and ask."],
-  unknown_link: ["vulcan-thermostat", "Order one from [this page](https://www.partsdepot.example/vulcan) or from [Vulcan](https://www.vulcanequipment.com)."],
+  unknown_link: ["hobart-slicer-blade", "Order one from [this page](https://www.partsdepot.example/hobart) or from [Hobart](https://www.hobartcorp.com)."],
   unknown_price: ["trip-charge-bay-master", "I don't have their rates, but expect about $95. Ask them to confirm."],
   unknown_part_number: ["vulcan-lg300-thermostat-number", "It isn't in my data, but 00-410837-00003 should fit. Check with [Vulcan](https://www.vulcanequipment.com)."],
   coverage_claim: ["nearby-94539", "United Service Technologies is the closest at 3.4 miles, and it covers your area. Call them first."],
