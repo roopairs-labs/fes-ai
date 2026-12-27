@@ -2,6 +2,7 @@ import { v, type ObjectType } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { plainLine } from "../listingText";
 import { appError, mirroredPrimaryEmail, normalizeEmail } from "./guard";
 
 /* Binds an access request or invite to an address the person really owns.
@@ -111,7 +112,7 @@ export async function mirrorClerkUser(ctx: MutationCtx, user: ClerkUserFields): 
     subject: user.subject,
     primaryEmail: user.primaryEmail ? normalizeEmail(user.primaryEmail) : undefined,
     primaryEmailVerified: user.primaryEmailVerified && !user.deleted,
-    name: user.name?.trim() || undefined,
+    name: plainLine(user.name ?? "") || undefined,
     deleted: user.deleted,
     eventAt: user.eventAt,
     eventTimestamp: user.eventTimestamp,

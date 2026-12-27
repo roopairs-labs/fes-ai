@@ -33,9 +33,12 @@ export type AccessMe = {
   email?: string | null;
   /** Open invites to that address, last sent first. None for someone with a seat. */
   invites?: OpenInvite[];
+  /** The workspace they were in last, until they ask for access again or our
+   *  staff answer them. An older backend doesn't send it. */
+  endedSeat?: null | { workspaceName: string; endedAt: number };
 };
 
-export type GateState = "loading" | "error" | "open" | "sign_in" | "invited" | "request_access";
+export type GateState = "loading" | "error" | "open" | "sign_in" | "invited" | "ended" | "request_access";
 
 /* Shell paths that stay reachable while the app is invite only. Everything
    outside the shell (/connect, /invite/<token>, /about, /pricing, sign-in
@@ -68,6 +71,7 @@ export function accessGate(
   if (!me.signedIn) return "sign_in";
   if (me.member) return "open";
   if (me.invites?.length) return "invited";
+  if (me.endedSeat) return "ended";
   /* For a moment after sign-up nobody has confirmed their address, so an invite
      to it can't show yet and the server refuses a request for access. */
   if (me.email === null && !timedOut) return "loading";

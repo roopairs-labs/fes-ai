@@ -1,3 +1,4 @@
+import { wholeText } from "../inference/wholeText";
 import type { FesDirectoryError } from "./client";
 import { askedBrand, otherBrandListings } from "./provenance";
 import type {
@@ -136,7 +137,7 @@ function digest(result: FesResult): string {
           company.types.join(", ") || "type not on file",
           company.place ?? "place not on file",
         ].join(" · "),
-        company.description ? `About: ${company.description.slice(0, MAX_DESCRIPTION_CHARS)}` : "",
+        company.description ? `About: ${wholeText(company.description.slice(0, MAX_DESCRIPTION_CHARS))}` : "",
         `Phone: ${contacts.find((contact) => contact.phone)?.phone ?? "none on file"}. Website: ${company.websiteUrl ?? "none on file"}`,
         locationRows(locations),
         `Brands: ${brands.length ? brands.slice(0, 15).map((b) => `${b.brand} (${b.evidence.label})`).join("; ") : "No brands on file"}`,

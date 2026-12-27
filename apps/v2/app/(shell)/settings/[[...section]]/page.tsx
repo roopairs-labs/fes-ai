@@ -16,7 +16,7 @@ import { SITE_NAME } from "@/lib/site";
 type Params = Promise<{ section?: string[] }>;
 
 function sectionFrom(segments: string[] | undefined): SettingsSection | null {
-  if (!segments || segments.length === 0) return "general";
+  if (!segments || segments.length === 0) return "preferences";
   const [segment] = segments;
   return segments.length === 1 && isSettingsSection(segment) ? segment : null;
 }
@@ -27,7 +27,7 @@ export async function generateMetadata({
   params: Params;
 }): Promise<Metadata> {
   const section = sectionFrom((await params).section);
-  return { title: `${SECTION_TITLES[section ?? "general"]} · ${SITE_NAME}` };
+  return { title: `${SECTION_TITLES[section ?? "preferences"]} · ${SITE_NAME}` };
 }
 
 export default async function SettingsPage({ params }: { params: Params }) {
