@@ -13,6 +13,7 @@ import {
 import { ACCESS_ENDED_NOTICE } from "../membership/guard";
 import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
+import { createToolStarts } from "./toolStarts";
 import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
 import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
@@ -1578,6 +1579,7 @@ export async function runAssistantTurn(
           gatewayTool: string;
         }
       >();
+      const toolStarts = createToolStarts();
       // HTML creates whose execute() already finalized. The trailing
       // `tool-call` stream part often arrives AFTER execute finished (the part
       // loop lags behind on awaited mutations), and finalize deletes the map
@@ -2963,6 +2965,9 @@ export async function runAssistantTurn(
             check: () => access.allowed(),
             onDenied: () => access.deny(),
           }),
+          // A tool runs once the loop below has read its call.
+          onToolExecutionStart: ({ toolCall }) =>
+            toolStarts.wait(toolCall.toolCallId),
           prepareStep: ({ steps, messages }) => {
             // Auto picks a model per request, so the encrypted reasoning the
             // last step produced can't be replayed into this one — the
@@ -3476,6 +3481,7 @@ export async function runAssistantTurn(
                   );
                 }
               }
+              toolStarts.release(part.toolCallId);
               break;
             }
             case "text-delta": {
