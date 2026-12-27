@@ -101,6 +101,20 @@ const asks = (text?: string) => {
     { ...CHUNK, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
   ]);
 };
+/** Looks through earlier chats first, a step of its own with a price, then answers with `then`. */
+const looksBack = (then: Answer): Answer => {
+  const call = { index: 0, id: "call_1", type: "function", function: { name: "searchChatHistory", arguments: '{"query":"walk-in"}' } };
+  const lookup = [
+    { ...CHUNK, choices: [{ index: 0, delta: { role: "assistant", tool_calls: [call] }, finish_reason: null }] },
+    {
+      ...CHUNK,
+      choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+      usage: { prompt_tokens: 200, completion_tokens: 20, total_tokens: 220, cost: 0.002 },
+    },
+  ];
+  let requests = 0;
+  return (signal) => (requests++ === 0 ? events(lookup) : then(signal));
+};
 /** A connection that ends before the first word. */
 const closesAtOnce = () => new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
 
@@ -117,10 +131,18 @@ const goesSilent = (text?: string) => (signal?: AbortSignal | null) => {
 
 type Answer = (signal?: AbortSignal | null) => Response | Promise<Response>;
 
+/** What billing says about Bob in the tests that turn it on. */
+const ON_A_PLAN = {
+  id: "bob",
+  products: [{ id: "mini", status: "active" }],
+  features: { usage: { type: "metered", balance: 5 } },
+};
+
 /** Serves the chat model's requests. Titles are refused and never counted, and
  *  so is the second try at an empty reply unless `repair` answers it. */
 function provide(reply: Answer, repair: Answer = refuses) {
-  vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).startsWith("https://api.useautumn.com/")) return Response.json(ON_A_PLAN);
     const body = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean };
     return await (body.stream === true ? reply : repair)(init?.signal);
   });
@@ -145,6 +167,9 @@ async function pressStop(t: T) {
 
 const lastReply = (t: T) =>
   t.run(async (ctx) => (await ctx.db.query("messages").collect()).filter((m) => m.role === "assistant").at(-1)!);
+
+/** What Settings > Usage lists for Bob. */
+const usageList = (t: T) => t.withIdentity(BOB).query(api.messages.recentUsage, {});
 
 /** How many of today's messages Bob has used, and how many everyone has. */
 const used = (t: T) =>
@@ -236,6 +261,46 @@ describe("a reply that fails", () => {
     const reply = await send(t, "why is the walk-in warm", 5_000);
     expect(reply).toMatchObject({ status: "stopped", content: "Check the condenser fan." });
     expect(await used(t)).toEqual({ bob: 0, everyone: 0 });
+  });
+
+  test.each([
+    ["lost its connection", closes, "stopped"],
+    ["failed", breaksOff, "error"],
+  ])("%s after a lookup: what the lookup used shows in Settings > Usage, and nobody is charged", async (_how, breaks, status) => {
+    const t = setup();
+    provide(looksBack(breaks));
+    const reply = await send(t, "what did we do about the walk-in last time", 250);
+    expect(reply.status).toBe(status);
+    expect(await usageList(t)).toEqual([
+      expect.objectContaining({ id: reply._id, usageCost: 0.002, inputTokens: 200, outputTokens: 20 }),
+    ]);
+    expect(await t.run((ctx) => ctx.db.query("usageCharges").collect())).toEqual([]);
+    expect(await used(t)).toEqual({ bob: 0, everyone: 0 });
+  });
+
+  test("what it used is added to what its web search cost", async () => {
+    const t = setup();
+    await abandonedReply(t, "thinking");
+    const { _id: assistantId } = await lastReply(t);
+    await t.mutation(internal.usageLedger.openCharge, {
+      customerId: "bob",
+      idempotencyKey: "search-1",
+      feature: "search",
+      amount: 0,
+      source: "web_search",
+      assistantId,
+      messageCost: 0.005,
+    });
+    await t.mutation(internal.inference.setAssistantStats, { assistantId, streamId: "stream-1", usageCost: 0.002 });
+    expect((await lastReply(t)).usageCost).toBeCloseTo(0.007);
+  });
+
+  test("with billing on, one that broke off isn't listed, because it isn't charged", async () => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "am_sk_" + "test");
+    const t = setup();
+    provide(looksBack(closes));
+    expect((await send(t, "what did we do about the walk-in last time", 250)).status).toBe("stopped");
+    expect(await usageList(t)).toEqual([]);
   });
 
   test("went silent before its first word: it says so, and the message comes back", async () => {

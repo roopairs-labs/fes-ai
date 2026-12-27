@@ -16,7 +16,6 @@ const invite = (fields: Partial<InviteRow> = {}): InviteRow => ({
   sentAt: NOW - 3 * DAY,
   expiresAt: NOW + 11 * DAY,
   delivery: { state: "sent", at: NOW - 3 * DAY },
-  alreadyMember: false,
   ...fields,
 });
 const failed = (reason: "refused" | "unconfirmed" | "daily_limit") =>
@@ -41,7 +40,6 @@ describe("inviteLine", () => {
       failed("daily_limit"),
       invite({ status: "expired" }),
       invite({ status: "revoked" }),
-      invite({ alreadyMember: true }),
     ];
     for (const row of others) {
       for (const emailOn of [true, false]) expect(line(row, emailOn).text).not.toMatch(/^Sent /);
@@ -66,13 +64,12 @@ describe("inviteLine", () => {
     }
   });
 
-  test("expired, a sender who lost the role, and someone who already joined", () => {
+  test("expired, and a sender who lost the role", () => {
     expect(line(invite({ status: "expired", expiresAt: NOW - DAY }))).toMatchObject({
       badge: "Expired",
       text: "Stopped working Dec 26.",
     });
     expect(line(invite({ status: "revoked" })).badge).toBe("Stopped");
-    expect(line(invite({ alreadyMember: true })).text).toBe("Already a member, so you can cancel this.");
   });
 });
 
@@ -100,12 +97,6 @@ describe("inviteActions", () => {
     for (const status of ["expired", "revoked"] as const) {
       expect(inviteActions("admin", invite({ status }), true)).toEqual({ ...NOTHING, resend: "Resend", cancel: true });
       expect(inviteActions("admin", invite({ status }), false).resend).toBe("Renew");
-    }
-  });
-
-  test("someone who already joined can only be cancelled, whatever state it's in", () => {
-    for (const status of ["valid", "expired", "revoked"] as const) {
-      expect(inviteActions("owner", invite({ status, alreadyMember: true }), true)).toEqual({ ...NOTHING, cancel: true });
     }
   });
 });

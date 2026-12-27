@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useQuery } from "convex/react";
 
+import { api } from "@whirl/backend/convex/_generated/api";
 import { SkillInstallModal } from "@/components/integrations/skill-install-modal";
 import { StoreGrid } from "@/components/integrations/store-grid";
 import { preloadImage } from "@/lib/image-cache";
 import { useSkillStore } from "@/lib/skills-data";
 import { groupByCategory } from "@/lib/store-categories";
+import { showToast } from "@/lib/toasts";
 import { SettingsGroupHeader } from "../settings-rows";
 
 /* The approved skills anyone can add, by category. Nothing shows until there
@@ -16,6 +19,7 @@ import { SettingsGroupHeader } from "../settings-rows";
 export function ReadyMadeSkills({ onRequireAuth }: { onRequireAuth?: () => void }) {
   const skills = useSkillStore();
   const [openId, setOpenId] = useState<string | null>(null);
+  const openSkill = skills?.find((skill) => skill.id === openId) ?? null;
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("s");
@@ -23,6 +27,16 @@ export function ReadyMadeSkills({ onRequireAuth }: { onRequireAuth?: () => void 
     setOpenId(id);
     window.history.replaceState(null, "", "/settings/skills");
   }, []);
+
+  /* A copied link can outlive its skill. The list saved from the last visit
+     can't tell, so this waits for today's. */
+  const storeLoaded = useQuery(api.skillStore.listStore) !== undefined;
+  const gone = openId !== null && storeLoaded && !openSkill;
+  useEffect(() => {
+    if (!gone) return;
+    setOpenId(null);
+    showToast("That skill isn't offered any more.");
+  }, [gone]);
 
   useEffect(() => {
     for (const skill of skills ?? []) preloadImage(skill.logoUrl);
@@ -50,7 +64,7 @@ export function ReadyMadeSkills({ onRequireAuth }: { onRequireAuth?: () => void 
         </div>
       ))}
       <SkillInstallModal
-        skill={skills.find((skill) => skill.id === openId) ?? null}
+        skill={openSkill}
         onClose={() => setOpenId(null)}
         onRequireAuth={onRequireAuth}
       />
