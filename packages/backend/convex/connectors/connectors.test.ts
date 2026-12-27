@@ -1454,6 +1454,17 @@ describe("callback identity verifier", () => {
     expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_1" });
   });
 
+  test("a finished link that's opened again says so, and the connection stays", async () => {
+    const t = convexTest(schema, modules);
+    const { serverId } = await startGmail(t);
+    const finish = () => t.withIdentity(alice).action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "su_1" });
+    await finish();
+    const connected = await t.run((ctx) => ctx.db.get(serverId));
+
+    await expect(finish()).rejects.toThrow("This sign-in already finished or was cancelled. Check the connection in Integrations.");
+    expect(await t.run((ctx) => ctx.db.get(serverId))).toEqual(connected);
+  });
+
   test("someone else finishing the link can't attach their account", async () => {
     const t = convexTest(schema, modules);
     const { serverId } = await startGmail(t);
