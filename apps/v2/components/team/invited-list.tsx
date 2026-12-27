@@ -90,6 +90,7 @@ function InvitedRow({
                 variant="ghost"
                 size="sm"
                 disabled={busy !== null || line.tone === "busy"}
+                aria-label={`${can.resend} the invite for ${invite.email}`}
                 onClick={() => run("resend", onResend(invite))}
               >
                 {can.resend}

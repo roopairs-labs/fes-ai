@@ -88,7 +88,13 @@ function MemberRow({ row, actor, onSetRole, onRemove }: { row: TeamMemberRow; ac
             <>
               <MemberAccessAction row={row} />
               {canRemoveMember(actor, row) ? (
-                <Button variant="ghost" size="sm" disabled={removing} onClick={() => ask("remove")}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={removing}
+                  aria-label={`Remove ${name}`}
+                  onClick={() => ask("remove")}
+                >
                   {removing ? "Removing…" : "Remove"}
                 </Button>
               ) : (
