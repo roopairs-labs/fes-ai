@@ -21,12 +21,12 @@ const linkStates = (userId: string): Record<string, Partial<Doc<"invites">>> => 
 
 async function invite(world: World, email: string, state: Partial<Doc<"invites">> = {}) {
   const { workspaceId, owner } = world.acme.side;
-  await world.t.run(async (ctx) => {
-    await ctx.db.insert("invites", {
-      workspaceId, email, role: "owner", tokenHash: await hashInviteToken(TOKEN),
-      invitedBy: owner.userId, expiresAt: NOW + DAY, createdAt: NOW, ...state,
-    });
-  });
+  const tokenHash = await hashInviteToken(TOKEN);
+  return await world.t.run((ctx) =>
+    ctx.db.insert("invites", {
+      workspaceId, email, role: "owner", tokenHash, invitedBy: owner.userId, expiresAt: NOW + DAY, createdAt: NOW, ...state,
+    }),
+  );
 }
 
 describe.each(["invite_only", "public"] as const)("Acme's invite links (%s)", (accessMode) => {
@@ -37,10 +37,13 @@ describe.each(["invite_only", "public"] as const)("Acme's invite links (%s)", (a
     for (const { who, caller } of intruders) {
       for (const [state, fields] of Object.entries(linkStates(caller.userId))) {
         const world = await openWorld({ areas: [] });
-        await invite(world, caller.email, fields);
+        const inviteId = await invite(world, caller.email, fields);
         const before = await allRows(world.t);
-        await world.t.withIdentity(identityOf(caller)).mutation(api.membership.invites.accept, { token: TOKEN }).catch(() => null);
-        expect(await allRows(world.t), `${who}, ${state} link`).toEqual(before);
+        const client = world.t.withIdentity(identityOf(caller));
+        for (const by of [{ token: TOKEN }, { inviteId }]) {
+          await client.mutation(api.membership.invites.accept, by).catch(() => null);
+          expect(await allRows(world.t), `${who}, ${state} link`).toEqual(before);
+        }
       }
     }
   });
