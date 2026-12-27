@@ -268,11 +268,12 @@ export function retryAfterMs(value: string | null, now: number): number | null {
   return Math.min(ms, MAX_RETRY_AFTER_MS);
 }
 
+/** Rejects as soon as `signal` stops. It always listens to `promise`, so that one's own rejection is never unhandled. */
 function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
     signal.addEventListener("abort", onAbort, { once: true });
     promise.then(
       (value) => {
