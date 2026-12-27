@@ -19,6 +19,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { recordWorkspaceEvent } from "../workspaceEvents/record";
 
 /* Team beta access control.
 
@@ -213,21 +214,22 @@ export async function activateSeat(
       "Another account with this email already has a seat in this workspace.",
     );
   }
-  const prior = sameEmail.find((row) => row.userId === seat.userId);
-  if (prior) {
-    await ctx.db.patch(prior._id, { role: seat.role, status: "active", updatedAt: now });
-    return (await ctx.db.get(prior._id))!;
+  let membershipId = sameEmail.find((row) => row.userId === seat.userId)?._id;
+  if (membershipId) {
+    await ctx.db.patch(membershipId, { role: seat.role, status: "active", updatedAt: now });
+  } else {
+    membershipId = await ctx.db.insert("memberships", {
+      workspaceId: seat.workspaceId,
+      userId: seat.userId,
+      email,
+      ...(seat.name ? { name: seat.name } : {}),
+      role: seat.role,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
   }
-  const membershipId = await ctx.db.insert("memberships", {
-    workspaceId: seat.workspaceId,
-    userId: seat.userId,
-    email,
-    ...(seat.name ? { name: seat.name } : {}),
-    role: seat.role,
-    status: "active",
-    createdAt: now,
-    updatedAt: now,
-  });
+  await recordWorkspaceEvent(ctx, seat, { kind: "member_joined", userId: seat.userId, role: seat.role });
   return (await ctx.db.get(membershipId))!;
 }
 

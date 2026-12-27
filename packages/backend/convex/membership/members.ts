@@ -12,6 +12,7 @@ import {
   type MemberContext,
 } from "./guard";
 import { deactivateTeamMembershipsFor } from "../sharing/teams";
+import { recordWorkspaceEvent } from "../workspaceEvents/record";
 import { roleValidator } from "./validators";
 
 /* Workspace roster. Owners can change anything; admins manage members and
@@ -122,6 +123,9 @@ export const setRole = mutation({
     }
     if (!roleAtLeast(role, target.role)) await revokeOutstanding(ctx, target);
     await ctx.db.patch(membershipId, { role, updatedAt: Date.now() });
+    await recordWorkspaceEvent(ctx, actor, {
+      kind: "role_changed", userId: target.userId, from: target.role, to: role,
+    });
     return null;
   },
 });
@@ -149,6 +153,9 @@ export const remove = mutation({
       removedBy: actor.userId,
     });
     await ctx.db.patch(membershipId, { status: "removed", updatedAt: Date.now() });
+    await recordWorkspaceEvent(ctx, actor, {
+      kind: self ? "member_left" : "member_removed", userId: target.userId, role: target.role,
+    });
     return null;
   },
 });
