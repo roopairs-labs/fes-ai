@@ -437,3 +437,35 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-60 (fes-ai#226): "No exact match" instead of "couldn't find". Why: chat may have guessed the company's ID wrong, and its next lookup can still find it.
 - 2026-12-27 FESA-35 (fes-ai#9): A spaced hyphen, not a comma: "8 AM - 5 PM" is still a range, and "8 AM, 5 PM" isn't. The app already makes this swap on map and locator names.
 - 2026-12-27 FESA-35 (fes-ai#9): A dash that starts a line stays text instead of becoming a bullet: that is how the em dash itself shows, and it is often a name under a quote rather than a list.
+- 2026-12-27 FESA-55 (fes-ai#248): The server doesn't store a "current workspace". The page address says which one is open. The workspaces and workspace-shapes threads had already agreed on that.
+- 2026-12-27 FESA-55 (fes-ai#248): An empty workspace is kept, not erased. Erasing one belongs to the cleanup job in `leaving-and-deletion.md`, which waits for David.
+- 2026-12-27 FESA-27 (fes-ai#247): A line someone starts with `>` themselves counts as quoted too, because it looks the same as one the app wrote.
+- 2026-12-27 FESA-20 (fes-ai#243): Unusual characters are encoded, not refused, so a real address that has them keeps its link.
+- 2026-12-27 FESA-20 (fes-ai#243): The "@" stays as it is, so the link for an ordinary address doesn't change.
+- 2026-12-27 FESA-20 (fes-ai#242): 4 MiB is the limit connected apps already have, and about three times the largest real answer.
+- 2026-12-27 FESA-20 (fes-ai#242): The locator says "could not be reached", without the reason, because what the person can do next is the same.
+- 2026-12-27 FESA-20 (fes-ai#242): Each request has its own controller, aborted once. In Convex a second `abort()` on the same one ends the whole action.
+- 2026-12-27 FESA-20 (fes-ai#242): The FES Directory part is in `fes/client.ts`, not in the shared `callOutbound`, whose tests promise that a call is never aborted before its time limit.
+- 2026-12-27 FESA-23 (fes-ai#222): The form offers Admin and Member, not Owner. An owner can make someone an owner once they've joined.
+- 2026-12-27 FESA-23 (fes-ai#222): No Resend while email is off. It would only make a new link and end the old one. Copy link makes one without ending any. An expired invite gets Renew instead.
+- 2026-12-27 FESA-23 (fes-ai#222): The role menu is the app's own menu, because a browser's select can't show a second line per role.
+- 2026-12-27 FESA-55 (fes-ai#180): Approved, not a new status. The person got what they asked for. A separate status would need a schema change and a place on the list, for something nobody has to act on.
+- 2026-12-27 FESA-55 (fes-ai#180): Requests left open before this change stay on the list. Closing them would rewrite existing data. Our staff can deny one to clear it, and the person keeps their seat. If that seat ends later, today's screen shows them the refusal, with no way to ask again. #171 lets the next version of that screen say their access ended instead.
+- 2026-12-27 FESA-55 (fes-ai#180): A request from another account stays open. Someone can ask with a personal account and join with a work one. Nothing links the two, so our staff still see the request.
+- 2026-12-27 FESA-55 (fes-ai#180): A closed request leaves our staff's list, along with the company and note on it. Both stay stored, but the Team page only lists requests that are waiting.
+- 2026-12-27 FESA-48 (fes-ai#165): The panel only speaks up when a save fails. There is no "Saved" label.
+- 2026-12-27 FESA-48 (fes-ai#165): After a failed save, nothing is merged: you pick your version or the newer one. Typing on keeps your text on the screen, and it still isn't sent until you pick.
+- 2026-12-27 FESA-48 (fes-ai#165): If you and FES AI change the document in the same moment, your text wins on screen and on the server. Before, the screen showed one and the server kept the other. The same goes for a retry that is already on its way when a newer version arrives: if it works, your text wins.
+- 2026-12-27 FESA-31 (fes-ai#231): Smoking oil moved from troubleshooting to emergencies, because the rules now say how that reply opens. The question no longer expects the fryer playbook to be opened first.
+- 2026-12-27 FESA-31 (fes-ai#231): The 12 that are left stay on the list for now. #226 fixes them, and they can come off once it has merged.
+- 2026-12-27 FESA-40 (fes-ai#196): One person can use up the whole team's messages. That is what sharing means here. A limit per person on top would bring back the problem this fixes.
+- 2026-12-27 FESA-40 (fes-ai#196): Everyone in a workspace sees how many messages the team has used together, but not who used them.
+- 2026-12-27 FESA-40 (fes-ai#196): A member with their own OpenRouter key still adds 30. Their replies run on their key, so those 30 go to the rest of the team.
+- 2026-12-27 FESA-17 (fes-ai#90): The $5 and $500 limits now live in both `autumn.ts` and `apps/v2/lib/extra-usage.ts`, because the backend doesn't import from the web app.
+- 2026-12-27 FESA-17 (fes-ai#90): Each refusal carries a code (`PLAN_UNAVAILABLE`, `TOPUP_AMOUNT` or `PLATINUM_CLOSED`) and a sentence, so the screens can show the reason later.
+- 2026-12-27 FESA-45 (fes-ai#271): Motion stays at 12.42.2. The newest is three major versions on and would touch every animation in the app. This fix doesn't need it.
+- 2026-12-27 FESA-31 (fes-ai#253): The words are taken out instead of marked as old. Why: chat can't repeat what it doesn't read, and it still has the published hours and the current time.
+- 2026-12-27 FESA-46 (fes-ai#212): The rule is in the tray, not in the composer, because the tray is what the unit tests cover.
+- 2026-12-27 FESA-46 (fes-ai#212): One set of files, not one per chat: it takes two chats with open questions to notice, and typed answers don't survive that either.
+- 2026-12-27 FESA-46 (fes-ai#212): A retry that asks for a photo again starts empty, as it does today: the new question can be about something else.
+- 2026-12-27 FESA-46 (fes-ai#212): Files of a question that's answered in another tab stay in memory, out of sight, until the next question. It's one set at most, and they don't go out.

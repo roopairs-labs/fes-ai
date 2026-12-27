@@ -12,7 +12,7 @@ import {
 import { hasFileOver } from "./uploads/storedSize";
 import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
-import { PAINT_CHECK_MS } from "./imageWorker";
+import { cardKeyArgs, isWaitingCard, PAINT_CHECK_MS } from "./imageWorker";
 import { readCompactionSummary } from "./threadCompaction";
 import {
   httpAction as publicHttpAction,
@@ -1451,10 +1451,11 @@ export const dropLastPendingIntegrationSuggestion = internalMutation({
 });
 
 // Kicks off a background paint for a generateImage tool call: stamps the
-// prompt onto the pending `image` phase opened on tool-input-start (or opens
-// one when the provider delivered the call in one shot), then schedules the
-// worker — atomically, so a stamped phase always has a job in flight and
-// clearPendingPhases can tell an orphaned phase (no prompt) from a live one.
+// prompt and the call's number onto the pending `image` phase opened on
+// tool-input-start (or opens one when the provider delivered the call in one
+// shot), then schedules the worker — atomically, so a stamped phase always has
+// a job in flight and clearPendingPhases can tell an orphaned phase (no prompt)
+// from a live one. The worker gets the number and reads the prompt off the card.
 // checkPaint goes with it: the worker is an action, and one that dies never
 // settles its phase.
 export const beginImageGeneration = internalMutation({
@@ -1497,13 +1498,13 @@ export const beginImageGeneration = internalMutation({
     for (let i = phases.length - 1; i >= 0; i -= 1) {
       const phase = phases[i];
       if (phase.kind === "image" && phase.pending && !phase.prompt) {
-        phases[i] = { ...phase, prompt };
+        phases[i] = { ...phase, prompt, callIdx };
         stamped = true;
         break;
       }
     }
     if (!stamped) {
-      phases.push({ kind: "image", prompt, contentOffset, pending: true });
+      phases.push({ kind: "image", prompt, callIdx, contentOffset, pending: true });
     }
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
 
@@ -1511,7 +1512,6 @@ export const beginImageGeneration = internalMutation({
       assistantId,
       threadId,
       userId,
-      prompt,
       callIdx,
       streamId,
       billingKey,
@@ -1521,16 +1521,15 @@ export const beginImageGeneration = internalMutation({
 });
 
 // Settles the `image` phase once its background paint resolves: the worker
-// hands back the stored pictures' URLs (or an error) and this fills the
-// matching pending phase. Matched by prompt first — parallel paints each have
-// their own stamped phase — with last-pending and append fallbacks. Tolerant
+// hands back the stored pictures' URLs (or an error) and this fills the card
+// that waits for it (isWaitingCard), or adds one when there is none. Tolerant
 // of a vanished reply: the job can outlive a retry, in which case the message
 // carries a fresh streamId (or is gone entirely) and the stale paint is
 // dropped instead of spliced into the new attempt.
 export const finalizeLastPendingImage = internalMutation({
   args: {
     assistantId: v.id("messages"),
-    prompt: v.optional(v.string()),
+    ...cardKeyArgs,
     count: v.optional(v.number()),
     images: v.optional(v.array(v.string())),
     ok: v.optional(v.boolean()),
@@ -1549,6 +1548,7 @@ export const finalizeLastPendingImage = internalMutation({
     ctx,
     {
       assistantId,
+      callIdx,
       prompt,
       count,
       images,
@@ -1572,15 +1572,15 @@ export const finalizeLastPendingImage = internalMutation({
     if (thread?.lock) return;
 
     const phases = [...(assistant.phases ?? [])];
-    const buildPhase = (offset: number | undefined) => ({
+    const buildPhase = (card: { prompt?: string; contentOffset?: number }) => ({
       kind: "image" as const,
-      ...(prompt !== undefined ? { prompt } : {}),
+      ...(card.prompt !== undefined ? { prompt: card.prompt } : {}),
       ...(count !== undefined ? { count } : {}),
       ...(images !== undefined ? { images } : {}),
       ...(images !== undefined && ok && storageIds?.length ? { storageIds } : {}),
       ...(ok !== undefined ? { ok } : {}),
       ...(error !== undefined ? { error } : {}),
-      ...(offset !== undefined ? { contentOffset: offset } : {}),
+      ...(card.contentOffset !== undefined ? { contentOffset: card.contentOffset } : {}),
     });
 
     // Kept, and recorded on this chat so a lock or purge elsewhere keeps
@@ -1589,30 +1589,16 @@ export const finalizeLastPendingImage = internalMutation({
       if (storageIds && ownerUserId) await markAttached(ctx, ownerUserId, storageIds);
       if (storageIds) await recordFileThreads(ctx, assistant.threadId, storageIds);
     };
-    const settle = async (index: number) => {
-      phases[index] = buildPhase(phases[index].contentOffset);
-      await keepFiles();
-      await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
-    };
 
-    if (prompt !== undefined) {
-      for (let i = phases.length - 1; i >= 0; i -= 1) {
-        const phase = phases[i];
-        if (phase.kind === "image" && phase.pending && phase.prompt === prompt) {
-          return await settle(i);
-        }
-      }
+    const index = phases.findLastIndex((phase) => isWaitingCard(phase, { callIdx, prompt }));
+    const card = phases[index];
+    if (card?.kind === "image") {
+      phases[index] = buildPhase(card);
+    } else {
+      // Its card is gone: Stop took it off, or the reply ended without one.
+      if (!isOpenAttempt(assistant, expectedStreamId)) return;
+      phases.push(buildPhase({ prompt, contentOffset }));
     }
-
-    for (let i = phases.length - 1; i >= 0; i -= 1) {
-      if (phases[i].kind === "image" && phases[i].pending) {
-        return await settle(i);
-      }
-    }
-
-    // Its card is gone: Stop took it off, or the reply ended without one.
-    if (!isOpenAttempt(assistant, expectedStreamId)) return;
-    phases.push(buildPhase(contentOffset));
     await keepFiles();
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
   },
