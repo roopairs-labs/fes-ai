@@ -1,24 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useAction } from "convex/react";
+import { flushSync } from "react-dom";
 import { api } from "@whirl/backend/convex/_generated/api";
 import { PRODUCT_VENDOR_LABELS } from "@whirl/backend/convex/procurement/productUrl";
-import { priceText, storeNames, type Listing } from "@whirl/backend/convex/storeSearch/listings";
+import { listingsInOrder, priceText, storeNames, type Listing } from "@whirl/backend/convex/storeSearch/listings";
 import { STORES, type StoreAnswer } from "@whirl/backend/convex/storeSearch/types";
 
+import { plural } from "@/components/thread/fes/fes-format";
 import { FesSkeleton } from "@/components/thread/fes/fes-ui";
 import { StoreSearchBox } from "@/components/thread/store-search-box";
 import { ProductList, ROW_BUTTON } from "@/components/thread/store-search-list";
 import { cn } from "@/lib/utils";
 import { orderErrorText } from "./order-errors";
 
-/** The first step of a purchase request: the store search from chat, for
- *  someone who doesn't have a product link yet. */
+/** The store search from chat, on top of a purchase request. Choosing a
+ *  product hands it to the form. */
 export function FindProduct({
+  link,
   locked,
   onChoose,
 }: {
+  /** The product link in the form now, which the person can also edit. */
+  link: string;
   /** The request is being sent. */
   locked: boolean;
   onChoose: (product: Listing) => void;
@@ -28,12 +33,12 @@ export function FindProduct({
   const [error, setError] = useState<string | null>(null);
   const [found, setFound] = useState<{ term: string; stores: StoreAnswer[] } | null>(null);
   const [chosen, setChosen] = useState<Listing | null>(null);
+  const note = useRef<HTMLParagraphElement>(null);
 
   const run = async (term: string) => {
     setBusy(true);
     setError(null);
     setFound(null);
-    setChosen(null);
     try {
       setFound({ term, stores: await search({ term }) });
     } catch (cause) {
@@ -43,16 +48,23 @@ export function FindProduct({
     }
   };
 
+  /* The pressed button goes away with the list, so focus moves to the note. */
   const choose = (listing: Listing) => {
-    onChoose(listing);
-    setFound(null);
-    setChosen(listing);
+    flushSync(() => {
+      onChoose(listing);
+      setChosen(listing);
+      setFound(null);
+    });
+    note.current?.focus();
   };
 
   return (
     <fieldset disabled={locked} className="flex min-w-0 flex-col gap-2">
       <legend className="mb-1.5 text-xs font-medium text-muted-foreground">Find a product</legend>
       <StoreSearchBox busy={busy} error={error} onSearch={(term) => void run(term)} />
+      <p role="status" className="sr-only">
+        {found && `${plural(listingsInOrder(found.stores).length, "product")} found`}
+      </p>
       {busy && <FesSkeleton rows={3} label="Searching the stores" />}
       {found && (
         <ProductList
@@ -73,23 +85,18 @@ export function FindProduct({
           )}
         />
       )}
-      {chosen && <Chosen listing={chosen} />}
-      {!busy && !found && !chosen && (
-        <p className="text-[12px]/4 text-muted-foreground">
-          Pressing Search sends only the words in the box, through Zinc, which searches {storeNames(STORES)}.
+      {!busy && !found && (
+        <p ref={note} tabIndex={-1} className="text-[12px]/4 [overflow-wrap:anywhere] text-muted-foreground outline-none">
+          {chosen && chosen.url === link ? (
+            <>
+              Chosen: <span className="font-medium text-foreground">{chosen.title}</span>,{" "}
+              {PRODUCT_VENDOR_LABELS[chosen.store]}, {priceText(chosen.priceCents)}
+            </>
+          ) : (
+            `Pressing Search sends only the words in the box, through Zinc, which searches ${storeNames(STORES)}.`
+          )}
         </p>
       )}
     </fieldset>
-  );
-}
-
-/** What was chosen. The list it was in is gone by then, so focus moves here. */
-function Chosen({ listing: { title, store, priceCents } }: { listing: Listing }) {
-  const note = useRef<HTMLParagraphElement>(null);
-  useEffect(() => note.current?.focus(), []);
-  return (
-    <p ref={note} tabIndex={-1} className="text-[13px]/5 [overflow-wrap:anywhere] outline-none">
-      Chosen: <span className="font-medium">{title}</span> · {PRODUCT_VENDOR_LABELS[store]} · {priceText(priceCents)}
-    </p>
   );
 }

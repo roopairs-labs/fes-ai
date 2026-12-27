@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "./support/fixtures";
 
-/* Searching the stores from chat. support/stores.ts answers for them, with one
-   made-up product each. */
+/* Searching the stores, from chat and from a purchase request. support/stores.ts
+   answers for them, with one made-up product each. */
 
 const CHECK = "Check the words, then press Search.";
 
@@ -98,4 +98,27 @@ test("an incognito chat never searches, even when the assistant tries", async ({
   await ask(page, question);
   await expect(page.getByText(answer)).toBeVisible();
   await expect(page.getByRole("region", { name: /^Store search/ })).toHaveCount(0);
+});
+
+test("a purchase request starts from a product found in the stores", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/orders");
+  await page.getByRole("button", { name: "New purchase request" }).first().click();
+  const request = page.getByRole("dialog", { name: "New purchase request" });
+
+  await request.getByLabel("Product name or model number").fill("Vulcan fryer thermostat");
+  await request.getByRole("button", { name: "Search" }).click();
+  await expect(request.getByText(found("Vulcan fryer thermostat"))).toBeVisible();
+  await request.getByRole("button", { name: "Choose: Sample Fryer Thermostat" }).click();
+  await expect(request.getByText("Chosen: Sample Fryer Thermostat, Home Depot, $84.20")).toBeFocused();
+  await expect(request.getByLabel("Product link")).toHaveValue(
+    "https://www.homedepot.com/p/Sample-Fryer-Thermostat/300000001",
+  );
+  await expect(request.getByLabel("What is it?")).toHaveValue("Sample Fryer Thermostat");
+
+  await request.getByLabel("Spend up to").fill("120");
+  await request.getByLabel("Ship to").fill("Store 12, 100 Main St, Pleasanton, CA 94566");
+  await request.getByRole("button", { name: "Send for approval" }).click();
+  await expect(request).toBeHidden();
+  await expect(page.getByRole("button", { name: /Sample Fryer Thermostat/ })).toBeVisible();
 });
