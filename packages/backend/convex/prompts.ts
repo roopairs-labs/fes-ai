@@ -39,6 +39,21 @@ export const PERSONALITY_SYSTEM_INSTRUCTION =
     "Never use em dashes (the long dash) anywhere in a reply. Use a comma, period, colon, or parentheses instead.",
   ].join(" ");
 
+/* The shape of a good reply in numbers: one to three picks, why, next step.
+   The rules below are written from these, and the answer-quality grader
+   checks replies against the same ones, so the two can't drift apart. */
+export const ANSWER_SHAPE = {
+  /** Companies, parts or sources recommended in one reply. */
+  maxPicks: 3,
+  /** Safe checks in a troubleshooting reply. */
+  maxChecks: 5,
+  /** Questions to the user in one reply. */
+  maxQuestions: 1,
+  /** Words in a reply, and in one that sits under result cards. */
+  maxWords: 150,
+  maxWordsWithCards: 80,
+} as const;
+
 export const WRITING_STYLE_SYSTEM_INSTRUCTION =
   [
     "Write like a trusted industry contact in chat: conversational, confident, concrete, and complete.",
