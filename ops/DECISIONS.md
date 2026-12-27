@@ -23,3 +23,21 @@ One line each: when, who, what, why.
 - 2026-12-27 Captain: first group is FESA-4, 16, 22, 23, 35, 38, 43, 44, 47 with review desks FESA-51 and FESA-52. Why: code already pushed, or a fix with a confirmed failing case.
 - 2026-12-27 Release owner (FESA-53): release PRs into main use merge commits, never squash. Why: main and fes/cloud-integration then share one history, so the next release PR shows only new work.
 - 2026-12-27 Release owner (FESA-53): the smoke test runs signed out only, so changes behind sign-in are proven by the tests and review in their PR, and each release note says what production did not verify. Why: no test accounts, no messages and no form submissions in production.
+- 2026-12-27 FESA-4 (fes-ai#2): A separate test file for each store, instead of the original shared one: the two changes belong to different threads, so each PR can land on its own.
+- 2026-12-27 FESA-46 (fes-ai#8): An image needs both sides to agree. Storage's own type decides, and a file the message doesn't call an image keeps the cap as it did before.
+- 2026-12-27 FESA-46 (fes-ai#8): Older inline files keep the old check. There is no stored file to measure, and refusing them would break replies in old chats.
+- 2026-12-27 FESA-4 (fes-ai#4): No ports beyond the seat check: nothing else on the branches is missing from `main`.
+- 2026-12-27 FESA-4 (fes-ai#4): Rollback and unfinished upload work is described, not merged: the brief asked for that.
+- 2026-12-27 David (via Aside, 06:55 UTC): the link-only invite from the Dec 23 spec is withdrawn. Workspace invites become standard email invites: pending rows with resend, role change and cancel, account creation with the invited email locked, and an offer for people who sign in without the link. Why: he invited someone and got a link to copy, which no other product does.
+- 2026-12-27 David (via Aside, 06:55 UTC): standing rule: accounts, sign-in, invites, roles, permissions, settings and configuration work the way standard SaaS products do. Why: nothing here should surprise someone who uses Slack, Linear or Notion.
+- 2026-12-27 David (via Aside, 06:55 UTC): one Mac backup branch was deleted from GitHub at his word; he keeps a copy. Why: it held an outdated document.
+- 2026-12-27 Captain: FESA-23 leads the invite work (server, email, Team list), FESA-44 builds the invited person's side. Why: both already own those files.
+- 2026-12-27 Captain: FESA-55 audits accounts against the standing rule before the Clerk capability work, which becomes part of it. Why: the same research, and David wants the audit to lead sections F and G.
+- 2026-12-27 Captain: four review desks from fes-ai#11 on. Why: review was the slowest step after release 1.
+- 2026-12-27 FESA-44 (fes-ai#15): Dropped "you're all set": it was untrue for someone who used the invite and was removed later.
+- 2026-12-27 FESA-44 (fes-ai#15): Open FES AI goes to `/` instead of checking membership on this page, so the access gate stays the only place that decides.
+- 2026-12-27 FESA-43 (fes-ai#7): The install window's wording stays as it is: showing the backend's own reason for a refused install affects every store error, so it gets its own PR.
+- 2026-12-27 FESA-22 (fes-ai#10): Stand-ins instead of a local backend or real Clerk keys: a release gate should not fail because a third party is slow, and the repo is public.
+- 2026-12-27 FESA-22 (fes-ai#10): The `me` stand-in is typed by the real query. Renaming, adding or removing a field there fails the typecheck.
+- 2026-12-27 FESA-22 (fes-ai#10): The server runs on `localhost`, not 127.0.0.1. On 127.0.0.1 Next and Clerk forward each page request back to the server until it times out.
+- 2026-12-27 FESA-22 (fes-ai#10): Only WebKit installs system libraries. The runner already has the ones Chromium needs, and skipping them saves 21 s.
