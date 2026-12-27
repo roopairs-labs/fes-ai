@@ -35,6 +35,13 @@ type BindingResult =
 
 const HOST = window.parent;
 
+/* An artifact makes no peer connections. They go before any of its code runs,
+   for browsers that don't read the frame's Connection-Allowlist header
+   (lib/artifact-frame-csp.ts). */
+for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection"]) {
+  Reflect.deleteProperty(window, name);
+}
+
 /* --- host RPC -------------------------------------------------------------- */
 
 let nextRequestId = 1;

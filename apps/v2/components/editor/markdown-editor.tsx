@@ -18,6 +18,7 @@ import { GatedImage } from "@/components/editor/gated-image";
 import { BlockMath, InlineMath } from "@/components/editor/math-extension";
 import { MarkdownToolbar } from "@/components/editor/markdown-toolbar";
 import { TableMenu } from "@/components/editor/table-menu";
+import { LinkGuard } from "@/components/thread/link-guard";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 
 /* Lives in its own module so consumers that only need the accessor (the
@@ -134,7 +135,8 @@ export function MarkdownEditor({
   const editor = useEditor({
     editable,
     extensions: [
-      StarterKit,
+      /* LinkGuard below opens links, in both views. */
+      StarterKit.configure({ link: { openOnClick: false } }),
       /* Markdown `![alt](url)` images round-trip through tiptap-markdown
          once the node is registered. */
       GatedImage,
@@ -245,14 +247,14 @@ export function MarkdownEditor({
       {editable && editor && <TableMenu editor={editor} />}
       <div
         ref={containerRef}
-        className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
+        /* contain: what a document draws stays inside it. */
+        className="relative min-h-0 flex-1 overflow-y-auto [contain:paint] [scrollbar-gutter:stable_both-edges]"
       >
         {/* Cap the text column for readability — no effect in the narrow
             docked panel, keeps it from sprawling in fullscreen. */}
-        <EditorContent
-          editor={editor}
-          className="mx-auto h-full w-full max-w-3xl"
-        />
+        <LinkGuard className="mx-auto h-full w-full max-w-3xl">
+          <EditorContent editor={editor} className="h-full" />
+        </LinkGuard>
 
         {/* Edit couldn't be pinned to a region: a soft sweep so it registers. */}
         <AnimatePresence>

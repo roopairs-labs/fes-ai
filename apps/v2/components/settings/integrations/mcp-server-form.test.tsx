@@ -53,4 +53,9 @@ describe("McpServerForm", () => {
     const preset = { name: "Tracker", url: SAVED.url, authMode: "headers" as const, headerKeys: ["X-Key"] };
     expect(render({ initial: preset })).not.toContain("unchanged");
   });
+
+  test("a notice is read out when it appears", () => {
+    expect(render({ notice: "Something changed." })).toMatch(/role="alert".*Something changed\./);
+    expect(render({})).not.toContain('role="alert"');
+  });
 });
