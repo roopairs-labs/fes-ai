@@ -214,6 +214,13 @@ test("every category the tools advertise is one the directory accepts", async ()
   }
 });
 
+test("directory text stays on one line", async () => {
+  const { run, onScreen } = recordedDirectory({ note: "Open late.\n  Call first." });
+  const text = await run("find_by_brand", { brand: "Hobart" });
+  expect(text).toContain("Open late. Call first.");
+  expect(onScreen()[0]).toMatchObject({ output: { notes: expect.arrayContaining(["Open late. Call first."]) } });
+});
+
 describe("details that can't be used", () => {
   test.each<[string, FesToolName, Input, RegExp]>([
     ["a ZIP with a digit missing", "nearby", { zip: "9453" }, /5-digit US ZIP/],

@@ -249,7 +249,7 @@ export function createFesTools({
 
     const lookup = async (input: FesInput, callId: string): Promise<Answer> => {
       try {
-        const output = await client.call(name, serverArgs(name, input));
+        const output = oneLine(await client.call(name, serverArgs(name, input)));
         const result = brandFirst(nearestFirst({ tool: name, input, output } as FesResult));
         await onPhase({ kind, toolCallId: callId, result });
         return { callId, text: summarizeForModel(result), ok: true };
@@ -325,6 +325,13 @@ function serverArgs(name: FesToolName, input: FesInput): Record<string, unknown>
   }
   /* check_coverage takes zip and place as they are (see its spec above). */
   return asked;
+}
+
+/** Directory text stays on one line. */
+function oneLine<T>(answer: T): T {
+  return JSON.parse(JSON.stringify(answer), (_field, value) =>
+    typeof value === "string" ? value.replace(/\s+/g, " ") : value,
+  );
 }
 
 /** Companies listed only by other brands go after the asked brand's (provenance.ts). */
