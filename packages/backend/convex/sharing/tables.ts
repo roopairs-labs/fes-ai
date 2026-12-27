@@ -45,6 +45,31 @@ export const sharingTables = {
     .index("by_workspace_user_active", ["workspaceId", "userId", "active"])
     .index("by_team_active", ["teamId", "active"]),
 
+  /* The people a Selected-audience chat is shared with. One row per (chat,
+     person), ever: removing sets active false and removedAt, adding again
+     reactivates the row, like teamMembers. Only members of the chat's
+     workspace; people outside it are threadGuests. */
+  threadParticipants: defineTable({
+    threadId: v.id("threads"),
+    // Copied from the chat, so "Shared with me" and the cleanup when a seat
+    // ends are each one index read.
+    workspaceId: v.id("workspaces"),
+    userId: v.string(),
+    active: v.boolean(),
+    addedBy: v.string(),
+    addedAt: v.number(),
+    removedAt: v.optional(v.number()),
+    removedBy: v.optional(v.string()),
+  })
+    .index("by_threadId_and_userId", ["threadId", "userId"])
+    .index("by_threadId_and_active", ["threadId", "active"])
+    .index("by_userId_and_workspaceId_and_active_and_addedAt", [
+      "userId",
+      "workspaceId",
+      "active",
+      "addedAt",
+    ]),
+
   /* One row each time a workspace admin opens a chat through the audited,
      read-only admin path. Queries cannot write, so the open mutation writes
      this row first and the read query requires a live one (expiresAt) for
