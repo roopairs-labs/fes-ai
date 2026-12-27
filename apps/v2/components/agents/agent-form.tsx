@@ -41,7 +41,7 @@ export const EMPTY_AGENT: AgentInput = {
    asks for one (convex/agentKit/policy.ts). */
 const INTEGRATION_HINTS: Record<AgentPermissionMode, string> = {
   read_only: `Read-only agents can't use integrations. Choose "Asks before actions" below.`,
-  ask_before_actions: "The agent asks you in the chat each time before it uses one.",
+  ask_before_actions: "The agent asks you in the chat each time before it uses one of these.",
 };
 
 function FieldLabel({

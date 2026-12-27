@@ -64,7 +64,7 @@ describe("integrations in the agent form", () => {
 
   test("an agent that asks before actions says when it asks", () => {
     expect(integrationsPart("ask_before_actions", ["Gmail"])).toBe(
-      "Connected integrations The agent asks you in the chat each time before it uses one. Gmail",
+      "Connected integrations The agent asks you in the chat each time before it uses one of these. Gmail",
     );
   });
 
