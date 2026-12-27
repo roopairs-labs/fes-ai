@@ -14,6 +14,12 @@ export type Recorded = Pick<PurchaseOrder, CorrectionField>;
 /** Only the fields someone typed in, as typed. */
 export type TypedCorrection = Partial<Record<CorrectionField, string>>;
 
+/** The form so far: what was typed, and what each of those fields said when
+ *  the typing began. */
+export type CorrectionEdits = { typed: TypedCorrection; seen: Recorded };
+
+export const NO_EDITS: CorrectionEdits = { typed: {}, seen: {} };
+
 export const CORRECTION_LABELS: Record<CorrectionField, string> = {
   orderNumber: "Store order number",
   totalCents: "Total paid",
@@ -32,17 +38,28 @@ export function asTyped(recorded: Recorded, field: CorrectionField): string {
   return typeof value === "number" ? (value / 100).toFixed(2) : value;
 }
 
+export function typeOver(
+  edits: CorrectionEdits,
+  live: Recorded,
+  field: CorrectionField,
+  value: string,
+): CorrectionEdits {
+  const seen = field in edits.seen ? edits.seen : { ...edits.seen, [field]: live[field] };
+  return { typed: { ...edits.typed, [field]: value }, seen };
+}
+
 function change<T>(from: T | undefined, to: T | undefined) {
   return from === undefined || to === undefined || from === to ? undefined : { from, to };
 }
 
-/** What to send for the fields typed over `seen`, held to the rules they were
- *  recorded under. A total over the approved limit goes through: only the
- *  server knows whether this person may save one. */
+/** What to send for these edits, held to the rules the fields were recorded
+ *  under. A total over the approved limit goes through: only the server knows
+ *  whether this person may save one. */
 export function validateCorrection(
-  seen: Recorded,
-  typed: TypedCorrection,
+  live: Recorded,
+  { typed, seen: typedOver }: CorrectionEdits,
 ): { ok: true; changes: Corrections } | { ok: false; error: string } {
+  const seen = { ...live, ...typedOver };
   const field = (name: CorrectionField) => typed[name] ?? asTyped(seen, name);
   const total = parseDollars(field("totalCents"));
   if (total !== null && total > ORDER_LIMITS.maxCents)

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { recordedOn, validateCorrection } from "./correction";
+import { NO_EDITS, recordedOn, typeOver, validateCorrection, type TypedCorrection } from "./correction";
 import { OrderDetail } from "./order-detail";
 import type { OrderStatus, Viewer } from "./order-model";
 import type { PurchaseOrder } from "./use-orders";
@@ -60,13 +60,15 @@ function text(html: string): string {
 
 describe("a correction", () => {
   const seen = { ...RECEIPT, ...TRACKING };
+  const check = (live: typeof RECEIPT, typed: TypedCorrection) =>
+    validateCorrection(live, { typed, seen: live });
 
   test("sends only what was typed over, next to the value it replaces", () => {
-    expect(validateCorrection(seen, { orderNumber: " WM-55821 " })).toEqual({
+    expect(check(seen, { orderNumber: " WM-55821 " })).toEqual({
       ok: true,
       changes: { orderNumber: { from: "WM-5582", to: "WM-55821" } },
     });
-    expect(validateCorrection(seen, { totalCents: "$412.50", trackingNumber: "1Z999AA1" })).toEqual({
+    expect(check(seen, { totalCents: "$412.50", trackingNumber: "1Z999AA1" })).toEqual({
       ok: true,
       changes: {
         totalCents: { from: 4_125, to: 41_250 },
@@ -76,7 +78,7 @@ describe("a correction", () => {
   });
 
   test("a receipt without tracking can be fixed on its own", () => {
-    expect(validateCorrection(RECEIPT, { totalCents: "0" })).toEqual({
+    expect(check(RECEIPT, { totalCents: "0" })).toEqual({
       ok: true,
       changes: { totalCents: { from: 4_125, to: 0 } },
     });
@@ -84,7 +86,7 @@ describe("a correction", () => {
 
   test("nothing typed, or the same value typed back, saves nothing", () => {
     for (const typed of [{}, { orderNumber: "WM-5582" }, { totalCents: "$41.25", carrier: "UPS " }]) {
-      expect(validateCorrection(seen, typed)).toEqual({
+      expect(check(seen, typed)).toEqual({
         ok: false,
         error: "Nothing to save yet. Change what's wrong first.",
       });
@@ -103,12 +105,34 @@ describe("a correction", () => {
       { trackingNumber: " " },
       { trackingNumber: "1".repeat(101) },
     ]) {
-      expect(validateCorrection(seen, typed).ok).toBe(false);
+      expect(check(seen, typed).ok).toBe(false);
     }
   });
 
   test("a total over the approved limit goes to the server, which knows who may save it", () => {
-    expect(validateCorrection(seen, { totalCents: "450.01" }).ok).toBe(true);
+    expect(check(seen, { totalCents: "450.01" }).ok).toBe(true);
+  });
+
+  test("keeps naming the value someone was looking at when it changes under them", () => {
+    let edits = typeOver(NO_EDITS, seen, "orderNumber", "WM-99999");
+    const live = { ...seen, orderNumber: "WM-55821", totalCents: 5_000 };
+    edits = typeOver(edits, live, "orderNumber", "WM-99998");
+    expect(validateCorrection(live, edits)).toEqual({
+      ok: true,
+      changes: { orderNumber: { from: "WM-5582", to: "WM-99998" } },
+    });
+  });
+
+  test("tracking that arrives while the form is open can be fixed in the same save", () => {
+    let edits = typeOver(NO_EDITS, RECEIPT, "orderNumber", "WM-55821");
+    edits = typeOver(edits, seen, "trackingNumber", "1Z999AA1");
+    expect(validateCorrection(seen, edits)).toEqual({
+      ok: true,
+      changes: {
+        orderNumber: { from: "WM-5582", to: "WM-55821" },
+        trackingNumber: { from: "1Z999", to: "1Z999AA1" },
+      },
+    });
   });
 });
 

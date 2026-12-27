@@ -9,12 +9,12 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   asTyped,
   CORRECTION_LABELS,
+  NO_EDITS,
   recordedOn,
+  typeOver,
   validateCorrection,
   type CorrectionField,
   type Corrections,
-  type Recorded,
-  type TypedCorrection,
 } from "./correction";
 import { Disclosure, Field, TOUCH_BUTTON } from "./form-bits";
 import { InlineError } from "./order-actions";
@@ -40,29 +40,27 @@ export function CorrectPanel({
   onCorrect: SendCorrection;
 }) {
   const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState<TypedCorrection>({});
-  const [seen, setSeen] = useState<Recorded | null>(null);
+  const [edits, setEdits] = useState(NO_EDITS);
   const [error, setError] = useState<string | null>(null);
   const summary = useRef<HTMLElement>(null);
   const live = recordedOn(order);
   const tracked = order.trackingNumber !== undefined;
   const saving = busy === "correct";
-  const typedTotal = typed.totalCents === undefined ? null : parseDollars(typed.totalCents);
+  const typedTotal = edits.typed.totalCents === undefined ? null : parseDollars(edits.typed.totalCents);
   const overLimit = typedTotal !== null && typedTotal > order.maxCents && !error;
 
   const input = (field: CorrectionField) => ({
-    value: typed[field] ?? asTyped(live, field),
+    value: edits.typed[field] ?? asTyped(live, field),
     readOnly: saving,
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
       const { value } = event.target;
-      setSeen((current) => current ?? live);
-      setTyped((current) => ({ ...current, [field]: value }));
+      setEdits((current) => typeOver(current, live, field, value));
       setError(null);
     },
   });
 
   const save = async () => {
-    const result = validateCorrection(seen ?? live, typed);
+    const result = validateCorrection(live, edits);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -70,12 +68,11 @@ export function CorrectPanel({
     setError(null);
     try {
       if (!(await onCorrect(result.changes))) return;
-      setTyped({});
-      setSeen(null);
+      setEdits(NO_EDITS);
       setOpen(false);
       summary.current?.focus();
     } catch (failure) {
-      setSeen(null);
+      setEdits(({ typed }) => ({ typed, seen: {} }));
       setError(orderErrorText(failure, "Couldn't save that correction. Try again."));
     }
   };
