@@ -9,6 +9,7 @@ import {
 } from "./_generated/server";
 import type { GenericDatabaseReader } from "convex/server";
 import { MODEL_IDS, type ModelKey } from "./inference/billing";
+import { readJsonCapped } from "./inference/urlSafety";
 import { readTierOverride } from "./models";
 import { query } from "./membership/guard";
 
@@ -126,7 +127,7 @@ export const refresh = internalAction({
 
     let parsed: ZdrModelsResponse;
     try {
-      parsed = (await response.json()) as ZdrModelsResponse;
+      parsed = (await readJsonCapped(response)) as ZdrModelsResponse;
     } catch {
       console.error("zdr_refresh_unparsable");
       return null;

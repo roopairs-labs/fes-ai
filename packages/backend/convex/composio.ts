@@ -8,6 +8,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { isAdminIdentity, requireAdmin } from "./adminIdentity";
+import { readTextCapped } from "./inference/urlSafety";
 import { action, query } from "./membership/guard";
 
 // Admin-curated Composio extensions. Rather than exposing Composio's entire
@@ -74,7 +75,7 @@ async function composioFetch(
       },
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
     });
-    text = await res.text();
+    text = await readTextCapped(res);
   } catch (error) {
     console.warn("[composio] No answer:", error);
     throw new ConvexError(UNREACHABLE);

@@ -1,7 +1,7 @@
 import { jsonSchema, tool } from "ai";
 
-import { frameWebData, type SearchSource } from "./search";
-import { assertSafeFetchUrl } from "./urlSafety";
+import { frameWebData, MAX_PAGES_BYTES, type SearchSource } from "./search";
+import { assertSafeFetchUrl, readJsonCapped, readTextCapped } from "./urlSafety";
 import { linkMatcher } from "./webLinks";
 
 export type ExaContentResult = {
@@ -80,10 +80,10 @@ async function readContents(apiKey: string, urls: string[]): Promise<ExaContents
     body: JSON.stringify({ urls, text: true }),
   });
   if (!response.ok) {
-    const errorText = await response.text();
+    const errorText = await readTextCapped(response).catch(() => "");
     throw new Error(`Exa Contents request failed (${response.status}): ${errorText}`);
   }
-  return (await response.json()) as ExaContentsResponse;
+  return (await readJsonCapped(response, MAX_PAGES_BYTES)) as ExaContentsResponse;
 }
 
 export function createWebFetchTool({
