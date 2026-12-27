@@ -18,7 +18,10 @@ const ME: FunctionReturnType<typeof api.membership.access.me> = {
  *  backend running. The home page shows nothing until Clerk's script and the
  *  `me` query have both answered, so both are answered here, inside the
  *  browser. Call it before the first `page.goto`. */
-export async function visitSignedOut(page: Page): Promise<void> {
+export async function visitSignedOut(
+  page: Page,
+  answers: Record<string, unknown> = {},
+): Promise<void> {
   await page.route(`https://${CLERK_HOST}/**`, (route) =>
     route.fulfill({
       contentType: "text/javascript",
@@ -26,7 +29,10 @@ export async function visitSignedOut(page: Page): Promise<void> {
       body: `(${signedOutClerk})()`,
     }),
   );
-  await answerQueries(page, { [getFunctionName(api.membership.access.me)]: ME });
+  await answerQueries(page, {
+    [getFunctionName(api.membership.access.me)]: ME,
+    ...answers,
+  });
 }
 
 /** Runs in the page in place of Clerk's script. It has the parts of
