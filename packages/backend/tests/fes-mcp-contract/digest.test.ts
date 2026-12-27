@@ -49,6 +49,38 @@ describe("what the model reads from a recorded answer", () => {
     expect(text).toContain("Hours not confirmed");
   });
 
+  test("a profile says where the company is, what it does and every branch it has", async () => {
+    const call = recordedCall("get_company");
+    const { text } = await run(call);
+    expect(text).toContain("Lathrop, CA");
+    expect(text).toContain("Services commercial cooking equipment");
+    expect(text).toContain("https://www.ustservice.com");
+    const locations = call.result.structuredContent?.locations as { address: string }[];
+    expect(locations.length).toBeGreaterThan(1);
+    for (const { address } of locations) expect(text).toContain(address);
+  });
+
+  test.each(["nearby", "search_companies", "find_by_brand"] as const)(
+    "%s marks the CFESA members, and only them",
+    async (tool) => {
+      const call = recordedCall(tool);
+      const { text } = await run(call);
+      const cards = call.result.structuredContent?.results as { slug: string; cfesa: boolean }[];
+      expect(cards.length).toBeGreaterThan(0);
+      for (const { slug, cfesa } of cards) {
+        const row = text.split("\n").find((line) => line.includes(`(${slug})`)) ?? "";
+        expect({ slug, marked: row.includes("CFESA member") }).toEqual({ slug, marked: cfesa });
+      }
+    },
+  );
+
+  test("a brand search says how many companies are behind each brand", async () => {
+    const { text } = await run(recordedCall("list_brands"));
+    expect(text).toContain(
+      "Listed by Hobart: 0; Company says it services: 10; Reps: 3; Parts: 0; Dealers: 6",
+    );
+  });
+
   test("a profile never claims the side panel is open", async () => {
     const { text } = await run(recordedCall("get_company"));
     expect(text).not.toMatch(/panel is open/i);
@@ -60,6 +92,8 @@ describe("what the model reads from a recorded answer", () => {
     for (const slug of ["bay-master-appliance-services", "premier-marketing-group", "alex-s-restaurant-equipment"]) {
       expect(text).toContain(`(${slug})`);
     }
+    expect(text).toContain("Supreme Q Service");
+    expect(text).toContain("Synergy Service");
   });
 
   test.each(["search_companies", "nearby", "find_by_brand", "get_company", "check_coverage", "get_brand"] as const)(

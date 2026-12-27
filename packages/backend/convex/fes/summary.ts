@@ -17,6 +17,8 @@ import type {
 
 const MAX_ROWS = 12;
 const MAX_LOCATIONS = 8;
+const MAX_NAMES = 20;
+const MAX_DESCRIPTION_CHARS = 300;
 const MORE = "More results exist; narrow the search.";
 
 /* What the user has in front of them, so the model neither repeats it nor
@@ -129,7 +131,12 @@ function digest(result: FesResult): string {
       const { company, locations, contacts, brands, memberships, serviceAreas } =
         result.output;
       return [
-        `${company.name} (${company.slug}) · ${company.types.join(", ") || "type not on file"}`,
+        [
+          `${company.name} (${company.slug})`,
+          company.types.join(", ") || "type not on file",
+          company.place ?? "place not on file",
+        ].join(" · "),
+        company.description ? `About: ${company.description.slice(0, MAX_DESCRIPTION_CHARS)}` : "",
         `Phone: ${contacts.find((contact) => contact.phone)?.phone ?? "none on file"}. Website: ${company.websiteUrl ?? "none on file"}`,
         locationRows(locations),
         `Brands: ${brands.length ? brands.slice(0, 15).map((b) => `${b.brand} (${b.evidence.label})`).join("; ") : "No brands on file"}`,
@@ -157,7 +164,15 @@ function digest(result: FesResult): string {
         ? [
             ...result.output.brands
               .slice(0, 30)
-              .map((b) => `${b.name} (${b.slug})${b.owner ? ` · owner ${b.owner}` : ""}`),
+              .map((b) =>
+                [
+                  `${b.name} (${b.slug})`,
+                  b.owner ? `owner ${b.owner}` : "",
+                  companyCounts(b.name, b.counts),
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              ),
             ...(result.output.hasMore ? [MORE] : []),
           ].join("\n")
         : "No brands matched.";
@@ -196,6 +211,7 @@ function companyRows(cards: CompanyCard[], brand: string | null): string {
           ? `Listed by ${otherBrand.join(", ")} (a different brand, not a ${brand} listing)`
           : `Listed by ${card.listedBy.join(", ")}`
         : null,
+      card.cfesa ? "CFESA member" : null,
       card.phone ? null : "no phone on file",
       card.evidence?.length
         ? card.evidence.map((e) => e.label).join(", ")
@@ -232,10 +248,25 @@ function hoursNow(hours: Hours): string {
     : hours.text;
 }
 
+/** How many companies stand behind a brand, in the words get_brand uses. */
+function companyCounts(brand: string, counts: Record<string, number>): string {
+  const labels = {
+    listed_by: `Listed by ${brand}`,
+    services: "Company says it services",
+    reps: "Reps",
+    parts: "Parts",
+    sells: "Dealers",
+  };
+  return Object.entries(labels)
+    .filter(([relation]) => relation in counts)
+    .map(([relation, label]) => `${label}: ${counts[relation]}`)
+    .join("; ");
+}
+
 function names(companies: BrandCompany[]): string {
   if (companies.length === 0) return "none on file";
   const shown = companies
-    .slice(0, 8)
+    .slice(0, MAX_NAMES)
     .map(({ name, slug, place }) => `${name} (${slug})${place ? `, ${place}` : ""}`);
   const more = companies.length - shown.length;
   return `${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}`;
