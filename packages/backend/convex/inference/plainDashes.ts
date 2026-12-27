@@ -107,8 +107,12 @@ export function createPlainDashes(): (delta: string) => string {
 /** The same for text that is shown whole: a document, a title, a chart label. */
 export const withPlainDashes = (text: string): string => createPlainDashes()(text);
 
-/** The same for text that goes in after `before`, which stays as it is. */
+/**
+ * The same for text that goes in after `before`, which stays as it is. Reading a
+ * long `before` takes a while, so text with nothing to swap skips it.
+ */
 export function plainDashesAfter(before: string, text: string): string {
+  if (!text.includes(EM_DASH)) return text;
   const plainDashes = createPlainDashes();
   plainDashes(before);
   return plainDashes(text);

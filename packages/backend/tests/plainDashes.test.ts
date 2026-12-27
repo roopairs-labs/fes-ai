@@ -96,6 +96,17 @@ test("new text is read with the text before it, which stays as it is", () => {
   expect(plainDashesAfter(`\`\`\`\na\n`, `b ${EM} c\n\`\`\`\n\nDone ${EM} save it.`)).toBe(`b ${EM} c\n\`\`\`\n\nDone - save it.`);
 });
 
+test("new text without an em dash goes in as it is, even right after one", () => {
+  expect(plainDashesAfter(`Open 8${EM}`, "9 on Mondays")).toBe("9 on Mondays");
+});
+
+test("many edits near the end of a very long document don't read all of it each time", () => {
+  const before = "Scrape the grill and wipe the hood filters down every night. ".repeat(3_300);
+  const started = performance.now();
+  for (let edit = 0; edit < 30; edit++) plainDashesAfter(before, "Twice a week.");
+  expect(performance.now() - started).toBeLessThan(200);
+});
+
 test("chat titles, charts and question forms show none either", async () => {
   expect(sanitizeTitle(`"Walk-in cooler ${EM} warm overnight"`)).toBe("Walk-in cooler - warm overnight");
 
