@@ -1,0 +1,114 @@
+# Workspaces, modules and sharing: shared shapes
+
+Status: the shapes below are in the schema as of the first schema PR (section 9). Nothing reads or writes the new ones yet, so the app behaves as before. Checked against main at `79bf350` (Release 3) on Dec 27, 2026 (UTC). Owner: workspace-shapes (FESA-19).
+
+Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing, email guests, admin read). The design they follow is `docs/fes/workspaces-sharing-onboarding.md` (Dec 24). Open questions in that doc stay open: each becomes an options doc under `docs/fes/cloud/decisions/`, and nothing is built on a guess.
+
+## 1. Rules every item follows
+
+1. **One lookup for the caller's workspace.** Use `requireMember` or `activeMembershipFor` in `packages/backend/convex/membership/guard.ts`. A person holds one active seat today. Nothing stores a "current workspace". Every workspace-scoped row stores `workspaceId` itself, so allowing several seats later changes one lookup.
+2. **Schema changes are additive.** New tables, new optional fields, wider lists of allowed values. No required field without a default, no removed field or index, no destructive migration.
+3. **A new field or value ships before anything writes it.** Once a row holds one, Convex refuses to go back to a schema without it, so a rollback has to land on a version that already has it. Rows in a new table don't block a rollback. Both were tried on a local backend.
+4. **Schema files have one owner.** `schema.ts`, `validators.ts`, and every `tables.ts` and table `validators.ts` in the item folders change only through workspace-shapes. An item thread sends the exact field or a patch. One exception: the workspaces thread edits the invite tables (`invites` and the new `inviteLinks`) itself while it builds the email invite, and says what it adds.
+5. **New index names list every field:** `by_<field>_and_<field>` (Convex guideline). Existing names stay as they are.
+6. **An index on a table that can be large ships staged,** one release before anything reads it. A staged index can't be queried, in production or in convex-test.
+7. **Flags default off** and are on only when exactly `on`: `FES_THREAD_AUDIENCES`, and once guests are built `FES_THREAD_GUESTS` and `FES_GUEST_INVITE_EMAIL`. Admin read stays behind the code constant `ADMIN_READ_SHIPPED = false`.
+8. **Chat and screens call the same internal functions**, so each permission check exists once.
+
+## 2. Workspace model (item 4)
+
+- Kinds: `company`, `brand`, `personal` (an independent's own workspace), plus the existing `platform`. All are peers. No parent or child link between workspaces is decided.
+- A row without `kind` reads as `company`.
+- The creator gets a seat with role `owner`. `workspaces.ownerUserId` records who created it and is never used for a permission check: checks read the seat's role.
+- An access request may say what the person is setting up: optional `accessRequests.workspaceKind` (`company`, `brand` or `personal`, never `platform`). Absent reads as a company.
+- `workspaces.updatedAt` is when the name or kind last changed. Absent until the first change.
+- Before anything writes `brand` or `personal`, approving a request has to know about kinds. `decideRequest` (`membership/access.ts`) always creates a `company`, and doesn't look at the kind of an existing workspace it seats someone in. The approve form (`apps/v2/components/team/team-parts.tsx`) offers every workspace except the platform one, which would include a stranger's personal workspace.
+- Open, with the workspaces thread as an options doc: one person in several workspaces, with a switcher, as in Slack, Linear or Notion. The tables already allow it. The code gives each person one active seat, so a sole owner can't join another workspace today.
+
+## 3. Roles and permissions
+
+| Who | What it is | Can |
+|---|---|---|
+| `owner` | seat role, the creator | everything an admin can, plus grant or remove owners |
+| `admin` | seat role | invite and remove members and admins, manage teams, decide each member's module access |
+| `member` | seat role, the default for invitees | use the modules an admin left on, own and share their chats |
+| guest | a verified email on one chat, no seat | read that one chat |
+| platform admin | Clerk ids in `FES_PLATFORM_ADMIN_USER_IDS` | decide access requests; no access to another workspace's chats |
+
+Teams and guests aren't built yet: their tables exist, and nothing creates a row.
+
+Personal sidebar choices never grant anything. The role list is `Role` in `membership/guard.ts`. New checks use `roleAtLeast` from the same file. Orders and Requests still compare role names themselves, in `procurement.ts` and `serviceRequests/validators.ts`.
+
+## 4. Modules (items 5 and 6)
+
+- Keys: `orders`, `requests`, `agents`, `integrations` (`moduleKeyValidator` in `workspaceModules/tables.ts`).
+- `moduleNameValidator` still lists only `orders` and `requests`. It is what an admin can switch today, so a key joins it together with the server checks that enforce it, not before.
+- Storage is one row per member per workspace in two tables: `workspaceModules` (what an admin allows) and `modulePreferences` (what the member shows). `agents` and `integrations` are optional on both. Missing means the module's default, which is on, so rows from before the switch take nothing away.
+- Owners and admins always have every module.
+- The registry will be `workspaceModules/registry.ts` (modules thread, not built yet). It holds `key`, `label`, `surfaces` (`chat`, `screen` or both), `defaultAccess` and `defaultVisible`. Icons and routes stay in apps/v2 in a map typed by the key, so a missing module fails the typecheck.
+- Onboarding chat keeps its setup questions on its own side, in a table typed by the module key. It calls the same `modulePreferences` functions the Settings card uses.
+- The server gate is `requireModule` in `workspaceModules.ts`. Hiding a tab is never the only barrier.
+
+## 5. Sharing and guests (items 7 and 8)
+
+- Private by default. Audiences: `private`, `selected`, `team`, `workspace` (`threads.audience`, absent reads as private). A chat with no `workspaceId` is personal and has no audience.
+- Sharing shares the whole history, after a clear disclosure.
+- One model for every audience: one decision function (`decideThreadAccess` in `sharing/threadAccess.ts`) and one reader payload (`formatMessageForViewer` in `sharing/viewer.ts`). Guests and admin read will reuse the payload. Nobody forks a second decision or a second payload.
+- **Selected people: `threadParticipants`.** One row per chat and person, ever. Removing sets `active` false, adding again reactivates the row, like `teamMembers`. Only members of the chat's workspace.
+  - `by_threadId_and_userId`: may this person read this chat.
+  - `by_threadId_and_active`: who the chat is shared with.
+  - `by_userId_and_workspaceId_and_active_and_addedAt`: "Shared with me", latest first, and the cleanup when a seat ends.
+- **Guests: `threadGuests`.** One outside person, one chat, by email, verified through the Clerk mirror. No seat, and no `memberships` or `threadParticipants` row. Stored as pending, accepted or revoked. Expired is worked out from `expiresAt`, never stored.
+  - Only the chat's owner invites or removes. Access ends on removal, lock, delete, the inviter losing access, or a changed verified email.
+  - The row logic will live in `guests/access.ts` as a helper. The chat-sharing thread will call it from `decideThreadAccess` (`via: "guest"`, read only).
+- Writing `threads.workspaceId` is what makes a chat admin readable. Nothing writes it until the admin read notice ships.
+
+## 6. Admin read (item 9)
+
+- A separate function, never a branch of `decideThreadAccess`. Read only, own workspace only, never personal, locked or incognito chats, no platform admin exception.
+- `adminReadAudit` in `sharing/tables.ts` is unchanged. Queries can't write, so an open mutation writes one row with a short window, and the read queries require a live row for that admin and chat.
+- The notice: `adminReadAnnouncements` holds one date per workspace, `adminReadNotices` holds one row per person and workspace once they acknowledge it.
+
+## 7. Usage pooled per workspace
+
+Not built yet, and it needs no schema change. Today `freeUsageDaily` counts each person and everyone together. The metering thread will add one count per workspace, in a `workspace:<workspaceId>` row of the same table. The workspace is the sender's active seat at send time, never `thread.workspaceId`. Someone with no seat keeps their own count.
+
+## 8. Who owns which paths
+
+Backend paths are under `packages/backend/convex/`. A folder that doesn't exist yet is created by its owner.
+
+| Slug | Thread | Owns |
+|---|---|---|
+| workspace-shapes | FESA-19 | `schema.ts`, `validators.ts`, every `tables.ts` and table `validators.ts` in `membership/`, `sharing/`, `workspaceModules/`, `modulePreferences/`, `guests/` and `adminRead/`, and this file |
+| workspaces | FESA-23 | the rest of `membership/` (others send it `publicAllowlist.ts` entries), `apps/v2/components/team/` except the member-access and invite files |
+| onboarding-chat | FESA-26 | `onboardingChat/`, `apps/v2/lib/onboarding-chat/`, `apps/v2/components/onboarding-chat/`; its own lines in `chat-view.tsx` (setup mount) and `composer.tsx` (question routing) |
+| modules | FESA-29 | `workspaceModules.ts`, `modulePreferences.ts`, the rest of both folders, the sidebar, tab bar, module setup, member-access and module page files |
+| chat-sharing | FESA-33 | the rest of `sharing/`, `shareLinks.ts`, `packages/backend/tests/threadAccessCoverage.test.ts` (others add their own line), the share UI |
+| email-guests | FESA-37 | the rest of `guests/`, `apps/v2/app/guest/`, `apps/v2/components/guest/` |
+| admin-read | FESA-41 | the rest of `adminRead/`, `apps/v2/components/admin-read/` |
+
+Shared files with another owner: `packages/backend/vitest.config.ts` and every `package.json` (ci, FESA-22), `prompts.ts` (persona, FESA-35). In `_generated/api.d.ts` each thread adds only the lines for its own new modules.
+
+## 9. The first schema PR
+
+| Where | What it adds |
+|---|---|
+| `membership/validators.ts` | `brand` and `personal` in `workspaceKindValidator`; `requestableWorkspaceKindValidator` |
+| `membership/tables.ts` | optional `workspaces.updatedAt` and `accessRequests.workspaceKind`; optional `clerkUsers.eventTimestamp`, asked for by clerk-sessions (FESA-54) to order two Clerk events that carry the same `updated_at` |
+| `workspaceModules/tables.ts` | `moduleKeyValidator`; optional `agents` and `integrations` |
+| `modulePreferences/tables.ts` | the same two optional fields |
+| `guests/tables.ts`, `guests/validators.ts` | `threadGuests`, as email-guests wrote it |
+| `adminRead/tables.ts` | `adminReadAnnouncements`, `adminReadNotices` |
+| `sharing/tables.ts` | `threadParticipants` |
+| `schema.ts` | optional `messages.fromSharedChat`, asked for by chat-sharing (FESA-33): marks messages copied from a shared chat |
+
+All ten new indexes are on the four new tables, so none has existing rows to work through.
+
+Held until an item thread starts the slice that needs it: staged `threads` indexes for the team list (`teamId`, `updatedAt`) and for one member's chats (`workspaceId`, `userId`, `updatedAt`), a table for guest visits, and turning on the already staged `by_workspace_audience_updated_at`.
+
+### How a schema change is rehearsed
+
+1. Push main to a local Convex backend and fill it through the real functions.
+2. Record every row, every function's arguments and return shape, and the answers people of each role get.
+3. Push the change on top and compare all three. The push log must list no deleted index.
+4. Push main again, to know a revert still works.

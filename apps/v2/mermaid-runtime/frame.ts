@@ -2,8 +2,19 @@
    Mermaid bundle has set `globalThis.mermaid`. Bundled with that file into
    public/mermaid-runtime.js by scripts/build-mermaid-runtime.mjs. */
 
-import { createFrameRenderer, readRenderRequest, type MermaidLike } from "../lib/mermaid-frame";
+import {
+  createFrameRenderer,
+  MERMAID_FRAME_LOCK,
+  readRenderRequest,
+  type MermaidLike,
+} from "../lib/mermaid-frame";
 import { MERMAID_SANITIZE, MERMAID_SECURE_KEYS } from "../lib/mermaid-safety";
+
+// Before any diagram arrives. Browsers only honor it in the <head>.
+const lock = document.createElement("meta");
+lock.httpEquiv = "Content-Security-Policy";
+lock.content = MERMAID_FRAME_LOCK;
+document.head.append(lock);
 
 const host = window.parent;
 const mermaid = (globalThis as unknown as { mermaid?: MermaidLike }).mermaid;
