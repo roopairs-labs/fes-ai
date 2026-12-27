@@ -32,13 +32,17 @@ export const stepMotion = {
 /* Flattens one Clerk call's failure into a showable sentence. Only an answer
    from Clerk's servers is worded for people, the rest is for developers. */
 export function describeError(
-  error: { longMessage?: string; message?: string } | null | undefined,
+  error: { longMessage?: string; message?: string; code?: string } | null | undefined,
   fallback = "Something went wrong. Try again.",
 ): string {
   /* On Wi-Fi with no internet the browser counts as online, and Clerk's own
      words are an address and "Failed to fetch". */
   if (error?.message?.startsWith("ClerkJS: Network error")) {
     return "Couldn't connect. Check your connection and try again.";
+  }
+  /* After three failed checks Clerk tries no more until the page loads again. */
+  if (error?.code === "captcha_client_attempts_exceeded") {
+    return "Couldn't confirm you're not a bot. Reload the page and try again.";
   }
   const answer = error && isClerkAPIResponseError(error) ? error.message : "";
   return error?.longMessage || answer || fallback;
