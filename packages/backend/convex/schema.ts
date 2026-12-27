@@ -199,6 +199,9 @@ export default defineSchema({
     // The queued row this turn was sent from, kept with clientSendId so a
     // repeated enqueue can name it after the drain deleted it.
     queuedFrom: v.optional(v.id("queuedMessages")),
+    // The person wrote this in the message box and sent it. Absent when the
+    // app or somebody else wrote the text, and on rows from before this field.
+    typed: v.optional(v.boolean()),
     // Retry keys of phases already added to this (assistant) message, so a
     // retried addAssistantPhase can't add the same phase twice. Capped.
     phaseKeys: v.optional(v.array(v.string())),
@@ -305,6 +308,8 @@ export default defineSchema({
     userName: v.optional(v.string()),
     // The sending tab's id for this enqueue (turns.ts findSentTurn).
     clientSendId: v.optional(v.string()),
+    // Becomes messages.typed when this is sent.
+    typed: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_thread_created_at", ["threadId", "createdAt"])

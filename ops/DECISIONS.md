@@ -456,3 +456,10 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-48 (fes-ai#165): The panel only speaks up when a save fails. There is no "Saved" label.
 - 2026-12-27 FESA-48 (fes-ai#165): After a failed save, nothing is merged: you pick your version or the newer one. Typing on keeps your text on the screen, and it still isn't sent until you pick.
 - 2026-12-27 FESA-48 (fes-ai#165): If you and FES AI change the document in the same moment, your text wins on screen and on the server. Before, the screen showed one and the server kept the other. The same goes for a retry that is already on its way when a newer version arrives: if it works, your text wins.
+- 2026-12-27 FESA-31 (fes-ai#231): Smoking oil moved from troubleshooting to emergencies, because the rules now say how that reply opens. The question no longer expects the fryer playbook to be opened first.
+- 2026-12-27 FESA-31 (fes-ai#231): The 12 that are left stay on the list for now. #226 fixes them, and they can come off once it has merged.
+- 2026-12-27 FESA-40 (fes-ai#196): One person can use up the whole team's messages. That is what sharing means here. A limit per person on top would bring back the problem this fixes.
+- 2026-12-27 FESA-40 (fes-ai#196): Everyone in a workspace sees how many messages the team has used together, but not who used them.
+- 2026-12-27 FESA-40 (fes-ai#196): A member with their own OpenRouter key still adds 30. Their replies run on their key, so those 30 go to the rest of the team.
+- 2026-12-27 FESA-17 (fes-ai#90): The $5 and $500 limits now live in both `autumn.ts` and `apps/v2/lib/extra-usage.ts`, because the backend doesn't import from the web app.
+- 2026-12-27 FESA-17 (fes-ai#90): Each refusal carries a code (`PLAN_UNAVAILABLE`, `TOPUP_AMOUNT` or `PLATINUM_CLOSED`) and a sentence, so the screens can show the reason later.
