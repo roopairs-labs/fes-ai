@@ -43,6 +43,9 @@ export type SavedText = {
   value: string;
   status: TypedText["status"] | "untouched";
   problem: string | null;
+  /** False when the answer said what's wrong with the text, so sending the
+   *  same text again won't help. */
+  canRetry: boolean;
   type: (text: string) => void;
   leave: () => Promise<void>;
   /** For `onBlur`. The browser also sends it when you switch to another
@@ -210,6 +213,7 @@ export function useSavedText({
     value: box?.text ?? stored ?? "",
     status: box?.status ?? (saved ? "saved" : "untouched"),
     problem: box?.problem ?? null,
+    canRetry: box?.problem === saver.problem,
     type: (text: string) => typeText(id, text),
     leave,
     blur,

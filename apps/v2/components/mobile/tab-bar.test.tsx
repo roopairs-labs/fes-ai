@@ -15,7 +15,8 @@ let page = "";
 let clicks: Record<string, () => void> = {};
 const opened: string[] = [];
 const view = new Proxy({}, {
-  get: (_, name: string) => (name.startsWith("open") ? () => opened.push(name) : name === `${page}Open`),
+  get: (_, name: string) =>
+    name.startsWith("open") ? (...args: string[]) => opened.push([name, ...args].join(" ")) : name === `${page}Open`,
 });
 
 /** Swaps some of a module's exports while this file runs, then hands back the real ones. */
@@ -30,7 +31,7 @@ async function standIn(path: string, stubs: Record<string, (...args: never[]) =>
 const words = (node: ReactNode) => renderToStaticMarkup(<>{node}</>).replace(/<[^>]+>/g, "").trim();
 const inline = ({ children }: { children?: ReactNode }) => <>{children}</>;
 await standIn("@/lib/view", { useView: () => view });
-await standIn("@/lib/module-preferences-data", { useNavModules: () => ({ ...ALL_MODULES, team: true }) });
+await standIn("@/lib/module-preferences-data", { useNavModules: () => ({ ...ALL_MODULES, members: true }) });
 await standIn("@/lib/integrations-data", { useExpiredIntegrations: () => [] });
 await standIn("@/lib/incognito", { useIncognitoState: () => ({ enabled: false }) });
 await standIn("@/components/ui/dropdown-menu", {
@@ -68,13 +69,13 @@ test("More holds every section without a tab of its own, and each opens its page
   expect(reached).toEqual([
     ["Agents", "openAgents"],
     ["Service requests", "openRequests"],
-    ["Team", "openTeam"],
+    ["Members", "openSettings members"],
     ["Settings", "openSettings"],
   ]);
 });
 
 test("the bar says where you are on every page", () => {
-  for (const open of ["agents", "requests", "team", "settings"]) expect([open, ...current(open)]).toEqual([open, "More"]);
+  for (const open of ["agents", "requests", "settings"]) expect([open, ...current(open)]).toEqual([open, "More"]);
   expect(current("orders")).toEqual(["Orders"]);
   expect(current("home")).toEqual(["Chat"]);
 });

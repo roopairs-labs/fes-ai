@@ -11,7 +11,7 @@ import { spellings, tradeWord } from "./tradeWords";
    A word that is neither waits in a search box until the person presses
    Search. */
 
-const MAX_WORDS = 10;
+export const MAX_WORDS = 10;
 const MAX_LENGTH = 80;
 const MAX_WORD_LENGTH = 24;
 

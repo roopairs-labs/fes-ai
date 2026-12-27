@@ -3,6 +3,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   askedOfClerk,
   CODE,
+  dropFinish,
+  holdAnswers,
   LEAKED_PASSWORD,
   listenTo,
   loseNextRequest,
@@ -19,6 +21,45 @@ async function askForReset(page: Page, dialog: Locator, email = "jo@example.com"
   await dialog.getByLabel("Email", { exact: true }).fill(email);
   await page.keyboard.press("Enter");
   await expect(dialog.getByRole("heading")).toHaveText("Set a new password");
+}
+
+/** Every screen that asks for an emailed code, and the way there. */
+const CODE_SCREENS = [
+  {
+    screen: "sign-in code",
+    opener: "Sign in",
+    async open(page: Page, dialog: Locator) {
+      await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+      await dialog.getByRole("button", { name: "Email me a code" }).press("Enter");
+      await expect(dialog.getByRole("heading")).toHaveText("Check your email");
+    },
+  },
+  {
+    screen: "two-factor",
+    opener: "Sign in",
+    async open(page: Page, dialog: Locator) {
+      await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+      await dialog.getByLabel("Password", { exact: true }).fill("right");
+      await page.keyboard.press("Enter");
+    },
+  },
+  { screen: "password reset", opener: "Sign in", open: askForReset },
+  {
+    screen: "email verification",
+    opener: "Request beta access",
+    async open(page: Page, dialog: Locator) {
+      await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+      await dialog.getByLabel("Password", { exact: true }).fill("a password nobody leaked");
+      await page.keyboard.press("Enter");
+    },
+  },
+] as const;
+
+/** Types what the screen asks for, ready for Enter. */
+async function fillIn(dialog: Locator) {
+  await dialog.getByLabel("Code", { exact: true }).fill(CODE);
+  const password = dialog.getByLabel("New password", { exact: true });
+  if (await password.isVisible()) await password.fill("a password nobody leaked");
 }
 
 test("a refused new password can be changed without a new code", async ({ page }) => {
@@ -207,6 +248,30 @@ test("an emailed code doesn't skip a second factor", async ({ page }) => {
   await expect(dialog.getByLabel("Code", { exact: true })).toHaveValue("");
 });
 
+test("the code screen names the address the code went to", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  const email = dialog.getByLabel("Email", { exact: true });
+  await email.fill("jo@example.com");
+  await dialog.getByRole("button", { name: "Email me a code" }).click();
+  await email.fill("sam@example.com");
+  await expect(dialog.getByLabel("Code", { exact: true })).toHaveAccessibleDescription(
+    "Enter the 6-digit code we sent to jo@example.com.",
+  );
+});
+
+test("someone who asks for a reset while a code is on its way stays there", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+  const release = await holdAnswers(page);
+  await dialog.getByRole("button", { name: "Email me a code" }).click();
+  await dialog.getByRole("button", { name: "Forgot password?" }).click();
+  const send = dialog.getByRole("button", { name: "Send code" });
+  await expect(send).toBeDisabled();
+  await release();
+  await expect(send).toBeEnabled();
+  await expect(dialog.getByRole("heading")).toHaveText("Reset your password");
+});
+
 test("signing in with a code is offered only when Clerk has it on", async ({ page }) => {
   const { dialog } = await openDialog(page, "Sign in", { emailCode: false });
   await expect(dialog.getByRole("button", { name: "Forgot password?" })).toBeVisible();
@@ -235,36 +300,7 @@ for (const { way, start } of [
   });
 }
 
-for (const { screen, opener, open } of [
-  {
-    screen: "sign-in code",
-    opener: "Sign in",
-    async open(page: Page, dialog: Locator) {
-      await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
-      await dialog.getByRole("button", { name: "Email me a code" }).press("Enter");
-      await expect(dialog.getByRole("heading")).toHaveText("Check your email");
-    },
-  },
-  {
-    screen: "two-factor",
-    opener: "Sign in",
-    async open(page: Page, dialog: Locator) {
-      await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
-      await dialog.getByLabel("Password", { exact: true }).fill("right");
-      await page.keyboard.press("Enter");
-    },
-  },
-  { screen: "password reset", opener: "Sign in", open: askForReset },
-  {
-    screen: "email verification",
-    opener: "Request beta access",
-    async open(page: Page, dialog: Locator) {
-      await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
-      await dialog.getByLabel("Password", { exact: true }).fill("a password nobody leaked");
-      await page.keyboard.press("Enter");
-    },
-  },
-] as const) {
+for (const { screen, opener, open } of CODE_SCREENS) {
   test(`the ${screen} screen can send a new code, and says so each time`, async ({ page }) => {
     const { dialog } = await openDialog(page, opener);
     await open(page, dialog);
@@ -282,5 +318,27 @@ for (const { screen, opener, open } of [
     await page.keyboard.press("Enter");
     await expect(dialog.getByRole("alert").last()).toHaveText(REFUSED.tooMany);
     await expect(status).toBeEmpty();
+  });
+}
+
+for (const { screen, opener, open } of CODE_SCREENS) {
+  test(`the ${screen} screen goes on when the connection dropped after the code worked`, async ({ page }) => {
+    const { dialog } = await openDialog(page, opener);
+    await open(page, dialog);
+    await fillIn(dialog);
+    await dropFinish(page);
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("alert").last()).toHaveText("Couldn't connect. Check your connection and try again.");
+
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+  });
+
+  test(`the ${screen} screen loads the page again when another tab has signed in`, async ({ page }) => {
+    const { dialog } = await openDialog(page, opener);
+    await open(page, dialog);
+    await fillIn(dialog);
+    await signInElsewhere(page);
+    await Promise.all([page.waitForEvent("load", { timeout: 10_000 }), page.keyboard.press("Enter")]);
   });
 }
