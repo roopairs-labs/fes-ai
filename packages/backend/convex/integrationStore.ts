@@ -14,6 +14,7 @@ import { requireComposioClient } from "./connectors/composioApi";
 import { composioStatus } from "./connectors/state";
 import { isPaidCustomer } from "./inference/billing";
 import { encryptSecret } from "./inference/crypto";
+import { isApproved, reviewedListing } from "./integrationListing";
 import { MAX_MCP_SERVERS_PER_USER, SERVER_LIMIT_MESSAGE } from "./mcpServers";
 import { action, assertStillAllowed, query, signedInIdentity } from "./membership/guard";
 
@@ -30,11 +31,6 @@ import { action, assertStillAllowed, query, signedInIdentity } from "./membershi
 
 const MAX_STORE_ENTRIES = 200;
 const MAX_SECRET_VALUE_LENGTH = 4096;
-
-/** Rows written before the approval workflow existed count as approved. */
-function isApproved(row: Doc<"integrations">): boolean {
-  return (row.status ?? "approved") === "approved";
-}
 
 /** Listable = approved by an admin, switched on by its developer, installable. */
 function isListable(row: Doc<"integrations">): boolean {
@@ -148,7 +144,7 @@ export const listInstalled = query({
       .sort((a, b) => b.createdAt - a.createdAt);
     return Promise.all(
       installs.map(async (server) => {
-        const listing = await ctx.db.get(server.integrationId!);
+        const listing = await reviewedListing(ctx, server.integrationId);
         return {
           serverId: server._id,
           name: listing?.name ?? server.name,
@@ -162,7 +158,8 @@ export const listInstalled = query({
           // Developer-written action phrases per tool ("Searching your
           // issues") — chat shows these while the model runs the tool.
           tools: listing?.tools ?? [],
-          authMode: listing?.authMode ?? "none",
+          // Read from the install, so Connect stays while the listing is in review.
+          authMode: server.authMode === "oauth" ? ("oauth" as const) : (listing?.authMode ?? "none"),
           enabled: server.enabled,
           oauthConnected: server.oauth?.connected === true,
           // Composio installs: whether this row runs the hosted connect flow
