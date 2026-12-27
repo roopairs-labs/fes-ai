@@ -4,13 +4,14 @@ import { z } from "zod";
 import { internal } from "../_generated/api";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { FUNNEL_EVENTS } from "../funnel";
+import { onClerkAccountDeleted } from "./accountEvents";
 import { mirrorClerkUser, primaryEmailState } from "./emailVerification";
 import { accessMode } from "./guard";
 
 /* What a verified Clerk webhook delivery does (the route is convex/clerk.ts).
 
    Clerk delivers at least once and in any order, and an operator can replay a
-   message for 30 days
+   message for 30 days, or 7 for a deletion
    (https://clerk.com/docs/guides/development/webhooks/overview). So one
    transaction checks the message id, applies the event and records the id:
    either all of it happened, or Clerk sends the message again. */
@@ -95,7 +96,8 @@ export function readClerkEvent(rawBody: string): ClerkEvent | "ignored" | "unrea
 }
 
 /** Internal: applies one verified delivery, once. "stale" means the mirror
- *  already had something newer for this person and kept it. */
+ *  already had something newer for this person and kept it. A deletion we had
+ *  already recorded is stale too, but still ends a seat that was left over. */
 export const apply = internalMutation({
   args: { messageId: v.string(), event: clerkEventValidator },
   returns: v.union(v.literal("applied"), v.literal("stale"), v.literal("duplicate")),
@@ -122,6 +124,7 @@ export const apply = internalMutation({
             name: [event.firstName, event.lastName].filter(Boolean).join(" "),
           },
     );
+    if (event.type === "user.deleted") await onClerkAccountDeleted(ctx, subject);
     if (event.type === "user.created" && accessMode() === "public") await queueSignupSteps(ctx, event);
     return outcome === "stored" ? "applied" : "stale";
   },
