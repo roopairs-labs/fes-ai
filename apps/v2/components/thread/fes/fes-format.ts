@@ -63,9 +63,10 @@ export function telHref(phone: string | null | undefined): string | null {
   return dial.length >= 7 ? `tel:${dial}` : null;
 }
 
+/** Encoded all but the "@", so an unusual address reaches the mail app whole. */
 export function mailtoHref(email: string | null | undefined): string | null {
   if (!email || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) return null;
-  return `mailto:${email}`;
+  return `mailto:${encodeURIComponent(email).replace("%40", "@")}`;
 }
 
 /** Only http(s) links leave the app; anything else renders as plain text. */
