@@ -1,32 +1,39 @@
 import { expect, test } from "bun:test";
 
 import { AREAS } from "./areas";
-import { appFunctions, lookupsAcrossWorkspaces, sourceOf, WORKSPACE_TABLES } from "./lib/backend";
+import { appFunctions, CHAT_ID, CHAT_TABLES, lookupsAcrossWorkspaces, sourceOf, WORKSPACE_TABLES } from "./lib/backend";
 import { argsFrom } from "./lib/cases";
 import { applySettings, openWorld, SETTINGS } from "./lib/world";
 
-/* What the suite has to answer for: every function in the files an area names,
-   every function anywhere that takes a workspace row's id, and every table
-   whose rows belong to a workspace. Whatever a failing test lists here is
-   missing from areas/. */
+/* What the suite has to answer for: every function and web route in the files
+   an area names, every function anywhere that takes a workspace row's id, every
+   public one that takes the id of a chat or something in it, and every table
+   whose rows belong to a workspace or a chat. Whatever a failing test lists
+   here is missing from areas/. */
 
 applySettings("invite_only");
 
 const setup = { areas: AREAS };
-const files = AREAS.flatMap((area) => area.files);
+/** A web route written into http.ts itself has no other file to belong to. */
+const files = [...AREAS.flatMap((area) => area.files), "http"];
 
-test("every function on workspace data has a case, or a reason not to", async () => {
+test("every function on workspace or chat data has a case, or a reason not to", async () => {
   const answered = AREAS.flatMap((area) => [...area.cases.map(({ name }) => name), ...Object.keys(area.exempt)]);
   const due = (await appFunctions())
-    .filter(({ file, idTables }) => files.includes(file) || idTables.some((table) => WORKSPACE_TABLES.includes(table)))
+    .filter(
+      ({ file, isPublic, args, idTables }) =>
+        files.includes(file) ||
+        idTables.some((table) => WORKSPACE_TABLES.includes(table)) ||
+        (isPublic && (idTables.some((table) => CHAT_TABLES.includes(table)) || args.some((arg) => CHAT_ID.test(arg)))),
+    )
     .map(({ name }) => name);
 
   expect(due.filter((name) => !answered.includes(name))).toEqual([]);
   expect(answered.filter((name) => !due.includes(name))).toEqual([]);
 });
 
-/* A function that takes no id, or takes one as plain text, is not due above.
-   To reach a workspace table it still has to name one. */
+/* A function that takes a workspace row's id as plain text, or takes no id, is
+   not due above. To reach a workspace table it still has to name one. */
 test("every file with functions that names a workspace table belongs to an area", async () => {
   const names = new RegExp(`"(${WORKSPACE_TABLES.join("|")})"`);
   const withFunctions = new Set((await appFunctions()).map(({ file }) => file));
@@ -88,10 +95,10 @@ test("the settings turn on every switch the covered files read", () => {
   expect(read.filter((name) => !(name in SETTINGS))).toEqual([]);
 });
 
-test("every workspace table holds rows of both companies", async () => {
+test("every workspace and chat table holds rows of both companies", async () => {
   const { baseline, acmeIds } = await openWorld(setup);
   const rows = [...baseline.values()];
-  const missing = WORKSPACE_TABLES.filter((table) => {
+  const missing = [...WORKSPACE_TABLES, ...CHAT_TABLES].filter((table) => {
     const owners = rows.filter((row) => row.table === table).map((row) => acmeIds.has(row._id));
     return !owners.includes(true) || !owners.includes(false);
   });
