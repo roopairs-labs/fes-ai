@@ -151,6 +151,8 @@ import {
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
+import { chatStoreSearch } from "../storeSearch/tool";
+import { STORE_SEARCH_TOOL_NAME } from "../storeSearch/types";
 import {
   ASK_QUESTION_WRAPUP_INSTRUCTION,
   buildRepeatedCallsInstruction,
@@ -1030,6 +1032,16 @@ export async function runAssistantTurn(
           });
         },
       }), { ms: LOCATOR_TOOL_DEADLINE_MS });
+
+      // Store search (convex/storeSearch): never in an incognito chat, and
+      // storeSearch/claim.ts decides which words may leave.
+      const storeSearchTool = chatStoreSearch({
+        incognito: requestInfo.incognito,
+        attempt,
+        userId: customerId,
+        runMutation,
+        contentOffset: () => text.length,
+      });
 
       // Write a validated chart spec onto the message's chart phase, filling
       // the pending one opened on tool-input-start so the card draws. Specs
@@ -2588,6 +2600,7 @@ export async function runAssistantTurn(
             }),
             ...fesTools,
             [LOCATOR_TOOL_NAME]: locatorTool,
+            ...storeSearchTool,
             // Charts. Always on: the model writes a spec, the client draws
             // it, so a chart costs a few hundred tokens instead of a
             // hand-authored SVG — and comes out in the app's own palette,
@@ -3108,6 +3121,13 @@ export async function runAssistantTurn(
                         : part.toolName === LOCATOR_TOOL_NAME
                           ? ({
                               kind: "fes_locator" as const,
+                              contentOffset: text.length,
+                              pending: true,
+                              toolCallId: part.id,
+                            })
+                        : part.toolName === STORE_SEARCH_TOOL_NAME
+                          ? ({
+                              kind: "fes_products" as const,
                               contentOffset: text.length,
                               pending: true,
                               toolCallId: part.id,

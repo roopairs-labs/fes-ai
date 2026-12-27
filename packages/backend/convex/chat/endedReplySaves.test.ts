@@ -35,6 +35,15 @@ const UNFINISHED: MessagePhase[] = [
   { kind: "document", op: "create", pending: true },
   { kind: "html", op: "create", mode: "inline", pending: true },
   { kind: "fes_listings", toolCallId: "call_1", pending: true },
+  {
+    kind: "fes_products",
+    toolCallId: "call_2",
+    fes: {
+      tool: "search_stores",
+      input: { term: "fan motor", quantity: 1 },
+      output: { status: "searched", stores: [], searchedAt: "2026-12-27T08:00:00.000Z" },
+    },
+  },
 ];
 
 type Reply = { status: "streaming" | "stopped" | "complete" | "error"; streamId?: string };
@@ -48,6 +57,15 @@ async function chatWith(reply: Reply) {
   const ids = await t.run(async (ctx) => {
     const at = { createdAt: 1, updatedAt: 1 };
     const threadId = await ctx.db.insert("threads", { userId: "bob", title: "Cooler", ...at });
+    const workspaceId = await ctx.db.insert("workspaces", { name: "Bob's", ownerUserId: "bob", createdAt: 1 });
+    await ctx.db.insert("memberships", {
+      workspaceId,
+      userId: "bob",
+      email: "bob@example.com",
+      role: "owner",
+      status: "active",
+      ...at,
+    });
     const madeByBob = { threadId, userId: "bob", title: "", content: "Check the fan first.", updatedAt: 1 };
     const documentId = await ctx.db.insert("documents", madeByBob);
     const htmlId = await ctx.db.insert("htmlArtifacts", { ...madeByBob, kind: "inline", status: "streaming" });
@@ -143,6 +161,14 @@ const SAVES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   "inference:setAssistantStats": () => ({ outputTokens: 5 }),
   "inference:setAssistantStatus": () => ({ status: "streaming", content: "It started again." }),
   "inference:storeGeneratedImage": () => ({ bytes: new TextEncoder().encode("png").buffer, contentType: "image/png" }),
+  "storeSearch/claim:answered": () => ({ userId: "bob", toolCallId: "call_2", stores: [{ store: "lowes", status: "failed" }] }),
+  "storeSearch/claim:forReply": () => ({
+    userId: "bob",
+    toolCallId: "call_3",
+    contentOffset: 0,
+    product: "door gasket",
+    quantity: 1,
+  }),
 };
 
 /** These still go through for a reply's own run after it has ended. They

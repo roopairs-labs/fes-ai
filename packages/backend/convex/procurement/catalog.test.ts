@@ -93,6 +93,17 @@ describe("asking one store", () => {
     await outcome;
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  test("Stop cancels a request in flight, and none starts after it", async () => {
+    silent();
+    const stop = new AbortController();
+    const search = searchCatalog("thermostat", "lowes", stop.signal);
+    stop.abort();
+    expect(requests[0].init.signal!.aborted).toBe(true);
+    await expect(search).rejects.toThrow("Aborted");
+    await expect(searchCatalog("thermostat", "lowes", stop.signal)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
 });
 
 describe("what counts as a product", () => {

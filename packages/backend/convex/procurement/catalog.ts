@@ -50,9 +50,13 @@ export function readCatalog(raw: string, store: Store): Product[] {
 export async function searchCatalog(
   query: string,
   store: Store,
+  stop?: AbortSignal,
 ): Promise<Product[]> {
+  stop?.throwIfAborted();
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 15_000);
+  const cancel = () => abort.abort();
+  const timer = setTimeout(cancel, 15_000);
+  stop?.addEventListener("abort", cancel);
   try {
     const res = await fetch("https://mcp.zinc.com/mcp", {
       method: "POST",
@@ -76,5 +80,6 @@ export async function searchCatalog(
     return readCatalog(await res.text(), store);
   } finally {
     clearTimeout(timer);
+    stop?.removeEventListener("abort", cancel);
   }
 }

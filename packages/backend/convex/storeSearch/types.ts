@@ -17,6 +17,8 @@ export type StoreAnswer =
   | { store: Store; status: "failed" };
 
 export type StoreSearchOutput =
+  /** The words were sent. `stores` is empty until the answers are in, and
+   *  stays empty when the reply ended first. */
   | { status: "searched"; stores: StoreAnswer[]; searchedAt: string }
   /** Nothing was sent: these words weren't typed by the person, who decides. */
   | { status: "waiting"; notTyped: string[] };

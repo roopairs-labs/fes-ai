@@ -26,9 +26,11 @@ const product = v.object({
   url: v.string(),
   priceCents: v.union(v.number(), v.null()),
 });
-const answer = v.union(
-  v.object({ store, status: v.literal("ok"), products: v.array(product) }),
-  v.object({ store, status: v.literal("failed") }),
+export const storeAnswers = v.array(
+  v.union(
+    v.object({ store, status: v.literal("ok"), products: v.array(product) }),
+    v.object({ store, status: v.literal("failed") }),
+  ),
 );
 
 async function waitingCard(
@@ -58,7 +60,7 @@ export const start = internalMutation({
 });
 
 export const fill = internalMutation({
-  args: { ...card, term: v.string(), stores: v.array(answer) },
+  args: { ...card, term: v.string(), stores: storeAnswers },
   returns: v.null(),
   handler: async (ctx, { term, stores, ...args }) => {
     // The chat may have been locked, or the reply replaced, since `start`.
