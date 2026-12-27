@@ -23,14 +23,29 @@ import { InviteCard } from "./invite-card";
  *  server checks the token, the expiry and the confirmed email again. */
 export function InviteAccept({ token }: { token: string }) {
   const { user } = useUser();
-  /* Kept out here because everything below starts over with each account. */
+  const { signOut } = useClerk();
+  /* Kept out here because everything below starts over with each account, and
+     Clerk drops the account before it knows if signing out worked. */
   const [createdUserId, setCreatedUserId] = useState<string | null>(null);
+  const [signOutFailed, setSignOutFailed] = useState(false);
+
+  const switchAccount = async () => {
+    setSignOutFailed(false);
+    try {
+      await signOut({ redirectUrl: `/invite/${encodeURIComponent(token)}` });
+    } catch {
+      setSignOutFailed(true);
+    }
+  };
+
   return (
     <InviteForAccount
       key={JSON.stringify([token, user?.id, user?.primaryEmailAddressId])}
       token={token}
       createdHere={!!user && user.id === createdUserId}
       onCreated={setCreatedUserId}
+      signOutFailed={signOutFailed}
+      onSignOut={() => void switchAccount()}
     />
   );
 }
@@ -39,14 +54,17 @@ function InviteForAccount({
   token,
   createdHere,
   onCreated,
+  signOutFailed,
+  onSignOut,
 }: {
   token: string;
   /** The account was made on this page, for this invite: no Accept to press. */
   createdHere: boolean;
   onCreated: (userId: string) => void;
+  signOutFailed: boolean;
+  onSignOut: () => void;
 }) {
   const { isSignedIn, user } = useUser();
-  const { signOut } = useClerk();
   const router = useRouter();
   const requests = useMemo<RequestForQueries>(
     () => ({ preview: { query: teamApi.previewInvite, args: { token } } }),
@@ -77,6 +95,7 @@ function InviteForAccount({
     accepted,
     unavailable: result instanceof Error || slow,
     acceptFailure,
+    signOutFailed,
   });
 
   const join = useCallback(async () => {
@@ -112,9 +131,9 @@ function InviteForAccount({
         error={error}
         onAccept={() => void join()}
         onSignIn={() => setDialog(({ opening }) => ({ opening: opening + 1, open: true }))}
-        onSignOut={() => void signOut({ redirectUrl: `/invite/${encodeURIComponent(token)}` })}
+        onSignOut={onSignOut}
         onContinue={() => router.push("/")}
-        onRetry={() => window.location.reload()}
+        onRetry={() => (signOutFailed ? onSignOut() : window.location.reload())}
       >
         {/* Nothing to do when a form is done: this page follows who is signed in. */}
         <AuthPanels

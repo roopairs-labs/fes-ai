@@ -1,9 +1,11 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { act, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { InvitePreview, InviteState } from "@/lib/team-access";
+import { mountInTest } from "./mount-in-test";
 
 /* /invite/<token> as a person sees it, signed in or out. The page, its card
    and its forms run for real; only the Convex, Clerk and router hooks are
@@ -15,6 +17,9 @@ let active = false;
 /** Clerk's answer; undefined while its script loads. */
 let signedIn: boolean | undefined;
 let preview: InvitePreview | null | Error;
+let signOut = async () => {};
+/** What each button on the page does. */
+const presses = new Map<string, () => void>();
 
 const convex = { ...(await import("convex/react")) };
 mock.module("convex/react", () => ({
@@ -35,7 +40,7 @@ const clerk = { ...(await import("@clerk/nextjs")) };
 mock.module("@clerk/nextjs", () => ({
   ...clerk,
   useClerk: () =>
-    active ? { signOut: async () => {}, __internal_environment: environment } : clerk.useClerk(),
+    active ? { signOut: () => signOut(), __internal_environment: environment } : clerk.useClerk(),
   useSignUp: () => (active ? { signUp: {} } : clerk.useSignUp()),
   useUser: () => {
     if (!active) return clerk.useUser();
@@ -47,6 +52,14 @@ const navigation = { ...(await import("next/navigation")) };
 mock.module("next/navigation", () => ({
   ...navigation,
   useRouter: () => (active ? { push: () => {}, replace: () => {} } : navigation.useRouter()),
+}));
+const ui = { ...(await import("@/components/ui/button")) };
+mock.module("@/components/ui/button", () => ({
+  ...ui,
+  Button: (props: ComponentProps<typeof ui.Button>) => {
+    if (active) presses.set(String(props.children), props.onClick as () => void);
+    return <ui.Button {...props} />;
+  },
 }));
 
 const { InviteAccept } = await import("./invite-accept");
@@ -231,6 +244,31 @@ describe("signed in", () => {
     expect(page.text).toContain("Wrong account");
     expect(page.text).toContain("You're signed in as dee@acme.test, and this invite is for sam@acme.test.");
     expect(page.buttons).toEqual(["Switch account"]);
+  });
+});
+
+describe("switching accounts", () => {
+  const press = (label: string) => act(async () => presses.get(label)?.());
+
+  test("a sign-out that fails says they're still signed in, and Retry tries it again", async () => {
+    signedIn = true;
+    preview = invite({ viewer: "other", email: "sam@acme.test" });
+    /* Clerk takes the person off the page before it knows. */
+    signOut = async () => {
+      signedIn = undefined;
+      throw new Error("Clerk is down");
+    };
+    const page = await mountInTest(<InviteAccept token="tok" />);
+    await press("Switch account");
+    expect(page.text()).toContain("Couldn't sign you out");
+    expect(page.text()).toContain("You're still signed in. Check your connection and try again.");
+
+    let retried = 0;
+    signOut = async () => void retried++;
+    await press("Retry");
+    expect(retried).toBe(1);
+    expect(page.text()).not.toContain("Couldn't sign you out");
+    await page.unmount();
   });
 });
 
