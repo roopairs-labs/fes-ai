@@ -208,9 +208,9 @@ export const getRequestForStream = internalQuery({
     // - Its approval is live: this is the stream it started, and the chat's
     //   agent (or having none) and the integration are as they were. The id
     //   rides along so the gate can use it in this turn and no other.
-    // - Its approval closed unused: its reply ended, or is being redone, and
-    //   nothing was sent. The same agent may ask again, and with no id every
-    //   action raises a fresh card.
+    // - Its approval closed unused, and this is a redone reply, not the one
+    //   the approval started: nothing was sent. The same agent may ask again,
+    //   and with no id every action raises a fresh card.
     // Otherwise the call may have run, or the chat changed under it, and the
     // turn gets no integrations at all.
     const latestUserMessage = messages.findLast(
@@ -235,7 +235,9 @@ export const getRequestForStream = internalQuery({
       }
       // Rows are deleted after a day; the card still says how it ended.
       const closedUnused = approval
-        ? sameAgent && approval.status === "revoked"
+        ? sameAgent &&
+          approval.status === "revoked" &&
+          approval.continuationStreamId !== streamId
         : messages.some((message) =>
             message.phases?.some(
               (phase) =>

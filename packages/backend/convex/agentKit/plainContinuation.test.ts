@@ -456,6 +456,10 @@ describe("plain-chat continuation, production wiring", () => {
     expect(sent).toHaveLength(1);
   });
 
+  type Assistant = Awaited<ReturnType<typeof newestAssistant>>;
+  type RunningChat = { threadId: Id<"threads">; asking: Assistant; reply: Assistant };
+  type Redone = { assistantId: Id<"messages">; streamId: string };
+
   async function continuationUser(t: T, threadId: Id<"threads">) {
     const messages = await t.run((ctx) =>
       ctx.db
@@ -524,7 +528,9 @@ describe("plain-chat continuation, production wiring", () => {
         threadId,
         messageId: reply._id,
       });
-      // The first call of every turn here has the id call_0.
+      // The first call of every turn here has the id call_0. Asked twice in
+      // one reply, it is the same call, so it shows the card that reply has.
+      expect((await callInTurn(t, redo.streamId)).result).toMatch(/Not run yet/);
       expect((await callInTurn(t, redo.streamId)).result).toMatch(/Not run yet/);
       await settle(t, reply._id);
       const shown = ((await t.run((ctx) => ctx.db.get(reply._id)))?.phases ?? []).flatMap((phase) =>
@@ -557,6 +563,36 @@ describe("plain-chat continuation, production wiring", () => {
     const { result } = await callInTurn(t, redo.streamId);
     expect(result).toMatch(/Not run yet/);
     expect(sent).toEqual([]);
+  });
+
+  test("Retry the next day can't run an action again if it ran, or may have", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    const asking = await newestAssistant(t, threadId);
+    await decide(t, approvalId, "approved");
+    const original = await newestAssistant(t, threadId);
+    await callInTurn(t, original.streamId!);
+    await settle(t, original._id);
+    await t.mutation(internal.agentApprovals.pruneExpiredApprovals, {
+      now: Date.now() + APPROVAL_RETENTION_MS + 60_000,
+    });
+    expect(await approvalsIn(t, threadId)).toEqual([]);
+    // What the card says is all that is left: sent, no answer, never saved.
+    for (const outcome of ["executed", "unknown", undefined] as const) {
+      await t.run(async (ctx) => {
+        const { phases } = (await ctx.db.get(asking._id))!;
+        await ctx.db.patch(asking._id, {
+          phases: phases!.map((phase) => (phase.kind === "approval" ? { ...phase, outcome } : phase)),
+        });
+      });
+      const redo = await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
+        threadId,
+        messageId: original._id,
+      });
+      expect((await callInTurn(t, redo.streamId)).info.mcpServers).toEqual([]);
+      await settle(t, original._id);
+    }
+    expect(sent).toHaveLength(1);
   });
 
   test("Retry asks again after the integration was reconnected", async () => {
@@ -658,6 +694,111 @@ describe("plain-chat continuation, production wiring", () => {
     // Only the new card can send it; the old approval would make it twice.
     expect((await newestAssistant(t, threadId))._id).toBe(busy.assistantId);
     expect((await approvalsIn(t, threadId)).map((row) => row.status).sort()).toEqual(["pending", "revoked"]);
+    expect(sent).toEqual([]);
+  });
+
+  /** Ways an approval is cancelled while the reply it started is running.
+   *  Each returns the reply that takes over. */
+  const redoing: [string, (t: T, chat: RunningChat) => Promise<Redone>][] = [
+    [
+      "stopped and retried",
+      async (t, { threadId, reply }) => {
+        const asAlice = t.withIdentity(alice);
+        await asAlice.mutation(api.messages.updateAssistantMessage, {
+          threadId,
+          messageId: reply._id,
+          status: "stopped",
+        });
+        return await asAlice.mutation(api.messages.resetAssistantMessage, {
+          threadId,
+          messageId: reply._id,
+        });
+      },
+    ],
+    [
+      "redone because its message was edited",
+      async (t, { threadId }) => {
+        const user = await continuationUser(t, threadId);
+        const asAlice = t.withIdentity(alice);
+        await asAlice.mutation(api.messages.updateUserMessage, {
+          threadId,
+          messageId: user._id,
+          content: "Approved. Go ahead and send it.",
+        });
+        return await asAlice.mutation(api.messages.prepareAssistantRetryFromUser, {
+          threadId,
+          userMessageId: user._id,
+        });
+      },
+    ],
+    [
+      "running while the reply with the card is retried",
+      async (t, { threadId, asking }) =>
+        await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
+          threadId,
+          messageId: asking._id,
+        }),
+    ],
+  ];
+
+  test.each(redoing)("an approved reply that is %s puts up no second card", async (_how, redo) => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    const asking = await newestAssistant(t, threadId);
+    await decide(t, approvalId, "approved");
+    const reply = await newestAssistant(t, threadId);
+    // The approved reply has read its request and is about to make the call.
+    let redone: Redone | undefined;
+    const late = await callInTurn(t, reply.streamId!, 1, async () => {
+      if (!redone) {
+        redone = await redo(t, { threadId, asking, reply });
+        expect((await callInTurn(t, redone.streamId)).result).toMatch(/Not run yet/);
+      }
+      return true;
+    });
+    expect(late.info.approvalContinuation).toBe(approvalId);
+    expect(late.result).toMatch(/has been cancelled/);
+    expect(sent).toEqual([]);
+
+    // One card waits, on the reply that took over, and it sends once.
+    const waiting = (await approvalsIn(t, threadId)).filter((row) => row.status === "pending");
+    expect(waiting.map((row) => row.assistantId)).toEqual([redone!.assistantId]);
+    for (const id of new Set([reply._id, redone!.assistantId])) await settle(t, id);
+    await decide(t, waiting[0]._id, "approved");
+    const next = await newestAssistant(t, threadId);
+    expect((await callInTurn(t, next.streamId!)).result).toContain("email sent");
+    expect(sent).toHaveLength(1);
+  });
+
+  test("an approved reply that starts late, after its approval was cancelled, can't ask either", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    const asking = await newestAssistant(t, threadId);
+    await decide(t, approvalId, "approved");
+    const reply = await newestAssistant(t, threadId);
+    const redone = await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
+      threadId,
+      messageId: asking._id,
+    });
+    expect((await callInTurn(t, redone.streamId)).result).toMatch(/Not run yet/);
+    expect((await callInTurn(t, reply.streamId!)).info.mcpServers).toEqual([]);
+    const waiting = (await approvalsIn(t, threadId)).filter((row) => row.status === "pending");
+    expect(waiting.map((row) => row.assistantId)).toEqual([asking._id]);
+  });
+
+  test("switching the agent and back while the approved reply runs doesn't put its card up again", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const reply = await newestAssistant(t, threadId);
+    const { result } = await callInTurn(t, reply.streamId!, 1, async () => {
+      const asAlice = t.withIdentity(alice);
+      await asAlice.mutation(api.agents.setThreadAgent, { threadId, agentKey: STARTER_AGENTS[0].key });
+      await asAlice.mutation(api.agents.setThreadAgent, { threadId, agentKey: null });
+      return true;
+    });
+    expect(result).toMatch(/has been cancelled/);
+    expect((await approvalsIn(t, threadId)).map((row) => row.status)).toEqual(["revoked"]);
     expect(sent).toEqual([]);
   });
 

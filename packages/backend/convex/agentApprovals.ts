@@ -160,7 +160,8 @@ async function revoke(
 }
 
 /** Record a pending action and swap the call's pending tool chip on the reply
- *  for an approval card. */
+ *  for an approval card. Returns the new approval or, when the approval this
+ *  reply was started for has been cancelled, that one: no card goes up. */
 export const requestApproval = internalMutation({
   args: {
     userId: v.string(),
@@ -176,10 +177,19 @@ export const requestApproval = internalMutation({
     idempotencyKey: v.optional(v.string()),
     // Plain-word lines for the card (agentKit/policy.ts describeGatedCall).
     actions: v.optional(v.array(v.string())),
+    /** The approval the asking reply was started to run, if any. */
+    approvalContinuation: v.optional(v.id("agentApprovals")),
   },
   handler: async (ctx, args): Promise<Id<"agentApprovals">> => {
     // Same transaction as the row it writes: a removed member gets no card.
     await assertStillAllowed(ctx, args.userId);
+    // Cancelled while this reply was running: it was stopped, or its request
+    // was redone. The reply that takes over asks. A card from this one too
+    // could run the action twice.
+    if (args.approvalContinuation) {
+      const startedFor = await ctx.db.get(args.approvalContinuation);
+      if (startedFor?.status === "revoked") return startedFor._id;
+    }
     // A retried call returns the card it already raised. Some models number
     // their calls the same way in every reply, so a redone reply can repeat a
     // key whose card went with the old one: that call needs a card of its own.
