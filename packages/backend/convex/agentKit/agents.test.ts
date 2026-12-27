@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -173,5 +174,59 @@ describe("agent ownership", () => {
     await t.withIdentity(alice).mutation(api.agents.setThreadAgent, { threadId, agentKey: id });
     await t.withIdentity(alice).mutation(api.agents.removeAgent, { id });
     expect(await t.withIdentity(alice).query(api.agents.threadAgent, { threadId })).toBeNull();
+  });
+});
+
+describe("branching a chat", () => {
+  // Fake timers keep the reply each send schedules from running.
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  async function setup() {
+    const t = convexTest(schema, modules);
+    streaming.register(t);
+    const asAlice = t.withIdentity(alice);
+    const { threadId, assistantId } = await seedThread(t, "alice");
+    /** Branch the chat and send in the copy: the agent its header shows, and
+     *  the one its next reply runs as. */
+    const branch = async () => {
+      const copy = await asAlice.mutation(api.threads.branchThread, {
+        threadId,
+        messageId: assistantId,
+      });
+      const sent = await asAlice.mutation(api.messages.sendUserMessage, {
+        threadId: copy.threadId,
+        content: "And the freezer?",
+      });
+      const turn = await t.query(internal.inference.getRequestForStream, {
+        streamId: sent.streamId,
+        userId: "alice",
+      });
+      return {
+        shown: await asAlice.query(api.agents.threadAgent, { threadId: copy.threadId }),
+        runsAs: turn.agent,
+      };
+    };
+    return { asAlice, threadId, branch };
+  }
+
+  test("the copy keeps running as the same agent", async () => {
+    const { asAlice, threadId, branch } = await setup();
+    const own = await asAlice.mutation(api.agents.createAgent, recipe);
+    for (const agentKey of ["starter:warranty-check", own]) {
+      await asAlice.mutation(api.agents.setThreadAgent, { threadId, agentKey });
+      const { shown, runsAs } = await branch();
+      expect(shown?.key).toBe(agentKey);
+      expect(runsAs).toEqual(await asAlice.query(api.agents.getAgent, { key: agentKey }));
+    }
+  });
+
+  test("a plain chat's copy stays plain, and so does one whose agent was deleted", async () => {
+    const { asAlice, threadId, branch } = await setup();
+    expect(await branch()).toEqual({ shown: null, runsAs: null });
+    const id = await asAlice.mutation(api.agents.createAgent, recipe);
+    await asAlice.mutation(api.agents.setThreadAgent, { threadId, agentKey: id });
+    await asAlice.mutation(api.agents.removeAgent, { id });
+    expect(await branch()).toEqual({ shown: null, runsAs: null });
   });
 });
