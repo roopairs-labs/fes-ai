@@ -1,0 +1,22 @@
+// @ts-expect-error Bun provides this module to its test runner; the Next app
+// intentionally does not include Bun's ambient types in its client tsconfig.
+import { afterEach, expect, test } from "bun:test";
+
+import { failureOf } from "./bits";
+
+const setOnline = (value: boolean | undefined) =>
+  Object.defineProperty(navigator, "onLine", { value, configurable: true });
+
+afterEach(() => setOnline(undefined));
+
+test("with no connection a call failed, though Clerk reports no error", () => {
+  setOnline(false);
+  expect(failureOf(null)).toBe("You're offline. Check your connection and try again.");
+});
+
+test("otherwise it is Clerk's own words, or nothing when the call went through", () => {
+  setOnline(true);
+  expect(failureOf(null)).toBeNull();
+  expect(failureOf({ longMessage: "Incorrect code" })).toBe("Incorrect code");
+  expect(failureOf({})).toBe("Something went wrong. Try again.");
+});

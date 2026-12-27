@@ -54,6 +54,25 @@ test("the persona is an AI FM for restaurant operators: short, safe, honest", ()
   expect(persona).toMatch(/data gaps/i);
 });
 
+test("connected apps: a tool that isn't listed is looked up by name or by search, not by listing everything", () => {
+  const prompt = buildSystemPrompt({
+    search: false,
+    now: 0,
+    mcpIntegrations: [{ name: "Gmail" }],
+    mcpMentionedIntegrations: [{ server: "Gmail", toolLines: ["{}"] }],
+  });
+  expect(prompt).toMatch(/isn't in the list and the list says there are more, call it again with `search`/);
+  expect(prompt).toMatch(/only named, call `mcp_list_tools` with its name in `tools` first/);
+  expect(prompt).toMatch(/isn't there and the list says there are more, call `mcp_list_tools` with `search`/);
+  expect(prompt).not.toMatch(/do not list tools/);
+});
+
+test("the record of earlier lookups stays private, except the companies on the cards", () => {
+  const prompt = buildSystemPrompt({ search: false, now: 0 });
+  expect(prompt).toMatch(/never quote it, restate it, answer it[^.]*\. Company results are the exception: when the user asks about the cards, answer from them\./i);
+  expect(prompt).toMatch(/never give the user a link, id, or file URL that is not written verbatim/i);
+});
+
 /* Replies wrote "service companies" in lowercase. The persona names the
    term with its capitals so the model copies them. */
 test("the persona says to capitalize Service Companies", () => {

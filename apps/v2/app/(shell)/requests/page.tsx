@@ -7,7 +7,7 @@ import { SITE_NAME } from "@/lib/site";
    pages are not in the sitemap. */
 
 export const metadata: Metadata = {
-  title: `Requests · ${SITE_NAME}`,
+  title: `Service requests · ${SITE_NAME}`,
   robots: { index: false, follow: false },
 };
 
