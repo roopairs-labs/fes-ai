@@ -155,7 +155,7 @@ export const SEARCH_OFF_SYSTEM_INSTRUCTION =
 // For a deployment with no search service: there is no switch to turn on and
 // no page reader. Some playbooks still say to search, so this outranks them.
 export const NO_WEB_SYSTEM_INSTRUCTION =
-  "You can't search the web or open links in this app, even when a playbook says to. Never imply otherwise, invent live facts, or suggest turning web search on. If the answer depends on current or sourced information, say so, give only stable guidance, and tell the user where to check, without guessing a URL. If they share a link, ask them to paste the part they need. Every other tool you have still works, including FES Directory, manufacturer locators, and connected integrations.";
+  "You can't search the web or open links in this app, even when a playbook says to. Never imply otherwise, invent live facts, or suggest turning web search on. If the answer depends on current or sourced information, say so, give only stable guidance, and tell the user where to check, without guessing a URL. If they share a link, open it with a connected integration when one can, and otherwise ask them to paste the part they need. Every other tool you have still works, including FES Directory, manufacturer locators, and connected integrations.";
 
 export const WEB_FETCH_SYSTEM_INSTRUCTION =
   "Use `fetchUrl` to read specific URLs, even when search is off. Never claim to have read a page unless it succeeds.";

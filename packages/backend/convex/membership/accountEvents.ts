@@ -1,27 +1,44 @@
 import { v } from "convex/values";
 
+import type { Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
-import { activeMembershipFor, appError, isAccountDeleted } from "./guard";
+import { activeMembershipFor, appError, displayEmailFor, isAccountDeleted } from "./guard";
 import { endSeat, hasOwner } from "./members";
+import { roleValidator } from "./validators";
 
 /* What a deleted Clerk account changes in a workspace. The seat ends the way
    it does when a member is removed, and nothing the person made is erased.
 
    Clerk tells us afterwards, so an only owner can't be asked to hand over
    first, the way members.ts asks someone who leaves. Nobody is promoted in
-   their place either: the log says workspace_without_owner, and a person on
-   our side picks the new owner with appointOwner. */
+   their place either: if others are left, the log says workspace_without_owner,
+   and a person on our side picks the new owner with appointOwner. */
 
 /** Ends the seat of a deleted account, if it had one. */
 export async function onClerkAccountDeleted(ctx: MutationCtx, subject: string): Promise<void> {
   const seat = await activeMembershipFor(ctx, subject);
   if (!seat) return;
-  await endSeat(ctx, seat, subject);
+  await endSeat(ctx, seat, subject, { accountDeleted: true });
   await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId }, { kind: "member_removed", userId: subject, role: seat.role });
-  if (seat.role === "owner" && !(await hasOwner(ctx, seat.workspaceId))) {
+  if (
+    seat.role === "owner" &&
+    !(await hasOwner(ctx, seat.workspaceId)) &&
+    (await someoneIsLeft(ctx, seat.workspaceId))
+  ) {
     console.error("workspace_without_owner", { workspaceId: seat.workspaceId });
   }
+}
+
+/** Whether anyone with an account still has a seat in the workspace. */
+async function someoneIsLeft(ctx: MutationCtx, workspaceId: Id<"workspaces">): Promise<boolean> {
+  const seats = ctx.db
+    .query("memberships")
+    .withIndex("by_workspace_status_role", (q) => q.eq("workspaceId", workspaceId).eq("status", "active"));
+  for await (const seat of seats) {
+    if (!(await isAccountDeleted(ctx, seat.userId))) return true;
+  }
+  return false;
 }
 
 /**
@@ -31,11 +48,14 @@ export async function onClerkAccountDeleted(ctx: MutationCtx, subject: string): 
  * If the next owner has no seat yet, have them ask for access and approve them
  * into this workspace first. An invite from the old owner no longer works.
  *
- *   npx convex run --prod membership/accountEvents:appointOwner '{"membershipId": "<id>"}'
+ *   npx convex run --deployment <name> membership/accountEvents:appointOwner '{"membershipId": "<id>"}'
+ *
+ * Give production's full name. In a checkout linked to a local database, --prod
+ * runs against that one without saying so.
  */
 export const appointOwner = internalMutation({
   args: { membershipId: v.id("memberships") },
-  returns: v.null(),
+  returns: v.object({ workspace: v.string(), owner: v.string(), was: roleValidator }),
   handler: async (ctx, { membershipId }) => {
     const seat = await ctx.db.get(membershipId);
     if (!seat || seat.status !== "active" || (await isAccountDeleted(ctx, seat.userId))) {
@@ -48,6 +68,11 @@ export const appointOwner = internalMutation({
     await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId }, {
       kind: "role_changed", userId: seat.userId, from: seat.role, to: "owner",
     });
-    return null;
+    const workspace = await ctx.db.get(seat.workspaceId);
+    return {
+      workspace: workspace?.name ?? seat.workspaceId,
+      owner: (await displayEmailFor(ctx, seat.userId, seat.email)) ?? seat.userId,
+      was: seat.role,
+    };
   },
 });

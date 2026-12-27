@@ -308,7 +308,7 @@ function DocumentPanelBody({
                 {isCode
                   ? `${fileName}${doc?.language ? ` · ${doc.language}` : ""}`
                   : "Document"}
-                {displayValue !== null
+                {doc && displayValue !== null
                   ? ` · ${formatSize(new Blob([displayValue]).size)}`
                   : ""}
               </>
@@ -321,7 +321,7 @@ function DocumentPanelBody({
             label="Copy share link"
           />
         ) : null}
-        {isCode && displayValue !== null ? (
+        {doc === null ? null : isCode && displayValue !== null ? (
           <CodeDownloadButton fileName={fileName} content={displayValue} />
         ) : (
           <DocumentDownloadMenu editor={editor} name={`${title}.md`} />

@@ -8,7 +8,12 @@ const DOLLAR_MATH_REGION = /(\$\$[^$]*?\$\$)/g;
 /* [\s\S] instead of the dotAll flag — v2's tsconfig targets pre-es2018. */
 const PAREN_MATH = /\\\(([\s\S]+?)\\\)/g;
 const BRACKET_MATH = /\\\[([\s\S]+?)\\\]/g;
-const SINGLE_DOLLAR = /\$([^$\n]+?)\$/g;
+/* A dollar sign with a digit after it starts a price, so it ends no formula. */
+const SINGLE_DOLLAR = /\$([^$\n]+?)\$(?!\d)/g;
+
+/* What two prices have between them, and a formula doesn't: half a bracket or
+   an operator at either end, a line break, or the edge of a table cell. */
+const BETWEEN_PRICES = /^[\s/*×÷=),.;:]|[\s+\-*/×÷=(,.;:]$|<br>| \| /;
 
 /**
  * Whether the inside of a single-dollar pair reads as math rather than prose
@@ -17,7 +22,7 @@ const SINGLE_DOLLAR = /\$([^$\n]+?)\$/g;
  * something that starts/ends with whitespace (TeX wouldn't accept it either).
  */
 function looksLikeMath(tex: string): boolean {
-  if (/^\s|\s$/.test(tex)) return false;
+  if (BETWEEN_PRICES.test(tex)) return false;
   return (
     /\\[a-zA-Z]/.test(tex) ||
     /[=^_]/.test(tex) ||
