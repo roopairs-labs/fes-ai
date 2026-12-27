@@ -95,8 +95,9 @@ export function MarkdownEditor({
 
   /* Position the floating button just above the end of the current
      selection, or just below it when the top of the editor would cut the
-     button off, in coordinates relative to the editor container. Cleared
-     when the selection collapses. */
+     button off, in coordinates relative to the editor container. It stops
+     short of the right edge, so its label stays on one line. Cleared when
+     the selection collapses. */
   const refreshSelection = useCallback(
     (editor: Editor) => {
       if (!onAddSelectionToChat) return;
@@ -117,7 +118,7 @@ export function MarkdownEditor({
       const below = above < 0;
       setSelection({
         top: container.scrollTop + (below ? end.bottom - box.top + 10 : above),
-        left: Math.min(Math.max(end.left - box.left, 12), box.width - 140),
+        left: Math.min(Math.max(end.left - box.left, 12), container.clientWidth - 124),
         below,
         text,
       });
@@ -283,7 +284,7 @@ export function MarkdownEditor({
               style={{ top: selection.top, left: selection.left }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={handleAddSelection}
-              className="raised absolute z-20 flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1.5 text-[12px]/4 font-medium shadow-md transition-colors duration-150 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
+              className="raised absolute z-20 flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-background px-2.5 py-1.5 text-[12px]/4 font-medium shadow-md transition-colors duration-150 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
             >
               <IconMessagePlus size={14} stroke={2} />
               Add to chat

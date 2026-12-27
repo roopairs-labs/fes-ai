@@ -3,9 +3,10 @@ import { expect, test } from "./support/fixtures";
 /* "Add to chat" sits above the text selected in a document, or below it when
    the top of the document would cut the button off. */
 
+const steps = Array.from({ length: 40 }, (_, index) => `Step ${index + 1}: wipe it down.`);
+
 test("Add to chat shows whole on the top line of a document", async ({ browserName, page, setReply, signIn }) => {
   const question = `Write a fryer checklist for ${browserName}.`;
-  const steps = Array.from({ length: 40 }, (_, index) => `Step ${index + 1}: wipe it down.`);
   await setReply({
     to: question,
     steps: [
@@ -33,4 +34,47 @@ test("Add to chat shows whole on the top line of a document", async ({ browserNa
   await expect(button).toBeInViewport({ ratio: 0.99 });
   await button.click();
   await expect(page.getByPlaceholder("Ask anything")).toHaveValue(/> Step/);
+});
+
+test("Add to chat leaves a word at the end of a long line readable", async ({ browserName, page, setReply, signIn }) => {
+  const question = `Write a cooler checklist for ${browserName}.`;
+  const line = "Wipe it all down and dry it off so ice does not get on it, ".repeat(6);
+  await setReply({
+    to: question,
+    steps: [
+      { tool: "createDocument", input: { title: "Cooler checklist", content: [...steps.slice(0, 5), line, ...steps].join("\n\n") } },
+      { text: "It is open beside the chat." },
+    ],
+  });
+  await signIn();
+  await page.goto("/");
+  await page.getByPlaceholder("Ask anything").fill(question);
+  await page.getByPlaceholder("Ask anything").press("Enter");
+
+  const editor = page.locator('.ProseMirror[contenteditable="true"]');
+  const button = page.getByRole("button", { name: "Add to chat" });
+  await editor.getByText(steps[2]).first().click();
+  await expect(editor).toBeFocused();
+  /* The word that ends furthest to the right. */
+  await editor.getByText(line.trim()).evaluate((element) => {
+    const text = element.firstChild!;
+    const words = [...text.textContent!.matchAll(/\S+/g)].map((word) => {
+      const range = document.createRange();
+      range.setStart(text, word.index);
+      range.setEnd(text, word.index + word[0].length);
+      return range;
+    });
+    const right = (word: Range) => word.getBoundingClientRect().right;
+    const last = words.reduce((found, word) => (right(word) > right(found) ? word : found));
+    getSelection()!.setBaseAndExtent(text, last.startOffset, text, last.endOffset);
+  });
+  await expect(button).toBeInViewport({ ratio: 0.99 });
+  await expect
+    .poll(() =>
+      button.evaluate((element) => {
+        const word = getSelection()!.getRangeAt(0).getBoundingClientRect();
+        return word.top - element.getBoundingClientRect().bottom;
+      }),
+    )
+    .toBeGreaterThan(0);
 });
