@@ -12,42 +12,61 @@ const LEAVING = ["focusout", "beforeunload", "pagehide"];
  * editor or the page sends whatever is still waiting.
  *
  * A failed save is kept: `failed` is true until `retry` or the next edit gets
- * through. `onLost` runs when a save fails after the editor is gone, with
- * nowhere left to show `failed`. Both callbacks must be stable.
+ * through. If the server's copy has changed in the meantime the edit is also
+ * `outdated`. Sending it would replace newer text, so it waits for the person
+ * to choose `retry` or `discard`. `onLost` runs when an edit is dropped after
+ * the editor is gone, with nowhere left to show `failed`. Both callbacks must
+ * be stable.
  */
 export function useAutosave(
   save: (text: string) => Promise<unknown>,
   onLost: () => void,
+  /** The server's copy, or undefined while it loads. */
+  server: string | undefined,
 ) {
-  const [failed, setFailed] = useState(false);
-  const [saves, setSaves] = useState(0);
+  /** After a failed save, the server's copy that edit was made to. */
+  const [failedOn, setFailedOn] = useState<string | null>(null);
+  /** Goes up when nothing is unsaved any more. */
+  const [settled, setSettled] = useState(0);
   /* Typed, and not yet confirmed by the server. */
   const unsaved = useRef<string | null>(null);
+  const base = useRef("");
   /** Counts edits: going back to an earlier text is still a newer edit. */
   const edits = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sending = useRef(false);
+  /** The edit on its way to the server, or 0. */
+  const sending = useRef(0);
   const open = useRef(false);
 
+  const failed = failedOn !== null;
+  const outdated = failed && server !== undefined && server !== failedOn;
+  const isOutdated = useRef(false);
+  useEffect(() => {
+    isOutdated.current = outdated;
+  }, [outdated]);
+
   const send = useCallback(() => {
-    const typedSince = timer.current !== null;
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     const text = unsaved.current;
-    if (text === null || (sending.current && !typedSince)) return;
-    sending.current = true;
-    const sent = edits.current;
+    const edit = edits.current;
+    if (text === null || sending.current === edit) return;
+    sending.current = edit;
     const settle = (didFail: boolean) => {
+      if (sending.current === edit) sending.current = 0;
+      if (!didFail) {
+        base.current = text;
+        setFailedOn(null);
+      }
       /* A newer edit has taken over, and its own save will answer for it. */
-      if (edits.current !== sent) return;
-      sending.current = false;
+      if (edits.current !== edit) return;
       if (!didFail) unsaved.current = null;
       if (!open.current) {
         if (didFail) onLost();
         return;
       }
-      setFailed(didFail);
-      if (!didFail) setSaves((count) => count + 1);
+      if (didFail) setFailedOn(base.current);
+      else setSettled((count) => count + 1);
     };
     save(text).then(
       () => settle(false),
@@ -55,34 +74,53 @@ export function useAutosave(
     );
   }, [save, onLost]);
 
+  const mustAsk = useCallback(() => isOutdated.current && sending.current === 0, []);
+  const autosave = useCallback(() => {
+    if (!mustAsk()) send();
+  }, [mustAsk, send]);
+
   useEffect(() => {
     open.current = true;
-    for (const leaving of LEAVING) window.addEventListener(leaving, send);
+    for (const leaving of LEAVING) window.addEventListener(leaving, autosave);
     return () => {
       open.current = false;
-      for (const leaving of LEAVING) window.removeEventListener(leaving, send);
-      send();
+      for (const leaving of LEAVING) window.removeEventListener(leaving, autosave);
+      if (mustAsk()) onLost();
+      else send();
     };
-  }, [send]);
+  }, [autosave, mustAsk, send, onLost]);
 
   /** `saved` is the text the server has, so an edit that changes nothing sends nothing. */
   const change = useCallback(
     (text: string, saved: string) => {
-      if (text === saved && unsaved.current === null) return;
+      if (unsaved.current === null) {
+        if (text === saved) return;
+        base.current = saved;
+      }
       edits.current += 1;
       unsaved.current = text;
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(send, SAVE_DELAY_MS);
+      timer.current = setTimeout(autosave, SAVE_DELAY_MS);
     },
-    [send],
+    [autosave],
   );
 
   const hasUnsaved = useCallback(() => unsaved.current !== null, []);
 
   const retry = useCallback(() => {
-    setFailed(false);
+    setFailedOn(null);
     send();
   }, [send]);
 
-  return { change, hasUnsaved, saves, failed, retry };
+  /** Gives the edit up for the server's copy. */
+  const discard = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    edits.current += 1;
+    unsaved.current = null;
+    setFailedOn(null);
+    setSettled((count) => count + 1);
+  }, []);
+
+  return { change, hasUnsaved, settled, failed, outdated, retry, discard };
 }

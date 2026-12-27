@@ -8,9 +8,18 @@ import { useDocumentText } from "./use-document-text";
 /* FES AI and the person write in the same document. Its revisions show, and
    nothing the person is typing is ever replaced by an older copy. */
 
-let answers: (() => void)[];
-const save = () => new Promise<void>((resolve) => answers.push(resolve));
-const onLost = () => {};
+let sent: string[];
+let answers: { ok: () => void; fail: () => void }[];
+let lost: number;
+const save = (text: string) => {
+  sent.push(text);
+  return new Promise<void>((resolve, reject) =>
+    answers.push({ ok: resolve, fail: () => reject(new Error("Server Error")) }),
+  );
+};
+const onLost = () => {
+  lost += 1;
+};
 
 let seen: ReturnType<typeof useDocumentText>;
 function Editor({ content, streaming }: { content?: string; streaming: boolean }) {
@@ -25,26 +34,27 @@ function Editor({ content, streaming }: { content?: string; streaming: boolean }
 const container = { nodeType: 1, tagName: "DIV", ownerDocument: null, addEventListener: () => {} } as unknown as HTMLElement;
 const page = globalThis as { window?: unknown; IS_REACT_ACT_ENVIRONMENT?: boolean };
 const realPage = { window: page.window, IS_REACT_ACT_ENVIRONMENT: page.IS_REACT_ACT_ENVIRONMENT };
+const browser = Object.assign(new EventTarget(), { HTMLIFrameElement: class {} });
 let root: Root;
 
 const server = (content?: string, streaming = false) =>
   act(() => root.render(<Editor content={content} streaming={streaming} />));
 const type = (text: string) => act(() => seen.edit(text));
 const pause = () => act(() => jest.advanceTimersByTime(600));
-const saved = (index: number) => act(async () => answers[index]());
+const saved = (index: number) => act(async () => answers[index].ok());
+const refused = (index: number) => act(async () => answers[index].fail());
+const leave = () => act(() => browser.dispatchEvent(new Event("focusout")));
+const close = () => act(() => root.unmount());
 
 beforeAll(() => {
   jest.useFakeTimers();
-  Object.assign(page, {
-    window: Object.assign(new EventTarget(), { HTMLIFrameElement: class {} }),
-    IS_REACT_ACT_ENVIRONMENT: true,
-  });
+  Object.assign(page, { window: browser, IS_REACT_ACT_ENVIRONMENT: true });
 });
 beforeEach(() => {
-  answers = [];
+  [sent, answers, lost] = [[], [], 0];
   root = createRoot(container);
 });
-afterEach(() => act(() => root.unmount()));
+afterEach(close);
 afterAll(() => {
   jest.useRealTimers();
   Object.assign(page, realPage);
@@ -106,4 +116,66 @@ test("a revision that lands together with the person's save still shows", async 
   expect(seen.text).toBe("Freezer");
   await saved(0);
   expect(seen.text).toBe("Freezer fine, checked by FES AI");
+});
+
+/* A save failed, and the document has since changed in another tab or by FES AI. */
+const failThenChange = async () => {
+  server("Freezer");
+  type("Freezer, old note");
+  pause();
+  await refused(0);
+  expect(seen).toMatchObject({ failed: true, outdated: false });
+  server("Freezer, an hour of newer work");
+  expect(seen).toMatchObject({ failed: true, outdated: true });
+};
+
+test("a failed edit never replaces a newer version by itself", async () => {
+  await failThenChange();
+  leave();
+  type("Freezer, old note and more");
+  pause();
+  leave();
+  close();
+  expect(sent).toEqual(["Freezer, old note"]);
+  expect(lost).toBe(1);
+});
+
+test("the person can keep their own text over a newer version", async () => {
+  await failThenChange();
+  type("Freezer, old note and more");
+  act(() => seen.retry());
+  expect(sent).toEqual(["Freezer, old note", "Freezer, old note and more"]);
+  server("Freezer, old note and more");
+  await saved(1);
+  expect(seen).toMatchObject({ failed: false, outdated: false });
+});
+
+test("the person can switch to the newer version", async () => {
+  await failThenChange();
+  const { revision } = seen;
+  act(() => seen.showNewer());
+  expect(seen).toMatchObject({
+    text: "Freezer, an hour of newer work",
+    revision: revision + 1,
+    failed: false,
+    outdated: false,
+  });
+  leave();
+  close();
+  expect(sent).toEqual(["Freezer, old note"]);
+  expect(lost).toBe(0);
+});
+
+test("the person's own earlier save is not a newer version", async () => {
+  server("");
+  type("comp");
+  pause();
+  type("compressor");
+  server("comp");
+  await saved(0);
+  pause();
+  await refused(1);
+  expect(seen).toMatchObject({ failed: true, outdated: false });
+  leave();
+  expect(sent).toEqual(["comp", "compressor", "compressor"]);
 });

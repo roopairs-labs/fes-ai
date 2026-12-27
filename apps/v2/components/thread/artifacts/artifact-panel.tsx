@@ -201,7 +201,9 @@ function DocumentPanelBody({
     highlightEdits,
     edit,
     failed,
+    outdated,
     retry,
+    showNewer,
   } = useDocumentText({
     content: doc === undefined ? undefined : (doc?.content ?? ""),
     streaming,
@@ -309,14 +311,23 @@ function DocumentPanelBody({
       {failed && doc ? (
         <div
           role="alert"
-          className="flex shrink-0 items-center gap-3 border-t border-border py-1.5 pr-2 pl-4 text-[12px]/5"
+          className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 border-t border-border py-1.5 pr-2 pl-4 text-[12px]/5"
         >
-          <span className="min-w-0 flex-1">
-            Your last changes aren&apos;t saved.
+          <span className="min-w-48 flex-1">
+            {outdated
+              ? "There's a newer version of this document. Your last changes aren't saved."
+              : "Your last changes aren't saved."}
           </span>
-          <Button variant="ghost" size="sm" onClick={retry}>
-            Try again
-          </Button>
+          <span className="flex">
+            {outdated ? (
+              <Button variant="ghost" size="sm" onClick={showNewer}>
+                Use newer version
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={retry}>
+              {outdated ? "Keep mine" : "Try again"}
+            </Button>
+          </span>
         </div>
       ) : null}
     </>

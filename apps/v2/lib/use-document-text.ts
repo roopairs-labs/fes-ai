@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAutosave } from "./use-autosave";
 
 /**
@@ -9,6 +9,8 @@ import { useAutosave } from "./use-autosave";
  * The server's copy is shown on load, on every streaming tick, and when FES AI
  * revises the document. It never replaces typing that is still being saved:
  * the server answers for an earlier moment, so letters typed since would go.
+ * Typing that failed to save never replaces a newer copy either, until the
+ * person says which of the two to keep (`outdated`).
  */
 export function useDocumentText({
   content,
@@ -22,7 +24,17 @@ export function useDocumentText({
   save: (text: string) => Promise<unknown>;
   onLost: () => void;
 }) {
-  const { change, hasUnsaved, saves, failed, retry } = useAutosave(save, onLost);
+  /** The server's copy the editor last agreed with. */
+  const serverText = useRef("");
+  const saveText = useCallback(
+    async (next: string) => {
+      await save(next);
+      serverText.current = next;
+    },
+    [save],
+  );
+  const { change, hasUnsaved, settled, failed, outdated, retry, discard } =
+    useAutosave(saveText, onLost, content);
   const [text, setText] = useState<string | null>(null);
   /* Goes up with each FES AI revision. One that undoes what the person typed
      brings back the text the editor was given last, so `text` alone wouldn't
@@ -32,7 +44,6 @@ export function useDocumentText({
      only for genuine FES AI revisions, never during streaming or the swap
      that lands the final body. */
   const [highlightEdits, setHighlightEdits] = useState(false);
-  const serverText = useRef("");
   const lastTyped = useRef<string | null>(null);
   const wasStreaming = useRef(false);
 
@@ -54,7 +65,7 @@ export function useDocumentText({
       setText(content);
       return;
     }
-    /* Looked at again once that typing is saved (`saves`). */
+    /* Looked at again once that typing is saved or given up (`settled`). */
     if (hasUnsaved()) return;
     serverText.current = content;
     if (content === lastTyped.current) return;
@@ -64,12 +75,22 @@ export function useDocumentText({
     setHighlightEdits(!justFinishedStreaming);
     setText(content);
     setRevision((count) => count + 1);
-  }, [content, text, streaming, hasUnsaved, saves]);
+  }, [content, text, streaming, hasUnsaved, settled]);
 
   const edit = (next: string) => {
     lastTyped.current = next;
     change(next, serverText.current);
   };
 
-  return { text, setText, revision, highlightEdits, edit, failed, retry };
+  return {
+    text,
+    setText,
+    revision,
+    highlightEdits,
+    edit,
+    failed,
+    outdated,
+    retry,
+    showNewer: discard,
+  };
 }

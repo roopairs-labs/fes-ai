@@ -23,7 +23,7 @@ const onLost = () => {
 
 let seen: ReturnType<typeof useAutosave>;
 function Editor() {
-  const autosave = useAutosave(save, onLost);
+  const autosave = useAutosave(save, onLost, "old");
   useEffect(() => {
     seen = autosave;
   });
