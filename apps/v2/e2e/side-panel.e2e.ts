@@ -43,6 +43,36 @@ test("in a narrow window the map covers the chat, and closing it brings the chat
   expect(await chatWidth(page)).toBe(width);
 });
 
+test("beside the chat, the panel slides in and out with the edge between them", async ({ page, setReply, signIn }) => {
+  const question = "Which companies fix griddles near 94539?";
+  const answer = "The first one is the closest.";
+  await setReply({ to: question, steps: [{ tool: "nearby", input: { zip: "94539" } }, { text: answer }] });
+  await signIn();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ask(page, question, answer);
+  const map = page.getByRole("complementary", { name: "Map" });
+  await expect(map).toBeVisible();
+  await expect.poll(async () => (await map.boundingBox())!.width).toBe(420);
+
+  /* Looks at every frame from here on. */
+  await page.evaluate(() => {
+    const chat = document.querySelector(".chat-transcript")!;
+    let most = 0;
+    const look = () => {
+      const pane = document.querySelector("aside[aria-label='Map'] > div");
+      if (pane) most = Math.max(most, chat.getBoundingClientRect().right - pane.getBoundingClientRect().left);
+      document.body.dataset.overTheChat = String(Math.round(most));
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.getByRole("button", { name: "Close map" }).click();
+  await expect(map).toHaveCount(0);
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await expect.poll(async () => (await map.boundingBox())?.width).toBe(420);
+  expect(Number(await page.locator("body").getAttribute("data-over-the-chat"))).toBeLessThanOrEqual(1);
+});
+
 test("beside a panel dragged as wide as it goes, the chat keeps 360px", async ({ page, setReply, signIn }) => {
   const question = "Which companies fix walk-in coolers near 94539?";
   const answer = "Call the first one.";

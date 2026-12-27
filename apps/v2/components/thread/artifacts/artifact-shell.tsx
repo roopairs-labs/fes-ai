@@ -190,15 +190,16 @@ export function EmbeddedPanel({
          context — the inner pane's z-30 never escapes it. While overlaying
          (fullscreen, or over the chat) it must outrank the chat column's
          composer dock (z-10) and the transcript's reveal layer (z-2), or the
-         thread paints straight through the pane. Over the chat it is out of
-         the row, so the chat underneath keeps its width and its place. Its
-         edge then moves across content that is already in place, and it clips
-         without being a scroll box. Otherwise a Tab press in the first moments
-         would scroll the whole page sideways. */
+         thread paints straight through the pane. Beside the chat the pane
+         rides on the edge between the two, and slides in and out with it.
+         Over the chat it is out of the row, so the chat underneath keeps its
+         width and its place. Its edge then moves across content that is
+         already in place, and it clips without being a scroll box. Otherwise a
+         Tab press in the first moments would scroll the whole page sideways. */
       className={cn(
-        "hidden h-full shrink-0 justify-end outline-none md:flex",
-        covers && "absolute inset-y-0 z-20 border-l border-border",
-        covers && (isReplaced ? "left-0 justify-start" : "right-0 overflow-clip"),
+        "hidden h-full shrink-0 outline-none",
+        covers ? "absolute inset-y-0 z-20 border-l border-border md:flex" : "md:block",
+        covers && (isReplaced ? "left-0 justify-start" : "right-0 justify-end overflow-clip"),
         !covers && (overlay ? "z-20" : "relative z-0"),
       )}
     >
