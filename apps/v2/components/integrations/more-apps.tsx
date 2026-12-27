@@ -8,6 +8,7 @@ import {
   type IntegrationItem,
 } from "@/lib/integration-list";
 import { errorText } from "@/lib/integrations-data";
+import { useTeamAccess } from "@/lib/team-context";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CardGroup, GroupHeading } from "./card-group";
 import type { CardActions } from "./integration-card";
@@ -17,7 +18,8 @@ const DESCRIPTION = "We haven't tested these with FES AI yet, so some may not wo
 
 /** Composio's wider catalog, for the page's own search box. With nothing
  *  typed it shows the most used apps. Anything the page already lists is left
- *  out, so an app has one card. */
+ *  out, so an app has one card. A platform admin does find the coming soon
+ *  ones: an app goes live once somebody has tried it for real. */
 export function MoreApps({
   query,
   listed,
@@ -30,7 +32,9 @@ export function MoreApps({
   actions: CardActions;
 }) {
   const { results, error, searching } = useCatalogSearch(query, true);
-  const items = results?.filter((card) => !isListed(card, listed)).map((card) => catalogItem(card));
+  const tester = useTeamAccess()?.platformAdmin === true;
+  const known = tester ? { ...listed, soon: [] } : listed;
+  const items = results?.filter((card) => !isListed(card, known)).map((card) => catalogItem(card));
 
   if (items && items.length > 0) {
     return (
