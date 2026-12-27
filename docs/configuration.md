@@ -138,7 +138,8 @@ All optional, all off by default.
 | Braintrust   | Convex  | `BRAINTRUST_API_KEY`, plus `BRAINTRUST_PROJECT_ID` or `BRAINTRUST_PROJECT_NAME` (default `Whirl`) |
 
 Set `POSTHOG_LLM_PRIVACY_MODE=true` to keep prompt and reply text out of
-PostHog's LLM analytics events.
+PostHog's LLM analytics events. Convex sends these services nothing about a
+locked chat, and never traces an incognito one.
 
 ### The free-tier overload throttle
 

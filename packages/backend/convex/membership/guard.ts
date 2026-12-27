@@ -185,6 +185,20 @@ export async function activeMembershipFor(
 }
 
 /**
+ * A seat keeps the address it was created with. Once its holder uses another
+ * one, that address is free for someone else. A blank one is nobody's.
+ */
+export async function seatStillUses(
+  ctx: DbCtx,
+  seat: Doc<"memberships">,
+  email: string,
+): Promise<boolean> {
+  if (!email) return false;
+  const current = await mirroredPrimaryEmail(ctx, seat.userId);
+  return current === null || current === email;
+}
+
+/**
  * The single writer for active seats. Runs inside the caller's mutation, so
  * the check and the write commit together (Convex mutations are
  * serializable). Reuses only a seat with the same subject in the same
@@ -218,11 +232,14 @@ export async function activateSeat(
       q.eq("workspaceId", seat.workspaceId).eq("email", email),
     )
     .take(100);
-  if (sameEmail.some((row) => row.status === "active" && row.userId !== seat.userId)) {
-    throw appError(
-      "EMAIL_SEAT_TAKEN",
-      "Another account with this email already has a seat in this workspace.",
-    );
+  for (const row of sameEmail) {
+    if (row.status !== "active" || row.userId === seat.userId) continue;
+    if (await seatStillUses(ctx, row, email)) {
+      throw appError(
+        "EMAIL_SEAT_TAKEN",
+        "Another account with this email already has a seat in this workspace.",
+      );
+    }
   }
   const prior = sameEmail.find((row) => row.userId === seat.userId);
   if (prior) {

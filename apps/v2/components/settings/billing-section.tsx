@@ -9,12 +9,15 @@ import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UpgradeDialog } from "@/components/pricing/upgrade-dialog";
+import { useBillingState } from "@/lib/deployment-features";
+import { NO_PAID_PLANS } from "@/lib/free-tier";
 import { findActivePlanProduct, type PlanId } from "@/lib/plan";
 import { showToast } from "@/lib/toasts";
 import { ConfirmDialog } from "../confirm-dialog";
 import { PlanBadge } from "../plan-badge";
 import { SettingsCard, SettingsHeader, SettingsRow } from "./settings-rows";
 import { UsageCard } from "./usage-card";
+import { FreeMessagesCard } from "./usage/free-messages-card";
 
 const dateLabel = (ms: number) =>
   new Date(ms).toLocaleDateString(undefined, {
@@ -23,7 +26,26 @@ const dateLabel = (ms: number) =>
     year: "numeric",
   });
 
+/* Nothing to manage while the deployment sells no plans. */
+function NoPlans() {
+  return (
+    <div className="flex flex-col gap-4">
+      <SettingsCard>
+        <div className="p-4">
+          <div className="text-sm font-medium">Current plan</div>
+          <div className="mt-2 text-lg/6 font-semibold tracking-tight">Free</div>
+          <p className="mt-1.5 text-[13px]/[18px] text-muted-foreground">
+            {NO_PAID_PLANS}
+          </p>
+        </div>
+      </SettingsCard>
+      <FreeMessagesCard />
+    </div>
+  );
+}
+
 export function BillingSection() {
+  const billing = useBillingState();
   const { user, isLoaded } = useUser();
   const { customer, openBillingPortal, cancel, refetch, isLoading } =
     useCustomer();
@@ -87,14 +109,18 @@ export function BillingSection() {
     }
   };
 
-  /* Signed in + no customer yet = Autumn still loading, not a free plan. */
-  const loading = !isLoaded || (!customer && (isLoading || !!user));
+  /* Signed in + no customer yet = Autumn still loading, not a free plan.
+     With billing off it never answers, so nothing waits for it. */
+  const loading =
+    !isLoaded ||
+    billing === "unknown" ||
+    (billing === "on" && !customer && (isLoading || !!user));
 
   return (
     <>
       <SettingsHeader
         title="Billing"
-        description="Your plan, your usage, and the bill."
+        description="Your plan and what you pay."
       />
       {loading ? (
         <SettingsCard>
@@ -117,6 +143,8 @@ export function BillingSection() {
             }
           />
         </SettingsCard>
+      ) : billing === "off" ? (
+        <NoPlans />
       ) : (
         <div className="flex flex-col gap-4">
           <SettingsCard>
@@ -154,7 +182,7 @@ export function BillingSection() {
               description={
                 isPaid
                   ? "Compare plans and switch without leaving FES AI."
-                  : "Unlock more models, larger uploads, and more room to think."
+                  : "Get every model, larger uploads and more usage."
               }
               control={
                 <Button onClick={() => setUpgradeOpen(true)}>
