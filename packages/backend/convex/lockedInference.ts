@@ -275,6 +275,11 @@ function parseBody(raw: unknown) {
     // without the photo.
     body.messages.some(
       (message) => message?.images !== undefined && message?.role !== "user",
+    ) ||
+    // The mark is true or left out. Anything else under that name would be
+    // dropped without a word.
+    body.messages.some(
+      (message) => message?.fromSharedChat !== undefined && message.fromSharedChat !== true,
     )
   ) {
     return null;
