@@ -52,8 +52,10 @@ same `resource` value, so no code change was needed.
 
 - MaintainX's MCP is read only (`mcp:read`). Creating work orders needs its
   REST API (Premium and Enterprise) or the Composio MaintainX toolkit.
-- The gateway reads at most 40 tools per server (`MAX_MCP_TOOLS`). FMX says
-  its MCP mirrors its whole API, so a user may see a subset.
+- Chat shows the model up to 40 of a server's tools with their inputs
+  (`MAX_MCP_TOOLS`), or fewer if they don't fit in 16,000 characters. It names
+  the rest, and the model asks for their inputs when it needs one. FMX says its
+  MCP mirrors its whole API, so expect this there.
 - Custom MCP servers, and so these presets, are a paid feature
   (`startOAuth` and `testConnection` check the plan).
 
