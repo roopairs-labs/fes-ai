@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useMutation } from "convex/react";
 import {
+  IconAlertTriangleFilled,
   IconCircleCheckFilled,
   IconCircleXFilled,
   IconHandStop,
@@ -24,7 +25,8 @@ import { showToast } from "@/lib/toasts";
    the chat so the call can run (after the current reply, if one is still
    being written); denying closes the card, nothing is sent, and the next
    reply is told you said no. Once decided, the card shows what became of
-   the call: it ran, it failed, or it was cancelled or expired. */
+   the call: it ran, it failed, or it was cancelled or expired, with why it
+   didn't run and what to do. */
 
 /** Pretty-print the call's arguments, falling back to the raw text. */
 function formatArguments(raw: string | undefined): string | null {
@@ -36,35 +38,47 @@ function formatArguments(raw: string | undefined): string | null {
   }
 }
 
-function StatusLine({
-  icon,
-  children,
-}: {
+type Status = {
   icon: "check" | "x";
-  children: ReactNode;
-}) {
+  text: string;
+  /** Why it didn't run, and what to do about it. */
+  next?: string;
+};
+
+function StatusLine({ icon, text, next }: Status) {
   return (
-    <p className="mt-2.5 flex min-w-0 items-center gap-1.5 text-[12.5px]/4 font-medium text-muted-foreground">
-      {icon === "check" ? (
-        <IconCircleCheckFilled size={14} className="shrink-0 text-foreground" />
-      ) : (
-        <IconCircleXFilled size={14} className="shrink-0" />
-      )}
-      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
-    </p>
+    <>
+      <p className="mt-2.5 flex min-w-0 items-center gap-1.5 text-[12.5px]/4 font-medium text-muted-foreground">
+        {icon === "check" ? (
+          <IconCircleCheckFilled size={14} className="shrink-0 text-foreground" />
+        ) : (
+          <IconCircleXFilled size={14} className="shrink-0" />
+        )}
+        <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+      </p>
+      {next ? (
+        <p className="mt-1 min-w-0 pl-5 text-[12.5px]/[17px] text-muted-foreground [overflow-wrap:anywhere]">
+          {next}
+        </p>
+      ) : null}
+    </>
   );
 }
 
-function statusFor(phase: MessagePhase): { icon: "check" | "x"; text: string } | null {
+function statusFor(phase: MessagePhase): Status | null {
   switch (phase.outcome) {
     case "executed":
       return { icon: "check", text: "You approved this. It ran." };
     case "failed":
       return { icon: "x", text: "You approved this, but it failed." };
     case "cancelled":
-      return { icon: "x", text: "Cancelled. Nothing was sent." };
+      return { icon: "x", text: "Cancelled. Nothing was sent.", next: phase.reason };
     case "expired":
-      return { icon: "x", text: "Expired. Nothing was sent." };
+      return {
+        icon: "x",
+        text: "Expired. Nothing was sent.",
+        next: "Ask again if you still want it.",
+      };
     case "unknown":
       // Unknown has several causes (a timeout, a provider error, a stop, or
       // access ending), so the copy names none of them.
@@ -140,9 +154,17 @@ export function ApprovalCardView({
           {args}
         </pre>
       )}
-      {status ? (
-        <StatusLine icon={status.icon}>{status.text}</StatusLine>
-      ) : (
+      {/* Always here, so a screen reader hears the answer when it lands. */}
+      <div role="status">{status ? <StatusLine {...status} /> : null}</div>
+      {!status && phase.repeat ? (
+        <p className="mt-2.5 flex min-w-0 items-start gap-1.5 text-[12px]/4 font-medium text-amber-700 dark:text-amber-300">
+          <IconAlertTriangleFilled size={12} className="mt-0.5 shrink-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            You already approved this same action in this chat. Approving it again may run it twice.
+          </span>
+        </p>
+      ) : null}
+      {status ? null : (
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
           <Button size="sm" disabled={busy} onClick={() => onDecide?.("approved")}>
             {busy ? <Spinner /> : "Approve"}
@@ -188,13 +210,6 @@ export function ApprovalCard({
           approvalId: phase.approvalId as Id<"agentApprovals">,
           decision,
         })
-          .then((result) => {
-            if (result.status === "cancelled") {
-              showToast("This request was cancelled because the chat, its agent or the integration changed.");
-            } else if (result.status === "expired") {
-              showToast("This request expired. Ask again.");
-            }
-          })
           .catch((error: unknown) =>
             showToast(errorText(error, "Couldn't record that. Try again.")),
           )
