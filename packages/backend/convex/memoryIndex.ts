@@ -228,7 +228,15 @@ export const getThreadTranscript = internalQuery({
       .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId))
       .collect();
 
+    // An answer to another person's question is about them too, even one that
+    // was asked for again here. So is one with no question above it: theirs was
+    // only a photo, which isn't copied.
+    let copiedQuestion = true;
     return messages
+      .map((message) => {
+        if (message.role === "user") copiedQuestion = Boolean(message.fromSharedChat);
+        return copiedQuestion ? { ...message, fromSharedChat: true } : message;
+      })
       .filter((message) => {
         if (message.content.trim().length === 0) return false;
         // Keep user turns and only assistant turns that finished cleanly.

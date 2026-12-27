@@ -537,3 +537,62 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-63 (fes-ai#162): Someone whose admin turned Orders off can still search. They see products and prices without Request purchase. The search only reads public listings.
 - 2026-12-27 FESA-63 (fes-ai#162): Chats running as an agent don't get the tool yet. An agent only gets tools it was granted, and there is no such grant for this one. If a chat is switched to an agent while a reply is being written, that reply can still search, with typed words only.
 - 2026-12-27 FESA-63 (fes-ai#162): A store that refuses isn't asked again in the same search. Each chat search uses 3 of a person's 12 a minute.
+- 2026-12-27 FESA-44 (fes-ai#342): One screen for everyone. It can't tell whether they left or were removed, or whether anyone is still there, so the words fit all of those. Someone who was the last person in a workspace, which fes-ai#310 makes possible, needs the request form, and it's one press away.
+- 2026-12-27 FESA-34 (fes-ai#341): Nothing here is about someone from another company. fes-ai#300 tests that.
+- 2026-12-27 FESA-34 (fes-ai#341): Two parts of `threads.ts` stay untested. Nothing calls `setModel`, and the code that makes up a name for an unnamed chat never runs for new chats.
+- 2026-12-27 FESA-44 (fes-ai#330): Someone who was turned down can ask again by themselves. The limit of three requests a day was already there.
+- 2026-12-27 FESA-44 (fes-ai#330): A failed sign-out takes the whole screen, because Clerk has already taken the app away by then.
+- 2026-12-27 FESA-44 (fes-ai#291): The form is on the page itself instead of behind two buttons. The invite already says which email to use, so there's nothing to choose first.
+- 2026-12-27 FESA-44 (fes-ai#291): Someone new isn't asked to accept. Making the account from the invite is their yes.
+- 2026-12-27 FESA-44 (fes-ai#291): New people land straight in the workspace, because there's no onboarding yet.
+- 2026-12-27 FESA-57 (fes-ai#290): `by_status` stays for one more release, so this one can be rolled back without building it again. Nothing reads it any more.
+- 2026-12-27 FESA-57 (fes-ai#290): One rare case still starts without a heartbeat: asking for an answer again when the message has no reply at all (`prepareAssistantRetryFromUser`). That function is being reworked separately, so the line goes in there. Until then the check for when it was last written to covers it.
+- 2026-12-27 FESA-17 (fes-ai#286): It says no instead of waiting by itself. People can wait or press Stop, and a chat never locks later on its own.
+- 2026-12-27 FESA-17 (fes-ai#286): Queued messages are never removed for you, because they are words someone typed.
+- 2026-12-27 FESA-33 (fes-ai#280): A copied file keeps the mark after it's edited. Most of its text is still the other person's.
+- 2026-12-27 FESA-33 (fes-ai#280): Files copied before this have no mark. Adding one would mean rewriting stored data.
+- 2026-12-27 FESA-24 (fes-ai#227): Look for the card at the last check, and don't cancel the approval in Retry and edit: the check then holds for every way a card can go away, including ones added later.
+- 2026-12-27 FESA-40 (fes-ai#289): A reply that breaks off says "Stopped", not an error. An error would replace the text the person was reading. The app already does this when the server dies partway.
+- 2026-12-27 FESA-40 (fes-ai#289): The "model stopped responding" message is only for a reply that never started.
+- 2026-12-27 FESA-40 (fes-ai#289): With billing on, a reply that breaks off costs nothing, apart from any web search it made first. The reviewer ran this against a stand-in for the billing service.
+- 2026-12-27 FESA-40 (fes-ai#289): It no longer shows in Settings > Usage, because its cost isn't saved. For someone on their own OpenRouter key that leaves a gap, so a follow-up will save the cost without charging for it.
+- 2026-12-27 FESA-40 (fes-ai#289): A question form counts as the whole reply. If the model breaks off after putting one up, the reply is finished and uses a message, as before. Only a finished reply's form can be answered. The review caught this.
+- 2026-12-27 FESA-22 (fes-ai#359): Two tests at a time per runner, as before. I [tried three and four](https://github.com/roopairs-labs/fes-ai/actions/runs/52109437441). The runners couldn't keep up, and tests ran out of their 30 seconds. With three, 2 of the 5 parts failed. With four, 4 of the 5 did.
+- 2026-12-27 FESA-67 (fes-ai#354): One check has no test of its own: an approval ends when its agent becomes read-only. Any edit to the agent already cancels the approval, and that is tested.
+- 2026-12-27 crew (fes-ai#351): The app itself may show its pages in a frame, rather than nobody. That is the same rule the two frame documents have.
+- 2026-12-27 crew (fes-ai#351): No list of other sites. Nothing in the app, its docs or its connectors is shown inside another site today.
+- 2026-12-27 FESA-61 (fes-ai#346): Long text wraps instead of ending in "…", as it does on the company cards.
+- 2026-12-27 FESA-61 (fes-ai#346): A scatter chart's unit belongs to the side axis. The chart tool has one unit for the whole chart, and the bottom axis is usually another measure. If both are in dollars, the bottom one shows plain numbers and its name says the unit.
+- 2026-12-27 FESA-61 (fes-ai#346): A very long pie total gets smaller so that it stays inside the ring.
+- 2026-12-27 FESA-58 (fes-ai#337): The renewal names nothing, instead of the list the person allowed: we don't save that list, and leaving it out gives the same result. The official MCP client doesn't send one by default either.
+- 2026-12-27 FESA-58 (fes-ai#337): Its own PR: renewals did this before fes-ai#307 as well. The two can merge in either order.
+- 2026-12-27 FESA-43 (fes-ai#323): Nothing is saved when the app can't be reached. Saving the key and marking it unchecked was the other choice. Limble's key window on the same page already saves nothing until the keys work.
+- 2026-12-27 FESA-43 (fes-ai#323): An app that accepts the key but lists no tools counts as not connected. Every listing has tools, so chats could do nothing with that key.
+- 2026-12-27 FESA-18 (fes-ai#321): 11.16.1, not 13.0.0: it's the smallest step that has the fixes. The later versions change a lot more, and nothing in them is needed here.
+- 2026-12-27 FESA-21 (fes-ai#320): The locked chat web route comes with the next PR. It needs the tests to be able to call web routes, which is part of that work. The check it relies on, `turnPreflight`, is covered here.
+- 2026-12-27 FESA-33 (fes-ai#317): An answer with no question above it counts as the other person's. That happens when a shared chat starts with only a photo, because the photo isn't copied. If you continue a chat of your own that starts that way, its first answer isn't saved from the copy, only from the original.
+- 2026-12-27 FESA-20 (fes-ai#313): 24 hours, as our README promises. It's also the longest that RFC 9309, the robots.txt standard, recommends.
+- 2026-12-27 FESA-20 (fes-ai#313): A change in a site's robots.txt can take a day to reach us. To stop asking a site sooner, switch its source off in `fes/locatorConfig.ts`.
+- 2026-12-27 FESA-20 (fes-ai#313): An error or an HTML page in the file's place isn't kept. Otherwise a short block could make us ask faster than the site wants for a whole day.
+- 2026-12-27 FESA-58 (fes-ai#307): The MCP server's own list comes first: the [MCP spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#scope-selection-strategy) says so.
+- 2026-12-27 FESA-58 (fes-ai#307): A server without a list still gets the full one: the spec would ask for nothing by name then, and let the sign-in service choose. VS Code and the official Python and Rust kits use the full list instead, and so did FES AI until now. Python's plans to stop in its version 3.
+- 2026-12-27 FESA-58 (fes-ai#307): What a server says when it turns down a first request isn't used yet: the spec puts that before the list. It takes one more request, and only 1 of the 102 servers names different permissions there, so it's a separate change.
+- 2026-12-27 FESA-20 (fes-ai#302): One abort for each request. In Convex a second `abort()` on the same controller ends the whole action (`docs/fes/cloud/connector-reliability.md`).
+- 2026-12-27 FESA-20 (fes-ai#302): At the time limit, the abort still carries no reason of its own, so code that tells a time limit from a stop keeps working.
+- 2026-12-27 FESA-20 (fes-ai#302): `callOutbound` does this for every caller, so a new call through it needs nothing extra.
+- 2026-12-27 FESA-59 (fes-ai#301): Chat is told not to try the integration again in the same reply, because it stays out until the next one. The old message marked a second try as safe.
+- 2026-12-27 FESA-59 (fes-ai#301): The line above the reply still says "Couldn't reach Tracker". That is true in both cases, so I left it.
+- 2026-12-27 FESA-59 (fes-ai#301): Live pages and charts that read from an integration would still say "isn't connected right now". Nobody can run into that today, because no integration tool is on the list of reads they are allowed to make.
+- 2026-12-27 FESA-59 (fes-ai#301): `connector-reliability.md` still lists this as open. fes-ai#232 rewrites that list, so I'll update it once that has merged.
+- 2026-12-27 FESA-48 (fes-ai#295): "Toggle header row" is gone from the table's buttons. A Markdown table always has a header row, so a table without one could never be saved that way.
+- 2026-12-27 FESA-48 (fes-ai#295): A blank row added above the header becomes the header. The alternative was to move someone's rows around.
+- 2026-12-27 FESA-48 (fes-ai#295): A column gets one alignment: its header's, or else the one most of its cells have. Markdown can't align a single cell.
+- 2026-12-27 FESA-54 (fes-ai#246): Someone who is removed by hand has to be invited again to come back, even if an invite was sent after their deletion. That's how removing any other member works.
+- 2026-12-27 FESA-58 (fes-ai#241): A server without tools is amber: it answers, so red would be wrong, but a chat can't do anything with it yet.
+- 2026-12-27 FESA-58 (fes-ai#241): One refused call doesn't mark the server: the chat reached it. A refused key, a timeout or a lost connection still does.
+- 2026-12-27 FESA-58 (fes-ai#241): "Set it up again without OAuth" replaces "Add it again with Headers": the sentence also shows in the console, where nothing is called Headers.
+- 2026-12-27 FESA-58 (fes-ai#241): Typed keys are compared on the server, not in the page: that way it also works in tabs opened before this release.
+- 2026-12-27 FESA-58 (fes-ai#241): The newest MCP version only gets a message here: supporting it is a separate change.
+- 2026-12-27 FESA-17 (fes-ai#200): Closing the tab halfway through a reply still costs the whole reply, because the model writes to the end and is paid for it. Stop costs nothing if it reaches the model before the answer is done, because the price only comes with the end of an answer. If the model finishes anyway, that answer is paid for, so it is charged once.
+- 2026-12-27 FESA-17 (fes-ai#200): The key is new for each run, not the attempt's id. One attempt can be sent twice, and then both answers are paid for.
+- 2026-12-27 FESA-17 (fes-ai#200): A reply on someone's own OpenRouter key still counts against their plan, as in normal chats. Whether it should is a separate question.

@@ -14,6 +14,7 @@ import { answerModel, setReply } from "./model";
 import { createPerson, deleteAccount } from "./people";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
+import { answerWeather } from "./weather";
 
 /* Everything outside this machine, as far as the app can tell. The backend
    sends each request a function makes through here. A site in this list gets
@@ -24,7 +25,9 @@ type Answer = (request: Request) => Response | Promise<Response>;
 
 const SITES: Record<string, Answer> = {
   [CLERK_HOST]: answerClerk,
+  "api.open-meteo.com": answerWeather,
   "fes.directory": answerDirectory,
+  "geocoding-api.open-meteo.com": answerWeather,
   "mcp.limblecmms.com": answerLimble,
   "openrouter.ai": answerModel,
   "mcp.zinc.com": answerStores,

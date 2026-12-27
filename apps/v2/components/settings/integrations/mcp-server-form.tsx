@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { IconCheck, IconPlug, IconPlus, IconTrash } from "@tabler/icons-react";
+import { IconPlug, IconPlus, IconTrash } from "@tabler/icons-react";
 
 import { ChoiceCapsules } from "@/components/settings/choice-capsules";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,8 @@ import type {
   TestConnectionResult,
 } from "@/lib/mcp-servers";
 import { Spinner } from "@/components/ui/spinner";
+
+import { ConnectionResult } from "./connection-result";
 
 type HeaderRow = { key: string; value: string };
 
@@ -139,7 +141,7 @@ export function McpServerForm({
       if (turn.current === started) setResult(tested);
     } catch (error) {
       if (turn.current === started) {
-        setResult(failure(error, "Connection failed."));
+        setResult(failure(error, "Couldn't run the test. Try again."));
       }
     } finally {
       setTesting(false);
@@ -295,43 +297,7 @@ export function McpServerForm({
         </div>
       )}
 
-      {result && (
-        <div
-          role={result.ok ? "status" : "alert"}
-          className={`flex items-start gap-2 rounded-lg px-3 py-2 text-[12.5px] ${
-            result.ok
-              ? "bg-emerald-500/[0.08] text-emerald-700 dark:bg-emerald-400/[0.1] dark:text-emerald-300"
-              : "bg-destructive/[0.08] text-destructive"
-          }`}
-        >
-          {result.ok ? (
-            <>
-              <IconCheck size={15} stroke={2.25} className="mt-px shrink-0" />
-              {/* Tool names and server errors are both arbitrary strings —
-                  they wrap inside the banner rather than widening it. */}
-              <span className="min-w-0 break-words">
-                Connected · {result.toolCount}{" "}
-                {result.toolCount === 1 ? "tool" : "tools"}
-                {result.tools.length > 0 && (
-                  <span className="opacity-70">
-                    {" "}
-                    (
-                    {result.tools
-                      .slice(0, 6)
-                      .map((tool) => tool.name)
-                      .join(", ")}
-                    {result.tools.length > 6 ? ", …" : ""})
-                  </span>
-                )}
-              </span>
-            </>
-          ) : (
-            <span className="min-w-0 break-words">
-              {result.error ?? "Couldn't connect."}
-            </span>
-          )}
-        </div>
-      )}
+      {result && <ConnectionResult result={result} />}
 
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
