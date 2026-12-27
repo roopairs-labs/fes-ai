@@ -414,6 +414,7 @@ export const removeServer = mutation({
     const userId = await requireUserId(ctx);
     const row = await ctx.db.get(id);
     if (!row || row.userId !== userId) throw new ConvexError(SERVER_GONE_MESSAGE);
+    await closeOAuthFlows(ctx, id);
     await removeRowWithProviderCleanup(ctx, row, false);
     return null;
   },

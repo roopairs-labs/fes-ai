@@ -9,8 +9,9 @@ import { publicFunctions } from "./lib/surface";
    signed-in people with no seat. Every public function is called with
    arguments aimed at that member's rows. What a workspace shares, and what
    its admins may change, is listed here; anything else that shows or
-   changes a row the caller doesn't own fails. Callers seated in another
-   workspace are covered in tests/isolation. */
+   changes a row the caller doesn't own, or schedules a job or sends a
+   request about that member, fails. Callers seated in another workspace
+   are in tests/isolation. */
 
 const CALLERS: Record<AccessMode, readonly ActorName[]> = {
   invite_only: ["member", "admin", "owner"],
@@ -34,11 +35,18 @@ const LOGGED = "workspaceEvents: added (names the victim)";
 const SHARED: Readonly<Record<string, Shared>> = {
   // The workspace log of orders and service requests.
   "procurement:listOrders": { by: COWORKERS, sees: "purchaseOrders" },
+  "procurement:orderById": { by: COWORKERS, sees: "purchaseOrders" },
   "serviceRequests/requests:get": { by: COWORKERS, sees: "serviceRequests" },
   "serviceRequests/requests:list": { by: COWORKERS, sees: "serviceRequests" },
+  "serviceRequests/requests:listPage": { by: COWORKERS, sees: "serviceRequests" },
+  // Who is in the workspace, and which modules each may use. Inviting someone
+  // who is already in it is refused, naming the address that was typed.
+  "membership/members:list": { by: COWORKERS, sees: "people" },
+  "membership/invites:create": { by: ["owner"], sees: "people" },
+  "workspaceModules:setMember": { by: ADMINS, changes: ["workspaceModules: changed", LOGGED] },
   // What owners and admins do to other people's rows (roles.test.ts).
   "membership/invites:copyLink": { by: ADMINS, changes: ["inviteLinks: added (names the victim)"] },
-  "membership/invites:list": { by: ADMINS, sees: "invites" },
+  "membership/invites:list": { by: ADMINS, sees: "people" },
   "membership/invites:resend": { by: ADMINS, changes: ["invites: changed"] },
   "membership/invites:revoke": { by: ADMINS, changes: ["invites: changed"] },
   "membership/invites:setRole": { by: ["owner"], changes: ["invites: changed"] },
@@ -47,7 +55,8 @@ const SHARED: Readonly<Record<string, Shared>> = {
   "membership/workspaceSettings:rename": { by: ADMINS, changes: ["workspaces: changed"] },
   "procurement:transition": { by: ADMINS, changes: ["purchaseOrders: changed"] },
   "serviceRequests/requests:cancel": { by: ADMINS, changes: ["serviceRequests: changed"] },
-  // The caller's own access request.
+  // The workspace the caller used to be in, and their own access request.
+  "membership/access:me": { by: ["removed"], sees: "workspaces" },
   "membership/access:requestAccess": { by: ["pending"], changes: ["accessRequests: changed"] },
   // Product-wide settings.
   "deployment:current": { by: "anyone", sees: "deployment" },
@@ -76,6 +85,7 @@ for (const mode of ["invite_only", "public"] as const) {
             const touched = result.changed.filter((line) => touchesSeeded(line) && !shared.changes?.includes(line));
             if (seen.length) wrong.push(`${entry.key} shows ${seen.join(", ")}`);
             if (touched.length) wrong.push(`${entry.key} did ${touched.join("; ")}`);
+            for (const sent of result.aboutVictim) wrong.push(`${entry.key} sent ${sent.slice(0, 200)}`);
           }
           expect(wrong).toEqual([]);
         }, 60_000);

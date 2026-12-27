@@ -1,5 +1,6 @@
-import posthog from "posthog-js";
+import type { PostHog } from "posthog-js";
 
+import { onDemand } from "./on-demand";
 import { redactCaptureResult, redactLogRecord } from "./telemetry";
 
 const projectToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
@@ -66,10 +67,13 @@ export type AnalyticsEvent = Exclude<
   TopicEvent
 >;
 
-export function initializePostHog() {
-  if (!projectToken || posthog.__loaded) return;
-
-  posthog.init(projectToken, {
+/* PostHog weighs 72 KB and nobody waits for it, so it loads once the page is
+   up. What happens before that keeps its own time and address, and is sent
+   when it arrives. */
+const library = onDemand(async () => {
+  await pageLoaded();
+  const { default: posthog } = await import("posthog-js");
+  posthog.init(projectToken!, {
     api_host: host,
     defaults: "2026-05-30",
     capture_exceptions: true,
@@ -88,18 +92,82 @@ export function initializePostHog() {
     before_send: (event) => redactCaptureResult(event),
     logs: { beforeSend: redactLogRecord },
   });
+  for (const kind of ERROR_EVENTS) window.removeEventListener(kind, keepError);
+  return posthog;
+});
+
+function pageLoaded(): Promise<void> {
+  return new Promise((resolve) => {
+    if (document.readyState === "complete") resolve();
+    else window.addEventListener("load", () => resolve(), { once: true });
+  });
+}
+
+/** Calls `report` with PostHog, now or as soon as it's in, in the order asked.
+ *  Does nothing without a project token. */
+export function withPostHog(report: (posthog: PostHog) => void) {
+  if (!projectToken) return;
+  const posthog = library.current();
+  if (!posthog) {
+    library.load().then(report).catch(() => {});
+    return;
+  }
+  try {
+    report(posthog);
+  } catch {
+    // Analytics must never affect the interaction that emitted the event.
+  }
+}
+
+/** The page someone is on, under the names PostHog gives it. */
+function currentPage() {
+  return {
+    $current_url: location.href.split("#")[0],
+    $host: location.host,
+    $pathname: location.pathname,
+  };
+}
+
+/* PostHog watches for errors itself once it's in. One from before that waits
+   for it here. A page that keeps failing sends only the first few. */
+const ERROR_EVENTS = ["error", "unhandledrejection"] as const;
+const MOST_EARLY_ERRORS = 10;
+let earlyErrors = 0;
+
+function keepError(event: ErrorEvent | PromiseRejectionEvent) {
+  if (++earlyErrors > MOST_EARLY_ERRORS) return;
+  const page = currentPage();
+  const error = "reason" in event ? event.reason : (event.error ?? event.message);
+  withPostHog((posthog) => posthog.captureException(error, page));
+}
+
+export function initializePostHog() {
+  if (!projectToken) return;
+  for (const kind of ERROR_EVENTS) window.addEventListener(kind, keepError);
+  const landing = currentPage();
+  const timestamp = new Date();
+  withPostHog((posthog) => {
+    // PostHog counts the page it finds, and someone quick has moved on by then.
+    if (location.pathname !== landing.$pathname) {
+      posthog.capture("$pageview", landing, { timestamp });
+    }
+  });
 }
 
 export function captureEvent(
   event: AnalyticsEvent,
   properties?: Record<string, unknown>,
 ) {
-  if (!posthog.__loaded) return;
-  try {
-    posthog.capture(event, properties);
-  } catch {
-    // Analytics must never affect the interaction that emitted the event.
+  if (!projectToken) return;
+  if (library.current()) {
+    withPostHog((posthog) => posthog.capture(event, properties));
+    return;
   }
+  const page = currentPage();
+  const timestamp = new Date();
+  withPostHog((posthog) =>
+    posthog.capture(event, { ...page, ...properties }, { timestamp }),
+  );
 }
 
 /* Surfaces that mount more than once per visit — a paywall the user opens,

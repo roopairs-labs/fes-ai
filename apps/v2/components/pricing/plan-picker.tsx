@@ -3,12 +3,12 @@
 import { useMemo, useState } from "react";
 import { useUser } from "@clerk/nextjs";
 import { IconCheck } from "@tabler/icons-react";
-import { useCustomer, usePricingTable } from "autumn-js/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCustomer, usePricingTable } from "@/lib/billing";
 import { billingAnswer, chargeCard, UnconfirmedError } from "@/lib/billing-answer";
 import { captureCheckoutStarted } from "@/lib/funnel";
 import { findActivePlanProduct } from "@/lib/plan";
