@@ -133,7 +133,7 @@ async function peopleLeft(ctx: QueryCtx, workspaceId: Id<"workspaces">) {
     if (await isAccountDeleted(ctx, seat.userId)) continue;
     people.push({
       membershipId: seat._id,
-      name: (await mirroredName(ctx, seat.userId)) ?? seat.name ?? null,
+      name: plainLine((await mirroredName(ctx, seat.userId)) ?? seat.name ?? "") || null,
       email: await displayEmailFor(ctx, seat.userId, seat.email),
       role: seat.role,
     });
@@ -156,7 +156,7 @@ export const listWithoutOwnerPage = query({
     const checked = await Promise.all(
       result.page.map(async ({ _id: workspaceId, name }) => ({
         workspaceId,
-        name,
+        name: plainLine(name),
         people: (await hasOwner(ctx, workspaceId)) ? [] : await peopleLeft(ctx, workspaceId),
       })),
     );

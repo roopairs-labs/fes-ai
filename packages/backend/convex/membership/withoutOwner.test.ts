@@ -127,6 +127,20 @@ describe("a workspace that lost its only owner", () => {
     expect(await picker(t)).toEqual([{ name: "Not Joined", hasOwner: false, ownerEmail: null, memberCount: 0 }]);
   });
 
+  test("names from before they were kept as one plain line are cleaned here", async () => {
+    const t = setup();
+    const { seats } = await seedWorkspace(t, "Acme \u202EHVAC", [["ann", "owner"], ["bob", "admin"], ["cat", "member"]]);
+    await mirror(t, "bob", "bob@acme.test", "Bob Lee");
+    await t.run(async (ctx) => {
+      const bob = await ctx.db.query("clerkUsers").withIndex("by_subject", (q) => q.eq("subject", "bob")).unique();
+      await ctx.db.patch(bob!._id, { name: "Bob\u202E Lee" });
+      await ctx.db.patch(seats.cat!, { name: "\u2067Cat Ito" });
+    });
+    await deleteAccount(t, "ann");
+    const [acme] = await listed(t);
+    expect(acme).toMatchObject({ name: "Acme HVAC", people: [{ name: "Bob Lee" }, { name: "Cat Ito" }] });
+  });
+
   test("lists its first 50 people, admins before members", async () => {
     const t = setup();
     const crowd = Array.from({ length: 50 }, (_, i): [string, "member"] => [`member${i}`, "member"]);
