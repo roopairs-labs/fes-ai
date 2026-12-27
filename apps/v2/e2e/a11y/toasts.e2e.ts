@@ -90,6 +90,8 @@ test("a click on Undo that moves no focus leaves it in the message box", async (
    none. */
 
 test("F6 goes to the newest toast and back, and Undo keeps only its own chat", async ({ page, startChat }) => {
+  /* Two chats and two more tabs take most of the usual 30 seconds. */
+  test.slow();
   await startChat(COOLER);
   const cooler = await openElsewhere(page);
   await startChat(ICE);
