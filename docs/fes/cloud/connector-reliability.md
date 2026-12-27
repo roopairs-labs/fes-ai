@@ -4,19 +4,18 @@ Every request the backend sends to someone else's server: how long it may take, 
 
 ## Where it stands
 
-**Already bounded:** FES Directory, the manufacturer locators, integrations (signing in, listing and calling tools), chat replies, pictures asked for in a chat reply, locked chats, shortening a long chat and store search.
+**Already bounded:** FES Directory, the manufacturer locators, weather, integrations (signing in, listing and calling tools), chat replies, pictures asked for in a chat reply, locked chats, shortening a long chat and store search.
 
 **Still open, in the order they will be closed:**
 
-1. **A tool that hangs, weather first.** Neither weather request has a time limit, and weather is on in every chat. With a silent weather server, a reply in the browser was still waiting after 135 seconds. The chat's own two-minute limit doesn't end it: the AI SDK (7.0.22) only acts on that limit when the next piece of the reply arrives, and none does while a tool hangs.
-2. **What the model hears about a skipped integration.** When a sign-in can't be renewed in time, the integration sits that reply out. The model is then told it isn't connected, which is wrong.
-3. **Composio.** No request has a time limit, so a silent answer leaves the connect window waiting. fes-ai#74 gives the connection requests 20 seconds. The admin console's requests still need one.
-4. **Dictation, and pictures from the Image model.** No time limit. A dropped connection during dictation reads as a general server error, and a picture can keep loading until Convex ends the action.
-5. **Calls that are off until a key is set.** Web search, the page reader, memory, email and analytics.
+1. **What the model hears about a skipped integration.** When a sign-in can't be renewed in time, the integration sits that reply out. The model is then told it isn't connected, which is wrong.
+2. **Composio in the admin console.** Its requests have no time limit yet. The requests for connecting an app stop after 20 seconds.
+3. **Dictation, and pictures from the Image model.** No time limit. A dropped connection during dictation reads as a general server error, and a picture can keep loading until Convex ends the action.
+4. **Calls that are off until a key is set.** Web search, the page reader, memory, email and analytics. The chat tools among them come first, because a tool that hangs holds the whole reply. The chat's own two-minute limit doesn't end it: the AI SDK (7.0.22) only acts on that limit when the next piece of the reply arrives, and none does while a tool hangs. Before weather had a time limit, a silent weather server kept a reply in the browser waiting for more than 135 seconds.
 
 ## Rules for a new call
 
-1. **Give it a time limit with `callOutbound`** (`outbound/call.ts`). The limit covers every round trip, reading every body, and the second try. When the call is over, it ends the request too, so nothing more is downloaded. If a chat reply is waiting for the call, pass the reply's `signal` too, so Stop ends it.
+1. **Give it a time limit with `callOutbound`** (`outbound/call.ts`). The limit covers every round trip, reading every body, and the second try. When the call is over, it ends the request too, so nothing more is downloaded. If a chat reply is waiting for the call, pass the reply's `signal` too, so Stop ends it. Without the signal, Stop only changes the screen: the reply's job keeps running until the call ends. Convex runs a fixed number of scheduled jobs at once ([8 on its Free and Starter plans, 256 on Professional](https://docs.convex.dev/production/state/limits)). When all of those places are taken, everyone's replies wait.
 2. **Read the body inside the call.** A server can send its headers and then go quiet.
 3. **Ask for a second try only when sending the request twice is harmless.** Reads qualify. A tool call on a custom integration, a sign-in code, an order and a charge do not.
 4. **Try again after** a dropped connection, a cut-off answer, a 408 or a 5xx. **Not after** any other 4xx.
@@ -37,7 +36,7 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 | FES Directory lookups in chat and the company panel (`fes/client.ts`) | 10 s for the whole lookup, with another 30 s limit around it in chat | Once, after a dropped or cut-off answer, a 408 or a 5xx | A 429 is not repeated. A repeat within one reply reuses the first answer | A plain sentence: couldn't reach it, took too long, had a problem, or busy |
 | City against ZIP check (`fes/placeCheck.ts`) | 3 s | No | None | The check is skipped and the lookup goes ahead |
 | Manufacturer locators (`fes/locator.ts`, `packages/connectors`) | 15 s a request, 45 s a lookup | No | One request per host every 2 s across all chats, robots.txt, `Retry-After` within one lookup, 24 h cache | That source reads "could not be reached". The others still show |
-| Weather (`inference/openMeteo.ts`) | **None** | No | None | The model gets a bare status code. A silent server leaves the reply hanging |
+| Weather (`inference/openMeteo.ts`) | 8 s to find the place, then 8 s for the forecast | Once, after a dropped or cut-off answer, a 408 or a 5xx | A 429 is not repeated. No cache | The model is told the weather service isn't working, and not to guess. No card shows |
 | Chat replies (`inference/stream.ts`) | Ends after 120 s of silence from the model. A tool that hangs is not covered | Model retries | Follows the provider's retry headers | "The model stopped responding, so I ended this reply instead of leaving you waiting." |
 | Repair of an empty reply (`inference/replyRepair.ts`) | 60 s for each repair, retries included | Model retries | None | The reply ends with the provider's error |
 | Locked chats (`lockedInference.ts`) | 5 min for the reply | Model retries | None | "This reply took too much time. FES AI stopped it." |
@@ -60,8 +59,8 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 | Calling an integration's tool (`inference/mcp.ts`) | 8 s with the handshake | Never. It may already have acted | Answers over 4 MiB are not read | Says whether the call failed, or was sent and can't be confirmed |
 | Finding and registering with a sign-in server (`inference/mcpOAuth.ts`) | 8 s each | No | Answers over 1 MiB are not read | The connect window closes, and a sentence says why |
 | Sign-in token, first and renewed (`inference/mcpOAuth.ts`) | 15 s | Never. A code works once, and a renewal may already have replaced the token | Answers over 1 MiB are not read | A renewal sits this use out and is tried on the next one. Someone connecting reads "Try connecting again. The server didn't finish this sign-in." |
-| Composio connections (`connectors/composioApi.ts`) | **None**, or 20 s once fes-ai#74 merges | Setup after 10 s, 1 min and 5 min. Cleanup after 30 s, 2 min and 10 min | A 429 counts as worth trying again in both | "Couldn't reach Composio. Try again in a moment." |
-| Daily refresh of the app list (`connectors/sync.ts`) | **None**, or 20 s a request once fes-ai#74 merges | The next day, or when someone opens Settings > Connectors and the list is over a day old | None | The last good list stays |
+| Composio connections (`connectors/composioApi.ts`) | 20 s | Setup after 10 s, 1 min and 5 min. Cleanup after 30 s, 2 min and 10 min | A 429 counts as worth trying again in both | "Couldn't reach Composio. Try again in a moment." |
+| Daily refresh of the app list (`connectors/sync.ts`) | 20 s a request | The next day, or when someone opens Settings > Connectors and the list is over a day old | None | The last good list stays |
 | Composio extensions in the admin console (`composio.ts`) | **None** | No | None | An error in the console. A failed add is undone |
 
 ### Off until a key is set

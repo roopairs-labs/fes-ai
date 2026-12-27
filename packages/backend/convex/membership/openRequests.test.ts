@@ -79,7 +79,10 @@ beforeEach(() => {
   vi.stubEnv("FES_ACCESS_MODE", "invite_only");
   vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "staff");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 test("joining by invite closes the request they had open, and leaves an earlier refusal alone", async () => {
   const { t, sam, staff } = await start();
@@ -97,6 +100,26 @@ test("joining by invite closes the request they had open, and leaves an earlier 
   expect(await staff.query(listRequests, { status: "denied" })).toMatchObject([{ requestId: refused.requestId }]);
 });
 
+test("a request that closes by joining has the date they joined, and nobody's name on the decision", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const { t, sam } = await start();
+  const { requestId } = await sam.mutation(requestAccess, { name: "Sam" });
+  vi.advanceTimersByTime(3 * 86_400_000);
+  await joinByInvite(t);
+
+  const closed = await t.run((ctx) => ctx.db.get(requestId));
+  expect(closed).toMatchObject({ status: "approved", decidedAt: Date.now() });
+  expect(closed).not.toHaveProperty("decidedBy");
+});
+
+test("becoming one of our own staff closes theirs too", async () => {
+  const { t, sam } = await start();
+  await sam.mutation(requestAccess, { name: "Sam" });
+  vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "staff,sam");
+  await t.mutation(internal.membership.members.bootstrapOwner, { userId: "sam", email: "sam@team.test" });
+  expect(await waiting(t)).toEqual([]);
+});
+
 test("after their access ends, only asking again puts them back on the list", async () => {
   const { t, sam } = await start();
   const first = await sam.mutation(requestAccess, { name: "Sam", company: "Acme HVAC" });
@@ -108,6 +131,36 @@ test("after their access ends, only asking again puts them back on the list", as
   expect(again.requestId).not.toBe(first.requestId);
   expect(await waiting(t)).toEqual(["Sam"]);
   expect((await sam.query(me, {})).pendingRequest).toMatchObject({ status: "pending" });
+});
+
+test("coming back to a workspace closes what they asked for in between", async () => {
+  const { t, sam } = await start();
+  await joinByInvite(t);
+  await removeSam(t);
+  await sam.mutation(requestAccess, { name: "Sam" });
+  expect(await waiting(t)).toEqual(["Sam"]);
+
+  await joinByInvite(t);
+  expect(await waiting(t)).toEqual([]);
+});
+
+test("letting them in through one request closes the other one they had open", async () => {
+  const { t, staff } = await start();
+  // Before a request followed its owner to a new address, each address could have one.
+  const [older, newer] = await t.run(async (ctx) => {
+    const request = { userId: "sam", name: "Sam", status: "pending" as const, createdAt: Date.now() };
+    return [
+      await ctx.db.insert("accessRequests", { ...request, email: "sam@old.test" }),
+      await ctx.db.insert("accessRequests", { ...request, email: "sam@team.test" }),
+    ];
+  });
+  await staff.mutation(decideRequest, { requestId: newer, decision: "approve" });
+
+  expect(await t.run((ctx) => Promise.all([ctx.db.get(older), ctx.db.get(newer)]))).toMatchObject([
+    { status: "approved", decidedAt: expect.any(Number) },
+    { status: "approved", decidedAt: expect.any(Number), decidedBy: "staff" },
+  ]);
+  expect(await t.run((ctx) => ctx.db.get(older))).not.toHaveProperty("decidedBy");
 });
 
 test("asked again from another address, then joined with the one refused before: the refusal doesn't come back", async () => {
@@ -122,6 +175,19 @@ test("asked again from another address, then joined with the one refused before:
   await removeSam(t);
 
   expect((await sam.query(me, {})).pendingRequest).toMatchObject({ status: "approved" });
+});
+
+test("a refusal stays with the address it was for, so someone who joined with another can ask again later", async () => {
+  const { t, sam, staff } = await start();
+  await samUses(t, "sam@home.test");
+  const refused = await sam.mutation(requestAccess, { name: "Sam" });
+  await staff.mutation(decideRequest, { requestId: refused.requestId, decision: "deny" });
+  await samUses(t, "sam@team.test");
+
+  await joinByInvite(t);
+  await removeSam(t);
+
+  expect((await sam.query(me, {})).pendingRequest).toBeNull();
 });
 
 test("a seat with no address on file, which our own staff can have, leaves the request's address alone", async () => {
