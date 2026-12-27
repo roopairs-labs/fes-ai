@@ -11,7 +11,7 @@ import { clerkScript } from "./clerk-browser";
 import { answerDirectory } from "./directory";
 import { answerLimble } from "./limble";
 import { answerModel, setReply } from "./model";
-import { createPerson, deleteAccount, type Person } from "./people";
+import { createPerson, deleteAccount } from "./people";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
 import { answerWeather } from "./weather";
@@ -22,6 +22,9 @@ import { answerWeather } from "./weather";
    reaches a real service. */
 
 type Answer = (request: Request) => Response | Promise<Response>;
+
+/** Everyone a test has made, by address, for the sign-in form. */
+const people = new Map<string, Awaited<ReturnType<typeof createPerson>>>();
 
 const SITES: Record<string, Answer> = {
   [CLERK_HOST]: answerClerk,
@@ -79,8 +82,6 @@ export async function startOutside(folder: string): Promise<{ certificate: strin
   await new Promise<void>((ready, failed) => proxy.once("error", failed).listen(Number(port), hostname, ready));
   return { certificate };
 }
-
-const people = new Map<string, Person>();
 
 /** What the page in place of Clerk's script needs, and what a test sets up. */
 async function answerPageOrTest(request: Request): Promise<Response> {

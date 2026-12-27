@@ -115,8 +115,8 @@ function clerkInPage(outside: string, cookie: string) {
     ...signedOut,
     loaded: false,
     __internal_lastEmittedResources: signedOut,
-    async load({ routerPush }: { routerPush: typeof goTo }) {
-      goTo = routerPush;
+    async load({ routerPush }: { routerPush?: typeof goTo } = {}) {
+      if (routerPush) goTo = routerPush;
       const person = await whoIsHere();
       clerk.loaded = true;
       show(person ? signedIn(person) : signedOut);
