@@ -1,17 +1,19 @@
 #!/usr/bin/env bun
-/* Counts the reply streams nothing reads any more, and deletes them when
-   asked. convex/streamCleanup.ts says which those are.
+/* Counts stored data nothing reads any more, and clears it when asked.
+   convex/unusedData.ts says what that is.
 
-     bun scripts/old-streams.ts                  count, change nothing
-     bun scripts/old-streams.ts --clear locked   delete the ones in locked chats
-     bun scripts/old-streams.ts --clear all      delete those, and the ones no
-                                                 reply names
+     bun scripts/unused-data.ts                  count, change nothing
+     bun scripts/unused-data.ts --clear locked   clear it in locked chats
+     bun scripts/unused-data.ts --clear all      clear that, and the reply
+                                                 streams no reply names
 
    Anything else, such as --prod, goes to `convex run`. The count uses its
-   read-only inline queries, so it works before streamCleanup.ts is deployed.
+   read-only inline queries, so it works before unusedData.ts is deployed.
    It fetches ids, never text. */
 
 import { join } from "node:path";
+
+import { LOCKED_THREAD_TITLE } from "../convex/lockedThreads";
 
 const flags = process.argv.slice(2);
 const at = flags.indexOf("--clear");
@@ -21,8 +23,10 @@ if (clear !== null && clear !== "locked" && clear !== "all") {
   process.exit(2);
 }
 
-/** Streams one call deletes. */
+/** Ids one call takes. */
 const BATCH = 200;
+const batches = (ids: string[]) =>
+  Array.from({ length: Math.ceil(ids.length / BATCH) }, (_, n) => ids.slice(n * BATCH, (n + 1) * BATCH));
 
 async function convexRun<T>(...args: string[]): Promise<T> {
   const run = Bun.spawn(["bunx", "convex", "run", ...flags, ...args], {
@@ -35,7 +39,7 @@ async function convexRun<T>(...args: string[]): Promise<T> {
 }
 
 /** Runs a query over a whole table. `rows` is the query, `pick` what to
- *  return for one row. */
+ *  return for one row, or null to leave it out. */
 async function readAll<T>(rows: string, pick: string, ...args: string[]): Promise<T[]> {
   const found: T[] = [];
   let cursor: string | null = null;
@@ -47,7 +51,7 @@ async function readAll<T>(rows: string, pick: string, ...args: string[]): Promis
           .paginate({ cursor: ${JSON.stringify(cursor)}, numItems: 500, maximumBytesRead: 4194304 });
         const picked = [];
         for (const row of page) picked.push(${pick});
-        return { picked, isDone, continueCursor };
+        return { picked: picked.filter((one) => one !== null), isDone, continueCursor };
       } })`,
       ...args,
     );
@@ -64,26 +68,41 @@ const named = await readAll<{ streamId: string; lockedChat: string | null }>(
   'query("messages").withIndex("by_stream_id", (q) => q.gt("streamId", ""))',
   "{ streamId: row.streamId, lockedChat: (await ctx.db.get(row.threadId))?.lock ? row.threadId : null }",
 );
+const lockedChats = await readAll<{ id: string; name: boolean; summary: boolean }>(
+  'query("threads")',
+  `!row.lock ? null : {
+    id: row._id,
+    name: row.title !== ${JSON.stringify(LOCKED_THREAD_TITLE)},
+    summary: row.compactionSummary !== undefined ||
+      (await ctx.db.query("threadCompaction").withIndex("by_thread", (q) => q.eq("threadId", row._id)).first()) !== null,
+  }`,
+);
 
 const chatOf = new Map(named.map(({ streamId, lockedChat }) => [streamId, lockedChat]));
 const inLockedChats = all.filter((id) => chatOf.get(id));
 const unnamed = all.filter((id) => !chatOf.has(id));
-const lockedChats = new Set(inLockedChats.map((id) => chatOf.get(id)));
 
 console.log(`${all.length} reply streams in the store:`);
 console.log(`  ${all.length - inLockedChats.length - unnamed.length} belong to replies in chats that aren't locked. They stay.`);
-console.log(`  ${inLockedChats.length} belong to replies in locked chats (${lockedChats.size} chats).`);
+console.log(`  ${inLockedChats.length} belong to replies in locked chats.`);
 console.log(`  ${unnamed.length} aren't named by any reply.`);
+console.log(`${lockedChats.length} locked chats:`);
+console.log(`  ${lockedChats.filter((chat) => chat.name).length} with a stored name to reset.`);
+console.log(`  ${lockedChats.filter((chat) => chat.summary).length} with a stored summary to clear.`);
 
 if (clear) {
-  const old = clear === "all" ? [...inLockedChats, ...unnamed] : inLockedChats;
   let deleted = 0;
   let kept = 0;
-  for (let from = 0; from < old.length; from += BATCH) {
-    const streamIds = old.slice(from, from + BATCH);
-    const result = await convexRun<{ deleted: number; kept: number }>("streamCleanup:clear", JSON.stringify({ streamIds }));
+  for (const streamIds of batches(clear === "all" ? [...inLockedChats, ...unnamed] : inLockedChats)) {
+    const result = await convexRun<{ deleted: number; kept: number }>("unusedData:clearStreams", JSON.stringify({ streamIds }));
     deleted += result.deleted;
     kept += result.kept;
   }
-  console.log(`Deleted ${deleted}. Kept ${kept} that are in use or still being written.`);
+  console.log(`Deleted ${deleted} reply streams. Kept ${kept} that are in use or still being written.`);
+
+  let reset = 0;
+  for (const threadIds of batches(lockedChats.filter((chat) => chat.name || chat.summary).map((chat) => chat.id))) {
+    reset += await convexRun<number>("unusedData:resetLockedChats", JSON.stringify({ threadIds }));
+  }
+  console.log(`Reset the name and summary of ${reset} locked chats.`);
 }

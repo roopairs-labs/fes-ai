@@ -4,11 +4,16 @@ import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { components, internal } from "../_generated/api";
+import { api, components, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import { LOCKED_THREAD_TITLE } from "../lockedThreads";
 import schema from "../schema";
+import { writeCompactionSummary } from "../threadCompaction";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const streams = new PersistentTextStreaming(components.persistentTextStreaming);
+const ISSUER = "https://test.fes.ai";
+const ANN = { subject: "ann", issuer: ISSUER, tokenIdentifier: `${ISSUER}|ann` };
 const REPLY = "Check the condenser fan.";
 const SEALED = "wlk1.aXY.c2VhbGVk";
 const LOCK = {
@@ -56,7 +61,7 @@ const reply = (t: T, streamId: StreamId, { locked = false } = {}) =>
   });
 
 async function clear(t: T, streamIds: StreamId[]) {
-  const result = await t.mutation(internal.streamCleanup.clear, { streamIds });
+  const result = await t.mutation(internal.unusedData.clearStreams, { streamIds });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   return result;
 }
@@ -64,9 +69,11 @@ const read = (t: T, streamId: StreamId) => t.run((ctx) => streams.getStreamBody(
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.stubEnv("FES_ACCESS_MODE", "public");
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 describe("clearing old reply streams", () => {
@@ -119,5 +126,91 @@ describe("clearing old reply streams", () => {
     await clear(t, [streamId]);
 
     expect(await clear(t, [streamId])).toEqual({ deleted: 0, kept: 0 });
+  });
+});
+
+describe("resetting locked chats", () => {
+  const NAME = "Walk-in cooler";
+  type Chat = { threadId: Id<"threads">; messageId: Id<"messages"> };
+
+  const chat = (t: T): Promise<Chat> =>
+    t.run(async (ctx) => {
+      const times = { createdAt: 1, updatedAt: 1 };
+      const threadId = await ctx.db.insert("threads", { userId: "ann", title: NAME, titleStatus: "ready", ...times });
+      const messageId = await ctx.db.insert("messages", { threadId, userId: "ann", role: "user", content: "Why?", ...times });
+      return { threadId, messageId };
+    });
+
+  /** Locks the chat the way its owner's tab does. */
+  const lock = (t: T, { threadId, messageId }: Chat) =>
+    t.withIdentity(ANN).mutation(api.lockedThreads.lockThread, {
+      threadId,
+      lock: LOCK,
+      lockedTitle: SEALED,
+      bodies: [{ messageId, content: SEALED, updatedAt: 1 }],
+    });
+
+  /** A name and a summary, saved the way older code saved them. */
+  const save = (t: T, { threadId, messageId }: Chat, { onChatRow = false } = {}) =>
+    t.run(async (ctx) => {
+      const thread = (await ctx.db.get(threadId))!;
+      if (!onChatRow) await writeCompactionSummary(ctx, thread, "They checked the fan.");
+      await ctx.db.patch(threadId, {
+        title: NAME,
+        ...(onChatRow ? { compactionSummary: "They checked the fan." } : {}),
+        compactionBoundary: messageId,
+        compactionMarkers: [{ messageId, createdAt: 3 }],
+        compactionStatus: "ready",
+        compactionUpdatedAt: 3,
+      });
+    });
+
+  const stored = (t: T, { threadId }: Chat) =>
+    t.run(async (ctx) => ({
+      row: await ctx.db.get(threadId),
+      summaries: await ctx.db.query("threadCompaction").collect(),
+    }));
+
+  const reset = (t: T, { threadId }: Chat) =>
+    t.mutation(internal.unusedData.resetLockedChats, { threadIds: [threadId] });
+
+  test.each([
+    ["a summary of its own", false],
+    ["a summary on the chat's row", true],
+  ])("a locked chat with %s goes back to what locking left", async (_name, onChatRow) => {
+    const t = setup();
+    const target = await chat(t);
+    await lock(t, target);
+    const locked = await stored(t, target);
+    expect(locked).toMatchObject({ row: { title: LOCKED_THREAD_TITLE, lockedTitle: SEALED }, summaries: [] });
+    await save(t, target, { onChatRow });
+
+    expect(await reset(t, target)).toBe(1);
+
+    expect(await stored(t, target)).toEqual(locked);
+  });
+
+  test("a chat that isn't locked stays as it is, even when it is asked for", async () => {
+    const t = setup();
+    const target = await chat(t);
+    await save(t, target);
+    const before = await stored(t, target);
+
+    expect(await reset(t, target)).toBe(0);
+
+    expect(await stored(t, target)).toEqual(before);
+  });
+
+  test("a second run changes nothing", async () => {
+    const t = setup();
+    const target = await chat(t);
+    await lock(t, target);
+    await save(t, target);
+    await reset(t, target);
+    const once = await stored(t, target);
+
+    await reset(t, target);
+
+    expect(await stored(t, target)).toEqual(once);
   });
 });
