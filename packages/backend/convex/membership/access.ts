@@ -387,7 +387,8 @@ export const decideRequest = mutation({
       invitedBy: admin.userId,
       accessRequestId: requestId,
     });
-    await ctx.db.patch(requestId, { status: "invited", ...decided });
+    // The invite's address, which is how joining finds a request made without an account.
+    await ctx.db.patch(requestId, { status: "invited", ...decided, email });
     return { status: "invited" as const, workspaceId, inviteUrl };
   },
 });

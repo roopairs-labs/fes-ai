@@ -6,7 +6,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 type ReadCtx = { db: QueryCtx["db"] };
 
-const isWaiting = (invite: Doc<"invites">) => !invite.acceptedAt && !invite.revokedAt;
+/** Nobody has used or withdrawn it. */
+export const isWaiting = (invite: Doc<"invites">) => !invite.acceptedAt && !invite.revokedAt;
 
 /** Every invite a request was answered with, latest first. */
 export async function invitesAnswering(

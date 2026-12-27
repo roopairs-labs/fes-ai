@@ -12,7 +12,7 @@ import {
   linkFor,
   sendAgain,
 } from "./invites";
-import { inviteAnswering, invitesAnswering, withdrawAnswers } from "./requestInvites";
+import { inviteAnswering, invitesAnswering, isWaiting, withdrawAnswers } from "./requestInvites";
 
 /* What follows when our staff approve an access request (access.ts). The
    person gets an ordinary invite that only the account that asked can use, and
@@ -100,7 +100,7 @@ export const list = query({
       requests.map(async (request) => {
         const invite = await inviteAnswering(ctx, request._id);
         // Used, or someone in that workspace cancelled it or sent it as their own.
-        if (!invite || invite.revokedAt || invite.acceptedAt) return null;
+        if (!invite || !isWaiting(invite)) return null;
         const workspace = await ctx.db.get(invite.workspaceId);
         return {
           ...(await inviteRow(ctx, invite, now)),

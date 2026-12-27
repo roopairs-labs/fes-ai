@@ -177,6 +177,32 @@ describe("while they haven't joined, our staff can", () => {
     await accept(t, "dee", { token: tokenOf(inviteUrl) });
   });
 
+  test("find the ones sent last at the top of the list", async () => {
+    const t = setup();
+    const { requestId: dees } = await approved(t);
+    await pass(t, DAY_MS);
+    await mirror(t, "eve", "eve@diner.test");
+    const eves = await ask(t, "eve");
+    await approve(t, eves);
+    const order = async () => (await approvals(t)).map(({ requestId }) => requestId);
+    expect(await order()).toEqual([eves, dees]);
+    await pass(t, DAY_MS);
+    await as(t, DAVID).mutation(resend, { requestId: dees });
+    expect(await order()).toEqual([dees, eves]);
+  });
+
+  test("take it back and approve again as often as they like: the latest invite counts", async () => {
+    const t = setup();
+    const { requestId, workspaceId } = await approved(t);
+    for (let round = 0; round < 20; round += 1) {
+      await as(t, DAVID).mutation(cancel, { requestId });
+      await approve(t, requestId);
+    }
+    expect(await approvals(t)).toMatchObject([{ requestId, status: "valid" }]);
+    await takeOffer(t, "dee");
+    expect((await me(t, "dee")).member).toMatchObject({ workspaceId });
+  });
+
   test("take it back, which puts the request in line again", async () => {
     const t = setup();
     const { requestId, workspaceId, copied } = await approved(t);
@@ -381,6 +407,7 @@ describe("who it lets in", () => {
     await mirror(t, "dee", "dee@diner.test");
     await takeOffer(t, "dee");
     expect((await me(t, "dee")).member).toMatchObject({ workspaceName: "Dee workspace", role: "owner" });
+    expect(await as(t, DAVID).query(listRequests, { status: "approved" })).toMatchObject([{ requestId }]);
     expect(await approvals(t)).toEqual([]);
   });
 

@@ -888,7 +888,6 @@ export const accept = mutation({
     const request = invite.accessRequestId ? await ctx.db.get(invite.accessRequestId) : null;
     // Before the seat, which withdraws every other answer still open.
     await ctx.db.patch(invite._id, { acceptedAt: now, acceptedBy: userId });
-    if (request) await ctx.db.patch(request._id, { status: "approved" });
     const seat = await activateSeat(ctx, {
       workspaceId: invite.workspaceId,
       userId,
