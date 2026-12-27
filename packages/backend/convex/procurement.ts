@@ -155,7 +155,7 @@ export const request = mutation({
       requestedBy: userId,
       requesterName,
       status: "requested",
-      history: [{ at: Date.now(), by: requesterName, status: "requested" }],
+      history: [{ at: Date.now(), by: requesterName, byUserId: userId, status: "requested" }],
     });
   },
 });
@@ -215,7 +215,7 @@ export const transition = mutation({
       status,
       history: [
         ...order.history,
-        { at: Date.now(), by: await actorName(ctx, userId), status },
+        { at: Date.now(), by: await actorName(ctx, userId), byUserId: userId, status },
       ],
     });
   },
@@ -287,7 +287,7 @@ export const reconcile = mutation({
       ...receipt,
       status,
       history: [...order.history, {
-        at: Date.now(), by: await actorName(ctx, actor.userId), status,
+        at: Date.now(), by: await actorName(ctx, actor.userId), byUserId: actor.userId, status,
         reconciled: true, reconciledBy: actor.userId,
       }],
     });
@@ -330,8 +330,8 @@ export const correct = mutation({
       carrier: corrected.carrier?.to ?? order.carrier,
       trackingNumber: corrected.trackingNumber?.to ?? order.trackingNumber,
       history: [...order.history, {
-        at: Date.now(), by: await actorName(ctx, actor.userId), status: order.status,
-        corrected, correctedBy: actor.userId,
+        at: Date.now(), by: await actorName(ctx, actor.userId), byUserId: actor.userId,
+        status: order.status, corrected,
       }],
     });
     return null;

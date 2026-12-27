@@ -58,10 +58,11 @@ export const procurementTables = {
     status: orderStatus,
     history: v.array(v.object({
       at: v.number(), by: v.string(), status: orderStatus,
+      // Missing on entries saved before Dec 27, 2026.
+      byUserId: v.optional(v.string()),
       reconciled: v.optional(v.boolean()),
       reconciledBy: v.optional(v.string()),
       corrected: v.optional(corrections),
-      correctedBy: v.optional(v.string()),
     })),
   })
     .index("by_workspaceId", ["workspaceId"])
