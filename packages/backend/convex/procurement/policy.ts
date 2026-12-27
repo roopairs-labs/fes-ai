@@ -2,7 +2,7 @@ import { ConvexError, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../membership/guard";
 import { PERMISSIONS, roleAtLeast, type Role } from "../membership/permissions";
-import type { corrections, transitionEvent } from "./tables";
+import type { corrections, orderOutcome, transitionEvent } from "./tables";
 
 type Order = Doc<"purchaseOrders">;
 type Event = Infer<typeof transitionEvent>;
@@ -42,6 +42,15 @@ export function nextStatus(
       "Order status changed. Check its history before continuing.",
     );
   return step.to;
+}
+
+/** The status an outcome means for this order. A request that was declined or
+ *  cancelled before anyone bought it has none, so it stays closed. */
+export function outcomeStatus(order: Order, outcome: Infer<typeof orderOutcome>): Order["status"] {
+  if (order.orderNumber === undefined)
+    throw appError("NOT_BOUGHT", "Nobody has recorded buying this, so there's nothing to change here.");
+  if (outcome !== "in_progress") return outcome;
+  return order.trackingNumber === undefined ? "ordered" : "shipped";
 }
 
 /** The rule each receipt and tracking field holds to, recorded or corrected. */

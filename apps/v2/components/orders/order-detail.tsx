@@ -3,6 +3,8 @@ import { IconExternalLink } from "@tabler/icons-react";
 import { CorrectPanel, type SendCorrection } from "./correct-panel";
 import { describeCorrection } from "./correction";
 import { OrderActions, type SendEvent } from "./order-actions";
+import { stepName } from "./outcome";
+import { OutcomePanel, type SendOutcome } from "./outcome-panel";
 import { ReconcilePanel, type SendReconcile } from "./reconcile-panel";
 import {
   approverName,
@@ -14,7 +16,7 @@ import {
   type OrderRecovery,
   type Viewer,
 } from "./order-model";
-import { STATUS_META, StatusPill, StepDot } from "./status-pill";
+import { StatusPill, StepDot } from "./status-pill";
 import type { PurchaseOrder } from "./use-orders";
 
 /* Everything about one request: the facts, the next step for this viewer,
@@ -96,7 +98,7 @@ export function OrderHistory({ history }: { history: PurchaseOrder["history"] })
           <StepDot status={entry.status} corrected={!!entry.corrected} />
           <div className="min-w-0 pt-0.5">
             <p className="text-[13px]/5">
-              <span className="font-medium">{entry.corrected ? "Corrected" : STATUS_META[entry.status].short}</span>
+              <span className="font-medium">{stepName(history, index)}</span>
               <span className="text-muted-foreground"> by {entry.by}</span>
               {entry.reconciled && (
                 <span className="ml-1.5 rounded-full bg-muted px-1.5 py-px text-[11px] font-medium text-muted-foreground">
@@ -125,6 +127,7 @@ export function OrderDetail({
   onEvent,
   recovery = null,
   onReconcile,
+  onOutcome,
   onCorrect,
 }: {
   order: PurchaseOrder;
@@ -134,8 +137,10 @@ export function OrderDetail({
   /** From a fresh orderById read; only owners ever get one. */
   recovery?: OrderRecovery;
   onReconcile?: SendReconcile;
+  onOutcome?: SendOutcome;
   onCorrect?: SendCorrection;
 }) {
+  const bought = order.orderNumber !== undefined;
   const reconcile = recovery && onReconcile ? (
     <ReconcilePanel order={order} recovery={recovery} busy={busy} onReconcile={onReconcile} />
   ) : null;
@@ -160,7 +165,10 @@ export function OrderDetail({
           {reconcile}
         </>
       )}
-      {viewer.canApprove && onCorrect && order.orderNumber !== undefined && (
+      {viewer.canApprove && bought && onOutcome && (
+        <OutcomePanel order={order} busy={busy} onOutcome={onOutcome} />
+      )}
+      {viewer.canApprove && bought && onCorrect && (
         <CorrectPanel order={order} busy={busy} onCorrect={onCorrect} />
       )}
       <section className="flex flex-col gap-3">

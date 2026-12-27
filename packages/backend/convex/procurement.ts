@@ -4,10 +4,19 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { activeMembershipFor, appError, mutation, query, requireMember } from "./membership/guard";
 import { PERMISSIONS, roleAtLeast } from "./membership/permissions";
-import { cents, correctionOf, MAX_CENTS, nextStatus, recorded, text } from "./procurement/policy";
+import {
+  cents,
+  correctionOf,
+  MAX_CENTS,
+  nextStatus,
+  outcomeStatus,
+  recorded,
+  text,
+} from "./procurement/policy";
 import { parseProductItem } from "./procurement/productUrl";
 import {
   corrections,
+  orderOutcome,
   orderStatus,
   receiptFields,
   requestFields,
@@ -296,9 +305,13 @@ export const reconcile = mutation({
   },
 });
 
-/** Steps an order's history can reach by correction. A full page of orders
- *  this long still fits in one read. */
+/** Steps an order's history can reach by going back over it. A full page of
+ *  orders this long still fits in one read. */
 const MAX_HISTORY = 50;
+function requireRoom(order: Doc<"purchaseOrders">) {
+  if (order.history.length >= MAX_HISTORY)
+    throw appError("HISTORY_FULL", "This order has been changed too many times to change it again.");
+}
 
 // A typo in the receipt or the tracking is fixed in place, whatever the order's
 // status. The history keeps the old value and who changed it. Past the approved
@@ -327,8 +340,7 @@ export const correct = mutation({
         "OVER_LIMIT",
         `That's over the $${(order.maxCents / 100).toFixed(2)} limit, so only an owner can save it.`,
       );
-    if (order.history.length >= MAX_HISTORY)
-      throw appError("HISTORY_FULL", "This order has been corrected too many times to change it again.");
+    requireRoom(order);
     await ctx.db.patch(id, {
       orderNumber: corrected.orderNumber?.to ?? order.orderNumber,
       totalCents: corrected.totalCents?.to ?? order.totalCents,
@@ -337,6 +349,43 @@ export const correct = mutation({
       history: [...order.history, {
         at: Date.now(), by: await actorName(ctx, actor.userId), byUserId: actor.userId,
         status: order.status, corrected,
+      }],
+    });
+    return null;
+  },
+});
+
+// Not every order arrives: the store cancels it, it gets lost, or the money
+// comes back. The people who mark deliveries record that here, and can change
+// it later, because lost packages turn up and orders get closed by mistake.
+// Nothing here contacts the store.
+export const setOutcome = mutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+    id: v.id("purchaseOrders"),
+    expectedActorUserId: v.string(),
+    expectedStatus: orderStatus,
+    outcome: orderOutcome,
+  },
+  returns: v.null(),
+  handler: async (ctx, { workspaceId, id, expectedActorUserId, expectedStatus, outcome }) => {
+    const actor = await requireMember(ctx, { minRole: "admin" });
+    await requireModule(ctx, actor, "orders", expectedActorUserId);
+    const order = await ctx.db.get(id);
+    if (!order || actor.workspaceId !== workspaceId || order.workspaceId !== workspaceId)
+      throw appError("ORDER_NOT_FOUND", "Order not found in this workspace.");
+    const status = outcomeStatus(order, outcome);
+    if (status === order.status) return null;
+    if (order.status !== expectedStatus)
+      throw appError(
+        "ORDER_CHANGED",
+        `Someone changed this order while you had it open, and it's now ${order.status}. If that's wrong, pick what happened and save again.`,
+      );
+    if (order.status !== "ordered" && order.status !== "shipped") requireRoom(order);
+    await ctx.db.patch(id, {
+      status,
+      history: [...order.history, {
+        at: Date.now(), by: await actorName(ctx, actor.userId), byUserId: actor.userId, status,
       }],
     });
     return null;

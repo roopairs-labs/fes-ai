@@ -6,7 +6,7 @@ import { IconChecks } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { Disclosure, Field, TOUCH_BUTTON } from "./form-bits";
+import { Choices, Disclosure, Field, TOUCH_BUTTON } from "./form-bits";
 import { InlineError, Panel } from "./order-actions";
 import { orderErrorText } from "./order-errors";
 import {
@@ -96,25 +96,17 @@ export function ReconcilePanel({
           type="checkbox"
           checked={draft.confirmed}
           onChange={(event) => set("confirmed", event.target.checked)}
-          className="mt-0.5 size-3.5 shrink-0 accent-[var(--primary)] coarse:mt-0 coarse:size-5"
+          className="mt-0.5 size-3.5 shrink-0 accent-[var(--primary)] dark:scheme-dark coarse:mt-0 coarse:size-5"
         />
         <span>I confirmed what happened with the buyer or the store.</span>
       </label>
       {!overLimit && (
-        <div role="radiogroup" aria-label="What happened" className="flex flex-wrap gap-x-4 gap-y-2">
-          {OUTCOMES.map(({ value, label }) => (
-            <label key={value} className="flex cursor-pointer items-center gap-2 text-[13px] coarse:py-1.5">
-              <input
-                type="radio"
-                name={`reconcile-${order._id}`}
-                checked={draft.outcome === value}
-                onChange={() => set("outcome", value)}
-                className="size-3.5 accent-[var(--primary)] coarse:size-5"
-              />
-              {label}
-            </label>
-          ))}
-        </div>
+        <Choices
+          label="What happened"
+          options={OUTCOMES}
+          value={draft.outcome}
+          onChange={(outcome) => set("outcome", outcome)}
+        />
       )}
       {paid && (
         <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
