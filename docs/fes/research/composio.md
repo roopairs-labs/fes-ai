@@ -79,7 +79,7 @@ Research only, 22 Dec 2026. Labels: **[docs]** = read on docs.composio.dev, comp
   - Enterprise BYOC and customer-managed keys exist.
 - **What we store:** `user_id` (Clerk subject, which is stable), `session_id`, `connected_account_id`, status and the auth config id. No tokens **[docs][inferred]**.
 - **Our backend owns identity [docs]:** derive `user_id` on the server, never from the browser or the model.
-- **Callback identity verification [docs]:** a project verifier URL makes Composio hold each OAuth connection until our server posts `session_uri` and `user_id` to `/connected_accounts/complete_auth`. This defends against OAuth session fixation. Whirl's callback checks only that the stored account is `ACTIVE` **[code]**, so turn this on.
+- **Callback identity verification [docs]:** a project verifier URL makes Composio hold each OAuth connection until our server posts `session_uri` and `user_id` to `/connected_accounts/complete_auth`. This defends against OAuth session fixation. Whirl's callback checks only that the stored account is `ACTIVE` **[code]**, so turn this on. (Done: production has it on, read in the dashboards on December 27, 2026.)
 - **Webhooks [docs]:**
   - One subscription per project, with a signing secret (`composio.triggers.verifyWebhook`).
   - Events include `composio.connected_account.expired`, `.activated`, `composio.trigger.message` and `composio.trigger.disabled`.
