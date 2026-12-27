@@ -16,7 +16,9 @@ type Ctx = Pick<ActionCtx, "runQuery" | "runMutation">;
    block is a 403. The key still works then, so those are left alone.
    https://openrouter.ai/docs/api_reference/errors-and-debugging */
 function isUnauthorized(error: unknown): boolean {
-  if (error instanceof ImageGenerationHttpError) return error.status === 401;
+  if (error instanceof ImageGenerationHttpError || error instanceof Response) {
+    return error.status === 401;
+  }
   const last = RetryError.isInstance(error) ? error.lastError : error;
   return APICallError.isInstance(last) && last.statusCode === 401;
 }
@@ -43,7 +45,8 @@ async function markSavedKey(
 }
 
 /** Whether a request failed because OpenRouter refused the user's own key,
- *  and what to tell them. Null means it failed for another reason. A provider
+ *  and what to tell them. Null means it failed for another reason. `error` is
+ *  what the call threw, or the failed response of a plain fetch. A provider
  *  key the user linked inside OpenRouter can be refused with a 401 too, so
  *  the key info endpoint settles which key it was. Marking the saved key is
  *  best effort, and done before this returns so the message queued behind the

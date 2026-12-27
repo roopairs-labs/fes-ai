@@ -1,3 +1,5 @@
+import { ConvexError } from "convex/values";
+
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
 import { decryptSecret } from "../inference/crypto";
@@ -50,6 +52,12 @@ const PROBLEM_MESSAGES: Record<ModelKeyProblem, string> = {
 
 export function modelKeyProblemMessage(problem: ModelKeyProblem): string {
   return PROBLEM_MESSAGES[problem];
+}
+
+/** For a caller that throws instead of writing a reply. The web app reads the
+ *  code and offers Settings > Models (apps/v2/lib/model-key.ts). */
+export function modelKeyError(problem: ModelKeyProblem) {
+  return new ConvexError({ code: "MODEL_KEY", message: modelKeyProblemMessage(problem) });
 }
 
 /* Smuggled through an errored assistant message's content, like the billing

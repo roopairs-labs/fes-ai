@@ -141,12 +141,12 @@ export function uploadTooLargeMessage(bytes: number): string {
 export const LOCKED_IMAGES_ONLY_MESSAGE = "Locked chats can only include images. Remove the file to send.";
 
 /** The fields a locked turn's message may carry (lockedInference.ts
- *  WireMessage). Tabs have sent exactly these since locked chats began. */
-const LOCKED_WIRE_FIELDS = new Set(["role", "content", "images"]);
+ *  WireMessage). */
+const LOCKED_WIRE_FIELDS = new Set(["role", "content", "images", "fromSharedChat"]);
 
 /**
  * LOCKED_IMAGES_ONLY_MESSAGE when any message of a locked turn carries
- * something besides its text and images (a file's text, a document), which
+ * something besides those (a file's text, a document), which
  * the turn would otherwise drop without a word; null when none does.
  */
 export function lockedTurnFileRejection(messages: readonly unknown[]): string | null {

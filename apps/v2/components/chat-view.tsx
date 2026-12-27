@@ -67,6 +67,7 @@ import { runMutation as run, showToast } from "@/lib/toasts";
 import { uploadErrorMessage } from "@/lib/upload-errors";
 import { cn } from "@/lib/utils";
 import { useView } from "@/lib/view";
+import { TopicEvents } from "@/lib/topic-events";
 import { useThreadActions, useThreadExists, type ThreadSummary } from "@/lib/threads";
 import { ChatComposer } from "./chat-composer";
 import type {
@@ -88,7 +89,12 @@ import { SectionErrorBoundary } from "./errors/section-error-boundary";
 import { ThreadToolbar } from "./thread/thread-toolbar";
 import { AgentPicker } from "./agents/agent-picker";
 import { setNextChatAgent, useChatAgent } from "@/lib/agents";
-import { ThreadErrorBoundary, ThreadNotFound, ThreadView } from "./thread/thread-view";
+import {
+  messageRows,
+  ThreadErrorBoundary,
+  ThreadNotFound,
+  ThreadView,
+} from "./thread/thread-view";
 import {
   chatSubmitBlock,
   mayOpenSentThread,
@@ -467,6 +473,9 @@ export function ChatView({
       showToast("Sign in to start chatting");
       throw new Error("Not signed in");
     }
+    /* A quick first message can beat home's idle warm-up (app-shell.tsx):
+       fetch what draws the chat while the message is on its way. */
+    messageRows.warm();
     /* Never post to a routed id that is missing or not yet confirmed.
        Throwing keeps the composer's draft for when it can go. */
     const blocked = chatSubmitBlock(routeState);
@@ -1030,18 +1039,20 @@ const LiveThread = memo(function LiveThread({
   }
 
   return (
-    <ThreadView
-      messages={messages}
-      /* The strip above already clears the pills; this only keeps the
-         first message out of its fade. */
-      contentClassName="pt-3"
-      onRetryMessage={handleRetry}
-      onEditMessage={handleEdit}
-      /* No branching an incognito chat — the copy would outlive the
-         original, which defeats the whole disappearing act. */
-      onBranchMessage={ephemeral ? undefined : handleBranch}
-      onRollbackMessage={handleRollback}
-      older={older}
-    />
+    <TopicEvents.Provider value={!ephemeral}>
+      <ThreadView
+        messages={messages}
+        /* The strip above already clears the pills; this only keeps the
+           first message out of its fade. */
+        contentClassName="pt-3"
+        onRetryMessage={handleRetry}
+        onEditMessage={handleEdit}
+        /* No branching an incognito chat — the copy would outlive the
+           original, which defeats the whole disappearing act. */
+        onBranchMessage={ephemeral ? undefined : handleBranch}
+        onRollbackMessage={handleRollback}
+        older={older}
+      />
+    </TopicEvents.Provider>
   );
 });
