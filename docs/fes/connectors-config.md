@@ -75,7 +75,7 @@ Prefilled custom MCP servers for maintenance and work-order systems (the registr
 | Limble | API key headers | A Limble API key pair from the customer's administrator |
 | Ecotrak | Coming soon | Ecotrak allowlists the app's OAuth callback host |
 | Square | Coming soon | Square allowlists the app's OAuth callback host |
-| ServiceM8, Roopairs | Coming soon | Someone with an account signs in to its own server once and asks a question |
+| Roopairs | Coming soon | Someone with an account signs in to its own server once and asks a question |
 | ServiceChannel, Corrigo, UpKeep, Toast | Coming soon | No official MCP server yet |
 
 - **Needs:** `MCP_ENCRYPTION_KEY`.

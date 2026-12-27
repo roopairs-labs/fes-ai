@@ -233,18 +233,6 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     status: "coming-soon",
   },
   {
-    id: "servicem8",
-    name: "ServiceM8",
-    description: "Look up jobs and clients, and schedule work.",
-    category: "Field service",
-    logo: { file: "servicem8.png" },
-    source: {
-      from: "vendor",
-      why: "ServiceM8 runs its own MCP server, but nobody has signed in to it from FES AI yet.",
-    },
-    status: "coming-soon",
-  },
-  {
     id: "roopairs",
     name: "Roopairs",
     description: "Look up jobs, clients, estimates and invoices.",
