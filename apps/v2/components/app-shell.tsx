@@ -86,8 +86,8 @@ function AwayFaceLoading() {
 }
 
 function useWarmAwayFace() {
-  /* Not everyone has these two in their menu. */
-  const { orders, requests } = useNavModules();
+  /* Not everyone has these three in their menu. */
+  const { agents, orders, requests } = useNavModules();
   useEffect(() => {
     /* After first paint and only when the main thread is free — this must
        never compete with the chat face becoming interactive. */
@@ -96,7 +96,7 @@ function useWarmAwayFace() {
       messageRows.warm();
       SettingsView.warm();
       IntegrationsView.warm();
-      AgentsView.warm();
+      if (agents) AgentsView.warm();
       if (orders) OrdersView.warm();
       if (requests) RequestsView.warm();
     };
@@ -106,7 +106,7 @@ function useWarmAwayFace() {
     }
     const id = requestIdleCallback(warm, { timeout: 4000 });
     return () => cancelIdleCallback(id);
-  }, [orders, requests]);
+  }, [agents, orders, requests]);
 }
 
 /** Everything that isn't the chat: they share the page slide's second face. */
