@@ -361,6 +361,24 @@ window.addEventListener("message", (event: MessageEvent) => {
   }
 });
 
+/* A link to another page would take the artifact's place, and the page around
+   this frame doesn't let it go there (lib/frame-policy.ts), which some browsers
+   answer with an error page. So the link does nothing, whichever button opens
+   it. Captured, because an artifact's own handler may stop the event first. */
+function keepArtifact(event: MouseEvent) {
+  const link = event
+    .composedPath()
+    .find(
+      (node): node is Element =>
+        node instanceof Element && node.matches("a[*|href], area[*|href]"),
+    );
+  if (!link || event.button === 2) return;
+  const href = link.getAttribute("href") ?? link.getAttribute("xlink:href");
+  if (!/^\s*(#|mailto:|tel:)/i.test(href ?? "")) event.preventDefault();
+}
+window.addEventListener("click", keepArtifact, true);
+window.addEventListener("auxclick", keepArtifact, true);
+
 if (window.ResizeObserver) {
   new ResizeObserver(reportHeight).observe(document.documentElement);
 }

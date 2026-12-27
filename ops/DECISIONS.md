@@ -473,3 +473,9 @@ One line each: when, who, what, why.
 - 2026-12-27 crew (fes-ai#276): `prompt` stays an optional argument of the job for one release: a job queued before the deploy runs on the new code with its old arguments. It can go in the release after.
 - 2026-12-27 FESA-36 (fes-ai#240): No button for companies the directory lists only as something else, because the form asks for a repair. A company with no type on file still gets it.
 - 2026-12-27 FESA-36 (fes-ai#240): The company's name is the card's button now, stretched over the whole card. A button can't sit inside another button. Screen readers hear the name as the button and the facts as text after it.
+- 2026-12-27 FESA-18 (fes-ai#215): 7.15.3 rather than 7.10.2, because the Clerk packages it needs would come in at their newest versions either way. This way they are a set that Clerk released together.
+- 2026-12-27 FESA-54 (fes-ai#292): An admin we have no Clerk record for stays an admin. Otherwise a message that never arrived would lock us out.
+- 2026-12-27 FESA-24 (fes-ai#268): Say it, and leave the integrations pickable: people pick from top to bottom, so they often add an integration before they reach Permissions. Hiding the list would also hide what a saved agent already has.
+- 2026-12-27 FESA-24 (fes-ai#268): The line says "each time", because today every call to an integration asks first, even one that only looks something up. If that changes, this line has to change with it.
+- 2026-12-27 FESA-35 (fes-ai#249): The photo comes first, before what the part does. A number printed on the part settles which one it is.
+- 2026-12-27 FESA-35 (fes-ai#249): It doesn't also ask where the part sits. That would be two questions again.
