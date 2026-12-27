@@ -1,0 +1,162 @@
+import type { Page } from "@playwright/test";
+import { api } from "@whirl/backend/convex/_generated/api";
+
+import { interceptConvex } from "../support/convex-traffic";
+import { expect, test as base } from "../support/fixtures";
+
+const SEND = api.procurement.request;
+const CHECK = api.procurement.manualReceipt;
+
+const DRILL = {
+  "Product link": "https://www.homedepot.com/p/Hammer-Drill/317191212",
+  "What is it?": "Hammer drill",
+  Quantity: "2",
+  "Spend up to": "450",
+  "Ship to": "Harbor Street, 100 Main St",
+  "PO number": "PO-7",
+};
+
+async function requestsOn(page: Page) {
+  const form = page.getByRole("dialog");
+  const field = (name: string) => form.getByLabel(name);
+  return {
+    convex: await interceptConvex(page),
+    form,
+    field,
+    button: (name: string) => form.getByRole("button", { name, exact: true }),
+    openNew: () => page.getByRole("button", { name: "New purchase request" }).first().click(),
+    async fillIn(details: Record<string, string>) {
+      for (const [name, value] of Object.entries(details)) await field(name).fill(value);
+    },
+    async shows(details: Record<string, string>) {
+      for (const [name, value] of Object.entries(details)) await expect(field(name)).toHaveValue(value);
+    },
+    listed: page.getByRole("listitem").filter({ hasText: "Hammer drill" }),
+  };
+}
+
+const test = base.extend<{ requests: Awaited<ReturnType<typeof requestsOn>> }>({
+  requests: async ({ page, signIn }, provide) => {
+    const requests = await requestsOn(page);
+    await signIn();
+    await page.goto("/orders");
+    await provide(requests);
+  },
+});
+
+test("closing the form keeps what was typed, until Cancel", async ({ page, requests }) => {
+  const { form, field, button, openNew, fillIn, shows } = requests;
+  await openNew();
+  await fillIn(DRILL);
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
+
+  await openNew();
+  await shows(DRILL);
+  await field("Quantity").fill("3");
+  await page.mouse.click(5, 5);
+  await expect(form).toBeHidden();
+
+  await page.goto("/orders#url=https%3A%2F%2Fwww.lowes.com%2Fpd%2Fgasket%2F1000123456&title=Gasket");
+  await expect(field("What is it?")).toHaveValue("Gasket");
+  await button("Cancel").click();
+
+  await openNew();
+  await shows({ ...DRILL, Quantity: "3" });
+  await button("Cancel").click();
+  await openNew();
+  await expect(field("What is it?")).toHaveValue("");
+});
+
+test.describe("when a send gets no answer", () => {
+  // Each one has to outlast the five seconds before the form says so.
+  test.describe.configure({ timeout: 90_000 });
+
+  test("the form says so and can be closed, and the request is sent once", async ({ page, requests }) => {
+    const { convex, form, button, openNew, fillIn, shows, listed } = requests;
+    const sent = page.getByText("Sent for approval.", { exact: true });
+    await openNew();
+    await fillIn(DRILL);
+    convex.hold(SEND);
+    await button("Send for approval").click();
+    // The form stays until it has said why nothing happens yet.
+    await page.keyboard.press("Escape");
+    await expect(form.getByText("Your request is still sending.")).toBeVisible();
+    await button("Close").click();
+    await expect(form).toBeHidden();
+
+    await openNew();
+    await shows(DRILL);
+    await expect(form.getByText("Your last request is still sending.")).toBeVisible();
+    convex.release(SEND);
+    await expect(form).toBeHidden();
+    await expect(sent).toHaveCount(1);
+    await expect(listed).toHaveCount(1);
+    expect(convex.sent(SEND)).toHaveLength(1);
+
+    await openNew();
+    await shows({ "What is it?": "", Quantity: "1" });
+  });
+
+  test("closed before the answer, a message says it was sent", async ({ page, requests }) => {
+    const { convex, form, button, openNew, fillIn, listed } = requests;
+    await page.setViewportSize({ width: 390, height: 664 });
+    await openNew();
+    await fillIn(DRILL);
+    convex.hold(SEND);
+    await button("Send for approval").click();
+    await expect(button("Close")).toBeInViewport({ ratio: 1 });
+    await expect(form.getByText("Your request is still sending.")).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(form).toBeHidden();
+    convex.release(SEND);
+    await expect(page.getByText("Your purchase request was sent for approval.")).toBeVisible();
+    await expect(listed).toHaveCount(1);
+  });
+
+  test("closed before a no, a message says so and the details are still there", async ({ page, requests }) => {
+    const { convex, form, button, openNew, fillIn, shows, listed } = requests;
+    await openNew();
+    await fillIn(DRILL);
+    convex.hold(SEND);
+    await button("Send for approval").click();
+    await button("Close").click();
+    convex.fail(SEND);
+    convex.release(SEND);
+    await expect(page.getByText("Your purchase request wasn't sent.")).toBeVisible();
+
+    await openNew();
+    await shows(DRILL);
+    await expect(form.getByRole("alert")).toHaveText("Couldn't send that request. Try again.");
+    convex.heal(SEND);
+    await button("Send for approval").click();
+    await expect(form).toBeHidden();
+    await expect(listed).toHaveCount(1);
+    const [first, second] = convex.sent(SEND);
+    expect(second.requestKey).toBe(first.requestKey);
+  });
+});
+
+test("after a reload, a check that fails can be tried again or left for a new request", async ({ page, requests }) => {
+  const { convex, form, button, field, openNew, fillIn } = requests;
+  await openNew();
+  await fillIn(DRILL);
+  convex.hold(SEND);
+  await button("Send for approval").click();
+  page.once("dialog", (leave) => leave.accept());
+  convex.fail(CHECK);
+  await page.reload();
+
+  await openNew();
+  await expect(form.getByText("We couldn't check whether your last request went through.")).toBeVisible();
+  convex.heal(CHECK);
+  await button("Check again").click();
+  await expect(form.getByText("We couldn't confirm your last request.")).toBeVisible();
+  await button("Close").click();
+
+  convex.fail(CHECK);
+  await openNew();
+  await button("Start a separate request").click();
+  await expect(field("What is it?")).toHaveValue("");
+  await expect(button("Send for approval")).toBeEnabled();
+});

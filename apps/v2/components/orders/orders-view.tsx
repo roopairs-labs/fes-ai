@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconPlus, IconSearch, IconShoppingCartFilled } from "@tabler/icons-react";
 
-import { ConvexError } from "convex/values";
 import { useQuery } from "convex/react";
 import { usePathname } from "next/navigation";
 import { api } from "@whirl/backend/convex/_generated/api";
@@ -57,14 +56,17 @@ import { RequestForm } from "./request-form";
 import {
   afterConfirmation,
   dismissRequest,
+  dropTyped,
   failedSend,
   forgetSends,
+  keepTyped,
   linkedReview,
   newSession,
   openRequest,
   pickUp,
   retryInterrupted,
   trackSend,
+  unfiledRequest,
   type RequestSession,
 } from "./request-session";
 import { ORDERS_PAGE_SIZE, useProcurement, type PurchaseOrder } from "./use-orders";
@@ -85,6 +87,10 @@ const EVENT_TOASTS: Record<OrderEvent, string> = {
 };
 
 const ACTION_FALLBACK = "Couldn't update that order. Try again.";
+const SENT = "Sent for approval.";
+/* For someone who has moved on since, so it stays up longer than most. */
+const NOT_SENT = "Your purchase request wasn't sent. New purchase request still has your details.";
+const NOT_SENT_MS = 10_000;
 
 type OrderTarget = { workspaceId: Id<"workspaces">; expectedActorUserId: string; id: Id<"purchaseOrders"> };
 
@@ -111,10 +117,16 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [session, setSession] = useState<RequestSession | null>(null);
-  /* While a request is sending its dialog can't be dismissed, and a late
-     answer only closes the session that sent it, never a newer one. Keyed
-     by request so Start another isn't held by the send it left behind. */
+  /* While a request is sending its dialog can't be dismissed, until the form
+     says that it's taking a while. Keyed by request so Start another isn't
+     held by the send it left behind. */
   const [sendingKey, setSendingKey] = useState<string | null>(null);
+  /* The request whose form is open. A late answer only closes the form that
+     sent it, never a newer one. A toast tells it once that form is gone. */
+  const openKey = useRef<string | null>(null);
+  useEffect(() => {
+    openKey.current = session?.requestKey ?? null;
+  }, [session]);
   const [busy, setBusy] = useState<Record<string, BusyAction>>({});
   const inFlight = useRef(new Set<string>());
   /* An order opens with focus on its body, not the first link, so Enter
@@ -231,14 +243,26 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
   const stopSending = (requestKey: string) =>
     setSendingKey((current) => (current === requestKey ? null : current));
 
+  /* New purchase request brings back what was typed, and a send on its way. */
   const dismissForm = () => {
     if (!session) return;
-    setSession((current) => dismissRequest(current, session.requestKey));
+    const sending = owner !== null && unfiledRequest(owner, session.requestKey)?.pending !== undefined;
+    setSession((current) => (sending ? null : dismissRequest(current, session.requestKey)));
   };
 
-  const closeSession = (requestKey: string) => {
+  const cancelForm = () => {
+    if (owner && session) dropTyped(owner, session.requestKey);
+    dismissForm();
+  };
+
+  /** Closes the form of a request that was just filed. False if it was
+   *  closed already. */
+  const closeSent = (requestKey: string) => {
+    const open = openKey.current === requestKey;
+    if (open) openKey.current = null;
     stopSending(requestKey);
     setSession((current) => afterConfirmation(current, requestKey));
+    return open;
   };
 
   const submit = async (input: RequestInput, draft: RequestDraft) => {
@@ -251,16 +275,19 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
       trackSend(owner, requestKey, draft, sent);
       await sent;
     } catch (error) {
-      if (error instanceof ConvexError && !session.retrying) markReceipt(owner, requestKey, false);
+      /* A refusal means nothing was filed, except for a retry: its first send
+         can be the reason. */
+      if (!session.retrying) markReceipt(owner, requestKey, false);
       stopSending(requestKey);
+      if (liveOwner.current === owner && openKey.current !== requestKey) showToast(NOT_SENT, NOT_SENT_MS);
       throw error;
     }
     forgetForm(keeper, owner, requestKey);
-    closeSession(requestKey);
+    const wasOpen = closeSent(requestKey);
     if (liveOwner.current !== owner) return;
     markReceipt(owner, requestKey, false);
-    setFilter("all");
-    showToast("Sent for approval.");
+    if (wasOpen) setFilter("all");
+    showToast(wasOpen ? SENT : "Your purchase request was sent for approval.");
   };
 
   const openNew = () => setSession(openRequest(owner));
@@ -441,7 +468,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                 userId={overview.userId}
                 requestKey={session.interruptedKey}
                 onClose={() => setSession(null)}
-                onRetry={() => setSession(retryInterrupted(session))}
+                onRetry={() => setSession(retryInterrupted(session, owner))}
                 onView={(id) => {
                   markReceipt(owner, session.interruptedKey!, false);
                   setSession(linkedReview(session));
@@ -460,19 +487,21 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                 initial={session.draft}
                 droppedUrl={session.droppedUrl}
                 pending={session.pending}
+                refused={session.refused}
                 onSubmit={submit}
-                onCancel={dismissForm}
+                onCancel={cancelForm}
+                onSlow={() => stopSending(session.requestKey)}
                 onPendingFailed={(pending) => setSession((current) => failedSend(current, pending))}
                 onDraftChange={(draft) => {
                   latestDraft.current = { requestKey: session.requestKey, draft };
+                  if (owner) keepTyped(owner, session, draft);
                 }}
                 onSent={() => {
                   if (owner) {
                     markReceipt(owner, session.requestKey, false);
                     forgetForm(keeper, owner, session.requestKey);
                   }
-                  closeSession(session.requestKey);
-                  showToast("Sent for approval.");
+                  if (closeSent(session.requestKey)) showToast(SENT);
                 }}
                 onStartAnother={() => setSession(session.another ?? newSession())}
               />

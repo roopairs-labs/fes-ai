@@ -6,7 +6,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { EMPTY_DRAFT, type RequestDraft } from "./order-model";
 import { RequestForm } from "./request-form";
-import { afterConfirmation, forgetSends, newSession, openRequest, pickUp, trackSend } from "./request-session";
+import {
+  afterConfirmation,
+  dropTyped,
+  forgetSends,
+  keepTyped,
+  newSession,
+  openRequest,
+  pickUp,
+  retryInterrupted,
+  trackSend,
+} from "./request-session";
 
 /* An uncertain send: Convex holds the mutation while offline and delivers
    it once later, but the form can close first. New request must pick that
@@ -110,9 +120,85 @@ describe("a send still waiting for an answer", () => {
   });
 });
 
-describe("a chat handoff while a send is waiting", () => {
-  const HANDOFF = { url: "https://www.lowes.com/pd/thing/1000123456", title: "Gasket", quantity: "1", rejectedUrl: false };
+const HANDOFF = { url: "https://www.lowes.com/pd/thing/1000123456", title: "Gasket", quantity: "1", rejectedUrl: false };
 
+describe("a request that isn't filed yet", () => {
+  const refuse = async (key: string, error: unknown = new Error("Server Error")) => {
+    const send = deferred();
+    trackSend(ANN, key, DRILL, send.promise);
+    send.reject(error);
+    await settle();
+    return error;
+  };
+
+  test("a refused send comes back with its details, its key and the reason", async () => {
+    const reason = await refuse("po_refused0001");
+    expect(openRequest(ANN)).toMatchObject({ requestKey: "po_refused0001", draft: DRILL, refused: reason });
+
+    const again = deferred();
+    trackSend(ANN, "po_refused0001", { ...DRILL, quantity: "3" }, again.promise);
+    expect(openRequest(ANN).pending).toBeDefined();
+    expect(openRequest(ANN).refused).toBeUndefined();
+    again.resolve("order_1");
+    await settle();
+    expect(openRequest(ANN).draft).toEqual(EMPTY_DRAFT);
+  });
+
+  test("what was typed comes back until Cancel, the last one first", async () => {
+    await refuse("po_refused0002");
+    const form = newSession();
+    keepTyped(ANN, form, { ...DRILL, title: "Gas" });
+    keepTyped(ANN, form, { ...DRILL, title: "Gasket" });
+    expect(openRequest(ANN)).toMatchObject({ requestKey: form.requestKey, draft: { title: "Gasket" } });
+    expect(openRequest(BEN).draft).toEqual(EMPTY_DRAFT);
+
+    dropTyped(ANN, form.requestKey);
+    expect(openRequest(ANN).requestKey).toBe("po_refused0002");
+    dropTyped(ANN, "po_refused0002");
+    expect(openRequest(ANN).draft).toEqual(EMPTY_DRAFT);
+  });
+
+  test("neither Cancel nor a late edit touches a send on its way", () => {
+    const form = newSession();
+    trackSend(ANN, form.requestKey, DRILL, deferred().promise);
+    keepTyped(ANN, form, EMPTY_DRAFT);
+    dropTyped(ANN, form.requestKey);
+    expect(openRequest(ANN)).toMatchObject({ requestKey: form.requestKey, draft: DRILL });
+    expect(openRequest(ANN).pending).toBeDefined();
+    forgetSends(ANN);
+  });
+
+  test("a product linked from a chat gets its own form, and the typed one is still there after it", () => {
+    const form = newSession();
+    keepTyped(ANN, form, DRILL);
+    const linked = openRequest(ANN, HANDOFF);
+    expect(linked.draft.title).toBe("Gasket");
+    expect(linked.requestKey).not.toBe(form.requestKey);
+    expect(openRequest(ANN).draft).toEqual(DRILL);
+    forgetSends(ANN);
+  });
+
+  test("a refusal that arrives after signing out is not remembered", async () => {
+    const send = deferred();
+    trackSend(ANN, "po_signedout01", DRILL, send.promise);
+    forgetSends(ANN);
+    send.reject(new Error("Not signed in"));
+    await settle();
+    expect(openRequest(ANN).draft).toEqual(EMPTY_DRAFT);
+  });
+
+  test("a retry keeps its key, and what was typed into it", () => {
+    const check = { ...newSession(HANDOFF), interruptedKey: "po_interrupt02" };
+    const retry = retryInterrupted(check, ANN);
+    expect(retry.draft).toEqual(EMPTY_DRAFT);
+    keepTyped(ANN, retry, DRILL);
+    expect(retryInterrupted(check, ANN)).toEqual({ ...retry, draft: DRILL });
+    expect(openRequest(ANN)).toMatchObject({ requestKey: "po_interrupt02", retrying: true, draft: DRILL });
+    forgetSends(ANN);
+  });
+});
+
+describe("a chat handoff while a send is waiting", () => {
   test("confirming the first send keeps the second product editable, never sent or dismissed", async () => {
     const send = deferred();
     const key = "po_lateconfirm";
@@ -200,6 +286,22 @@ describe("the reopened form", () => {
     expect(html.match(/readonly=""/gi)?.length).toBe(6);
   });
 
+  test("says why it was refused, in words for people, and can be edited and sent again", () => {
+    const html = renderToStaticMarkup(
+      <RequestForm
+        initial={DRILL}
+        refused={new Error("[CONVEX M(procurement:request)] Server Error")}
+        onSubmit={noop}
+        onCancel={() => {}}
+      />,
+    );
+    const shown = text(html);
+    expect(shown).toContain("Couldn't send that request. Try again.");
+    expect(shown).not.toContain("CONVEX");
+    expect(shown).toContain("Send for approval");
+    expect(html).not.toMatch(/readonly/i);
+  });
+
   test("a form that isn't waiting on anything is the plain editable form", () => {
     const html = renderToStaticMarkup(
       <RequestForm initial={DRILL} onSubmit={noop} onCancel={() => {}} onStartAnother={() => {}} />,
@@ -216,10 +318,12 @@ describe("the reopened form", () => {
       <RequestForm initial={DRILL} pending={new Promise(() => {})} onSubmit={noop} onCancel={() => {}} />,
     );
     const buttons = html.match(/<button[\s\S]*?<\/button>/g) ?? [];
-    const cancel = buttons.find((button) => button.includes("Cancel"));
+    const close = buttons.find((button) => button.includes("Close"));
     const send = buttons.find((button) => button.includes('type="submit"'));
-    expect(cancel).toBeDefined();
-    expect(cancel).not.toContain('disabled=""');
+    expect(close).toBeDefined();
+    expect(close).not.toContain('disabled=""');
+    // Nothing here calls the request back, so no button says it does.
+    expect(html).not.toContain("Cancel");
     expect(send).toContain('disabled=""');
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconInfoCircleFilled } from "@tabler/icons-react";
 
 import { Button } from "@/components/ui/button";
@@ -35,12 +35,17 @@ export function editDraft<K extends keyof RequestDraft>(
 
 const SEND_FALLBACK = "Couldn't send that request. Try again.";
 
+/** How long a send runs before the form says so and offers a way out. */
+const SLOW_SEND_MS = 5_000;
+
 export function RequestForm({
   initial,
   droppedUrl,
   pending,
+  refused,
   onSubmit,
   onCancel,
+  onSlow,
   onSent,
   onPendingFailed,
   onStartAnother,
@@ -51,8 +56,13 @@ export function RequestForm({
   droppedUrl?: boolean;
   /** An earlier send of exactly this form that is still waiting. */
   pending?: Promise<void>;
+  /** Why the server refused exactly this form after it had closed. */
+  refused?: unknown;
   onSubmit: (input: RequestInput, draft: RequestDraft) => Promise<void>;
+  /** Also closes a form whose send is taking a while. The send carries on. */
   onCancel: () => void;
+  /** The send is taking a while, and the form says that it can be closed. */
+  onSlow?: () => void;
   /** The reopened send landed. */
   onSent?: () => void;
   onPendingFailed?: (pending: Promise<void>) => void;
@@ -65,18 +75,38 @@ export function RequestForm({
   const [errors, setErrors] = useState<DraftErrors>(
     droppedUrl ? { url: `That link isn't from ${storeList()}. Paste a US product link from one of them.` } : {},
   );
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(
+    refused === undefined ? null : orderErrorText(refused, SEND_FALLBACK),
+  );
   const [saving, setSaving] = useState(pending !== undefined);
-  /** The reopened send hasn't answered yet. Closing is safe meanwhile: it
-   *  keeps going, and New request picks it back up. */
+  /** The send is taking a while, so the form says so. Closing is safe
+   *  meanwhile: it keeps going, and New request picks it back up. */
   const [waiting, setWaiting] = useState(pending !== undefined);
+  const unlock = useCallback((error: unknown) => {
+    setFailure(orderErrorText(error, SEND_FALLBACK));
+    setWaiting(false);
+    setSaving(false);
+  }, []);
+  /* The note pushes the buttons down, which can be out of sight on a phone. */
+  const footer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (waiting) footer.current?.scrollIntoView({ block: "nearest" });
+  }, [waiting]);
 
   /* A reopened send stays locked until it settles. Success closes the form;
      a failure filed nothing, so the fields open up again. */
-  const callbacks = useRef({ onSent, onPendingFailed });
+  const callbacks = useRef({ onSent, onPendingFailed, onSlow });
   useEffect(() => {
-    callbacks.current = { onSent, onPendingFailed };
+    callbacks.current = { onSent, onPendingFailed, onSlow };
   });
+  useEffect(() => {
+    if (!saving) return;
+    const timer = setTimeout(() => {
+      setWaiting(true);
+      callbacks.current.onSlow?.();
+    }, SLOW_SEND_MS);
+    return () => clearTimeout(timer);
+  }, [saving]);
   useEffect(() => {
     if (!pending) return;
     let live = true;
@@ -87,15 +117,13 @@ export function RequestForm({
       (error: unknown) => {
         if (!live) return;
         callbacks.current.onPendingFailed?.(pending);
-        setFailure(orderErrorText(error, SEND_FALLBACK));
-        setWaiting(false);
-        setSaving(false);
+        unlock(error);
       },
     );
     return () => {
       live = false;
     };
-  }, [pending]);
+  }, [pending, unlock]);
 
   /* Once sent, the fields hold still until the answer comes back, so what's
      on screen is exactly what was filed, even after a quick Enter. */
@@ -118,8 +146,7 @@ export function RequestForm({
     try {
       await onSubmit(result.input, draft);
     } catch (error) {
-      setFailure(orderErrorText(error, SEND_FALLBACK));
-      setSaving(false);
+      unlock(error);
     }
   };
 
@@ -213,31 +240,34 @@ export function RequestForm({
 
       <ManualCheckoutNote />
 
-      {waiting && (
-        <p role="status" className="rounded-lg bg-well px-3 py-2 text-[12.5px]/5 text-muted-foreground shadow-[inset_0_0_0_1px_var(--well-outline)]">
-          Your last request is still sending. It finishes on its own once the connection is back,
-          so there&apos;s no need to send it again.
-        </p>
-      )}
-
       {failure && (
         <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
           {failure}
         </p>
       )}
 
-      <div className="flex items-center justify-end gap-2">
-        {waiting && onStartAnother && (
-          <Button type="button" variant="outline" size="sm" className={`mr-auto ${TOUCH_BUTTON}`} onClick={onStartAnother}>
-            Start another request
+      <div ref={footer} className="scroll-mb-4">
+        <div role="status">
+          {waiting && (
+            <p className="mb-4 rounded-lg bg-well px-3 py-2 text-[12.5px]/5 text-muted-foreground shadow-[inset_0_0_0_1px_var(--well-outline)]">
+              {pending ? "Your last request" : "Your request"} is still sending. It finishes on its own once the
+              connection is back, so there&apos;s no need to send it again. You can close this, but keep this tab open.
+            </p>
+          )}
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          {waiting && onStartAnother && (
+            <Button type="button" variant="outline" size="sm" className={`mr-auto ${TOUCH_BUTTON}`} onClick={onStartAnother}>
+              Start another request
+            </Button>
+          )}
+          <Button type="button" variant="ghost" size="sm" disabled={saving && !waiting} className={TOUCH_BUTTON} onClick={onCancel}>
+            {waiting ? "Close" : "Cancel"}
           </Button>
-        )}
-        <Button type="button" variant="ghost" size="sm" disabled={saving && !waiting} className={TOUCH_BUTTON} onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" size="sm" disabled={saving} className={`min-w-[120px] ${TOUCH_BUTTON}`}>
-          {saving ? <Spinner /> : "Send for approval"}
-        </Button>
+          <Button type="submit" size="sm" disabled={saving} className={`min-w-[120px] ${TOUCH_BUTTON}`}>
+            {saving ? <Spinner /> : "Send for approval"}
+          </Button>
+        </div>
       </div>
     </form>
   );
