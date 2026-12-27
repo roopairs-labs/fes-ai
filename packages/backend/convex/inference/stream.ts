@@ -2361,6 +2361,7 @@ export async function runAssistantTurn(
       // the base prompt (agentKit/policy.ts), leaving prompts.ts alone.
       const systemPrompt = withAgentPrompt(buildSystemPrompt({
         search: searchEnabled,
+        webEnabled: exaApiKey !== undefined,
         compactionSummary: requestInfo.compactionSummary,
         userPreferences: ctxPreferences,
         userName: ctxUserName,
