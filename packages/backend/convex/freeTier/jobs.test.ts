@@ -190,6 +190,23 @@ describe("chat summaries", () => {
     });
     expect(await status(t, threadId)).toBe("idle");
   });
+
+  test("a long chat past the limit isn't marked as compacting, so Send keeps working", async () => {
+    const t = setup();
+    outside();
+    await summarizeMany(t, SUMMARIES_A_DAY);
+    const threadId = await chat(t, { said: ["walk-in cooler readings ".repeat(20_000)] });
+    await t.run((ctx) => ctx.db.patch(threadId, { compactionStatus: "idle" }));
+    const afterReply = () =>
+      t.mutation(internal.compaction.maybeScheduleCompaction, { threadId, customerId: "bob" });
+
+    expect(await afterReply()).toEqual({ scheduled: false });
+    expect(await status(t, threadId)).toBe("idle");
+
+    await addOwnKey(t);
+    expect(await afterReply()).toEqual({ scheduled: true });
+    await vi.waitFor(async () => expect(await status(t, threadId)).toBe("ready"), { timeout: 10_000 });
+  });
 });
 
 test("someone's own key has no limit", async () => {

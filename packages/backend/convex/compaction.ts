@@ -272,6 +272,9 @@ export const markCompacting = internalMutation({
     if (thread.incognito) {
       throw new ConvexError("You cannot compact an incognito chat.");
     }
+    if (await freeJobsUsedUp(ctx, { userId: customerId, job: "summary" })) {
+      throw appError("COMPACT_LIMIT", "You can compact more chats tomorrow.");
+    }
     await beginCompaction(ctx, threadId, customerId);
     return { started: true };
   },
@@ -609,8 +612,6 @@ export const compactThread = action({
       if (!allowed) {
         throw new Error("Not enough usage to compact this thread.");
       }
-    } else if (await freeJobsUsedUp(ctx, { userId, job: "summary" })) {
-      throw appError("COMPACT_LIMIT", "You can compact more chats tomorrow.");
     }
 
     return await ctx.runMutation(internal.compaction.markCompacting, {
@@ -629,6 +630,10 @@ export const maybeScheduleCompaction = internalMutation({
     const thread = await ctx.db.get(threadId);
     // The chat can be locked between its reply and this step.
     if (!thread || thread.lock || thread.incognito) {
+      return { scheduled: false };
+    }
+    // The composer can't send while a chat is compacting, not even for a moment.
+    if (await freeJobsUsedUp(ctx, { userId: customerId, job: "summary" })) {
       return { scheduled: false };
     }
     if (isCompacting(thread)) {
