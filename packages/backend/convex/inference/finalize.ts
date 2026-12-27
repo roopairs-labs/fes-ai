@@ -7,10 +7,11 @@ import { captureBackendPerformance } from "../performance";
 import { flushBraintrust } from "../braintrust";
 import { addSupermemoryDocument } from "../supermemory";
 import { chargeUsage, FREE_MESSAGES_FEATURE_ID } from "../usageLedger";
-import { accessGateFor } from "../membership/accessGate";
+import { accessGateFor, type AccessGate } from "../membership/accessGate";
 import { bestEffort } from "./bestEffort";
 import { AI_COST_FEATURE_ID, MODEL_IDS, type ModelKey } from "./billing";
 import { turnTelemetry } from "./turnTelemetry";
+import { wholeText } from "./wholeText";
 
 // The per-turn bookkeeping that runs AFTER the reply has settled: LLM analytics,
 // usage/billing deduction, the memory write and auto-compaction. None of it is
@@ -88,11 +89,11 @@ export function finalizeWords({
   analyticsInput: { role: string; content: string }[];
 }) {
   if (incognito) return { text: "", latestUserText: "", analyticsInput: [] };
-  return {
+  return wholeText({
     text: capForFinalize(text),
     latestUserText: capForFinalize(latestUserText),
     analyticsInput,
-  };
+  });
 }
 
 /** Rough token count (chars/4) of the conversation actually sent — the
@@ -181,6 +182,53 @@ const finalizeAssistantTurnArgsValidator = v.object(finalizeAssistantTurnArgs);
 type FinalizeAssistantTurnArgs = Infer<
   typeof finalizeAssistantTurnArgsValidator
 >;
+
+/** Saves the exchange to its owner's memory, with the reply as the chat shows
+ *  it. False when there was nothing to keep. */
+async function rememberExchange(
+  ctx: ActionCtx,
+  args: FinalizeAssistantTurnArgs,
+  access: AccessGate,
+): Promise<boolean> {
+  const { assistantId, streamId } = args;
+  const shownText = async (): Promise<string | null> => {
+    const reply = await ctx.runQuery(internal.inference.replyForMemory, {
+      assistantId,
+      streamId,
+    });
+    // A stopped reply holds what was on screen. The model may have written more.
+    return reply && (reply.stopped ? reply.content : args.text);
+  };
+  const shown = await shownText();
+  if (shown === null) return false;
+
+  await addSupermemoryDocument({
+    containerTag: args.memoryContainerTag,
+    customId: `whirl-message-${assistantId}`,
+    content: buildSupermemoryConversationDocument({
+      user: args.latestUserText,
+      assistant: shown,
+    }),
+    metadata: {
+      type: "conversation",
+      source: "whirl",
+      threadId: args.threadId,
+      assistantId,
+      model: args.model,
+      createdAt: Date.now(),
+    },
+    // Both re-read right before the POST itself, so a removal, a lock or a
+    // retry during the settings call above still sends nothing.
+    beforeRequest: async () => {
+      if (!(await access.allowed())) return false;
+      if ((await shownText()) !== shown) {
+        throw new Error("The reply changed before its memory was sent.");
+      }
+      return true;
+    },
+  });
+  return true;
+}
 
 // Analytics + billing + memory + compaction for one completed assistant turn.
 // Every step is best-effort and independent; a failure in one never blocks the
@@ -332,27 +380,9 @@ export async function finalizeAssistantTurn(
   if (args.memoryActive && stillAllowed) {
     const saved = await bestEffort(
       "Supermemory conversation write",
-      addSupermemoryDocument({
-        containerTag: args.memoryContainerTag,
-        customId: `whirl-message-${args.assistantId}`,
-        content: buildSupermemoryConversationDocument({
-          user: args.latestUserText,
-          assistant: args.text,
-        }),
-        metadata: {
-          type: "conversation",
-          source: "whirl",
-          threadId: args.threadId,
-          assistantId: args.assistantId,
-          model: modelKey,
-          createdAt: Date.now(),
-        },
-        // Re-read right before the POST itself, so a removal during the
-        // settings call above still sends nothing.
-        beforeRequest: () => access.allowed(),
-      }).then(() => true),
+      rememberExchange(ctx, args, access),
     );
-    if (saved !== undefined) {
+    if (saved) {
       await bestEffort(
         "memory analytics",
         captureServerEvent({
