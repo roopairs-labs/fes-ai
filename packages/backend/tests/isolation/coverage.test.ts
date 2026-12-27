@@ -36,6 +36,7 @@ test("every file with functions that names a workspace table belongs to an area"
 
 /** The lookups in workspace tables that may start from something other than one workspace. */
 const ACROSS: Record<string, string> = {
+  "membership/access:endedSeat, memberships": "The caller's own seats that ended, to name the workspace they were in.",
   "membership/admin:listWorkspaces, workspaces": "The console shows platform admins every company.",
   "membership/admin:listWorkspacesPage, workspaces": "The console shows platform admins every company.",
   "membership/admin:summarizeWorkspace, memberships": "The named owner's seats, of which it keeps the one in this workspace.",
@@ -43,6 +44,7 @@ const ACROSS: Record<string, string> = {
   "membership/guard:platformWorkspace, workspaces": "There is one platform workspace.",
   "membership/invites:findByToken, invites": "Whoever holds an invite link may open it.",
   "membership/members:list, memberships": "The caller's own seat.",
+  "procurement:listOrders, purchaseOrders": "Picks one of two indexes, and both start from the workspace.",
   "procurement:orderById, purchaseOrders": "Turns the text in a link into an id, then checks the order's workspace.",
   "serviceRequests/requests:orderedLog, serviceRequests": "Picks one of two indexes, and both start from the workspace.",
   "sharing/teams:memberRow, teamMembers": "Starts from a team, which is in one workspace.",

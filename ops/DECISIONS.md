@@ -332,3 +332,22 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-58 (fes-ai#175): The service's own explanation wins when it sends one with a refusal.
 - 2026-12-27 FESA-58 (fes-ai#175): Being refused at registration (401 or 403) counts as "only approved apps": the next step is the same.
 - 2026-12-27 FESA-58 (fes-ai#175): "Add it again" rather than "edit it": a saved server can't switch between OAuth and Headers today.
+- 2026-12-27 FESA-33 (fes-ai#188): A copied file belongs to the first copied reply with a card for it. That is normally the reply that made it. A failed reply isn't copied, so a file it made goes to the next reply that shows the file.
+- 2026-12-27 FESA-33 (fes-ai#188): Chats copied before this still keep their files after a delete. Changing that would mean rewriting stored data. The new order applies to them too.
+- 2026-12-27 FESA-19 (fes-ai#187): No city name for a saved spot. The weather service we use has no way to turn coordinates into a name, and asking another service would send it the person's exact location.
+- 2026-12-27 FESA-19 (fes-ai#187): Dropping the spot clears its coordinates from that person's own row, and one press saves it again. It happens only when the clock really changes: a renamed time zone, or a device set to UTC, keeps the spot.
+- 2026-12-27 FESA-19 (fes-ai#187): A move within one time zone isn't noticed. That's why the card says where the weather comes from and can be updated.
+- 2026-12-27 FESA-19 (fes-ai#187): Cards already in chats keep the city they were saved with.
+- 2026-12-27 FESA-20 (fes-ai#183): The middle is the median of the positions, so one far-off ZIP can't pull it.
+- 2026-12-27 FESA-20 (fes-ai#183): The simplest way to find the middle: five others, tried on the same 30 lists, averaged between 1.6 and 2.2 miles, against 2.1 for this one.
+- 2026-12-27 FESA-20 (fes-ai#183): The city is asked as typed first, so a place that really is listed as "St." keeps working.
+- 2026-12-27 FESA-20 (fes-ai#183): Answers already saved are left alone: one can still show the extra CFESA line for up to a day.
+- 2026-12-27 FESA-55 (fes-ai#171): The screen should check `endedSeat` before `pendingRequest`. Someone who was let in through a request still has it on record, as approved or even waiting.
+- 2026-12-27 FESA-55 (fes-ai#171): They see the workspace's current name, and nothing else about it. If it was renamed after their access ended, they see the new name. Only the person who had the seat gets this answer.
+- 2026-12-27 FESA-32 (fes-ai#116): "25+" instead of an exact number. An exact one would mean reading every waiting request each time the screen opens. With exactly 25 waiting it also says "25+", until Load more finds no others.
+- 2026-12-27 FESA-32 (fes-ai#116): Only Needs approval gets its own list. It is the list an approver works from. In progress and Done still work through Load more.
+- 2026-12-27 FESA-32 (fes-ai#116): The two states ship before anything uses them. Most tabs will then already know how to show them when the next PR does.
+- 2026-12-27 FESA-32 (fes-ai#86): Owners and admins can correct, not only the buyer. The buyer may be away or may have left. These are the same people who can record an order.
+- 2026-12-27 FESA-32 (fes-ai#86): Only an owner can save a total over the approved limit. This is the rule for recording such a receipt today. The approved limit itself never changes.
+- 2026-12-27 FESA-32 (fes-ai#86): An order takes no more corrections once its history has 50 steps. This keeps a full page of orders within one database read. The order can still ship and be delivered.
+- 2026-12-27 FESA-32 (fes-ai#86): The status can't be corrected here. A way out for cancelled, lost or refunded orders is a separate change.
