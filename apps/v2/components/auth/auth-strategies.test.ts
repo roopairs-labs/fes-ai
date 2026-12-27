@@ -3,7 +3,12 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { passwordMinLength, showGoogleButton, socialStrategyEnabled } from "./auth-strategies";
+import {
+  passwordMinLength,
+  showEmailCode,
+  showGoogleButton,
+  socialStrategyEnabled,
+} from "./auth-strategies";
 
 describe("Google button follows the Clerk instance", () => {
   test("on when Clerk lists Google as an authenticatable strategy", () => {
@@ -31,6 +36,27 @@ describe("Google button follows the Clerk instance", () => {
       expect(src).toContain("useGoogleEnabled()");
       expect(src).toMatch(/\{google && \(\s*<>\s*<GoogleButton/);
     }
+  });
+});
+
+describe("signing in with an emailed code follows the Clerk instance", () => {
+  const withEmail = (email_address: { used_for_first_factor: boolean; first_factors: string[] }) => ({
+    userSettings: { attributes: { email_address } },
+  });
+
+  test("on when a code is enough to sign in (production)", () => {
+    expect(showEmailCode(withEmail({ used_for_first_factor: true, first_factors: ["email_code"] }))).toBe(true);
+  });
+
+  test("off when Clerk wants a password or an emailed link", () => {
+    expect(showEmailCode(withEmail({ used_for_first_factor: true, first_factors: [] }))).toBe(false);
+    expect(showEmailCode(withEmail({ used_for_first_factor: true, first_factors: ["email_link"] }))).toBe(false);
+    expect(showEmailCode(withEmail({ used_for_first_factor: false, first_factors: ["email_code"] }))).toBe(false);
+  });
+
+  test("hidden while Clerk hasn't loaded its environment", () => {
+    expect(showEmailCode(undefined)).toBe(false);
+    expect(showEmailCode({ userSettings: {} })).toBe(false);
   });
 });
 
