@@ -32,5 +32,9 @@ export function artifactFrameCsp(origin: string, convexUrl: string | undefined):
     "base-uri 'none'",
     "form-action 'none'",
     "frame-src 'none'",
+    // Only the app embeds it, and opened on its own it is still sandboxed, with
+    // what the iframe allows (ARTIFACT_IFRAME_SANDBOX in lib/html-frame.ts).
+    "frame-ancestors 'self'",
+    "sandbox allow-scripts allow-pointer-lock",
   ].join("; ");
 }
