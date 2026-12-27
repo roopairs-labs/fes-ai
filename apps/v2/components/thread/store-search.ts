@@ -16,7 +16,6 @@ export type Listing = Product & { store: Store };
 export const STORES: readonly Store[] = ["homedepot", "lowes", "amazon"];
 export const MAX_COMPARE = 3;
 export const MAX_RESULTS = 5;
-const MAX_TERM = 120;
 
 const COUNT =
   "(?:\\d{1,4}|two|three|four|five|six|seven|eight|nine|ten|dozen|a\\s+few|a\\s+couple(?:\\s+of)?)";
@@ -52,22 +51,8 @@ export function wantsStoreSearch(text: string): boolean {
   return PRODUCT_INTENT.some((pattern) => pattern.test(prose));
 }
 
-export type TermCheck = { ok: true; term: string } | { ok: false; message: string };
-
 /** The server's own rule, checked first so a bad term never leaves. */
-export function checkTerm(raw: string): TermCheck {
-  const term = raw.trim().replace(/\s+/g, " ");
-  if (term.length < 2)
-    return { ok: false, message: "Type a product name or model number." };
-  if (term.length > MAX_TERM)
-    return { ok: false, message: "Keep the search under 120 characters." };
-  if (/@|https?:\/\/|www\./i.test(term))
-    return {
-      ok: false,
-      message: "Search by keyword or model number, not a link or email.",
-    };
-  return { ok: true, term };
-}
+export { checkTerm } from "@whirl/backend/convex/storeSearch/term";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
