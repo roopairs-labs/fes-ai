@@ -37,7 +37,7 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 
 Teams and guests aren't built yet: their tables exist, and nothing creates a row.
 
-Personal sidebar choices never grant anything. The role list is `Role` in `membership/guard.ts`. New checks use `roleAtLeast` from the same file. Orders and Requests still compare role names themselves, in `procurement.ts` and `serviceRequests/validators.ts`.
+Personal sidebar choices never grant anything. The role list is `Role` in `membership/permissions.ts`, next to one table that says who can do what in Requests and on the Team page. New checks read that table with `roleAtLeast`, from the same file. Orders still names its roles in `procurement.ts`.
 
 ## 4. Modules (items 5 and 6)
 
