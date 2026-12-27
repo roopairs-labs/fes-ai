@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SourceHttpError } from "../src/core/errors";
-import { memoryGate, PoliteHttp, type Transport } from "../src/core/http";
+import { memoryGate, PoliteHttp, type HostGate, type Transport } from "../src/core/http";
 import { throughStore, type ConnectorCacheStore } from "../src/search";
 
 /* A host that turns us away, and loads that fail while other callers wait on them. */
@@ -182,6 +182,19 @@ test("Stop ends a wait for a host's turn at once", async () => {
   setTimeout(() => stop.abort(new Error("stopped")), 1);
   const stillWaiting = new Promise((resolve) => setTimeout(resolve, 200, "still waiting"));
   expect(await Promise.race([request.catch((error: Error) => error.message), stillWaiting])).toBe("stopped");
+  expect(calls).toEqual([]);
+});
+
+/* An unhandled rejection ends a Convex action before it can give its claims back. Bun fails the test for one. */
+test("Stop just before asking for a host's turn leaves no rejection unhandled", async () => {
+  const { now, sleep } = world();
+  const { calls, transport } = site({ "/list": () => new Response("ok") });
+  const stop = new AbortController();
+  const store = { get: async () => stop.abort(new Error("stopped")), set: async () => undefined };
+  const gate: HostGate = async (_host, _intervalMs, signal) => signal?.throwIfAborted();
+  const http = new PoliteHttp({ transport, now, sleep, store, gate, signal: stop.signal });
+  await expect(http.text("https://a.test/list")).rejects.toThrow("stopped");
+  await new Promise((resolve) => setTimeout(resolve, 1));
   expect(calls).toEqual([]);
 });
 
