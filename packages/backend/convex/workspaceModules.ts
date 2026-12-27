@@ -12,6 +12,7 @@ import {
   type Role,
 } from "./membership/guard";
 import { roleValidator } from "./membership/validators";
+import { recordWorkspaceEvent } from "./workspaceEvents/record";
 import {
   ALL_MODULES,
   MODULE_KEYS,
@@ -194,6 +195,9 @@ export const setMember = existingSeatMutation({
         ...next,
         updatedBy: userId,
         updatedAt: change.updatedAt,
+      });
+      await recordWorkspaceEvent(ctx, seat, {
+        kind: "module_switched", userId: target.userId, module: args.module, on: args.enabled,
       });
     }
     return { workspaceId: seat.workspaceId, userId: target.userId, ...next };
