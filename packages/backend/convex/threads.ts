@@ -18,6 +18,7 @@ import {
 } from "./artifactContent";
 import { uniqueDocumentShortId } from "./documents";
 import { approvedCallMayBeSent, deleteApprovalsForThread } from "./agentApprovals";
+import { settleIfJobDies } from "./jobWatch";
 import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
@@ -546,10 +547,11 @@ export const regenerateTitle = mutationGeneric({
       return null;
     }
     await ctx.db.patch(threadId, { titleStatus: "generating" });
-    await ctx.scheduler.runAfter(0, internal.inference.regenerateThreadTitle, {
+    const job = await ctx.scheduler.runAfter(0, internal.inference.regenerateThreadTitle, {
       threadId,
       userId,
     });
+    await settleIfJobDies(ctx, job, internal.inference.finishTitleRegeneration, { threadId });
     return null;
   },
 });

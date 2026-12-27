@@ -138,6 +138,7 @@ import type * as integrationRegistry_types from "../integrationRegistry/types.js
 import type * as integrationScan from "../integrationScan.js";
 import type * as integrationStore from "../integrationStore.js";
 import type * as integrations from "../integrations.js";
+import type * as jobWatch from "../jobWatch.js";
 import type * as listingText from "../listingText.js";
 import type * as lockedInference from "../lockedInference.js";
 import type * as lockedPolicy from "../lockedPolicy.js";
@@ -385,6 +386,7 @@ declare const fullApi: ApiFromModules<{
   integrationScan: typeof integrationScan;
   integrationStore: typeof integrationStore;
   integrations: typeof integrations;
+  jobWatch: typeof jobWatch;
   listingText: typeof listingText;
   lockedInference: typeof lockedInference;
   lockedPolicy: typeof lockedPolicy;
