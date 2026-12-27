@@ -1910,7 +1910,8 @@ export const setThreadTitle = internalMutation({
   },
   handler: async (ctx, { threadId, title }) => {
     const thread = await ctx.db.get(threadId);
-    if (!thread) return;
+    // A locked chat's name is sealed. Its row keeps the placeholder.
+    if (!thread || thread.lock) return;
     await ctx.db.patch(threadId, {
       title,
       titleStatus: "ready",
@@ -1929,7 +1930,8 @@ export const finishTitleRegeneration = internalMutation({
   },
   handler: async (ctx, { threadId, title }) => {
     const thread = await ctx.db.get(threadId);
-    if (!thread) return;
+    // A locked chat's name is sealed. Its row keeps the placeholder.
+    if (!thread || thread.lock) return;
     await ctx.db.patch(threadId, {
       ...(title ? { title } : {}),
       titleStatus: "ready",
