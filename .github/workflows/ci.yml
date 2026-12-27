@@ -115,6 +115,19 @@ jobs:
         working-directory: apps/v2
         run: bun run test:e2e --project=${{ matrix.engine }}
 
+      # The WebKit above is newer than most people's Safari, so its fixes hide
+      # bugs they still have. 1.61.1 has WebKit 26.5, and no older Playwright
+      # has a build for this runner image.
+      - name: Test the same build in an older WebKit
+        if: github.event_name == 'pull_request' && matrix.engine == 'webkit'
+        working-directory: apps/v2
+        env:
+          E2E_SKIP_BUILD: 1
+        run: |
+          bun add --dev --no-save @playwright/test@1.61.1
+          bunx playwright install --no-progress webkit
+          bun run test:e2e --project=webkit
+
   secrets-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
