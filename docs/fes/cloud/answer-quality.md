@@ -15,7 +15,7 @@ For the current list, with every question, run the report (see [How to use it](#
 | Weak spot | Questions on December 26 | Example | On December 27 |
 |---|---|---|---|
 | Nothing tells the model not to guess | 24 | "Rational is showing Service 25, what is it?" | Fixed in [#47](https://github.com/roopairs-labs/fes-ai/pull/47) |
-| The model can't read facts the directory sent | 12 | "Is United Service Technologies open Saturdays?" | Open. The fix goes in `convex/fes/summary.ts` |
+| The model can't read facts the directory sent | 12 | "Is United Service Technologies open Saturdays?" | Open. The fix is [#226](https://github.com/roopairs-labs/fes-ai/pull/226) |
 | Most of the companies shown are far away | 11 | "hobart repair 94539" | Fixed in [#139](https://github.com/roopairs-labs/fes-ai/pull/139) |
 | The next message forgets the companies on the cards | 10 | "Compare the first two" | Fixed in [#46](https://github.com/roopairs-labs/fes-ai/pull/46) |
 | A brand search with a city but no ZIP fails | 4 | "Who services Rational ovens in Houston?" | Fixed in [#57](https://github.com/roopairs-labs/fes-ai/pull/57) |
