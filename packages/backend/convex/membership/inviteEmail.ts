@@ -9,12 +9,13 @@ import {
   workspaceInviteText,
 } from "../emails/workspaceInvite";
 import { siteUrl } from "../site";
-import { activeMembershipFor, displayEmailFor, mirroredName } from "./guard";
+import { displayEmailFor } from "./guard";
 import {
   currentStatus,
   emailsSpent,
   hashInviteToken,
   INVITE_TTL_DAYS,
+  inviterOf,
   inviteStatus,
   inviteUrlFor,
   newInviteToken,
@@ -57,7 +58,11 @@ export const send = internalAction({
       // The answer may quote our request, link included. Nothing as long as a
       // token is logged.
       const error = result.error.replace(/[\w-]{20,}/g, "…");
-      console.error("Invite email refused", { inviteId, error });
+      console.error("Invite email failed", { inviteId, error });
+      if (result.maybeSent) {
+        await ctx.runMutation(internal.membership.inviteEmail.giveUp, { inviteId, round });
+        return null;
+      }
     }
     await ctx.runMutation(internal.membership.inviteEmail.finish, {
       inviteId,
@@ -104,12 +109,11 @@ export const begin = internalMutation({
     });
     // A platform admin who approved a request has no seat here, so their
     // address stays out of the email.
-    const seat = await activeMembershipFor(ctx, invite.invitedBy);
-    const teammate = seat?.workspaceId === invite.workspaceId ? seat : null;
+    const { teammate, name } = await inviterOf(ctx, invite);
     return {
       to: invite.email,
       workspaceName: workspace.name,
-      inviterName: (await mirroredName(ctx, invite.invitedBy)) ?? teammate?.name ?? null,
+      inviterName: name,
       inviterEmail: teammate
         ? await displayEmailFor(ctx, invite.invitedBy, teammate.email)
         : null,
@@ -132,7 +136,8 @@ export const finish = internalMutation({
   },
 });
 
-/** Internal: an email with no answer after two minutes stops saying "sending". */
+/** Internal: an email with no answer, after two minutes or a broken
+ *  connection, stops saying "sending". */
 export const giveUp = internalMutation({
   args: attempt,
   returns: v.null(),

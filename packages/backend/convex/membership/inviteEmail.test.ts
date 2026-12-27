@@ -220,15 +220,15 @@ describe("when nothing goes out", () => {
   });
 
   test.each([
-    ["Resend refuses it", () => Response.json({ message: "Domain not verified" }, { status: 403 })],
-    ["Resend can't be reached", () => { throw new TypeError("network down"); }],
-  ])("%s: the row says so, and sending again works", async (_, failure) => {
+    ["Resend refuses it", "refused", () => Response.json({ message: "Domain not verified" }, { status: 403 })],
+    ["the connection breaks", "unconfirmed", () => { throw new TypeError("network down"); }],
+  ])("%s: the row says %s, and sending again works", async (_, reason, failure) => {
     const t = setup();
     await seedAcme(t);
     mail.answer = failure;
     const { inviteId } = await invite(t, "bob");
     await deliver(t);
-    expect(await deliveryOf(t, inviteId)).toEqual({ state: "failed", at: expect.any(Number), reason: "refused" });
+    expect(await deliveryOf(t, inviteId)).toEqual({ state: "failed", at: expect.any(Number), reason });
 
     mail.answer = () => Response.json({ id: "email_2" });
     await resend(t, "bob", inviteId);

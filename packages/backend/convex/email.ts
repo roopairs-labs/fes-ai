@@ -21,6 +21,8 @@ export function emailConfigured(): boolean {
 export type SendEmailResult = { ok: true; id: string | null } | {
   ok: false;
   error: string;
+  /** The connection broke, so it may have gone out all the same. */
+  maybeSent?: true;
 };
 
 /** Pull Resend's human-readable message out of an error body, if there is one. */
@@ -83,7 +85,7 @@ export async function sendEmail({
     });
   } catch (cause) {
     const detail = cause instanceof Error ? cause.message : String(cause);
-    return { ok: false, error: `Couldn't reach Resend: ${detail}` };
+    return { ok: false, error: `Couldn't reach Resend: ${detail}`, maybeSent: true };
   }
 
   const body = await response.text();
