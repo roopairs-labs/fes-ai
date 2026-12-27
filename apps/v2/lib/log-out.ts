@@ -18,6 +18,12 @@ export async function logOut(clerk: Clerk, address: string): Promise<void> {
     window.addEventListener("pageshow", ({ persisted }) => {
       if (persisted) window.location.reload();
     });
+    /* They are signed out, so there is nothing to stay for. Something still on
+       its way to our server would have the browser ask "Leave site?". */
+    window.addEventListener("beforeunload", (event) => event.stopImmediatePropagation(), {
+      capture: true,
+      once: true,
+    });
     window.location.replace(address);
     /* Once this is done, Clerk has Next ask for this page again. Safari cuts
        that off, and Next then loads this page instead of the next one. */

@@ -324,6 +324,20 @@ describe("Log out", () => {
     expect(asked).toContainEqual(["reload"]);
   });
 
+  test("doesn't stop to ask about something still on its way to our server", async () => {
+    const holdUp = (event: Event) => event.preventDefault();
+    addEventListener("beforeunload", holdUp);
+    try {
+      await open("dana");
+      await press();
+      const leaving = new Event("beforeunload", { cancelable: true });
+      dispatchEvent(leaving);
+      expect(leaving.defaultPrevented).toBe(false);
+    } finally {
+      removeEventListener("beforeunload", holdUp);
+    }
+  });
+
   test("that Clerk refuses leaves everything, and Stay signed in brings the unsent message along", async () => {
     await open("dana");
     await leaveThings();
