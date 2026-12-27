@@ -2003,6 +2003,16 @@ export const replyForMemory = internalQuery({
   },
 });
 
+/** Whether a chat can still be named here. A locked chat's name is sealed. */
+export const canNameThread = internalQuery({
+  args: { threadId: v.id("threads") },
+  returns: v.boolean(),
+  handler: async (ctx, { threadId }) => {
+    const thread = await ctx.db.get(threadId);
+    return thread !== null && !thread.lock;
+  },
+});
+
 export const setThreadTitle = internalMutation({
   args: {
     threadId: v.id("threads"),
