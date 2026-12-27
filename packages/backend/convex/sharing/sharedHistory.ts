@@ -37,13 +37,13 @@ function quote(copied: HistoryMessage[], options?: HistoryEventOptions) {
 }
 
 /**
- * A turn's history with each run of copied messages folded into one quoted
- * user message. The message being answered stays as it is: when a person asks
+ * Messages with each run of copied ones folded into one quoted user message.
+ * With `answering`, a question at the end stays as it is: when a person asks
  * for a copied reply again, its question is what they want answered.
  */
 export function quoteCopiedMessages<Message extends HistoryMessage>(
   history: Message[],
-  options?: HistoryEventOptions,
+  options?: HistoryEventOptions & { answering?: boolean },
 ): (Message | HistoryMessage)[] {
   const turns: (Message | HistoryMessage)[] = [];
   let copied: Message[] = [];
@@ -53,7 +53,7 @@ export function quoteCopiedMessages<Message extends HistoryMessage>(
     copied = [];
   };
   for (const [index, message] of history.entries()) {
-    const answered = index === history.length - 1 && message.role === "user";
+    const answered = options?.answering && index === history.length - 1 && message.role === "user";
     if (message.fromSharedChat && !answered) {
       copied.push(message);
       continue;
