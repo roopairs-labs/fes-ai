@@ -29,18 +29,23 @@ export function MoreApps({
   busy: string | null;
   actions: CardActions;
 }) {
-  const { results, error } = useCatalogSearch(query, true);
+  const { results, error, searching } = useCatalogSearch(query, true);
   const items = results?.filter((card) => !isListed(card, listed)).map((card) => catalogItem(card));
 
-  if (items && items.length > 0 && !error) {
+  if (items && items.length > 0) {
     return (
-      <CardGroup
-        title={TITLE}
-        description={DESCRIPTION}
-        items={items}
-        busy={busy}
-        actions={actions}
-      />
+      <div
+        aria-busy={searching}
+        className={`transition-opacity duration-200 ${searching ? "opacity-60" : ""}`}
+      >
+        <CardGroup
+          title={TITLE}
+          description={DESCRIPTION}
+          items={items}
+          busy={busy}
+          actions={actions}
+        />
+      </div>
     );
   }
   return (
@@ -50,7 +55,7 @@ export function MoreApps({
         <p role="alert" className="px-1 text-[13px] text-destructive">
           {errorText(error, "Couldn't search for more apps. Try again.")}
         </p>
-      ) : items ? (
+      ) : items && !searching ? (
         <p className="px-1 text-[13px] text-muted-foreground">
           {query ? <>No other app matches &ldquo;{query}&rdquo;.</> : "No other apps right now."}
         </p>

@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useUser } from "@clerk/nextjs";
+import { useQuery } from "convex/react";
 import { IconSearch, IconSparkles } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
+import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { AuthModal } from "@/components/auth/auth-modal";
 import { SettingsCard, SettingsRow } from "@/components/settings/settings-rows";
@@ -100,6 +102,16 @@ export function IntegrationsView() {
     else if (window.location.pathname !== "/integrations" || !params.has("section")) return;
     window.history.replaceState(null, "", "/integrations");
   }, []);
+
+  /* A copied link can outlive its listing. The list saved from the last visit
+     can't tell, so this waits for today's. */
+  const storeLoaded = useQuery(api.integrationStore.listStore) !== undefined;
+  const gone = dialog?.kind === "listing" && storeLoaded && !openListing;
+  useEffect(() => {
+    if (!gone) return;
+    setDialog(null);
+    showToast("That integration isn't offered any more.");
+  }, [gone]);
 
   /* Escape backs out to chats, unless a dialog or menu owns the key. */
   useEffect(() => {
