@@ -583,6 +583,19 @@ export async function runAssistantTurn(
       gate: UPLOAD_GATE,
     });
   }
+  // One from earlier in the chat doesn't end it (someone who left a paid plan
+  // keeps their chats): the model reads a note in its place.
+  if (!isPaid && requestInfo.hasOversizedHistory) {
+    const withoutBigFiles = await retryTransient(() =>
+      ctx.runQuery(internal.inference.getRequestForStream, {
+        streamId,
+        userId,
+        userName,
+        freePlan: true,
+      }),
+    );
+    requestInfo.messages = withoutBigFiles.messages;
+  }
 
   // Image turns never think or search — the composer forces both toggles off,
   // and a hand-crafted request shouldn't trip those gates on a tier where the

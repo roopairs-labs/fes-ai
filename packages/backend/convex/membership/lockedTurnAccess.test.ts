@@ -1102,6 +1102,32 @@ describe("a locked turn's request is read with a cap and only carries text and i
     expect(requests).toHaveLength(0);
   }, 60_000);
 
+  test("a message may say it was copied from a shared chat, and nothing else rides along with that", async () => {
+    const t = setup();
+    const ids = await seed(t);
+    const requests = fakeOpenRouter(async () => {});
+    const send = (extra: Record<string, unknown>) =>
+      post(t, {
+        body: JSON.stringify({
+          threadId: ids.threadId,
+          assistantId: ids.assistantId,
+          model: "Fast",
+          thinking: false,
+          messages: [{ role: "user", content: "read this", fromSharedChat: true, ...extra }],
+          attemptId: "attempt-1",
+        }),
+      });
+    const file = { attachments: [{ name: "notes.txt", text: "compressor log" }] };
+    expect((await send(file)).status).toBe(400);
+    expect((await send({ fromSharedChat: file })).status).toBe(400);
+    expect((await send({ fromSharedChat: "compressor log" })).status).toBe(400);
+    expect(requests).toHaveLength(0);
+
+    const res = await send({});
+    expect(await res.text()).toContain("Sealed soon.");
+    expect(requests).toHaveLength(1);
+  }, 60_000);
+
   test("sendLockedMessage has no field for attachments, so none can ride along", async () => {
     const t = setup();
     const ids = await seed(t);
