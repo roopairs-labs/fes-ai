@@ -9,6 +9,10 @@ const test = base.extend<{
   /** The Team page of a new workspace, Rivera Restaurants, in its owner's own
    *  browser. `page` belongs to whoever opens the invite. */
   ownerPage: Page;
+  /** Dana Ortiz, signed out. In `page` she can sign up or sign in. An invite
+   *  needs her address, and the harness makes that up along with her, so the
+   *  server knows her before she signs up. */
+  dana: Person;
 }>({
   ownerPage: async ({ browser }, provide) => {
     const context = await browser.newContext();
@@ -19,7 +23,72 @@ const test = base.extend<{
     await provide(ownerPage);
     await context.close();
   },
+  dana: async ({ context, page, signIn }, provide) => {
+    const dana = await signIn({ seat: "none", firstName: "Dana", lastName: "Ortiz" });
+    await context.clearCookies();
+    const cookie = `${PERSON_COOKIE}=${personCookie(dana)}; path=/`;
+    const answers = `(${answerForms})(${JSON.stringify(dana)}, ${JSON.stringify(cookie)})`;
+    await page.route(`${OUTSIDE_URL}/clerk.js`, (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        headers: { "Access-Control-Allow-Origin": "*" },
+        /* The app loads this twice. */
+        body: `if (!("Clerk" in window)) { ${clerkScript()}; ${answers}; }`,
+      }),
+    );
+    await provide(dana);
+  },
 });
+
+/** Runs in the page, right after the stand-in for Clerk. On its own that one
+ *  answers no form and never tells the page that someone came in. */
+function answerForms(person: Person, cookie: string) {
+  const { Clerk } = window as unknown as {
+    Clerk: {
+      load(): Promise<void>;
+      __internal_state: { signInSignal(): { signIn: object }; signUpSignal(): { signUp: { status?: string } } };
+    };
+  };
+  const { signIn } = Clerk.__internal_state.signInSignal();
+  const { signUp } = Clerk.__internal_state.signUpSignal();
+  const listeners = new Set<() => void>();
+  const accept = async () => ({ error: null });
+  const checkAddress = async (address: string) => ({
+    error: address === person.email ? null : new Error(`"${address}" is not ${person.email}.`),
+  });
+  const finalize = async () => {
+    document.cookie = cookie;
+    await Clerk.load();
+    for (const listener of listeners) listener();
+    return accept();
+  };
+
+  Object.assign(Clerk, {
+    /* The form asks for a name only when Clerk keeps names. */
+    __internal_environment: { userSettings: { attributes: { first_name: { enabled: true } } } },
+    addListener(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  });
+  Object.assign(signIn, {
+    status: "complete",
+    password: ({ identifier }: { identifier: string }) => checkAddress(identifier),
+    finalize,
+  });
+  Object.assign(signUp, {
+    createdUserId: person.id,
+    create: ({ emailAddress }: { emailAddress: string }) => checkAddress(emailAddress),
+    verifications: {
+      sendEmailCode: accept,
+      verifyEmailCode() {
+        signUp.status = "complete";
+        return accept();
+      },
+    },
+    finalize,
+  });
+}
 
 /** Invites someone as an admin and returns the link the owner sends them. The
  *  form starts on Member, so a role that gets lost on the way shows. */
@@ -39,82 +108,17 @@ function joinedAdmin(ownerPage: Page, { firstName, lastName, email }: Person) {
   return row.getByRole("button", { name: `Role for ${email}: Admin` });
 }
 
-/** Lets this person sign up on this page. The stand-in for Clerk has no sign-up
- *  and never tells the page that someone came in. Both are added as it loads. */
-async function allowSignUp(page: Page, person: Person) {
-  const cookie = `${PERSON_COOKIE}=${personCookie(person)}; path=/`;
-  const added = `(${addSignUp})(${JSON.stringify(person)}, ${JSON.stringify(cookie)})`;
-  await page.route(`${OUTSIDE_URL}/clerk.js`, (route) =>
-    route.fulfill({
-      contentType: "text/javascript",
-      headers: { "Access-Control-Allow-Origin": "*" },
-      /* The app loads this twice. */
-      body: `if (!("Clerk" in window)) { ${clerkScript()}; ${added}; }`,
-    }),
-  );
-}
-
-/** Runs in the page, right after the stand-in. */
-function addSignUp(person: Person, cookie: string) {
-  const { Clerk } = window as unknown as {
-    Clerk: { load(): Promise<void>; __internal_state: { signUpSignal(): { signUp: { status?: string } } } };
-  };
-  const { signUp } = Clerk.__internal_state.signUpSignal();
-  const listeners = new Set<() => void>();
-  const accept = async () => ({ error: null });
-
-  Object.assign(Clerk, {
-    /* The form asks for a name only when Clerk keeps names. */
-    __internal_environment: { userSettings: { attributes: { first_name: { enabled: true } } } },
-    addListener(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  });
-  Object.assign(signUp, {
-    createdUserId: person.id,
-    async create({ emailAddress }: { emailAddress: string }) {
-      return { error: emailAddress === person.email ? null : new Error(`Only ${person.email} can sign up here.`) };
-    },
-    verifications: {
-      sendEmailCode: accept,
-      verifyEmailCode() {
-        signUp.status = "complete";
-        return accept();
-      },
-    },
-    async finalize() {
-      document.cookie = cookie;
-      await Clerk.load();
-      for (const listener of listeners) listener();
-      return accept();
-    },
-  });
-}
-
 test("a new person signs up on their invite and is in, with the role they were given", async ({
-  context,
+  dana,
   ownerPage,
   page,
-  signIn,
 }) => {
-  /* The invite needs her address, and the harness makes that up along with her.
-     So here the server knows her before she signs up. */
-  const dana = await signIn({ seat: "none", firstName: "Dana", lastName: "Ortiz" });
-  await context.clearCookies();
-  await allowSignUp(page, dana);
   await page.goto(await inviteAdmin(ownerPage, dana.email));
-
   await expect(page.getByRole("heading", { name: "Join Rivera Restaurants" })).toBeVisible();
   await expect(page.getByText("Sam Rivera invited you to join as an admin.")).toBeVisible();
   const email = page.getByRole("textbox", { name: "Email" });
   await expect(email).toHaveValue(dana.email);
   await expect(email).not.toBeEditable();
-
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Sign up" }).click();
 
   await page.getByRole("textbox", { name: "Name" }).fill("Dana Ortiz");
   await page.getByRole("textbox", { name: "Password" }).fill("correct horse battery");
@@ -127,14 +131,22 @@ test("a new person signs up on their invite and is in, with the role they were g
   await expect(joinedAdmin(ownerPage, dana)).toBeVisible();
 });
 
-test("someone with an account accepts and is in, and the used link still leads them there", async ({
+test("someone with an account signs in, accepts and is in, and the used link still leads them there", async ({
+  dana,
   ownerPage,
   page,
-  signIn,
 }) => {
-  const dana = await signIn({ seat: "none", firstName: "Dana", lastName: "Ortiz" });
   const link = await inviteAdmin(ownerPage, dana.email);
   await page.goto(link);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const email = page.getByRole("textbox", { name: "Email" });
+  /* The page may have filled it in already. */
+  if ((await email.inputValue()) === "") await email.fill(dana.email);
+  await page.getByRole("textbox", { name: "Password" }).fill("correct horse battery");
+  await page.getByRole("button", { name: "Continue" }).click();
+
   await page.getByRole("button", { name: "Accept invite" }).click();
   await expect(page.getByPlaceholder("Ask anything")).toBeVisible();
   await expect(joinedAdmin(ownerPage, dana)).toBeVisible();
@@ -149,9 +161,8 @@ test("someone in the wrong account reads both addresses and switches", async ({ 
   const alex = await signIn({ seat: "none", firstName: "Alex" });
   await page.goto(await inviteAdmin(ownerPage, "dana@example.com"));
   await expect(page.getByRole("heading", { name: "Wrong account" })).toBeVisible();
-  await expect(
-    page.getByText(`You're signed in as ${alex.email}, and this invite is for dana@example.com.`),
-  ).toBeVisible();
+  const addresses = `You're signed in as ${alex.email}, and this invite is for dana@example.com.`;
+  await expect(page.getByText(addresses)).toBeVisible();
 
   await page.getByRole("button", { name: "Switch account" }).click();
   /* Only someone signed out gets the form. */
