@@ -293,11 +293,33 @@ describe("searching one store", () => {
     expect(sent).toEqual([]);
   });
 
-  test("a failing store reads plainly", async () => {
+  test("a name as short as 3M and one of 120 characters both go out", async () => {
     const t = setup();
     await seat(t);
-    stores(() => new Response("busy", { status: 503 }));
-    await expect(search(t, "Vulcan thermostat")).rejects.toThrow("Store search is unavailable.");
+    const sent = stores();
+    const longest = `${"gasket ".repeat(16)}for door`;
+    expect(longest).toHaveLength(120);
+    await search(t, "3M");
+    await search(t, longest);
+    expect(sent.map(({ query }) => query)).toEqual(["3M", longest]);
+  });
+
+  test.each<[string, () => Response]>([
+    ["is down", () => new Response("busy", { status: 503 })],
+    ["answers with a page", () => new Response("<html></html>")],
+    [
+      "can't be reached",
+      () => {
+        throw new TypeError("connect ECONNREFUSED 10.0.0.1:443");
+      },
+    ],
+  ])("a store that %s reads plainly, without the cause", async (_name, answer) => {
+    const t = setup();
+    await seat(t);
+    stores(answer);
+    const failure = await search(t, "Vulcan thermostat").catch((error: Error) => error.message);
+    expect(failure).toContain("Store search is unavailable. Try again or paste a product link in Orders.");
+    expect(failure).not.toMatch(/ECONNREFUSED|html|503/);
   });
 
   test("shares its 12 a minute with the cards", async () => {
