@@ -78,6 +78,7 @@ async function readContents(apiKey: string, urls: string[]): Promise<ExaContents
       "x-api-key": apiKey,
     },
     body: JSON.stringify({ urls, text: true }),
+    redirect: "manual",
   });
   if (!response.ok) {
     const errorText = await readTextCapped(response).catch(() => "");

@@ -87,6 +87,8 @@ export function createExaAnswerTool({
           query,
           text: true,
         }),
+        // Our key goes to Exa only.
+        redirect: "manual",
       });
 
       if (!response.ok) {

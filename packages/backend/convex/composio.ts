@@ -74,6 +74,7 @@ async function composioFetch(
           : {}),
       },
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+      redirect: "manual",
     });
     text = await readTextCapped(res);
   } catch (error) {

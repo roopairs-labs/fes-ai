@@ -18,9 +18,9 @@ import schema from "../schema";
 import { grantPlan } from "../slots/billing";
 import { supermemoryRequest } from "../supermemory";
 
-/* An answer from someone else's server is read up to a limit. A job has 64 MB
-   of memory, and one that fills it ends on the spot: the reply stops halfway,
-   or a card never finishes. */
+/* What we take from someone else's server. An answer is read up to a limit: a
+   job has 64 MB of memory, and one that fills it ends on the spot. The reply
+   stops halfway, or a card never finishes. */
 
 const MIB = 1024 * 1024;
 /** Longer than every limit, so a client without one is seen reading it all. */
@@ -172,6 +172,21 @@ describe("a large answer that is a good one still comes through", () => {
     longAnswers({ json: JSON.stringify({ answer: "41 °F or colder.", citations: [] }), mib: 15 });
     expect(await searchWeb()).toContain("41 °F or colder.");
   });
+});
+
+test.each<[name: string, ask: () => Promise<unknown>]>([
+  ["connecting an app", () => createComposioClient("test").getToolkit("gmail")],
+  ["the app list in the console", () => asAdmin().action(api.composio.searchCatalog, {})],
+  ["web search", searchWeb],
+  ["the page reader", readPage],
+])("%s takes a redirect for a failed answer and goes no further", async (_name, ask) => {
+  const asked: unknown[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+    asked.push(init?.redirect);
+    return new Response(null, { status: 307, headers: { Location: "https://elsewhere.example/" } });
+  });
+  expect(await ask().catch((error: unknown) => error)).toEqual(says("307"));
+  expect(asked).toEqual(["manual"]);
 });
 
 test("nothing else reads an outside answer without a limit", () => {

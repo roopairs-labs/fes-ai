@@ -264,6 +264,8 @@ export function createComposioClient(
             : {}),
         },
         body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+        // Our key goes to Composio only.
+        redirect: "manual",
         signal,
       });
       text = await readTextCapped(res);
