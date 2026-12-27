@@ -72,11 +72,17 @@ export function holdToastsWhile(isHeld: () => boolean) {
   };
 }
 
+/* Counts the time that passed, not the ticks: browsers slow the timers of a
+   hidden tab, and Safari goes down to one tick in 20 seconds or more. */
 function startTimer(onTimeUp: () => void, ms: number) {
   let left = ms;
+  let last = performance.now();
   const timer = setInterval(() => {
+    const now = performance.now();
+    const passed = now - last;
+    last = now;
     if ([...holds].some((isHeld) => isHeld())) return;
-    left -= TICK_MS;
+    left -= passed;
     if (left > 0) return;
     clearInterval(timer);
     onTimeUp();

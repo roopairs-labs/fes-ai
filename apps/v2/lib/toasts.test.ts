@@ -1,6 +1,6 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 
 import { holdToastsWhile, requestDelete, showToast, undoDelete } from "./toasts";
 
@@ -59,6 +59,15 @@ describe("a delete with Undo", () => {
     await pass(4);
     expect(commit).not.toHaveBeenCalled();
     await pass(1);
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  test("gets no extra time in a hidden tab, where Safari's timers tick every 20 seconds", async () => {
+    const every = globalThis.setInterval;
+    const slow = spyOn(globalThis, "setInterval").mockImplementation((tick: () => void) => every(tick, 20_000));
+    const commit = deleteChat();
+    slow.mockRestore();
+    await pass(20);
     expect(commit).toHaveBeenCalledTimes(1);
   });
 });
