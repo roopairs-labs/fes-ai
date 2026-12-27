@@ -119,6 +119,11 @@ export function roundOf(invite: Doc<"invites">): number {
   return invite.round ?? 0;
 }
 
+/** When it was last sent. Sending it again keeps createdAt and moves its end. */
+export function sentAtOf(invite: Doc<"invites">): number {
+  return invite.expiresAt - INVITE_TTL_MS;
+}
+
 /** Owners may invite at any role, admins at any but owner. */
 function mayInvite(sender: Role, role: Role): boolean {
   return roleAtLeast(sender, role === "owner" ? "owner" : "admin");
@@ -632,7 +637,7 @@ export const list = query({
         status: await currentStatus(ctx, row, now),
         expiresAt: row.expiresAt,
         createdAt: row.createdAt,
-        sentAt: row.expiresAt - INVITE_TTL_MS,
+        sentAt: sentAtOf(row),
         delivery: row.delivery ?? { state: "not_sent" as const },
         alreadyMember: (await seatWithEmail(ctx, row.workspaceId, row.email)) !== null,
       })),
