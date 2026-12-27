@@ -256,7 +256,7 @@ function buildUserContextSection({
 // need the exact current text to anchor, so we'd rather show full docs — but a
 // thread with several large docs shouldn't blow up every prompt, so we budget,
 // newest-first, and flag any doc whose tail got cut.
-const DOCUMENT_CONTEXT_BUDGET = 48_000;
+export const DOCUMENT_CONTEXT_BUDGET = 48_000;
 
 /**
  * The always-on document instruction, plus the current text of any documents
@@ -307,7 +307,7 @@ function buildDocumentSection(
 // HTML artifacts can be large (embedded SVG, data URIs), so budget a bit more
 // than documents. Newest-first; a doc whose tail got cut is flagged so editHtml
 // re-anchors against the live content the tool returns on a miss.
-const HTML_CONTEXT_BUDGET = 60_000;
+export const HTML_CONTEXT_BUDGET = 60_000;
 
 /**
  * The HTML-tools instruction, plus the current html of any artifacts already in

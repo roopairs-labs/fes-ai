@@ -37,6 +37,7 @@ import {
   MODEL_ACCEPTS_NATIVE_FILES,
   resolveModelKey,
 } from "./inference/billing";
+import { readBodies, readChatHistory, roomForChat, START_LEFT_OUT } from "./inference/chatHistory";
 import {
   finalizeAssistantTurn as finalizeAssistantTurnHandler,
   finalizeAssistantTurnArgs,
@@ -57,6 +58,7 @@ import { regenerateThreadTitleFromThread } from "./inference/titleRegen";
 import { generateThreadTitleForPrompt } from "./inference/titles";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
+import { DOCUMENT_CONTEXT_BUDGET, HTML_CONTEXT_BUDGET } from "./prompts";
 import { documentShareLink, visualShareLink } from "./shareLinks";
 import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import { isComposioReady } from "./connectors/state";
@@ -149,15 +151,16 @@ export const getRequestForStream = internalQuery({
       }
     }
 
-    const messages = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q) =>
-        q
-          .eq("threadId", assistant.threadId)
-          .gt("createdAt", compactionBoundaryCreatedAt)
-          .lt("createdAt", assistant.createdAt),
-      )
-      .collect();
+    const requestModelKey = resolveModelKey(assistant.model ?? "Auto");
+    const modelOverride =
+      (await readCustomModel(ctx.db, assistant.model)) ??
+      (await readTierOverride(ctx.db, requestModelKey));
+    const { messages, startLeftOut } = await readChatHistory(ctx, {
+      threadId: assistant.threadId,
+      after: compactionBoundaryCreatedAt,
+      before: assistant.createdAt,
+      room: roomForChat(requestModelKey, modelOverride?.capabilities.contextLength),
+    });
 
     // These reads are independent once the thread history is loaded. Launch
     // them together so request setup pays for one database round-trip window
@@ -379,45 +382,51 @@ export const getRequestForStream = internalQuery({
     // Bounded by take(); prompt-side budgeting caps how much text is injected.
     // Bodies live in side rows now, so this is the one read path that still
     // pays for them — editDocument can't anchor on text it hasn't been shown.
-    const threadDocuments = await Promise.all(
-      threadDocumentRows
-        .filter((doc) => doc.status !== "streaming")
-        .sort(changedLastFirst)
-        .map(async (doc) => ({
-          id: doc._id,
-          title: doc.title,
-          content: await readDocumentBody(ctx, doc),
-          format: doc.format ?? "markdown",
-          ...(doc.fileName ? { fileName: doc.fileName } : {}),
-          ...(doc.language ? { language: doc.language } : {}),
-          ...(doc.shortId ? { link: documentShareLink(doc.shortId) } : {}),
-        })),
+    const documentRows = threadDocumentRows
+      .filter((doc) => doc.status !== "streaming")
+      .sort(changedLastFirst);
+    const documentBodies = await readBodies(
+      documentRows,
+      (doc) => readDocumentBody(ctx, doc),
+      DOCUMENT_CONTEXT_BUDGET,
     );
+    const threadDocuments = documentRows.map((doc, at) => ({
+      id: doc._id,
+      title: doc.title,
+      content: documentBodies[at]!,
+      format: doc.format ?? "markdown",
+      ...(doc.fileName ? { fileName: doc.fileName } : {}),
+      ...(doc.language ? { language: doc.language } : {}),
+      ...(doc.shortId ? { link: documentShareLink(doc.shortId) } : {}),
+    }));
 
     // HTML artifacts (paid-only) whirl has finished in this thread, with their
     // CURRENT html, so editHtml can target one by id and copy exact anchors.
     // Only completed ones — a viz still streaming or a page still generating
     // this turn isn't editable yet. Budgeted prompt-side like documents.
-    const threadHtmlArtifacts = await Promise.all(
-      threadHtmlArtifactRows
-        .filter((row) => row.status === "complete")
-        .sort(changedLastFirst)
-        .map(async (row) => ({
-          id: row._id,
-          title: row.title,
-          mode: row.kind,
-          runtime: row.runtime ?? ("html" as const),
-          content: await readHtmlBody(ctx, row),
-          ...((row.bindings?.length ?? 0) > 0
-            ? { bindings: (row.bindings ?? []).map((b) => b.id) }
-            : {}),
-          // A react artifact that reads live data is withheld from public
-          // share links, so it must not be offered one here either.
-          ...(row.shortId && (row.bindings?.length ?? 0) === 0
-            ? { link: visualShareLink(row.shortId) }
-            : {}),
-        })),
+    const htmlRows = threadHtmlArtifactRows
+      .filter((row) => row.status === "complete")
+      .sort(changedLastFirst);
+    const htmlBodies = await readBodies(
+      htmlRows,
+      (row) => readHtmlBody(ctx, row),
+      HTML_CONTEXT_BUDGET,
     );
+    const threadHtmlArtifacts = htmlRows.map((row, at) => ({
+      id: row._id,
+      title: row.title,
+      mode: row.kind,
+      runtime: row.runtime ?? ("html" as const),
+      content: htmlBodies[at]!,
+      ...((row.bindings?.length ?? 0) > 0
+        ? { bindings: (row.bindings ?? []).map((b) => b.id) }
+        : {}),
+      // A react artifact that reads live data is withheld from public
+      // share links, so it must not be offered one here either.
+      ...(row.shortId && (row.bindings?.length ?? 0) === 0
+        ? { link: visualShareLink(row.shortId) }
+        : {}),
+    }));
 
     // id → public share link, for the history breadcrumbs on artifact
     // phases (messageContentForModel) — so the model can hand the user a
@@ -453,12 +462,8 @@ export const getRequestForStream = internalQuery({
     // a note instead of a file block the provider would reject. A custom
     // catalog model or an admin tier override answers from its detected
     // capabilities instead.
-    const requestModelKey = resolveModelKey(assistant.model ?? "Auto");
-    const fileOverride =
-      (await readCustomModel(ctx.db, assistant.model)) ??
-      (await readTierOverride(ctx.db, requestModelKey));
     const nativeFiles =
-      fileOverride?.capabilities.files ??
+      modelOverride?.capabilities.files ??
       MODEL_ACCEPTS_NATIVE_FILES[requestModelKey];
     // Assistant turns go in as prose and nothing else. What their tools did
     // rides ahead of the NEXT user turn in a <whirl_system_log> block instead
@@ -485,6 +490,7 @@ export const getRequestForStream = internalQuery({
       modelMessages.push({ role: "user", content });
     };
 
+    if (startLeftOut) pushUserContent(START_LEFT_OUT);
     const lookups = recentLookups(hydratedHistory);
     let pendingEvents: string[] = [];
     for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
