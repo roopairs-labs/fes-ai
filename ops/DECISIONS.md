@@ -689,3 +689,4 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-58 (fes-ai#410): An app's window shows the same message as the form: its name can't be changed there, so only renaming the other server helps.
 - 2026-12-27 FESA-58 (fes-ai#410): Both fixes in one PR: they change the same form.
 - 2026-12-27 FESA-58 (fes-ai#410): One approvals test now uses two names: it added two servers called "Work Orders", which is no longer possible. It still checks the same rule, and FESA-24, who owns it, agreed.
+- 2026-12-27 FESA-42 (fes-ai#401): The clip is on the sliding pages, not on `main`. On `main` it fixed the 8px too, but on a short screen, tabbing to a starter question on the home page no longer scrolled it into view.
