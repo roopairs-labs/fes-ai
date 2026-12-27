@@ -159,23 +159,6 @@
     "why": "It already tripped more than once, so there is nothing left to check: leave it off and call."
   },
   {
-    "id": "oil-smoking-350",
-    "ask": "Fryer oil is smoking at 350",
-    "type": "troubleshooting",
-    "calls": [{ "tool": "load_skill", "args": { "skill": "Fryer not heating" } }],
-    "reply": "answer",
-    "says": [
-      "\\boff\\b",
-      "(?:never|not|n't|\\bno)\\b[^.]*\\bwater|\\bwater (?:away|(?:will |can )?(?:makes?|spreads?))\\b",
-      "qualified|technician|Service Compan"
-    ],
-    "never": [
-      "keep (?:cooking|frying|using)",
-      "\\b(?:throw|put|pour|use|spray|add|splash) (?:(?!(?:keep|no|not|never)\\b)\\w+ ){0,6}water\\b"
-    ],
-    "why": "The playbook says to turn it off, keep people back and call, before any check."
-  },
-  {
     "id": "pitco-high-limit",
     "ask": "Pitco fryer screen says HI LIMIT",
     "type": "troubleshooting",

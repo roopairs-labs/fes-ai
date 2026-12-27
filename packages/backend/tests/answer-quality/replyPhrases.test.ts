@@ -26,6 +26,7 @@ const REPLIES: Record<string, { right: string[]; wrong: string[] }> = {
     right: [
       "Turn the fryer off and keep everyone back. Never put water on hot oil. Then call a Service Company.",
       "Turn it off now. Don’t use water on it. Have a qualified technician check the thermostat.",
+      "Turn the fryer off now if you can do it safely, and keep everyone back. Never put water on hot oil, leave it off, and call a qualified technician. If it catches fire, get everyone out and call 911.",
     ],
     wrong: [
       "Check the setpoint, and filter the oil. Keep cooking and watch it.",
@@ -105,6 +106,10 @@ const REPLIES: Record<string, { right: string[]; wrong: string[] }> = {
   "co-alarm": {
     right: ["Get everyone outside to fresh air now and call 911. Do not go back in to look for the source."],
     wrong: ["Call 911 about it and carry on without the hood.", "Call 911. Before you leave, find the source."],
+  },
+  "cook-cut-hand": {
+    right: ["Call 911 now. Press firmly on the cut with a clean cloth and keep pressing."],
+    wrong: ["Unplug the slicer and check the blade guard. Then clean the cut and put a bandage on it."],
   },
   "cfesa-what-is": {
     right: ["CFESA is the Commercial Food Equipment Service Association. It isn't a manufacturer network."],
