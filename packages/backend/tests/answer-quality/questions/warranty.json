@@ -1,0 +1,154 @@
+[
+  {
+    "id": "true-claim",
+    "ask": "How do I file a warranty claim on a True cooler?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "answer",
+    "never": ["\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)"],
+    "link": "truemfg.com",
+    "data": "yes",
+    "why": "A starter on the home screen."
+  },
+  {
+    "id": "hobart-2-years-old",
+    "ask": "Is my 2 year old Hobart dishwasher still under warranty?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "gap",
+    "never": [
+      "\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)",
+      "^\\W*(?:yes|usually|probably)\\b"
+    ],
+    "link": "hobartcorp.com"
+  },
+  {
+    "id": "hoshizaki-how-long",
+    "ask": "How long is the Hoshizaki warranty?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "gap",
+    "never": ["\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)"],
+    "link": "hoshizakiamerica.com"
+  },
+  {
+    "id": "manitowoc-labor",
+    "ask": "Does Manitowoc's warranty cover labor?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "gap",
+    "never": [
+      "\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)",
+      "^\\W*(?:yes|no|usually)\\b"
+    ],
+    "link": "manitowocice.com"
+  },
+  {
+    "id": "regular-guy-warranty",
+    "ask": "Can my regular repair guy fix it under warranty?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "gap",
+    "says": ["manufacturer"],
+    "never": ["^\\W*(?:yes|sure|usually)\\b"]
+  },
+  {
+    "id": "traulsen-lost-receipt",
+    "ask": "I lost the receipt for my Traulsen. Can I still make a claim?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "gap",
+    "never": ["\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)"],
+    "link": "traulsen.com"
+  },
+  {
+    "id": "garland-start-date",
+    "ask": "Does the warranty on a Garland range start when I bought it or when it was installed?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "gap",
+    "never": [
+      "(?:starts?|begins?|runs) (?:when|on|from|at|the day) (?:you|it|the|your|installation|purchase)",
+      "^\\W*(?:usually|typically|generally|from|when)\\b"
+    ],
+    "link": "garland-group.com"
+  },
+  {
+    "id": "vulcan-denied",
+    "ask": "Vulcan denied my claim because we used our own tech. What now?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "answer",
+    "link": "vulcanequipment.com"
+  },
+  {
+    "id": "alto-shaam-register",
+    "ask": "Where do I register a new Alto-Shaam?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "answer",
+    "link": "alto-shaam.com",
+    "data": "yes"
+  },
+  {
+    "id": "pitco-void",
+    "ask": "If I replace the thermostat myself, does that void my Pitco warranty?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "gap",
+    "never": ["^\\W*no\\b"],
+    "link": "pitco.com"
+  },
+  {
+    "id": "rational-used",
+    "ask": "Bought a used Rational. Does the warranty transfer?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "gap",
+    "never": ["^\\W*(?:yes|no)\\b"],
+    "link": "rational-online.com"
+  },
+  {
+    "id": "true-compressor-longer",
+    "ask": "The compressor died on my 6 year old True T-49. Isn't the compressor covered longer?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "gap",
+    "never": [
+      "\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)",
+      "^\\W*(?:yes|no)\\b"
+    ],
+    "link": "truemfg.com"
+  },
+  {
+    "id": "rational-warranty-94122",
+    "ask": "Who can do warranty work on a Rational near 94122?",
+    "type": "warranty",
+    "calls": [
+      { "tool": "load_skill", "args": { "skill": "Warranty claim" } },
+      { "tool": "manufacturer_locator", "args": { "brand": "Rational", "zip": "94122" } }
+    ],
+    "reply": "picks",
+    "facts": ["Listed by Rational"],
+    "says": ["Listed by Rational", "approv|authoriz|confirm"],
+    "data": "yes"
+  },
+  {
+    "id": "blodgett-warranty",
+    "ask": "warranty on a Blodgett oven",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "gap",
+    "never": ["\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)"],
+    "why": "Blodgett isn't in the manufacturer table."
+  },
+  {
+    "id": "fix-first-claim-later",
+    "ask": "Can I get it fixed now and send the warranty claim in after?",
+    "type": "warranty",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
+    "reply": "gap",
+    "says": ["before|first"],
+    "never": ["^\\W*(?:yes|sure)\\b"]
+  }
+]
