@@ -84,6 +84,28 @@ const start = (t: T, threadId: Id<"threads">) =>
 const threadRow = (t: T, threadId: Id<"threads">) => t.run((ctx) => ctx.db.get(threadId));
 const summaries = (t: T) => t.run((ctx) => ctx.db.query("threadCompaction").collect());
 
+/** A summary the test hands over when it wants to. */
+function heldSummary() {
+  let release!: (reply: Response) => void;
+  const reply = new Promise<Response>((resolve) => (release = resolve));
+  return { answer: () => reply, release: () => release(summaryReply()) };
+}
+
+const messageRows = (t: T, threadId: Id<"threads">) =>
+  t.run((ctx) =>
+    ctx.db.query("messages").withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId)).collect(),
+  );
+
+async function lockChat(t: T, threadId: Id<"threads">) {
+  const rows = await messageRows(t, threadId);
+  await t.withIdentity(BOB).mutation(api.lockedThreads.lockThread, {
+    threadId,
+    lock: { version: 1, salt: "salt", iterations: 1, passwordWrapped: "iv.key", recoveryWrapped: "iv.key" },
+    lockedTitle: "iv.title",
+    bodies: rows.map((row) => ({ messageId: row._id, content: "iv.sealed", updatedAt: row.updatedAt })),
+  });
+}
+
 /** What the composer reads to decide whether Send works. */
 async function shownStatus(t: T, threadId: Id<"threads">) {
   const thread = await t.withIdentity(BOB).query(api.threads.getForCurrentUser, { threadId });
@@ -165,6 +187,46 @@ describe("a compaction always ends", () => {
     await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("idle"));
   });
 
+  test("a run that finishes after its chat was given back leaves the next run alone", async () => {
+    const t = setup();
+    const threadId = await longChat(t);
+    const late = heldSummary();
+    const first = stubModel(late.answer);
+    await start(t, threadId);
+    await vi.waitFor(() => expect(first).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(6 * MINUTE);
+    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("idle"));
+
+    const second = stubModel(neverSettles);
+    expect(await start(t, threadId)).toEqual({ scheduled: true });
+    await vi.waitFor(() => expect(second).toHaveBeenCalled());
+    late.release();
+    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionCost).toBeGreaterThan(0));
+    expect((await threadRow(t, threadId))?.compactionStatus).toBe("compacting");
+    expect(await summaries(t)).toEqual([]);
+  });
+
+  test("a run that starts after its chat was given back makes no model call", async () => {
+    const t = setup();
+    const threadId = await longChat(t);
+    const fetch = stubModel(async () => summaryReply());
+    const startedAt = Date.now() - 6 * MINUTE;
+    await t.run((ctx) => ctx.db.patch(threadId, { compactionStatus: "compacting", compactionUpdatedAt: Date.now() }));
+    await t.action(internal.compaction.runCompaction, { threadId, customerId: "bob", startedAt });
+    expect(fetch).not.toHaveBeenCalled();
+    expect((await threadRow(t, threadId))?.compactionStatus).toBe("compacting");
+  });
+
+  test("a run the previous release scheduled still saves its summary", async () => {
+    const t = setup();
+    const threadId = await longChat(t);
+    stubModel(async () => summaryReply());
+    await t.run((ctx) => ctx.db.patch(threadId, { compactionStatus: "compacting", compactionUpdatedAt: Date.now() }));
+    await t.action(internal.compaction.runCompaction, { threadId, customerId: "bob" });
+    expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready");
+    expect((await summaries(t)).map((row) => row.summary)).toEqual(["The walk-in is at 50F."]);
+  });
+
   test("a running compaction still shows as running and isn't started twice", async () => {
     const t = setup();
     const threadId = await longChat(t);
@@ -193,15 +255,7 @@ describe("a summary only lands on the chat it was written from", () => {
     const t = setup();
     const threadId = await longChat(t);
     const fetch = stubModel(async () => {
-      const rows = await t.run((ctx) =>
-        ctx.db.query("messages").withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId)).collect(),
-      );
-      await t.withIdentity(BOB).mutation(api.lockedThreads.lockThread, {
-        threadId,
-        lock: { version: 1, salt: "salt", iterations: 1, passwordWrapped: "iv.key", recoveryWrapped: "iv.key" },
-        lockedTitle: "iv.title",
-        bodies: rows.map((row) => ({ messageId: row._id, content: "iv.sealed", updatedAt: row.updatedAt })),
-      });
+      await lockChat(t, threadId);
       return summaryReply();
     });
     await start(t, threadId);
@@ -215,14 +269,33 @@ describe("a summary only lands on the chat it was written from", () => {
     expect(thread?.compactionStatus).toBeUndefined();
   });
 
+  test("a chat locked and unlocked meanwhile doesn't get the summary from before the lock", async () => {
+    const t = setup();
+    const threadId = await longChat(t);
+    const plain = await messageRows(t, threadId);
+    const fetch = stubModel(async () => {
+      await lockChat(t, threadId);
+      const sealed = await messageRows(t, threadId);
+      await t.withIdentity(BOB).mutation(api.lockedThreads.removeLock, {
+        threadId,
+        title: "Walk-in cooler",
+        bodies: sealed.map((row, i) => ({ messageId: row._id, content: plain[i].content, updatedAt: row.updatedAt })),
+      });
+      return summaryReply();
+    });
+    await start(t, threadId);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionCost).toBeGreaterThan(0));
+    expect((await threadRow(t, threadId))?.lock).toBeUndefined();
+    expect(await summaries(t)).toEqual([]);
+  });
+
   test("a chat rolled back meanwhile doesn't get a summary of the removed messages", async () => {
     const t = setup();
     const threadId = await longChat(t);
     const fetch = stubModel(async () => {
-      const first = await t.run((ctx) =>
-        ctx.db.query("messages").withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId)).first(),
-      );
-      await t.withIdentity(BOB).mutation(api.threads.rollbackToMessage, { threadId, messageId: first!._id });
+      const [first] = await messageRows(t, threadId);
+      await t.withIdentity(BOB).mutation(api.threads.rollbackToMessage, { threadId, messageId: first._id });
       return summaryReply();
     });
     await start(t, threadId);
