@@ -90,6 +90,8 @@ export const WORKSPACE_TABLES = TABLES.filter(
 
 /** Chats, the folders they are kept in, and tables whose rows belong to a chat. */
 export const CHAT_TABLES = TABLES.filter((table) => ["threads", "folders"].includes(table) || "threadId" in fieldsOf(table));
+/** What an argument for one of their ids is called, for functions that take it as plain text. */
+export const CHAT_ID = /^(thread|folder|message|assistant|document|html|queued|approval)Ids?$/;
 
 type AppFunction = {
   file: string;
@@ -111,15 +113,18 @@ type Registered = {
 
 /** Every query, mutation and action, public or internal, with its arguments and the tables they name. And every web route. */
 export async function appFunctions(): Promise<AppFunction[]> {
-  const routes = (await import(sources.get("http")!)).default.getRoutes() as ReturnType<HttpRouter["getRoutes"]>;
+  const modules = new Map<string, Record<string, unknown>>();
+  for (const [file, path] of sources) modules.set(file, await import(path));
+
   const found: AppFunction[] = [];
-  for (const [file, path] of sources) {
-    for (const [exported, value] of Object.entries((await import(path)) as Record<string, unknown>)) {
-      for (const [address, method, handler] of routes) {
-        // A browser asks OPTIONS by itself, before the call it is about to make.
-        if (handler !== value || method === "OPTIONS") continue;
-        found.push({ file, name: `${method} ${address}`, isPublic: true, args: [], optional: [], idTables: [] });
-      }
+  for (const [address, method, handler] of (modules.get("http")!.default as HttpRouter).getRoutes()) {
+    // A browser asks OPTIONS by itself, before the call it is about to make.
+    if (method === "OPTIONS") continue;
+    const [file] = [...modules].find(([, exports]) => Object.values(exports).includes(handler)) ?? ["http"];
+    found.push({ file, name: `${method} ${address}`, isPublic: true, args: [], optional: [], idTables: [] });
+  }
+  for (const [file, exports] of modules) {
+    for (const [exported, value] of Object.entries(exports)) {
       const fn = value as Registered | null;
       if (!(fn?.isQuery || fn?.isMutation || fn?.isAction)) continue;
       const validator = fn.exportArgs?.() ?? "{}";

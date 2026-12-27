@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { AREAS } from "./areas";
-import { appFunctions, CHAT_TABLES, lookupsAcrossWorkspaces, sourceOf, WORKSPACE_TABLES } from "./lib/backend";
+import { appFunctions, CHAT_ID, CHAT_TABLES, lookupsAcrossWorkspaces, sourceOf, WORKSPACE_TABLES } from "./lib/backend";
 import { argsFrom } from "./lib/cases";
 import { applySettings, openWorld, SETTINGS } from "./lib/world";
 
@@ -14,15 +14,17 @@ import { applySettings, openWorld, SETTINGS } from "./lib/world";
 applySettings("invite_only");
 
 const setup = { areas: AREAS };
-const files = AREAS.flatMap((area) => area.files);
+/** A web route written into http.ts itself has no other file to belong to. */
+const files = [...AREAS.flatMap((area) => area.files), "http"];
 
 test("every function on workspace or chat data has a case, or a reason not to", async () => {
   const answered = AREAS.flatMap((area) => [...area.cases.map(({ name }) => name), ...Object.keys(area.exempt)]);
   const due = (await appFunctions())
     .filter(
-      ({ file, isPublic, idTables }) =>
+      ({ file, isPublic, args, idTables }) =>
         files.includes(file) ||
-        idTables.some((table) => WORKSPACE_TABLES.includes(table) || (isPublic && CHAT_TABLES.includes(table))),
+        idTables.some((table) => WORKSPACE_TABLES.includes(table)) ||
+        (isPublic && (idTables.some((table) => CHAT_TABLES.includes(table)) || args.some((arg) => CHAT_ID.test(arg)))),
     )
     .map(({ name }) => name);
 
@@ -30,8 +32,8 @@ test("every function on workspace or chat data has a case, or a reason not to", 
   expect(answered.filter((name) => !due.includes(name))).toEqual([]);
 });
 
-/* A function that takes no id, or takes one as plain text, is not due above.
-   To reach a workspace table it still has to name one. */
+/* A function that takes a workspace row's id as plain text, or takes no id, is
+   not due above. To reach a workspace table it still has to name one. */
 test("every file with functions that names a workspace table belongs to an area", async () => {
   const names = new RegExp(`"(${WORKSPACE_TABLES.join("|")})"`);
   const withFunctions = new Set((await appFunctions()).map(({ file }) => file));

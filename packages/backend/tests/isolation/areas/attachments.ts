@@ -10,7 +10,7 @@ export const attachments = defineArea({
   files: ["attachmentMarkdown", "transcription", "sharing/viewer"],
 
   async seed(ctx, side) {
-    const { company, tag, workspaceId, me, thread } = side;
+    const { company, tag, workspaceId, me, admin, thread } = side;
     const { audience } = (await ctx.db.get(thread))!;
     const own = { userId: me.userId, createdAt: NOW, updatedAt: NOW };
     const chat = await ctx.db.insert("threads", { ...own, title: `Nameplate, ${me.name}`, workspaceId, audience });
@@ -18,8 +18,10 @@ export const attachments = defineArea({
       ...own, threadId: chat, role: "user", content: `Here is the nameplate, says ${tag}.`,
       attachments: [photo(await addFile(ctx, side, `Nameplate at ${tag}`, [chat]))],
     });
-    // Everyone gets 60 downloads a minute, and Acme's people have one left.
-    await ctx.db.insert("sharingDownloadWindows", { userId: me.userId, windowStart: NOW, count: company === "Acme" ? 59 : 1 });
+    // Everyone gets 60 downloads a minute. Acme's admin has none left, and the others there have one.
+    const hasDownloaded = (userId: string, count: number) => ctx.db.insert("sharingDownloadWindows", { userId, windowStart: NOW, count });
+    if (tag === "acme") await hasDownloaded(admin.userId, 60);
+    await hasDownloaded(me.userId, company === "Acme" ? 59 : 1);
     const notSentYet = {
       partsList: await addFile(ctx, side, `part,site\nfan motor,${tag}\n`, []),
       clip: await addFile(ctx, side, `Someone speaking at ${tag}`, []),
