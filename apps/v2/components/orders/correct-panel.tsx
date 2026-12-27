@@ -1,20 +1,21 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconPencil } from "@tabler/icons-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import {
+  afterRefusal,
   asTyped,
   CORRECTION_LABELS,
+  NO_EDITS,
   recordedOn,
+  typeOver,
   validateCorrection,
   type CorrectionField,
   type Corrections,
-  type Recorded,
-  type TypedCorrection,
 } from "./correction";
 import { Disclosure, Field, TOUCH_BUTTON } from "./form-bits";
 import { InlineError } from "./order-actions";
@@ -25,7 +26,7 @@ import type { PurchaseOrder } from "./use-orders";
 /* A wrong order number, total or tracking number, fixed on the order itself.
    Fields nobody typed in follow the live order. A field someone typed in is
    sent with the value they were looking at, so the server can say when it
-   changed under them; saving again then replaces what the order says now. */
+   changed under them. */
 
 /** True once it's saved. A refusal throws, and the form shows why. */
 export type SendCorrection = (changes: Corrections) => Promise<boolean>;
@@ -40,29 +41,32 @@ export function CorrectPanel({
   onCorrect: SendCorrection;
 }) {
   const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState<TypedCorrection>({});
-  const [seen, setSeen] = useState<Recorded | null>(null);
+  const [edits, setEdits] = useState(NO_EDITS);
   const [error, setError] = useState<string | null>(null);
   const summary = useRef<HTMLElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const live = recordedOn(order);
+  const latest = useRef(live);
+  useEffect(() => {
+    latest.current = live;
+  });
   const tracked = order.trackingNumber !== undefined;
   const saving = busy === "correct";
-  const typedTotal = typed.totalCents === undefined ? null : parseDollars(typed.totalCents);
+  const typedTotal = edits.typed.totalCents === undefined ? null : parseDollars(edits.typed.totalCents);
   const overLimit = typedTotal !== null && typedTotal > order.maxCents && !error;
 
   const input = (field: CorrectionField) => ({
-    value: typed[field] ?? asTyped(live, field),
+    value: edits.typed[field] ?? asTyped(live, field),
     readOnly: saving,
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
       const { value } = event.target;
-      setSeen((current) => current ?? live);
-      setTyped((current) => ({ ...current, [field]: value }));
+      setEdits((current) => typeOver(current, live, field, value));
       setError(null);
     },
   });
 
   const save = async () => {
-    const result = validateCorrection(seen ?? live, typed);
+    const result = validateCorrection(live, edits);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -70,13 +74,17 @@ export function CorrectPanel({
     setError(null);
     try {
       if (!(await onCorrect(result.changes))) return;
-      setTyped({});
-      setSeen(null);
+      /* Closing the form would drop its focus. Someone already typing
+         elsewhere keeps theirs. */
+      const { activeElement } = document;
+      const stillHere = activeElement === document.body || form.current?.contains(activeElement);
+      setEdits(NO_EDITS);
       setOpen(false);
-      summary.current?.focus();
+      if (stillHere) summary.current?.focus();
     } catch (failure) {
-      setSeen(null);
+      setEdits((current) => afterRefusal(current, latest.current, failure));
       setError(orderErrorText(failure, "Couldn't save that correction. Try again."));
+      setOpen(true);
     }
   };
 
@@ -91,6 +99,7 @@ export function CorrectPanel({
         Fix it here. The history keeps the old value and who changed it.
       </p>
       <form
+        ref={form}
         noValidate
         className="flex flex-col gap-3"
         onSubmit={(event) => {

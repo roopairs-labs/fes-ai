@@ -107,3 +107,7 @@ Ground rule for this whole section: a source is fetched by code only when its ro
 68. **Work-order connectors.** Read and manage work orders from third-party systems (ServiceChannel, Corrigo, Ecotrak, Fexa and similar) through MCP: one common work-order shape, a mapping per system from public API docs, synthetic fixtures. A private Field Service MCP build with 19 connectors exists outside this repo; design to plug into it, do not rebuild it.
 69. **Speed.** A latency budget per answer, precomputed lookups (ZIP to nearby companies, brand to authorized service), caching, streaming. Measure, then fix.
 70. **Industry question set.** Extends item 33 by data type: who services X near a ZIP, the part number for model Y, what error code Z means.
+
+## J. Added during the run
+71. Standard email invites (top priority, David, Dec 26 10:55 PM). Owners: FESA-23 and FESA-44. Replaces the link-only invite.
+72. Accounts audit against the standard SaaS rule: sign-up, sign-in, password reset, email change, sessions, invites, members and roles, removing people, ownership transfer, workspace settings, personal settings, notifications, billing, deleting an account. Owner: FESA-55. Leads sections F and G; clear fixes are staffed from it.

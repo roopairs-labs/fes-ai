@@ -51,6 +51,7 @@ function InviteForAccount({ token }: { token: string }) {
       <InviteCard
         state={state}
         preview={preview}
+        signedIn={isAuthenticated}
         busy={busy}
         error={error}
         onAccept={() => {

@@ -53,12 +53,15 @@ export function Disclosure({
     <details
       open={open}
       onToggle={(event) => onOpenChange?.(event.currentTarget.open)}
-      className="rounded-xl border border-border px-3.5 py-3 text-[13px]"
+      className="rounded-xl border border-border text-[13px]"
     >
-      <summary ref={summaryRef} className="cursor-pointer font-medium tracking-tight">
+      <summary
+        ref={summaryRef}
+        className="cursor-pointer rounded-xl px-3.5 py-3 font-medium tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
         {summary}
       </summary>
-      <div className="mt-3 flex flex-col gap-3">{children}</div>
+      <div className="flex flex-col gap-3 px-3.5 pb-3">{children}</div>
     </details>
   );
 }
