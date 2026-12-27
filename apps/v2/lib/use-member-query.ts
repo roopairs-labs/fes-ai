@@ -6,7 +6,7 @@ import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex
 import { accessGate } from "./team-access";
 import { teamApi } from "./team-api";
 import { useTeamAccess } from "./team-context";
-import { useOptionalQuery } from "./use-optional-query";
+import { useOptionalQuery, useQueryResult } from "./use-optional-query";
 
 /** Whether the server will answer this person's member-only requests. Being
  *  signed in is not enough while the site is invite only: someone waiting for
@@ -27,6 +27,17 @@ export function useMemberQuery<Query extends FunctionReference<"query">>(
   args: FunctionArgs<Query>,
   region: string,
 ): FunctionReturnType<Query> | undefined {
+  return useMemberQueryResult(query, args, region).data;
+}
+
+/** The same read, telling a failure apart from one still loading. For a saved
+ *  choice, that is the difference between waiting and not writing over a
+ *  value nobody has seen. */
+export function useMemberQueryResult<Query extends FunctionReference<"query">>(
+  query: Query,
+  args: FunctionArgs<Query>,
+  region: string,
+): { data: FunctionReturnType<Query> | undefined; failed: boolean } {
   const hasSeat = useHasSeat();
-  return useOptionalQuery(query, hasSeat ? args : "skip", region);
+  return useQueryResult(query, hasSeat ? args : "skip", region);
 }

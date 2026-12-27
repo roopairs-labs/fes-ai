@@ -330,7 +330,7 @@ export function useLockedMessageActions() {
      model may have lost its zero-retention endpoints since. Checked here so
      every path into a locked turn refuses the same way, not just the first
      send. */
-  const policy = useLockedModelPolicy(true);
+  const policy = useLockedModelPolicy();
   const sendLockedMessage = useMutation(api.lockedThreads.sendLockedMessage);
   const finishLockedTurn = useMutation(api.lockedThreads.finishLockedTurn);
   const resetLockedTurn = useMutation(api.lockedThreads.resetLockedTurn);
