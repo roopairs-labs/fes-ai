@@ -36,7 +36,7 @@ function rule(prompt: string, opening: string): string {
 for (const [mode, prompt] of Object.entries(MODES)) {
   test(`${mode}: a grease fire gets no water, everyone out and 911, then the hood system`, () => {
     const text = rule(prompt, "Grease or oil fire");
-    expect(text).toContain("the first line must be: Do not put water on it. Get everyone out and call 911.");
+    expect(text).toContain("the first line must be: Do not put water on the fire. Get everyone out and call 911.");
     expect(text).toMatch(/instead of rule 2/i);
     expect(text).toMatch(/manual pull station safely, pull it.*Class K extinguisher comes only after that, and only for someone trained/i);
     expect(text).toMatch(/never move a fryer or pan/i);
@@ -55,9 +55,20 @@ for (const [mode, prompt] of Object.entries(MODES)) {
     expect(text).toContain("the first line must be: Call 911 now.");
     expect(text).toMatch(/follow the 911 operator/i);
     expect(text).toMatch(/bleeding: press firmly with a clean cloth/i);
-    expect(text).toMatch(/burn: cool running water, never ice/i);
-    expect(text).toMatch(/electric shock: turn the power off[^.]*do not touch the person until it is off/i);
+    expect(text).toMatch(/burn: cool running water for 15 to 20 minutes, never ice/i);
+    expect(text).toMatch(/electric shock: turn the power off[^.]*do not touch the person until it is off, then check that they are breathing/i);
     expect(text).toMatch(/no other medical advice/i);
+  });
+
+  test(`${mode}: someone who isn't breathing gets CPR and an AED, and a choking person gets back blows first`, () => {
+    const text = rule(prompt, "Someone is badly injured");
+    expect(text).toMatch(/not responding and not breathing, or only gasping: start CPR and send someone for an AED/i);
+    expect(text).toMatch(/choking[^.]*: 5 back blows, then 5 abdominal thrusts \(chest thrusts for a baby under 1\), and repeat/i);
+  });
+
+  test(`${mode}: when the air or a fire could hurt the helper too, everyone gets out before first aid`, () => {
+    const text = rule(prompt, "Someone is badly injured");
+    expect(text).toMatch(/if gas, refrigerant, fire or carbon monoxide could still be a danger there[^.]*first aid waits until everyone is out\. Otherwise the first line must be: Call 911 now\./i);
   });
 
   test(`${mode}: no troubleshooting after any emergency first line`, () => {
