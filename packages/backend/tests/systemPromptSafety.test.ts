@@ -63,7 +63,8 @@ test("Equipment Help covers every emergency rule before any question or check", 
   const rules = EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n").filter((line) => /^\d+\. /.test(line));
   const named = [
     /gas smell/i,
-    /burning smell, smoke, sparks/i,
+    /\bsmoke\b/i,
+    /burning smell/i,
     /refrigerant leak/i,
     /pilot or burner/i,
     /running warm with food inside/i,

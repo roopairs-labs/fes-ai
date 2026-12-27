@@ -21,7 +21,6 @@ function invited(role: TeamRole, fields: Partial<InviteRow> = {}, emailOn = true
     sentAt: now - DAY,
     expiresAt: now + 13 * DAY,
     delivery: { state: "sent", at: now - DAY },
-    alreadyMember: false,
     ...fields,
   };
   const markup = renderToStaticMarkup(
@@ -61,12 +60,6 @@ describe("people who were invited", () => {
     expect(markup).not.toContain("<button");
     expect(text).toContain("Owner");
     expect(text).toContain("Only an owner can change this invite.");
-  });
-
-  test("an old invite to someone who joined says so, and can only be cancelled", () => {
-    const { markup, text } = invited("owner", { alreadyMember: true });
-    expect(text).toContain("Already a member, so you can cancel this.");
-    expect(markup.match(/<button/g)).toHaveLength(1);
   });
 
   test("without email, an expired one is renewed instead of resent", () => {

@@ -54,6 +54,13 @@ describe("weather here", () => {
     expect(JSON.stringify(told)).not.toContain("Los Angeles");
   });
 
+  test("the exact spot is for the card, and the model isn't told it", async () => {
+    const { card, told } = await ask({ ...SAN_DIEGO, timeZone: "America/Los_Angeles" });
+
+    expect(card).toMatchObject(SAN_DIEGO);
+    expect(JSON.stringify(told)).not.toMatch(/32\.7|117\.1/);
+  });
+
   test("with only a timezone, it is that timezone's city, marked approximate", async () => {
     const { card, told } = await ask({ timeZone: "America/Los_Angeles" });
 

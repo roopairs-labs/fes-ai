@@ -1,8 +1,8 @@
 "use client";
 
 import { IconChartPieFilled, IconClock, IconCpu } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
+import { useCustomer } from "@/lib/billing";
 import { useShowStatsPref } from "@/lib/chat-prefs";
 import { UsageMultiplierBadge, useActiveMultiplier } from "../system-status";
 

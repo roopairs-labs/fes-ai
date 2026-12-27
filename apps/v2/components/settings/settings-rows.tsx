@@ -10,13 +10,19 @@ import { cn } from "@/lib/utils";
 export function SettingsHeader({
   title,
   description,
+  status,
 }: {
   title: string;
   description: string;
+  /** Beside the title: anything about the page as a whole. */
+  status?: React.ReactNode;
 }) {
   return (
     <header className="mb-6">
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        {status}
+      </div>
       <p className="mt-1 text-sm text-muted-foreground">{description}</p>
     </header>
   );
@@ -40,7 +46,7 @@ export function SettingsGroupHeader({
     <div className="mb-3 px-1">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
-          <h2 className="text-[15px]/6 font-semibold tracking-tight">
+          <h2 className="text-[15px]/6 font-semibold tracking-tight [overflow-wrap:anywhere]">
             {title}
           </h2>
           {description && (

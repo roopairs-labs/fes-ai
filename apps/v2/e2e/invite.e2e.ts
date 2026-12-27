@@ -48,8 +48,8 @@ test("someone with an account signs in, accepts and is in, and the used link sti
   await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const email = page.getByRole("textbox", { name: "Email" });
-  /* The page may have filled it in already. */
-  if ((await email.inputValue()) === "") await email.fill(dana.email);
+  await expect(email).toHaveValue(dana.email);
+  await expect(email).not.toBeEditable();
   await page.getByRole("textbox", { name: "Password" }).fill("correct horse battery");
   await page.getByRole("button", { name: "Continue" }).click();
 
