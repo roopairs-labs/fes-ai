@@ -38,6 +38,8 @@ export function useQueuedMessages(
 export type QueueMessageArgs = {
   threadId: string;
   text: string;
+  /** The person wrote it in the message box (messages.typed in the schema). */
+  typed: boolean;
   model: string;
   attachments: AttachmentUpload[];
   search: boolean;
@@ -112,6 +114,7 @@ export function useQueueActions() {
     async ({
       threadId,
       text,
+      typed,
       model,
       attachments,
       search,
@@ -124,6 +127,7 @@ export function useQueueActions() {
         content: text,
         // One id per enqueue: a repeat of this call can't queue twice.
         clientSendId: newClientSendId(),
+        typed,
         ...(attachments.length > 0
           ? {
               attachments: attachments.map((file) => ({
