@@ -70,6 +70,20 @@ describe("a chat too long to send whole", () => {
     expect(text).not.toContain("answer 0\"");
   });
 
+  test.each([
+    ["approved actions", { kind: "approval" as const, server: "Mail", tool: "send", arguments: words(8_000), decision: "approved" as const, outcome: "executed" as const }],
+    ["pictures", { kind: "image" as const, prompt: words(8_000), images: ["https://files.test/a.png"], ok: true }],
+  ])("%s count with the text they send again", async (_cards, card) => {
+    const t = setup();
+    await chat(t, [...Array.from({ length: 120 }, (_, i) => ({ ...answer(`answer ${i}`), phases: [card] })), question("which fuse is it?")], "Basic");
+
+    const text = await sent(t);
+
+    expect(text).toContain("which fuse is it?");
+    expect(text).toContain(START_IS_MISSING);
+    expect(text.length).toBeLessThan(900_000);
+  });
+
   test("the model is told the start is missing", async () => {
     const t = setup();
     await chat(t, [question("the start", file("manual.txt", words(900_000))), answer("Read it."), question("and now?", file("b.txt", words(900_000)))]);

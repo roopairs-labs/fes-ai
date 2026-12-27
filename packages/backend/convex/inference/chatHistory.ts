@@ -28,7 +28,7 @@ const MAX_BYTES_READ = 8 * 1024 * 1024;
 
 /** About what a picture, or a file sent as it is, takes. */
 const FILE_TOKENS = 1_500;
-/** About what one card takes: later turns get it as a line of text. */
+/** About what the fixed words of one card take. */
 const CARD_TOKENS = 100;
 
 export const START_LEFT_OUT =
@@ -61,6 +61,17 @@ function startOf(text: string, room: number): string {
     left -= 1;
   }
   return text;
+}
+
+/** About what a message takes without its files. A card goes as a line of text,
+ *  with a picture's whole prompt or an action's arguments in it. */
+function ownTokens({ content, phases = [] }: Doc<"messages">): number {
+  let tokens = estimateTokens(content) + CARD_TOKENS * phases.length;
+  for (const phase of phases) {
+    if (phase.kind === "image") tokens += estimateTokens(phase.prompt ?? "");
+    if (phase.kind === "approval") tokens += estimateTokens(phase.arguments ?? "");
+  }
+  return tokens;
 }
 
 /** As much of a message's files as fits in `room` tokens, first file first. */
@@ -105,7 +116,7 @@ export async function readChatHistory(
   let left = room;
   let hasQuestion = false;
   for await (const next of newestFirst) {
-    const own = estimateTokens(next.content) + CARD_TOKENS * (next.phases?.length ?? 0);
+    const own = ownTokens(next);
     const { bytesRead } = await ctx.meta.getTransactionMetrics();
     if ((hasQuestion && own > left) || bytesRead.used > MAX_BYTES_READ) {
       return { messages: messages.reverse(), startLeftOut: true };
