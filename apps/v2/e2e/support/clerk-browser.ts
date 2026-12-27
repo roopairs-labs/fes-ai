@@ -86,7 +86,6 @@ function clerkInPage(outside: string, cookie: string) {
 
   function forget() {
     document.cookie = `${cookie}=; path=/; max-age=0`;
-    show(signedOut);
   }
 
   /** Tells the app who is here now. */
@@ -124,17 +123,21 @@ function clerkInPage(outside: string, cookie: string) {
     },
     /* Like Clerk's own, it takes the person off the page before its server has
        answered, and leaves it that way if the request fails. Then it calls what
-       it was given, or goes to another page through the app's own router. */
+       it was given, or goes to another page through the app's own router. Once
+       that is done, it has Next ask for the page again. */
     async signOut(leaving: Leaving = {}) {
       show({ client: clerk.client, session: undefined, user: undefined, organization: null });
       await fetch(`${outside}/sign-out`, { method: "POST" });
       clerk.client = signedOut.client;
-      await (typeof leaving === "function" ? leaving() : goTo(leaving.redirectUrl ?? "/"));
       forget();
+      await (typeof leaving === "function" ? leaving() : goTo(leaving.redirectUrl ?? "/"));
+      show(signedOut);
+      (window as unknown as { __internal_onAfterSetActive?: () => void }).__internal_onAfterSetActive?.();
     },
     /** What Clerk does when it hears that a session has ended by itself. */
     async handleUnauthenticated() {
       forget();
+      show(signedOut);
     },
     addListener(listener: (resources: Resources) => void) {
       listeners.add(listener);

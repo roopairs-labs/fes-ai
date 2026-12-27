@@ -28,15 +28,22 @@ const endSession = (page: Page) =>
     (window as unknown as { Clerk: { handleUnauthenticated(): Promise<void> } }).Clerk.handleUnauthenticated(),
   );
 
-test("after Log out, the next person finds an empty message box", async ({ page, signIn, addPerson }) => {
+test("after Log out, the next person starts on the front page with an empty message box", async ({
+  page,
+  signIn,
+  addPerson,
+}) => {
   await signIn(DANA);
   const omar = await addPerson(OMAR);
   await page.goto("/");
   await messageBox(page).fill(UNSENT);
+  await page.getByRole("button", { name: "Team", exact: true }).click();
+  await expect(page).toHaveURL("/team");
 
   await menuOf(page, DANA).click();
   await page.getByRole("menuitem", { name: "Log out" }).click();
   await useSignInForm(page, omar);
+  await expect(page).toHaveURL("/");
   await expect(menuOf(page, OMAR)).toBeVisible();
   await expect(messageBox(page)).toHaveValue("");
 });

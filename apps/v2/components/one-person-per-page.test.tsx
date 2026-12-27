@@ -61,9 +61,14 @@ const clerkInTests = {
   get client() {
     return { signedInSessions: sessions };
   },
-  signOut: () => {
+  /** Like Clerk's own: with nobody to sign out it does nothing. Otherwise it
+   *  calls what it was given, and once that is done it asks for the page again. */
+  signOut: async (leave: () => unknown) => {
     asked.push(["signOut"]);
-    return signOutReply();
+    if (!sessions.length) return;
+    await signOutReply();
+    await leave();
+    asked.push(["refresh"]);
   },
 };
 mock.module("@clerk/nextjs", () => ({
@@ -352,6 +357,15 @@ describe("Log out", () => {
     await act(async () => buttons.stay());
     expect(page!.text()).toBe("APP, box: Dana's unsent words");
     expect(asked).toEqual([]);
+  });
+
+  test("works for someone another tab has signed out already", async () => {
+    await open("dana");
+    await leaveThings();
+    sessions = [];
+    await press();
+    expect(asked).toEqual([["signOut"], ["open", "/"]]);
+    expect(saved.local.keys()).toEqual(["theme", LAST_PERSON]);
   });
 
   test("whose connection goes before Clerk heard doesn't count as done", async () => {

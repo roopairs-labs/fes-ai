@@ -47,9 +47,10 @@ mock.module("convex/react", () => ({
 }));
 const clerk = { ...(await import("@clerk/nextjs")) };
 const clerkInTests = {
-  signOut: () => {
+  signOut: async (leave: () => unknown) => {
     asked.push(["signOut"]);
-    return signOut();
+    await signOut();
+    await leave();
   },
 };
 mock.module("@clerk/nextjs", () => ({

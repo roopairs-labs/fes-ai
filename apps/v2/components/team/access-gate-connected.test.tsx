@@ -61,10 +61,12 @@ mock.module("convex/react", () => ({
 const clerk = { ...(await import("@clerk/nextjs")) };
 const clerkInTests = {
   openUserProfile: (...args: unknown[]) => void asked.push(["openUserProfile", ...args]),
-  /** Given something to call, it doesn't go to another page by itself. */
-  signOut: (then?: unknown) => {
-    asked.push(typeof then === "function" ? ["signOut"] : ["signOut", "and opens another page"]);
-    return signOutReply();
+  /** Once what it was given is done, it asks for the page again. */
+  signOut: async (leave: () => unknown) => {
+    asked.push(["signOut"]);
+    await signOutReply();
+    await leave();
+    asked.push(["refresh"]);
   },
 };
 mock.module("@clerk/nextjs", () => ({
