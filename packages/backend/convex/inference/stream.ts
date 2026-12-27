@@ -828,6 +828,15 @@ export async function runAssistantTurn(
         terminalStatusWritten = true;
       };
 
+      /** Whether the reply was stopped, started over or deleted. */
+      const isReplyOver = async () => {
+        try {
+          return (await ctx.runQuery(internal.inference.getAssistantStatus, attempt)) === "stopped";
+        } catch {
+          return false;
+        }
+      };
+
       let plainDashes = createPlainDashes();
       const appendVisibleText = async (delta: string) => {
         if (!delta) return;
@@ -3713,8 +3722,13 @@ export async function runAssistantTurn(
         // A guarded write (membership re-read in its own transaction) or the
         // gate itself refused: the turn ends like a stop, with the notice.
         if (isAccessDenial(error)) access.deny();
-        // A write found the reply stopped or started over before the poll did.
-        if (isReplyEnded(error)) stopped = true;
+        // A write can find the reply over before the poll does: refused, or
+        // failing because a deleted reply's stream is gone with it. Nothing has
+        // cancelled the model's request yet.
+        if (!stopped && !terminalStatusWritten && (isReplyEnded(error) || (await isReplyOver()))) {
+          stopped = true;
+          abortController.abort();
+        }
         await finalizeOpenDocStreams();
         await finalizeOpenHtmlStreams();
         if (stopped || abortController.signal.aborted) {

@@ -310,8 +310,7 @@ export const applyHtmlEdits = internalMutation({
         kind: "inline" as const,
       };
     }
-    const reply = assistantId ? await ctx.db.get(assistantId) : null;
-    if (reply && !isOpenAttempt(reply, streamId)) {
+    if (assistantId && !isOpenAttempt(await ctx.db.get(assistantId), streamId)) {
       return {
         ok: false as const,
         applied: 0,
