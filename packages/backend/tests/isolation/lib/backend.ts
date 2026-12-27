@@ -1,12 +1,13 @@
 import { convexTest, type TestConvex } from "convex-test";
+import type { GenericDataModel, GenericMutationCtx } from "convex/server";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import schema from "../../../convex/schema";
 
 /* An in-memory backend for bun, plus what the code itself says about its
    functions and its workspace tables. bun has no import.meta.glob, so the file
-   map convex-test needs is read from disk. */
+   maps convex-test needs are read from disk. */
 
 const CONVEX = join(import.meta.dir, "..", "..", "..", "convex");
 
@@ -21,41 +22,81 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+const filesIn = (dir: string, root: string): FunctionFiles =>
+  Object.fromEntries(sourceFiles(dir).map((path) => [`/${root}/${relative(dir, path)}`, () => import(path)]));
+
+const functionFiles = filesIn(CONVEX, "convex");
 const paths = sourceFiles(CONVEX);
-const functionFiles: FunctionFiles = Object.fromEntries(
-  paths.map((path) => [`/convex/${relative(CONVEX, path)}`, () => import(path)]),
-);
 /** The files the app wrote, by the name their functions go by. */
 const sources = new Map(
   paths.map((path) => [relative(CONVEX, path).replace(/\.[jt]s$/, ""), path] as const).filter(([file]) => !file.startsWith("_generated/")),
 );
 export const sourceOf = (file: string) => readFileSync(sources.get(file)!, "utf8");
 
+// The component that holds a reply's text while it is being written. Its own test helper needs Vite.
+const STREAMING = "persistentTextStreaming";
+const streamingDir = join(dirname(Bun.resolveSync("@convex-dev/persistent-text-streaming/test", import.meta.dir)), "component");
+const streamingFiles = filesIn(streamingDir, "component");
+const { default: streamingSchema } = await import(join(streamingDir, "schema.ts"));
+
 /** `planted` adds functions that exist only in a test (harness.test.ts). */
 export function createBackend(planted: FunctionFiles = {}): Backend {
-  return convexTest(schema, { ...functionFiles, ...planted });
+  const t = convexTest(schema, { ...functionFiles, ...planted });
+  t.registerComponent(STREAMING, streamingSchema, streamingFiles);
+  return t;
 }
+
+/** Runs the jobs that are due, and the ones they start. convex-test's own version also waits a while for later ones. */
+export async function runDueJobs(t: Backend) {
+  const areDue = () =>
+    t.run(async (ctx) => {
+      const jobs = await ctx.db.system.query("_scheduled_functions").collect();
+      return jobs.some(({ state, scheduledTime }) => state.kind === "pending" && scheduledTime < Date.now() + 1000);
+    });
+  while (await areDue()) {
+    await Bun.sleep(0);
+    await t.finishInProgressScheduledFunctions();
+  }
+}
+
+type InComponent = {
+  runInComponent: <T>(component: string, run: (ctx: GenericMutationCtx<GenericDataModel>) => Promise<T>) => Promise<T>;
+};
+
+/** Like `t.run`, on the streaming component's tables. convex-test has it, but leaves it out of its types. */
+export const runInStreaming = <T>(t: Backend, run: (ctx: GenericMutationCtx<GenericDataModel>) => Promise<T>) =>
+  (t as unknown as InComponent).runInComponent(STREAMING, run);
 
 type Table = keyof typeof schema.tables;
 export const TABLES = Object.keys(schema.tables) as Table[];
+export const isTable = (name: string) => name in schema.tables;
 
-/** Tables whose rows belong to a workspace, and workspaces itself. Chats have no cases yet. */
-export const WORKSPACE_TABLES = TABLES.filter((table) => {
-  const { fields } = schema.tables[table].validator as { fields: object };
-  return table === "workspaces" || ("workspaceId" in fields && table !== "threads");
-});
+/** The tables convex-test keeps apart from the app's own: files, jobs, and the text of replies being written. */
+export const SYSTEM_TABLES = ["_scheduled_functions", "_storage"] as const;
+export const STREAMING_TABLES = Object.keys(streamingSchema.tables);
+
+const fieldsOf = (table: Table) =>
+  (schema.tables[table].validator as { fields: Record<string, { isOptional: "optional" | "required" }> }).fields;
+
+/** Tables whose rows belong to one person, who keeps them when they change company. A chat only may name a workspace. */
+export const PERSONAL_TABLES = TABLES.filter(
+  (table) => "userId" in fieldsOf(table) && fieldsOf(table).workspaceId?.isOptional !== "required",
+);
+
+/** Tables whose rows belong to a workspace, and workspaces itself. */
+export const WORKSPACE_TABLES = TABLES.filter(
+  (table) => table === "workspaces" || ("workspaceId" in fieldsOf(table) && !PERSONAL_TABLES.includes(table)),
+);
 
 type AppFunction = {
   file: string;
   name: string;
-  isPublic: boolean;
   args: string[];
   optional: string[];
   idTables: Table[];
 };
 
 type Registered = {
-  isPublic?: boolean;
   isQuery?: boolean;
   isMutation?: boolean;
   isAction?: boolean;
@@ -74,7 +115,6 @@ export async function appFunctions(): Promise<AppFunction[]> {
       found.push({
         file,
         name: `${file}:${exported}`,
-        isPublic: fn.isPublic === true,
         args: Object.keys(fields),
         optional: Object.keys(fields).filter((arg) => fields[arg]!.optional),
         idTables: [...validator.matchAll(/"tableName":"(\w+)"/g)].map((match) => match[1] as Table),

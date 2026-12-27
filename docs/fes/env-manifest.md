@@ -65,7 +65,7 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `FES_DIRECTORY_MCP_TOKEN` | Optional, secret | Unset | Only if the fes.directory endpoint requires a bearer token |
 | `OPENROUTER_API_KEY` | Optional, secret (needed so users without their own key can chat) | Key `fes-ai-local-dev` ($10 limit) | New key `fes-ai-prod` with a daily budget and model allowlist (LAUNCH.md step 6) |
 | `MCP_ENCRYPTION_KEY` | Required if integrations store credentials, secret | `~/.config/fes-ai/generated.env` | New: `openssl rand -base64 32`, store in vault. Rotating forces every user to reconnect |
-| `COMPOSIO_API_KEY` | Optional (Settings > Connectors), secret | Key `fes-ai-local-dev` in project `fes_ai` | Scoped key from a separate prod project (for example `fes_ai_prod`) |
+| `COMPOSIO_API_KEY` | Optional (the Composio apps on the Integrations page), secret | Key `fes-ai-local-dev` in project `fes_ai` | Scoped key from a separate prod project (for example `fes_ai_prod`) |
 | `COMPOSIO_WEBHOOK_SECRET` | Optional, secret | Unset | Signing secret of the prod webhook pointed at `https://<prod-name>.convex.site/composio/webhook` |
 | `COMPOSIO_CALLBACK_VERIFIER` | Required in production | Unset | On, read in the dashboards on December 27, 2026, and has to stay on. Composio's verifier URL is `https://ai.fes.directory/connectors/verify`. OAuth sign-ins finish only with both |
 | `EXA_API_KEY` | Optional, secret | Unset | Only if web search is wanted |
@@ -77,7 +77,8 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `BRAINTRUST_API_KEY` | Optional, secret | Unset | Only if tracing is wanted |
 | `BRAINTRUST_PROJECT_ID` or `BRAINTRUST_PROJECT_NAME` | Optional | Unset | With the key above (default name `FES AI`) |
 | `AXIOM_TOKEN`, `AXIOM_DATASET`, `AXIOM_HOST` | Optional | Unset | Axiom ingest token, dataset (for example `fes-ai-convex`), `https://api.axiom.co` |
-| `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_AUDIENCE_ID` | Optional | Unset | Only if sign-up sync or the Platinum invite email is wanted |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_AUDIENCE_ID` | Optional | Unset | Only if sign-up sync, the Platinum invite email or workspace invite emails are wanted |
+| `FES_INVITE_EMAIL` | Optional | Unset | `on` emails workspace invites. Needs the Resend key and sender first: [Invite emails](cloud/invite-email-settings.md) |
 | `CLERK_WEBHOOK_SECRET` | Required for enrollment, secret | Separate development endpoint | Production Clerk signing secret for `/api/clerk-webhook`; independent of Resend. Never put the Clerk backend API key on Convex. |
 | `FES_ACCESS_MODE` | Required operationally | `invite_only` for access tests | `invite_only`; do not use public as a rollback |
 | `FES_UPLOAD_REFERENCE_DELETES` | Leave unset | Unset | Unset. `off` only while files people still need are being deleted: [Upload fallback](convex-standard.md#upload-fallback-turn-file-deletes-off) |

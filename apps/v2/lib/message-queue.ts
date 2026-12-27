@@ -25,7 +25,8 @@ export type QueuedMessage = FunctionReturnType<
 const NO_QUEUED: QueuedMessage[] = [];
 
 /** The thread's waiting messages, oldest first. Empty while loading, and when
- *  they can't be read: the chat and its message box stay either way. */
+ *  they can't be read. A chat deleted in another tab fails here first, and the
+ *  page still has to say so. */
 export function useQueuedMessages(
   threadId: string | null,
   enabled: boolean,
@@ -41,6 +42,8 @@ export function useQueuedMessages(
 export type QueueMessageArgs = {
   threadId: string;
   text: string;
+  /** The person wrote it in the message box (messages.typed in the schema). */
+  typed: boolean;
   model: string;
   attachments: AttachmentUpload[];
   search: boolean;
@@ -115,6 +118,7 @@ export function useQueueActions() {
     async ({
       threadId,
       text,
+      typed,
       model,
       attachments,
       search,
@@ -127,6 +131,7 @@ export function useQueueActions() {
         content: text,
         // One id per enqueue: a repeat of this call can't queue twice.
         clientSendId: newClientSendId(),
+        typed,
         ...(attachments.length > 0
           ? {
               attachments: attachments.map((file) => ({

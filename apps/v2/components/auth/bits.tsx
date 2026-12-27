@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import {
   IconAlertCircleFilled,
   IconArrowRight,
@@ -31,6 +33,11 @@ export const stepMotion = {
 export function describeError(
   error: { longMessage?: string; message?: string } | null | undefined,
 ): string {
+  /* On Wi-Fi with no internet the browser counts as online, and Clerk's own
+     words are an address and "Failed to fetch". */
+  if (error?.message?.startsWith("ClerkJS: Network error")) {
+    return "Couldn't connect. Check your connection and try again.";
+  }
   return (
     error?.longMessage || error?.message || "Something went wrong. Try again."
   );
@@ -41,6 +48,21 @@ export function describeError(
 export function failureOf(error: Parameters<typeof describeError>[0]): string | null {
   if (navigator.onLine === false) return "You're offline. Check your connection and try again.";
   return error ? describeError(error) : null;
+}
+
+function refusalCode(error: Error | null): string | undefined {
+  return error !== null && isClerkAPIResponseError(error) ? error.errors[0]?.code : undefined;
+}
+
+/** Whether Clerk refused an address because it already has an account. */
+export function isEmailTaken(error: Error | null): boolean {
+  return refusalCode(error) === "form_identifier_exists";
+}
+
+/** Whether they signed in from another tab. Clerk doesn't tell this one, so it
+ *  has to load again. */
+export function isSignedInAlready(error: Error | null): boolean {
+  return refusalCode(error) === "session_exists";
 }
 
 export function Spinner({ size = 16 }: { size?: number }) {
@@ -60,7 +82,7 @@ export function StepTitle({
   return (
     <div className="mb-4 flex flex-col items-center gap-1 text-center">
       <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-      <p id={subtitleId} className="text-sm text-balance text-muted-foreground">
+      <p id={subtitleId} className="text-sm text-balance wrap-anywhere text-muted-foreground">
         {subtitle}
       </p>
     </div>
@@ -98,6 +120,26 @@ export function SubtleAction({
     >
       {children}
     </button>
+  );
+}
+
+/* Sits under a code field. "Sending…" is there for screen readers too: Orca
+   skips a message that matches the last one it read, so without it a second
+   "Sent." would be silent. */
+export function ResendCode({ onSend }: { onSend: () => Promise<boolean> }) {
+  const [status, setStatus] = useState<"" | "Sending…" | "Sent.">("");
+
+  const handleClick = async () => {
+    if (status === "Sending…") return;
+    setStatus("Sending…");
+    setStatus((await onSend()) ? "Sent." : "");
+  };
+
+  return (
+    <div className="-mt-0.5 flex gap-1.5 self-start text-xs text-muted-foreground">
+      <SubtleAction onClick={handleClick}>Send a new code</SubtleAction>
+      <span role="status">{status}</span>
+    </div>
   );
 }
 

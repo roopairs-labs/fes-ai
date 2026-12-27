@@ -210,7 +210,7 @@ describe("after the list fails with chats on screen", () => {
   test("a deleted chat doesn't come back", async () => {
     jest.useFakeTimers();
     act(() => seen.actions.requestDelete({ id: CHAT, title: "Fryer" }));
-    await act(async () => jest.advanceTimersByTime(5000));
+    await act(async () => jest.advanceTimersByTime(20_000));
     jest.useRealTimers();
     expect(seen.chats).toEqual([]);
   });

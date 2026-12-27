@@ -19,7 +19,7 @@ import {
 import { uniqueDocumentShortId } from "./documents";
 import { approvedCallMayBeSent, deleteApprovalsForThread } from "./agentApprovals";
 import { settleIfJobDies } from "./jobWatch";
-import { deleteQueuedForThread } from "./messageQueue";
+import { removeThread } from "./threadCleanup";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
@@ -27,7 +27,7 @@ import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
-import { messageFileRefs, recordFileThreads, releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
+import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -623,122 +623,12 @@ export const deleteThread = mutationGeneric({
   },
   handler: async (ctx, { threadId }) => {
     await getOwnedThread(ctx, threadId);
-
-    const [messages, docs, html] = await Promise.all([
-      ctx.db
-        .query("messages")
-        .withIndex("by_thread_created_at", (q: any) =>
-          q.eq("threadId", threadId),
-        )
-        .collect(),
-      ctx.db
-        .query("documents")
-        .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-        .collect(),
-      ctx.db
-        .query("htmlArtifacts")
-        .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-        .collect(),
-    ]);
-
-    await Promise.all(messages.map((message: any) => ctx.db.delete(message._id)));
-
-    /* The thread's artifacts go too. They were being left behind — orphan rows
-       no message referenced, invisible and unreachable — and now that bodies
-       live in their own rows there'd be a second orphan for each. Nothing
-       shares them: fork and branch deep-copy artifacts into new rows, unlike
-       attachment blobs, which are shared by storageId and so are deliberately
-       left alone here. */
-    await Promise.all(
-      docs.map(async (doc: any) => {
-        await deleteDocumentBody(ctx, doc);
-        await ctx.db.delete(doc._id);
-      }),
-    );
-    await Promise.all(
-      html.map(async (row: any) => {
-        await deleteHtmlBody(ctx, row);
-        await ctx.db.delete(row._id);
-      }),
-    );
-    await clearCompactionSummary(ctx, threadId);
-    await deleteQueuedForThread(ctx, threadId);
-    await deleteApprovalsForThread(ctx, threadId);
-    await ctx.db.delete(threadId);
-
+    /* Uploaded files stay: other chats may show the same one by storageId.
+       Documents and pages go, since fork and branch copy those into new rows. */
+    await removeThread(ctx, { threadId, purge: false });
     return null;
   },
 });
-
-/**
- * Hard-delete one thread and everything hanging off it: its messages (plus any
- * uploaded attachment blobs and persisted stream chunks), the documents and
- * HTML artifacts whirl authored in it, and finally the thread row itself. Used
- * to scrub incognito threads so nothing survives the session.
- */
-async function purgeThreadCompletely(ctx: any, threadId: string) {
-  const [messages, docs, html] = await Promise.all([
-    ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .collect(),
-    ctx.db
-      .query("documents")
-      .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-      .collect(),
-    ctx.db
-      .query("htmlArtifacts")
-      .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-      .collect(),
-  ]);
-
-  // Its queued turns go first, releasing their holds: a file queued only
-  // here is not a reason to keep the bytes.
-  await deleteQueuedForThread(ctx, threadId as any);
-  // Attachment and generated-image bytes go only when they are this person's
-  // and no other chat (a branch, a re-send) or queued turn still names them
-  // (uploads/ownership.ts).
-  await releaseThreadFiles(
-    ctx,
-    threadId as Id<"threads">,
-    threadFilesOf(messages),
-  );
-  for (const message of messages) {
-    if (message.streamId) {
-      try {
-        await persistentTextStreaming.deleteStream(
-          ctx,
-          message.streamId as StreamId,
-        );
-      } catch {
-        // Stream chunks are best-effort to clear; keep purging regardless.
-      }
-    }
-    await ctx.db.delete(message._id);
-  }
-
-  // Bodies live in their own rows now, so they have to be taken out by hand —
-  // nothing else references them, so a missed one would leak forever.
-  await Promise.all(
-    docs.map(async (doc: any) => {
-      await deleteDocumentBody(ctx, doc);
-      await ctx.db.delete(doc._id);
-    }),
-  );
-  await Promise.all(
-    html.map(async (row: any) => {
-      await deleteHtmlBody(ctx, row);
-      await ctx.db.delete(row._id);
-    }),
-  );
-  // This helper takes the id loosely (the file is queryGeneric-based), so the
-  // cast is just re-stating what the caller already guaranteed.
-  await clearCompactionSummary(ctx, threadId as any);
-  // Approval rows hold plaintext tool arguments; nothing of an incognito
-  // chat may survive the purge.
-  await deleteApprovalsForThread(ctx, threadId as any);
-  await ctx.db.delete(threadId);
-}
 
 /**
  * Scrub incognito threads for the current user. With a `threadId`, purges just
@@ -771,7 +661,7 @@ export const purgeIncognito = mutationGeneric({
     }
 
     for (const thread of targets) {
-      await purgeThreadCompletely(ctx, thread._id);
+      await removeThread(ctx, { threadId: thread._id, purge: true });
     }
 
     return { purged: targets.length };
@@ -858,6 +748,12 @@ export const unshareThread = mutationGeneric({
   },
 });
 
+/** Whether a document can leave its chat, on the share page or in a copy. One
+ *  that is still being written can't. */
+function isFinishedDocument(doc: any) {
+  return doc.status !== "streaming" && hasArtifactBody(doc);
+}
+
 /**
  * The share page's cards for one message, pointed at the fork's own copies. A
  * card takes its title and mode from the copied file, as the page does. One
@@ -881,6 +777,21 @@ function forkArtifactPhases(phases: any[] | undefined, copies: Map<string, any>)
     });
   }
   return out;
+}
+
+/**
+ * Ties copied files to the copied reply that made them, or else the first one
+ * with a card for them. Rolling back past that reply then removes them, as it
+ * does in the chat they came from.
+ */
+async function linkCopiedFiles(ctx: any, messageId: string, phases: any[]) {
+  for (const { documentId, htmlId } of phases) {
+    const fileId = documentId ?? htmlId;
+    const file = fileId ? await ctx.db.get(fileId) : null;
+    if (file && !file.createdByMessageId) {
+      await ctx.db.patch(fileId, { createdByMessageId: messageId });
+    }
+  }
 }
 
 /**
@@ -929,6 +840,11 @@ export const forkSharedThread = mutationGeneric({
 
     const { shown, fileIds } = sharePageContents(messages);
 
+    // Marks what another person wrote or made. In a copy of the visitor's own
+    // chat, that is only what was already marked.
+    const mark = (row: any) =>
+      source.userId !== userId || row.fromSharedChat ? { fromSharedChat: true } : {};
+
     const newThreadId = await ctx.db.insert("threads", {
       userId,
       title: source.title?.trim() || "Shared conversation",
@@ -943,7 +859,7 @@ export const forkSharedThread = mutationGeneric({
     const copies = new Map<string, any>();
     for (const doc of docs) {
       if (!fileIds.has(doc._id as string)) continue;
-      if (!hasArtifactBody(doc)) continue;
+      if (!isFinishedDocument(doc)) continue;
       const body = await readDocumentBody(ctx, doc);
       if (!body.trim()) continue;
       const id = await ctx.db.insert("documents", {
@@ -958,6 +874,7 @@ export const forkSharedThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueDocumentShortId(ctx as any),
         updatedAt: now,
+        ...mark(doc),
       });
       copies.set(doc._id as string, { documentId: id, title: doc.title });
     }
@@ -980,6 +897,7 @@ export const forkSharedThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueHtmlShortId(ctx),
         updatedAt: now,
+        ...mark(viz),
       });
       copies.set(viz._id as string, {
         htmlId: id,
@@ -996,21 +914,19 @@ export const forkSharedThread = mutationGeneric({
       const phases = forkArtifactPhases(message.phases, copies);
       const hasText = Boolean(message.content && message.content.trim());
       if (!hasText && phases.length === 0) continue;
-      await ctx.db.insert("messages", {
+      const messageId = await ctx.db.insert("messages", {
         threadId: newThreadId,
         userId,
         role: message.role,
         content: message.content,
         createdAt: message.createdAt,
         updatedAt: now,
-        // Marked unless the visitor is continuing a chat of their own.
-        ...(source.userId !== userId || message.fromSharedChat
-          ? { fromSharedChat: true }
-          : {}),
+        ...mark(message),
         ...(message.role === "assistant"
           ? { status: "complete" as const, phases }
           : {}),
       });
+      await linkCopiedFiles(ctx, messageId, phases);
       copied += 1;
     }
 
@@ -1104,7 +1020,10 @@ export const branchThread = mutationGeneric({
     if (checkpointIndex === -1) {
       throw new Error("Message not found");
     }
-    const source = messages.slice(0, checkpointIndex + 1);
+    // A failed reply stays behind, and so does a file only it shows.
+    const source = messages
+      .slice(0, checkpointIndex + 1)
+      .filter((message: any) => message.role !== "assistant" || message.status !== "error");
 
     const now = Date.now();
     const newThreadId = await ctx.db.insert("threads", {
@@ -1136,7 +1055,7 @@ export const branchThread = mutationGeneric({
     for (const docId of referencedDocIds) {
       const doc = await ctx.db.get(docId as any);
       if (!doc || doc.threadId !== threadId) continue;
-      if (!hasArtifactBody(doc)) continue;
+      if (!isFinishedDocument(doc)) continue;
       const body = await readDocumentBody(ctx, doc);
       if (!body.trim()) continue;
       const id = await ctx.db.insert("documents", {
@@ -1151,6 +1070,7 @@ export const branchThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueDocumentShortId(ctx as any),
         updatedAt: now,
+        ...(doc.fromSharedChat ? { fromSharedChat: true } : {}),
       });
       docIdMap.set(docId, id);
     }
@@ -1174,6 +1094,7 @@ export const branchThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueHtmlShortId(ctx),
         updatedAt: now,
+        ...(viz.fromSharedChat ? { fromSharedChat: true } : {}),
       });
       htmlIdMap.set(htmlId, id);
     }
@@ -1186,7 +1107,6 @@ export const branchThread = mutationGeneric({
     // memory pointers stay behind — the branch never re-bills or re-streams.
     let copied = 0;
     for (const message of source) {
-      if (message.role === "assistant" && message.status === "error") continue;
       const phases = await branchArtifactPhases(ctx, message.phases, docIdMap, htmlIdMap);
       const hasText = Boolean(message.content && message.content.trim());
       const hasAttachments = (message.attachments?.length ?? 0) > 0;
@@ -1202,6 +1122,7 @@ export const branchThread = mutationGeneric({
         ...(message.integrations ? { integrations: message.integrations } : {}),
         ...(message.skills ? { skills: message.skills } : {}),
         ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
+        ...(message.typed ? { typed: true } : {}),
         ...(message.role === "assistant"
           ? {
               // A stopped reply stays visibly cut short; everything else copied
@@ -1230,7 +1151,8 @@ export const branchThread = mutationGeneric({
       // Only a copy Convex would refuse outright is refused, and then no
       // branch at all (this mutation writes nothing).
       if (!copiedRowFits(copy)) throw new ConvexError(BRANCH_TOO_LARGE_ERROR);
-      await ctx.db.insert("messages", copy);
+      const copiedId = await ctx.db.insert("messages", copy);
+      await linkCopiedFiles(ctx, copiedId, phases);
       copied += 1;
       // Attachments and copied image phases now show here too.
       await recordFileThreads(
@@ -1376,6 +1298,12 @@ export const rollbackToMessage = mutationGeneric({
 /** Documents and visualizations each listed per thread in the Files pill. */
 const ARTIFACT_LIST_LIMIT = 200;
 
+/** Files copied with a chat all changed at the same moment, so those go by when
+ *  they were made. */
+function oldestFirst(a: any, b: any) {
+  return a.updatedAt - b.updatedAt || a._creationTime - b._creationTime;
+}
+
 export const getThreadArtifacts = queryGeneric({
   args: {
     threadId: v.id("threads"),
@@ -1415,7 +1343,7 @@ export const getThreadArtifacts = queryGeneric({
        invalidates this query at all. */
     const documents = docs
       .filter((d: any) => hasArtifactBody(d))
-      .sort((a: any, b: any) => a.updatedAt - b.updatedAt)
+      .sort(oldestFirst)
       .map((d: any) => ({
         id: d._id as string,
         title: d.title?.trim() || "Untitled document",
@@ -1427,7 +1355,7 @@ export const getThreadArtifacts = queryGeneric({
 
     const visualizations = html
       .filter((h: any) => h.status === "complete" && hasArtifactBody(h))
-      .sort((a: any, b: any) => a.updatedAt - b.updatedAt)
+      .sort(oldestFirst)
       .map((h: any) => ({
         id: h._id as string,
         title: h.title?.trim() || "Visualization",
@@ -1545,7 +1473,7 @@ export const getSharedThread = queryGeneric({
       }
     > = {};
     for (const d of docs) {
-      if (!fileIds.has(d._id as string) || !hasArtifactBody(d)) continue;
+      if (!fileIds.has(d._id as string) || !isFinishedDocument(d)) continue;
       const content = await readDocumentBody(ctx, d);
       if (!content.trim()) continue;
       documents[d._id as string] = {

@@ -51,10 +51,10 @@ import { placeConflictNotice, type PlaceGeoDeps } from "./placeCheck";
 export const LOCATOR_DEFAULT_RADIUS_MILES = 50;
 export const LOCATOR_DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 25;
-const CACHE_VERSION = "v1";
-/** Answers only: v2 rows carry lat and lng for the map, so v1 answers are not reused.
- *  Source lists and geocodes keep CACHE_VERSION, since their rows already had them. */
-const ANSWER_VERSION = "v2";
+/** Raised when saved source lists must not be reused: v2 rows link to a page a person can read. */
+const CACHE_VERSION = "v2";
+/** The same for answers: v2 rows carry lat and lng for the map, and v3 rows have the links above. */
+const ANSWER_VERSION = "v3";
 
 export class LocatorInputError extends Error {
   constructor(message: string) {
@@ -189,7 +189,7 @@ export async function runLocator(
       radiusMiles,
       results,
       sources,
-      notes: notesFor(brand, brandSources, onBrand, onGeneral, sources),
+      notes: notesFor(brand, brandSources, onBrand, onGeneral, sources, results),
       cached: false,
       fetchedAt: new Date(now()).toISOString(),
     };
@@ -290,6 +290,7 @@ function notesFor(
   onBrand: Connector[],
   onGeneral: Connector[],
   sources: LocatorSourceStatus[],
+  results: LocatorListing[],
 ): string[] {
   const failed = (c: Connector) => sources.some((s) => s.id === c.id && s.status === "error");
   const notes: string[] = [];
@@ -308,7 +309,7 @@ function notesFor(
       `${c.name} could not be reached, so its members are not shown here. Try again later, or look on ${new URL(c.homepage).host}.`,
     );
   }
-  if (onGeneral.some((c) => c.id === "cfesa" && !failed(c))) {
+  if (results.some((row) => row.labelKind === "per_cfesa")) {
     notes.push("CFESA rows are CFESA members near this area. CFESA does not say which brands they service.");
   }
   return notes;
@@ -381,7 +382,7 @@ async function resolveWhere(
   if (zip) {
     if (!/^\d{5}$/.test(zip)) throw new LocatorInputError(`"${zip}" is not a 5-digit US ZIP.`);
     const point = await memo(store, `geo:zip:${zip}`, () => zippopotamGeocoder(http)(zip));
-    if (!point) throw new LocatorInputError(`ZIP ${zip} could not be located.`);
+    if (!point) throw new LocatorInputError(`ZIP ${zip} could not be located. Check the number, or give a city and state.`);
     return { zip, point, label: zip };
   }
   const place = typeof input.place === "string" ? input.place.trim() : "";
@@ -390,10 +391,11 @@ async function resolveWhere(
   if (!match) throw new LocatorInputError(`Write the place as City, ST (for example "Fresno, CA").`);
   const city = match[1]!.trim();
   const state = match[2]!.toUpperCase();
-  const found = await memo(store, `geo:place:${city.toLowerCase()}|${state}`, () =>
+  // v2: a point saved before is the first ZIP listed, which can be far from the city's middle.
+  const found = await memo(store, `geo:place:v2:${city.toLowerCase()}|${state}`, () =>
     zippopotamPlaceGeocoder(http)(city, state),
   );
-  if (!found) throw new LocatorInputError(`${city}, ${state} could not be located.`);
+  if (!found) throw new LocatorInputError(`${city}, ${state} could not be located. Check the spelling, or give a ZIP.`);
   return { zip: found.zip, point: found.point, label: `${city}, ${state}` };
 }
 
@@ -555,7 +557,7 @@ export function createLocatorTool({
         );
       }
       const run = lookup(input, toolCallId, abortSignal);
-      answered.set(key, run.then(({ ok }) => (ok ? toolCallId : null)));
+      answered.set(key, run.then(({ ok }) => (ok ? toolCallId : null), () => null));
       return (await run).text;
     },
   });

@@ -9,9 +9,11 @@ import { buffer } from "node:stream/consumers";
 import { answerClerk, sessionToken } from "./clerk";
 import { clerkScript } from "./clerk-browser";
 import { answerDirectory } from "./directory";
+import { answerLimble } from "./limble";
 import { answerModel, setReply } from "./model";
 import { createPerson } from "./people";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
+import { answerStores } from "./stores";
 
 /* Everything outside this machine, as far as the app can tell. The backend
    sends each request a function makes through here. A site in this list gets
@@ -23,7 +25,9 @@ type Answer = (request: Request) => Response | Promise<Response>;
 const SITES: Record<string, Answer> = {
   [CLERK_HOST]: answerClerk,
   "fes.directory": answerDirectory,
+  "mcp.limblecmms.com": answerLimble,
   "openrouter.ai": answerModel,
+  "mcp.zinc.com": answerStores,
 };
 
 /** Starts the stand-ins. The backend has to trust `certificate`, which names
@@ -83,6 +87,8 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return new Response(sessionToken(url.searchParams.get("user") ?? ""));
     case "POST /people":
       return Response.json(await createPerson(await request.json()));
+    case "POST /names":
+      return new Response(null, { status: 204 });
     case "PUT /replies":
       setReply(await request.json());
       return new Response(null, { status: 204 });
@@ -96,8 +102,17 @@ function listen(answer: Answer): http.RequestListener {
   return async (incoming, outgoing) => {
     const body = await buffer(incoming);
     const url = new URL(incoming.url!, `https://${incoming.headers.host}`);
+    const { authorization = "" } = incoming.headers;
     const response = await Promise.resolve()
-      .then(() => answer(new Request(url, { method: incoming.method, ...(body.length > 0 ? { body } : {}) })))
+      .then(() =>
+        answer(
+          new Request(url, {
+            method: incoming.method,
+            headers: { authorization },
+            ...(body.length > 0 ? { body } : {}),
+          }),
+        ),
+      )
       .catch((error) => {
         console.error(`${incoming.method} ${url} failed in its stand-in.`, error);
         return new Response(String(error), { status: 500 });

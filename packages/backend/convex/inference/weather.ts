@@ -18,6 +18,10 @@ export type DefaultLocation = {
   timeZone?: string;
 };
 
+/** What the model gets in place of a name for the person's saved location. */
+const SAVED_LOCATION_NOTE =
+  "The user's saved exact location. Its city isn't known, so don't name one.";
+
 /** The payload persisted onto the assistant message's weather phase. */
 export type WeatherPhasePayload = WeatherSnapshot & {
   /** True when we fell back to the timezone-derived city (no precise fix). */
@@ -58,7 +62,7 @@ function formatWeatherForModel(
   return {
     place: approximate
       ? `${place} (approximate, derived from timezone, not GPS)`
-      : place,
+      : (place ?? SAVED_LOCATION_NOTE),
     timezone,
     units,
     current: {
@@ -142,18 +146,18 @@ export function createWeatherTool({
       },
       additionalProperties: false,
     }),
-    execute: async ({ location, display }) => {
+    execute: async ({ location, display }, { abortSignal: stop }) => {
       const visible = display !== false;
       const requested = location?.trim();
 
       let latitude: number;
       let longitude: number;
-      let place: string;
+      let place: string | undefined;
       let approximate = false;
 
       if (requested) {
         // A named place: geocode it.
-        const match = await geocode(requested);
+        const match = await geocode(requested, stop);
         if (!match) {
           return {
             error: `I couldn't find a place called "${requested}".`,
@@ -169,7 +173,7 @@ export function createWeatherTool({
         // "Here", with a precise fix the user has shared.
         latitude = defaultLocation.latitude;
         longitude = defaultLocation.longitude;
-        place = defaultLocation.place ?? "your location";
+        place = defaultLocation.place;
       } else {
         // "Here", but only timezone-coarse — geocode the timezone's city.
         const city = cityFromTimeZone(defaultLocation.timeZone);
@@ -179,7 +183,7 @@ export function createWeatherTool({
               "I don't have a location for you yet. Ask about a specific place, or share your location.",
           };
         }
-        const match = await geocode(city);
+        const match = await geocode(city, stop);
         if (!match) {
           return {
             error:
@@ -192,14 +196,7 @@ export function createWeatherTool({
         approximate = true;
       }
 
-      const snapshot = await forecast({ latitude, longitude, place, units });
-
-      // For a precise "here" fix we had no place name; borrow the city from the
-      // timezone the forecast resolved to so the widget reads nicely.
-      if (!requested && !approximate && place === "your location") {
-        const city = cityFromTimeZone(snapshot.timezone);
-        if (city) snapshot.place = city;
-      }
+      const snapshot = await forecast({ latitude, longitude, place, units, stop });
 
       await onResult({ ...snapshot, approximate }, visible);
 

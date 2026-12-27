@@ -281,9 +281,9 @@ describe("cache", () => {
     const first = harness({ store });
     const a = await runLocator(TRUE_94122, first.deps);
     expect(a.cached).toBe(false);
-    expect(store.sets.some((k) => k.startsWith("locator:v2:true:94122:"))).toBe(true);
+    expect(store.sets.some((k) => k.startsWith("locator:v3:true:94122:"))).toBe(true);
     expect(store.sets).toContain("geo:zip:94122");
-    expect(store.sets).toContain("conn:v1:cfesa:all");
+    expect(store.sets).toContain("conn:v2:cfesa:all");
 
     const second = harness({ store });
     const b = await runLocator(TRUE_94122, second.deps);
@@ -389,6 +389,28 @@ describe("the tool", () => {
     expect(text).toContain("Same lookup as call call-1");
   });
 
+  test("a card that can't be saved fails its own call only, and the next ask looks again", async () => {
+    const unhandled: unknown[] = [];
+    const note = (error: unknown) => void unhandled.push(error);
+    process.on("unhandledRejection", note);
+    try {
+      let saves = 0;
+      const tool = createLocatorTool({
+        deps: harness().deps,
+        onPhase: async () => {
+          saves += 1;
+          if (saves <= 2) throw new Error("The card wasn't saved."); // The result, then the error in its place.
+        },
+      });
+      await expect(call(tool, TRUE_94122, "call-1")).rejects.toThrow("The card wasn't saved.");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(unhandled).toEqual([]);
+      expect(await call(tool, TRUE_94122, "call-2")).toContain("Listed by True");
+    } finally {
+      process.off("unhandledRejection", note);
+    }
+  });
+
   test("a bad input becomes a readable error phase", async () => {
     const writes: LocatorPhaseWrite[] = [];
     const tool = createLocatorTool({ deps: harness().deps, onPhase: async (w) => void writes.push(w) });
@@ -406,6 +428,35 @@ describe("the tool", () => {
     const text = summarizeLocatorForModel(out);
     expect(text).toContain("Rational Service Partner locator");
     expect(text).toContain("off pending a terms check");
+  });
+});
+
+describe("a place that cannot be found", () => {
+  const unknownPlace: Route = (u) =>
+    u.host === "api.zippopotam.us" && u.pathname !== "/robots.txt" ? new Response("{}", { status: 404 }) : null;
+
+  test("an unknown ZIP says so, instead of blaming the lookup", async () => {
+    const { deps } = harness({ routes: [unknownPlace] });
+    await expect(runLocator({ brand: "True", zip: "00000" }, deps)).rejects.toThrow(
+      "ZIP 00000 could not be located. Check the number, or give a city and state.",
+    );
+  });
+
+  test("an unknown city says so and offers the ZIP", async () => {
+    const { deps } = harness({ routes: [unknownPlace] });
+    await expect(runLocator({ brand: "True", place: "Nowhere, CA" }, deps)).rejects.toThrow(
+      "Nowhere, CA could not be located. Check the spelling, or give a ZIP.",
+    );
+  });
+});
+
+describe("the CFESA note", () => {
+  test("explains CFESA rows only when there are some", async () => {
+    const nobodyNear: Route = (u) => (u.host === "cfesa.com" ? new Response("[]") : null);
+    const some = await runLocator(TRUE_94122, harness().deps);
+    expect(some.notes.join(" ")).toContain("CFESA rows are CFESA members");
+    const none = await runLocator(TRUE_94122, harness({ routes: [nobodyNear] }).deps);
+    expect(none.notes.join(" ")).not.toContain("CFESA rows are");
   });
 });
 

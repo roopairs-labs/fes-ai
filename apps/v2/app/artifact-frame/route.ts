@@ -9,11 +9,11 @@
  *     being inlined as text into every iframe, and
  *  2. it can carry response headers — specifically a CSP.
  *
- * The CSP is the part that matters. An artifact with data bindings has real
- * integration data in the frame, and `connect-src 'none'` plus a closed
- * `img-src` means there is no way to send it anywhere: no fetch, no
- * websocket, no beacon, no pixel to an attacker's host. The model is told not
- * to try; this is what makes it true.
+ * The CSP is the part that matters (lib/artifact-frame-csp.ts). An artifact
+ * with data bindings has real integration data in the frame, so the document
+ * loads nothing from another host and makes no requests. The model is told
+ * not to try; this is what holds it to that. Where the frame may go is up to
+ * the page around it (lib/frame-policy.ts).
  */
 
 import { artifactFrameCsp } from "@/lib/artifact-frame-csp";

@@ -32,6 +32,7 @@ import {
   takeComposerPrefill,
 } from "@/lib/composer-prefill";
 import { registerQuoteInsert } from "@/lib/composer-ingest";
+import { isStarter } from "@/lib/fes-starters";
 import { claimSharedText } from "@/lib/share-target";
 import {
   latchIncognitoThread,
@@ -58,6 +59,7 @@ import {
 } from "@/lib/messages";
 import { useModelPref } from "@/lib/model-pref";
 import { EASE_OUT, pinRasterPath, SHED_BLUR } from "@/lib/motion";
+import { overlayOpen } from "@/lib/open-overlay";
 import {
   findPendingQuestion,
   type QuestionAnswer,
@@ -67,6 +69,7 @@ import { runMutation as run, showToast } from "@/lib/toasts";
 import { uploadErrorMessage } from "@/lib/upload-errors";
 import { cn } from "@/lib/utils";
 import { useView } from "@/lib/view";
+import { TopicEvents } from "@/lib/topic-events";
 import { useThreadActions, useThreadExists, type ThreadSummary } from "@/lib/threads";
 import { ChatComposer } from "./chat-composer";
 import type {
@@ -88,7 +91,12 @@ import { SectionErrorBoundary } from "./errors/section-error-boundary";
 import { ThreadToolbar } from "./thread/thread-toolbar";
 import { AgentPicker } from "./agents/agent-picker";
 import { setNextChatAgent, useChatAgent } from "@/lib/agents";
-import { ThreadErrorBoundary, ThreadNotFound, ThreadView } from "./thread/thread-view";
+import {
+  messageRows,
+  ThreadErrorBoundary,
+  ThreadNotFound,
+  ThreadView,
+} from "./thread/thread-view";
 import {
   chatSubmitBlock,
   mayOpenSentThread,
@@ -324,7 +332,8 @@ export function ChatView({
   const [isGenerating, setIsGenerating] = useState(false);
   /* The newest unanswered askUserQuestion form, if the thread's latest
      reply raised one — the composer morphs into it. Keyed by message so
-     re-renders (and streamed phase patches) never reset the form. */
+     re-renders (and streamed phase patches) never reset the form, and by
+     stream because a retry asks a new question in the same message. */
   const [pendingQuestion, setPendingQuestion] = useState<{
     key: string;
     threadId: string;
@@ -346,7 +355,7 @@ export function ChatView({
       setPendingQuestion((current) => {
         const next = question
           ? {
-              key: `${forThreadId}:${question.messageId}`,
+              key: `${forThreadId}:${question.messageId}:${question.streamId ?? ""}`,
               threadId: forThreadId,
               messageId: question.messageId,
               questions: question.questions,
@@ -402,12 +411,7 @@ export function ChatView({
           active instanceof HTMLAnchorElement)
       )
         return;
-      if (
-        document.querySelector(
-          "[data-popup-open], [role='dialog'], [role='menu']",
-        )
-      )
-        return;
+      if (overlayOpen()) return;
       /* This face can be the shell's hidden side (settings open) — never
          steal keystrokes into an invisible composer. */
       const composer = composerRef.current;
@@ -467,6 +471,9 @@ export function ChatView({
       showToast("Sign in to start chatting");
       throw new Error("Not signed in");
     }
+    /* A quick first message can beat home's idle warm-up (app-shell.tsx):
+       fetch what draws the chat while the message is on its way. */
+    messageRows.warm();
     /* Never post to a routed id that is missing or not yet confirmed.
        Throwing keeps the composer's draft for when it can go. */
     const blocked = chatSubmitBlock(routeState);
@@ -563,6 +570,8 @@ export function ChatView({
       const targetThreadId = await actions.send({
         threadId: threadId ?? undefined,
         text,
+        /* An answer to a form comes through here too, and isn't the draft. */
+        typed: capture.fromDraft || isStarter(text),
         model,
         attachments,
         search: gates.search,
@@ -617,6 +626,7 @@ export function ChatView({
       await queueActions.queue({
         threadId,
         text,
+        typed: capture.fromDraft,
         model,
         attachments,
         search: gates.search,
@@ -1030,18 +1040,20 @@ const LiveThread = memo(function LiveThread({
   }
 
   return (
-    <ThreadView
-      messages={messages}
-      /* The strip above already clears the pills; this only keeps the
-         first message out of its fade. */
-      contentClassName="pt-3"
-      onRetryMessage={handleRetry}
-      onEditMessage={handleEdit}
-      /* No branching an incognito chat — the copy would outlive the
-         original, which defeats the whole disappearing act. */
-      onBranchMessage={ephemeral ? undefined : handleBranch}
-      onRollbackMessage={handleRollback}
-      older={older}
-    />
+    <TopicEvents.Provider value={!ephemeral}>
+      <ThreadView
+        messages={messages}
+        /* The strip above already clears the pills; this only keeps the
+           first message out of its fade. */
+        contentClassName="pt-3"
+        onRetryMessage={handleRetry}
+        onEditMessage={handleEdit}
+        /* No branching an incognito chat — the copy would outlive the
+           original, which defeats the whole disappearing act. */
+        onBranchMessage={ephemeral ? undefined : handleBranch}
+        onRollbackMessage={handleRollback}
+        older={older}
+      />
+    </TopicEvents.Provider>
   );
 });

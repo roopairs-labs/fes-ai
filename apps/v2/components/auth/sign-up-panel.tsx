@@ -2,14 +2,13 @@
 
 import { useId, useState } from "react";
 import { useSignUp } from "@clerk/nextjs";
-import { usePathname } from "next/navigation";
 import { useQuery } from "convex/react";
 import { IconMailFilled, IconUserFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { ANALYTICS_EVENTS, captureEvent } from "@/lib/posthog";
 import { teamApi } from "@/lib/team-api";
-import { isInvitePath, signUpSubtitle } from "@/lib/team-access";
+import { signUpSubtitle } from "@/lib/team-access";
 import {
   BackButton,
   CaptchaSlot,
@@ -18,10 +17,12 @@ import {
   ErrorNote,
   failureOf,
   GoogleButton,
+  isEmailTaken,
+  isSignedInAlready,
+  ResendCode,
   StepTitle,
   stepMotion,
   SubmitButton,
-  SubtleAction,
   SwitchHint,
 } from "./bits";
 import { useGoogleEnabled, useNamesEnabled, usePasswordMinLength } from "./auth-strategies";
@@ -40,10 +41,17 @@ type Step = "start" | "verify-email";
    readable on its own. */
 
 export function SignUpPanel({
+  invitedEmail,
   onSwitch,
+  onCreated,
   onDone,
 }: {
+  /** From a team invite: the one address it works for, so it's filled in and
+   *  locked. The page around the form says what it is for. */
+  invitedEmail?: string;
   onSwitch: () => void;
+  /** The new account's id, right before it is signed in. */
+  onCreated?: (userId: string) => void;
   onDone: () => void;
 }) {
   const { signUp } = useSignUp();
@@ -53,11 +61,10 @@ export function SignUpPanel({
   const minLength = usePasswordMinLength();
   /* `me` answers signed-out callers too; the shell's subscription to it is
      shared, so this costs nothing extra there. */
-  const mode = useQuery(teamApi.me)?.mode;
-  const invited = isInvitePath(usePathname());
+  const mode = useQuery(teamApi.me, invitedEmail ? "skip" : {})?.mode;
   const [step, setStep] = useState<Step>("start");
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(invitedEmail ?? "");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -68,6 +75,7 @@ export function SignUpPanel({
   const hintId = useId();
 
   const finalize = async () => {
+    if (signUp.createdUserId) onCreated?.(signUp.createdUserId);
     const { error } = await signUp.finalize();
     if (error) {
       setError(describeError(error));
@@ -87,7 +95,15 @@ export function SignUpPanel({
     /* Not signUp.password: that updates an attempt left at the code step, and
        keeps whatever this one doesn't mention, like the last name. */
     const created = await signUp.create({ emailAddress: email, password, ...nameParts(name) });
-    const refused = failureOf(created.error);
+    if (isSignedInAlready(created.error)) {
+      window.location.reload();
+      return;
+    }
+    /* "Try another email" is no help when the email is locked. */
+    const refused =
+      invitedEmail && isEmailTaken(created.error)
+        ? "You already have an account with this email. Sign in below to join."
+        : failureOf(created.error);
     if (refused) {
       setError(refused);
       setBusy(false);
@@ -114,7 +130,10 @@ export function SignUpPanel({
     setError(null);
     setBusy(true);
 
-    const { error } = await signUp.verifications.verifyEmailCode({ code });
+    /* The code works once. If only signing in failed after it, a second try
+       starts from there. */
+    const { error } =
+      signUp.status === "complete" ? { error: null } : await signUp.verifications.verifyEmailCode({ code });
     const unverified = failureOf(error);
     if (unverified) {
       setError(unverified);
@@ -127,10 +146,12 @@ export function SignUpPanel({
   };
 
   const handleResend = async () => {
-    if (!signUp || busy) return;
+    if (!signUp || busy) return false;
     setError(null);
     const { error } = await signUp.verifications.sendEmailCode();
-    setError(failureOf(error));
+    const failure = failureOf(error);
+    setError(failure);
+    return !failure;
   };
 
   const handleGoogle = async () => {
@@ -147,8 +168,9 @@ export function SignUpPanel({
       redirectUrl: "/sso-callback",
       redirectCallbackUrl: "/sso-callback",
     });
-    if (error) {
-      setError(describeError(error));
+    const failure = failureOf(error);
+    if (failure) {
+      setError(failure);
       setBusy(false);
       setRedirecting(false);
     }
@@ -158,10 +180,9 @@ export function SignUpPanel({
     <AnimatePresence mode="wait" initial={false}>
       {step === "start" && (
         <motion.div key="start" {...stepMotion}>
-          <StepTitle
-            title="Create your account"
-            subtitle={signUpSubtitle(mode, invited)}
-          />
+          {!invitedEmail && (
+            <StepTitle title="Create your account" subtitle={signUpSubtitle(mode)} />
+          )}
           {google && (
             <>
               <GoogleButton
@@ -182,7 +203,8 @@ export function SignUpPanel({
               value={email}
               onChange={setEmail}
               required
-              autoFocus
+              readOnly={!!invitedEmail}
+              autoFocus={!invitedEmail}
             />
             {asksName && (
               <IconField
@@ -194,6 +216,7 @@ export function SignUpPanel({
                 /* So a name of only spaces counts as empty. */
                 onChange={(value) => setName(value.trimStart())}
                 required
+                autoFocus={!!invitedEmail}
               />
             )}
             <PasswordField
@@ -237,13 +260,10 @@ export function SignUpPanel({
               describedBy={hintId}
               value={code}
               onChange={setCode}
-              placeholder="123456"
               autoFocus
               required
             />
-            <SubtleAction onClick={handleResend} className="-mt-0.5 self-start">
-              Resend code
-            </SubtleAction>
+            <ResendCode onSend={handleResend} />
             <ErrorNote message={error} />
             <SubmitButton busy={busy}>Verify email</SubmitButton>
           </form>

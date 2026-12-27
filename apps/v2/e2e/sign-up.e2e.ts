@@ -6,13 +6,49 @@ const EMAIL = "dana@example.com";
 const PASSWORD = "correct horse battery";
 const OFFLINE = "You're offline. Check your connection and try again.";
 
-type SignUp = { created: unknown[]; codesSent: number };
+type SignUp = {
+  created: unknown[];
+  codesSent: number;
+  codesTried: number;
+  status?: string;
+  verifications: object;
+};
 type ClerkWindow = {
   Clerk: {
     __internal_environment?: unknown;
     __internal_state: { signUpSignal: () => { signUp: SignUp } };
   };
 };
+
+/** The stand-in's sign-up, for a test to change how it answers. */
+const answerWith = (page: Page, answers: { refuse?: string; signInFailsOnce?: string }) =>
+  page.evaluate(({ refuse, signInFailsOnce }) => {
+    class Refusal extends Error {
+      static kind = "ClerkAPIResponseError";
+      constructor(readonly errors: { code: string }[]) {
+        super("Refused by Clerk");
+      }
+    }
+    const { signUp } = (window as unknown as ClerkWindow).Clerk.__internal_state.signUpSignal();
+    let failure = signInFailsOnce ? { longMessage: signInFailsOnce } : null;
+    Object.assign(signUp, {
+      codesTried: 0,
+      ...(refuse && { create: async () => ({ error: new Refusal([{ code: refuse }]) }) }),
+      async finalize() {
+        const error = failure;
+        failure = null;
+        return { error };
+      },
+      verifications: {
+        ...signUp.verifications,
+        async verifyEmailCode() {
+          signUp.codesTried += 1;
+          signUp.status = "complete";
+          return { error: null };
+        },
+      },
+    });
+  }, answers);
 
 /** Opens sign-up from the home page and fills in all but the name. Clerk
  *  accepts everything and keeps what it was asked for. Offline it reports no
@@ -101,14 +137,40 @@ test("with no connection it says so, and never that a code was sent", async ({ p
   await expect(title).toHaveText("Verify your email");
 
   await context.setOffline(true);
-  await dialog.getByRole("button", { name: "Resend code" }).click();
+  await dialog.getByRole("button", { name: "Send a new code" }).click();
   await expect(error).toHaveText(OFFLINE);
   await context.setOffline(false);
-  await dialog.getByRole("button", { name: "Resend code" }).click();
+  await dialog.getByRole("button", { name: "Send a new code" }).click();
   await expect(error).toBeEmpty();
 
   await context.setOffline(true);
   await dialog.getByLabel("Code", { exact: true }).fill("424242");
   await dialog.getByRole("button", { name: "Verify email" }).click();
   await expect(error).toHaveText(OFFLINE);
+});
+
+test("a code that worked isn't asked for again when signing in fails after it", async ({ page }) => {
+  const { dialog, name, submit } = await openSignUp(page);
+  await answerWith(page, { signInFailsOnce: "Couldn't start your session." });
+  await name.fill("Dana Ortiz");
+  await submit.click();
+  await dialog.getByLabel("Code", { exact: true }).fill("424242");
+  const verify = dialog.getByRole("button", { name: "Verify email" });
+  await verify.click();
+  await expect(dialog.getByRole("alert").last()).toHaveText("Couldn't start your session.");
+
+  await verify.click();
+  await expect(dialog).toBeHidden();
+  const codesTried = await page.evaluate(
+    () => (window as unknown as ClerkWindow).Clerk.__internal_state.signUpSignal().signUp.codesTried,
+  );
+  expect(codesTried).toBe(1);
+});
+
+test("someone who signed in from another tab isn't told to sign in again", async ({ page }) => {
+  const { dialog, name, submit } = await openSignUp(page);
+  await answerWith(page, { refuse: "session_exists" });
+  await name.fill("Dana Ortiz");
+  await Promise.all([page.waitForEvent("load"), submit.click()]);
+  await expect(dialog).toBeHidden();
 });

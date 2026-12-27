@@ -42,10 +42,10 @@ type Registered = {
   exportArgs?: () => string;
 };
 
-/** An HTTP route, an internal function or a helper that takes ctx. */
+/** An HTTP route, an internal function or a helper that takes ctx or db. */
 function calledFromElsewhere(fn: Registered | undefined): boolean {
   if (!fn || fn.isPublic) return false;
-  return Boolean(fn.isHttp || fn.isInternal) || (typeof fn === "function" && /^[^(]*\(ctx\b/.test(String(fn)));
+  return Boolean(fn.isHttp || fn.isInternal) || (typeof fn === "function" && /^[^(]*\([^)]*\b(?:ctx|db)\b/.test(String(fn)));
 }
 
 async function waysIn(table: string): Promise<[name: string, fn: Registered][]> {

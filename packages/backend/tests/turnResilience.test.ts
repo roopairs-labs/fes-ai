@@ -10,6 +10,7 @@ import { ImageEmptyResponseError, ImageGenerationHttpError } from "../convex/inf
 import { EmptyModelReplyError } from "../convex/inference/replyRepair";
 import {
   BUSY_TURN_MESSAGE,
+  errorForLog,
   providerStreamError,
   TURN_FAILED_MESSAGE,
   turnErrorMessage,
@@ -22,6 +23,17 @@ import {
 const TIMEOUT = new Error(
   "Uncaught Error: Function execution timed out (maximum duration: 1s)",
 );
+
+/* Convex's own words when it stops retrying a write that kept colliding, for
+   the app's tables and for its own. */
+const COLLISIONS = [
+  'Documents read from or written to the "freeUsageDaily" table changed while this mutation was being run and on every subsequent retry.',
+  "Data read or written in this mutation changed while it was being run. Consider reducing the amount of data read",
+];
+
+test("writes that kept colliding are transient", () => {
+  for (const words of COLLISIONS) expect(isTransientConvexError(new Error(words))).toBe(true);
+});
 
 test("Convex 1s timeouts are transient; real failures are not", () => {
   expect(isTransientConvexError(TIMEOUT)).toBe(true);
@@ -127,6 +139,19 @@ test("only the provider's own failures show their text; anything else is a plain
   // An Error a provider part carried is judged by its own name, not trusted for coming from the stream.
   expect(turnErrorMessage(providerStreamError(new Error("internal detail")))).toBe(TURN_FAILED_MESSAGE);
   expect(TURN_FAILED_MESSAGE).not.toContain("\u2014");
+});
+
+test("a failure is logged with the provider's status, after retries and partway through a reply too", () => {
+  const overloaded = new APICallError({ message: "Overloaded", url: "https://openrouter.ai", requestBodyValues: {}, statusCode: 503 });
+  const outOfRetries = new RetryError({ message: "Failed after 3 attempts.", reason: "maxRetriesExceeded", errors: [overloaded] });
+  const cutOff = providerStreamError({ code: 502, message: "Provider disconnected" });
+
+  const logged = [overloaded, outOfRetries, cutOff].map((error) => errorForLog(error, { isPrivate: true }));
+  expect(logged).toEqual([
+    { error: "AI_APICallError", statusCode: 503 },
+    { error: "AI_RetryError", statusCode: 503 },
+    { error: "ProviderStreamError", statusCode: 502 },
+  ]);
 });
 
 test("a tool past its deadline hands the model a partial-answer note instead of hanging", async () => {
