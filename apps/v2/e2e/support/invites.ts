@@ -7,8 +7,8 @@ import { OUTSIDE_URL } from "./server";
 
 /** Two people for a test about an invite. */
 export const test = base.extend<{
-  /** The Team page of a new workspace, Rivera Restaurants, in its owner's own
-   *  browser. `page` belongs to whoever opens the invite. */
+  /** The Members page of a new workspace, Rivera Restaurants, in its owner's
+   *  own browser. `page` belongs to whoever opens the invite. */
   ownerPage: Page;
   /** Dana Ortiz, signed out. In `page` she can sign up or sign in. An invite
    *  needs her address, and the harness makes that up along with her, so the
@@ -20,7 +20,7 @@ export const test = base.extend<{
     /* `staysOnThisMachine` covers the test's own context only. */
     await context.route(/^https?:\/\/(?!(localhost|127\.0\.0\.1)[:/])/, (route) => route.abort());
     const ownerPage = await context.newPage();
-    await ownerPage.goto("/team?as=owner");
+    await ownerPage.goto("/settings/members?as=owner");
     await provide(ownerPage);
     await context.close();
   },

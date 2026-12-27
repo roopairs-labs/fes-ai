@@ -7,7 +7,7 @@ import { OUTSIDE_URL } from "./support/server";
 
 test.skip(process.env.E2E_INVITE_EMAIL !== "on", "Needs E2E_INVITE_EMAIL=on, so that the backend emails its invites.");
 
-/** The Team page's invite form, and the row of someone who was invited. */
+/** The Members page's invite form, and the row of someone who was invited. */
 function invites(ownerPage: Page) {
   const form = ownerPage.getByRole("form", { name: "Invite someone" });
   return {
