@@ -71,6 +71,18 @@ export async function verifyPrimaryEmail(
   return (await mirroredPrimaryEmail(ctx, subject)) === normalizeEmail(email);
 }
 
+/** Whether Clerk has told us this account was deleted. */
+export async function isAccountDeleted(
+  ctx: QueryCtx | MutationCtx,
+  subject: string,
+): Promise<boolean> {
+  const row = await ctx.db
+    .query("clerkUsers")
+    .withIndex("by_subject", (q) => q.eq("subject", subject))
+    .first();
+  return row?.deleted === true;
+}
+
 const clerkUserFields = {
   subject: v.string(),
   primaryEmail: v.union(v.string(), v.null()),

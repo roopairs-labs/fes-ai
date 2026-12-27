@@ -4,6 +4,7 @@ import { z } from "zod";
 import { internal } from "../_generated/api";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { FUNNEL_EVENTS } from "../funnel";
+import { onClerkAccountDeleted } from "./accountEvents";
 import { mirrorClerkUser, primaryEmailState } from "./emailVerification";
 import { accessMode } from "./guard";
 
@@ -113,6 +114,7 @@ export const apply = internalMutation({
             name: [event.firstName, event.lastName].filter(Boolean).join(" "),
           },
     );
+    if (event.type === "user.deleted") await onClerkAccountDeleted(ctx, subject);
     if (event.type === "user.created" && accessMode() === "public") await queueSignupSteps(ctx, event);
     return outcome === "stored" ? "applied" : "stale";
   },

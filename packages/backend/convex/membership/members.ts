@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
+import { isAccountDeleted } from "./emailVerification";
 import {
   appError,
   displayEmailFor,
@@ -16,19 +17,26 @@ import { deactivateTeamMembershipsFor } from "../sharing/teams";
 import { roleValidator } from "./validators";
 
 /* Workspace roster. Owners can change anything; admins manage members and
-   admins but never touch owners; a workspace always keeps one owner. */
+   admins but never touch owners; a workspace always keeps one owner. The one
+   exception is an only owner whose Clerk account is deleted (accountEvents.ts). */
 
-/* Active owners, capped at 2: callers only ask whether this is the last
-   one. Reads active owner seats directly, so removed rows can't hide an
-   owner behind a read limit. */
-async function activeOwnerCount(ctx: MutationCtx, membership: Doc<"memberships">) {
-  const rows = await ctx.db
+/** Whether the workspace has an owner who can run it, not counting `except`.
+ *  Someone whose Clerk account was deleted can't. Reads active owner seats
+ *  directly, so removed rows can't hide an owner behind a read limit. */
+export async function hasOwner(
+  ctx: MutationCtx,
+  workspaceId: Id<"workspaces">,
+  except?: Id<"memberships">,
+): Promise<boolean> {
+  const owners = ctx.db
     .query("memberships")
     .withIndex("by_workspace_status_role", (q) =>
-      q.eq("workspaceId", membership.workspaceId).eq("status", "active").eq("role", "owner"),
-    )
-    .take(2);
-  return rows.length;
+      q.eq("workspaceId", workspaceId).eq("status", "active").eq("role", "owner"),
+    );
+  for await (const seat of owners) {
+    if (seat._id !== except && !(await isAccountDeleted(ctx, seat.userId))) return true;
+  }
+  return false;
 }
 
 // A link issued before removal or a downgrade must not restore the old role.
@@ -37,7 +45,10 @@ async function revokeOutstanding(ctx: MutationCtx, target: Doc<"memberships">) {
   const identity = await ctx.db.query("clerkUsers")
     .withIndex("by_subject", (q) => q.eq("subject", target.userId)).first();
   const emails = new Set([target.email]);
-  if (identity?.primaryEmailVerified && identity.primaryEmail) emails.add(identity.primaryEmail);
+  // A deleted account's row keeps its last address, but not that it was verified.
+  if (identity?.primaryEmail && (identity.primaryEmailVerified || identity.deleted)) {
+    emails.add(identity.primaryEmail);
+  }
   for (const email of emails) {
     const open = ctx.db.query("invites").withIndex("by_open_grant", (q) =>
       q.eq("workspaceId", target.workspaceId).eq("email", email)
@@ -45,6 +56,18 @@ async function revokeOutstanding(ctx: MutationCtx, target: Doc<"memberships">) {
     );
     for await (const invite of open) await ctx.db.patch(invite._id, { revokedAt: now });
   }
+}
+
+/** Ends a seat and what was granted with it. What the person made stays. */
+export async function endSeat(ctx: MutationCtx, seat: Doc<"memberships">, endedBy: string) {
+  await revokeOutstanding(ctx, seat);
+  // Team grants end with the seat, so rejoining later starts with none.
+  await deactivateTeamMembershipsFor(ctx, {
+    workspaceId: seat.workspaceId,
+    userId: seat.userId,
+    removedBy: endedBy,
+  });
+  await ctx.db.patch(seat._id, { status: "removed", updatedAt: Date.now() });
 }
 
 async function loadTarget(
@@ -121,7 +144,7 @@ export const setRole = mutation({
       throw membershipError("FORBIDDEN");
     }
     if (target.role === role) return null;
-    if (target.role === "owner" && (await activeOwnerCount(ctx, target)) <= 1) {
+    if (target.role === "owner" && !(await hasOwner(ctx, target.workspaceId, target._id))) {
       throw appError("LAST_OWNER", "A workspace needs at least one owner.");
     }
     if (!roleAtLeast(role, target.role)) await revokeOutstanding(ctx, target);
@@ -142,17 +165,10 @@ export const remove = mutation({
         throw membershipError("FORBIDDEN");
       }
     }
-    if (target.role === "owner" && (await activeOwnerCount(ctx, target)) <= 1) {
+    if (target.role === "owner" && !(await hasOwner(ctx, target.workspaceId, target._id))) {
       throw appError("LAST_OWNER", "A workspace needs at least one owner.");
     }
-    await revokeOutstanding(ctx, target);
-    // Team grants end with the seat, so rejoining later starts with none.
-    await deactivateTeamMembershipsFor(ctx, {
-      workspaceId: target.workspaceId,
-      userId: target.userId,
-      removedBy: actor.userId,
-    });
-    await ctx.db.patch(membershipId, { status: "removed", updatedAt: Date.now() });
+    await endSeat(ctx, target, actor.userId);
     return null;
   },
 });

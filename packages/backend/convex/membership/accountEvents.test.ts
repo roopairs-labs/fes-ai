@@ -1,0 +1,262 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import schema from "../schema";
+import { deliver, userDeleted, userEvent, WEBHOOK_SECRET } from "./clerkWebhook.fixtures";
+
+/* What a deleted Clerk account leaves behind. Clerk only tells us afterwards,
+   so nobody can be asked to hand over first. */
+
+const modules = import.meta.glob("/convex/**/*.ts");
+const setup = () => convexTest(schema, modules);
+type T = ReturnType<typeof setup>;
+type Role = "owner" | "admin" | "member";
+
+const as = (t: T, subject: string) =>
+  t.withIdentity({ subject, issuer: "https://test.fes.ai", tokenIdentifier: `https://test.fes.ai|${subject}` });
+const codeOf = (promise: Promise<unknown>) =>
+  promise.then(
+    () => "ok",
+    (error: { data?: { code?: string } }) => error.data?.code ?? String(error),
+  );
+
+/** A workspace where everyone's address has been confirmed by the webhook. */
+async function company(t: T, people: Record<string, Role>) {
+  const seats: Record<string, Id<"memberships">> = {};
+  const workspaceId = await t.run(async (ctx) => {
+    const now = Date.now();
+    const id = await ctx.db.insert("workspaces", { name: "Acme", ownerUserId: Object.keys(people)[0]!, createdAt: now, kind: "company" });
+    for (const [userId, role] of Object.entries(people)) {
+      const seat = { workspaceId: id, userId, email: `${userId}@acme.test`, role, status: "active" as const, createdAt: now, updatedAt: now };
+      seats[userId] = await ctx.db.insert("memberships", seat);
+    }
+    return id;
+  });
+  for (const userId of Object.keys(people)) await mirror(t, userId, { email: `${userId}@acme.test` });
+  return { workspaceId, seats };
+}
+
+let sent = 0;
+const mirror = (t: T, id: string, { email }: { email: string }) =>
+  deliver(t, userEvent("user.updated", { id, email, updatedAt: ++sent }), { id: `msg_${sent}` });
+const deleteAccount = async (t: T, id: string) => {
+  const res = await deliver(t, userDeleted(id, ++sent), { id: `msg_${sent}` });
+  expect(res.status).toBe(200);
+};
+/** An account deleted before this existed: the mirror knows, the seat doesn't. */
+const deletedEarlier = (t: T, subject: string) =>
+  t.mutation(internal.membership.emailVerification.recordClerkUser, {
+    subject,
+    primaryEmail: null,
+    primaryEmailVerified: false,
+    deleted: true,
+    eventAt: ++sent,
+  });
+const cleanup = (t: T) => t.mutation(internal.membership.accountEvents.endDeletedSeats, {});
+const deletedEarlierThenCleanedUp = async (t: T, subject: string) => {
+  await deletedEarlier(t, subject);
+  await cleanup(t);
+};
+const roster = (t: T, workspaceId: Id<"workspaces">) =>
+  t.run(async (ctx) => {
+    const seats = await ctx.db.query("memberships").withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId)).collect();
+    return Object.fromEntries(seats.map((seat) => [seat.userId, seat.status === "active" ? seat.role : seat.status]));
+  });
+
+let errors: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  vi.stubEnv("CLERK_WEBHOOK_SECRET", WEBHOOK_SECRET);
+  vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+  vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "ops");
+  vi.stubEnv("SITE_URL", "https://beta.fes.test");
+  errors = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+describe("when someone deletes their account", () => {
+  test("their seat ends, and what they made stays", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    const { chat, grant } = await t.run(async (ctx) => {
+      const now = Date.now();
+      const chat = await ctx.db.insert("threads", { userId: "cat", title: "Walk-in is warm", createdAt: now, updatedAt: now });
+      const teamId = await ctx.db.insert("teams", { workspaceId, name: "Line cooks", createdBy: "ann", createdAt: now });
+      const grant = await ctx.db.insert("teamMembers", { teamId, workspaceId, userId: "cat", active: true, addedBy: "ann", addedAt: now });
+      return { chat, grant };
+    });
+    expect(await as(t, "cat").query(api.threads.listForCurrentUser, {})).toHaveLength(1);
+
+    await deleteAccount(t, "cat");
+
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", cat: "removed" });
+    expect(await t.run((ctx) => ctx.db.get(chat))).toMatchObject({ userId: "cat", title: "Walk-in is warm" });
+    expect(await t.run((ctx) => ctx.db.get(grant))).toMatchObject({ active: false, removedBy: "cat" });
+    // A session token outlives the account by up to a minute.
+    expect(await codeOf(as(t, "cat").query(api.threads.listForCurrentUser, {}))).toBe("NOT_A_MEMBER");
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["Clerk's message", deleteAccount],
+    ["the cleanup", deletedEarlierThenCleanedUp],
+  ])("%s withdraws open invites to them, and nobody else's", async (_how, end) => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    const beta = await company(t, { gus: "owner" });
+    // The seat still has the address cat joined with.
+    await mirror(t, "cat", { email: "cat@new.test" });
+    const invite = (by: string, email: string) => as(t, by).mutation(api.membership.invites.create, { email, role: "admin" });
+    await invite("ann", "cat@acme.test");
+    await invite("ann", "cat@new.test");
+    await invite("ann", "dee@acme.test");
+    await invite("gus", "cat@new.test");
+
+    await end(t, "cat");
+
+    const open = await t.run(async (ctx) =>
+      (await ctx.db.query("invites").collect()).filter((row) => row.revokedAt === undefined).map((row) => [row.workspaceId, row.email]),
+    );
+    expect(open).toEqual([
+      [workspaceId, "dee@acme.test"],
+      [beta.workspaceId, "cat@new.test"],
+    ]);
+  });
+
+  test("they can come back with a new account at the same address, through a new invite", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    await deleteAccount(t, "cat");
+    await mirror(t, "cat_again", { email: "cat@acme.test" });
+    const { inviteUrl } = await as(t, "ann").mutation(api.membership.invites.create, { email: "cat@acme.test", role: "member" });
+    const token = inviteUrl.split("/invite/")[1]!;
+    expect(await codeOf(as(t, "cat_again").mutation(api.membership.invites.accept, { token }))).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", cat: "removed", cat_again: "member" });
+  });
+
+  test("an owner's seat ends too when another owner stays", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", olga: "owner", bob: "admin" });
+    await deleteAccount(t, "ann");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", olga: "owner", bob: "admin" });
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  test("the only owner's seat ends, nobody is promoted, and it is reported", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", bob: "admin", cat: "member" });
+    await deleteAccount(t, "ann");
+
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "admin", cat: "member" });
+    expect(errors).toHaveBeenCalledExactlyOnceWith("workspace_without_owner", { workspaceId });
+    const [listed] = (await as(t, "ops").query(api.membership.admin.listWorkspacesPage, { paginationOpts: { numItems: 10, cursor: null } })).page;
+    expect(listed).toMatchObject({ workspaceId, ownerEmail: null, memberCount: 2 });
+    // The people who are left can go on working, and are only reported once.
+    expect(await codeOf(as(t, "bob").mutation(api.membership.invites.create, { email: "new@acme.test", role: "member" }))).toBe("ok");
+    await deleteAccount(t, "cat");
+    expect(errors).toHaveBeenCalledTimes(1);
+  });
+
+  test("an owner whose own account is already gone doesn't count as the one who stays", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", olga: "owner" });
+    await deletedEarlier(t, "olga");
+    await deleteAccount(t, "ann");
+    expect(errors).toHaveBeenCalledExactlyOnceWith("workspace_without_owner", { workspaceId });
+  });
+
+  test("someone without a seat, or a second message about the same person, changes nothing", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    await deleteAccount(t, "stranger");
+    await deleteAccount(t, "cat");
+    const before = await t.run((ctx) => ctx.db.query("memberships").collect());
+    await deleteAccount(t, "cat");
+    expect(await t.run((ctx) => ctx.db.query("memberships").collect())).toEqual(before);
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", cat: "removed" });
+  });
+});
+
+describe("accounts deleted before their seat ended with them", () => {
+  test("lose it when an operator asks, however many accounts come first", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 150; i++) {
+        await ctx.db.insert("clerkUsers", { subject: `other_${i}`, primaryEmailVerified: false, eventAt: 1, updatedAt: 1 });
+      }
+    });
+    const { workspaceId } = await company(t, { ann: "owner", bob: "admin", cat: "member" });
+    await deletedEarlier(t, "ann");
+    await deletedEarlier(t, "cat");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", bob: "admin", cat: "member" });
+
+    expect(await cleanup(t)).toEqual({ ended: 0, done: false });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "admin", cat: "removed" });
+    expect(errors).toHaveBeenCalledExactlyOnceWith("workspace_without_owner", { workspaceId });
+  });
+
+  test("the operator is told how many seats ended, and a second run ends none", async () => {
+    const t = setup();
+    await company(t, { ann: "owner", cat: "member" });
+    await deletedEarlier(t, "cat");
+    await deletedEarlier(t, "stranger");
+    expect(await cleanup(t)).toEqual({ ended: 1, done: true });
+    expect(await cleanup(t)).toEqual({ ended: 0, done: true });
+  });
+});
+
+describe("leaving and stepping down", () => {
+  test("the last owner with an account can do neither, whatever other owners the list shows", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await company(t, { ann: "owner", olga: "owner", bob: "admin" });
+    await deletedEarlier(t, "olga");
+    const ann = as(t, "ann");
+    expect(await codeOf(ann.mutation(api.membership.members.remove, { membershipId: seats.ann! }))).toBe("LAST_OWNER");
+    expect(await codeOf(ann.mutation(api.membership.members.setRole, { membershipId: seats.ann!, role: "member" }))).toBe("LAST_OWNER");
+    // Olga's seat can still be cleared away.
+    expect(await codeOf(ann.mutation(api.membership.members.remove, { membershipId: seats.olga! }))).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", olga: "removed", bob: "admin" });
+  });
+});
+
+describe("appointing an owner", () => {
+  const appoint = (t: T, membershipId: Id<"memberships">) =>
+    codeOf(t.mutation(internal.membership.accountEvents.appointOwner, { membershipId }));
+
+  test("works once the only owner's account is gone", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await company(t, { ann: "owner", bob: "admin" });
+    expect(await appoint(t, seats.bob!)).toBe("HAS_OWNER");
+    await deleteAccount(t, "ann");
+    expect(await appoint(t, seats.bob!)).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "owner" });
+    expect(await appoint(t, seats.bob!)).toBe("HAS_OWNER");
+  });
+
+  test("works when the owner's account was deleted before seats ended with it", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await company(t, { ann: "owner", bob: "member" });
+    await deletedEarlier(t, "ann");
+    expect(await appoint(t, seats.bob!)).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", bob: "owner" });
+  });
+
+  test("needs an active seat and an account", async () => {
+    const t = setup();
+    const { seats } = await company(t, { ann: "owner", bob: "admin", cat: "member" });
+    await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seats.bob! });
+    await deletedEarlier(t, "cat");
+    await deleteAccount(t, "ann");
+    expect(await appoint(t, seats.bob!)).toBe("NOT_FOUND");
+    expect(await appoint(t, seats.cat!)).toBe("NOT_FOUND");
+  });
+});

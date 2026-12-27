@@ -138,6 +138,7 @@ import type * as mcpOAuthFlow from "../mcpOAuthFlow.js";
 import type * as mcpServers from "../mcpServers.js";
 import type * as membership_access from "../membership/access.js";
 import type * as membership_accessGate from "../membership/accessGate.js";
+import type * as membership_accountEvents from "../membership/accountEvents.js";
 import type * as membership_admin from "../membership/admin.js";
 import type * as membership_clerkEvents from "../membership/clerkEvents.js";
 import type * as membership_emailVerification from "../membership/emailVerification.js";
@@ -368,6 +369,7 @@ declare const fullApi: ApiFromModules<{
   mcpServers: typeof mcpServers;
   "membership/access": typeof membership_access;
   "membership/accessGate": typeof membership_accessGate;
+  "membership/accountEvents": typeof membership_accountEvents;
   "membership/admin": typeof membership_admin;
   "membership/clerkEvents": typeof membership_clerkEvents;
   "membership/emailVerification": typeof membership_emailVerification;
