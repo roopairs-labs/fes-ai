@@ -149,8 +149,9 @@ export function SignUpPanel({
       redirectUrl: "/sso-callback",
       redirectCallbackUrl: "/sso-callback",
     });
-    if (error) {
-      setError(describeError(error));
+    const failure = failureOf(error);
+    if (failure) {
+      setError(failure);
       setBusy(false);
       setRedirecting(false);
     }

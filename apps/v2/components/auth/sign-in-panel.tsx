@@ -151,11 +151,11 @@ export function SignInPanel({
     setError(null);
     setBusy(true);
 
+    /* One at a time: sendCode throws when no sign-in was started. */
     const created = await signIn.create({ identifier: email });
-    const { error } = created.error
-      ? created
-      : await signIn.resetPasswordEmailCode.sendCode();
-    const failure = failureOf(error);
+    const failure =
+      failureOf(created.error) ??
+      failureOf((await signIn.resetPasswordEmailCode.sendCode()).error);
     if (failure) {
       setError(failure);
     } else {
@@ -211,8 +211,9 @@ export function SignInPanel({
       redirectUrl: "/sso-callback",
       redirectCallbackUrl: "/sso-callback",
     });
-    if (error) {
-      setError(describeError(error));
+    const failure = failureOf(error);
+    if (failure) {
+      setError(failure);
       setBusy(false);
       setRedirecting(false);
     }

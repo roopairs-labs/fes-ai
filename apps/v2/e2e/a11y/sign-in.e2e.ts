@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { listenTo, openDialog, REFUSED } from "./auth-dialog";
+import { listenTo, OFFLINE, openDialog, REFUSED } from "./auth-dialog";
 
 const RULE = "Use at least 15 characters.";
 
@@ -107,6 +107,20 @@ test("a short password filled in by a password manager gets the same message", a
   await expect(dialog.getByRole("alert").first()).toHaveText(`Too short. ${RULE}`);
   await expect(password).toBeFocused();
 });
+
+for (const { opener, name } of [
+  { opener: "Sign in", name: "Continue with Google" },
+  { opener: "Request beta access", name: "Sign up with Google" },
+] as const) {
+  test(`"${name}" with no connection says so, and can be tried again`, async ({ page, context }) => {
+    const { dialog } = await openDialog(page, opener, { google: true });
+    const google = dialog.getByRole("button", { name });
+    await context.setOffline(true);
+    await google.click();
+    await expect(dialog.getByRole("alert").last()).toHaveText(OFFLINE);
+    await expect(google).toBeEnabled();
+  });
+}
 
 test("closing the dialog puts focus back on the button that opened it", async ({ page }) => {
   const { button, dialog } = await openDialog(page, "Sign in");

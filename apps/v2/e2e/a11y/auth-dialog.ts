@@ -15,6 +15,7 @@ export const REFUSED = {
   email: "That email address is taken. Please try another.",
   leaked: "Password has been found in an online data breach. For account safety, please use a different password.",
   tooMany: "Too many requests. Please try again in a bit.",
+  unverified: "Verify your email address first.",
 };
 
 /** What the app says when there's no connection. */
@@ -23,7 +24,11 @@ export const OFFLINE = "You're offline. Check your connection and try again.";
 /** Opens the dialog from the home page with the keyboard, with a stand-in for
  *  Clerk. Signing in with the password "right" moves on to an emailed code. It
  *  sends three codes, then no more. */
-export async function openDialog(page: Page, opener: "Sign in" | "Request beta access") {
+export async function openDialog(
+  page: Page,
+  opener: "Sign in" | "Request beta access",
+  { google = false } = {},
+) {
   await visitSignedOut(page);
   await page.goto("/");
   const button = page.getByRole("button", { name: opener, exact: true });
@@ -33,6 +38,7 @@ export async function openDialog(page: Page, opener: "Sign in" | "Request beta a
     minPassword: MIN_PASSWORD,
     goodCode: CODE,
     leakedPassword: LEAKED_PASSWORD,
+    google,
   });
   await button.press("Enter");
   return { button, dialog: page.getByRole("dialog") };
@@ -43,6 +49,27 @@ type Asked = { codes: number; reset?: object };
 
 export function askedOfClerk(page: Page) {
   return page.evaluate(() => (window as unknown as { Clerk: { asked: Asked } }).Clerk.asked);
+}
+
+/** The next reset code gets lost and nobody says so. Clerk keeps a lost request
+ *  to itself in browsers it takes for bots, like the one inside Instagram, and
+ *  those still count as online. */
+export function loseNextCodeCheck(page: Page) {
+  return page.evaluate(() => {
+    const { Clerk } = window as unknown as {
+      Clerk: {
+        __internal_state: {
+          signInSignal: () => { signIn: { resetPasswordEmailCode: { verifyCode: unknown } } };
+        };
+      };
+    };
+    const reset = Clerk.__internal_state.signInSignal().signIn.resetPasswordEmailCode;
+    const { verifyCode } = reset;
+    reset.verifyCode = async () => {
+      reset.verifyCode = verifyCode;
+      return { error: null };
+    };
+  });
 }
 
 /** Collects what a screen reader reads out of a live region from now on. Like
@@ -67,11 +94,13 @@ function standInForClerk({
   minPassword,
   goodCode,
   leakedPassword,
+  google,
 }: {
   refused: typeof REFUSED;
   minPassword: number;
   goodCode: string;
   leakedPassword: string;
+  google: boolean;
 }) {
   const { Clerk } = window as unknown as {
     Clerk: {
@@ -86,7 +115,10 @@ function standInForClerk({
   const asked: Asked = { codes: 0 };
   Clerk.asked = asked;
   Clerk.__internal_environment = {
-    userSettings: { passwordSettings: { min_length: minPassword } },
+    userSettings: {
+      authenticatableSocialStrategies: google ? ["oauth_google"] : [],
+      passwordSettings: { min_length: minPassword },
+    },
   };
 
   /* Clerk's own check for its errors looks at `kind`. */
@@ -126,12 +158,16 @@ function standInForClerk({
       sendEmailCode: sendCode,
       verifyEmailCode: () => answer(new Refusal(refused.code)),
     },
-    create() {
+    create: online(() => {
       signIn.status = "needs_first_factor";
       return answer();
-    },
+    }),
+    sso: () => answer(),
     resetPasswordEmailCode: {
-      sendCode,
+      async sendCode() {
+        if (signIn.status === "needs_identifier") throw new Error("Cannot reset password without a sign in.");
+        return sendCode();
+      },
       verifyCode: online(({ code }: { code: string }) => {
         if (code !== goodCode || signIn.status === "needs_new_password") {
           return answer(new Refusal(refused.code));
@@ -140,6 +176,7 @@ function standInForClerk({
         return answer();
       }),
       submitPassword: online(({ password, ...options }: { password: string }) => {
+        if (signIn.status !== "needs_new_password") return answer(new Refusal(refused.unverified));
         if (password === leakedPassword) return leaked();
         signIn.status = "complete";
         asked.reset = options;
@@ -153,6 +190,7 @@ function standInForClerk({
   Object.assign(signUp, {
     create: ({ emailAddress }: { emailAddress: string }) =>
       answer(emailAddress.startsWith("taken") ? new Refusal(refused.email) : null),
+    sso: () => answer(),
     verifications: { sendEmailCode: sendCode },
   });
 }

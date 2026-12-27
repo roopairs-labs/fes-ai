@@ -5,6 +5,7 @@ import {
   CODE,
   LEAKED_PASSWORD,
   listenTo,
+  loseNextCodeCheck,
   OFFLINE,
   openDialog,
   REFUSED,
@@ -52,39 +53,72 @@ test("a refused code stays on screen to be corrected", async ({ page }) => {
   await expect(dialog).toBeHidden();
 });
 
+test("asking for a reset code with no connection says so, and can be tried again", async ({ page, context }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  await dialog.getByRole("button", { name: "Forgot password?" }).click();
+  await expect(dialog.getByRole("heading")).toHaveText("Reset your password");
+  await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+  await context.setOffline(true);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText(OFFLINE);
+
+  await context.setOffline(false);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("heading")).toHaveText("Set a new password");
+  expect(await askedOfClerk(page)).toEqual({ codes: 1 });
+});
+
 test("a reset with no connection says so, and carries on where it was", async ({ page, context }) => {
   const { dialog } = await openDialog(page, "Sign in");
   await askForReset(page, dialog);
   const code = dialog.getByLabel("Code", { exact: true });
   const password = dialog.getByLabel("New password", { exact: true });
   const error = dialog.getByRole("alert").last();
+  const status = dialog.getByRole("status");
   await code.fill(CODE);
+  await password.fill(LEAKED_PASSWORD);
 
   await context.setOffline(true);
-  await dialog.getByRole("button", { name: "Send a new code" }).click();
-  await expect(error).toHaveText(OFFLINE);
-  await expect(dialog.getByRole("status")).toBeEmpty();
-  await password.fill(LEAKED_PASSWORD);
-  await page.keyboard.press("Enter");
-  await expect(error).toBeEmpty();
+  await password.press("Enter");
   await expect(error).toHaveText(OFFLINE);
   await expect(code).toHaveValue(CODE);
+  const heard = await listenTo(status);
+  await dialog.getByRole("button", { name: "Send a new code" }).click();
+  await expect.poll(heard).toEqual(["Sending…"]);
+  await expect(status).toBeEmpty();
+  expect(await heard()).toEqual(["Sending…"]);
 
   await context.setOffline(false);
-  await page.keyboard.press("Enter");
+  await password.press("Enter");
   await expect(error).toHaveText(REFUSED.leaked);
   await expect(code).toBeHidden();
 
   await context.setOffline(true);
   await password.fill("a password nobody leaked");
-  await page.keyboard.press("Enter");
+  await password.press("Enter");
   await expect(error).toHaveText(OFFLINE);
   await expect(code).toBeHidden();
 
   await context.setOffline(false);
-  await page.keyboard.press("Enter");
+  await password.press("Enter");
   await expect(dialog).toBeHidden();
   expect(await askedOfClerk(page)).toEqual({ codes: 1, reset: { signOutOfOtherSessions: true } });
+});
+
+test("a code that got lost on the way doesn't count as accepted", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  await askForReset(page, dialog);
+  const code = dialog.getByLabel("Code", { exact: true });
+  const password = dialog.getByLabel("New password", { exact: true });
+  await code.fill(CODE);
+  await password.fill("a password nobody leaked");
+  await loseNextCodeCheck(page);
+  await password.press("Enter");
+  await expect(dialog.getByRole("alert").last()).toHaveText(REFUSED.unverified);
+  await expect(code).toHaveValue(CODE);
+
+  await password.press("Enter");
+  await expect(dialog).toBeHidden();
 });
 
 test("signing in with no connection says so", async ({ page, context }) => {
