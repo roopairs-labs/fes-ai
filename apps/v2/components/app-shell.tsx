@@ -112,7 +112,7 @@ const AWAY_LABELS: Record<AwayFaceName, string> = {
   history: "Your chats",
   orders: "Orders",
   team: "Team",
-  requests: "Requests",
+  requests: "Service requests",
 };
 
 /* Settings, the integrations store and the phone's chat list share the page
