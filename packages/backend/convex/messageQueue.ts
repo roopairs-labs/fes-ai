@@ -134,6 +134,8 @@ export const enqueue = mutation({
      *  call with its own id, so this doesn't cover it. Optional: older tabs
      *  send none. */
     clientSendId: v.optional(v.string()),
+    /** As in sendUserMessage: accepted, and not saved yet. */
+    typed: v.optional(v.boolean()),
   },
   handler: async (
     ctx,

@@ -23,7 +23,7 @@ import {
   InstalledRowsList,
   RowSkeletons,
   enabledStatus,
-} from "./installed-row";
+} from "../integrations/installed-row";
 
 /* Every skill the user has — store installs and hand-written ones — in one
    card. Store skills carry their listing's branding; custom skills get a
@@ -91,8 +91,8 @@ export function SkillsCard() {
     <>
       <section>
         <SettingsGroupHeader
-          title="Skills"
-          description="Instruction packs FES AI pulls in mid-chat. Installed from the store or written by you."
+          title="Your skills"
+          description="Chats use these on their own when they fit the question."
           control={
             editing === "new" ? undefined : (
               <Button
@@ -122,7 +122,7 @@ export function SkillsCard() {
           ) : empty ? (
             editing !== "new" && (
               <p className="p-4 text-sm text-muted-foreground">
-                No skills yet. Install one from the store or write your own.
+                No skills yet. Write one for something you often ask for.
               </p>
             )
           ) : (
@@ -141,9 +141,9 @@ export function SkillsCard() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      aria-label={`Uninstall ${item.name}`}
+                      aria-label={`Remove ${item.name}`}
                       onClick={() => setConfirming({ kind: "install", item })}
-                      className="text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100"
+                      className="text-muted-foreground opacity-0 group-hover/row:opacity-100 coarse:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100"
                     >
                       <IconTrash size={14} stroke={2} />
                     </Button>
@@ -175,11 +175,11 @@ export function SkillsCard() {
                           <Button
                             variant="ghost"
                             size="icon-sm"
-                            aria-label={`Delete ${item.name}`}
+                            aria-label={`Remove ${item.name}`}
                             onClick={() =>
                               setConfirming({ kind: "custom", item })
                             }
-                            className="text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100"
+                            className="text-muted-foreground opacity-0 group-hover/row:opacity-100 coarse:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100"
                           >
                             <IconTrash size={14} stroke={2} />
                           </Button>
@@ -219,8 +219,8 @@ export function SkillsCard() {
         title={`Remove ${confirming?.item.name ?? "this skill"}?`}
         message={
           confirming?.kind === "custom"
-            ? "FES AI forgets how to do this, and the instructions are gone for good."
-            : "FES AI forgets how to do this. You can always reinstall it from the store."
+            ? "Chats stop using it, and its instructions are deleted for good."
+            : "Chats stop using it. You can add it again any time."
         }
         confirmLabel="Remove"
         destructive

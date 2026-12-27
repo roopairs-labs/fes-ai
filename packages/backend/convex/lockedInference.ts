@@ -22,6 +22,7 @@ import { toContentParts } from "./inference/attachments";
 import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
+import { createPlainDashes } from "./inference/plainDashes";
 import { errorForLog, providerStreamError } from "./inference/turnErrors";
 import { createTurnUsageMeter } from "./inference/turnUsage";
 import { buildLockedSystemPrompt } from "./prompts";
@@ -594,6 +595,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       });
 
       log("stream_opened", { thinking });
+      const plainDashes = createPlainDashes();
       for await (const part of result.fullStream) {
         if (accessEnded) throw new AccessEndedError();
         if (Date.now() - lastAccessPollAt >= ACCESS_POLL_INTERVAL_MS) {
@@ -613,7 +615,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
             break;
           case "text-delta":
             produced = true;
-            await emit({ t: "delta", v: part.text });
+            await emit({ t: "delta", v: plainDashes(part.text) });
             break;
           case "error":
             throw providerStreamError(part.error);
