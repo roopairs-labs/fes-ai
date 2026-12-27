@@ -2,15 +2,16 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-26 22:57 PT.
+Last change: 2026-12-26 23:04 PT.
 
-60 threads: 38 working, 22 stopped. PRs into `fes/cloud-integration`: 8 open, 3 merged, 0 closed.
+60 threads: 38 working, 22 stopped. PRs into `fes/cloud-integration`: 9 open, 6 merged, 0 closed.
 
 ## Releases to production
 
 | Release | When (PT) | Included | main | Result |
 |---|---|---|---|---|
 | 1 | Dec 26, 22:54 | fes-ai#2 skill installs re-check the member seat | `23d5fce` | Live. Signed-out smoke test passed, nothing new against the baseline. Installing a skill while signed in was not checked in production. |
+| 2 | Dec 26, 23:03 | fes-ai#8 free plan file cap uses the real file size; fes-ai#4 report on the Mac backup branches | `93ac2ae` | Live. Signed-out smoke test passed, nothing new against the baseline. Attaching a file while signed in was not checked in production. |
 
 ## Threads
 
@@ -18,18 +19,18 @@ Last change: 2026-12-26 22:57 PT.
 |---|---|---|---|---|---|---|---|
 | A2 | Mac-only branches | FESA-4 | Claude Opus 5.6 | fes/cloud/mac-backup-reconcile | docs/fes/cloud/mac-backup-reconcile.md, plus the ports you claim (see below). | working since 06:40 UTC: port finished mac-backup work, small PRs | [#4](https://github.com/roopairs-labs/fes-ai/pull/4) merged, [#2](https://github.com/roopairs-labs/fes-ai/pull/2) merged |
 | B4-9 | lead: shared shapes | FESA-19 | Claude Opus 5.6 | fes/cloud/workspace-shapes | packages/backend/convex/schema.ts, packages/backend/convex/validators.ts, shared type files, docs/fes/cloud/workspaces-shapes.md | working: schema PR |  |
-| B4 | Workspaces | FESA-23 | Claude Opus 5.6 | fes/cloud/workspaces | packages/backend/convex/membership/** and the workspace screens in apps/v2 that you claim. | working since 06:40 UTC: leave a workspace, hand over ownership (pushed 0a864c7) | [#5](https://github.com/roopairs-labs/fes-ai/pull/5) open |
+| B4 | Workspaces | FESA-23 | Claude Opus 5.6 | fes/cloud/workspaces | packages/backend/convex/membership/** and the workspace screens in apps/v2 that you claim. | working: TOP: email invites, lead (server, email, Team list); fes-ai#5 in review | [#5](https://github.com/roopairs-labs/fes-ai/pull/5) open |
 | B6 | Modules | FESA-29 | Claude Opus 5.6 | fes/cloud/modules | packages/backend/convex/workspaceModules/**, workspaceModules.ts, modulePreferences/**, modulePreferences.ts, and the sidebar and module UI in apps/v2 that you claim. | working: module gate test, registry, permission table |  |
 | B7 | Chat sharing | FESA-33 | Claude Opus 5.6 | fes/cloud/chat-sharing | packages/backend/convex/sharing/**, packages/backend/convex/shareLinks.ts, and the share UI in apps/v2 that you claim. | working: AI edits stay in their chat |  |
-| B10 | Invite sign-up copy | FESA-44 | Claude Opus 5.6 | fes/cloud/invite-signup-copy | the files origin/fes/invite-signup-copy changes (claim them after reading the diff). | working since 06:40 UTC: used-invite page fix (screen only) |  |
+| B10 | Invite sign-up copy | FESA-44 | Claude Opus 5.6 | fes/cloud/invite-signup-copy | the files origin/fes/invite-signup-copy changes (claim them after reading the diff). | working: TOP: email invites, invited person's side | [#15](https://github.com/roopairs-labs/fes-ai/pull/15) merged |
 | B11 | Diagrams in Safari | FESA-47 | Claude Opus 5.6 | fes/cloud/mermaid-safari | apps/v2/mermaid-runtime/** and the mermaid components in apps/v2 that you claim. | working since 06:40 UTC: Mermaid in WebKit | [#12](https://github.com/roopairs-labs/fes-ai/pull/12) open |
 | B12 | Map | FESA-16 | Claude Opus 5.6 | fes/cloud/map | the map and result-list components in apps/v2 that you claim. | working since 06:40 UTC: map defects 1 to 4 | [#13](https://github.com/roopairs-labs/fes-ai/pull/13) open |
 | B13 | Manufacturer locator | FESA-20 | Claude Opus 5.6 | fes/cloud/locator | packages/connectors/**, packages/backend/convex/fes/locator* | working since 06:44 UTC: locator slice 1, sources that refuse us |  |
-| B14 | Agents layer | FESA-24 | Claude Opus 5.6 | fes/cloud/agents | packages/backend/convex/agents.ts, packages/backend/convex/agentKit/**, packages/backend/convex/agentApprovals.ts, and the agents UI in apps/v2 that you claim. | working since 06:46 UTC: built-in playbooks open in agent chats | [#11](https://github.com/roopairs-labs/fes-ai/pull/11) open |
+| B14 | Agents layer | FESA-24 | Claude Opus 5.6 | fes/cloud/agents | packages/backend/convex/agents.ts, packages/backend/convex/agentKit/**, packages/backend/convex/agentApprovals.ts, and the agents UI in apps/v2 that you claim. | working since 06:46 UTC: built-in playbooks open in agent chats | [#11](https://github.com/roopairs-labs/fes-ai/pull/11) open, [#16](https://github.com/roopairs-labs/fes-ai/pull/16) open |
 | B15 | Bring your own key or plan | FESA-28 | Claude Opus 5.6 | fes/cloud/byok | packages/backend/convex/modelKeys/**, packages/backend/convex/modelKeys.test.ts, and the key settings UI in apps/v2 that you claim. | working: rejected model keys (holds inference/stream.ts) |  |
 | B16 | Orders | FESA-32 | Claude Opus 5.6 | fes/cloud/orders | packages/backend/convex/procurement/**, packages/backend/convex/procurement.ts, and the orders UI in apps/v2 that you claim. | working: order corrections, approval filter |  |
-| B18 | Free-tier caps and metering | FESA-40 | Claude Opus 5.6 | fes/cloud/metering | packages/backend/convex/freeTier/**, packages/backend/convex/freeTier.test.ts, packages/backend/convex/usageLedger.ts, packages/backend/convex/messageLimits.ts, and the limit messages UI in apps/v2 that you claim. | working: daily limit messages |  |
-| B19 | Integrations | FESA-43 | Claude Opus 5.6 | fes/cloud/integrations | packages/backend/convex/composio.ts, integrations.ts, integrationStore.ts, integrationScan.ts, packages/backend/convex/connectors/**, connect page in apps/v2 (claimed) | working since 06:40 UTC: store install re-checks the seat inside its write | [#7](https://github.com/roopairs-labs/fes-ai/pull/7) open |
+| B18 | Free-tier caps and metering | FESA-40 | Claude Opus 5.6 | fes/cloud/metering | packages/backend/convex/freeTier/**, packages/backend/convex/freeTier.test.ts, packages/backend/convex/usageLedger.ts, packages/backend/convex/messageLimits.ts, and the limit messages UI in apps/v2 that you claim. | working: daily limit messages | [#18](https://github.com/roopairs-labs/fes-ai/pull/18) open |
+| B19 | Integrations | FESA-43 | Claude Opus 5.6 | fes/cloud/integrations | packages/backend/convex/composio.ts, integrations.ts, integrationStore.ts, integrationScan.ts, packages/backend/convex/connectors/**, connect page in apps/v2 (claimed) | working since 06:40 UTC: store install re-checks the seat inside its write | [#7](https://github.com/roopairs-labs/fes-ai/pull/7) merged |
 | B20 | Uploads | FESA-46 | Claude Opus 5.6 | fes/cloud/uploads | packages/backend/convex/uploads/** and the upload UI in apps/v2 that you claim. | working since 06:44 UTC: real file size check, composer upload fixes | [#8](https://github.com/roopairs-labs/fes-ai/pull/8) merged |
 | C21 | Authorization review | FESA-17 | Claude Opus 5.6 | fes/cloud/authz-review | packages/backend/tests/authz/** (new) and your private notes under ~/.capy/artifacts/captain-fes-ai-captain/security/authz-review/. | working: authorization review + function inventory |  |
 | C22 | Workspace isolation tests | FESA-21 | Claude Opus 5.6 | fes/cloud/isolation-tests | packages/backend/tests/isolation/** (new) | working: isolation suite |  |
@@ -38,7 +39,7 @@ Last change: 2026-12-26 22:57 PT.
 | C25 | Coverage gaps | FESA-34 | Claude Opus 5.6 | fes/cloud/coverage-gaps | new test files you create (name them *.coverage.test.ts beside the code they test) and docs/fes/cloud/coverage-gaps.md. | working: coverage gaps |  |
 | C26 | Accessibility | FESA-39 | Claude Opus 5.6 | fes/cloud/a11y | docs/fes/cloud/a11y-audit.md and the files you claim area by area. | working: accessible sign-in, question form |  |
 | C29 | Error handling | FESA-48 | Claude Opus 5.6 | fes/cloud/error-handling | docs/fes/cloud/error-handling-audit.md and the files you claim area by area. | working: error handling fixes |  |
-| C31 | CI | FESA-22 | Claude Opus 5.6 | fes/cloud/ci | .github/workflows/ci.yml, every package.json, bun.lock, root tool config | working since 06:40 UTC: Playwright scaffold PR | [#10](https://github.com/roopairs-labs/fes-ai/pull/10) open |
+| C31 | CI | FESA-22 | Claude Opus 5.6 | fes/cloud/ci | .github/workflows/ci.yml, every package.json, bun.lock, root tool config | working since 06:40 UTC: Playwright scaffold PR | [#10](https://github.com/roopairs-labs/fes-ai/pull/10) merged |
 | D33 | Graded question set | FESA-31 | Claude Opus 5.6 | fes/cloud/question-set | packages/backend/tests/answer-quality/** (new) and docs/fes/cloud/answer-quality.md | working: graded question set |  |
 | D35 | Tool-call behavior | FESA-38 | Claude Opus 5.6 | fes/cloud/tool-calls | packages/backend/convex/fes/** except fes/locator*, tool-call tests | working since 06:40 UTC: check tool arguments at run time, nearest-first ZIPs |  |
 |  | Review desk | FESA-49 | Claude Opus 5.6 | none (reviews only) | review desk: even PRs not divisible by 4 | working: review desk |  |
@@ -47,12 +48,12 @@ Last change: 2026-12-26 22:57 PT.
 |  | Review desk | FESA-52 | Claude Opus 5.6 | none (reviews only) | reviews of odd PR numbers, any builder | working since 06:40 UTC: review desk, odd PRs |  |
 | REL | Release owner | FESA-53 | Claude Opus 5.6 | fes/cloud-integration, main by PR | merges into fes/cloud-integration, releases to main, ops/** | working since 06:40 UTC: release owner |  |
 | F48 | Sessions and the user mirror (P1) | FESA-54 | Claude Opus 5.6 | fes/cloud/clerk-sessions | packages/backend/convex/clerk.ts, packages/backend/convex/http.ts, the clerkUsers mirror code and the tests you create. | working since 06:51 UTC |  |
-| F45 | Clerk capability audit (P1) | FESA-55 | Claude Opus 5.6 | fes/cloud/clerk-audit | docs/fes/cloud/clerk-audit.md and the files you claim for the no-regret implementations. | working since 06:51 UTC |  |
+| F45 | Clerk capability audit (P1) | FESA-55 | Claude Opus 5.6 | fes/cloud/clerk-audit | docs/fes/cloud/clerk-audit.md and the files you claim for the no-regret implementations. | working: accounts audit against the SaaS rule, then Clerk capabilities |  |
 | G49 | Schema and query review (P1) | FESA-56 | Claude Opus 5.6 | fes/cloud/schema-query-review | docs/fes/cloud/convex-review.md and the files you claim. | working since 06:51 UTC |  |
 | G52 | Jobs and retries (P1) | FESA-57 | Claude Opus 5.6 | fes/cloud/jobs-retries | packages/backend/convex/crons.ts and the shared idempotency and retry helpers you create. | working since 06:51 UTC |  |
 | H56 | Custom MCP servers (P1) | FESA-58 | Claude Opus 5.6 | fes/cloud/custom-mcp | packages/backend/convex/mcpServers.ts, packages/backend/convex/mcpOAuthFlow.ts, the add-your-own MCP UI in apps/v2 that you claim, and docs/fes/cloud/custom-mcp.md. | working since 06:51 UTC |  |
 | H59 | Connector reliability (P1) | FESA-59 | Claude Opus 5.6 | fes/cloud/connector-reliability | the shared reliability helpers you create (new files) and docs/fes/cloud/connector-reliability.md | working since 06:51 UTC |  |
-| H57 | First-party MCPs (P1) | FESA-60 | Claude Opus 5.6 | fes/cloud/first-party-mcp | packages/backend/tests/fes-mcp-contract/** (new) and docs/fes/cloud/first-party-mcps.md | working since 06:51 UTC |  |
+| H57 | First-party MCPs (P1) | FESA-60 | Claude Opus 5.6 | fes/cloud/first-party-mcp | packages/backend/tests/fes-mcp-contract/** (new) and docs/fes/cloud/first-party-mcps.md | working since 06:51 UTC | [#17](https://github.com/roopairs-labs/fes-ai/pull/17) open |
 | H58 | Tool result rendering (P1) | FESA-61 | Claude Opus 5.6 | fes/cloud/tool-cards | the tool result card components in apps/v2 that you claim. | working: tool result cards |  |
 | A1 | Repo map | FESA-2 | Claude Fable 5.2 | fes/cloud/repo-map | docs/fes/cloud/MAP.md | stopped 06:29 UTC (Claude usage limit); not resumed yet |  |
 | A3 | Branch census | FESA-6 | Claude Fable 5.2 | fes/cloud/branch-census | docs/fes/cloud/branch-census.md | stopped 06:29 UTC (Claude usage limit); not resumed yet |  |
