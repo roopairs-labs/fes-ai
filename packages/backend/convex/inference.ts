@@ -156,11 +156,9 @@ export const getRequestForStream = internalQuery({
     }
 
     const requestModelKey = resolveModelKey(assistant.model ?? "Auto");
-    const modelOverride =
-      (await readCustomModel(ctx.db, assistant.model)) ??
-      (await readTierOverride(ctx.db, requestModelKey));
-    const room =
-      roomToUse ?? roomForChat(requestModelKey, modelOverride?.capabilities.contextLength);
+    const custom = await readCustomModel(ctx.db, assistant.model);
+    const override = await readTierOverride(ctx.db, requestModelKey);
+    const room = roomToUse ?? roomForChat(requestModelKey, { custom, override });
     const { messages, startLeftOut } = await readChatHistory(ctx, {
       threadId: assistant.threadId,
       after: compactionBoundaryCreatedAt,
@@ -465,7 +463,7 @@ export const getRequestForStream = internalQuery({
     // catalog model or an admin tier override answers from its detected
     // capabilities instead.
     const nativeFiles =
-      modelOverride?.capabilities.files ??
+      (custom ?? override)?.capabilities.files ??
       MODEL_ACCEPTS_NATIVE_FILES[requestModelKey];
     // Assistant turns go in as prose and nothing else. What their tools did
     // rides ahead of the NEXT user turn in a <whirl_system_log> block instead

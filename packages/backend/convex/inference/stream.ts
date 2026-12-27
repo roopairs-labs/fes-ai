@@ -593,8 +593,9 @@ export async function runAssistantTurn(
   const leaveOutBigFiles = !isPaid && requestInfo.hasOversizedHistory;
   // The model that runs isn't always the one picked, and may take less of the
   // chat (inference/chatHistory.ts).
-  const room = roomForChat(modelKey, modelOverride?.capabilities.contextLength);
-  if (leaveOutBigFiles || room < requestInfo.room) {
+  const room = roomForChat(modelKey, modelConfig);
+  const takesLess = room !== undefined && room < (requestInfo.room ?? Infinity);
+  if (leaveOutBigFiles || takesLess) {
     const { messages, compactionSummary } = await retryTransient(() =>
       ctx.runQuery(internal.inference.getRequestForStream, {
         streamId,

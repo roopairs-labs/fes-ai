@@ -91,8 +91,8 @@ async function longChat() {
   return { t, threadId };
 }
 
-async function ask({ t, threadId }: Awaited<ReturnType<typeof longChat>>) {
-  await t.withIdentity(ANN).mutation(api.messages.sendUserMessage, { threadId, content: "which unit?", options: { model: "Auto", search: false, thinking: false } });
+async function ask({ t, threadId }: Awaited<ReturnType<typeof longChat>>, picked: "Auto" | "Image" = "Auto") {
+  await t.withIdentity(ANN).mutation(api.messages.sendUserMessage, { threadId, content: "which unit?", options: { model: picked, search: false, thinking: false } });
   await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
   expect(asked).toHaveLength(1);
   const [{ model, messages }] = asked as [Sent];
@@ -100,8 +100,8 @@ async function ask({ t, threadId }: Awaited<ReturnType<typeof longChat>>) {
   return { model, chat: text(false), instructions: text(true) };
 }
 
-test("a free turn sends what the free tier's model takes, not what the picked one does", async () => {
-  const { model, chat } = await ask(await longChat());
+test.each(["Auto", "Image"] as const)("a free turn sends what the free tier's model takes, not what %s does", async (picked) => {
+  const { model, chat } = await ask(await longChat(), picked);
 
   expect(model).toBe("acme/small");
   expect(chat).toContain("which unit?");

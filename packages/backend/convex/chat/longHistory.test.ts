@@ -8,7 +8,7 @@ import schema from "../schema";
 
 /* A turn sends the chat back to the model, files included. A chat can outgrow
    both the model and what one query may read (16 MiB), and then every new
-   message failed. The newest messages go; the start is left out. */
+   message failed. What was typed stays; the oldest files give way. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 // Refuses a query that reads more than Convex allows.
@@ -46,15 +46,32 @@ const answer = (content: string): Row => ({ role: "assistant", content, status: 
 
 const START_IS_MISSING = "Earlier messages in this chat are left out";
 
+/** A model an admin added in the console. */
+const consoleModel = (t: T, model: { slug: string; tier?: "Basic"; imageOutput?: boolean; contextLength: number }) =>
+  t.run((ctx) =>
+    ctx.db.insert("models", {
+      slug: model.slug,
+      displayName: "Small",
+      company: "Acme",
+      modelName: "Small",
+      tier: model.tier,
+      enabled: true,
+      capabilities: { vision: false, files: false, audio: false, reasoning: false, tools: true, imageOutput: model.imageOutput ?? false, contextLength: model.contextLength },
+      createdAt: 1,
+      updatedAt: 1,
+    }),
+  );
+
 describe("a chat too long to send whole", () => {
   test("17 messages of a megabyte still get a reply, to the newest one", async () => {
     const t = setup();
-    await chat(t, [...Array.from({ length: 17 }, (_, i) => question(`old ${i}`, file(`manual-${i}.txt`, words(990_000)))), question("which fuse is it?")]);
+    await chat(t, [...Array.from({ length: 17 }, (_, i) => question(`old ${i}`, file(`manual-${i}.txt`, words(990_000)))), question("which fuse is it?")], "Basic");
 
     const text = await sent(t);
 
     expect(text).toContain("which fuse is it?");
     expect(text).not.toContain("old 0");
+    expect(text).toContain(START_IS_MISSING);
     expect(text.length).toBeLessThan(MB);
   });
 
@@ -84,12 +101,10 @@ describe("a chat too long to send whole", () => {
     expect(text.length).toBeLessThan(900_000);
   });
 
-  test.each<[string, Row]>([
-    ["cards", { ...answer("Done."), phases: Array.from({ length: 10 }, () => ({ kind: "mcp" as const, server: "Mail", tool: "search", ok: true })) }],
-    ["photos", { role: "user", content: "And this one?", attachments: [{ id: "unit.jpg", name: "unit.jpg", size: 1, type: "image/jpeg" }] }],
-  ])("%s take room even though they hold no text", async (_what, row) => {
+  test("cards take room even though they hold no text", async () => {
     const t = setup();
-    await chat(t, [question("the start"), ...Array<Row>(200).fill(row), question("which fuse is it?")], "Basic");
+    const card = { kind: "mcp" as const, server: "Mail", tool: "search", ok: true };
+    await chat(t, [question("the start"), ...Array<Row>(200).fill({ ...answer("Done."), phases: Array(10).fill(card) }), question("which fuse is it?")], "Basic");
 
     const text = await sent(t);
 
@@ -97,14 +112,91 @@ describe("a chat too long to send whole", () => {
     expect(text).toContain(START_IS_MISSING);
   });
 
-  test("the model is told the start is missing", async () => {
+  const photo = (name: string) => ({ id: name, name, size: 1, type: "image/jpeg", data: "data:image/jpeg;base64,AA==" });
+  const photos = (count: number): Row => ({ role: "user", content: "And these?", attachments: Array(count).fill(photo("unit.jpg")) });
+
+  test("the oldest photos are only named once there are too many", async () => {
     const t = setup();
-    await chat(t, [question("the start", file("manual.txt", words(900_000))), answer("Read it."), question("and now?", file("b.txt", words(900_000)))]);
+    await chat(t, [{ ...photos(1), attachments: [photo("first.jpg")] }, ...Array<Row>(20).fill(photos(10)), { ...photos(1), attachments: [photo("last.jpg")] }], "Basic");
+
+    const { messages } = await requestFor(t);
+    const parts = messages.flatMap(({ content }) => (typeof content === "string" ? [] : content));
+
+    expect(JSON.stringify(parts)).toContain("Attachment omitted: first.jpg");
+    expect(JSON.stringify(parts)).not.toContain("Attachment omitted: last.jpg");
+    expect(parts.filter((part) => part.type === "image").length).toBeLessThan(120);
+  });
+
+  test("naming files takes room too", async () => {
+    const t = setup();
+    await chat(t, [question("the start"), ...Array<Row>(140).fill(photos(10)), question("which fuse is it?")], "Basic");
+
+    const text = await sent(t);
+
+    expect(text).toContain("which fuse is it?");
+    expect(text).toContain(START_IS_MISSING);
+  });
+
+  test("pictures the model made take no room from files, because they aren't sent", async () => {
+    const t = setup();
+    const painted: Row = { ...answer("Here it is."), attachments: [photo("generated-image.png")] };
+    await chat(t, [question("read this", file("manual.txt", words(200_000))), ...Array<Row>(100).fill(painted), question("which fuse is it?")], "Basic");
+
+    const text = await sent(t);
+
+    expect(text).toContain("BEGIN ATTACHMENT: manual.txt");
+    expect(text).not.toContain("cut here");
+  });
+
+  test("what was typed goes, however little room the files leave", async () => {
+    const t = setup();
+    await chat(t, [question("unit 4 is on the north roof"), answer("Noted."), question("read this", file("manual.txt", words(990_000))), answer("Read it."), question("which unit?")], "Basic");
+
+    const text = await sent(t);
+
+    expect(text).toContain("unit 4 is on the north roof");
+    expect(text).toContain("Read it.");
+    expect(text).toContain("cut here");
+    expect(text).not.toContain(START_IS_MISSING);
+  });
+
+  test("what was typed goes only as far as the newest file still finds room", async () => {
+    const t = setup();
+    await chat(t, [question("the start"), answer(words(400_000)), answer(words(400_000)), question("what does this say?", file("b.txt", words(100_000)))], "Basic");
 
     const text = await sent(t);
 
     expect(text).toContain(START_IS_MISSING);
     expect(text).not.toContain("the start\"");
+    expect(text).toContain("BEGIN ATTACHMENT: b.txt");
+    expect(text).not.toContain("cut here");
+  });
+
+  const manuals = ["a.txt", "b.txt", "c.txt"].flatMap((name) => [question(`read ${name}`, file(name, words(400_000))), answer(`Read ${name}.`)]);
+
+  test("the oldest file gives way first, and is sent once it's attached again", async () => {
+    const [before, after] = [setup(), setup()];
+    await chat(before, [...manuals, question("which fuse is it?")], "Basic");
+    await chat(after, [...manuals, question("here it is again", file("a.txt", words(400_000)))], "Basic");
+
+    const text = await sent(before);
+    expect(text).toContain("Attachment omitted: a.txt");
+    expect(text).toContain("ask the user to attach it again");
+    expect(text).toContain("BEGIN ATTACHMENT: b.txt");
+    expect(text).toContain("BEGIN ATTACHMENT: c.txt");
+    expect(await sent(after)).toContain("BEGIN ATTACHMENT: a.txt");
+  });
+
+  test("the start of a long chat stays the same from one turn to the next", async () => {
+    const [before, after] = [setup(), setup()];
+    const rows = [question("read this", file("manual.txt", words(990_000))), answer("Read it."), question("which fuse is it?")];
+    await chat(before, rows, "Basic");
+    await chat(after, [...rows, answer(words(5_000)), question("and the relay?")], "Basic");
+
+    const { messages } = await requestFor(before);
+
+    expect(JSON.stringify(messages)).toContain("cut here");
+    expect((await requestFor(after)).messages.slice(0, messages.length)).toEqual(messages);
   });
 
   test("a file that doesn't fit is cut, and says so", async () => {
@@ -166,7 +258,7 @@ describe("a chat too long to send whole", () => {
 
   test("the newest question goes even when an approved action came after it", async () => {
     const t = setup();
-    const threadId = await chat(t, [question("the start"), answer("Hello."), question(words(900_000)), answer("May I send it?"), question("Approved.")]);
+    const threadId = await chat(t, [question("the start"), answer("Hello."), question(words(900_000)), answer("May I send it?"), question("Approved.")], "Basic");
     await t.run(async (ctx) => {
       const rows = await ctx.db.query("messages").collect();
       const approvalContinuation = await ctx.db.insert("agentApprovals", {
@@ -191,35 +283,34 @@ describe("a chat too long to send whole", () => {
     expect(text).not.toContain("Hello.");
   });
 
+  const bigManual = { ...file("manual.pdf", words(900_000)), size: 3 * MB };
+
   test("on a free plan, a file over the cap takes no room from what came before it", async () => {
     const t = setup();
-    const manual = { ...file("manual.pdf", words(900_000)), size: 3 * MB };
-    await chat(t, [question("unit 4 is on the north roof"), answer("Noted."), question("read this", manual), answer("Read it."), question("which unit?")]);
+    await chat(t, [question("these are the units", file("units.txt", words(1_000))), answer("Noted."), question("read this", bigManual), answer("Read it."), question("which unit?")], "Basic");
 
     // The first read doesn't know the plan. This is what asks for the second.
     expect((await requestFor(t)).hasOversizedHistory).toBe(true);
     const text = await sent(t, true);
 
-    expect(text).toContain("unit 4 is on the north roof");
+    expect(text).toContain("BEGIN ATTACHMENT: units.txt");
     expect(text).toContain("Free plan attachments are limited to 1 MB");
-    expect(text).not.toContain(START_IS_MISSING);
+  });
+
+  test("on a free plan, a file over the cap isn't asked for again when the chat is full", async () => {
+    const t = setup();
+    await chat(t, [question("read this", bigManual), answer("Read it."), question("and this", file("b.txt", words(900_000)))], "Basic");
+
+    const text = await sent(t, true);
+
+    expect(text).toContain("cut here");
+    expect(text).toContain("Free plan attachments are limited to 1 MB");
+    expect(text).not.toContain("attach it again");
   });
 
   test("a model picked in the console goes by its own limit", async () => {
     const t = setup();
-    await t.run((ctx) =>
-      ctx.db.insert("models", {
-        slug: "acme/small",
-        displayName: "Small",
-        company: "Acme",
-        modelName: "Small",
-        tier: "Basic",
-        enabled: true,
-        capabilities: { vision: false, files: false, audio: false, reasoning: false, tools: true, imageOutput: false, contextLength: 32_000 },
-        createdAt: 1,
-        updatedAt: 1,
-      }),
-    );
+    await consoleModel(t, { slug: "acme/small", tier: "Basic", contextLength: 32_000 });
     await chat(t, [question("what does this say?", file("manual.txt", words(200_000)))], "Basic");
 
     const text = await sent(t);
@@ -228,14 +319,45 @@ describe("a chat too long to send whole", () => {
     expect(text.length).toBeLessThan(100_000);
   });
 
-  test("a model that takes more is sent more", async () => {
-    const big = [question("what does this say?", file("manual.txt", words(900_000)))];
-    const [basic, max] = [setup(), setup()];
-    await chat(basic, big, "Basic");
-    await chat(max, big, "Max");
+  test.each([
+    ["Max", "Basic", 900_000],
+    ["Auto", "Max", 2_400_000],
+  ])("%s takes more than %s, and is sent more", async (larger, smaller, size) => {
+    const manuals = Array.from({ length: size / 300_000 }, (_, i) => question("read this", file(`manual-${i}.txt`, words(300_000))));
+    const [large, small] = [setup(), setup()];
+    await chat(large, manuals, larger);
+    await chat(small, manuals, smaller);
 
-    expect(await sent(basic)).toContain("cut here");
-    expect(await sent(max)).not.toContain("cut here");
+    expect(await sent(large)).not.toMatch(/cut here|left out/);
+    expect(await sent(small)).toMatch(/cut here|left out/);
+  });
+});
+
+/* A picture turn isn't sent the chat. It looks for the last picture in it. */
+describe("a picture turn in a long chat", () => {
+  test.each([
+    ["the Image model", "Image"],
+    ["a picture model from the console", "acme/paint"],
+  ])("finds the last picture with %s", async (_who, model) => {
+    const t = setup();
+    await consoleModel(t, { slug: "acme/paint", imageOutput: true, contextLength: 32_000 });
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["png"], { type: "image/png" })));
+    const picture = { id: "p", name: "generated-image.png", size: 3, type: "image/png", storageId };
+    await chat(
+      t,
+      [
+        question("paint a walk-in cooler"),
+        { ...answer(""), attachments: [picture] },
+        ...Array.from({ length: 6 }, (_, i) => question(words(150_000), file(`manual-${i}.txt`, words(200_000)))),
+        question("make that picture brighter"),
+      ],
+      model,
+    );
+
+    const { imageRequest } = await requestFor(t);
+
+    expect(imageRequest.prompt).toBe("make that picture brighter");
+    expect(imageRequest.lastGeneratedImage?.name).toBe("generated-image.png");
   });
 });
 
