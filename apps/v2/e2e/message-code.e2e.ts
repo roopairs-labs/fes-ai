@@ -26,7 +26,8 @@ test("a chat waits behind one spinner for the code that draws it", async ({ page
     await route.continue();
   });
 
-  await page.goto("/debug");
+  // Held code can hold up the page's load event, which goto waits for.
+  await page.goto("/debug", { waitUntil: "commit" });
   const spinner = page.locator(".animate-spin");
   await expect(spinner).toHaveCount(1);
   arrive();
