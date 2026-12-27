@@ -272,7 +272,7 @@ describe("saving and resolving a user key", () => {
   });
 
   describe("how often one person can have a key checked", () => {
-    const NONE_LEFT = "Too many tries. Please wait a minute.";
+    const NONE_LEFT = "Too many key checks. Please wait a minute.";
     const ben = { ...alice, subject: "ben", tokenIdentifier: "https://test.fes.ai|ben" };
 
     function person(t: ReturnType<typeof convexTest>, who: typeof alice) {
@@ -312,6 +312,20 @@ describe("saving and resolving a user key", () => {
       await times(12, () => expect(checkAgain()).rejects.toThrow("no saved key"));
       expect(asked).not.toHaveBeenCalled();
       expect(await save()).toMatchObject({ status: "valid" });
+    });
+
+    test("a chat's own check doesn't count, and still works when none are left", async () => {
+      const t = convexTest(schema, modules);
+      const { save, checkAgain } = person(t, alice);
+      const chat = () => resolveOpenRouterKey(actionCtx(t), "alice");
+      openRouterSays("down");
+      await save();
+      await times(3, chat);
+      await times(11, () => expect(checkAgain()).rejects.toThrow("Couldn't reach OpenRouter"));
+      await expect(checkAgain()).rejects.toThrow(NONE_LEFT);
+
+      openRouterSays("valid");
+      expect(await chat()).toMatchObject({ ok: true, source: "user" });
     });
   });
 

@@ -31,5 +31,5 @@ export const take = internalMutation({
 /** The same, refused in words the person can read. */
 export async function takeOrRefuse(ctx: ActionCtx, userId: string) {
   const taken: boolean = await ctx.runMutation(internal.modelKeys.quota.take, { userId });
-  if (!taken) throw new ConvexError("Too many tries. Please wait a minute.");
+  if (!taken) throw new ConvexError("Too many key checks. Please wait a minute.");
 }

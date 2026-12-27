@@ -4,60 +4,94 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import { interceptConvex } from "../support/convex-traffic";
 import { expect, test } from "../support/fixtures";
 
-/* Leaving Settings before OpenRouter has answered about a key. What it says
-   about a key is in the key (support/model.ts). */
+/* Leaving the key card before OpenRouter has answered about a key. The card
+   takes a moment to go, and the answer can come during that. What it is, is in
+   the key (support/model.ts). */
 
 const { save, recheck } = api.modelKeys.manage;
 
-const field = (page: Page) => page.getByLabel("OpenRouter API key");
-const saveKey = (page: Page) => page.getByRole("button", { name: "Save key" });
-const checkAgain = (page: Page) => page.getByRole("button", { name: "Check again" });
-
-const SCREENS = [
-  { screen: "a computer", viewport: { width: 1280, height: 720 }, wayOut: "Back" },
-  { screen: "a phone", viewport: { width: 390, height: 700 }, wayOut: "Chat" },
+const COMPUTER = { width: 1280, height: 720 };
+const PHONE = { width: 390, height: 700 };
+const WAYS_OUT = [
+  { way: "Back", screen: COMPUTER, press: "Back" },
+  { way: "a phone's Chat tab", screen: PHONE, press: "Chat" },
+  { way: "another page in Settings", screen: COMPUTER, press: "Account" },
+  { way: "folding up Advanced", screen: COMPUTER, press: /^Advanced/ },
 ];
 
-for (const { screen, viewport, wayOut } of SCREENS) {
-  test.describe(`on ${screen}`, () => {
-    test.use({ viewport });
+const field = (page: Page) => page.getByLabel("OpenRouter API key");
+const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
+const popUps = (page: Page) => page.getByRole("region", { name: "Notifications" }).getByRole("group");
 
-    async function leaveSettings(page: Page) {
-      await page.getByRole("button", { name: wayOut, exact: true }).click();
-      await expect(page.getByPlaceholder("Ask anything")).toBeVisible();
-    }
+async function openKey(page: Page, signIn: () => Promise<unknown>) {
+  const convex = await interceptConvex(page);
+  await signIn();
+  await page.goto("/settings/models#openrouter-key");
+  return convex;
+}
 
-    test("a pop-up says a new key was refused", async ({ page, signIn }) => {
-      const convex = await interceptConvex(page);
-      await signIn();
-      await page.goto("/settings/models#openrouter-key");
+for (const { way, screen, press } of WAYS_OUT) {
+  test.describe(`leaving by ${way}`, () => {
+    test.use({ viewport: screen });
+
+    test("a new key that's refused as the card goes says so in a pop-up", async ({ page, signIn }) => {
+      const convex = await openKey(page, signIn);
       await field(page).fill("refused-key-0001");
       convex.hold(save);
-      await saveKey(page).click();
-      await leaveSettings(page);
+      await button(page, "Save key").click();
+      await expect.poll(() => convex.isHeld(save)).toBe(true);
 
+      await button(page, press).click();
       convex.release(save);
-      await expect(page.getByText("OpenRouter didn't accept that key.")).toBeInViewport({ ratio: 1 });
-    });
-
-    test("a pop-up says a saved key was refused, unless the card can", async ({ page, signIn }) => {
-      const convex = await interceptConvex(page);
-      const popUp = page.getByText("OpenRouter turned your key down.");
-      await signIn();
-      await page.goto("/settings/models#openrouter-key");
-      await field(page).fill(`outage-refused-${crypto.randomUUID()}`);
-      await saveKey(page).click();
-      await expect(page.getByText("Not checked yet")).toBeVisible();
-      await checkAgain(page).click();
-      await expect(page.getByText("OpenRouter turned this key down")).toBeVisible();
-      await expect(checkAgain(page)).toBeEnabled();
-      await expect(popUp).toHaveCount(0);
-
-      convex.hold(recheck);
-      await checkAgain(page).click();
-      await leaveSettings(page);
-      convex.release(recheck);
-      await expect(popUp).toBeInViewport({ ratio: 1 });
+      await expect(popUps(page)).toBeInViewport({ ratio: 1 });
+      await expect(popUps(page)).toContainText("OpenRouter didn't accept that key.");
     });
   });
 }
+
+test("a new key that's refused once the card has gone says so in a pop-up", async ({ page, signIn }) => {
+  const convex = await openKey(page, signIn);
+  await field(page).fill("refused-key-0001");
+  convex.hold(save);
+  await button(page, "Save key").click();
+  await button(page, "Back").click();
+  await expect(field(page)).toHaveCount(0);
+
+  convex.release(save);
+  await expect(popUps(page)).toContainText("OpenRouter didn't accept that key.");
+});
+
+test("a connection that drops after a key was saved doesn't say it wasn't", async ({ page, signIn }) => {
+  const convex = await openKey(page, signIn);
+  await field(page).fill("good-key-0001");
+  convex.hold(save);
+  await button(page, "Save key").click();
+  await expect.poll(() => convex.isHeld(save)).toBe(true);
+  await button(page, "Back").click();
+  await convex.disconnect();
+
+  // Removing the key takes a connection, so by then it's back.
+  await page.goBack();
+  await button(page, "Remove OpenRouter key").click();
+  await button(page, "Remove?").click();
+  await expect(button(page, "Save key")).toBeVisible();
+  expect(await popUps(page).count()).toBe(0);
+});
+
+test("Check again says a key was refused in the card, and in a pop-up only if the card goes", async ({ page, signIn }) => {
+  const convex = await openKey(page, signIn);
+  await field(page).fill(`outage-refused-${crypto.randomUUID()}`);
+  await button(page, "Save key").click();
+  await expect(page.getByText("Not checked yet")).toBeVisible();
+  await button(page, "Check again").click();
+  await expect(page.getByText("OpenRouter turned this key down")).toBeVisible();
+  await expect(button(page, "Check again")).toBeEnabled();
+  expect(await popUps(page).count()).toBe(0);
+
+  convex.hold(recheck);
+  await button(page, "Check again").click();
+  await expect.poll(() => convex.isHeld(recheck)).toBe(true);
+  await button(page, "Back").click();
+  convex.release(recheck);
+  await expect(popUps(page)).toContainText("OpenRouter turned your key down.");
+});

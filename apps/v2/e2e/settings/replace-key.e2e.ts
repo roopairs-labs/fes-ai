@@ -8,6 +8,7 @@ import { expect, test } from "../support/fixtures";
 const field = (page: Page) => page.getByLabel("OpenRouter API key");
 const replace = (page: Page) => page.getByRole("button", { name: "Replace OpenRouter key" });
 const submit = (page: Page) => page.getByRole("button", { name: "Replace key", exact: true });
+const popUps = (page: Page) => page.getByRole("region", { name: "Notifications" }).getByRole("group");
 
 test.beforeEach(async ({ page, signIn }) => {
   await signIn();
@@ -30,7 +31,6 @@ test("the old key stays until OpenRouter accepts the new one", async ({ page }) 
     await field(page).fill(key);
     await field(page).press("Enter");
     await expect(page.getByRole("alert").filter({ hasText: answer })).toBeVisible();
-    await expect(page.getByText(answer)).toHaveCount(1);
     await expect(page.getByText("Ends in 0001 · Working")).toBeVisible();
     await expect(field(page)).toBeFocused();
   }
@@ -40,6 +40,7 @@ test("the old key stays until OpenRouter accepts the new one", async ({ page }) 
   await expect(page.getByText("Ends in 0004 · Working")).toBeVisible();
   await expect(field(page)).toBeHidden();
   await expect(replace(page)).toBeFocused();
+  expect(await popUps(page).count()).toBe(0);
 });
 
 test("Cancel and Escape put the card back and forget what was typed", async ({ page }) => {
@@ -56,6 +57,17 @@ test("Cancel and Escape put the card back and forget what was typed", async ({ p
   }
   await expect(page).toHaveURL(/\/settings\/models/);
   await expect(page.getByText("Ends in 0001 · Working")).toBeVisible();
+});
+
+test("Cancel after a refusal says nothing more about it", async ({ page }) => {
+  await replace(page).click();
+  await field(page).fill("refused-key-0002");
+  await submit(page).click();
+  await expect(page.getByRole("alert").filter({ hasText: "OpenRouter didn't accept that key." })).toBeVisible();
+
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(replace(page)).toBeFocused();
+  expect(await popUps(page).count()).toBe(0);
 });
 
 test("a key that was typed but not saved goes when Settings closes", async ({ page }) => {

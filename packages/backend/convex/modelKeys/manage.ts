@@ -168,7 +168,7 @@ export const recheck = action({
     await takeOrRefuse(ctx, userId);
     const check = await checkOpenRouterKey(key);
     if (check === "unreachable") {
-      throw new ConvexError("Couldn't reach OpenRouter. Try again in a moment.");
+      throw new ConvexError("Couldn't reach OpenRouter to check your key. Try again in a moment.");
     }
     const view = await ctx.runMutation(internal.modelKeys.manage.recordCheck, {
       id: row._id,
