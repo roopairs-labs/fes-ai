@@ -30,10 +30,9 @@ export function UpgradeDialog({
           <IconX size={16} />
         </DialogClose>
         <DialogHeader className="pr-10">
-          <DialogTitle className="text-lg">Pick your next gear</DialogTitle>
+          <DialogTitle className="text-lg">Choose a plan</DialogTitle>
           <p className="text-[13px]/5 text-muted-foreground">
-            Every paid plan unlocks more models and more room to think. Switch
-            or cancel whenever you like.
+            Every paid plan includes every model. Switch or cancel anytime.
           </p>
         </DialogHeader>
         <div className="mt-5">
