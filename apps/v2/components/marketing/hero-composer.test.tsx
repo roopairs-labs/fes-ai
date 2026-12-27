@@ -25,7 +25,9 @@ const answer = (query: unknown, args: unknown) => {
   return new ConvexError({ code: "NOT_SIGNED_IN", message: "Sign in to continue." });
 };
 
-const convexReact = await import("convex/react");
+/* Copied before mocking: a mock replaces what the live module object holds,
+   so calling "the real one" through it would call the mock forever. */
+const convexReact = { ...(await import("convex/react")) };
 mock.module("convex/react", () => ({
   ...convexReact,
   useConvexAuth: () =>
@@ -43,19 +45,19 @@ mock.module("convex/react", () => ({
       ? Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => [key, answer(query, args)]))
       : convexReact.useQueries(requests),
 }));
-const clerk = await import("@clerk/nextjs");
+const clerk = { ...(await import("@clerk/nextjs")) };
 mock.module("@clerk/nextjs", () => ({
   ...clerk,
   useUser: () => (active ? { isLoaded: true, isSignedIn: false, user: null } : clerk.useUser()),
   useAuth: () => (active ? { isLoaded: true, isSignedIn: false, userId: null } : clerk.useAuth()),
 }));
-const autumn = await import("autumn-js/react");
+const autumn = { ...(await import("autumn-js/react")) };
 mock.module("autumn-js/react", () => ({
   ...autumn,
   useCustomer: () =>
     active ? { customer: null, isLoading: false, error: null } : autumn.useCustomer(),
 }));
-const navigation = await import("next/navigation");
+const navigation = { ...(await import("next/navigation")) };
 mock.module("next/navigation", () => ({
   ...navigation,
   useRouter: () => (active ? { push: () => {} } : navigation.useRouter()),
