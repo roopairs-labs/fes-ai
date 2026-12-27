@@ -1,24 +1,37 @@
 /* Which team modules a member keeps in their navigation. Chat is always
-   there; Orders and Requests are the two modules a person can add or leave
-   out. Team, deep links and authorization never read this: a hidden module
-   still opens from a link, and the server decides who may use it.
+   there; the modules in the server's list (workspaceModules/registry.ts) are
+   what a person can add or leave out. Team, deep links and authorization
+   never read this: a hidden module still opens from a link, and the server
+   decides who may use it.
 
    A member who never chose keeps today's navigation. Only an explicit save
    changes it, and nothing here writes on its own.
 
-   No React and no Convex imports, so bun tests run it directly. */
+   No React and no Convex runtime, so bun tests run it directly. */
 
+import {
+  ALL_MODULES,
+  MODULE_KEYS,
+  moduleLabels,
+  NO_MODULES,
+  perModule,
+  type ModuleFlags,
+} from "@whirl/backend/convex/workspaceModules/registry";
 import type { AccessMe } from "./team-access";
 
-export type ModuleKey = "orders" | "requests";
+export {
+  ALL_MODULES,
+  MODULE_KEYS,
+  moduleLabels,
+  MODULES,
+  NO_MODULES,
+  perModule,
+  type ModuleFlags,
+  type ModuleKey,
+} from "@whirl/backend/convex/workspaceModules/registry";
 
 /** The saved choice, as `modulePreferences.get` returns it. */
-export type ModulePrefs = Record<ModuleKey, boolean>;
-
-export const MODULE_KEYS: readonly ModuleKey[] = ["orders", "requests"];
-
-export const ALL_MODULES: ModulePrefs = { orders: true, requests: true };
-export const NO_MODULES: ModulePrefs = { orders: false, requests: false };
+export type ModulePrefs = ModuleFlags;
 
 export type ModulePrefsState =
   /** Not a signed-in active member with a workspace: nothing to set up. */
@@ -36,15 +49,20 @@ export function prefsWorkspace(access: AccessMe | undefined): string | null {
   return access.member?.workspaceId || null;
 }
 
+/** The module flags in something the server sent, or null unless every one
+ *  of them is there. */
+export function parseModuleFlags(raw: unknown): ModuleFlags | null {
+  if (!raw || typeof raw !== "object") return null;
+  const values = raw as Record<string, unknown>;
+  if (!MODULE_KEYS.every((module) => typeof values[module] === "boolean")) return null;
+  return perModule((module) => values[module] === true);
+}
+
 /** Parse what the server sent. `undefined` is still loading (or a failed
  *  read), `null` is never chosen. Anything malformed reads as loading, so a
  *  bad answer can never hide a module. */
 export function parseModulePrefs(raw: unknown): ModulePrefs | null | undefined {
-  if (raw === null) return null;
-  if (!raw || typeof raw !== "object") return undefined;
-  const { orders, requests } = raw as Record<string, unknown>;
-  if (typeof orders !== "boolean" || typeof requests !== "boolean") return undefined;
-  return { orders, requests };
+  return raw === null ? null : (parseModuleFlags(raw) ?? undefined);
 }
 
 export function modulePrefsState(access: AccessMe | undefined, raw: unknown): ModulePrefsState {
@@ -66,32 +84,20 @@ export function isOnTeam(access: AccessMe | undefined): boolean {
 export function visibleModules(onTeam: boolean, state: ModulePrefsState, allowed: ModulePrefs = ALL_MODULES): ModulePrefs {
   if (!onTeam) return NO_MODULES;
   const chosen = state.kind === "configured" ? state.prefs : ALL_MODULES;
-  return { orders: chosen.orders && allowed.orders, requests: chosen.requests && allowed.requests };
+  return perModule((module) => chosen[module] && allowed[module]);
 }
-
-export const MODULE_COPY: Record<ModuleKey, { label: string; description: string }> = {
-  orders: {
-    label: "Orders",
-    description: "Request parts and supplies for approval. Nothing is bought automatically.",
-  },
-  requests: {
-    label: "Requests",
-    description: "Record service requests for your team. This does not contact the Service Company.",
-  },
-};
 
 /** The save button says exactly what it will do. */
 export function saveLabel(choice: ModulePrefs): string {
-  if (choice.orders && choice.requests) return "Show Orders and Requests";
-  if (choice.orders) return "Show Orders";
-  if (choice.requests) return "Show Requests";
-  return "Keep it chat only";
+  const chosen = MODULE_KEYS.filter((module) => choice[module]);
+  return chosen.length > 0 ? `Show ${moduleLabels(chosen)}` : "Keep it chat only";
 }
 
 /** The toast after a save, in the same words. */
 export function savedMessage(choice: ModulePrefs): string {
-  if (!choice.orders && !choice.requests) return "Chat only it is. Change it anytime in Settings.";
-  return "Sidebar updated. Change it anytime in Settings.";
+  return MODULE_KEYS.some((module) => choice[module])
+    ? "Sidebar updated. Change it anytime in Settings."
+    : "Chat only it is. Change it anytime in Settings.";
 }
 
 /** The chat face can hold the setup only on a fresh signed-in home chat:
