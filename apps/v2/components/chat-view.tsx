@@ -58,6 +58,7 @@ import {
 } from "@/lib/messages";
 import { useModelPref } from "@/lib/model-pref";
 import { EASE_OUT, pinRasterPath, SHED_BLUR } from "@/lib/motion";
+import { overlayOpen } from "@/lib/open-overlay";
 import {
   findPendingQuestion,
   type QuestionAnswer,
@@ -330,7 +331,8 @@ export function ChatView({
   const [isGenerating, setIsGenerating] = useState(false);
   /* The newest unanswered askUserQuestion form, if the thread's latest
      reply raised one — the composer morphs into it. Keyed by message so
-     re-renders (and streamed phase patches) never reset the form. */
+     re-renders (and streamed phase patches) never reset the form, and by
+     stream because a retry asks a new question in the same message. */
   const [pendingQuestion, setPendingQuestion] = useState<{
     key: string;
     threadId: string;
@@ -352,7 +354,7 @@ export function ChatView({
       setPendingQuestion((current) => {
         const next = question
           ? {
-              key: `${forThreadId}:${question.messageId}`,
+              key: `${forThreadId}:${question.messageId}:${question.streamId ?? ""}`,
               threadId: forThreadId,
               messageId: question.messageId,
               questions: question.questions,
@@ -408,12 +410,7 @@ export function ChatView({
           active instanceof HTMLAnchorElement)
       )
         return;
-      if (
-        document.querySelector(
-          "[data-popup-open], [role='dialog'], [role='menu']",
-        )
-      )
-        return;
+      if (overlayOpen()) return;
       /* This face can be the shell's hidden side (settings open) — never
          steal keystrokes into an invisible composer. */
       const composer = composerRef.current;

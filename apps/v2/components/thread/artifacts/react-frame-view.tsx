@@ -7,7 +7,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { compileArtifactModule, warmJsxCompiler } from "@/lib/jsx-compile";
-import { whirlThemeTokens } from "@/lib/html-frame";
+import { ARTIFACT_IFRAME_SANDBOX, whirlThemeTokens } from "@/lib/html-frame";
 import { useIsDark } from "@/lib/theme";
 
 const INLINE_MIN_HEIGHT = 80;
@@ -255,7 +255,7 @@ export function ReactFrameView({
     <iframe
       ref={frameRef}
       title={title || "FES AI artifact"}
-      sandbox="allow-scripts allow-pointer-lock"
+      sandbox={ARTIFACT_IFRAME_SANDBOX}
       src="/artifact-frame"
       onPointerEnter={grabFocus}
       onPointerLeave={releaseFocus}
