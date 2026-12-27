@@ -71,6 +71,7 @@ import {
   tracedStreamText,
 } from "../braintrust";
 import { captureBackendPerformance } from "../performance";
+import { rejectedKeyProblem } from "../modelKeys/rejection";
 import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
 import {
   chatTurnModel,
@@ -437,6 +438,16 @@ export async function runAssistantTurn(
     return;
   }
   const openRouterApiKey = openRouterKey.apiKey;
+  // What a failed reply says: the add-a-key prompt when OpenRouter refused the
+  // user's own key partway (modelKeys/rejection.ts), else what went wrong.
+  const failureReply = async (error: unknown) => {
+    const problem = await rejectedKeyProblem(ctx, {
+      error,
+      userId,
+      key: openRouterKey,
+    });
+    return problem ? modelKeySentinel(problem) : turnErrorMessage(error);
+  };
   // Web search is optional: without an Exa key a search turn runs without
   // the web instead of failing over a toggle this deployment can't honor.
   // The composer hides the toggle in that case (convex/features.ts), so
@@ -1968,15 +1979,14 @@ export async function runAssistantTurn(
           await runMutation(internal.inference.clearPendingPhases, {
             assistantId: requestInfo.assistantId,
           });
-          await runMutation(internal.inference.setAssistantStatus, {
-            assistantId: requestInfo.assistantId,
-            status: "error",
+          await runMutation(internal.streamWatchdog.failTurnForStream, {
+            streamId,
             content:
               // A reference image that never made it out of storage isn't the
               // provider's fault — say what actually went wrong.
               error instanceof ImageReferenceError
                 ? `Image generation failed: ${error.message}.`
-                : turnErrorMessage(error),
+                : await failureReply(error),
           });
           // Finalize never runs on the error path, so capture the failed
           // generation here — mirroring the chat pipeline's error capture.
@@ -2680,6 +2690,7 @@ export async function runAssistantTurn(
                 runMutation(internal.documents.applyDocumentEdits, {
                   documentId,
                   userId: customerId,
+                  threadId: requestInfo.threadId,
                   edits,
                 }),
               onResult: persistDocument,
@@ -2740,6 +2751,7 @@ export async function runAssistantTurn(
                       runMutation(internal.html.applyHtmlEdits, {
                         htmlId,
                         userId: customerId,
+                        threadId: requestInfo.threadId,
                         edits,
                       }),
                     onResult: async (payload) => {
@@ -3696,12 +3708,11 @@ export async function runAssistantTurn(
         await runMutation(internal.inference.clearPendingPhases, {
           assistantId: requestInfo.assistantId,
         });
-        await runMutation(internal.inference.setAssistantStatus, {
-          assistantId: requestInfo.assistantId,
-          status: "error",
+        await runMutation(internal.streamWatchdog.failTurnForStream, {
+          streamId,
           // Cards already saved on the message stay; only the reply text
           // says what went wrong (turnErrors.ts).
-          content: turnErrorMessage(error),
+          content: await failureReply(error),
         });
         timings.mark("error");
         await captureGeneration({ isError: true });

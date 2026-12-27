@@ -112,6 +112,7 @@ describe("documents", () => {
     const edit = await t.mutation(internal.documents.applyDocumentEdits, {
       documentId,
       userId: "bob",
+      threadId,
       edits: [{ find: "Step one", replace: "Nothing" }],
     });
     expect(edit.applied).toBe(0);
@@ -140,6 +141,13 @@ describe("documents", () => {
       content: "Everything",
       format: "markdown",
     });
+    const edit = await t.mutation(internal.documents.applyDocumentEdits, {
+      documentId,
+      userId: "bob",
+      threadId,
+      edits: [{ find: "Everything", replace: "All of it" }],
+    });
+    expect(edit.applied).toBe(1);
     const doc = await t.run((ctx) => ctx.db.get(documentId));
     expect(doc).toMatchObject({ title: "Final plan", status: "complete" });
   });
@@ -172,6 +180,7 @@ describe("HTML and React artifacts", () => {
     const edit = await t.mutation(internal.html.applyHtmlEdits, {
       htmlId,
       userId: "bob",
+      threadId,
       edits: [{ find: "partial", replace: "x" }],
     });
     expect(edit.applied).toBe(0);
@@ -182,6 +191,25 @@ describe("HTML and React artifacts", () => {
     expect(rows[0]!.title).toBe("");
     expect(await t.run((ctx) => readHtmlBody(ctx, rows[0]!))).toBe("<div>partial");
     expect(await t.run((ctx) => ctx.db.query("artifactBindingCache").collect())).toEqual([]);
+  });
+
+  test("still a member: the same edit goes through", async () => {
+    const t = setup();
+    const { threadId } = await seed(t);
+    const { htmlId } = await t.mutation(internal.html.createStreamingHtml, {
+      threadId,
+      userId: "bob",
+      kind: "full",
+      runtime: "react",
+    });
+    await t.mutation(internal.html.patchHtmlContent, { htmlId, content: "<div>partial" });
+    const edit = await t.mutation(internal.html.applyHtmlEdits, {
+      htmlId,
+      userId: "bob",
+      threadId,
+      edits: [{ find: "partial", replace: "x" }],
+    });
+    expect(edit.applied).toBe(1);
   });
 
   async function streamingInlineReact(t: T) {
