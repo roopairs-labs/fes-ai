@@ -308,7 +308,7 @@ async function requireRoom(
   if (!madeRoom) {
     throw appError(
       "TOO_MANY_INVITES",
-      `This workspace already has ${MAX_OPEN_INVITES} open invites. Revoke some you no longer need, then try again.`,
+      `This workspace already has ${MAX_OPEN_INVITES} open invites. Cancel some you no longer need, then try again.`,
     );
   }
 }
@@ -355,7 +355,7 @@ export async function emailsSpent(ctx: MutationCtx, invite: Doc<"invites">): Pro
 async function requireResendAllowed(ctx: MutationCtx, invite: Doc<"invites">): Promise<void> {
   const [latest] = await emailsTo(ctx, invite);
   if (latest !== undefined && latest > Date.now() - RESEND_WAIT_MS) {
-    throw appError("RATE_LIMITED", "That invite was just sent. Wait a minute, then try again.");
+    throw appError("RATE_LIMITED", "Wait a minute before sending that again.");
   }
   if (await emailsSpent(ctx, invite)) {
     throw appError(
