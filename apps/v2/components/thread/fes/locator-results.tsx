@@ -201,6 +201,7 @@ export function LocatorRow({
               className={ICON_ACTION}
             >
               <IconExternalLink size={16} />
+              <span className="sr-only">Source</span>
             </a>
           )}
         </>
