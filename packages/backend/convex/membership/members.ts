@@ -2,11 +2,11 @@ import { v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
-import { isAccountDeleted } from "./emailVerification";
 import {
   appError,
   displayEmailFor,
   ensureOwnerSeat,
+  isAccountDeleted,
   isPlatformAdminUserId,
   membershipError,
   requireMember,

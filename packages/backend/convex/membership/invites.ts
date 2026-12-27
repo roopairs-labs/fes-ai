@@ -13,6 +13,7 @@ import {
   activateSeat,
   activeMembershipFor,
   appError,
+  isAccountDeleted,
   isPlatformAdminUserId,
   isReservedEmail,
   membershipError,
@@ -83,6 +84,7 @@ async function senderStillMay(
   ctx: { db: QueryCtx["db"] },
   invite: Doc<"invites">,
 ): Promise<boolean> {
+  if (await isAccountDeleted(ctx, invite.invitedBy)) return false;
   if (isPlatformAdminUserId(invite.invitedBy)) return true;
   const seat = await activeMembershipFor(ctx as QueryCtx, invite.invitedBy);
   return seat?.workspaceId === invite.workspaceId && mayInvite(seat.role, invite.role);
