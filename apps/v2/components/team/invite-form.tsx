@@ -14,6 +14,7 @@ import { CopyInviteLink } from "./copy-invite-link";
 import { RolePicker } from "./role-picker";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const cleaned = (email: string) => email.trim().toLowerCase();
 
 type InviteId = Id<"invites">;
 
@@ -33,8 +34,8 @@ export function InviteForm({
   /** Whether invites are emailed. If not, the form hands over a link. */
   emailOn: boolean;
   onCreate: (args: { email: string; role: InviteRole }) => Promise<{ inviteUrl: string }>;
-  /** Both reject when the server refused, after the caller showed why. */
   onResend: (inviteId: InviteId) => Promise<unknown>;
+  /** Rejects when the server refused, after the caller showed why. */
   getLink: (inviteId: InviteId) => Promise<string>;
 }) {
   const [email, setEmail] = useState("");
@@ -42,27 +43,37 @@ export function InviteForm({
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
+  /* A message is about the address it answered, so it goes once that changes.
+     A link stays: it still has to be copied. */
+  const edit = (next: string) => {
+    setEmail(next);
+    setOutcome((said) => (said?.kind === "link" ? said : null));
+  };
+  /** Makes room for the next address, unless it's being typed already. */
+  const finish = (sentTo: string, said: Outcome) => {
+    setEmail((typed) => (cleaned(typed) === sentTo ? "" : typed));
+    setOutcome(said);
+  };
+  const refuse = (error: unknown, fallback: string) =>
+    setOutcome({ kind: "refused", text: teamErrorText(error, fallback) });
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    const clean = email.trim().toLowerCase();
-    if (!EMAIL.test(clean)) {
+    const address = cleaned(email);
+    if (!EMAIL.test(address)) {
       setOutcome({ kind: "refused", text: "Enter a valid email." });
       return;
     }
     setBusy(true);
     setOutcome(null);
     try {
-      const { inviteUrl } = await onCreate({ email: clean, role });
-      setOutcome(emailOn ? { kind: "invited", email: clean } : { kind: "link", url: inviteUrl });
-      setEmail("");
+      const { inviteUrl } = await onCreate({ email: address, role });
+      finish(address, emailOn ? { kind: "invited", email: address } : { kind: "link", url: inviteUrl });
     } catch (error) {
       const open = openInviteFrom(error);
-      setOutcome(
-        open
-          ? { kind: "open", email: clean, ...open }
-          : { kind: "refused", text: teamErrorText(error, "Couldn't create the invite. Try again.") },
-      );
+      if (open) setOutcome({ kind: "open", email: address, ...open });
+      else refuse(error, "Couldn't create the invite. Try again.");
     } finally {
       setBusy(false);
     }
@@ -85,7 +96,7 @@ export function InviteForm({
             type="email"
             placeholder="name@company.com"
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => edit(event.target.value)}
             className="min-w-48 flex-1"
             aria-label="Email"
           />
@@ -103,11 +114,12 @@ export function InviteForm({
               email={outcome.email}
               inviteId={outcome.inviteId}
               emailOn={emailOn}
-              onResend={async (inviteId) => {
-                await onResend(inviteId);
-                setEmail("");
-                setOutcome({ kind: "invited", email: outcome.email });
-              }}
+              onResend={(inviteId) =>
+                void onResend(inviteId).then(
+                  () => finish(outcome.email, { kind: "invited", email: outcome.email }),
+                  (error) => refuse(error, "Couldn't send that invite again. Try again."),
+                )
+              }
               getLink={getLink}
               onBlocked={(url) => setOutcome({ kind: "link", url })}
             />
@@ -135,7 +147,8 @@ function OpenInviteNotice({
   email: string;
   inviteId: InviteId | null;
   emailOn: boolean;
-  onResend: (inviteId: InviteId) => Promise<unknown>;
+  /** Replaces this notice with how it went. */
+  onResend: (inviteId: InviteId) => void;
   getLink: (inviteId: InviteId) => Promise<string>;
   onBlocked: (link: string) => void;
 }) {
@@ -153,7 +166,7 @@ function OpenInviteNotice({
           disabled={busy}
           onClick={() => {
             setBusy(true);
-            void onResend(inviteId).catch(() => setBusy(false));
+            onResend(inviteId);
           }}
         >
           Resend

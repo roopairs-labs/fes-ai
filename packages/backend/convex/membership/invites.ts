@@ -305,7 +305,7 @@ async function requireRoom(
   if (!madeRoom) {
     throw appError(
       "TOO_MANY_INVITES",
-      `This workspace already has ${MAX_OPEN_INVITES} open invites. Revoke some you no longer need, then try again.`,
+      `This workspace already has ${MAX_OPEN_INVITES} open invites. Cancel some you no longer need, then try again.`,
     );
   }
 }

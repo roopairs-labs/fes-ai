@@ -113,23 +113,20 @@ function Members({ role }: { role: TeamRole }) {
   );
 }
 
-/** What the list and the form both do with an open invite. */
-function useOpenInvite() {
-  const resend = useMutation(teamApi.resendInvite);
+/** Makes a link for an open invite. The list and the form both offer one. */
+function useInviteLink() {
   const copyLink = useMutation(teamApi.copyInviteLink);
-  return {
-    resend: (inviteId: Id<"invites">) => resend({ inviteId }).catch(sayAndReject("Couldn't send that invite again.")),
-    getLink: async (inviteId: Id<"invites">) =>
-      (await copyLink({ inviteId }).catch(sayAndReject("Couldn't copy the link."))).inviteUrl,
-  };
+  return async (inviteId: Id<"invites">) =>
+    (await copyLink({ inviteId }).catch(sayAndReject("Couldn't copy the link."))).inviteUrl;
 }
 
 function Invites({ role }: { role: TeamRole }) {
   const invites = useQuery(teamApi.listInvites, {});
   const { inviteEmail } = useDeploymentFeatures();
   const setRole = useMutation(teamApi.setInviteRole);
+  const resend = useMutation(teamApi.resendInvite);
   const cancel = useMutation(teamApi.revokeInvite);
-  const { resend, getLink } = useOpenInvite();
+  const getLink = useInviteLink();
   if (!invites?.length) return null;
   return (
     <InvitedList
@@ -139,7 +136,7 @@ function Invites({ role }: { role: TeamRole }) {
       onSetRole={({ inviteId }, next) =>
         setRole({ inviteId, role: next }).catch(sayAndReject("Couldn't change that role."))
       }
-      onResend={({ inviteId }) => resend(inviteId)}
+      onResend={({ inviteId }) => resend({ inviteId }).catch(sayAndReject("Couldn't send that invite again."))}
       onCancel={({ inviteId }) => cancel({ inviteId }).catch(sayAndReject("Couldn't cancel that invite."))}
       getLink={({ inviteId }) => getLink(inviteId)}
     />
@@ -149,8 +146,16 @@ function Invites({ role }: { role: TeamRole }) {
 function NewInvite() {
   const { inviteEmail } = useDeploymentFeatures();
   const create = useMutation(teamApi.createInvite);
-  const { resend, getLink } = useOpenInvite();
-  return <InviteForm emailOn={inviteEmail} onCreate={create} onResend={resend} getLink={getLink} />;
+  const resend = useMutation(teamApi.resendInvite);
+  const getLink = useInviteLink();
+  return (
+    <InviteForm
+      emailOn={inviteEmail}
+      onCreate={create}
+      onResend={(inviteId) => resend({ inviteId })}
+      getLink={getLink}
+    />
+  );
 }
 
 function Seat({ role, workspaceName, mode }: { role: TeamRole; workspaceName: string; mode: AccessMode }) {
