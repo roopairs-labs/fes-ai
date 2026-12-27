@@ -256,10 +256,15 @@ test("a key is only saved for the address that took it", async () => {
   expect(await installs(t)).toEqual([]);
 });
 
-test.each(["none", "oauth"] as const)("an app with auth mode %s takes no key, so it isn't asked", async (authMode) => {
+test.each([
+  ["none", "headers"],
+  ["oauth", "oauth"],
+] as const)("an app with auth mode %s takes no key, so it isn't asked", async (authMode, saved) => {
   instead = () => new Response(null, { status: 503 });
   const t = setup();
-  expect(await connect(t, await addListing(t, { authMode, authFields: undefined }), {})).toBeNull();
+  expect(await connect(t, await addListing(t, { authMode }), {})).toBeNull();
   expect(asked).toEqual([]);
-  expect((await installs(t))[0]!.lastConnectedAt).toBeUndefined();
+  const [row] = await installs(t);
+  expect(row).toMatchObject({ authMode: saved, headers: [] });
+  expect(row!.lastConnectedAt).toBeUndefined();
 });
