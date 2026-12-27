@@ -377,7 +377,7 @@ export const setOutcome = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { workspaceId, id, expectedActorUserId, expectedSteps, outcome }) => {
-    const actor = await requireMember(ctx, { minRole: "admin" });
+    const actor = await requireMember(ctx, { minRole: PERMISSIONS.orders.setOutcome });
     await requireModule(ctx, actor, "orders", expectedActorUserId);
     const order = await ctx.db.get(id);
     if (!order || actor.workspaceId !== workspaceId || order.workspaceId !== workspaceId)

@@ -132,6 +132,13 @@ const correct =
       workspaceId, id: await order({ status: "shipped", ...RECEIPT, ...SHIPMENT }), expectedActorUserId: "me", changes,
     });
 
+const setOutcome =
+  (outcome: FunctionArgs<typeof procurement.setOutcome>["outcome"], from: Partial<Doc<"purchaseOrders">>): Way =>
+  async ({ me, workspaceId, order }) =>
+    me.mutation(procurement.setOutcome, {
+      workspaceId, id: await order({ ...RECEIPT, ...from }), expectedActorUserId: "me", expectedSteps: 0, outcome,
+    });
+
 const setStatus =
   (status: "contacted" | "submitted", from: Partial<Doc<"serviceRequests">>): Way =>
   async ({ me, serviceRequest }) =>
@@ -190,6 +197,13 @@ const WAYS: Ways = {
       "the order number": correct({ orderNumber: { from: "HD-1", to: "HD-2" } }),
       "a total within the limit": correct({ totalCents: { from: 4000, to: 4500 } }),
       "the tracking": correct({ carrier: { from: "UPS", to: "FedEx" }, trackingNumber: { from: "1Z999", to: "9999" } }),
+    },
+    setOutcome: {
+      "a placed order, cancelled": setOutcome("cancelled", { status: "ordered" }),
+      "a shipped order, lost": setOutcome("lost", { status: "shipped", ...SHIPMENT }),
+      "a delivered order, refunded": setOutcome("refunded", { status: "delivered" }),
+      "a closed order, back in progress": setOutcome("in_progress", { status: "cancelled" }),
+      "their own request": setOutcome("cancelled", { status: "ordered", requestedBy: "me", buyerId: "me" }),
     },
     reconcile: {
       "a stuck checkout, not placed": async ({ me, workspaceId, order }) =>
