@@ -26,6 +26,7 @@ describe("a message that asks for a product", () => {
     ["I can't find a knob for my Garland range anywhere", "knob for my Garland range"],
     ["Help me find the right igniter for a Southbend oven", "right igniter for a Southbend oven"],
     ["Find a Robot Coupe R2N", "Robot Coupe R2N"],
+    ["find a fryer basket 🙏", "fryer basket"],
     ["find part number 00-719321", "part number 00-719321"],
     // Needing.
     ["Need a door gasket for a True T-49", "door gasket for a True T-49"],
@@ -56,6 +57,7 @@ describe("a message that asks for a product", () => {
       " for Maria's kitchen",
       " under $200",
       " because ours broke",
+      " - need it today",
       " and tell me how to install it",
       " and a technician to fit it",
       ", I'm in 75201",
@@ -111,6 +113,8 @@ describe("a message that doesn't", () => {
     ["How much is the thermostat?"],
     ["Order the gasket for me"],
     ["I need help with my fryer"],
+    ["I need help choosing a fryer"],
+    ["I need a table comparing fryers"],
     ["Find work order 123456"],
     // Only a mention.
     ["The thermostat on my Vulcan fryer is broken"],
