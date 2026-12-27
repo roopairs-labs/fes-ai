@@ -124,7 +124,7 @@ export async function requestTitleFromModel({
     if (!allowed) return null;
   }
 
-  const trimmedPrompt = prompt.trim();
+  const trimmedPrompt = wholeText(prompt.trim());
   if (!trimmedPrompt) return null;
   if (!(await access.allowed())) return null;
 
