@@ -109,12 +109,16 @@ function asString(value: unknown): string | undefined {
 const withoutLastSlash = (text: string) => text.replace(/\/$/, "");
 
 /** Whether the resource a server names takes in the address the person saved:
- *  the same origin, and the saved path or a parent of it. */
+ *  the same origin, and the saved path or a parent of it. It's sent on as
+ *  written, so a user name, a password or a `#` rules it out. */
 function covers(resource: string, saved: URL): boolean {
   try {
     const named = new URL(resource);
     return (
       named.origin === saved.origin &&
+      !named.username &&
+      !named.password &&
+      !resource.includes("#") &&
       `${withoutLastSlash(saved.pathname)}/`.startsWith(`${withoutLastSlash(named.pathname)}/`)
     );
   } catch {

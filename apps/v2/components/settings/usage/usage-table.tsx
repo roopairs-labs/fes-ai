@@ -25,7 +25,8 @@ import {
 } from "@/lib/usage-data";
 import { SettingsCard } from "../settings-rows";
 
-const COLS =
+const COLS = "grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_4.5rem] items-center gap-3";
+const BILLED_COLS =
   "grid grid-cols-[minmax(0,6.5rem)_5.5rem_minmax(0,1fr)_5.5rem_5rem] items-center gap-3";
 
 const COLLAPSED_ROWS = 25;
@@ -53,8 +54,16 @@ function TokenTip({ breakdown }: { breakdown: TokenBreakdown }) {
 
 /* Every request that cost anything, newest first. Cost speaks the user's
    currency: share of the plan pool, "1 message" on the free tier, or real
-   dollars when the extra-usage bucket picked up the tab. */
-export function UsageTable({ rows }: { rows: UsageRow[] | undefined }) {
+   dollars when the extra-usage bucket picked up the tab. Without plans
+   (`billed` false) nothing is charged, so the type and cost columns go. */
+export function UsageTable({
+  rows,
+  billed,
+}: {
+  rows: UsageRow[] | undefined;
+  billed: boolean;
+}) {
+  const cols = billed ? BILLED_COLS : COLS;
   const { customer } = useCustomer();
   const lookupModel = useUsageModelLookup();
   const [showAll, setShowAll] = useState(false);
@@ -68,6 +77,7 @@ export function UsageTable({ rows }: { rows: UsageRow[] | undefined }) {
 
   const costLabel = (row: UsageRow): string => {
     if (row.extraUsageCost > 0) return formatUsdFine(row.extraUsageCost);
+    if (!customer) return "–";
     if (!paid) return "1 message";
     if (includedUsd > 0)
       return formatPlanPct((rowPlanCost(row) / includedUsd) * 100);
@@ -79,24 +89,24 @@ export function UsageTable({ rows }: { rows: UsageRow[] | undefined }) {
   return (
     <SettingsCard>
       <div
-        className={`${COLS} px-4 py-2.5 text-[13px] font-medium text-muted-foreground`}
+        className={`${cols} px-4 py-2.5 text-[13px] font-medium text-muted-foreground`}
       >
         <span>Date</span>
-        <span>Type</span>
+        {billed && <span>Type</span>}
         <span>Model</span>
         <span className="text-right">Tokens</span>
-        <span className="text-right">Cost</span>
+        {billed && <span className="text-right">Cost</span>}
       </div>
 
       {rows === undefined ? (
         <ul className="divide-y divide-border">
           {Array.from({ length: 5 }, (_, index) => (
-            <li key={index} className={`${COLS} px-4 py-3`}>
+            <li key={index} className={`${cols} px-4 py-3`}>
               <Skeleton className="h-3 w-20" />
-              <Skeleton className="h-3 w-14" />
-              <Skeleton className="h-3 w-32" />
+              {billed && <Skeleton className="h-3 w-14" />}
+              <Skeleton className="h-3 w-full max-w-32" />
               <Skeleton className="h-3 w-12 justify-self-end" />
-              <Skeleton className="h-3 w-10 justify-self-end" />
+              {billed && <Skeleton className="h-3 w-10 justify-self-end" />}
             </li>
           ))}
         </ul>
@@ -112,13 +122,15 @@ export function UsageTable({ rows }: { rows: UsageRow[] | undefined }) {
               const breakdown = rowTokens(row);
               const extra = row.extraUsageCost > 0;
               return (
-                <li key={row.id} className={`${COLS} px-4 py-2.5`}>
+                <li key={row.id} className={`${cols} px-4 py-2.5`}>
                   <span className="truncate text-[13px] tabular-nums text-muted-foreground">
                     {formatRowDate(row.createdAt)}
                   </span>
-                  <span className="truncate text-[13px] text-muted-foreground">
-                    {extra ? "Extra usage" : "Included"}
-                  </span>
+                  {billed && (
+                    <span className="truncate text-[13px] text-muted-foreground">
+                      {extra ? "Extra usage" : "Included"}
+                    </span>
+                  )}
                   <span className="flex min-w-0 items-center gap-2 text-[13px] font-medium">
                     <ModelGlyph
                       model={model}
@@ -145,9 +157,11 @@ export function UsageTable({ rows }: { rows: UsageRow[] | undefined }) {
                       –
                     </span>
                   )}
-                  <span className="text-right text-[13px] font-medium tabular-nums">
-                    {costLabel(row)}
-                  </span>
+                  {billed && (
+                    <span className="text-right text-[13px] font-medium tabular-nums">
+                      {costLabel(row)}
+                    </span>
+                  )}
                 </li>
               );
             })}
