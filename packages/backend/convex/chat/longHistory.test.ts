@@ -119,6 +119,18 @@ describe("a chat too long to send whole", () => {
     expect(text).not.toContain("check the fan motor");
   });
 
+  // The two put the emojis one character apart, so a cut by length splits one.
+  test.each(["", "x"])("a cut never leaves half an emoji, which Convex refuses (after %j)", async (start) => {
+    const t = setup();
+    await chat(t, [question("what does this say?", file("log.txt", start + "🔧".repeat(250_000)))], "Basic");
+
+    const text = await sent(t);
+
+    expect(text).toContain("cut here");
+    // JSON writes half of one as an escape, and a whole one as it is.
+    expect(text).not.toMatch(/\\ud[89a-f]/);
+  });
+
   test("a file with no room left is still named", async () => {
     const t = setup();
     await chat(t, [question("compare these", file("a.csv", numbers(500_000)), file("b.csv", numbers(400_000)))], "Basic");

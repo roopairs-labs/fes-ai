@@ -44,8 +44,8 @@ export function roomForChat(modelKey: ModelKey, contextLength?: number): number 
 
 /** About what a model counts as one token. Characters alone won't do: a token
  *  holds four of ordinary prose, and one and a half of a spreadsheet full of
- *  numbers. */
-const TOKEN = /[a-z]{1,6}|\d{1,3}|[^\sa-z\d]/gi;
+ *  numbers. An emoji is two characters, and `u` keeps them together. */
+const TOKEN = /[a-z]{1,6}|\d{1,3}|[^\sa-z\d]/giu;
 
 export function estimateTokens(text: string): number {
   let tokens = 0;
