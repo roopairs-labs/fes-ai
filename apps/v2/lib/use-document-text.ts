@@ -1,0 +1,70 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useAutosave } from "./use-autosave";
+
+/**
+ * The text a document's editor shows, and the saving of what is typed into it.
+ *
+ * The server's copy is shown on load, on every streaming tick, and when FES AI
+ * revises the document. It never replaces typing that is still being saved:
+ * the server answers for an earlier moment, so letters typed since would go.
+ */
+export function useDocumentText({
+  content,
+  streaming,
+  save,
+  onLost,
+}: {
+  /** The server's copy, or undefined while it loads. */
+  content: string | undefined;
+  streaming: boolean;
+  save: (text: string) => Promise<unknown>;
+  onLost: () => void;
+}) {
+  const { change, hasUnsaved, saves, failed, retry } = useAutosave(save, onLost);
+  const [text, setText] = useState<string | null>(null);
+  /* Tells the editor to flash the changed region on the *next* swap. On
+     only for genuine FES AI revisions, never during streaming or the swap
+     that lands the final body. */
+  const [highlightEdits, setHighlightEdits] = useState(false);
+  const serverText = useRef("");
+  const lastTyped = useRef<string | null>(null);
+  const wasStreaming = useRef(false);
+
+  useEffect(() => {
+    if (content === undefined) return;
+    if (text === null) {
+      setText(content);
+      serverText.current = content;
+      wasStreaming.current = streaming;
+      return;
+    }
+    const justFinishedStreaming = wasStreaming.current && !streaming;
+    wasStreaming.current = streaming;
+    if (content === serverText.current) return;
+    if (streaming) {
+      /* Mirror the body as it streams in; no flash, follow the tail. */
+      serverText.current = content;
+      setHighlightEdits(false);
+      setText(content);
+      return;
+    }
+    /* Looked at again once that typing is saved (`saves`). */
+    if (hasUnsaved()) return;
+    serverText.current = content;
+    if (content === lastTyped.current) return;
+    /* FES AI revised it, so show that and flash the changed region, unless
+       this swap is just the stream settling. */
+    lastTyped.current = null;
+    setHighlightEdits(!justFinishedStreaming);
+    setText(content);
+  }, [content, text, streaming, hasUnsaved, saves]);
+
+  const edit = (next: string) => {
+    lastTyped.current = next;
+    change(next, serverText.current);
+  };
+
+  return { text, setText, highlightEdits, edit, failed, retry };
+}
