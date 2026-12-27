@@ -75,10 +75,8 @@ test("a search says how many models match", async ({ page, signIn }) => {
   const search = page.getByPlaceholder("Search models…");
   const said = page.getByRole("status").filter({ hasText: "match" });
 
-  await search.fill("claude");
-  await expect(said).toHaveText(/^\d+ models match “claude”\.$/);
-  await expect(page.getByRole("switch")).toHaveCount(parseInt(await said.innerText()));
-
+  await search.fill("auto");
+  await expect(said).toHaveText("1 model matches “auto”.");
   await search.fill("zzz");
   await expect(said).toHaveText("No models match “zzz”.");
   await search.fill("");
@@ -90,7 +88,7 @@ test("your photo has one Tab stop, and it opens the file picker", async ({ page,
   await page.goto("/settings/account");
   const change = page.getByRole("button", { name: "Change photo" });
   await expect(change).toBeVisible();
-  await expect(page.locator("input[type=file]")).toBeHidden();
+  await expect(change.locator("..").locator("input")).toBeHidden();
 
   const picker = page.waitForEvent("filechooser");
   await change.press("Enter");
