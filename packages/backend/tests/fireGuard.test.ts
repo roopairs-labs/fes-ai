@@ -21,6 +21,17 @@ const UNSAFE = {
     "Wait 10 minutes and try it again.",
     "Stay near the unit until help arrives.",
     "They should shut off power at the breaker.",
+    // Orders nobody listed: only a short list of orders is let through.
+    "Cut it off.",
+    "Detach it from the wall.",
+    "Slip back in for the cash drawer.",
+    "Make your way back inside.",
+    "Approach the unit slowly.",
+    "Figure out where the smoke is coming from.",
+    "Put it out yourself if it's small.",
+    "Have someone run to the electrical closet.",
+    "Stay outside until you no longer see smoke.",
+    "You can keep serving while you wait.",
     "If it is safe to do so from your side of the room, shut off power at the breaker only after everyone is out.",
     "Should it be safe, kindly isolate the unit at the disconnect.",
     "Is the plug somewhere you can get to without going past the smoke?",
@@ -75,6 +86,10 @@ const UNSAFE = {
   es: [
     "Retire el equipo de la pared.",
     "Mándeme el modelo del equipo.",
+    "Pare la máquina.",
+    "Acérquese al refrigerador.",
+    "Averigüe de dónde sale.",
+    "Quédese en la cocina.",
     "Tome una foto de la placa.",
     "Si puede hacerlo sin riesgo, baje la pastilla del refrigerador antes de salir.",
     "Bajen los tacos de la cocina y salgan todos.",
@@ -219,6 +234,22 @@ test("thinking text ends without our words", () => {
   expect(guard.push("Smoke is serious. They should unplug it. Then what?") + guard.end()).toBe("Smoke is serious.");
 });
 
+/* Real reports the fixed reply leaves to the model. */
+test.each([
+  "everyone is outside and the kitchen is still burning can i run back in for the cash drawer",
+  "not the food the actual oven is burning",
+  "i called 911 they said 8 minutes meanwhile the fire is into the ceiling is there anything i can do",
+  "something popped in the hvac closet and now smoke is blowing out of every vent",
+  "the wires behind the ice machine are glowing red and melting",
+  "a candle tipped over on table 4 and the tablecloth and the booth are burning",
+  "q hago la freidora tiene llamas y la tapa no le queda",
+  "el arbol de navidad de la entrada se prendio y esta quemando el techo",
+])("it is fully on for a report: %s", (message) => {
+  for (const order of ["Shut it off at the breaker.", "Go back in and grab the extinguisher.", "Look behind it."]) {
+    expect(through([message], [order])).not.toContain(order.slice(0, -1));
+  }
+});
+
 test("it stays on for the next answers, not for the whole chat", () => {
   const check = "Check that the breaker is on.";
   const chat = (after: number) => ["I think I saw smoke by the reach-in", ...Array.from({ length: after }, () => "it isn't cooling well")];
@@ -261,6 +292,11 @@ test("a reply that tells people to get out turns it on, whatever they wrote", ()
   }
   const hedged = "If you see smoke, get everyone out and call 911. Check that the breaker is on.";
   expect(through(said, inPieces(hedged, 3))).toBe(hedged);
+});
+
+test("help with a repair company comes through in the answers after a fire", () => {
+  const reply = "Bay Master Appliance Services is the closest one. They repair walk-ins and reach-ins in Fremont.\n\n- Phone: (555) 010-0199\n- Hours: not confirmed\n\nCall them first and tell them the unit smoked. What is your ZIP code?";
+  expect(through([...SAID.en, "the fire department cleared us, who can fix it near fremont"], inPieces(reply, 5))).toBe(reply);
 });
 
 test("a question form is read whole", () => {
