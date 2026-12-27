@@ -80,6 +80,7 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_AUDIENCE_ID` | Optional | Unset | Only if sign-up sync or the Platinum invite email is wanted |
 | `CLERK_WEBHOOK_SECRET` | Required for enrollment, secret | Separate development endpoint | Production Clerk signing secret for `/api/clerk-webhook`; independent of Resend. Never put the Clerk backend API key on Convex. |
 | `FES_ACCESS_MODE` | Required operationally | `invite_only` for access tests | `invite_only`; do not use public as a rollback |
+| `FES_UPLOAD_REFERENCE_DELETES` | Leave unset | Unset | Unset. `off` only while files people still need are being deleted: [Upload fallback](convex-standard.md#upload-fallback-turn-file-deletes-off) |
 | `FES_PLATFORM_ADMIN_USER_IDS` | Required for approval | Dedicated test subjects | Verified operator Clerk subject IDs, comma separated. Not emails. |
 | `VERCEL_WEBHOOK_SECRET` | Optional, secret | Unset | Vercel deploy webhook to `https://<prod-name>.convex.site/api/deploy-hook` (tells open tabs a new version shipped) |
 

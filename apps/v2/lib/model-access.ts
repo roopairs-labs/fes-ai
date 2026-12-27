@@ -89,7 +89,9 @@ export function useModelAccess(): ModelAccess {
     return () => cancelAnimationFrame(id);
   }, []);
 
-  const live = useQuery(api.models.tierAccess);
+  /* Members only on the invite-only site: asked signed out, the refusal
+     throws into the render and takes a public page like /about down. */
+  const live = useQuery(api.models.tierAccess, isAuthenticated ? {} : "skip");
 
   useEffect(() => {
     if (!live) return;
