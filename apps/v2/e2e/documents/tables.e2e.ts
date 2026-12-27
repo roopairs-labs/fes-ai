@@ -2,7 +2,7 @@ import { expect, test } from "../support/fixtures";
 
 const LOG = "Cooler log\n\n| Unit | Temp |\n| --- | --- |\n| Cooler 1 | 38 F |\n\nEnd of log.";
 const SHEET = "<table><tr><td>Site</td><td>Hours</td></tr><tr><td>Oakland</td><td>41</td></tr></table>";
-const CELLS = ["Fremont", "", "Unit", "Temp", "Cooler 1 checked at noon", "38 F", "Site", "Hours", "Oakland", "41"];
+const CELLS = ["Fremont", "", "Unit", "Temp", "Cooler 1, by the door checked at noon", "38 F", "Site", "Hours", "Oakland", "41"];
 
 test("a document keeps its tables after they're edited", async ({ browserName, page, setReply, signIn }) => {
   const question = `Start a temperature sheet for ${browserName}.`;
@@ -23,8 +23,12 @@ test("a document keeps its tables after they're edited", async ({ browserName, p
   const cells = editor.locator("th, td");
   await expect(cells).toHaveCount(4);
 
+  /* The editor learns where a click put the caret a few frames later, and at
+     once when something is typed. So something is typed before each key or
+     paste that the editor handles itself. */
   await editor.getByText("Cooler 1").click();
   await page.keyboard.press("End");
+  await page.keyboard.type(", by the door");
   await page.keyboard.press("Enter");
   await page.keyboard.type("checked at noon");
 
@@ -34,6 +38,8 @@ test("a document keeps its tables after they're edited", async ({ browserName, p
   await page.keyboard.type("Fremont");
 
   await editor.getByText("End of log.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Hours by site:");
   await editor.evaluate((element, html) => {
     const clipboardData = new DataTransfer();
     clipboardData.setData("text/html", html);
