@@ -53,9 +53,10 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "agents.ts": { tag: "RESOURCE", compare: 3 }, // the caller's own agents
 
   // The caller's own sidebar and incognito purge.
-  // compare 7: listFolderPage (folder owner; each row's owner),
+  // compare 8: listFolderPage (folder owner; each row's owner),
   //   getForCurrentUser, existsForCurrentUser, getManyForCurrentUser,
-  //   setFolder (folder owner), purgeIncognito.
+  //   setFolder (folder owner), purgeIncognito, forkSharedThread (whether the
+  //   copied words are the reader's own; it grants nothing).
   // threadUserId 5: the five thread rows among those (listFolderPage rows,
   //   getForCurrentUser, existsForCurrentUser, getManyForCurrentUser,
   //   purgeIncognito).
@@ -65,7 +66,7 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   // only on purpose while the flag is off; it must be routed through the
   // read helper (decideThreadAccess "read") before activation (design doc,
   // section 4.2).
-  "threads.ts": { tag: "OWNER", compare: 7, threadUserId: 5, threadsByUser: 6 },
+  "threads.ts": { tag: "OWNER", compare: 8, threadUserId: 5, threadsByUser: 6 },
   "messageQueue.ts": { tag: "OWNER", compare: 2 }, // + a repeated enqueue matches only the caller's own queued row (clientSendId)
   "lockedThreads.ts": { tag: "OWNER", compare: 3, threadUserId: 3 }, // +1 turnStillAllowed: a locked turn re-checks its owner mid-stream
   "userMemory.ts": { tag: "OWNER", compare: 1, threadUserId: 1 },

@@ -51,6 +51,7 @@ import { generateThreadTitleForPrompt } from "./inference/titles";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
 import { documentShareLink, visualShareLink } from "./shareLinks";
+import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import { isComposioReady } from "./connectors/state";
 import {
   findRuntimeCustomSkill,
@@ -445,7 +446,7 @@ export const getRequestForStream = internalQuery({
     };
 
     let pendingEvents: string[] = [];
-    for (const message of hydratedHistory) {
+    for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks })) {
       if (message.role === "assistant") {
         pendingEvents.push(...assistantHistoryEvents(message, { shareLinks }));
         const prose = message.content.trim();
@@ -582,7 +583,8 @@ export const getRequestForStream = internalQuery({
         userImages: latestUserImages,
         lastGeneratedImage,
       },
-      memoryEnabled: memorySettings?.enabled ?? true,
+      // Another person's question must not be saved as something the user said.
+      memoryEnabled: (memorySettings?.enabled ?? true) && !lastUserMessage?.fromSharedChat,
       agent,
       mcpServers,
       installedSkills,

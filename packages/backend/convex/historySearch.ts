@@ -64,7 +64,8 @@ function buildExcerpt(
  * thread is excluded (the model already has it in context). Incognito threads
  * never surface — they're ephemeral by contract — and neither do locked ones:
  * their rows are ciphertext, so BM25 can't match them and an excerpt would be
- * base64 even if it did.
+ * base64 even if it did. Messages copied from a shared chat are left out too:
+ * the user didn't write them.
  */
 export const searchMessages = internalQuery({
   args: {
@@ -78,6 +79,8 @@ export const searchMessages = internalQuery({
       .withSearchIndex("search_content", (q) =>
         q.search("content", query).eq("userId", userId),
       )
+      // Another person's words, copied in when the user continued their chat.
+      .filter((q) => q.neq(q.field("fromSharedChat"), true))
       .take(RAW_HITS);
 
     const threadCache = new Map<Id<"threads">, Doc<"threads"> | null>();
