@@ -2,11 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { makeFunctionReference, paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 
+import { components } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../../convex/_generated/server";
 import { isPlatformAdminUserId, requireMember } from "../../convex/membership/guard";
 import { controlProblem, intrusions, type Case } from "./lib/cases";
 import { applySettings } from "./lib/world";
+import { chats } from "./areas/chats";
 import { orders } from "./areas/orders";
 
 /* The suite is worth trusting only if it finds a hole that is there. These
@@ -14,6 +16,7 @@ import { orders } from "./areas/orders";
    of the others lacks one check. */
 
 const args = { id: v.id("purchaseOrders") };
+const file = { storageId: v.id("_storage") };
 const refused = (message = "Order not found.") => new ConvexError(message);
 
 async function ownOrder(ctx: QueryCtx | MutationCtx, id: Id<"purchaseOrders">) {
@@ -115,16 +118,37 @@ const functions = {
         .paginate(paginationOpts);
     },
   }),
+
+  opensAnyFile: query({ args: file, handler: (ctx, { storageId }) => ctx.storage.getUrl(storageId) }),
+  deletesAnyFile: mutation({
+    args: file,
+    handler: async (ctx, { storageId }) => {
+      if (await ctx.storage.getUrl(storageId)) await ctx.storage.delete(storageId);
+    },
+  }),
+  readsAnyReply: query({
+    args: { streamId: v.string() },
+    handler: (ctx, { streamId }) => ctx.runQuery(components.persistentTextStreaming.lib.getStreamText, { streamId }),
+  }),
 };
 
-const setup = { areas: [orders], planted: { "/convex/planted.ts": async () => functions } };
+const planted = { "/convex/planted.ts": async () => functions };
+const setup = { areas: [orders], planted };
+const chatSetup = { areas: [chats], planted };
+
+/** What a planted function is sent, when it is not an order's id. */
+const sent: Partial<Record<keyof typeof functions, Case["args"]>> = {
+  trustsLaterPages: ({ workspaceId }) => ({ workspaceId, paginationOpts: { numItems: 10, cursor: null } }),
+  opensAnyFile: ({ picture }) => ({ storageId: picture }),
+  deletesAnyFile: ({ picture }) => ({ storageId: picture }),
+  readsAnyReply: ({ streamId }) => ({ streamId }),
+};
 
 const calling = (name: keyof typeof functions): Case => ({
   name,
   kind: "isMutation" in functions[name] ? "mutation" : "query",
   fn: makeFunctionReference(`planted:${name}`),
-  args: ({ requested, workspaceId }) =>
-    name === "trustsLaterPages" ? { workspaceId, paginationOpts: { numItems: 10, cursor: null } } : { id: requested },
+  args: sent[name] ?? (({ requested }) => ({ id: requested })),
 });
 
 describe("the isolation suite", () => {
@@ -144,6 +168,16 @@ describe("the isolation suite", () => {
     ["trustsLaterPages", "Beta's owner, with Acme's workspaceId and paginationOpts: can tell Acme exists"],
   ] as const)("finds the hole in %s", async (name, problem) => {
     const [first] = await intrusions(setup, orders, calling(name));
+    expect(first).toStartWith(problem);
+  });
+
+  // Kept outside the app's own tables.
+  test.each([
+    ["opensAnyFile", "Beta's owner, with Acme's storageId: can tell Acme exists"],
+    ["deletesAnyFile", "Beta's owner, with Acme's storageId: changed Acme's rows"],
+    ["readsAnyReply", "Beta's owner, with Acme's streamId: can tell Acme exists"],
+  ] as const)("finds the hole in %s", async (name, problem) => {
+    const [first] = await intrusions(chatSetup, chats, calling(name));
     expect(first).toStartWith(problem);
   });
 
