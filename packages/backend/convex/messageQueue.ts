@@ -468,8 +468,10 @@ export function failedQueuedUserRow(
     ...stub(attachment),
     skippedReason: failure.reply,
   }));
+  // Cut short, the text isn't just what the person typed any more.
+  const { typed: _typed, ...unmarked } = row;
   for (const attachments of [links, stubs, []]) {
-    const shell = { ...row, attachments, content: SHORTENED_NOTE };
+    const shell = { ...unmarked, attachments, content: SHORTENED_NOTE };
     // Room left for the body, in UTF-8 bytes.
     const room = MAX_DOCUMENT_BYTES - messageRowBytes(shell);
     if (room < 0) continue;
@@ -479,7 +481,7 @@ export function failedQueuedUserRow(
     const shortened = { ...shell, content: kept + SHORTENED_NOTE };
     if (copiedRowFits(shortened)) return shortened;
   }
-  return { ...row, attachments: [], content: SHORTENED_NOTE.trim() };
+  return { ...unmarked, attachments: [], content: SHORTENED_NOTE.trim() };
 }
 
 /** The failed reply for a queued turn: always small, and if a reason were
