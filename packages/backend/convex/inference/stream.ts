@@ -96,7 +96,7 @@ import {
   type HtmlPhasePayload,
 } from "./html";
 import { createReactArtifactTool } from "./reactArtifact";
-import type { ArtifactBinding } from "../validators";
+import type { ArtifactBinding, MessagePhase } from "../validators";
 import { createGenerateImageTool } from "./generateImage";
 import {
   ASK_QUESTION_TOOL_NAME,
@@ -1580,12 +1580,12 @@ export async function runAssistantTurn(
         }
       >();
       const toolStarts = createToolStarts();
-      // HTML creates whose execute() already finalized. The trailing
-      // `tool-call` stream part often arrives AFTER execute finished (the part
-      // loop lags behind on awaited mutations), and finalize deletes the map
-      // entry — without this guard that late part reopened the stream, adding
-      // a second pending phase (a stray "working" card until turn end) and an
-      // orphaned row. Mirrors the doc path's finishedDocCreates.
+      // The phase each tool call opened, to take it off if the call is refused.
+      const openedPhases = new Map<string, MessagePhase>();
+      // HTML creates that are finalized, so nothing opens one again. Finalize
+      // deletes the map entry, and reopening it would add a second pending
+      // phase (a stray "working" card until turn end) and an orphaned row.
+      // Mirrors the doc path's finishedDocCreates.
       const finishedHtmlCreates = new Set<string>();
 
       const flushHtmlStream = async (s: HtmlStream) => {
@@ -2654,6 +2654,9 @@ export async function runAssistantTurn(
               units: resolveWeatherUnits(ctxUnitsSystem, ctxLocale),
               locale: ctxLocale,
               onResult: persistWeather,
+              onNoResult: async () => {
+                await runMutation(internal.inference.dropLastPendingWeather, attempt);
+              },
             }),
             ...fesTools,
             [LOCATOR_TOOL_NAME]: locatorTool,
@@ -2836,17 +2839,7 @@ export async function runAssistantTurn(
                         threadId: requestInfo.threadId,
                         edits,
                       }),
-                    onResult: async (payload) => {
-                      await persistHtml(payload);
-                      // The pending phase opened on tool-input-start can commit
-                      // AFTER the result for a tiny input, leaving a stray
-                      // working card; sweep it (a no-op when finalize already
-                      // consumed the phase).
-                      await runMutation(
-                        internal.inference.dropPendingHtmlPhase,
-                        { ...attempt, op: "edit" },
-                      );
-                    },
+                    onResult: persistHtml,
                     onNoChange: async () => {
                       await runMutation(
                         internal.inference.dropPendingHtmlPhase,
@@ -3236,11 +3229,7 @@ export async function runAssistantTurn(
                               contentOffset: text.length,
                               pending: true,
                             })
-                          : // editHtml's input is tiny, so execute() can finish
-                            // before this add commits; the onResult sweep in the
-                            // tool wiring (and clearPendingPhases at turn end)
-                            // drops the stray phase when that happens.
-                            part.toolName === "editHtml"
+                          : part.toolName === "editHtml"
                             ? ({
                                 kind: "html" as const,
                                 op: "edit" as const,
@@ -3261,6 +3250,7 @@ export async function runAssistantTurn(
                                   })
                                 : null;
               if (toolPhase) {
+                openedPhases.set(part.id, toolPhase);
                 await runMutation(internal.inference.addAssistantPhase, {
                   ...attempt,
                   phase: toolPhase,
@@ -3538,6 +3528,14 @@ export async function runAssistantTurn(
                     contentOffset: text.length,
                   },
                 );
+                break;
+              }
+              const opened = openedPhases.get(part.toolCallId);
+              if (opened) {
+                await runMutation(internal.inference.dropPendingToolPhase, {
+                  ...attempt,
+                  opened,
+                });
               }
               break;
             }
