@@ -120,8 +120,8 @@ export type FreeCapReason = "user" | "global";
 
 export type FreeCapDecision = { ok: true } | { ok: false; reason: FreeCapReason };
 
-/** The user's own cap is checked first: "come back tomorrow" is the answer
- *  they can act on either way. */
+/** The user's own cap is checked first: it is the one they can plan around,
+ *  and both reset at the same moment. */
 export function decideFreeCap({
   userUsed,
   globalUsed,
@@ -140,7 +140,7 @@ export function decideFreeCap({
 
 /* Smuggled through an errored assistant message's content like the other
    sentinels (modelKeys/resolve.ts). The web app (lib/messages.ts) reads it
-   and shows the come-back-tomorrow banner with a button to Settings > Models. */
+   and says when the count resets, with a button to Settings > Models. */
 export const FREE_CAP_SENTINEL_PREFIX = "__FREE_CAP__:";
 
 export function freeCapSentinel(reason: FreeCapReason): string {
