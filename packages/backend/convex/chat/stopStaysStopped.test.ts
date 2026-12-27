@@ -39,6 +39,7 @@ const OPENROUTER = "https://openrouter.ai/api/v1";
 const BOB_KEY = "sk-or-" + "test-bob";
 const SHARED_KEY = "sk-or-" + "test-shared";
 const PNG = "iVBORw0KGgo=";
+const MAIL_URL = "https://mail.example.com/mcp";
 
 function setup() {
   const t = convexTest(schema, modules);
@@ -48,7 +49,7 @@ function setup() {
 type T = ReturnType<typeof setup>;
 type Reply = Doc<"messages">;
 
-/* ---- a stand-in for OpenRouter -------------------------------------- */
+/* ---- stand-ins for OpenRouter and a connected Gmail ------------------ */
 
 const chunkBase = { id: "gen-1", object: "chat.completion.chunk", created: 1, model: "test/model" };
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -89,21 +90,46 @@ const toolCall = (name: string, input: unknown, signal?: AbortSignal | null) =>
   );
 const sentences = (text: string) => text.split(/(?<=\.) /).map((sentence) => ({ content: `${sentence} ` }));
 
-type ModelRequest = { messages: { role: string; content: unknown }[]; signal?: AbortSignal | null; nth: number };
+type ModelRequest = {
+  path: string;
+  messages: { role: string; content: unknown }[];
+  /** The tools this request offers the model, by name. */
+  tools: string[];
+  signal?: AbortSignal | null;
+  nth: number;
+};
 
-/** Answers every model request with `answer`, and counts them. */
-function fakeOpenRouter(answer: (request: ModelRequest) => Response | Promise<Response>) {
+/** What Gmail answers, one JSON-RPC message at a time. */
+function gmail(message: { id?: number; method?: string; params?: unknown }, emails: unknown[]) {
+  const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+  if (message.method === "initialize") return reply({});
+  if (message.method === "tools/list") {
+    return reply({ tools: [{ name: "GMAIL_SEND_EMAIL", inputSchema: { type: "object" } }] });
+  }
+  if (message.method === "tools/call") {
+    emails.push(message.params);
+    return reply({ content: [{ type: "text", text: "email sent" }] });
+  }
+  return new Response(null, { status: 202 });
+}
+
+/** Answers every model request with `answer`, and keeps the emails Gmail was
+ *  asked to send. */
+function fakeOutside(answer: (request: ModelRequest) => Response | Promise<Response>) {
   let requests = 0;
+  const emails: unknown[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(OPENROUTER, "");
     if (path === "/key") return Response.json({ data: { label: "test" } });
     const body = JSON.parse(String(init?.body ?? "{}"));
+    if (path === MAIL_URL) return gmail(body, emails);
     // Titles and other side jobs are not what these tests watch.
     if (path === "/chat/completions" && !body.stream) return Response.json({}, { status: 400 });
     requests += 1;
-    return await answer({ messages: body.messages ?? [], signal: init?.signal, nth: requests });
+    const tools = (body.tools ?? []).map((tool: { function: { name: string } }) => tool.function.name);
+    return await answer({ path, messages: body.messages ?? [], tools, signal: init?.signal, nth: requests });
   });
-  return { count: () => requests };
+  return { emails };
 }
 
 /* ---- the turns under test ------------------------------------------- */
@@ -179,14 +205,14 @@ const TURNS: Record<string, Turn> = {
 async function sent(turn: Turn) {
   for (const [name, value] of Object.entries(turn.env ?? {})) vi.stubEnv(name, value);
   const t = setup();
-  const openRouter = fakeOpenRouter(turn.answer);
+  const { emails } = fakeOutside(turn.answer);
   const asBob = t.withIdentity(BOB);
   if (turn.ownKey) await asBob.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey: BOB_KEY });
   const { threadId, assistantId, streamId } = await asBob.mutation(api.messages.sendUserMessage, {
     content: "why is the walk-in warm",
     ...(turn.options ? { options: { model: "Fast", thinking: false, search: false, ...turn.options } } : {}),
   });
-  return { t, openRouter, threadId, assistantId, streamId: streamId as string };
+  return { t, emails, threadId, assistantId, streamId: streamId as string };
 }
 type Chat = Awaited<ReturnType<typeof sent>>;
 
@@ -209,16 +235,26 @@ async function pressStop(chat: Chat) {
   return { painted, reply: await replyOf(chat) };
 }
 
+const tryAgain = (chat: Chat) =>
+  chat.t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, {
+    threadId: chat.threadId,
+    messageId: chat.assistantId,
+  });
+
 /** Runs every scheduled function, moving the fake clock when one waits on it. */
 const settle = (t: T) => t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(20));
 
 /**
  * Runs the turn once for each write it makes, with `act` right before that
- * write, then once undisturbed. Returns that last reply, to compare with.
+ * write, then once undisturbed. Returns that last chat, to compare with.
  */
-async function atEveryWrite(turn: Turn, act: (chat: Chat) => Promise<void>, check: (chat: Chat, when: string) => Promise<void>) {
+async function atEveryWrite<C extends Chat>(
+  start: () => Promise<C>,
+  act: (chat: C) => Promise<void>,
+  check: (chat: C, when: string) => Promise<void>,
+) {
   for (let nth = 1; ; nth += 1) {
-    const chat = await sent(turn);
+    const chat = await start();
     let reached = false;
     turnWrites.before = async (streamId, write) => {
       if (streamId !== chat.streamId || write !== nth) return;
@@ -227,10 +263,8 @@ async function atEveryWrite(turn: Turn, act: (chat: Chat) => Promise<void>, chec
     };
     await settle(chat.t);
     if (!reached) {
-      const undisturbed = await replyOf(chat);
-      expect(undisturbed.status).toBe(turn.ends);
       expect(nth, "writes the turn made").toBeGreaterThan(2);
-      return undisturbed;
+      return chat;
     }
     await check(chat, `before write ${nth}`);
   }
@@ -290,8 +324,8 @@ describe.each(Object.entries(TURNS))("%s", (_name, turn) => {
   test("Stop holds before every write its turn makes", async () => {
     let stop!: Awaited<ReturnType<typeof pressStop>>;
     const lost: string[] = [];
-    await atEveryWrite(
-      turn,
+    const undisturbed = await atEveryWrite(
+      () => sent(turn),
       async (chat) => void (stop = await pressStop(chat)),
       async (chat, when) => {
         const end = await replyOf(chat);
@@ -302,28 +336,176 @@ describe.each(Object.entries(TURNS))("%s", (_name, turn) => {
       },
     );
     expect(lost).toEqual([]);
+    expect((await replyOf(undisturbed)).status).toBe(turn.ends);
   }, 60_000);
 
   test("Try again right after Stop belongs to the new turn alone", async () => {
     const ends: { when: string; end: Reply; ownText: string }[] = [];
-    const undisturbed = await atEveryWrite(
-      turn,
+    const last = await atEveryWrite(
+      () => sent(turn),
       async (chat) => {
         await pressStop(chat);
-        await chat.t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, {
-          threadId: chat.threadId,
-          messageId: chat.assistantId,
-        });
+        await tryAgain(chat);
       },
       async (chat, when) => {
         const end = await replyOf(chat);
         ends.push({ when, end, ownText: await streamText(chat.t, end.streamId!) });
       },
     );
+    const undisturbed = await replyOf(last);
+    expect(undisturbed.status).toBe(turn.ends);
     const mixed = ends.flatMap(({ when, end, ownText }) => {
       const wrong = whatGotMixed(end, undisturbed, ownText);
       return wrong ? [`${when}: ${wrong}`] : [];
     });
     expect(mixed).toEqual([]);
   }, 60_000);
+});
+
+/* ---- an action the person approved ---------------------------------- */
+
+const SENDS_AN_EMAIL: Turn = {
+  answer: (request) => {
+    if (usedTool(request)) return streamed(sentences("That is handled. Tell me if it warms up again."), "stop", request.signal);
+    if (!request.tools.includes("mcp_call_tool")) return streamed(sentences("I can't send it now. Ask me again."), "stop", request.signal);
+    const email = JSON.stringify({ subject: "Walk-in at 50F", to: "ops@acme.test" });
+    return toolCall("mcp_call_tool", { integration: "Gmail", tool: "GMAIL_SEND_EMAIL", arguments: email }, request.signal);
+  },
+  ends: "complete",
+};
+
+/** A chat where Bob has just approved an email. Its reply is the one that
+ *  sends it; that turn has not started yet. */
+async function approved() {
+  const asked = await sent(SENDS_AN_EMAIL);
+  const { t, threadId } = asked;
+  const now = Date.now();
+  await t.run((ctx) =>
+    ctx.db.insert("mcpServers", { userId: "bob", name: "Gmail", url: MAIL_URL, enabled: true, createdAt: now, updatedAt: now }),
+  );
+  await settle(t);
+  const approvalId = (await t.run((ctx) => ctx.db.query("agentApprovals").first()))!._id;
+  await t.withIdentity(BOB).mutation(api.agentApprovals.decideApproval, { approvalId, decision: "approved" });
+  const reply = await t.run((ctx) =>
+    ctx.db
+      .query("messages")
+      .withIndex("by_thread_role", (q) => q.eq("threadId", threadId).eq("role", "assistant"))
+      .order("desc")
+      .first(),
+  );
+  return { ...asked, asked, assistantId: reply!._id, streamId: reply!.streamId! };
+}
+
+describe("an email the person approved", () => {
+  /** The card's last word on the email. */
+  const outcome = async ({ asked }: Awaited<ReturnType<typeof approved>>) =>
+    (await replyOf(asked)).phases?.find((phase) => phase.kind === "approval")?.outcome;
+
+  test("doesn't go out once Stop is pressed", async () => {
+    let stop!: Awaited<ReturnType<typeof pressStop>>;
+    let sentBefore = 0;
+    const lost: string[] = [];
+    const undisturbed = await atEveryWrite(
+      approved,
+      async (chat) => {
+        stop = await pressStop(chat);
+        sentBefore = chat.emails.length;
+      },
+      async (chat, when) => {
+        if (chat.emails.length > sentBefore) lost.push(`${when}: the email went out`);
+        const card = await outcome(chat);
+        if (card !== (sentBefore ? "executed" : "cancelled")) lost.push(`${when}: the card says ${card}`);
+        const end = await replyOf(chat);
+        const wrong = stop.reply.status === "complete" ? end.status !== "complete" && "changed a finished reply" : whatCameBack(end, stop);
+        if (wrong) lost.push(`${when}: ${wrong}`);
+      },
+    );
+    expect(lost).toEqual([]);
+    expect(undisturbed.emails).toHaveLength(1);
+    expect(await outcome(undisturbed)).toBe("executed");
+  }, 60_000);
+
+  test("isn't sent by either turn after Stop and Try again", async () => {
+    let sentBefore = 0;
+    const lost: string[] = [];
+    await atEveryWrite(
+      approved,
+      async (chat) => {
+        await pressStop(chat);
+        sentBefore = chat.emails.length;
+        await tryAgain(chat);
+      },
+      async (chat, when) => {
+        if (chat.emails.length > sentBefore) lost.push(`${when}: the email went out`);
+        const end = await replyOf(chat);
+        const ownText = await streamText(chat.t, end.streamId!);
+        if (end.status !== "complete" || end.content !== ownText) lost.push(`${when}: the new reply ended as ${end.status}`);
+      },
+    );
+    expect(lost).toEqual([]);
+  }, 60_000);
+});
+
+/* ---- a picture painted while the reply goes on ---------------------- */
+
+describe("a picture painted while the reply goes on", () => {
+  /** A reply that asks for a picture and writes on. `paint` runs while the
+   *  picture is being made, given how many were asked for so far. */
+  const withPicture = (paint: (nth: number) => Promise<void>): Turn => {
+    let asked = 0;
+    return {
+      ownKey: true,
+      answer: async (request) => {
+        if (request.path === "/images") {
+          await paint((asked += 1));
+          return Response.json({ data: [{ b64_json: PNG }], usage: { cost: 0.01 } });
+        }
+        return usedTool(request)
+          ? streamed(sentences(ADVICE), "stop", request.signal)
+          : toolCall("generateImage", { prompt: "a walk-in cooler" }, request.signal);
+      },
+      ends: "complete",
+    };
+  };
+  const pictures = (reply: Reply) => (reply.phases ?? []).filter((phase) => phase.kind === "image");
+  /** Files kept for good. One nothing points at is left for the orphan sweep. */
+  const keptFiles = ({ t }: Chat) =>
+    t.run(async (ctx) => (await ctx.db.query("uploads").collect()).filter((file) => file.attachedAt !== undefined).length);
+
+  test("lands after the reply has finished", async () => {
+    const chat = await sent(withPicture(() => pause(1_200)));
+    await settle(chat.t);
+    const end = await replyOf(chat);
+    expect(end.status).toBe("complete");
+    expect(pictures(end)).toEqual([expect.objectContaining({ ok: true, count: 1 })]);
+    expect(await keptFiles(chat)).toBe(1);
+  });
+
+  test("never turns up once Stop is pressed", async () => {
+    let stopped!: Reply;
+    const chat: Chat = await sent(withPicture(async () => void (stopped = (await pressStop(chat)).reply)));
+    await settle(chat.t);
+    // Its card goes at once, not when the painting is done.
+    expect(pictures(stopped)).toEqual([]);
+    const end = await replyOf(chat);
+    expect(end.status).toBe("stopped");
+    expect(pictures(end)).toEqual([]);
+    expect(await keptFiles(chat)).toBe(0);
+  });
+
+  test("isn't mixed into the new reply after Stop and Try again", async () => {
+    const chat: Chat = await sent(
+      withPicture(async (nth) => {
+        if (nth > 1) return;
+        await pressStop(chat);
+        await tryAgain(chat);
+        await pause(900);
+      }),
+    );
+    await settle(chat.t);
+    const end = await replyOf(chat);
+    expect(end.status).toBe("complete");
+    expect(pictures(end)).toEqual([expect.objectContaining({ ok: true, count: 1 })]);
+    expect(await keptFiles(chat)).toBe(1);
+  });
 });

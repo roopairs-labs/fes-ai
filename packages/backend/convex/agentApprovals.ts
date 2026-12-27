@@ -13,7 +13,7 @@ import {
   PLAIN_CHAT_APPROVAL_KEY,
   PLAIN_CHAT_APPROVER_NAME,
 } from "./agentKit/policy";
-import { assertOpenAttempt, attemptStreamId } from "./inference/replyAttempt";
+import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import type { MessagePhase } from "./validators";
 import { resolveAgentBinding, resolveAgentForUser } from "./agents";
 import { drainQueuedMessages } from "./messageQueue";
@@ -373,6 +373,15 @@ export const approvalStillBound = internalMutation({
     if (row.status !== "used" || row.outcome !== undefined || row.bindingVoidedAt) {
       return "The chat's agent changed after you approved it.";
     }
+    // The reply it was approved for: stopped, or started over on a new stream.
+    const streamId = row.continuationStreamId;
+    const reply = streamId
+      ? await ctx.db
+          .query("messages")
+          .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
+          .first()
+      : null;
+    if (!streamId || !reply || !isOpenAttempt(reply, streamId)) return "The reply was stopped.";
     return await approvalBindingProblem(ctx, row);
   },
 });
