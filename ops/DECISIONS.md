@@ -618,3 +618,18 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-39 (fes-ai#340): A sign-in from another tab reloads the page. Clerk allows one session per browser on the live site and doesn't tell the open tab about it, so reloading is the only way to find out.
 - 2026-12-27 FESA-18 (fes-ai#190): prosemirror-view 1.42.9 rather than 1.45.0: it has been out for two months, and 1.45.0 for five days.
 - 2026-12-27 FESA-18 (fes-ai#190): `@clerk/clerk-react` stays on version 5. Clerk has retired that package in favour of `@clerk/react`, and moving to it is a separate change.
+- 2026-12-27 FESA-22 (fes-ai#368): A higher limit instead of one test at a time. One at a time also gives more room: the slowest test took 19 seconds. But [it made every part slower](https://github.com/roopairs-labs/fes-ai/actions/runs/52110155711), by 25 to 112 seconds.
+- 2026-12-27 FESA-18 (fes-ai#361): Down to 0.16.47, not up to the newest: going up would mean moving `@streamdown/math` to 1.1.0 and KaTeX to 0.19, and `mermaid` would still bring its own 0.16.
+- 2026-12-27 FESA-18 (fes-ai#361): Two new tests keep the versions together. One fails when chat draws formulas for a different stylesheet than the page loads. The other fails when a saved PDF links the stylesheet of another version.
+- 2026-12-27 FESA-55 (fes-ai#358): The check is on the account, not on the address the request was made with. People change their address, and the account stays theirs.
+- 2026-12-27 FESA-55 (fes-ai#358): A role change by a teammate keeps the invite tied to the account. The links that are out keep working, so it's still the same invite. Sending it again makes new ones.
+- 2026-12-27 FESA-55 (fes-ai#358): If the request is gone, its invite works for nobody. Nothing deletes requests today.
+- 2026-12-27 FESA-55 (fes-ai#332): A status of its own. Our staff will need the list of people who were approved and haven't joined yet. With its own status that list comes straight from the `by_status` index, however many people have joined since.
+- 2026-12-27 FESA-55 (fes-ai#332): The index isn't staged. The invites table is small, so it's built during the deploy.
+- 2026-12-27 FESA-29 (fes-ai#309): Correcting an order has its own row, `correct`. A corrected total over the approved limit reads the `reconcile` row instead, so only an owner can save it, as today.
+- 2026-12-27 FESA-29 (fes-ai#309): Closing a bought order (#225) isn't in the table yet. It adds its own row when both are in.
+- 2026-12-27 FESA-29 (fes-ai#306): A chat that ran as a read-only agent gets the regular assistant's tools while Agents is off. The person has the same tools in any new chat, and actions still ask first.
+- 2026-12-27 FESA-29 (fes-ai#306): A waiting approval card keeps its buttons until someone presses one. Approve then says it was cancelled.
+- 2026-12-27 FESA-29 (fes-ai#306): Reads answer with nothing instead of refusing, because a chat has to carry on without its agent. Orders and Service requests refuse reads.
+- 2026-12-27 FESA-17 (fes-ai#303): 60 searches, because the box asks again while somebody types. 12 starts and 12 finishes: more than somebody connecting apps one after another needs, with room for a few that go wrong. 5 refreshes, because each can ask about every app on our list.
+- 2026-12-27 FESA-17 (fes-ai#303): A small counter of our own, like the store search's, and not `@convex-dev/rate-limiter` yet. Every test that reaches a connection would have to register that component. `docs/fes/convex-standard.md` (P2-4) now says to move all of these limits in one change.

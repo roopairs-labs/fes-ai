@@ -12,6 +12,7 @@ import {
   type ComposioClient,
 } from "./composioApi";
 import { isTransient, SIGN_IN_NOT_FINISHED, userFacing } from "./errors";
+import { takeOrRefuse } from "./quota";
 import { type CleanupItem, type ConnectConfig, type PinConfig } from "./rows";
 import { accessGateFor } from "../membership/accessGate";
 import { SERVER_LIMIT_MESSAGE } from "../mcpServers";
@@ -418,6 +419,7 @@ export async function startConnect(
   userId: string,
   serverId: Id<"mcpServers">,
 ): Promise<{ redirectUrl: string | null }> {
+  await takeOrRefuse(ctx, userId, "connect");
   try {
     return await beginConnect(ctx, requireComposioClient(), userId, serverId);
   } catch (error) {
@@ -442,6 +444,7 @@ export const connect = action({
       toolkit,
     });
     if (!allowed) throw new ConvexError(SERVER_LIMIT_MESSAGE);
+    await takeOrRefuse(ctx, userId, "connect");
     try {
       const client = requireComposioClient();
       const cached: { name: string } | null = await ctx.runQuery(
@@ -485,6 +488,7 @@ export const completeVerifiedAuth = action({
     if (!callbackVerifierEnabled()) {
       throw new ConvexError("Sign-in verification isn't turned on for connectors.");
     }
+    await takeOrRefuse(ctx, userId, "finish");
     try {
       const client = requireComposioClient();
       // Re-checked right before the redeem, not just at the action's entry:
