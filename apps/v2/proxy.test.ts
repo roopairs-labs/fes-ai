@@ -10,6 +10,7 @@ import { NextRequest, type NextFetchEvent } from "next/server";
    batches it was asked to ingest. */
 
 const TOKEN = "sample_invite_".padEnd(43, "x");
+const TICKET = "sample-ticket.".padEnd(60, "y");
 const ingested: unknown[] = [];
 
 class FakeAxiom {
@@ -137,5 +138,27 @@ describe("invitation links never reach Axiom", () => {
 
     expect(logged).toContain("boom");
     expect(logged).not.toContain(TOKEN);
+  });
+
+  test("a render error where Clerk sent someone back is logged without the ticket", async () => {
+    await onRequestError(
+      new Error("boom"),
+      {
+        path: `/join?__clerk_ticket=${TICKET}&__clerk_status=sign_up`,
+        method: "GET",
+        headers: { referer: `https://fes.ai/join?__clerk_ticket=${TICKET}` },
+      },
+      {
+        routerKind: "App Router",
+        routePath: "/join",
+        routeType: "render",
+        renderSource: "react-server-components",
+        revalidateReason: undefined,
+      },
+    );
+    const logged = await drain();
+
+    expect(logged).toContain("/join?__clerk_ticket=[token]");
+    expect(logged).not.toContain(TICKET);
   });
 });
