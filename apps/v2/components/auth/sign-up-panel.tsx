@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useSignUp } from "@clerk/nextjs";
 import { usePathname } from "next/navigation";
 import { useQuery } from "convex/react";
@@ -23,7 +23,7 @@ import {
   SubtleAction,
   SwitchHint,
 } from "./bits";
-import { useGoogleEnabled } from "./auth-strategies";
+import { useGoogleEnabled, usePasswordMinLength } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
 import { rememberReturnTo } from "./return-to";
 
@@ -47,6 +47,7 @@ export function SignUpPanel({
   const { signUp } = useSignUp();
   /* Google only when the Clerk instance has it on (production has it off). */
   const google = useGoogleEnabled();
+  const minLength = usePasswordMinLength();
   /* `me` answers signed-out callers too; the shell's subscription to it is
      shared, so this costs nothing extra there. */
   const mode = useQuery(teamApi.me)?.mode;
@@ -60,6 +61,7 @@ export function SignUpPanel({
   const [busy, setBusy] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hintId = useId();
 
   const finalize = async () => {
     const { error } = await signUp.finalize();
@@ -167,7 +169,7 @@ export function SignUpPanel({
               icon={IconMailFilled}
               type="email"
               autoComplete="email"
-              placeholder="Email"
+              label="Email"
               value={email}
               onChange={setEmail}
               required
@@ -175,7 +177,8 @@ export function SignUpPanel({
             />
             <PasswordField
               autoComplete="new-password"
-              placeholder="Password"
+              label="Password"
+              minLength={minLength}
               value={password}
               onChange={setPassword}
               required
@@ -205,9 +208,12 @@ export function SignUpPanel({
           <StepTitle
             title="Verify your email"
             subtitle={`Enter the 6-digit code we sent to ${email}.`}
+            subtitleId={hintId}
           />
           <form onSubmit={handleVerify} className="flex flex-col gap-2.5">
             <CodeField
+              label="Code"
+              describedBy={hintId}
               value={code}
               onChange={setCode}
               placeholder="123456"
