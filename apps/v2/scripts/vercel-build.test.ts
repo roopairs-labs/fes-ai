@@ -70,6 +70,26 @@ describe("a document that doesn't match the schema", () => {
   }
 });
 
+test("what a document holds stays out if Convex rewords its line", () => {
+  const { code, output } = build(
+    ["✖ Schema validation failed.", 'messages/j57 is invalid: "my private words"', 'Value: "my private words does not match the schema"', "Path: .role"],
+    1,
+  );
+  expect(code).toBe(1);
+  expect(output).toBe("✖ Schema validation failed.\nPath: .role\n");
+});
+
+test("a document written during the deploy is named the same way", () => {
+  const { output } = build(['New document in table "messages" does not match the schema: `"my private words"` is wrong.'], 1);
+  expect(output).toContain('New document in table "messages" does not match the schema.');
+  expect(output).not.toContain("my private words");
+});
+
+test("a line of the site's build that sounds like a refusal hides nothing", () => {
+  const lines = ["next.config: images does not match the schema", "✔ Deployed Convex functions to https://example.convex.cloud"];
+  expect(build(lines, 0)).toEqual({ code: 0, output: `${lines.join("\n")}\n` });
+});
+
 test("the build fails if the filter does, even when Convex is happy", () => {
   writeFileSync(join(folder, "node"), "#!/bin/sh\nexit 3\n");
   chmodSync(join(folder, "node"), 0o755);
