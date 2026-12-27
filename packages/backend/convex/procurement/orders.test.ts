@@ -81,7 +81,8 @@ async function fixture() {
     devon: t.withIdentity(user("devon")),
   };
 }
-const { request, transition, overview, listOrders } = api.procurement;
+const { request, transition, overview, listOrders, chatReceipt } = api.procurement;
+const CHAT_KEY = `chat_${"a".repeat(64)}`;
 async function orders(client: Awaited<ReturnType<typeof fixture>>["bob"]) {
   const { workspaceId } = await client.query(overview, {});
   return (
@@ -150,6 +151,85 @@ describe("team procurement", () => {
     await expect(bob.query(read, { workspaceId, id })).rejects.toThrow();
     await expect(t.query(read, { workspaceId, id })).rejects.toThrow();
   });
+  test("a chat card finds its latest request, and asking again after it closed files a new one", async () => {
+    const { alice, bob, workspaceId, args } = await fixture();
+    const lookup = { workspaceId, expectedActorUserId: "bob", requestKey: CHAT_KEY };
+    const find = () => bob.query(chatReceipt, lookup);
+    expect(await find()).toBeNull();
+
+    const first = await bob.mutation(request, { ...args, requestKey: CHAT_KEY });
+    const { title, quantity, maxCents, shipTo } = args;
+    expect(await find()).toEqual({
+      id: first, status: "requested", askAgainKey: `${CHAT_KEY}_02`,
+      title, quantity, maxCents, shipTo, url: "https://www.homedepot.com/p/battery/123456789",
+    });
+    await alice.mutation(transition, { workspaceId, id: first, event: "decline" });
+    expect(await find()).toMatchObject({ id: first, status: "declined" });
+
+    const again = { ...args, requestKey: `${CHAT_KEY}_02`, quantity: 1, po: "PO-7" };
+    const second = await bob.mutation(request, again);
+    expect(second).not.toBe(first);
+    expect(await bob.mutation(request, again)).toBe(second);
+    expect(await find()).toMatchObject({
+      id: second, status: "requested", quantity: 1, po: "PO-7", askAgainKey: `${CHAT_KEY}_03`,
+    });
+    expect((await orders(bob)).map((order) => order._id)).toEqual([second, first]);
+  });
+
+  test("the tenth and later requests from one message are still the latest", async () => {
+    const { alice, bob, workspaceId, args } = await fixture();
+    const find = () => bob.query(chatReceipt, { workspaceId, expectedActorUserId: "bob", requestKey: CHAT_KEY });
+    let requestKey = CHAT_KEY;
+    for (let i = 0; i < 11; i++) {
+      const id = await bob.mutation(request, { ...args, requestKey });
+      await alice.mutation(transition, { workspaceId, id, event: "decline" });
+      const latest = await find();
+      expect(latest?.id).toBe(id);
+      requestKey = latest!.askAgainKey;
+    }
+    expect(requestKey).toBe(`${CHAT_KEY}_12`);
+  });
+
+  test("a chat card shows the request that's still open, and can't ask for more until it closes", async () => {
+    const { t, alice, bob, workspaceId, args } = await fixture();
+    const find = () => bob.query(chatReceipt, { workspaceId, expectedActorUserId: "bob", requestKey: CHAT_KEY });
+    const ask = (requestKey: string) => bob.mutation(request, { ...args, requestKey });
+    const stillOpen = { data: { code: "STILL_OPEN" } };
+    const first = await ask(CHAT_KEY);
+    await expect(ask(`${CHAT_KEY}_02`)).rejects.toMatchObject(stillOpen);
+    await alice.mutation(transition, { workspaceId, id: first, event: "decline" });
+    const second = await ask(`${CHAT_KEY}_02`);
+    await alice.mutation(transition, { workspaceId, id: second, event: "decline" });
+
+    // An order closed too early opens again: a lost package turns up.
+    await t.run((ctx) => ctx.db.patch(first, { status: "shipped" }));
+    expect(await find()).toMatchObject({ id: first, status: "shipped" });
+    await expect(ask(`${CHAT_KEY}_03`)).rejects.toMatchObject(stillOpen);
+    expect((await orders(bob)).map((order) => order._id)).toEqual([second, first]);
+    await t.run((ctx) => ctx.db.patch(first, { status: "delivered" }));
+    expect(await find()).toMatchObject({ id: second, status: "declined", askAgainKey: `${CHAT_KEY}_03` });
+    expect(await ask(`${CHAT_KEY}_03`)).toBeTruthy();
+  });
+
+  test("a chat card never finds someone else's request, or another message's", async () => {
+    const { t, seat, workspaceId, elsewhere, alice, bob, chris, args } = await fixture();
+    await bob.mutation(request, { ...args, requestKey: CHAT_KEY });
+    const bobs = { workspaceId, expectedActorUserId: "bob", requestKey: CHAT_KEY };
+    for (const last of ["9", "b"])
+      expect(await bob.query(chatReceipt, { ...bobs, requestKey: CHAT_KEY.slice(0, -1) + last })).toBeNull();
+    expect(await alice.query(chatReceipt, { ...bobs, expectedActorUserId: "alice" })).toBeNull();
+    expect(await chris.query(chatReceipt, { ...bobs, workspaceId: elsewhere, expectedActorUserId: "chris" })).toBeNull();
+    const refused = (code: string) => ({ data: { code } });
+    await expect(chris.query(chatReceipt, { ...bobs, expectedActorUserId: "chris" }))
+      .rejects.toMatchObject(refused("WORKSPACE_CHANGED"));
+    for (const requestKey of ["chat_", `${CHAT_KEY}_02`, "po_test_receipt_1"])
+      await expect(bob.query(chatReceipt, { ...bobs, requestKey })).rejects.toMatchObject(refused("INVALID_REQUEST_KEY"));
+    await expect(alice.query(chatReceipt, bobs)).rejects.toThrow(/account changed/);
+    await expect(t.query(chatReceipt, bobs)).rejects.toThrow();
+    await t.run((ctx) => ctx.db.patch(seat, { status: "removed" }));
+    await expect(bob.query(chatReceipt, bobs)).rejects.toThrow();
+  });
+
   test("a reload finds only this account’s manual receipt on this team", async () => {
     const { alice, bob, chris, workspaceId, elsewhere, args, t, seat } = await fixture();
     const lookup = api.procurement.manualReceipt;

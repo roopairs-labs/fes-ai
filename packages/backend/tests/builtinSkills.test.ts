@@ -135,6 +135,12 @@ test("the brand table covers the top brands, each on its own domain", () => {
   for (const url of brandResourceUrls()) expect(parts).toContain(url);
 });
 
+test("a brand's service link opens a page to find someone on, not a request form", () => {
+  for (const { brand, serviceLocator } of BRAND_RESOURCES) {
+    expect({ brand, isForm: /request/i.test(serviceLocator ?? "") }).toEqual({ brand, isForm: false });
+  }
+});
+
 test("the allowlist rejects other hosts and plain http", () => {
   expect(isAllowedManufacturerUrl("https://www.truemfg.com/support/parts/")).toBe(true);
   expect(isAllowedManufacturerUrl("http://www.truemfg.com/")).toBe(false);

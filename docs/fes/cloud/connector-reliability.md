@@ -47,7 +47,7 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 | Store categories (`storeCategorize.ts`) | None | Model retries | None | The next run, six hours later |
 | Shortening a long chat (`compaction.ts`) | 4 min, retries included | Model retries | None | The chat keeps its full history. The person can't send while it runs. If the job dies, the chat opens again after 5 minutes |
 | Dictation (`transcription.ts`) | 90 s | No | None | A sentence by status code, or "Voice input took too long to answer. Try again?" The clip is deleted either way, so it has to be spoken again |
-| Check of a person's own model key (`modelKeys/openrouter.ts`) | 8 s | No | None | "Couldn't reach OpenRouter. Try again in a moment." |
+| Check of a person's own model key (`modelKeys/openrouter.ts`) | 8 s | No | 12 a minute per person for saving a key and "Check again" | "Couldn't reach OpenRouter to check your key. Try again in a moment." A new key is saved unchecked, unless it would replace a working one |
 | Model lookup in the admin console (`models.ts`) | None | No | None | An error in the console |
 | List of models that keep no data (`zeroRetention.ts`) | None | On the next run, six hours later | Keeps the last good list | Nothing changes for the person |
 | Store search (`procurement/catalog.ts`) | 15 s | No | 12 searches a minute per person | "Store search is unavailable. Try again or paste a product link in Orders." |
