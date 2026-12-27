@@ -1,6 +1,6 @@
 "use client";
 
-import { MODULE_KEYS, MODULES, type ModuleKey } from "@/lib/module-preferences";
+import { MODULE_KEYS, moduleLabels, MODULES, type ModuleKey } from "@/lib/module-preferences";
 import { MODULE_ICONS } from "../module-setup/module-option";
 import { SettingsCard } from "../settings/settings-rows";
 import { ToggleSwitch } from "../toggle-switch";
@@ -104,6 +104,6 @@ function noticeText(name: string, view: Exclude<MemberAccessView, { kind: "loadi
     case "fixed":
       return view.role === "member"
         ? CHANGED_TEXT
-        : `${name} is now ${view.role === "owner" ? "an owner" : "an admin"}, so they can use Orders and Requests. Admins and owners always can.`;
+        : `${name} is now ${view.role === "owner" ? "an owner" : "an admin"}, so they can use ${moduleLabels(MODULE_KEYS)}. Admins and owners always can.`;
   }
 }

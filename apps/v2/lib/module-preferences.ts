@@ -22,6 +22,7 @@ import type { AccessMe } from "./team-access";
 export {
   ALL_MODULES,
   MODULE_KEYS,
+  moduleLabels,
   MODULES,
   NO_MODULES,
   perModule,
