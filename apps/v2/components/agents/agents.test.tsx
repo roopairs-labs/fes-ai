@@ -30,7 +30,7 @@ describe("agent cards", () => {
   test("every starter renders its name, permission and capabilities", () => {
     for (const agent of STARTER_AGENTS) {
       const html = renderToStaticMarkup(
-        <AgentCard agent={agent} onStart={noop} onCopy={noop} />,
+        <AgentCard agent={agent} searchOn onStart={noop} onCopy={noop} />,
       );
       const shown = text(html);
       expect(shown).toContain(agent.name);
@@ -45,7 +45,9 @@ describe("agent cards", () => {
 
   test("Find Service says Service Companies and lists the directory", () => {
     const agent = STARTER_AGENTS.find((entry) => entry.name === "Find Service")!;
-    const shown = text(renderToStaticMarkup(<AgentCard agent={agent} onStart={noop} />));
+    const shown = text(
+      renderToStaticMarkup(<AgentCard agent={agent} searchOn onStart={noop} />),
+    );
     expect(shown).toContain("Service Companies");
     expect(shown).toContain("FES Directory");
     expect(shown).not.toContain("Copy and edit");
@@ -62,6 +64,7 @@ describe("agent cards", () => {
           permissions: { mode: "ask_before_actions" },
           tools: { builtin: [], integrations: ["Work Orders"] },
         }}
+        searchOn
         onStart={noop}
         onEdit={noop}
         onDelete={noop}
@@ -86,6 +89,7 @@ describe("read-only documents copy", () => {
           permissions: { mode: "read_only" },
           tools: { builtin: ["documents"], integrations: [] },
         }}
+        searchOn
         onStart={noop}
       />,
     );
