@@ -698,9 +698,9 @@ body {
 .tiptap-prose .tableWrapper table {
   margin: 0;
 }
-/* Room for a long word. A table with more columns than fit scrolls sideways.
-   A width someone dragged wins, because the editor sets it on the element. */
-.tiptap-prose col {
+/* Room for a long word in every column: a table with more of them than fit
+   scrolls sideways. Once someone drags one, the editor sets the widths. */
+.tiptap-prose colgroup:not(:has(col[style^="width:"], col[style*=" width:"])) col {
   width: 6.5rem;
 }
 .tiptap-prose th,

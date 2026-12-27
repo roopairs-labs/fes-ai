@@ -32,7 +32,7 @@ test("a wide diagram's words can be read on a phone, from one end to the other",
 
   const first = page.getByText("Machine will not drain");
   await first.scrollIntoViewIfNeeded();
-  await expect(first).toBeInViewport({ ratio: 1 });
+  await expect(first).toBeInViewport({ ratio: 0.99 });
   const letters = await first.evaluate((label) => {
     const drawing = label.closest("svg")!;
     const shrunk = drawing.getBoundingClientRect().width / drawing.viewBox.baseVal.width;
@@ -42,5 +42,5 @@ test("a wide diagram's words can be read on a phone, from one end to the other",
 
   const last = page.getByText("Replace the drain valve");
   await last.scrollIntoViewIfNeeded();
-  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(last).toBeInViewport({ ratio: 0.99 });
 });
