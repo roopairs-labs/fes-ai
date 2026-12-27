@@ -10,7 +10,7 @@ import { inviteActions, inviteLine, type InviteLine, type InviteRole } from "@/l
 import { cn } from "@/lib/utils";
 import { CopyInviteLink } from "./copy-invite-link";
 import { InviteLinkResult } from "./invite-form";
-import { PersonRow } from "./person-row";
+import { PersonRow, RowNote } from "./person-row";
 import { RolePicker } from "./role-picker";
 
 type Context = {
@@ -107,7 +107,7 @@ function InvitedRow({
             </Button>
           </>
         ) : (
-          "Only an owner can change this invite."
+          <RowNote>Only an owner can change this invite.</RowNote>
         )
       }
     >

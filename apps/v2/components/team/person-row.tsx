@@ -25,8 +25,8 @@ export function PersonRow({
   return (
     <li
       className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid",
-        actions === undefined ? "sm:grid-cols-[minmax(0,1fr)_auto]" : "sm:grid-cols-[minmax(0,1fr)_5.5rem_13rem]",
+        "flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid coarse:[&_button]:h-9",
+        actions === undefined ? "sm:grid-cols-[minmax(0,1fr)_auto]" : "sm:grid-cols-[minmax(0,1fr)_5.5rem_14rem]",
       )}
     >
       <div className="min-w-0 basis-full">
@@ -49,6 +49,11 @@ export function PersonRow({
       {children && <div className="col-span-full basis-full">{children}</div>}
     </li>
   );
+}
+
+/** Why a row has no buttons, lined up with the ones above and below. */
+export function RowNote({ children }: { children: ReactNode }) {
+  return <span className="px-2.5">{children}</span>;
 }
 
 /** The size of two rows, while the list is on its way. */

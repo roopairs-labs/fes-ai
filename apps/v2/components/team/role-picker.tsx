@@ -14,7 +14,7 @@ import { ROLE_DETAILS } from "@/lib/team-list";
 import { cn } from "@/lib/utils";
 
 export const SELECT =
-  "h-8 rounded-lg bg-transparent px-2 text-[13px] ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+  "h-8 coarse:h-9 rounded-lg bg-transparent px-2 text-[13px] ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 /** Picks a role, with one line on what each can do. */
 export function RolePicker<Role extends TeamRole>({
@@ -59,7 +59,7 @@ export function RolePicker<Role extends TeamRole>({
           }}
         >
           {options.map((role) => (
-            <DropdownMenuRadioItem key={role} value={role} className="py-1.5">
+            <DropdownMenuRadioItem key={role} value={role} closeOnClick className="py-1.5">
               <span className="min-w-0">
                 <span className="block text-[13px]/5 font-medium">{ROLE_LABELS[role]}</span>
                 <span className="block text-[12px]/4 text-muted-foreground">{ROLE_DETAILS[role]}</span>

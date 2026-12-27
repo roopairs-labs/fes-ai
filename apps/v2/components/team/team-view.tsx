@@ -52,6 +52,7 @@ export function TeamView() {
       {!member && !platformAdmin && (
         <p className="text-sm text-muted-foreground">You&apos;re not on a team yet.</p>
       )}
+      {admin && <NewInvite />}
       {member && (
         <section>
           <SettingsGroupHeader title="Members" description={admin ? OWNER_RULES : "The people on your team."} />
@@ -67,7 +68,6 @@ export function TeamView() {
           </SettingsCard>
         </section>
       )}
-      {admin && <NewInvite />}
       {/* A platform admin who leaves is seated again on their next change
           (membership/guard.ts), so leaving would mean nothing for them. */}
       {member && !platformAdmin && (

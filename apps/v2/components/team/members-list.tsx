@@ -15,7 +15,7 @@ import {
 } from "@/lib/team-access";
 import { MemberAccessAction } from "./member-access-dialog";
 import { memberDisplayName } from "./member-access-model";
-import { PersonRow } from "./person-row";
+import { PersonRow, RowNote } from "./person-row";
 import { RolePicker } from "./role-picker";
 
 export type Actor = { userId: string; role: TeamRole };
@@ -92,7 +92,7 @@ function MemberRow({ row, actor, onSetRole, onRemove }: { row: TeamMemberRow; ac
                   {removing ? "Removing…" : "Remove"}
                 </Button>
               ) : (
-                lockedReason(actor, row)
+                <RowNote>{lockedReason(actor, row)}</RowNote>
               )}
             </>
           ) : undefined
