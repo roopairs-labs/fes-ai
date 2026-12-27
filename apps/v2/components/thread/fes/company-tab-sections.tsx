@@ -24,7 +24,7 @@ const PREVIEW = 4;
 
 function MoreLink({ to, label, onNavigate }: { to: CompanyTabId; label: string; onNavigate: CompanyTabProps["onNavigate"] }) {
   return (
-    <button type="button" onClick={() => onNavigate(to)} className={cn(TAP_AREA, "mt-2 text-[12.5px]/4 before:-top-2", GREEN_TEXT)}>
+    <button type="button" onClick={() => onNavigate(to)} className={cn(TAP_AREA, "mt-2 text-[12.5px]/4 coarse:before:-top-2", GREEN_TEXT)}>
       {label} →
     </button>
   );

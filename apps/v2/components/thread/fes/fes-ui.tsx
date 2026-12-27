@@ -39,9 +39,9 @@ export function FesPill({
   );
 }
 
-/** An invisible hit area around a small text link. A line of text alone is
- *  16px tall, too little for a thumb; this makes it 36px. */
-export const TAP_AREA = "relative before:absolute before:-inset-x-1.5 before:-inset-y-2.5";
+/** On touch, an invisible hit area around a small text link. A line of text
+ *  alone is 16px tall, too little for a thumb; this makes it 36px. */
+export const TAP_AREA = "relative coarse:before:absolute coarse:before:-inset-x-1.5 coarse:before:-inset-y-2.5";
 
 /** A phone as a call link, or as plain text when it can't be dialled. */
 export function PhoneLink({ phone }: { phone: string }) {
