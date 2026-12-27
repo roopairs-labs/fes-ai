@@ -146,7 +146,7 @@ export function createWeatherTool({
       },
       additionalProperties: false,
     }),
-    execute: async ({ location, display }) => {
+    execute: async ({ location, display }, { abortSignal: stop }) => {
       const visible = display !== false;
       const requested = location?.trim();
 
@@ -157,7 +157,7 @@ export function createWeatherTool({
 
       if (requested) {
         // A named place: geocode it.
-        const match = await geocode(requested);
+        const match = await geocode(requested, stop);
         if (!match) {
           return {
             error: `I couldn't find a place called "${requested}".`,
@@ -183,7 +183,7 @@ export function createWeatherTool({
               "I don't have a location for you yet. Ask about a specific place, or share your location.",
           };
         }
-        const match = await geocode(city);
+        const match = await geocode(city, stop);
         if (!match) {
           return {
             error:
@@ -196,7 +196,7 @@ export function createWeatherTool({
         approximate = true;
       }
 
-      const snapshot = await forecast({ latitude, longitude, place, units });
+      const snapshot = await forecast({ latitude, longitude, place, units, stop });
 
       await onResult({ ...snapshot, approximate }, visible);
 
