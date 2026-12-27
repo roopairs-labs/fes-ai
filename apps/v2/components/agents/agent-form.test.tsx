@@ -4,8 +4,8 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import type { AgentPermissionMode } from "@whirl/backend/convex/agentKit/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 
-/* What the agent form says about integrations. Only the lists it reads are
-   stood in for, and only while this file's tests run. */
+/* What the agent form says about integrations and permissions. Only the lists
+   it reads are stood in for, and only while this file's tests run. */
 
 let active = false;
 let connected: string[] = [];
@@ -45,10 +45,10 @@ afterAll(() => {
   active = false;
 });
 
-/** The form's text between "Connected integrations" and "Skills". */
-function integrationsPart(mode: AgentPermissionMode, names: string[]) {
+/** The form's text, with these integrations connected. */
+function formText(mode: AgentPermissionMode, names: string[] = []) {
   connected = names;
-  const text = renderToStaticMarkup(
+  return renderToStaticMarkup(
     <AgentForm
       initial={{ ...EMPTY_AGENT, permissions: { mode } }}
       submitLabel="Create agent"
@@ -60,6 +60,11 @@ function integrationsPart(mode: AgentPermissionMode, names: string[]) {
     .replace(/&#x27;/g, "'")
     .replace(/&quot;/g, '"')
     .replace(/\s+/g, " ");
+}
+
+/** The part between "Connected integrations" and "Skills". */
+function integrationsPart(mode: AgentPermissionMode, names: string[]) {
+  const text = formText(mode, names);
   expect(text).toContain(" Read-only Asks before actions ");
   return text.slice(text.indexOf("Connected integrations"), text.indexOf(" Skills ")).trim();
 }
@@ -84,5 +89,11 @@ describe("integrations in the agent form", () => {
         "Connected integrations No integrations connected yet. Add one from Integrations to let an agent use it.",
       );
     },
+  );
+});
+
+test("the form says read-only is about integrations, not documents in the chat", () => {
+  expect(formText("read_only")).toContain(
+    "Permissions Never creates, sends or changes anything through an integration. With Documents on, it can still write documents in its own chat. Read-only",
   );
 });

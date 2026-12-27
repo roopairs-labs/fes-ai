@@ -6,7 +6,7 @@ import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import {
-  builtinToolLabel,
+  BUILTIN_TOOL_LABELS,
   PERMISSION_LABELS,
   type AgentSpecInput,
   type BuiltinToolGrant,
@@ -64,7 +64,7 @@ export function offeredGrants(
 export function agentCapabilityLabels(agent: Agent, searchOn: boolean): string[] {
   return [
     ...offeredGrants(agent.tools.builtin, searchOn).map(
-      (grant) => builtinToolLabel(grant, agent.permissions.mode).label,
+      (grant) => BUILTIN_TOOL_LABELS[grant].label,
     ),
     ...agent.tools.integrations,
     ...agent.skills.map((skill) => `${skill} skill`),

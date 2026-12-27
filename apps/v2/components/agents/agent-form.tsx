@@ -6,7 +6,7 @@ import { IconEye, IconHandStop } from "@tabler/icons-react";
 import {
   AGENT_LIMITS,
   BUILTIN_TOOL_GRANTS,
-  builtinToolLabel,
+  BUILTIN_TOOL_LABELS,
   PERMISSION_LABELS,
   type AgentPermissionMode,
 } from "@whirl/backend/convex/agentKit/spec";
@@ -196,8 +196,8 @@ export function AgentForm({
           aria-label="Built-in capabilities"
           options={offeredGrants(BUILTIN_TOOL_GRANTS, searchOn).map((grant) => ({
             value: grant,
-            label: builtinToolLabel(grant, draft.permissions.mode).label,
-            hint: builtinToolLabel(grant, draft.permissions.mode).description,
+            label: BUILTIN_TOOL_LABELS[grant].label,
+            hint: BUILTIN_TOOL_LABELS[grant].description,
           }))}
           selected={draft.tools.builtin}
           onToggle={(value) =>

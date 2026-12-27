@@ -57,11 +57,6 @@ export function isToolAllowedForAgent(
   if (isFesToolName(toolName)) return builtin.includes("fes_directory");
   for (const grant of builtin) {
     if (grant === "fes_directory") continue;
-    // Writing documents changes the chat; a read-only agent only reads the
-    // documents already there (they ride the prompt, no tool needed).
-    if (grant === "documents" && agent.permissions.mode === "read_only") {
-      continue;
-    }
     if (GRANT_TOOLS[grant].includes(toolName)) return true;
   }
   if (toolName === MCP_LIST_TOOLS || toolName === MCP_CALL_TOOL) {
@@ -490,7 +485,7 @@ export function agentPromptBlock(agent: ResolvedAgent | null): string {
     agent.instructions,
     "This agent only has some of the capabilities described above. Use only the tools actually available in this chat; anything else is switched off for this agent, so do not offer it.",
     agent.permissions.mode === "read_only"
-      ? "This agent is read-only: never create, send, update or delete anything through an integration, and never create or edit documents. You can read documents already in this chat."
+      ? "This agent is read-only: never create, send, update or delete anything through an integration. That is about integrations, not this chat's own documents: you may write and edit those when you have the tools for it."
       : "This agent may take actions, but every action that changes something needs the user's approval through an approval card first. Never say an action happened until its tool result confirms it.",
     "</active_agent>",
   ];

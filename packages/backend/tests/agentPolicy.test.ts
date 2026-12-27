@@ -10,8 +10,10 @@ import {
   withAgentPrompt,
 } from "../convex/agentKit/policy";
 import {
-  builtinToolLabel,
+  type AgentPermissionMode,
+  type BuiltinToolGrant,
   normalizeAgentSpec,
+  PERMISSION_LABELS,
   type ResolvedAgent,
 } from "../convex/agentKit/spec";
 import { STARTER_AGENTS, findStarterAgent } from "../convex/agentKit/starters";
@@ -140,45 +142,29 @@ test("an agent's instructions outrank a loaded playbook, but never its safety st
   );
 });
 
-describe("read-only agents and documents", () => {
+/* Read-only is about integrations. Whether an agent writes documents in its own
+   chat is up to its Documents switch, whichever permission it has. */
+describe("permissions and documents", () => {
   const writers = ["createDocument", "createCodeDocument", "editDocument"];
+  const modes: AgentPermissionMode[] = ["read_only", "ask_before_actions"];
+  const agentWith = (builtin: BuiltinToolGrant[], mode: AgentPermissionMode) =>
+    custom({ tools: { builtin, integrations: [] }, permissions: { mode } });
 
-  test("a read-only agent with the documents grant cannot create or edit documents", () => {
-    const names = Object.keys(
-      applyAgentToolPolicy(
-        custom({
-          tools: { builtin: ["documents"], integrations: [] },
-          permissions: { mode: "read_only" },
-        }),
-        toolSet(),
-      ),
-    );
-    for (const name of writers) expect(names).not.toContain(name);
+  test.each(modes)("%s: only an agent with Documents on can write and edit them", (mode) => {
+    const names = (builtin: BuiltinToolGrant[]) =>
+      Object.keys(applyAgentToolPolicy(agentWith(builtin, mode), toolSet()));
+    expect(writers.filter((name) => names(["documents"]).includes(name))).toEqual(writers);
+    expect(writers.filter((name) => names([]).includes(name))).toEqual([]);
   });
 
-  test("an agent that may act keeps document writing", () => {
-    const names = Object.keys(
-      applyAgentToolPolicy(
-        custom({ tools: { builtin: ["documents"], integrations: [] } }),
-        toolSet(),
-      ),
+  test("the prompt and the form say the same about read-only", () => {
+    const prompt = withAgentPrompt("BASE", agentWith(["documents"], "read_only"));
+    expect(prompt).toContain(
+      "never create, send, update or delete anything through an integration. That is about integrations, not this chat's own documents: you may write and edit those when you have the tools for it.",
     );
-    for (const name of writers) expect(names).toContain(name);
-  });
-
-  test("the prompt and the labels say documents are read only", () => {
-    const agent = custom({
-      tools: { builtin: ["documents"], integrations: [] },
-      permissions: { mode: "read_only" },
-    });
-    expect(withAgentPrompt("BASE", agent)).toMatch(/never create or edit documents/);
-    const label = builtinToolLabel("documents", "read_only");
-    expect(label.label).toBe("Documents (read only)");
-    expect(label.description).not.toMatch(/^Write and edit/);
-    expect(builtinToolLabel("documents", "ask_before_actions").label).toBe("Documents");
-    for (const text of [label.label, label.description]) {
-      expect(text).not.toContain("\u2014");
-    }
+    expect(PERMISSION_LABELS.read_only.description).toBe(
+      "Never creates, sends or changes anything through an integration. With Documents on, it can still write documents in its own chat.",
+    );
   });
 });
 

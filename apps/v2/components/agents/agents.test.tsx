@@ -77,8 +77,8 @@ describe("agent cards", () => {
   });
 });
 
-describe("read-only documents copy", () => {
-  test("a read-only agent's documents capability reads as read only", () => {
+describe("a read-only agent that can write documents", () => {
+  test("its card says Documents, like any other agent's", () => {
     const html = renderToStaticMarkup(
       <AgentCard
         agent={{
@@ -93,7 +93,7 @@ describe("read-only documents copy", () => {
         onStart={noop}
       />,
     );
-    expect(text(html)).toContain("Documents (read only)");
+    expect(text(html)).toContain("Read-only Documents Start a chat");
   });
 });
 

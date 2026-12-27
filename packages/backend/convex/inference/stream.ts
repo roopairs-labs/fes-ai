@@ -25,6 +25,7 @@ import {
   applyAgentToolPolicy,
   withAgentPrompt,
   isAuditedBindingRead,
+  isToolAllowedForAgent,
 } from "../agentKit/policy";
 import { createChatApprovalGate } from "./chatApprovalGate";
 import {
@@ -2115,6 +2116,10 @@ export async function runAssistantTurn(
       // Set once a card goes up so prepareStep can end the turn cleanly.
       let approvalRequested = false;
       const activeAgent = requestInfo.agent;
+      // The model can call a tool this agent wasn't given: the prompt describes
+      // most of them. The SDK refuses that call, so it opens nothing either.
+      const withheld = (toolName: string) =>
+        activeAgent !== null && !isToolAllowedForAgent(activeAgent, toolName);
       const approvalGate: McpCallAuthorizer = createChatApprovalGate({
         runMutation,
         userId: customerId,
@@ -3093,6 +3098,7 @@ export async function runAssistantTurn(
               // reasoning and, only for tools that have a visible indicator,
               // show it immediately so it doesn't flicker off mid-call.
               await endReasoning();
+              if (withheld(part.toolName)) break;
               // createDocument streams its body in as the tool-call input. Open
               // the row up front (empty, "streaming") so the inline card + panel
               // can latch on and watch it fill in; the tool-input-delta case
@@ -3405,6 +3411,7 @@ export async function runAssistantTurn(
             }
             case "tool-call": {
               stepOutput.markToolCall();
+              if (withheld(part.toolName)) break;
               // Some providers deliver a createDocument call complete, without
               // ever emitting tool-input-start/delta. Open the row + pending
               // phase here so its progress bar still shows while execute writes
@@ -3501,6 +3508,7 @@ export async function runAssistantTurn(
                   : `tool call failed (${part.toolName})`,
                 errorForLog(part.error, privacy),
               );
+              if (withheld(part.toolName)) break;
               // A document/html create whose input broke mid-flight (usually a
               // truncated or malformed JSON body on a very large artifact) is
               // NOT lost: the body already streamed into the live row, so
