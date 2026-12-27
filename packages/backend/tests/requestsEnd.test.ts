@@ -97,9 +97,8 @@ describe("when the call is over, so are its requests", () => {
   });
 });
 
-test("a stop just after the time limit doesn't abort a connected app's request again", async () => {
-  jest.useFakeTimers();
-  /* A request takes a moment to end once its signal is aborted. */
+/** A server that never answers. A request takes a moment to end once its signal is aborted. */
+function silence(): Promise<void> {
   let sent = () => {};
   const waiting = new Promise<void>((resolve) => (sent = resolve));
   globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
@@ -107,17 +106,38 @@ test("a stop just after the time limit doesn't abort a connected app's request a
       init?.signal?.addEventListener("abort", () => setTimeout(() => reject(init.signal?.reason), 5), { once: true });
       sent();
     })) as typeof fetch;
-  const turn = new AbortController();
-  const call = mcpCallTool(SERVER, [], "list_records", {}, { signal: turn.signal }).catch((error: unknown) => error);
+  return waiting;
+}
+
+/** Runs `call` to its 8 s time limit and counts the aborts from then on. */
+async function pastTheLimit(call: () => Promise<unknown>, atTheLimit = () => {}): Promise<number> {
+  jest.useFakeTimers();
+  const waiting = silence();
+  const ended = call().catch(() => undefined);
   await waiting;
   const abort = spyOn(AbortController.prototype, "abort");
   try {
     jest.advanceTimersByTime(8_000);
-    turn.abort();
+    atTheLimit();
     jest.advanceTimersByTime(5);
-    await call;
-    expect(abort).toHaveBeenCalledTimes(2); // The limit's, and the turn's own.
+    await ended;
+    return abort.mock.calls.length;
   } finally {
     abort.mockRestore();
   }
+}
+
+describe("a request that reached its time limit isn't aborted again", () => {
+  test.each([
+    ["looking up a sign-in", discover],
+    ["registering", register],
+  ])("when %s is over", async (_name, call) => {
+    expect(await pastTheLimit(call)).toBe(1);
+  });
+
+  test("when the reply is stopped just after it", async () => {
+    const turn = new AbortController();
+    const call = () => mcpCallTool(SERVER, [], "list_records", {}, { signal: turn.signal });
+    expect(await pastTheLimit(call, () => turn.abort())).toBe(2); // The limit's, and the turn's own.
+  });
 });
