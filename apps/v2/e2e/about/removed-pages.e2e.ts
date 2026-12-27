@@ -16,6 +16,10 @@ for (const { from, to } of REMOVED) {
 
     await expect(page).toHaveURL(to);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    /* A page that breaks still arrives whole from the server first, and only
+       turns into the error page once its data is refused. */
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText("Something went wrong")).toHaveCount(0);
   });
 }
 
