@@ -11,9 +11,9 @@ import { SettingsRow } from "./settings-rows";
 /* Mirrors the backend's MAX_PREFERENCES_LENGTH (convex/preferences.ts). */
 const MAX_PREFERENCES_LENGTH = 2000;
 
-/* Free-text "tell the AI about yourself" field. Saves on blur; the text is
-   injected into the model's system prompt as explicit user preferences.
-   Signed-in only — there's no account to pin it to otherwise. */
+/* Free-text "tell the AI about yourself" field. The text is injected into the
+   model's system prompt as explicit user preferences. Signed-in only —
+   there's no account to pin it to otherwise. */
 export function PreferencesField() {
   const { user } = useUser();
   const stored = useQuery(api.preferences.getPreferences, user ? {} : "skip");
@@ -23,6 +23,7 @@ export function PreferencesField() {
     stored: stored === undefined ? undefined : (stored?.text ?? ""),
     save: (text) => save({ text }),
     problem: "Couldn't save your instructions.",
+    whileTyping: true,
   });
 
   if (!user) return null;

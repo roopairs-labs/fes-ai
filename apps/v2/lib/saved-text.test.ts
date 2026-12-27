@@ -1,7 +1,7 @@
 // @ts-expect-error Bun provides this module to its runner, not the app's tsconfig.
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { leaveText, typeText, unsavedText } from "./saved-text";
+import { leaveText, saveText, typedText, typeText } from "./saved-text";
 
 /* A stand-in for the server: each save waits until the test answers it. */
 let sent: { text: string; answer: (failure?: Error) => void }[] = [];
@@ -33,18 +33,18 @@ describe("leaving a box", () => {
   test("saves what was typed, without the spaces around it", async () => {
     typeText(id, "  Dana ");
     const left = leaveText(id, "Sam", saver);
-    expect(unsavedText(id)).toMatchObject({ text: "Dana", status: "saving" });
+    expect(typedText(id)).toMatchObject({ text: "Dana", status: "saving" });
     sent[0].answer();
     expect(await left).toBe("saved");
     expect(sentTexts()).toEqual(["Dana"]);
-    expect(unsavedText(id)).toBeUndefined();
+    expect(typedText(id)).toBeUndefined();
   });
 
-  test("typed back to what's stored: nothing to save", async () => {
+  test("typed back to what's stored: nothing is sent", async () => {
     typeText(id, "Sam ");
-    expect(await leaveText(id, "Sam", saver)).toBe("nothing");
+    await leaveText(id, "Sam", saver);
     expect(sent).toEqual([]);
-    expect(unsavedText(id)).toBeUndefined();
+    expect(typedText(id)).toBeUndefined();
   });
 
   test("before anyone knows what's stored, an emptied box still counts", async () => {
@@ -56,8 +56,43 @@ describe("leaving a box", () => {
   });
 });
 
+describe("pausing in a box", () => {
+  test("saves, and leaves the text as typed under the cursor", async () => {
+    typeText(id, "Call me ");
+    const paused = saveText(id, "", saver);
+    expect(typedText(id)).toMatchObject({ text: "Call me ", status: "saving" });
+    sent[0].answer();
+    expect(await paused).toBe("saved");
+    expect(sentTexts()).toEqual(["Call me"]);
+    expect(typedText(id)).toMatchObject({ text: "Call me ", status: "saved" });
+  });
+
+  test("leaving after that sends nothing, even if another tab saved since", async () => {
+    typeText(id, "Call me");
+    const paused = saveText(id, "", saver);
+    sent[0].answer();
+    await paused;
+    expect(await leaveText(id, "Written in another tab.", saver)).toBe("nothing");
+    expect(sentTexts()).toEqual(["Call me"]);
+    expect(typedText(id)).toBeUndefined();
+  });
+
+  test("typing on after that is new text to save", async () => {
+    typeText(id, "Call me");
+    const paused = saveText(id, "", saver);
+    sent[0].answer();
+    await paused;
+    typeText(id, "Call me first.");
+    expect(typedText(id)?.status).toBe("typing");
+    const left = leaveText(id, "Call me", saver);
+    sent[1].answer();
+    expect(await left).toBe("saved");
+    expect(sentTexts()).toEqual(["Call me", "Call me first."]);
+  });
+});
+
 describe("typing again while a save is running", () => {
-  test("left again: the newer text is saved after it", async () => {
+  test("the newer text is saved after it", async () => {
     typeText(id, "First version.");
     const left = leaveText(id, "", saver);
     typeText(id, "Second version.");
@@ -65,21 +100,11 @@ describe("typing again while a save is running", () => {
     expect(sentTexts()).toEqual(["First version."]);
     sent[0].answer();
     await Promise.resolve();
-    expect(unsavedText(id)).toMatchObject({ text: "Second version.", status: "saving" });
+    expect(typedText(id)).toMatchObject({ text: "Second version.", status: "saving" });
     sent[1].answer();
     expect(await left).toBe("saved");
     expect(sentTexts()).toEqual(["First version.", "Second version."]);
-    expect(unsavedText(id)).toBeUndefined();
-  });
-
-  test("still typing: the newer text waits until they leave", async () => {
-    typeText(id, "First version.");
-    const left = leaveText(id, "", saver);
-    typeText(id, "Second ver");
-    sent[0].answer();
-    expect(await left).toBe("nothing");
-    expect(sentTexts()).toEqual(["First version."]);
-    expect(unsavedText(id)).toMatchObject({ text: "Second ver", status: "typing" });
+    expect(typedText(id)).toBeUndefined();
   });
 
   test("left again without a change: it's saved once", async () => {
@@ -99,15 +124,15 @@ describe("a save that fails", () => {
     sent[0].answer(new Error("Offline"));
     expect(await left).toBe("failed");
     const failed = { text: "Dana", status: "failed", problem: "Couldn't save your name." };
-    expect(unsavedText(id)).toMatchObject(failed);
+    expect(typedText(id)).toMatchObject(failed);
     typeText(id, "Dana O");
-    expect(unsavedText(id)).toMatchObject({ ...failed, text: "Dana O" });
+    expect(typedText(id)).toMatchObject({ ...failed, text: "Dana O" });
 
     const again = leaveText(id, "Sam", saver);
-    expect(unsavedText(id)).toMatchObject({ status: "saving", problem: null });
+    expect(typedText(id)).toMatchObject({ status: "saving", problem: null });
     sent[1].answer();
     expect(await again).toBe("saved");
-    expect(unsavedText(id)).toBeUndefined();
+    expect(typedText(id)).toBeUndefined();
   });
 
   test("keeps the newest text, not the one it was sending", async () => {
@@ -118,7 +143,7 @@ describe("a save that fails", () => {
     sent[0].answer(new Error("Offline"));
     expect(await left).toBe("failed");
     expect(sentTexts()).toEqual(["First version."]);
-    expect(unsavedText(id)).toMatchObject({ text: "Second version.", status: "failed" });
+    expect(typedText(id)).toMatchObject({ text: "Second version.", status: "failed" });
   });
 
   test("uses the failure's own words when there are some", async () => {
@@ -129,6 +154,6 @@ describe("a save that fails", () => {
     });
     sent[0].answer(new Error("Names can't have an @ in them."));
     await left;
-    expect(unsavedText(id)?.problem).toBe("Names can't have an @ in them.");
+    expect(typedText(id)?.problem).toBe("Names can't have an @ in them.");
   });
 });

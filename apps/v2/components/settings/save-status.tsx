@@ -4,17 +4,15 @@ import type { SavedText } from "@/lib/saved-text";
 
 /* What a box that saves by itself says about the last thing typed in it. */
 
-/** The line under a box. It always says something, so nothing below it moves
- *  while a save comes and goes. */
+/** The line under a box that also saves while you type. It always says
+ *  something, so nothing below it moves while a save comes and goes. */
 export function SaveLine({ box }: { box: SavedText }) {
   if (box.problem) return <SaveProblem box={box} />;
   return (
     <p className="text-xs/5 text-muted-foreground">
-      {box.status === "typing" && "Saves by itself."}
-      <span role="status">
-        {box.status === "saving" && "Saving…"}
-        {box.status === "saved" && "Saved."}
-      </span>
+      {box.status === "untouched" && "Saves by itself."}
+      {(box.status === "typing" || box.status === "saving") && "Saving…"}
+      <span role="status">{box.status === "saved" && "Saved."}</span>
     </p>
   );
 }
