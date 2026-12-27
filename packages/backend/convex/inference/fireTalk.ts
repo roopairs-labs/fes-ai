@@ -100,7 +100,7 @@ const FOOD =
   /\b(?:food|breads?|pizzas?(?! ovens?)|cookies|toast|buns?|bagels?|fries|rice|meat|chicken|steaks?|burgers?|patt(?:y|ies)|pancakes?|eggs?|cakes?|crusts?|pies?|pastr\w*|croissants?|sauces?|soup|beans|cheese|sugar|caramel|butter|garlic|onions?|roux|coffee|milk|cream|wings?|bacon|fish|shrimp|tortillas?|fajitas?|nuts|edges|bottoms?|tops?)\b|\beverything\b.*\b(?:oven|toaster|griddle|grill|broiler|deck|salamander)\b/;
 /** Something burning that isn't dinner, a smell, a burner or an arm. */
 const BURNING =
-  /\b(?:is|are|it'?s|'s|was|started|still|keeps?)(?: (?:actually|literally|now|still))* burning\b(?=[^a-z]*$|[.,;!?]| (?:in|inside|under|behind|by|near|at|now|right|bad|badly|outside|up (?:there|in)|out (?:back|front|side|of)|and|but|help|what|do|from|over|above|next|real|again|please|on (?!one|both|the (?:left|right|bottom|top|edges|outside|inside)))\b)/g;
+  /\b(?:is|are|it'?s|'s|was|started|still|keeps?)(?: (?:actually|literally|now|still)){0,3} burning\b(?=[^a-z]*$|[.,;!?]| (?:in|inside|under|behind|by|near|at|now|right|bad|badly|outside|up (?:there|in)|out (?:back|front|side|of)|and|but|help|what|do|from|over|above|next|real|again|please|on (?!one|both|the (?:left|right|bottom|top|edges|outside|inside)))\b)/g;
 const NOT_BURNING =
   /\b(?:smel\w*|odou?r|stink\w*|whiff|eyes?|hands?|arms?|fingers?|faces?|mouth|nose|lungs?|chest|heart|legs?|foot|feet|skin|throat|spill\w*|splash\w*|chemicals?|cleaner|degreaser|bleach|lye|acid|sanitizer|candles?|huel\w*|olor)\b|\b(?:pilots?|burners?|elements?|bulbs?)(?: light)? (?:is|are|was|keeps?|still)\b/;
 const NOT_BURNING_ES =
@@ -237,7 +237,7 @@ const BURNS_SOMETHING_ELSE = new RegExp(
 const ON_SOMEONE =
   /\b(?:eyes?|hands?|arms?|fingers?|faces?|mouth|nose|lungs?|chest|legs?|foot|feet|skin|throat|spill\w*|splash\w*|chemicals?|cleaner|degreaser|bleach|lye|acid|sanitizer)\b/;
 const BURNS = /\bburnin(?:g|'|\b)|\bembers?\b|\bengulfed\b|\bglowing\b|\b(?:wir\w*|cords?|plugs?|outlets?|panel|plastic|insulation|cables?)\b.{0,40}\bmelting\b|\bmelting\b.{0,20}\b(?:wir\w*|cords?|plugs?|outlets?|panel|plastic|insulation)\b|\bhaz[ey] (?:in|inside|everywhere|and|here|smoke)\b|\b(?:with|of) haze\b|\bquemando\b|\bardiendo\b|\bfl(?:maes|aems|ams|amse)\b|\bfalmes\b|\bignited\b|\bfueguito\b/;
-const CAUGHT_ES = new RegExp("\\b" + CATCHES_FIRE + "\\b.{0,60}\\bprend(?:id[oa]s?|io|ieron)\\b|\\bse (?:nos |me )?prendi(?:o|eron)\\b.*\\bapag\\w+");
+const CAUGHT_ES = new RegExp("\\b" + CATCHES_FIRE + "\\b.{0,60}\\bprend(?:id[oa]s?|io|ieron)\\b|\\bse (?:nos |me )?prendi(?:o|eron)\\b.{0,120}\\bapag\\w+");
 /** A sign that it is going on as they write. */
 const HAPPENING =
   /\b(?:right now|rn|just now|happening|as we speak|ahorita|ahora mismo|911|evacuat\w*|spreading|hurry|ayuda|rapido|bomberos|billow\w*|pouring|shooting|growing|creciendo|fill(?:ing|s) up|everywhere|getting (?:bigger|darker|worse|thicker)|still (?:[\w'-]+ ){0,2}(?:smok\w*|going|hot|there|coming|on fire|glowing)|(?:everyone|we|we'?re|i'?m|all|guests) (?:[\w'-]+ ){0,3}outside|(?:is|are|its|it'?s|'s|esta|estan) (?:still |now |already |actually |literally )?(?:on f(?:ire+|ier|yre)|in flames|en llamas|smoking)|blowing|coming (?:out|from|through|up)|comin|into the|se ve|ya (?:llega|agarr\w*|va)|i see|glowing)\b/;
