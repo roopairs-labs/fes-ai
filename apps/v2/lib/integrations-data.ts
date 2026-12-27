@@ -159,11 +159,15 @@ export function useExpiredIntegrations(): McpServer[] {
   );
 }
 
+/** How many sign-ins this tab has started. The last one has the window. */
+let openings = 0;
+
 /**
  * Open a sign-in popup and point it at whatever URL `getUrl` resolves. The
  * popup opens synchronously (so the browser counts it as user-initiated) and
  * navigates once the URL arrives; a blocked popup falls back to a full-page
- * redirect. False means the person closed it before that, so nothing opened.
+ * redirect. False means nothing opened: the person closed it before that, or
+ * started another sign-in, which gets the same window.
  * Both the MCP OAuth and Composio callbacks post the same `mcp-oauth`
  * message back, and the reactive queries flip rows to "connected" on their
  * own.
@@ -171,16 +175,17 @@ export function useExpiredIntegrations(): McpServer[] {
 export async function openAuthPopup(getUrl: () => Promise<string>): Promise<boolean> {
   // A popup starts with a copy of this tab's storage.
   takeLeftFrom();
+  const opening = ++openings;
   const popup = window.open("", "mcp-oauth", "width=520,height=720");
   if (popup) showOpening(popup);
   try {
     const url = await getUrl();
-    if (popup?.closed) return false;
+    if (popup?.closed || opening !== openings) return false;
     if (!popup) rememberLeftFrom();
     (popup ?? window).location.href = url;
     return true;
   } catch (error) {
-    popup?.close();
+    if (opening === openings) popup?.close();
     throw error;
   }
 }

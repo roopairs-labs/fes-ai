@@ -80,9 +80,10 @@ export function IntegrationInstallModal({
   }, [open, integration?.id]);
 
   // The OAuth popup posts back through its opener; while the waiting step
-  // is up, that message is ours.
+  // is up, that message is ours. Until our own sign-in page is in it, it can
+  // still be about the app before this one.
   useOAuthResult(({ ok, error: message }) => {
-    if (step !== "oauth") return;
+    if (step !== "oauth" || busy) return;
     if (ok) setStep("done");
     else setError(message ?? "The sign-in didn't finish. Try again.");
   });

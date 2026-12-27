@@ -38,7 +38,7 @@ export function useCardActions({
     } catch (error) {
       showToast(errorText(error, "Couldn't start the sign-in. Try again."));
     } finally {
-      setBusy(null);
+      setBusy((current) => (current === item.id ? null : current));
     }
   };
 

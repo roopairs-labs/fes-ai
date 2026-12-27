@@ -104,6 +104,37 @@ test("a sign-in that can't start closes it", async () => {
   expect(tab.href).toBe(APP);
 });
 
+/* Every sign-in opens in the same window, so a slow app and the next one can
+   both be waiting for it. */
+async function twoSignIns(first: () => string) {
+  let answerFirst = () => {};
+  const slow = openAuthPopup(async () => {
+    await new Promise<void>((resolve) => (answerFirst = resolve));
+    return first();
+  });
+  await openAuthPopup(async () => VENDOR);
+  answerFirst();
+  return slow;
+}
+
+test("the app chosen last keeps it, however late the one before answers", async () => {
+  expect(await twoSignIns(() => "https://slow.test/authorize")).toBe(false);
+  expect(popup.location.href).toBe(VENDOR);
+
+  blocked = true;
+  expect(await twoSignIns(() => "https://slow.test/authorize")).toBe(false);
+  expect(tab.href).toBe(VENDOR);
+});
+
+test("one that can't start doesn't close it on the next", async () => {
+  const slow = twoSignIns(() => {
+    throw new Error("Not today");
+  });
+  await expect(slow).rejects.toThrow("Not today");
+  expect(popup.closed).toBe(false);
+  expect(popup.location.href).toBe(VENDOR);
+});
+
 test("one still on another site from an earlier try is used again", async () => {
   Object.defineProperty(popup, "document", {
     get() {
