@@ -157,6 +157,7 @@ import {
   decideToolStep,
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
+import { createPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
   fetchSupermemoryPromptContext,
@@ -811,6 +812,7 @@ export async function runAssistantTurn(
         terminalStatusWritten = true;
       };
 
+      const plainDashes = createPlainDashes();
       const appendVisibleText = async (delta: string) => {
         if (!delta) return;
         if (!firstTextDeltaSeen) {
@@ -824,8 +826,9 @@ export async function runAssistantTurn(
             status: "streaming",
           });
         }
-        text += delta;
-        await append(delta);
+        const visible = plainDashes(delta);
+        text += visible;
+        await append(visible);
       };
 
       // Reasoning is streamed as its own block (before/between text). We open a
