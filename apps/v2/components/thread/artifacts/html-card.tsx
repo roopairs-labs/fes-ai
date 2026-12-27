@@ -69,12 +69,15 @@ export function HtmlCard({
   useReportArtifactWorking(working);
 
   /* A full page streaming in opens its panel once, so the wait happens
-     somewhere the result will actually appear. */
+     somewhere the result will actually appear. A card is also working while
+     its row loads, as every finished page is when its chat opens, so this
+     waits for the row. */
+  const beingWritten = working && live !== undefined;
   useEffect(() => {
-    if (working && mode === "full" && !isEdit && phase.htmlId) {
+    if (beingWritten && mode === "full" && !isEdit && phase.htmlId) {
       autoOpenStreamingHtml(phase.htmlId);
     }
-  }, [working, mode, isEdit, phase.htmlId]);
+  }, [beingWritten, mode, isEdit, phase.htmlId]);
 
   if (state === "hidden") return null;
 
