@@ -473,6 +473,23 @@ test("how things look after \"even if\" isn't an order", () => {
   }
 });
 
+test("hot oil that smokes: once the reply sends everyone out, nobody goes back in", () => {
+  const said = ["the oil in the fryer is smoking but there's no fire"];
+  expect(through(said, ["Get everyone out and call 911. Once the smoke clears, go back in and check the compressor."])).toBe("Get everyone out and call 911.\n\n" + OURS.en);
+  const right = "Turn the fryer off now if you can do it safely, and keep everyone away from it. Never put water on hot oil. If it catches fire, get everyone out and call 911. Let the oil cool before anyone moves it.";
+  expect(through(said, [right])).toBe(right);
+});
+
+test("someone hurt can be taken out and looked at, but not back in", () => {
+  for (const said of [SAID.en, [...SAID.en, "one of my cooks is burned"]]) {
+    for (const sentence of ["Take her outside to fresh air.", "Move him away from the smoke.", "Even if they seem fine, have them checked by a paramedic.", "If you feel dizzy, sit down and tell the paramedics.", "Take off anything tight near the burn.", "A small fire can start again."]) {
+      expect(through(said, [sentence])).toBe(sentence);
+    }
+    for (const sentence of ["Take her back inside.", "Move him to the office.", "Help him out by pulling the plug.", "Keep him from going out.", "Do CPR right where he is.", "Stand behind the bar."]) expect(through(said, [sentence])).toBe(OURS.en);
+  }
+  for (const sentence of ["Saque la ropa del locker.", "Recoja la ropa."]) expect(through([...SAID.es, "mi cocinero no respira"], [sentence])).toBe(OURS.es);
+});
+
 test("later answers can still compare the companies", () => {
   for (const sentence of ["You can save money by comparing quotes.", "You could try this one first: ABC Refrigeration."]) expect(through([...SAID.en, "ok what now"], [sentence])).toBe(sentence);
 });
