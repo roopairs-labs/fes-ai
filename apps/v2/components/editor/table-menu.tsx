@@ -25,8 +25,9 @@ export function TableMenu({ editor }: { editor: Editor }) {
     <BubbleMenu
       editor={editor}
       pluginKey="tableMenu"
-      // In front of the document, which covers a phone's screen at z-70.
-      className="z-75"
+      // In front of the document, which covers a phone's screen at z-70. On a
+      // desktop, behind any dialog.
+      className="z-75 md:z-30"
       shouldShow={({ editor }) => editor.isEditable && editor.isActive("table")}
       // Portal to the body so the editor's scroll container can't clip the menu.
       appendTo={() => document.body}
