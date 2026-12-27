@@ -30,7 +30,8 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 
 - Test connection says why in one sentence. A server without any tools counts as connected, with a note that chats can't use it yet.
 - The row keeps how the last test, chat or Connect went. A test of something that isn't saved yet doesn't change it. The saved key typed again counts as saved.
-- A tool that refuses one call doesn't change the row either, because the connection works. The chat shows that one.
+- A chat that started before an edit doesn't change it either. It used the old address or key.
+- A tool that refuses one call leaves the row alone, because the connection works. The chat shows that one.
 - Saving another address or key clears the old result, and the row says "Not tested yet".
 - The sentences are in `describeMcpFailure` (`inference/mcpDiagnostics.ts`). The ones for Connect are in `inference/mcpOAuth.ts`.
 

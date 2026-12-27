@@ -268,6 +268,20 @@ async function requireUserId(ctx: ActionCtx): Promise<string> {
   return identity.subject;
 }
 
+/** What it takes to connect one of this person's own rows. */
+async function ownConnectConfig(
+  ctx: ActionCtx,
+  userId: string,
+  serverId: Id<"mcpServers">,
+): Promise<ConnectConfig> {
+  const config: ConnectConfig | null = await ctx.runQuery(
+    internal.connectors.rows.connectConfig,
+    { serverId, userId },
+  );
+  if (!config) throw new ConvexError("That connector isn't yours to connect.");
+  return config;
+}
+
 export function newAttemptId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -292,13 +306,8 @@ async function beginConnect(
   client: ComposioClient,
   userId: string,
   serverId: Id<"mcpServers">,
+  config: ConnectConfig,
 ): Promise<{ redirectUrl: string | null }> {
-  const config: ConnectConfig | null = await ctx.runQuery(
-    internal.connectors.rows.connectConfig,
-    { serverId, userId },
-  );
-  if (!config) throw new ConvexError("That connector isn't yours to connect.");
-
   const siteUrl = process.env.CONVEX_SITE_URL;
   if (!siteUrl) throw new ConvexError("CONVEX_SITE_URL is not configured.");
 
@@ -421,9 +430,10 @@ export async function startConnect(
   serverId: Id<"mcpServers">,
 ): Promise<{ redirectUrl: string | null }> {
   await refuseWhenTurnedOff(ctx, userId, "integrations");
+  const config = await ownConnectConfig(ctx, userId, serverId);
   await takeOrRefuse(ctx, userId, "connect");
   try {
-    return await beginConnect(ctx, requireComposioClient(), userId, serverId);
+    return await beginConnect(ctx, requireComposioClient(), userId, serverId, config);
   } catch (error) {
     throw userFacing(error, CONNECT_REFUSED);
   }
@@ -463,7 +473,8 @@ export const connect = action({
         internal.connectors.rows.ensureConnectorRow,
         { userId, toolkit, name },
       );
-      const { redirectUrl } = await beginConnect(ctx, client, userId, serverId);
+      const config = await ownConnectConfig(ctx, userId, serverId);
+      const { redirectUrl } = await beginConnect(ctx, client, userId, serverId, config);
       return { serverId, redirectUrl };
     } catch (error) {
       throw userFacing(error, CONNECT_REFUSED);
