@@ -5,6 +5,7 @@ import { IconPlus } from "@tabler/icons-react";
 import { useCustomer } from "autumn-js/react";
 
 import { Button } from "@/components/ui/button";
+import { billingAnswer, chargeCard } from "@/lib/billing-answer";
 import {
   clampTopupAmount,
   EXTRA_USAGE_FEATURE_ID,
@@ -54,14 +55,21 @@ export function TopUpCard() {
 
   const finishAttach = async (value: number) => {
     setBusy(true);
+    let charge: "done" | "paying";
     try {
-      await attach({
-        productId: EXTRA_USAGE_PRODUCT_ID,
-        options: [{ featureId: EXTRA_USAGE_FEATURE_ID, quantity: value }],
-      });
+      charge = await chargeCard(
+        attach({
+          productId: EXTRA_USAGE_PRODUCT_ID,
+          options: [{ featureId: EXTRA_USAGE_FEATURE_ID, quantity: value }],
+        }),
+      );
     } catch {
       // The charge itself failed — safe to let the user retry.
       showToast("Couldn't add extra usage. Try again.");
+      setBusy(false);
+      return;
+    }
+    if (charge === "paying") {
       setBusy(false);
       return;
     }
@@ -81,11 +89,12 @@ export function TopUpCard() {
     if (busy || !customValid) return;
     setBusy(true);
     try {
-      const result = await checkout({
-        productId: EXTRA_USAGE_PRODUCT_ID,
-        options: [{ featureId: EXTRA_USAGE_FEATURE_ID, quantity: amount }],
-      });
-      const url = (result as { data?: { url?: string | null } })?.data?.url;
+      const { url } = await billingAnswer(
+        checkout({
+          productId: EXTRA_USAGE_PRODUCT_ID,
+          options: [{ featureId: EXTRA_USAGE_FEATURE_ID, quantity: amount }],
+        }),
+      );
       if (url) {
         window.location.href = url;
         return;
