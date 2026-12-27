@@ -18,6 +18,9 @@ import {
 import { teamApi } from "@/lib/team-api";
 import { InviteCard } from "./invite-card";
 
+/** How long an answer may take before the page says it is slow. */
+const SLOW_MS = 8_000;
+
 /** /invite/<token>. Someone new makes their account here and goes straight
  *  into the workspace; someone with an account signs in and accepts. The
  *  server checks the token, the expiry and the confirmed email again. */
@@ -28,6 +31,7 @@ export function InviteAccept({ token }: { token: string }) {
      Clerk drops the account before it knows if signing out worked. */
   const [createdUserId, setCreatedUserId] = useState<string | null>(null);
   const [signOutFailed, setSignOutFailed] = useState(false);
+  const [hadFocus, setHadFocus] = useState(false);
 
   const switchAccount = async () => {
     setSignOutFailed(false);
@@ -38,15 +42,20 @@ export function InviteAccept({ token }: { token: string }) {
     }
   };
 
+  /* A new face takes away the form or button that had the focus. Once
+     something here has had it, the next button takes it over. */
   return (
-    <InviteForAccount
-      key={JSON.stringify([token, user?.id, user?.primaryEmailAddressId])}
-      token={token}
-      createdHere={!!user && user.id === createdUserId}
-      onCreated={setCreatedUserId}
-      signOutFailed={signOutFailed}
-      onSignOut={() => void switchAccount()}
-    />
+    <div className="contents" onFocus={() => setHadFocus(true)}>
+      <InviteForAccount
+        key={JSON.stringify([token, user?.id, user?.primaryEmailAddressId])}
+        token={token}
+        createdHere={!!user && user.id === createdUserId}
+        onCreated={setCreatedUserId}
+        autoFocus={hadFocus}
+        signOutFailed={signOutFailed}
+        onSignOut={() => void switchAccount()}
+      />
+    </div>
   );
 }
 
@@ -54,6 +63,7 @@ function InviteForAccount({
   token,
   createdHere,
   onCreated,
+  autoFocus,
   signOutFailed,
   onSignOut,
 }: {
@@ -61,6 +71,7 @@ function InviteForAccount({
   /** The account was made on this page, for this invite: no Accept to press. */
   createdHere: boolean;
   onCreated: (userId: string) => void;
+  autoFocus: boolean;
   signOutFailed: boolean;
   onSignOut: () => void;
 }) {
@@ -72,13 +83,19 @@ function InviteForAccount({
   );
   const result = useQueries(requests).preview as InvitePreview | null | Error | undefined;
   const preview = result instanceof Error ? undefined : result;
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const id = setTimeout(() => setSlow(true), 8000);
-    return () => clearTimeout(id);
-  }, []);
-
   const offline = useOfflineHint();
+  const [slow, setSlow] = useState(false);
+  /* Only time with a connection counts: an outage has its own message, and
+     the answer gets its full time again after one. */
+  useEffect(() => {
+    if (offline) return;
+    const id = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => {
+      clearTimeout(id);
+      setSlow(false);
+    };
+  }, [offline]);
+
   const accept = useMutation(teamApi.acceptInvite);
   const [accepting, setAccepting] = useState(false);
   const [accepted, setAccepted] = useState(false);
@@ -93,7 +110,7 @@ function InviteForAccount({
     preview,
     signedIn: isSignedIn,
     accepted,
-    unavailable: result instanceof Error || slow,
+    unavailable: result instanceof Error || slow || (offline && preview === undefined),
     acceptFailure,
     signOutFailed,
   });
@@ -128,6 +145,7 @@ function InviteForAccount({
         accountEmail={user?.primaryEmailAddress?.emailAddress}
         joining={accepting || accepted || (createdHere && !error)}
         offline={offline}
+        autoFocus={autoFocus}
         error={error}
         onAccept={() => void join()}
         onSignIn={() => setDialog(({ opening }) => ({ opening: opening + 1, open: true }))}

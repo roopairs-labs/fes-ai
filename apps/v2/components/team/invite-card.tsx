@@ -23,6 +23,7 @@ export function InviteCard({
   accountEmail = null,
   joining = false,
   offline = false,
+  autoFocus = false,
   error = null,
   children,
   onAccept,
@@ -39,6 +40,8 @@ export function InviteCard({
   joining?: boolean;
   /** No connection: joining waits for it. */
   offline?: boolean;
+  /** Whether a face that comes up puts the focus on its button. */
+  autoFocus?: boolean;
   error?: string | null;
   /** The forms, for a valid invite opened signed out. */
   children?: ReactNode;
@@ -56,6 +59,7 @@ export function InviteCard({
     state === "accepted"
       ? null
       : inviteFace(state, { signedIn, accountEmail, invitedEmail: preview?.email });
+  const waitsForConnection = offline && (joining || state === "confirming");
   const actions: Record<InviteAction, { label: string; onPress?: () => void }> = {
     open: { label: "Open FES AI", onPress: onContinue },
     home: { label: "Go to FES AI", onPress: onContinue },
@@ -83,19 +87,20 @@ export function InviteCard({
                 <Button
                   onClick={onAccept}
                   disabled={joining || state !== "ready"}
-                  className="mt-5 h-10 w-full"
+                  focusableWhenDisabled
+                  autoFocus={autoFocus}
+                  className="mt-5 h-10 w-full aria-disabled:opacity-50"
                 >
                   {joining && <IconLoader2 className="animate-spin" />}
                   {joining ? "Joining" : "Accept invite"}
                 </Button>
                 <p
                   role="status"
-                  className={joining && offline ? "mt-3 text-sm text-balance text-muted-foreground" : "sr-only"}
+                  className={waitsForConnection ? "mt-3 text-sm text-balance text-muted-foreground" : "sr-only"}
                 >
-                  {joining &&
-                    (offline
-                      ? "You're offline. You'll join as soon as you're back online."
-                      : `Joining ${preview?.workspaceName}`)}
+                  {waitsForConnection
+                    ? `You're offline. ${joining ? "You'll join as soon as" : "You can accept once"} you're back online.`
+                    : joining && `Joining ${preview?.workspaceName}`}
                 </p>
                 {accountEmail && (
                   <p className="mt-3 text-xs break-all text-muted-foreground">Signed in as {accountEmail}</p>
@@ -112,6 +117,7 @@ export function InviteCard({
                   <Button
                     variant={face.action === "home" ? "outline" : "default"}
                     onClick={actions[face.action].onPress}
+                    autoFocus={autoFocus}
                     className="mt-4 h-10 w-full"
                   >
                     {actions[face.action].label}
