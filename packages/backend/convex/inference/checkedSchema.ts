@@ -1,4 +1,4 @@
-import { jsonSchema, type JSONSchema7 } from "ai";
+import { jsonSchema, TypeValidationError, type JSONSchema7 } from "ai";
 
 type Field = NonNullable<JSONSchema7["properties"]>[string];
 
@@ -12,10 +12,18 @@ export function checkedSchema<T>(schema: JSONSchema7) {
     validate: (input) => {
       const problem = wrongType(schema, input, "input");
       return problem
-        ? { success: false, error: new Error(problem) }
+        ? { success: false, error: refusal(input, problem) }
         : { success: true, value: input as T };
     },
   });
+}
+
+/** An error the AI SDK passes on as it is. It wraps any other in words that start
+ *  with the whole input, and the model would read a long document twice. */
+function refusal(input: unknown, problem: string) {
+  const error = new TypeValidationError({ value: input, cause: problem });
+  error.message = problem;
+  return error;
 }
 
 /** The first value of the wrong type, as a sentence for the model. */

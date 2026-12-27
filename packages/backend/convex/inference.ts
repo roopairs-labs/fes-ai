@@ -46,6 +46,7 @@ import {
   isCurrentAttempt,
   isOpenAttempt,
 } from "./inference/replyAttempt";
+import { wholeText } from "./inference/wholeText";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
 import { documentShareLink, visualShareLink } from "./shareLinks";
@@ -94,7 +95,7 @@ function messageTextForSupermemory(message: {
     const text = attachment.text?.trim();
     if (!text || budget <= 0) continue;
     const body =
-      text.length > budget ? `${text.slice(0, budget)}\n[truncated]` : text;
+      text.length > budget ? `${wholeText(text.slice(0, budget))}\n[truncated]` : text;
     parts.push(`Attachment: ${attachment.name}\n${body}`);
     budget -= Math.min(text.length, budget);
   }
@@ -382,6 +383,7 @@ export const getRequestForStream = internalQuery({
           ...(doc.fileName ? { fileName: doc.fileName } : {}),
           ...(doc.language ? { language: doc.language } : {}),
           ...(doc.shortId ? { link: documentShareLink(doc.shortId) } : {}),
+          ...(doc.fromSharedChat ? { fromSharedChat: true } : {}),
         })),
     );
 
@@ -407,6 +409,7 @@ export const getRequestForStream = internalQuery({
           ...(row.shortId && (row.bindings?.length ?? 0) === 0
             ? { link: visualShareLink(row.shortId) }
             : {}),
+          ...(row.fromSharedChat ? { fromSharedChat: true } : {}),
         })),
     );
 
@@ -649,7 +652,7 @@ export const getAssistantStatus = internalQuery({
   handler: async (ctx, { assistantId, streamId }) => {
     const message = await ctx.db.get(assistantId);
     // Whatever ended the reply, to its turn that reads as stopped.
-    if (message && !isOpenAttempt(message, streamId)) return "stopped";
+    if (!isOpenAttempt(message, streamId)) return "stopped";
     return message?.status ?? null;
   },
 });
@@ -666,7 +669,7 @@ export const setAssistantStatus = internalMutation({
   returns: v.boolean(),
   handler: async (ctx, { assistantId, streamId, status, content }) => {
     const reply = await ctx.db.get(assistantId);
-    if (reply && !isOpenAttempt(reply, streamId)) return false;
+    if (!isOpenAttempt(reply, streamId)) return false;
     const patch: Record<string, unknown> = {
       status,
       updatedAt: Date.now(),
@@ -837,7 +840,7 @@ export const setAssistantStats = internalMutation({
     },
   ) => {
     const reply = await ctx.db.get(assistantId);
-    if (reply && !isCurrentAttempt(reply, streamId)) return;
+    if (!reply || !isCurrentAttempt(reply, streamId)) return;
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
     if (typeof outputTokens === "number") patch.outputTokens = outputTokens;
     if (typeof durationMs === "number") patch.durationMs = durationMs;
@@ -1477,16 +1480,12 @@ export const beginImageGeneration = internalMutation({
     if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
-    let stamped = false;
-    for (let i = phases.length - 1; i >= 0; i -= 1) {
-      const phase = phases[i];
-      if (phase.kind === "image" && phase.pending && !phase.prompt) {
-        phases[i] = { ...phase, prompt, callIdx };
-        stamped = true;
-        break;
-      }
-    }
-    if (!stamped) {
+    // The first open card, so that pictures asked for together keep their order.
+    const index = phases.findIndex((phase) => isWaitingCard(phase, {}));
+    const card = phases[index];
+    if (card?.kind === "image") {
+      phases[index] = { ...card, prompt, callIdx };
+    } else {
       phases.push({ kind: "image", prompt, callIdx, contentOffset, pending: true });
     }
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
@@ -1573,7 +1572,7 @@ export const finalizeLastPendingImage = internalMutation({
       if (storageIds) await recordFileThreads(ctx, assistant.threadId, storageIds);
     };
 
-    const index = phases.findLastIndex((phase) => isWaitingCard(phase, { callIdx, prompt }));
+    const index = phases.findIndex((phase) => isWaitingCard(phase, { callIdx, prompt }));
     const card = phases[index];
     if (card?.kind === "image") {
       phases[index] = buildPhase(card);
@@ -1945,6 +1944,24 @@ export const recordAssistantHeartbeat = internalMutation({
 });
 
 export const streamAssistant = httpAction(handleStreamAssistant);
+
+// What memory may keep of a reply once it has ended, or null for nothing: the
+// reply was removed, failed or asked for again, or its chat was locked. Only a
+// lock takes the stream off a reply, so one without it was locked since.
+export const replyForMemory = internalQuery({
+  args: { assistantId: v.id("messages"), streamId: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ stopped: v.boolean(), content: v.string() }),
+  ),
+  handler: async (ctx, { assistantId, streamId }) => {
+    const reply = await ctx.db.get(assistantId);
+    if (!reply || reply.streamId !== streamId || reply.status === "error") return null;
+    const thread = await ctx.db.get(reply.threadId);
+    if (!thread || thread.lock) return null;
+    return { stopped: reply.status === "stopped", content: reply.content };
+  },
+});
 
 export const setThreadTitle = internalMutation({
   args: {

@@ -98,6 +98,29 @@ test("a repair question with no ZIP: the model is told to ask for one, and how t
   );
 });
 
+const toolNames = (tools: NonNullable<ChatRequest["tools"]>) => tools.map((tool) => tool.function.name);
+const LINK_QUESTION = "What is the newest rule for walk-in cooler doors? https://example.com/rules";
+
+test("no search key: no web tools, and nothing that points to them", async () => {
+  vi.stubEnv("EXA_API_KEY", "");
+  const { system, tools } = await sendAndCapture({ content: LINK_QUESTION });
+
+  expect(toolNames(tools)).not.toContain("fetchUrl");
+  expect(toolNames(tools)).not.toContain("answerQuestion");
+  expect(system).toMatch(/can't search the web or open links/i);
+  expect(system).not.toMatch(/fetchUrl|answerQuestion|enabling search/);
+});
+
+test("a search key, with search switched off: links open, and search can be turned on", async () => {
+  vi.stubEnv("EXA_API_KEY", "exa-" + "test-key");
+  const { system, tools } = await sendAndCapture({ content: LINK_QUESTION });
+
+  expect(toolNames(tools)).toContain("fetchUrl");
+  expect(toolNames(tools)).not.toContain("answerQuestion");
+  expect(system).toContain("suggest enabling search");
+  expect(system).toContain("`fetchUrl`");
+});
+
 test("Equipment Help: the emergency rules open the prompt and the agent's own text agrees with them", async () => {
   const { reply, system } = await sendAndCapture({
     content: "the fryer smells like gas",

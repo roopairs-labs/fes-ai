@@ -2,15 +2,10 @@
 
 import { useState } from "react";
 import { IconX } from "@tabler/icons-react";
-import { AnimatePresence, motion } from "motion/react";
 
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { FesLogo } from "@/components/fes-logo";
-import { stepMotion } from "./bits";
-import { SignInPanel } from "./sign-in-panel";
-import { SignUpPanel } from "./sign-up-panel";
-
-type Mode = "sign-in" | "sign-up";
+import { AuthPanels, type AuthMode } from "./auth-panels";
 
 /* Where focus goes when the dialog closes: whatever had it when the dialog
    was asked to open. Read during that render because the email field takes
@@ -44,11 +39,10 @@ export function AuthModal({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Which panel opens first: the private beta landing opens sign-up. */
-  initialMode?: Mode;
+  initialMode?: AuthMode;
 }) {
-  const [mode, setMode] = useState<Mode>(initialMode);
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const opener = useOpener(open);
-  const close = () => onOpenChange(false);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -66,17 +60,7 @@ export function AuthModal({
         <div className="flex justify-center pt-1 pb-5">
           <FesLogo size={36} />
         </div>
-        <AnimatePresence mode="wait" initial={false}>
-          {mode === "sign-in" ? (
-            <motion.div key="sign-in" {...stepMotion}>
-              <SignInPanel onSwitch={() => setMode("sign-up")} onDone={close} />
-            </motion.div>
-          ) : (
-            <motion.div key="sign-up" {...stepMotion}>
-              <SignUpPanel onSwitch={() => setMode("sign-in")} onDone={close} />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <AuthPanels mode={mode} onModeChange={setMode} onDone={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );

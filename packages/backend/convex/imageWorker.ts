@@ -5,6 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { AI_COST_FEATURE_ID, IMAGE_COST_MARKUP } from "./inference/billing";
 import { callOpenRouterImageGeneration } from "./inference/image";
+import { retryTransient } from "./inference/transient";
 import { errorForLog } from "./inference/turnErrors";
 import { turnTelemetry } from "./inference/turnTelemetry";
 import { accessGateFor } from "./membership/accessGate";
@@ -20,6 +21,11 @@ import { isWaitingCard, PAINT_CHECK_MS, type CardKey } from "./paintCard";
 /** Time limit on the provider request. OpenAI's image guide says a complex
  *  prompt can take up to 2 minutes. */
 const PAINT_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** Tries at saving a finished picture. Convex gives up on a save that keeps
+ *  colliding with other changes to its message: the reply as it is written, a
+ *  cost, or more pictures. */
+const SAVE_ATTEMPTS = 6;
 
 const paintArgs = {
   assistantId: v.id("messages"),
@@ -74,7 +80,7 @@ export const paintImage = internalAction({
       costDollars?: number;
       model?: string;
     }) => {
-      await ctx.runMutation(internal.inference.finalizeLastPendingImage, {
+      const save = {
         assistantId: args.assistantId,
         ...cardKey(args),
         ...(result.count !== undefined ? { count: result.count } : {}),
@@ -84,6 +90,11 @@ export const paintImage = internalAction({
         ok: result.ok,
         ...(result.error ? { error: result.error } : {}),
         expectedStreamId: args.streamId,
+      };
+      await retryTransient(() => ctx.runMutation(internal.inference.finalizeLastPendingImage, save), {
+        attempts: SAVE_ATTEMPTS,
+        // Random, so pictures that finish together don't try again together.
+        delayMs: 150 + Math.random() * 350,
       });
       await captureServerEvent({
         event: "image_generated",

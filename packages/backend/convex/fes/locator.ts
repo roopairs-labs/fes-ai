@@ -54,10 +54,10 @@ export { locatorErrorForModel, summarizeLocatorForModel } from "./locatorSummary
 export const LOCATOR_DEFAULT_RADIUS_MILES = 50;
 export const LOCATOR_DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 25;
-const CACHE_VERSION = "v1";
-/** Answers only: v2 rows carry lat and lng for the map, so v1 answers are not reused.
- *  Source lists and geocodes keep CACHE_VERSION, since their rows already had them. */
-const ANSWER_VERSION = "v2";
+/** Raised when saved source lists must not be reused: v2 rows link to a page a person can read. */
+const CACHE_VERSION = "v2";
+/** The same for answers: v2 rows carry lat and lng for the map, and v3 rows have the links above. */
+const ANSWER_VERSION = "v3";
 
 export class LocatorInputError extends Error {
   constructor(message: string) {
@@ -560,7 +560,7 @@ export function createLocatorTool({
         );
       }
       const run = lookup(input, toolCallId, abortSignal);
-      answered.set(key, run.then(({ ok }) => (ok ? toolCallId : null)));
+      answered.set(key, run.then(({ ok }) => (ok ? toolCallId : null), () => null));
       return (await run).text;
     },
   });

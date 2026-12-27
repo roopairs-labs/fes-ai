@@ -66,7 +66,7 @@ export function SourcesCard({
         title="Chats FES AI has read"
         description={
           totalItems > 0
-            ? `${totalItems} ${totalItems === 1 ? "chat" : "chats"}. Removing one here doesn't delete the chat, or the memories saved from it.`
+            ? `${totalItems} ${totalItems === 1 ? "chat" : "chats"}. Removing one here doesn't delete the chat.`
             : "FES AI saves memories from the chats listed here."
         }
       />

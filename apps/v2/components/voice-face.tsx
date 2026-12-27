@@ -103,7 +103,7 @@ function RoundButton({
 export function VoiceFace({ voice }: { voice: VoiceInput }) {
   const { status, error, elapsedMs, analyserRef, grant, stop, cancel } = voice;
   const face = faceFor(status);
-  const { openSettings } = useView();
+  const { openModelKey } = useView();
 
   return (
     <div className="relative p-2">
@@ -176,7 +176,7 @@ export function VoiceFace({ voice }: { voice: VoiceInput }) {
                 <SquishButton
                   onClick={() => {
                     cancel();
-                    openSettings("models");
+                    openModelKey();
                   }}
                   className="rounded-full px-3.5 py-1.5"
                 >

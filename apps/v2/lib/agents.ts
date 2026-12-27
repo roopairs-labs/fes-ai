@@ -9,6 +9,7 @@ import {
   builtinToolLabel,
   PERMISSION_LABELS,
   type AgentSpecInput,
+  type BuiltinToolGrant,
   type ResolvedAgent,
 } from "@whirl/backend/convex/agentKit/spec";
 import { errorText } from "./integrations-data";
@@ -49,10 +50,20 @@ export function toAgentInput(agent: Agent): AgentInput {
   };
 }
 
+/** The built-in capabilities worth offering here. Searching the web and
+ *  reading a page both need the search service, so while it is off that one
+ *  gives an agent nothing. An agent that has it keeps it for later. */
+export function offeredGrants(
+  grants: readonly BuiltinToolGrant[],
+  searchOn: boolean,
+): BuiltinToolGrant[] {
+  return grants.filter((grant) => searchOn || grant !== "web_search");
+}
+
 /** Short human labels for what an agent can reach. */
-export function agentCapabilityLabels(agent: Agent): string[] {
+export function agentCapabilityLabels(agent: Agent, searchOn: boolean): string[] {
   return [
-    ...agent.tools.builtin.map(
+    ...offeredGrants(agent.tools.builtin, searchOn).map(
       (grant) => builtinToolLabel(grant, agent.permissions.mode).label,
     ),
     ...agent.tools.integrations,

@@ -6,6 +6,7 @@ import {
   applyFindReplaceEdits,
   findReplaceEditValidator,
 } from "./inference/textMatch";
+import { wholeText } from "./inference/wholeText";
 import {
   createHtmlBody,
   readHtmlBody,
@@ -239,7 +240,7 @@ export const finalizeStreamingHtml = internalMutation({
     }
     await setHtmlBody(ctx, row, content);
     await ctx.db.patch(htmlId, {
-      title: title.slice(0, MAX_TITLE_LENGTH),
+      title: wholeText(title.slice(0, MAX_TITLE_LENGTH)),
       status: "complete",
       ...(bindings ? { bindings } : {}),
       ...(kind && kind !== row.kind ? { kind } : {}),
@@ -309,8 +310,7 @@ export const applyHtmlEdits = internalMutation({
         kind: "inline" as const,
       };
     }
-    const reply = assistantId ? await ctx.db.get(assistantId) : null;
-    if (reply && !isOpenAttempt(reply, streamId)) {
+    if (assistantId && !isOpenAttempt(await ctx.db.get(assistantId), streamId)) {
       return {
         ok: false as const,
         applied: 0,

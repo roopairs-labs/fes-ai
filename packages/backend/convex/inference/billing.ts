@@ -1,7 +1,9 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
+import { wrapLanguageModel } from "ai";
 import { Autumn, type Customer } from "autumn-js";
 
 import { MODEL_IDS, type ModelKey } from "./modelTiers";
+import { wholeText } from "./wholeText";
 
 export {
   effectiveModelKeyFor,
@@ -347,7 +349,12 @@ export function createOpenRouterChatModel({
     ...model.supportedUrls,
     "image/*": [/^data:image\/[a-zA-Z]+;base64,/, /^https?:\/\//],
   };
-  return model;
+  // Long text is cut to fit on its way here, and a provider refuses a whole
+  // request over half an emoji in it.
+  return wrapLanguageModel({
+    model,
+    middleware: { transformParams: async ({ params }) => wholeText(params) },
+  });
 }
 
 export async function checkAutumnGate({
