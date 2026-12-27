@@ -49,6 +49,20 @@ describe("delivery", () => {
   });
 });
 
+test("a placed order keeps the store's order numbers, its items and when each parcel is due", () => {
+  const items = [{ id: "item-1", url: "https://zinc.com/shop/products/test-success", quantity: 2, status: "shipped" }];
+  const order = snapshot({
+    items,
+    merchant_order_ids: ["STORE-1", "STORE-2"],
+    tracking_numbers: [parcel({ estimated_delivery_date: "2026-12-28" })],
+  });
+  expect(order).toMatchObject({
+    items,
+    merchantOrderIds: ["STORE-1", "STORE-2"],
+    shipments: [{ estimatedDelivery: "2026-12-28" }],
+  });
+});
+
 test("a parcel with no news yet has empty details, not missing ones", () => {
   expect(snapshot({ tracking_numbers: [parcel()] }).shipments).toEqual([
     {

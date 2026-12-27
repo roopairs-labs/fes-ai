@@ -46,9 +46,9 @@ test.each([
   [
     "homedepot:317191212",
     "https://www.homedepot.com/p/Hammer-Drill/317191212",
-    "http://homedepot.com/p/317191212/?tracking=1",
+    "Http://homedepot.com/p/317191212/?tracking=1",
   ],
-  ["lowes:1000580213", "https://www.lowes.com/pd/Drill-Kit/1000580213", "www.lowes.com/pd/1000580213#reviews"],
+  ["lowes:1000580213", "https://www.lowes.com/pd/Drill-Kit/1000580213", " Www.lowes.com/pd/1000580213#reviews "],
   [
     "amazon:B07ZPKBL9V",
     "https://www.amazon.com/Air-Filter/dp/b07zpkbl9v/ref=sr_1_3",

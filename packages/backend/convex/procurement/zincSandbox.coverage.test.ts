@@ -41,7 +41,7 @@ const product = (change: Partial<ZincOrderIntent["products"][number]>) => ({
 const order = {
   id: ORDER_ID,
   status: "pending",
-  items: [],
+  items: [{ id: "item-1", url: PRODUCT_URL, quantity: 1, status: "pending" }],
   created_at: "2026-12-24T07:18:46",
   updated_at: "2026-12-24T07:18:46",
 };
@@ -204,7 +204,7 @@ describe("looking up an order", () => {
 
 describe("placing an order", () => {
   test("sends every detail it was given", async () => {
-    const { client, requests } = zincReplying([201, order]);
+    const { client, requests } = zincReplying([201, { ...order, items: [{ ...order.items[0], quantity: 100 }] }]);
     const variant = [{ label: "Color", value: "Red" }];
     await placeZincOrder(client, {
       ...intent,
@@ -254,6 +254,7 @@ describe("placing an order", () => {
     ["product url", product({ url: "http://zinc.com/shop/products/test-success" })],
     ["quantity", product({ quantity: 101 })],
     ["quantity", product({ quantity: 1.5 })],
+    ["quantity", { products: [...intent.products, { url: PRODUCT_URL, quantity: 0 }] }],
     ["firstName", shipTo({ firstName: " " })],
     ["lastName", shipTo({ lastName: " " })],
     ["addressLine1", shipTo({ addressLine1: " " })],

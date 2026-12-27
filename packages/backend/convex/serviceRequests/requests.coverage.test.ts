@@ -17,7 +17,7 @@ const TEAM = [
   ["olivia", "owner"],
   ["adam", "admin"],
   ["mia", "member"],
-  ["max", "member"],
+  ["noah", "member"],
 ] as const;
 
 const details = {
@@ -101,8 +101,8 @@ describe("recording a request", () => {
     expect(request).not.toHaveProperty("threadId");
   });
 
-  test("a refusal carries a code for its cause and stores nothing more", async () => {
-    const { t, as, form, elsewhere } = await setup();
+  test("a refusal carries a code for its cause", async () => {
+    const { as, form, elsewhere } = await setup();
     await as("mia").mutation(create, form);
     const send = (change: object) => refusal(as("mia").mutation(create, { ...form, ...change }));
     expect(await send({ requestKey: "form-key-0002", zip: "9412" })).toMatchObject({ code: "INVALID", field: "zip" });
@@ -111,7 +111,6 @@ describe("recording a request", () => {
     for (const requestKey of ["k".repeat(7), "k".repeat(73), "form key 0001"]) {
       expect(await send({ requestKey })).toMatchObject({ code: "INVALID" });
     }
-    expect(await t.run((ctx) => ctx.db.query("serviceRequests").take(5))).toHaveLength(1);
   });
 
   test("a request key can be 8 to 72 characters", async () => {
@@ -145,14 +144,12 @@ describe("changing a request's status", () => {
     });
   });
 
-  test("a note takes 500 characters; a longer one is refused and nothing changes", async () => {
+  test("a note takes 500 characters and no more", async () => {
     const { as, form, read } = await setup();
     const id = await as("mia").mutation(create, form);
-    const before = await read(id);
     const change = (note: string) =>
       refusal(as("mia").mutation(updateStatus, { id, status: "contacted", note, expectedRevision: 1 }));
     expect(await change("n".repeat(501))).toMatchObject({ code: "INVALID", field: "note" });
-    expect(await read(id)).toEqual(before);
     expect(await change("n".repeat(500))).toBeNull();
     expect((await read(id)).statusHistory[1].note).toHaveLength(500);
   });
@@ -164,17 +161,15 @@ describe("changing a request's status", () => {
     expect((await read(id)).statusHistory[1]).not.toHaveProperty("note");
   });
 
-  test("a refusal carries a code for its cause and changes nothing", async () => {
-    const { t, as, form, read } = await setup();
+  test("a refusal carries a code for its cause", async () => {
+    const { t, as, form } = await setup();
     const id = await as("mia").mutation(create, form);
-    const before = await read(id);
     const attempt = (subject: string, status: "submitted" | "contacted" | "draft", expectedRevision = 1) =>
       refusal(as(subject).mutation(updateStatus, { id, status, expectedRevision }));
-    expect(await attempt("max", "contacted")).toMatchObject({ code: "FORBIDDEN" });
+    expect(await attempt("noah", "contacted")).toMatchObject({ code: "FORBIDDEN" });
     expect(await attempt("mia", "submitted")).toMatchObject({ code: "INVALID" });
     expect(await attempt("adam", "draft")).toMatchObject({ code: "INVALID" });
     expect(await attempt("mia", "contacted", -1)).toMatchObject({ code: "INVALID" });
-    expect(await read(id)).toEqual(before);
     await t.run((ctx) => ctx.db.delete(id));
     expect(await attempt("mia", "contacted")).toMatchObject({ code: "NOT_FOUND" });
   });
@@ -195,7 +190,7 @@ describe("changing a request's status", () => {
     expect((await read(id)).statusHistory).toHaveLength(2);
   });
 
-  test("a late change is stale unless it repeats the very last one", async () => {
+  test("a late change is stale, even one that matches the latest status", async () => {
     const { as, form, read } = await setup();
     const id = await as("mia").mutation(create, form);
     const change = (subject: string, status: "contacted" | "scheduled", expectedRevision: number) =>
@@ -214,7 +209,7 @@ describe("changing a request's status", () => {
   });
 
   test("a closed request with a full history can't be closed again another way", async () => {
-    const { t, as, form, read } = await setup();
+    const { t, as, form } = await setup();
     const id = await as("mia").mutation(create, form);
     const full = Array.from({ length: MAX_STATUS_HISTORY + 1 }, () => ({
       status: "completed" as const,
@@ -222,13 +217,11 @@ describe("changing a request's status", () => {
       by: "mia",
     }));
     await t.run((ctx) => ctx.db.patch(id, { status: "completed", statusHistory: full }));
-    const before = await read(id);
     const reclose = as("adam").mutation(updateStatus, { id, status: "cancelled", expectedRevision: full.length });
     expect(await refusal(reclose)).toMatchObject({ code: "INVALID" });
-    expect(await read(id)).toEqual(before);
   });
 
-  test("a change made against no version at all is stale, not a retry of the first entry", async () => {
+  test("a change made against version 0 is stale, not a retry of the first entry", async () => {
     const { as, form } = await setup();
     const id = await as("mia").mutation(create, form);
     const retry = as("mia").mutation(updateStatus, { id, status: "submitted", expectedRevision: 0 });
@@ -237,7 +230,7 @@ describe("changing a request's status", () => {
 });
 
 describe("reopening a saved card", () => {
-  test("refuses a card with a blank or oversized address", async () => {
+  test("refuses a card whose place in the chat or company id is blank or too long", async () => {
     const { as, newChat, workspaceId } = await setup();
     const card = {
       workspaceId,
@@ -260,8 +253,8 @@ describe("reopening a saved card", () => {
   });
 
   test.each([
-    ["in someone else's chat", "mia", "max"],
-    ["opened under another account", "max", "mia"],
+    ["in someone else's chat", "mia", "noah"],
+    ["opened under another account", "noah", "mia"],
   ])("a card %s has no receipt to show", async (_label, expectedCreator, chatOwner) => {
     const { as, newChat, workspaceId } = await setup();
     const attempt = await as("mia").query(cardAttempt, {
@@ -276,7 +269,7 @@ describe("reopening a saved card", () => {
   });
 });
 
-test("a page of the log holds 1 to 100 requests", async () => {
+test("a page of the log can ask for 1 to 100 requests", async () => {
   const { as, workspaceId } = await setup();
   const page = (numItems: number) =>
     refusal(

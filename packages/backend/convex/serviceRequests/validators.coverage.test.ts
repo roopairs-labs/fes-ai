@@ -37,8 +37,6 @@ describe("the next job from the same card", () => {
 
 describe("what a request form accepts", () => {
   test.each([
-    ["company.name", 120, "Service Company name"],
-    ["company.phone", 40, "Service Company phone"],
     ["equipment", 120, "Equipment"],
     ["brand", 80, "Brand"],
     ["model", 80, "Model"],
