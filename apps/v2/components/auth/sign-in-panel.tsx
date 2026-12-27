@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useSignIn } from "@clerk/nextjs";
 import { IconMailFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -51,6 +51,7 @@ export function SignInPanel({
   const [busy, setBusy] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hintId = useId();
 
   const goTo = (next: Step) => {
     setError(null);
@@ -215,7 +216,7 @@ export function SignInPanel({
               icon={IconMailFilled}
               type="email"
               autoComplete="email"
-              placeholder="Email"
+              label="Email"
               value={email}
               onChange={setEmail}
               required
@@ -223,7 +224,7 @@ export function SignInPanel({
             />
             <PasswordField
               autoComplete="current-password"
-              placeholder="Password"
+              label="Password"
               value={password}
               onChange={setPassword}
               required
@@ -254,12 +255,18 @@ export function SignInPanel({
           <StepTitle
             title={trust ? "Confirm it's you" : "Two-factor authentication"}
             subtitle={codeSubtitle(factor, trust, email)}
+            subtitleId={hintId}
           />
           <form onSubmit={handleSecondFactor} className="flex flex-col gap-2.5">
             <CodeField
+              /* A new field per kind of code, so choosing a backup code
+                 moves focus into it instead of losing it with the link. */
+              key={factor}
+              label={factor === "backup_code" ? "Backup code" : "Code"}
+              describedBy={hintId}
               value={code}
               onChange={setCode}
-              placeholder={factor === "backup_code" ? "Backup code" : "123456"}
+              placeholder={factor === "backup_code" ? undefined : "123456"}
               autoFocus
               required
             />
@@ -291,13 +298,15 @@ export function SignInPanel({
           <StepTitle
             title="Reset your password"
             subtitle="Enter the email tied to your account and we'll send a code."
+            subtitleId={hintId}
           />
           <form onSubmit={handleForgotEmail} className="flex flex-col gap-2.5">
             <IconField
               icon={IconMailFilled}
               type="email"
               autoComplete="email"
-              placeholder="Email"
+              label="Email"
+              describedBy={hintId}
               value={email}
               onChange={setEmail}
               required
@@ -315,9 +324,12 @@ export function SignInPanel({
           <StepTitle
             title="Set a new password"
             subtitle={`Enter the code we sent to ${email} and pick a new password.`}
+            subtitleId={hintId}
           />
           <form onSubmit={handleForgotReset} className="flex flex-col gap-2.5">
             <CodeField
+              label="Code"
+              describedBy={hintId}
               value={resetCode}
               onChange={setResetCode}
               placeholder="123456"
@@ -326,7 +338,7 @@ export function SignInPanel({
             />
             <PasswordField
               autoComplete="new-password"
-              placeholder="New password"
+              label="New password"
               value={newPassword}
               onChange={setNewPassword}
               required
