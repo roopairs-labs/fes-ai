@@ -284,7 +284,18 @@ export type GatedAction = {
   /** What it would do, in plain words, for the card (describeGatedCall). */
   actions: string[];
   toolCallId?: string;
+  /** The app marks this tool readOnlyHint. It still needs approval; it only
+   *  decides whether an approved reply may ask for the same call again. */
+  onlyReads?: boolean;
 };
+
+/** An action the way its card shows it: the app's name, the tool and the full
+ *  arguments. */
+export function actionKey(
+  action: Partial<Pick<GatedAction, "integration" | "tool" | "arguments">>,
+): string {
+  return JSON.stringify([action.integration, action.tool, action.arguments]);
+}
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -354,7 +365,8 @@ export type ConsumedApproval = string | null | { accessDenied: true };
  *  - cancelled: the approval this reply was started for has been cancelled.
  *  - waiting: a card for exactly this call is already up.
  *  - approved: the user approved exactly this call; it runs in its own reply.
- *  - used: its approval has been used, and nobody asked for it again. */
+ *  - used: this action was approved and has run, and nobody asked for it
+ *    again. */
 export type NoCard = "cancelled" | "waiting" | "approved" | "used";
 
 export function readOnlyRefusal(action: { integration: string; tool: string }): string {
@@ -378,7 +390,7 @@ export function noCardMessage(
     case "approved":
       return `Not run yet: the user has already approved exactly this call, ${call}. It runs by itself in its own reply, so no new card went up. Do not call it again in this reply. Say in one short sentence that it is about to run, and do not claim it happened.`;
     case "used":
-      return `Not run again: the approval for exactly this call, ${call}, has been used, and one approval runs it once, so no new card went up. Do not call it again in this reply. Go by the result it already had. If it failed, let the user decide whether to try again.`;
+      return `Not run again: the user already approved exactly this action, ${call}, and that approval has been used. One approval runs it once, so no new card went up. Do not call it again in this reply. If its result is above, go by that. If it isn't, say it was already run and don't guess what came back. If it failed, let the user decide whether to try again.`;
   }
 }
 
@@ -442,6 +454,7 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
       arguments: args,
       actions: describeGatedCall(server, tool.name, rawArguments),
       ...(toolCallId ? { toolCallId } : {}),
+      ...(tool.readOnlyHint ? { onlyReads: true } : {}),
     };
     const approvalId = await deps.consumeApproval(action);
     if (approvalId !== null && typeof approvalId === "object") {

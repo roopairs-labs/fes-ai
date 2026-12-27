@@ -244,6 +244,9 @@ export type HistoryEventOptions = {
   /** The approval this turn was started to run, or null when there is none.
    *  Left out, every approved call reads as this turn's to run. */
   runNow?: string | null;
+  /** Why a card that looks open can't run its action any more, by approval id
+   *  (agentApprovals.ts openApprovals). */
+  deadCards?: ReadonlyMap<string, string>;
   /**
    * Public share links by artifact id (built in getRequestForStream), so the
    * events for document/html phases carry the link the model can hand the
@@ -442,6 +445,13 @@ export function assistantHistoryEvents(
       phase.expiresAt !== undefined &&
       phase.expiresAt < now;
     const mine = options?.runNow === undefined || options.runNow === phase.approvalId;
+    const dead = options?.deadCards?.get(phase.approvalId ?? "");
+    if (dead && !phase.outcome) {
+      events.push(
+        `whirl asked to run ${call}; it did not run, and its approval card can't run it any more. The reason, as the user would read it: "${dead}" If the user says yes or still wants it, call it again, which puts up a new card. If you can't call it, tell them what to do first.`,
+      );
+      continue;
+    }
     events.push(
       phase.outcome === "executed"
         ? `whirl asked to run ${call}; the user approved it and it already ran successfully. Do not run it again unless the user asks for it again.`

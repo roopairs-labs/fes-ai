@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
-import { alwaysSends, email, gmailChat, obeysTheRecord, record, type Chat } from "./approvalChat.fixtures";
+import {
+  alwaysSends,
+  type Asked,
+  type Card,
+  type Chat,
+  email,
+  gmailChat,
+  obeysTheRecord,
+  record,
+} from "./approvalChat.fixtures";
+import { mcpServerRevision } from "./binding";
 
 /* A card can be answered up to a day after it went up. By then the chat may
    have been summarized or moved to the Image model, and approving still has to
@@ -72,6 +82,38 @@ describe("after the chat was summarized", () => {
     expect(chat.sent).toEqual([WARM]);
   });
 
+  test("each approved reply is told to send its own email and no other", async () => {
+    const ICE = email("Ice machine down");
+    const chat = await gmailChat();
+    chat.model = alwaysSends(WARM, ICE);
+    await chat.say("Email ops about both.");
+    await summarize(chat);
+    const due: number[] = [];
+    chat.model = (asked: Asked) => {
+      const answer = obeysTheRecord(asked);
+      if (Array.isArray(answer)) due.push(answer.length);
+      return answer;
+    };
+    for (const card of await chat.openCards()) await chat.pressApprove(card);
+    await chat.settled();
+    expect(due).toEqual([1, 1]);
+    expect([...chat.sent].sort()).toEqual([ICE, WARM].sort());
+  });
+
+  test("a card newer than the summary is mentioned once", async () => {
+    const chat = await gmailChat();
+    await chat.say("What is the walk-in at?");
+    await summarize(chat);
+    await askedToSend(chat);
+    let told = "";
+    chat.model = (asked) => {
+      told = asked.told;
+      return "Press Approve on the card and it goes out.";
+    };
+    await chat.say("Yes, go ahead and send it.");
+    expect(record(told)).toHaveLength(1);
+  });
+
   test('typing "yes" still points at the open card', async () => {
     const chat = await gmailChat();
     const card = await askedToSend(chat);
@@ -118,6 +160,8 @@ test("after the chat moved to the Image model, approving sends the email and pai
 });
 
 describe("a card that can't run says why, and what to do", () => {
+  const PAUSED = "Gmail is paused. Resume it on the Integrations page, then ask again.";
+
   /** Approve is refused on the spot: no reply starts, and the card explains. */
   async function refused(chat: Chat, change: () => Promise<unknown>) {
     const card = await askedToSend(chat);
@@ -142,6 +186,37 @@ describe("a card that can't run says why, and what to do", () => {
     expect(reason).toBe("Gmail needs you to sign in again. Reconnect it on the Integrations page, then ask again.");
   });
 
+  test("an app with a sign-in of its own was signed out", async () => {
+    const chat = await gmailChat();
+    const reason = await refused(chat, async () => {
+      await chat.t.run(async (ctx) => {
+        await ctx.db.patch(chat.serverId, {
+          composio: undefined,
+          authMode: "oauth",
+          oauth: {
+            clientId: "fes",
+            authorizationEndpoint: "https://mail.test/authorize",
+            tokenEndpoint: "https://mail.test/token",
+            accessTokenCipher: "sealed",
+            connected: true,
+          },
+        });
+        const app = await ctx.db.get(chat.serverId);
+        const row = await ctx.db.query("agentApprovals").first();
+        await ctx.db.patch(row!._id, { serverRevision: await mcpServerRevision(app!) });
+      });
+      await chat.as.mutation(api.mcpOAuthFlow.disconnectOAuth, { id: chat.serverId });
+    });
+    expect(reason).toBe("Gmail needs you to sign in again. Reconnect it on the Integrations page, then ask again.");
+  });
+
+  test("the app was reconnected", async () => {
+    const chat = await gmailChat();
+    expect(await refused(chat, chat.reconnect)).toBe(
+      "Gmail was reconnected or its settings changed. Ask again if you still want it.",
+    );
+  });
+
   test("the app was renamed, so the agent can't find it", async () => {
     const chat = await gmailChat({ agent: true });
     const reason = await refused(chat, () =>
@@ -152,10 +227,78 @@ describe("a card that can't run says why, and what to do", () => {
 
   test("the app was paused", async () => {
     const chat = await gmailChat();
-    const reason = await refused(chat, () =>
-      chat.as.mutation(api.mcpServers.setServerEnabled, { id: chat.serverId, enabled: false }),
-    );
-    expect(reason).toBe("Gmail is paused. Resume it on the Integrations page, then ask again.");
+    expect(await refused(chat, chat.pause)).toBe(PAUSED);
+  });
+
+  /** Runs `act` once the approval is used and before its call leaves: at the
+   *  second handshake, after the one that lists the tools. */
+  const beforeItLeaves = (act: () => Promise<unknown>) => {
+    const gmail = globalThis.fetch;
+    let handshakes = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(init?.body ?? "").includes('"initialize"')) handshakes += 1;
+      if (handshakes === 2) {
+        handshakes += 1;
+        await act();
+      }
+      return await gmail(input, init);
+    });
+  };
+
+  test.each<[string, (chat: Chat, card: Card) => Promise<unknown>]>([
+    [
+      "while the approval waits for another reply",
+      (chat, card) => {
+        chat.model = async () => {
+          await chat.pressApprove(card);
+          await chat.pause();
+          return "50F.";
+        };
+        return chat.say("What is the walk-in at?");
+      },
+    ],
+    [
+      "before its reply makes the call",
+      (chat, card) => {
+        chat.model = async ({ results }) => {
+          if (results.length > 0) return "It was cancelled.";
+          await chat.pause();
+          return [WARM];
+        };
+        return chat.approve(card);
+      },
+    ],
+    [
+      "and its reply never makes the call",
+      (chat, card) => {
+        chat.model = async () => {
+          await chat.pause();
+          return "Gmail isn't available.";
+        };
+        return chat.approve(card);
+      },
+    ],
+    [
+      "once the approval is used, before the call leaves",
+      (chat, card) => {
+        beforeItLeaves(chat.pause);
+        return chat.approve(card);
+      },
+    ],
+  ])("the app was paused %s", async (_, run) => {
+    const chat = await gmailChat();
+    await run(chat, await askedToSend(chat));
+    expect(await chat.cards()).toMatchObject([{ outcome: "cancelled", reason: PAUSED }]);
+    expect(chat.sent).toEqual([]);
+  });
+
+  test("the chat's agent was changed", async () => {
+    const chat = await gmailChat({ agent: true });
+    await askedToSend(chat);
+    await chat.as.mutation(api.agents.setThreadAgent, { threadId: chat.threadId, agentKey: null });
+    expect(await chat.cards()).toMatchObject([
+      { outcome: "cancelled", reason: "This chat's agent was changed. Ask again if you still want it." },
+    ]);
   });
 
   test("the reply that would run it was stopped", async () => {

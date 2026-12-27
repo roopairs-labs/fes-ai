@@ -7,6 +7,7 @@ import type {
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import {
+  actionKey,
   createApprovalGate,
   PLAIN_CHAT_APPROVAL_KEY,
   type ApprovalGateDeps,
@@ -30,6 +31,8 @@ export type ChatApprovalTurn = {
   agent: ResolvedAgent | null;
   /** Set only on the continuation turn of a still-valid approval. */
   approvalContinuation?: Id<"agentApprovals">;
+  /** Actions the chat's earlier cards say already ran (agentApprovals.ts). */
+  ranActions?: string[];
 };
 
 /**
@@ -99,6 +102,8 @@ export function createChatApprovalGate(options: {
             ? { idempotencyKey: `${turn.assistantId}:${action.toolCallId}` }
             : {}),
           approvalContinuation: turn.approvalContinuation,
+          onlyReads: action.onlyReads,
+          ranBefore: turn.ranActions?.includes(actionKey(action)),
         });
       } catch (error) {
         if (!isAccessDenial(error)) throw error;

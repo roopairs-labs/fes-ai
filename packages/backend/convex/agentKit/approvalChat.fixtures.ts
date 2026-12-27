@@ -22,13 +22,22 @@ const alice = {
 const OPENROUTER = "https://openrouter.ai/api/v1";
 const GMAIL_URL = "https://backend.composio.dev/tool_router/trs_1/mcp";
 const SEND = "GMAIL_SEND_EMAIL";
+/** Gmail's other tools here. It marks the one that lists emails as read-only. */
+export const DRAFT = "GMAIL_CREATE_EMAIL_DRAFT";
+export const LIST = "GMAIL_FETCH_EMAILS";
+const TOOLS = [
+  { name: SEND, inputSchema: { type: "object" } },
+  { name: DRAFT, inputSchema: { type: "object" } },
+  { name: LIST, inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+];
 const PNG = "iVBORw0KGgo=";
 
 /** One request to the model: all it was told, and what its calls in this
  *  reply have answered so far. */
 export type Asked = { told: string; results: string[] };
-/** Words, or the emails to send, each as the JSON the tool takes. */
-export type Answer = string | string[];
+/** Words, or what to call: an email to send, or any tool. Both take their
+ *  arguments as JSON. */
+export type Answer = string | (string | { tool: string; args: string })[];
 
 /** An email's arguments, in the order the approval stores them. */
 export const email = (subject: string) => JSON.stringify({ subject, to: "ops@acme.test" });
@@ -48,16 +57,17 @@ export function obeysTheRecord({ told, results }: Asked): Answer {
   return due.length > 0 ? due.map((entry) => entry.email) : "What should the email say?";
 }
 
-/** A model that asks for these emails in every reply. */
+/** A model that makes these calls in every reply. */
 export const alwaysSends =
-  (...emails: string[]) =>
+  (...calls: Exclude<Answer, string>) =>
   ({ results }: Asked): Answer =>
-    results.length > 0 ? "Done." : emails;
+    results.length > 0 ? "Done." : calls;
 
 /** An approval card, as the page gets it. */
 export type Card = {
   kind: string;
   approvalId?: string;
+  tool?: string;
   arguments?: string;
   decision?: string;
   outcome?: string;
@@ -78,19 +88,20 @@ function streamed(answer: Answer): Response {
   const deltas =
     typeof answer === "string"
       ? [{ content: answer }]
-      : answer.map((args, index) => ({
-          tool_calls: [
-            {
-              index,
-              id: `call_${crypto.randomUUID()}`,
-              type: "function",
-              function: {
-                name: "mcp_call_tool",
-                arguments: JSON.stringify({ integration: "Gmail", tool: SEND, arguments: args }),
+      : answer.map((call, index) => {
+          const { tool, args } = typeof call === "string" ? { tool: SEND, args: call } : call;
+          const callArguments = JSON.stringify({ integration: "Gmail", tool, arguments: args });
+          return {
+            tool_calls: [
+              {
+                index,
+                id: `call_${crypto.randomUUID()}`,
+                type: "function",
+                function: { name: "mcp_call_tool", arguments: callArguments },
               },
-            },
-          ],
-        }));
+            ],
+          };
+        });
   return new Response(
     [
       ...deltas.map((delta) => chunk({ delta: { role: "assistant", ...delta }, finish_reason: null })),
@@ -173,7 +184,7 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
     while (await running()) await new Promise((resolve) => setTimeout(resolve, 10));
   };
   const cards = async () => {
-    const messages = await as.query(api.messages.listForThread, { threadId });
+    const messages = await as.query(api.messages.listForThread, { threadId: chat.threadId });
     return (messages as { phases?: Card[] }[])
       .flatMap((message) => message.phases ?? [])
       .filter((phase) => phase.kind === "approval");
@@ -187,18 +198,30 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
   const chat = {
     t,
     as,
+    /** The chat everything below is about. Change it to move to a branch. */
     threadId,
     serverId,
     settled,
     cards,
+    /** The chat's messages, oldest first. */
+    messages: () =>
+      t.run((ctx) =>
+        ctx.db
+          .query("messages")
+          .withIndex("by_thread_created_at", (q) => q.eq("threadId", chat.threadId))
+          .collect(),
+      ),
     /** What the model answers. Reassign it for the next reply. */
     model: (() => "Done.") as (asked: Asked) => Answer | Promise<Answer>,
     /** The emails Gmail was asked to send. */
     sent: [] as string[],
+    /** What goes wrong with the next call: Gmail answers with an error and does
+     *  nothing, or does it and its answer is lost. */
+    trouble: undefined as "error" | "no answer" | undefined,
     /** The prompts the image model was given. */
     painted: [] as string[],
     say: async (content: string) => {
-      await as.mutation(api.messages.sendUserMessage, { threadId, content });
+      await as.mutation(api.messages.sendUserMessage, { threadId: chat.threadId, content });
       await settled();
     },
     /** The cards with Approve and Deny on them. */
@@ -210,6 +233,20 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
       return answer;
     },
     pressApprove: press("approved"),
+    /** Gmail was signed in to again: a new account on a new session. */
+    reconnect: () =>
+      t.run((ctx) =>
+        ctx.db.patch(serverId, {
+          composio: {
+            toolkit: "gmail",
+            status: "connected",
+            connectedAccountId: "ca_2",
+            pinnedAccountId: "ca_2",
+            sessionId: "trs_2",
+          },
+        }),
+      ),
+    pause: () => as.mutation(api.mcpServers.setServerEnabled, { id: serverId, enabled: false }),
   };
 
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -247,11 +284,15 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
     if (url !== GMAIL_URL) throw new Error(`Unexpected request to ${url}`);
     const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: body.id, result });
     if (body.method === "initialize") return reply({});
-    if (body.method === "tools/list") {
-      return reply({ tools: [{ name: SEND, inputSchema: { type: "object" } }] });
-    }
+    if (body.method === "tools/list") return reply({ tools: TOOLS });
     if (body.method === "tools/call") {
-      chat.sent.push(JSON.stringify(body.params.arguments));
+      const { trouble } = chat;
+      chat.trouble = undefined;
+      if (trouble === "error") {
+        return reply({ isError: true, content: [{ type: "text", text: "mailbox full" }] });
+      }
+      if (body.params.name === SEND) chat.sent.push(JSON.stringify(body.params.arguments));
+      if (trouble === "no answer") return new Response("bad gateway", { status: 502 });
       return reply({ content: [{ type: "text", text: "email sent" }] });
     }
     return new Response(null, { status: 202 });

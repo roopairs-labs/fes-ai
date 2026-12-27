@@ -8,6 +8,7 @@ import {
 } from "./_generated/server";
 import { mcpServerRevision, sha256Hex } from "./agentKit/binding";
 import {
+  actionKey,
   canonicalArguments,
   filterServersForAgent,
   MAX_GATED_ARGUMENTS_CHARS,
@@ -57,9 +58,11 @@ import { assertStillAllowed, isStillAllowed, mutation } from "./membership/guard
    every open approval in it.
 
    One approval runs an action once, so an action never waits on two cards.
-   A reply that asks for exactly the same call again (sameCall) gets no new
-   card while the first one is open or approved, and none at all if it was
-   itself started by an approval and the call has already run (noNewCard). */
+   A reply that asks for exactly the same call again gets no new card while
+   the first one can still run it (onLiveCard), and closes it when it can't.
+   A reply started by an approval never offers an action that already ran.
+   When a person asks for it again, its card warns that it may run twice
+   (`repeat`), and a card without that warning doesn't run it. */
 
 /** Whether this thread currently runs as an agent the owner may use. A
  *  deleted or unknown agent reads as plain, matching getRequestForStream. */
@@ -85,8 +88,16 @@ const ASK_AGAIN = "Ask again if you still want it.";
 const AGENT_SWITCHED = `This chat's agent was changed. ${ASK_AGAIN}`;
 const REPLY_STOPPED = `The reply was stopped or started over before it ran. ${ASK_AGAIN}`;
 const REPLY_ENDED = `The reply ended before it ran. ${ASK_AGAIN}`;
+const ON_ANOTHER_CARD = "You already approved this on another card.";
+const ON_NEWER_CARD = "There is a newer card for this further down.";
 const signInAgain = (integration: string) =>
   `${integration} needs you to sign in again. Reconnect it on the Integrations page, then ask again.`;
+
+/** Whether a reply could use this app at all (inference/mcpResolve.ts). */
+function isSignedIn(server: Doc<"mcpServers">) {
+  if (server.authMode !== "oauth") return isComposioReady(server);
+  return Boolean(server.oauth?.accessTokenCipher || server.oauth?.refreshTokenCipher);
+}
 
 /** Why an approval no longer applies and what to do about it, for its card,
  *  or null when it still does. Checks the live thread, agent and server
@@ -134,23 +145,24 @@ export async function approvalBindingProblem(
   if (!server.enabled) {
     return `${row.integration} is paused. Resume it on the Integrations page, then ask again.`;
   }
+  // A reply only gets apps that are signed in and that its agent names
+  // (getRequestForStream), so without either the call couldn't be made.
+  if (!isSignedIn(server)) return signInAgain(row.integration);
   if ((await mcpServerRevision(server)) !== row.serverRevision) {
     return `${row.integration} was reconnected or its settings changed. ${ASK_AGAIN}`;
   }
-  // The same two filters a reply's apps go through (getRequestForStream): one
-  // that doesn't pass is missing from the reply, so the call couldn't be made.
-  if (!isComposioReady(server)) return signInAgain(row.integration);
   if (filterServersForAgent([server], agent).length === 0) {
     return `${row.integration} is now called "${server.name}", so this agent can't find it. Add it to the agent, then ask again.`;
   }
   return null;
 }
 
-/** Whether this reply still shows the approval's card. */
-function hasCard(message: Doc<"messages"> | null, approvalId: Id<"agentApprovals">) {
-  return (message?.phases ?? []).some(
-    (phase) => phase.kind === "approval" && phase.approvalId === approvalId,
-  );
+/** The approval's card, while this reply still shows it. */
+function cardOf(message: Doc<"messages"> | null, approvalId: Id<"agentApprovals">) {
+  for (const phase of message?.phases ?? []) {
+    if (phase.kind === "approval" && phase.approvalId === approvalId) return phase;
+  }
+  return null;
 }
 
 /** This chat's approvals with one status. */
@@ -165,16 +177,11 @@ async function approvalsWith(
     .collect();
 }
 
-type Call = Pick<Doc<"agentApprovals">, "serverId" | "serverRevision" | "tool" | "arguments">;
+type Call = Pick<Doc<"agentApprovals">, "serverId" | "tool" | "arguments">;
 
-/** Exactly the same action, matched the way consumeApproval matches one. */
-function sameCall(a: Call, b: Call) {
-  return (
-    a.serverId === b.serverId &&
-    a.serverRevision === b.serverRevision &&
-    a.tool === b.tool &&
-    a.arguments === b.arguments
-  );
+/** The same action, even if its app was reconnected or renamed in between. */
+function sameAction(a: Call, b: Call) {
+  return a.serverId === b.serverId && a.tool === b.tool && a.arguments === b.arguments;
 }
 
 /** Update this approval's card on its reply. */
@@ -211,34 +218,65 @@ async function revoke(
   await patchCard(ctx, row, { outcome, ...(reason ? { reason } : {}) });
 }
 
-/** Whether this approval, or a card still waiting for one, can lead to a run. */
-async function canStillRun(ctx: MutationCtx, row: Doc<"agentApprovals">) {
+/** Why this approval, or a card still waiting for one, can't lead to a run any
+ *  more, or null when it can. */
+async function deadReason(ctx: QueryCtx | MutationCtx, row: Doc<"agentApprovals">) {
   const age = Date.now() - (row.decidedAt ?? row.createdAt);
-  if (age > (row.status === "approved" ? APPROVAL_TTL_MS : PENDING_TTL_MS)) return false;
+  if (age > (row.status === "approved" ? APPROVAL_TTL_MS : PENDING_TTL_MS)) {
+    return `It expired. ${ASK_AGAIN}`;
+  }
   // A redone reply loses its cards, and they can't be answered any more.
-  if (!hasCard(await ctx.db.get(row.assistantId), row._id)) return false;
-  return (await approvalBindingProblem(ctx, row)) === null;
+  if (!cardOf(await ctx.db.get(row.assistantId), row._id)) return REPLY_STOPPED;
+  return await approvalBindingProblem(ctx, row);
 }
 
-/** Why a call puts up no new card, or null when it needs one. `own` is the
- *  approval the asking reply was started to run, if any: nobody asked for
- *  anything else in that reply, so it never offers to run a call again. */
-async function noNewCard(
+/** This chat's approvals that ran this action, or tried to. */
+async function runsOf(ctx: MutationCtx, threadId: Id<"threads">, call: Call) {
+  return (await approvalsWith(ctx, threadId, "used")).filter((row) => sameAction(row, call));
+}
+
+/** Whether another card already ran this action. A card that warned about that
+ *  (`repeat`) was asked for afterwards, so it may run it again. */
+async function ranOnAnotherCard(ctx: MutationCtx, row: Doc<"agentApprovals">) {
+  if (cardOf(await ctx.db.get(row.assistantId), row._id)?.repeat) return false;
+  return (await runsOf(ctx, row.threadId, row)).some(
+    (other) => other._id !== row._id && other.outcome !== "failed",
+  );
+}
+
+/** This chat's cards for an action that are open, or approved and not used. */
+async function openCardsFor(ctx: MutationCtx, threadId: Id<"threads">, call: Call) {
+  const rows = [
+    ...(await approvalsWith(ctx, threadId, "approved")),
+    ...(await approvalsWith(ctx, threadId, "pending")),
+  ];
+  return rows.filter((row) => sameAction(row, call));
+}
+
+/** Close this chat's other cards for an action: `keep`, or a card about to go
+ *  up, takes over. Even one that can't run any more could come back, like when
+ *  a renamed app gets its old name again, and then two could run it. */
+async function closeOtherCards(
   ctx: MutationCtx,
   threadId: Id<"threads">,
   call: Call,
-  own: Doc<"agentApprovals"> | null,
-): Promise<NoCard | null> {
-  const same = async (status: Doc<"agentApprovals">["status"]) =>
-    (await approvalsWith(ctx, threadId, status)).filter((row) => sameCall(row, call));
-  if (own) {
-    const used = await same("used");
-    if (used.some((row) => row._id === own._id || row.outcome !== "failed")) return "used";
+  reason: string,
+  keep?: Id<"agentApprovals">,
+) {
+  for (const row of await openCardsFor(ctx, threadId, call)) {
+    if (row._id !== keep) await revoke(ctx, row, "cancelled", reason);
   }
-  for (const status of ["approved", "pending"] as const) {
-    for (const row of await same(status)) {
-      if (await canStillRun(ctx, row)) return status === "approved" ? "approved" : "waiting";
-    }
+}
+
+/** Why this call needs no new card, when it's already on one that can run it. */
+async function onLiveCard(
+  ctx: MutationCtx,
+  threadId: Id<"threads">,
+  call: Call,
+): Promise<NoCard | null> {
+  for (const row of await openCardsFor(ctx, threadId, call)) {
+    if (await deadReason(ctx, row)) continue;
+    return row.status === "approved" ? "approved" : "waiting";
   }
   return null;
 }
@@ -263,6 +301,11 @@ export const requestApproval = internalMutation({
     actions: v.optional(v.array(v.string())),
     /** The approval the asking reply was started to run, if any. */
     approvalContinuation: v.optional(v.id("agentApprovals")),
+    /** The app says this tool only reads. Any app can say so: it only decides
+     *  whether an approved reply may ask for the same action again. */
+    onlyReads: v.optional(v.boolean()),
+    /** The chat's earlier cards say this action already ran (ranActions). */
+    ranBefore: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<Id<"agentApprovals"> | { noCard: NoCard }> => {
     // Same transaction as the row it writes: a removed member gets no card.
@@ -287,7 +330,7 @@ export const requestApproval = internalMutation({
         existing &&
         existing.userId === args.userId &&
         existing.threadId === args.threadId &&
-        hasCard(await ctx.db.get(existing.assistantId), existing._id)
+        cardOf(await ctx.db.get(existing.assistantId), existing._id)
       ) {
         return existing._id;
       }
@@ -346,18 +389,23 @@ export const requestApproval = internalMutation({
       throw new ConvexError("This integration's settings changed. Try again.");
     }
 
-    const phases = [...(assistant.phases ?? [])];
+    const call = { serverId: args.serverId, tool: args.tool, arguments: canonical };
+    const runs = await runsOf(ctx, args.threadId, call);
+    const repeat = args.ranBefore === true || runs.some((row) => row.outcome !== "failed");
+    // Nobody asked for anything else in a reply an approval started, so it
+    // can't offer to run an action a second time. Reading again is harmless.
+    const spent =
+      own !== null && (runs.some((row) => row._id === own._id) || (repeat && !args.onlyReads));
+    const noCard = spent ? "used" : await onLiveCard(ctx, args.threadId, call);
+    if (!noCard) await closeOtherCards(ctx, args.threadId, call, ON_NEWER_CARD);
+    // Read after closeOtherCards, which may have changed a card on this reply.
+    const phases = [...((await ctx.db.get(args.assistantId))?.phases ?? [])];
     const pendingChip = phases.findLastIndex((phase) => phase.kind === "mcp" && phase.pending);
-    const call = { serverId: args.serverId, serverRevision, tool: args.tool, arguments: canonical };
-    const noCard = await noNewCard(ctx, args.threadId, call, own);
     if (noCard) {
       if (pendingChip >= 0) phases.splice(pendingChip, 1);
       await ctx.db.patch(args.assistantId, { phases, updatedAt: Date.now() });
       return { noCard };
     }
-    const repeat = (await approvalsWith(ctx, args.threadId, "used")).some(
-      (row) => sameCall(row, call) && row.outcome !== "failed",
-    );
 
     const approvalId = await ctx.db.insert("agentApprovals", {
       userId: args.userId,
@@ -368,6 +416,7 @@ export const requestApproval = internalMutation({
       agentName: approver.name,
       integration: args.integration,
       ...call,
+      serverRevision,
       argsHash: await sha256Hex(canonical),
       status: "pending",
       ...(args.idempotencyKey ? { idempotencyKey: args.idempotencyKey } : {}),
@@ -447,7 +496,9 @@ export const consumeApproval = internalMutation({
     ) {
       return null;
     }
-    const problem = await approvalBindingProblem(ctx, row);
+    const problem = (await ranOnAnotherCard(ctx, row))
+      ? ON_ANOTHER_CARD
+      : await approvalBindingProblem(ctx, row);
     if (problem) {
       await revoke(ctx, row, "cancelled", problem);
       return null;
@@ -491,7 +542,7 @@ export const approvalStillBound = internalMutation({
       : null;
     if (!streamId || !reply || !isOpenAttempt(reply, streamId)) return "The reply was stopped.";
     // Its card is gone: the reply that asked was retried, or its message edited.
-    if (!hasCard(await ctx.db.get(row.assistantId), row._id)) {
+    if (!cardOf(await ctx.db.get(row.assistantId), row._id)) {
       return "The reply that asked for it was started over.";
     }
     return await approvalBindingProblem(ctx, row);
@@ -618,7 +669,7 @@ export const decideApproval = mutation({
       !thread ||
       !message ||
       message.threadId !== row.threadId ||
-      !hasCard(message, row._id)
+      !cardOf(message, row._id)
     ) {
       throw new ConvexError("That approval request doesn't exist anymore.");
     }
@@ -632,16 +683,15 @@ export const decideApproval = mutation({
       await patchCard(ctx, row, { decision });
       return { status: "denied" };
     }
-    const problem = await approvalBindingProblem(ctx, row);
+    const problem = (await ranOnAnotherCard(ctx, row))
+      ? ON_ANOTHER_CARD
+      : await approvalBindingProblem(ctx, row);
     if (problem) {
       await revoke(ctx, row, "cancelled", problem);
       return { status: "cancelled" };
     }
-    // Chats from before noNewCard can hold a second card for the same call.
-    for (const other of await approvalsWith(ctx, row.threadId, "pending")) {
-      if (other._id === row._id || !sameCall(other, row)) continue;
-      await revoke(ctx, other, "cancelled", "You approved this on another card.");
-    }
+    // Chats from before this rule can hold two cards for one action.
+    await closeOtherCards(ctx, row.threadId, row, ON_ANOTHER_CARD, row._id);
     const userName = await displayNameFromIdentity(ctx);
     await ctx.db.patch(approvalId, {
       status: "approved",
@@ -750,29 +800,48 @@ export async function drainApprovalContinuation(
   return false;
 }
 
-/** The cards still open, or approved and not used, on messages the chat's
- *  summary covers (up to `summarizedUpTo`). A summary keeps the gist of the
- *  text and none of the cards, so a reply has to be told about these again:
- *  the approved one can only run with its exact arguments. */
-export async function openCardsBehindSummary(
+/** The actions these replies' cards say have run, or may have (actionKey). The
+ *  cards outlast the ledger, which is cleared after a day, come along to a
+ *  branch, and still name an app that was removed and added again. */
+export function ranActions(replies: Pick<Doc<"messages">, "phases">[]) {
+  const now = Date.now();
+  return replies.flatMap((reply) =>
+    (reply.phases ?? []).flatMap((phase) => {
+      if (phase.kind !== "approval") return [];
+      // Approved and lapsed with no outcome: it was used, and its result was
+      // never saved.
+      const ran = phase.outcome
+        ? phase.outcome === "executed" || phase.outcome === "unknown"
+        : phase.decision === "approved" && (phase.expiresAt ?? now) < now;
+      return ran ? [actionKey({ ...phase, integration: phase.server })] : [];
+    }),
+  );
+}
+
+/** What a reply has to know about the cards still open, or approved and not
+ *  used, that the chat's messages don't tell it:
+ *  - `dead`: the ones that can't run any more, and why, so it asks again
+ *    instead of pointing the person to a card that only cancels.
+ *  - `behindSummary`: the ones on messages the chat's summary covers (up to
+ *    `summarizedUpTo`). A summary keeps none of the cards, and an approved
+ *    action only runs with its exact arguments. */
+export async function openApprovals(
   ctx: QueryCtx,
   threadId: Id<"threads">,
   summarizedUpTo: number,
 ) {
-  const open = [
-    ...(await approvalsWith(ctx, threadId, "pending")),
-    ...(await approvalsWith(ctx, threadId, "approved")),
-  ];
-  const cards = await Promise.all(
-    open.map(async (row) => {
+  const dead = new Map<string, string>();
+  const behindSummary: MessagePhase[] = [];
+  for (const status of ["pending", "approved"] as const) {
+    for (const row of await approvalsWith(ctx, threadId, status)) {
+      const reason = await deadReason(ctx, row);
+      if (reason) dead.set(row._id, reason);
       const message = await ctx.db.get(row.assistantId);
-      if (!message || message.createdAt > summarizedUpTo) return [];
-      return (message.phases ?? []).filter(
-        (phase) => phase.kind === "approval" && phase.approvalId === row._id,
-      );
-    }),
-  );
-  return cards.flat();
+      const card = cardOf(message, row._id);
+      if (card && message && message.createdAt <= summarizedUpTo) behindSummary.push(card);
+    }
+  }
+  return { dead, behindSummary };
 }
 
 /** Kept for continuations scheduled before the durable queue existed. */
@@ -803,21 +872,32 @@ export async function approvedCallMayBeSent(
   return row.continuation === "queued" || (await isThreadRunning(ctx, row.threadId));
 }
 
-/** Every approval row in a thread goes when the thread is deleted, purged
- *  or locked: they hold plaintext tool arguments. */
-export async function deleteApprovalsForThread(
-  ctx: MutationCtx,
-  threadId: Id<"threads">,
-  only?: (row: Doc<"agentApprovals">) => boolean,
-) {
-  const rows = await ctx.db
+async function approvalsInThread(ctx: MutationCtx, threadId: Id<"threads">) {
+  return await ctx.db
     .query("agentApprovals")
     .withIndex("by_thread_and_status", (q) => q.eq("threadId", threadId))
     .collect();
-  for (const row of rows) {
-    if (only && !only(row)) continue;
-    await ctx.db.delete(row._id);
+}
+
+/** Every approval row in a thread goes when the thread is deleted, purged
+ *  or locked: they hold plaintext tool arguments. */
+export async function deleteApprovalsForThread(ctx: MutationCtx, threadId: Id<"threads">) {
+  for (const row of await approvalsInThread(ctx, threadId)) await ctx.db.delete(row._id);
+}
+
+/** The chat was rolled back and these messages are gone. A card that went with
+ *  them can't be approved, and one whose approved reply went closes. What
+ *  already ran stays on record until the ledger is cleared, so asking for it
+ *  again still warns. */
+export async function rollBackApprovals(
+  ctx: MutationCtx,
+  threadId: Id<"threads">,
+  removed: ReadonlySet<string>,
+) {
+  for (const row of await approvalsInThread(ctx, threadId)) {
+    if (row.status !== "used" && removed.has(row.assistantId)) await ctx.db.delete(row._id);
   }
+  await closeUnusedApprovals(ctx, threadId);
 }
 
 /** Drop rows that can no longer be answered or used. Open cards among them

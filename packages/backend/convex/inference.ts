@@ -68,7 +68,7 @@ import {
 } from "./customSkills";
 import { listRuntimeSkills } from "./skillStore";
 import { resolveAgentForUser } from "./agents";
-import { approvalBindingProblem, openCardsBehindSummary } from "./agentApprovals";
+import { approvalBindingProblem, openApprovals, ranActions } from "./agentApprovals";
 import { mcpServerRevision } from "./agentKit/binding";
 import {
   filterServersForAgent,
@@ -489,17 +489,13 @@ export const getRequestForStream = internalQuery({
     };
 
     const lookups = recentLookups(hydratedHistory);
-    const runNow = approvalContinuation ?? null;
-    let pendingEvents = compactionBoundaryCreatedAt
-      ? assistantHistoryEvents(
-          { phases: await openCardsBehindSummary(ctx, thread._id, compactionBoundaryCreatedAt) },
-          { runNow },
-        )
-      : [];
+    const open = await openApprovals(ctx, thread._id, compactionBoundaryCreatedAt);
+    const cards = { runNow: approvalContinuation ?? null, deadCards: open.dead };
+    let pendingEvents = assistantHistoryEvents({ phases: open.behindSummary }, cards);
     for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
       if (message.role === "assistant") {
         pendingEvents.push(
-          ...assistantHistoryEvents(message, { shareLinks, lookups, runNow }),
+          ...assistantHistoryEvents(message, { shareLinks, lookups, ...cards }),
         );
         const prose = message.content.trim();
         // A failed reply's text is our error, not something the model said.
@@ -629,6 +625,7 @@ export const getRequestForStream = internalQuery({
       incognito: thread.incognito ?? false,
       // The approval this turn continues, when it may still run (above).
       approvalContinuation,
+      ranActions: ranActions(messages),
       hasOversizedAttachment,
       hasOversizedHistory,
       compactionSummary: await readCompactionSummary(ctx, thread),
