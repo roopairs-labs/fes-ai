@@ -79,9 +79,13 @@ export function Toaster() {
 
   useEffect(
     () =>
-      holdToastsWhile(
-        () => !!region.current?.querySelector(":hover, :focus-visible"),
-      ),
+      holdToastsWhile(() => {
+        /* A touch screen leaves `:hover` on what was tapped until the next tap. */
+        const held = window.matchMedia("(hover: hover)").matches
+          ? ":hover, :focus-visible"
+          : ":focus-visible";
+        return !!region.current?.querySelector(held);
+      }),
     [],
   );
 
