@@ -6,6 +6,8 @@ import {
   beginLockedTurn,
   clearLockedTurn,
   isLockedTurnRunning,
+  LOCKED_CUT_OFF_MESSAGE,
+  LOCKED_NO_REPLY_MESSAGE,
   readLockedTurn,
   runLockedTurn,
   runLockedTurnWhenReady,
@@ -242,5 +244,60 @@ describe("an attempt replaced while it is mid-stream", () => {
     expect(readLockedTurn("mid")).toBeDefined();
     clearLockedTurn("mid", fresh);
     expect(readLockedTurn("mid")).toBeUndefined();
+  });
+});
+
+describe("a reply the server never finished is a failure, not a finished reply", () => {
+  /** Whatever answers in place of a turn: a crashed action, a proxy's page. */
+  function answer(body: string, status: number) {
+    globalThis.fetch = (async () => new Response(body, { status })) as unknown as typeof fetch;
+  }
+
+  test("a crashed server (500 with its own JSON)", async () => {
+    answer('{"code":"InternalServerError","message":"Your request couldn\'t be completed."}', 500);
+    const result = await runLockedTurn({ ...request, assistantId: "f1" });
+    expect(result).toEqual({ text: "", error: LOCKED_NO_REPLY_MESSAGE });
+  });
+
+  test("a proxy's error page (502 with HTML)", async () => {
+    answer("<html>\n<h1>502 Bad Gateway</h1>\n</html>\n", 502);
+    const result = await runLockedTurn({ ...request, assistantId: "f2" });
+    expect(result).toEqual({ text: "", error: LOCKED_NO_REPLY_MESSAGE });
+  });
+
+  test("a stream that ends with nothing in it", async () => {
+    serve([]);
+    const result = await runLockedTurn({ ...request, assistantId: "f3" });
+    expect(result).toEqual({ text: "", error: LOCKED_NO_REPLY_MESSAGE });
+  });
+
+  test("a stream that ends partway through: the text is kept, and it is not finished", async () => {
+    serve([{ t: "delta", v: "Check the door gas" }]);
+    const result = await runLockedTurn({ ...request, assistantId: "f4" });
+    expect(result).toEqual({ text: "Check the door gas", error: LOCKED_CUT_OFF_MESSAGE });
+  });
+
+  test("the server's own refusal keeps its own words", async () => {
+    serve([{ t: "error", message: "A locked chat needs a paid plan. Upgrade to use it." }], 402);
+    const result = await runLockedTurn({ ...request, assistantId: "f5" });
+    expect(result.error).toBe("A locked chat needs a paid plan. Upgrade to use it.");
+  });
+
+  test("Stop is still a stop when the stream closes right after it", async () => {
+    let end!: () => void;
+    globalThis.fetch = (async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(stream) {
+            stream.enqueue(new TextEncoder().encode(`${JSON.stringify({ t: "delta", v: "Half" })}\n`));
+            end = () => stream.close();
+          },
+        }),
+      )) as unknown as typeof fetch;
+    const running = runLockedTurn({ ...request, assistantId: "f6" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    stopLockedTurn("f6");
+    end();
+    expect(await running).toEqual({ text: "Half", stopped: true });
   });
 });
