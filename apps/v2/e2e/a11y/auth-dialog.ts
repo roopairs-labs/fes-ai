@@ -147,6 +147,7 @@ function standInForClerk({
 
   const { signIn } = Clerk.__internal_state.signInSignal();
   Object.assign(signIn, {
+    status: "needs_identifier",
     supportedSecondFactors: [{ strategy: "email_code" }],
     password: online(({ password }: { password: string }) => {
       if (password === leakedPassword) return leaked();
