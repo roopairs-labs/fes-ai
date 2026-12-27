@@ -277,6 +277,7 @@ describe("a brand's owner", () => {
   test("an owner we don't have is said, not skipped", () => {
     const brands = tiles.output.brands.map((brand) => ({ ...brand, owner: null }));
     expect(text(card({ ...tiles, output: { ...tiles.output, brands } }))).toContain("Hobart Owner not on file");
-    expect(text(card({ ...page, output: { ...page.output, owner: null } }))).toContain("Hobart Owner not on file");
+    const unowned = { ...page.output, owner: null, aliases: ["Hobart Corp"] };
+    expect(text(card({ ...page, output: unowned }))).toContain("Hobart Owner not on file · Also Hobart Corp");
   });
 });
