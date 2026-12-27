@@ -347,19 +347,24 @@ async function requireResendAllowed(ctx: MutationCtx, invite: Doc<"invites">): P
 
 // --- Sending -----------------------------------------------------------------
 
-/** Sends the email when it is set up. Otherwise the row says it wasn't sent. */
+/** Sends the email when it is set up. Otherwise the row says it wasn't sent.
+ *  An address invited again right after a cancel waits out the minute. */
 async function queueEmail(
   ctx: MutationCtx,
-  inviteId: Id<"invites">,
+  invite: Doc<"invites">,
   round: number,
 ): Promise<void> {
   if (!inviteEmailReady()) return;
-  await ctx.db.patch(inviteId, { delivery: { state: "sending" } });
-  await ctx.scheduler.runAfter(0, internal.membership.inviteEmail.send, { inviteId, round });
-  await ctx.scheduler.runAfter(EMAIL_TIMEOUT_MS, internal.membership.inviteEmail.giveUp, {
-    inviteId,
-    round,
-  });
+  const attempt = { inviteId: invite._id, round };
+  const [latest = 0] = await emailsTo(ctx, invite);
+  const wait = Math.max(0, latest + RESEND_WAIT_MS - Date.now());
+  await ctx.db.patch(invite._id, { delivery: { state: "sending" } });
+  await ctx.scheduler.runAfter(wait, internal.membership.inviteEmail.send, attempt);
+  await ctx.scheduler.runAfter(
+    wait + EMAIL_TIMEOUT_MS,
+    internal.membership.inviteEmail.giveUp,
+    attempt,
+  );
 }
 
 /** A new round: 14 more days, a new email, and every earlier link stops
@@ -379,7 +384,7 @@ async function renew(
     expiresAt: now + INVITE_TTL_MS,
     delivery: undefined,
   });
-  await queueEmail(ctx, invite._id, round);
+  await queueEmail(ctx, invite, round);
   return (await ctx.db.get(invite._id))!;
 }
 
@@ -468,7 +473,7 @@ export async function createInviteRow(
     expiresAt,
     createdAt: now,
   });
-  await queueEmail(ctx, inviteId, 0);
+  await queueEmail(ctx, (await ctx.db.get(inviteId))!, 0);
   return { inviteId, inviteUrl: inviteUrlFor(token), expiresAt };
 }
 

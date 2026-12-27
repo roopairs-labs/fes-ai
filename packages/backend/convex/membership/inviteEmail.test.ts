@@ -101,9 +101,10 @@ describe("what goes out", () => {
     expect(outbox[0]).toMatchObject({
       from: "FES AI <invites@fes.test>",
       to: ["dee@acme.test"],
-      reply_to: "bob@acme.test",
       subject: "Bob Admin invited you to Acme HVAC on FES AI",
     });
+    // A reply quotes the link, so it must not go to the inviter.
+    expect(outbox[0]!.reply_to).toBeUndefined();
     for (const body of [outbox[0]!.html, outbox[0]!.text]) {
       expect(body).toContain("Bob Admin (bob@acme.test) invited you to join Acme HVAC on FES AI.");
       expect(body).toContain("This invite is for dee@acme.test and expires in 14 days.");
@@ -297,6 +298,23 @@ describe("limits", () => {
     expect(await listed(t)).toEqual([before]);
     vi.advanceTimersByTime(2_000);
     expect(await code(resend(t, "ann", inviteId))).toBeUndefined();
+  });
+
+  test("inviting again right after a cancel waits out the minute", async () => {
+    const t = setup();
+    await seedAcme(t);
+    const { inviteId } = await invite(t, "bob");
+    await pass(t, MOMENT_MS);
+    await revoke(t, "bob", inviteId);
+    const again = await invite(t, "bob", "Dee@acme.test", "admin");
+    await pass(t, RESEND_WAIT_MS - 1_000);
+    expect(outbox).toHaveLength(1);
+    expect(await deliveryOf(t, again.inviteId)).toEqual({ state: "sending" });
+    await pass(t, 1_000);
+    expect(outbox).toHaveLength(2);
+    expect(await preview(t, linkIn(outbox[1]!))).toMatchObject({ status: "valid", role: "admin" });
+    await pass(t, 2 * 60 * 1000);
+    expect(await deliveryOf(t, again.inviteId)).toMatchObject({ state: "sent" });
   });
 
   test("five a day to one address, also when the invite is cancelled and made again", async () => {
