@@ -40,7 +40,7 @@ Built in fes-ai#81: one row per change, written in the same transaction as the c
 Described only. None of these is built, and each would need HOLD FOR DAVID in its PR title.
 
 - **Who acted in older orders.** Most entries can be matched: the request to `requestedBy`, the approval and whatever the buyer did next to `buyerId`, and an owner's fix to `reconciledBy`. Declined, shipped and delivered entries, and requests cancelled before approval, hold only a name, so filling those in would be a guess. My pick is to leave old entries alone and show the name.
-- **Seats of accounts deleted before gap 11 ships.** One pass over `clerkUsers` rows marked deleted, in batches, ending each active seat the same way `members.remove` does. It has to skip a workspace's last owner and list those for a person to decide.
+- **Seats of accounts deleted before fes-ai#168.** One pass over `clerkUsers` rows marked deleted, in batches, ending each active seat the same way `members.remove` does: `endDeletedSeats` in `membership/accountEvents.ts`. If other people are left without an owner, the last owner's seat stays and the workspace is listed, so that our staff can appoint someone first.
 - **Moving billing from people to workspaces.** Only needed if billing is switched on before gap 2 is closed. It would mean moving balances in Autumn too.
 - **Module switches as rows instead of columns.** Each new module now adds one optional field to two tables. That is fine for the four we have, so I would leave it.
 - **Deleting a closed workspace's data.** Orders, requests, chats and files would go in batches, after a waiting period.
