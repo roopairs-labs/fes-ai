@@ -33,7 +33,7 @@ import {
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import { requestDelete, showToast, usePendingDeleteIds } from "./toasts";
 import { looksLikeConvexId } from "./thread-route";
-import { useOptionalQuery } from "./use-optional-query";
+import { useOptionalQuery, useQueryResult } from "./use-optional-query";
 
 export type ThreadSummary = FunctionReturnType<
   typeof api.threads.listPage
@@ -86,8 +86,6 @@ type ThreadListState = {
   retry: () => void;
   /** `rows` are from before a failure, so no query moves them any more. */
   kept: boolean;
-  /** Changes one kept row, or drops it (`null`). */
-  editKept: (threadId: string, patch: Partial<ThreadSummary> | null) => void;
 };
 
 const DISABLED_LIST: ThreadListState = {
@@ -98,7 +96,6 @@ const DISABLED_LIST: ThreadListState = {
   failed: false,
   retry: () => {},
   kept: false,
-  editKept: () => {},
 };
 
 function useThreadListSubscription(enabled: boolean): ThreadListState {
@@ -137,11 +134,16 @@ function useThreadListSubscription(enabled: boolean): ThreadListState {
    whole page over a chat list. */
 const ThreadListContext = createContext<ThreadListState | null>(null);
 
+/** Changes one kept row, or drops it (`null`). Apart from the list, so the rows
+ *  that call it don't all draw again whenever the list changes. */
+type EditKept = (threadId: string, patch: Partial<ThreadSummary> | null) => void;
+const EditKeptContext = createContext<EditKept>(() => {});
+
 export function ThreadsProvider({ children }: { children?: ReactNode }) {
   const { isAuthenticated } = useConvexAuth();
   const [list, setList] = useState(DISABLED_LIST);
   const [attempt, setAttempt] = useState(0);
-  const editKept = useCallback<ThreadListState["editKept"]>(
+  const editKept = useCallback<EditKept>(
     (threadId, patch) =>
       setList((last) => {
         if (!last.kept) return last;
@@ -159,9 +161,9 @@ export function ThreadsProvider({ children }: { children?: ReactNode }) {
       setList(({ rows }) =>
         next === DISABLED_LIST || next.rows || !rows
           ? next
-          : { ...next, rows, kept: true, editKept },
+          : { ...next, rows, kept: true, exhausted: false },
       ),
-    [editKept],
+    [],
   );
   const onError = useCallback(
     () =>
@@ -171,9 +173,8 @@ export function ThreadsProvider({ children }: { children?: ReactNode }) {
         failed: true,
         retry: () => setAttempt((count) => count + 1),
         kept: rows !== undefined,
-        editKept,
       })),
-    [editKept],
+    [],
   );
   return createElement(
     ThreadListContext.Provider,
@@ -192,7 +193,7 @@ export function ThreadsProvider({ children }: { children?: ReactNode }) {
         onChange,
       }),
     ),
-    children,
+    createElement(EditKeptContext.Provider, { value: editKept }, children),
   );
 }
 
@@ -323,23 +324,27 @@ export function useThreadSummary(
 /* Whether the routed chat exists for this user: false for an id that isn't
    one (no query sent), otherwise the server's explicit answer
    (threads:existsForCurrentUser, which counts the caller's own incognito
-   chats). A chat already in the listing is known to exist without asking.
-   `undefined` while unknown. */
+   chats). A chat already in the listing is known to exist without asking;
+   one in rows kept from a failure is asked about too, so the answer is there
+   when those rows go. A check that fails counts as yes: the chat opens, and
+   its own messages say what's wrong. `undefined` while unknown. */
 export function useThreadExists(
   threadId: string | null | undefined,
   enabled: boolean,
 ): boolean | undefined {
   const plausible = Boolean(threadId) && looksLikeConvexId(threadId!);
+  const { kept } = useThreadList(enabled);
   const threads = useThreads(enabled);
   const listed =
     plausible && threads?.some((thread) => thread.id === threadId) === true;
-  const answer = useQuery(
+  const { data: answer, failed } = useQueryResult(
     api.threads.existsForCurrentUser,
-    enabled && plausible && threadId && !listed ? { threadId } : "skip",
+    enabled && plausible && threadId && (!listed || kept) ? { threadId } : "skip",
+    "Open chat",
   );
   if (!threadId) return undefined;
   if (!plausible) return false;
-  return listed ? true : answer;
+  return answer ?? (listed || failed || undefined);
 }
 
 const NO_RUNNING_THREADS: ReadonlySet<string> = new Set();
@@ -475,7 +480,7 @@ function removeThreadLocally(
 }
 
 export function useThreadActions() {
-  const { editKept } = useContext(ThreadListContext) ?? DISABLED_LIST;
+  const editKept = useContext(EditKeptContext);
   const compactThread = useAction(api.compaction.compactThread);
   const updateThread = useMutation(
     api.threads.updateThread,

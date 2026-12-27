@@ -1,7 +1,7 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, mock, test } from "bun:test";
-import { act, useEffect, useSyncExternalStore } from "react";
+import { act, memo, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getFunctionName } from "convex/server";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
@@ -11,7 +11,15 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
    Try again asks again. The provider and its error boundary run for real
    against a stand-in Convex client. */
 
-const world = { signedIn: true, failing: [] as string[], loading: false, locked: false };
+const LIST = "threads:listPage";
+const PINNED = "threads:listPinnedForCurrentUser";
+const OPEN_CHAT = "threads:getForCurrentUser";
+const CHECK = "threads:existsForCurrentUser";
+const CHAT = "j57c4w0x1n8sd2z9q0r1m3k5v7b9h2fe" as Id<"threads">;
+const CHATS = [{ id: CHAT, title: "Fryer", pinnedAt: null, folderId: null, updatedAt: 1, locked: false }];
+const NO_CHATS: typeof CHATS = [];
+
+const world = { signedIn: true, failing: [] as string[], loading: [] as string[], chats: CHATS, locked: false };
 const START = { ...world };
 let active = false;
 let version = 0;
@@ -25,15 +33,12 @@ const useVersion = () =>
     () => version,
   );
 
-const CHAT = "j57c4w0x1n8sd2z9q0r1m3k5v7b9h2fe" as Id<"threads">;
-const CHATS = [{ id: CHAT, title: "Fryer", pinnedAt: null, folderId: null, updatedAt: 1, locked: false }];
-const NO_PINS: never[] = [];
 const loadMore = () => {};
-const fails = (query: never) => world.failing.includes(getFunctionName(query));
 function read<T>(query: never, args: unknown, value: T): T | undefined {
   if (args === "skip") return undefined;
-  if (fails(query)) throw new Error("Server Error");
-  return world.loading ? undefined : value;
+  const name = getFunctionName(query);
+  if (world.failing.includes(name)) throw new Error("Server Error");
+  return world.loading.includes(name) ? undefined : value;
 }
 
 const convexReact = { ...(await import("convex/react")) };
@@ -45,22 +50,24 @@ mock.module("convex/react", () => ({
   },
   useQuery: (query: never, args: never) => {
     useVersion();
-    return active ? read(query, args, NO_PINS) : convexReact.useQuery(query, args);
+    return active ? read(query, args, NO_CHATS) : convexReact.useQuery(query, args);
   },
   usePaginatedQuery: (query: never, args: never, options: never) => {
     useVersion();
     if (!active) return convexReact.usePaginatedQuery(query, args, options);
-    const results = read(query, args, CHATS);
-    return { results: results ?? NO_PINS, status: results ? "Exhausted" : "LoadingFirstPage", loadMore };
+    const results = read(query, args, world.chats);
+    return { results: results ?? NO_CHATS, status: results ? "Exhausted" : "LoadingFirstPage", loadMore };
   },
-  /* The open chat, read on its own. */
+  /* The open chat, read on its own. A question just asked has no answer yet. */
   useQueries: (queries: Record<string, { query: never; args: unknown }>) => {
     useVersion();
+    const name = queries.value && getFunctionName(queries.value.query);
+    const [answered, setAnswered] = useState<string>();
+    useEffect(() => setAnswered(name), [name]);
     if (!active) return convexReact.useQueries(queries as never);
-    if (!queries.value) return {};
-    return fails(queries.value.query)
-      ? { value: new Error("Server Error") }
-      : { value: { ...CHATS[0], locked: world.locked } };
+    if (!name || name !== answered) return {};
+    if (world.failing.includes(name)) return { value: new Error("Server Error") };
+    return { value: name === CHECK ? true : { ...CHATS[0], locked: world.locked } };
   },
   useMutation: (mutation: never) => (active ? accepted : convexReact.useMutation(mutation)),
   useAction: (action: never) => (active ? accepted : convexReact.useAction(action)),
@@ -68,25 +75,32 @@ mock.module("convex/react", () => ({
 const accepted = Object.assign(async () => {}, { withOptimisticUpdate: () => accepted });
 
 const { useConvexAuth } = await import("convex/react");
-const { ThreadsProvider, useThreadActions, useThreadPaging, useThreads, useThreadSummary } = await import("./threads");
+const { ThreadsProvider, useThreadActions, useThreadExists, useThreadPaging, useThreads, useThreadSummary } =
+  await import("./threads");
 
 /** What the rest of the app reads about the chat history. */
 let seen: {
   chats: string[] | undefined;
   row: ReturnType<typeof useThreadSummary>;
   openChat: ReturnType<typeof useThreadSummary>;
+  exists: boolean | undefined;
   failed: boolean;
+  wholeHistory: boolean;
   retry: () => void;
   actions: ReturnType<typeof useThreadActions>;
 };
+/** Whether the open chat was known to exist, each time the app drew. */
+let existed: Array<boolean | undefined> = [];
 function App() {
   const { isAuthenticated } = useConvexAuth();
   const rows = useThreads(isAuthenticated);
   const openChat = useThreadSummary(CHAT, isAuthenticated);
-  const { failed, retry } = useThreadPaging(isAuthenticated);
+  const exists = useThreadExists(CHAT, isAuthenticated);
+  const { failed, exhausted: wholeHistory, retry } = useThreadPaging(isAuthenticated);
   const actions = useThreadActions();
   useEffect(() => {
-    seen = { chats: rows?.map((chat) => chat.id), row: rows?.[0], openChat, failed, retry, actions };
+    seen = { chats: rows?.map((chat) => chat.id), row: rows?.[0], openChat, exists, failed, wholeHistory, retry, actions };
+    existed.push(exists);
   });
   return null;
 }
@@ -111,11 +125,12 @@ afterAll(() => {
   active = false;
 });
 
-const open = () =>
+const open = (more?: ReactNode) =>
   act(() =>
     root.render(
       <ThreadsProvider>
         <App />
+        {more}
       </ThreadsProvider>,
     ),
   );
@@ -126,7 +141,7 @@ const change = (next: Partial<typeof world>) =>
     for (const listener of listeners) listener();
   });
 
-describe.each(["threads:listPage", "threads:listPinnedForCurrentUser"])("when %s fails", (failing: string) => {
+describe.each([LIST, PINNED])("when %s fails", (failing: string) => {
   test("the app stays up, and nothing waits for the chats", () => {
     world.failing = [failing];
     open();
@@ -145,16 +160,16 @@ describe.each(["threads:listPage", "threads:listPinnedForCurrentUser"])("when %s
     open();
     change({ failing: [failing] });
     expect(seen).toMatchObject({ chats: [CHAT], failed: true });
-    Object.assign(world, { failing: [], loading: true });
+    Object.assign(world, { failing: [], loading: [failing] });
     act(() => seen.retry());
-    expect(seen).toMatchObject({ chats: [CHAT], failed: false });
+    expect(seen).toMatchObject({ chats: [CHAT], failed: false, wholeHistory: false });
   });
 
   test("the next person to sign in never sees the chats it kept", () => {
     open();
     change({ failing: [failing] });
     change({ signedIn: false });
-    change({ signedIn: true, failing: [], loading: true });
+    change({ signedIn: true, failing: [], loading: [LIST, PINNED] });
     expect(seen).toMatchObject({ chats: undefined, failed: false });
   });
 });
@@ -162,20 +177,28 @@ describe.each(["threads:listPage", "threads:listPinnedForCurrentUser"])("when %s
 describe("after the list fails with chats on screen", () => {
   beforeEach(() => {
     open();
-    change({ failing: ["threads:listPage"] });
+    change({ failing: [LIST] });
   });
 
   test("the open chat still learns that it was locked, also while the list loads again", () => {
     change({ locked: true });
     expect(seen.openChat).toMatchObject({ locked: true });
-    Object.assign(world, { failing: [], loading: true });
+    Object.assign(world, { failing: [], loading: [LIST, PINNED] });
     act(() => seen.retry());
     expect(seen.openChat).toMatchObject({ locked: true });
   });
 
   test("the open chat stays as it was when it can't be read either", () => {
-    change({ failing: ["threads:listPage", "threads:getForCurrentUser"] });
-    expect(seen.openChat).toMatchObject({ title: "Fryer" });
+    change({ failing: [LIST, OPEN_CHAT, CHECK] });
+    expect(seen).toMatchObject({ openChat: { title: "Fryer" }, exists: true });
+  });
+
+  test("an older chat stays open when the list starts again without it", () => {
+    existed = [];
+    Object.assign(world, { failing: [], chats: NO_CHATS });
+    act(() => seen.retry());
+    expect(seen).toMatchObject({ chats: [], failed: false });
+    expect(new Set(existed)).toEqual(new Set([true]));
   });
 
   test("changes made to a chat show", async () => {
@@ -194,7 +217,21 @@ describe("after the list fails with chats on screen", () => {
 });
 
 test("the app stays up when neither the list nor the open chat can be read", () => {
-  world.failing = ["threads:listPage", "threads:getForCurrentUser"];
+  world.failing = [LIST, OPEN_CHAT, CHECK];
   open();
-  expect(seen).toMatchObject({ failed: true, openChat: undefined });
+  expect(seen).toMatchObject({ failed: true, openChat: undefined, exists: true });
+});
+
+test("a change to the list leaves the menus that only act on a chat alone", () => {
+  let drawn = 0;
+  const Menu = memo(function Menu() {
+    useThreadActions();
+    useEffect(() => void (drawn += 1));
+    return null;
+  });
+  open(<Menu />);
+  drawn = 0;
+  change({ chats: [{ ...CHATS[0], title: "Oven" }] });
+  expect(seen.row).toMatchObject({ title: "Oven" });
+  expect(drawn).toBe(0);
 });
