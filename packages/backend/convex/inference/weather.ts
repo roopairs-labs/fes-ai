@@ -120,11 +120,14 @@ export function createWeatherTool({
   units: unitsOverride,
   locale,
   onResult,
+  onNoResult,
 }: {
   defaultLocation: DefaultLocation;
   units?: WeatherUnits;
   locale?: string;
   onResult: (result: WeatherPhasePayload, visible: boolean) => Promise<void>;
+  /** There's no place to look up, so the pending card has nothing coming. */
+  onNoResult: () => Promise<void>;
 }) {
   const units = unitsOverride ?? unitsForLocale(locale);
 
@@ -159,6 +162,7 @@ export function createWeatherTool({
         // A named place: geocode it.
         const match = await geocode(requested, stop);
         if (!match) {
+          await onNoResult();
           return {
             error: `I couldn't find a place called "${requested}".`,
           };
@@ -178,6 +182,7 @@ export function createWeatherTool({
         // "Here", but only timezone-coarse — geocode the timezone's city.
         const city = cityFromTimeZone(defaultLocation.timeZone);
         if (!city) {
+          await onNoResult();
           return {
             error:
               "I don't have a location for you yet. Ask about a specific place, or share your location.",
@@ -185,6 +190,7 @@ export function createWeatherTool({
         }
         const match = await geocode(city, stop);
         if (!match) {
+          await onNoResult();
           return {
             error:
               "I couldn't pin down your location. Try naming a city instead.",

@@ -129,6 +129,10 @@ export const Markdown = memo(function Markdown({
            it this block sizes to its content and wide tables/code push past
            the pane instead of scrolling inside it. */
         "t-markdown w-full min-w-0 space-y-4 text-[15px]/7 [&_pre]:text-[13px]/6",
+        /* A reply stays inside its own space above and below, with 4px to
+           spare for a focus ring. Not at the sides: on a phone the chat
+           scrolls to the end of a long word. */
+        "-my-1 overflow-y-clip py-1",
         className,
       )}
     >

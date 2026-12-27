@@ -39,7 +39,9 @@ export function LinkSafetyDialog({
         }
       }}
     >
-      <DialogContent backdropClassName="backdrop-blur-xs">
+      {/* z-80: a link in a document can ask from the panel that covers a
+          phone's screen (z-70). */}
+      <DialogContent className="z-80" backdropClassName="z-80 backdrop-blur-xs">
         <DialogClose
           aria-label="Close"
           className="absolute top-3 right-3 flex size-7 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.06]"

@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { SettingsCard } from "@/components/settings/settings-rows";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AccessRequestRow, Placement, WorkspaceOption } from "@/lib/team-api";
 import { INVITE_ROLES } from "@/lib/team-list";
+import { usePlaceInList } from "@/lib/use-place-in-list";
 import { RolePicker, SELECT } from "./role-picker";
 
 /* Pieces of Settings > Members and > Access requests, presentational so tests
@@ -46,6 +47,7 @@ export function AccessRequestCard({
   /** Present while the server has more workspaces than are loaded. */
   onLoadMoreWorkspaces?: () => void;
 }) {
+  const personId = useId();
   const [mode, setMode] = useState<"new" | "existing">("new");
   const [name, setName] = useState(request.company ?? "");
   const companies = companyChoices(workspaces);
@@ -55,9 +57,15 @@ export function AccessRequestCard({
   const canApprove = mode === "new" ? name.trim().length > 0 : Boolean(chosen);
 
   return (
-    <div className="p-4" data-request={request.email}>
+    <div
+      role="group"
+      aria-labelledby={personId}
+      tabIndex={-1}
+      className="p-4 outline-none first:rounded-t-lg last:rounded-b-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      data-request={request.email}
+    >
       {/* Apart from each other: a name can be in a script that runs the other way. */}
-      <div className="text-sm font-medium">
+      <div id={personId} className="text-sm font-medium">
         <bdi>{request.name}</bdi>{" "}
         <bdi className="font-normal text-muted-foreground">{request.email}</bdi>
       </div>
@@ -147,23 +155,26 @@ export function AccessRequestsPanel({
   onDecide: (request: AccessRequestRow, decision: "approve" | "deny", placement?: Placement) => void;
   onLoadMoreWorkspaces?: () => void;
 }) {
+  const place = usePlaceInList<HTMLDivElement>();
   return (
     <SettingsCard>
-      {!requests?.length ? (
-        <p className="p-4 text-[13px] text-muted-foreground">
-          {requests ? "No requests waiting." : "Loading requests"}
-        </p>
-      ) : (
-        requests.map((request) => (
-          <AccessRequestCard
-            key={request.requestId}
-            request={request}
-            workspaces={workspaces}
-            onLoadMoreWorkspaces={onLoadMoreWorkspaces}
-            onDecide={(decision, placement) => onDecide(request, decision, placement)}
-          />
-        ))
-      )}
+      <div {...place} className="divide-y divide-border">
+        {!requests?.length ? (
+          <div tabIndex={-1} className="p-4 text-[13px] text-muted-foreground outline-none">
+            <p>{requests ? "No requests waiting." : "Loading requests"}</p>
+          </div>
+        ) : (
+          requests.map((request) => (
+            <AccessRequestCard
+              key={request.requestId}
+              request={request}
+              workspaces={workspaces}
+              onLoadMoreWorkspaces={onLoadMoreWorkspaces}
+              onDecide={(decision, placement) => onDecide(request, decision, placement)}
+            />
+          ))
+        )}
+      </div>
     </SettingsCard>
   );
 }

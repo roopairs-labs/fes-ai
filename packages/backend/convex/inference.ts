@@ -1909,6 +1909,35 @@ export const dropPendingHtmlPhase = internalMutation({
   },
 });
 
+// Remove the pending phase a tool call opened, when the call is refused: no
+// answer will fill it. The model hears why and can call the tool again, which
+// opens a new one. Cards of one kind look alike while they load, so the newest
+// goes, unless they name their call.
+export const dropPendingToolPhase = internalMutation({
+  args: {
+    assistantId: v.id("messages"),
+    streamId: attemptStreamId,
+    /** The phase as the call opened it. */
+    opened: phaseValidator,
+  },
+  handler: async (ctx, { assistantId, streamId, opened }) => {
+    const assistant = await ctx.db.get(assistantId);
+    if (!assistant?.phases || !isCurrentAttempt(assistant, streamId)) return;
+
+    type ToolPhase = { kind: string; op?: string; toolCallId?: string; pending?: boolean };
+    const { kind, op, toolCallId }: ToolPhase = opened;
+    const index = assistant.phases.findLastIndex(
+      (phase: ToolPhase) =>
+        phase.pending && phase.kind === kind && phase.op === op && phase.toolCallId === toolCallId,
+    );
+    if (index < 0) return;
+    await ctx.db.patch(assistantId, {
+      phases: assistant.phases.toSpliced(index, 1),
+      updatedAt: Date.now(),
+    });
+  },
+});
+
 // Drop any phases still marked pending — used when a generation is stopped or
 // errors mid-thought/mid-search so the UI doesn't show a stuck indicator.
 // Pending `image` phases WITH a prompt survive: the prompt is stamped in the
