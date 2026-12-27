@@ -188,13 +188,18 @@ describe("phone", () => {
     ["510-555-0142 or 510-555-0143", "510-555-0142 or 510-555-0143", "tel:5105550142"],
     ["+44 20 7946 0958", "+44 20 7946 0958", "tel:+442079460958"],
     ["+49 221 555 0142", "+49 221 555 0142", "tel:+492215550142"],
+    ["888-SERVANT (737-8268)", "888-SERVANT (737-8268)", "tel:8887378268"],
+    ["1-800-FLATTOP (352-8867)", "1-800-FLATTOP (352-8867)", "tel:18003528867"],
+    ["All enquiries +44 20 7946 0958", "All enquiries +44 20 7946 0958", "tel:+442079460958"],
+    ["44 2079460958", "44 2079460958", "tel:442079460958"],
+    ["Parts: 510-555-0142 Ext. 31", "Parts: 510-555-0142 Ext. 31", "tel:5105550142"],
   ])("%s", (raw: string, shown: string, href: string) => {
     expect(formatPhone(raw)).toBe(shown);
     expect(telHref(raw)).toBe(href);
   });
 
   test("something that can't be dialled is shown, never linked", () => {
-    for (const phone of ["Call dispatch", "1-800-FLATTOP", "1-888-247-WARE", ""]) {
+    for (const phone of ["Call dispatch", "1-800-FLATTOP", "800-MY-ALTO", "1-888-247-WARE", ""]) {
       expect(telHref(phone)).toBeNull();
       expect(formatPhone(phone)).toBe(phone);
     }

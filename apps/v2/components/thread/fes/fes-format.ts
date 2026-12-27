@@ -26,18 +26,23 @@ export function coverageText(state: CoverageState, reason: string): string {
 }
 
 const US_PHONE =
-  /(?:^|\D)(?:(\+?1)[^\da-z]{0,3})?([2-9]\d{2})[^\da-z]{0,3}([2-9]\d{2})[^\da-z]{0,3}(\d{4})(?!\d)/i;
+  /(?:^|[^\d\s().+-])[\s().-]*(?:(\+?1)[^\da-z]{0,3})?([2-9]\d{2})[^\da-z]{0,3}([2-9]\d{2})[^\da-z]{0,3}(\d{4})(?!\d)/i;
+const WHOLE_NUMBER = /^(?:(?:\+?1)?[2-9]\d{2}[2-9]\d{6}|\+[2-9]\d{7,14})$/;
 const EXTENSION = /[\s,;]*(?:ext(?:ension)?|x)\.?\s*(\d{1,6})$/i;
 
 /** Sources type phones every way there is. A lone US number reads one way on
  *  every card; anything else stays as typed, and dials its first number. A
- *  number spelled with letters has nothing safe to dial. */
+ *  number spelled with letters dials only when its digits are a whole number,
+ *  as in "888-SERVANT (737-8268)". */
 function readPhone(phone: string): { text: string; dial: string } {
   const typed = phone.trim();
   const [suffix, extension] = EXTENSION.exec(typed) ?? [""];
   const number = typed.slice(0, typed.length - suffix.length);
-  const us = /^\+(?!1)/.test(number) ? null : US_PHONE.exec(number);
-  if (!us) return { text: typed, dial: /[a-z]/i.test(number) ? "" : number.replace(/[^\d+]/g, "") };
+  const us = US_PHONE.exec(number);
+  if (!us) {
+    const digits = number.replace(/[^\d+]/g, "");
+    return { text: typed, dial: /[a-z]/i.test(number) && !WHOLE_NUMBER.test(digits) ? "" : digits };
+  }
   const [match, country = "", area, exchange, line] = us;
   const alone = match.length === number.length;
   return {
