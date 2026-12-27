@@ -57,7 +57,7 @@ function person(company: string, name: string): Person {
 
 export const platformAdmin = person("Platform", "admin");
 
-/** Admins at Acme until they were removed. Both now sit at Beta. */
+/** Admins at Acme until they were removed. Both now sit at Beta, and only a seat says what they are called. */
 const LEFT_ACME = [
   { who: "someone who left Acme and now owns Beta", caller: person("Former", "owner"), role: "owner" },
   { who: "someone who left Acme and is now a member at Beta", caller: person("Former", "member"), role: "member" },
@@ -121,7 +121,7 @@ async function seat(
   });
 }
 
-export async function mirrorEmail(ctx: MutationCtx, { userId, email, name }: Person) {
+export async function mirrorEmail(ctx: MutationCtx, { userId, email, name }: Omit<Person, "name"> & { name?: string }) {
   await ctx.db.insert("clerkUsers", {
     subject: userId, primaryEmail: email, primaryEmailVerified: true, name, eventAt: NOW, updatedAt: NOW,
   });
@@ -179,7 +179,7 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
     await fill(ctx, { ...side, tag: "acme-newcomer", me: LEFT_BETA, member: LEFT_BETA, memberSeat: newSeat });
     const left: View[] = [];
     for (const { caller, role } of LEFT_ACME) {
-      const memberSeat = await seat(ctx, side.workspaceId, caller, "admin", "removed");
+      const memberSeat = await seat(ctx, side.workspaceId, { ...caller, name: `${caller.name} at Acme` }, "admin", "removed");
       const thread = await seedThread(ctx, side.workspaceId, caller);
       left.push(await fill(ctx, { ...side, tag: `acme-former-${role}`, me: caller, member: caller, memberSeat, thread }));
     }
@@ -199,7 +199,7 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
     const seats: Id<"memberships">[] = [];
     for (const { caller, role } of LEFT_ACME) {
       seats.push(await seat(ctx, side.workspaceId, caller, role));
-      await mirrorEmail(ctx, caller);
+      await mirrorEmail(ctx, { ...caller, name: undefined });
     }
     const beta = await fill(ctx, side);
     const memberSeat = await seat(ctx, side.workspaceId, LEFT_BETA, "admin", "removed");
