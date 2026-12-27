@@ -246,12 +246,12 @@ describe("after someone speaks of smoke", () => {
     const t = setup();
     await giveKey(t);
     fakeModel([
-      { parts: [{ reasoning: "Work it out" }, { content: "Let me see. " }, call("calculate", { expression: "2+2" })], finish: "tool_calls" },
+      { parts: [{ reasoning: "Smoke is serious." }, { content: "Let me see. " }, call("calculate", { expression: "2+2" })], finish: "tool_calls" },
       { parts: letters(UNSAFE) },
     ]);
     const { reply, live, everything } = await send(t, SAID, { options: THINKING });
 
-    expect(reply.phases?.[0]).toMatchObject({ kind: "thought", text: "Work it out" });
+    expect(reply.phases?.[0]).toMatchObject({ kind: "thought", text: "Smoke is serious." });
     expect(reply.content).toBe(live);
     expect(live.startsWith(SAFE)).toBe(true);
     expect(everything).not.toMatch(NEVER);

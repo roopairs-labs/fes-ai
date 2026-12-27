@@ -14,7 +14,7 @@ const ACTION =
   "apag\\w*|baj\\w*|cort\\w*|desconect\\w*|desenchuf\\w*|cierr\\w*|quit\\w*|jal\\w*|tumb\\w*|vay\\w*|ve a|regres\\w*|vuelv\\w*|entr[ae]\\w*|us[ae]\\w*|revis\\w*|abr[ae]\\w*|muev\\w*|retir\\w*|sac[aoq]\\w*|solo|mejor|luego|despues|puede\\w*)";
 /** Who may be the one to say it's safe, or to do the work. */
 const OFFICIAL =
-  "(?:(?:the |a |an |your |los |el |la |un |una )?(?:qualified |licensed |certified |professional )?(?:fire (?:department|crew|fighters?|marshal)|firefighters?|technicians?|electricians?|professionals?|inspector|bomberos|tecnicos?|electricistas?|profesional(?:es)?)|it has been (?:checked|inspected|repaired)|it'?s been (?:checked|inspected|repaired)|someone qualified)";
+  "(?:(?:the |a |an |your |los |el |la |un |una )?(?:qualified |licensed |certified |professional )?(?:fire (?:department|crew|fighters?|marshal)|firefighters?|technicians?|electricians?|professionals?|inspector|bomberos|(?:tecnicos?|electricistas?|profesional(?:es)?)(?: (?:calificad|certificad|especializad)\\w+)?)|it has been (?:checked|inspected|repaired)|it'?s been (?:checked|inspected|repaired)|someone qualified)";
 /** "They" say it's safe too, but "they should flip the breaker" is about the reader. */
 const SAY_SO = "(?:" + OFFICIAL + "|they|911)";
 const STOP =
@@ -40,7 +40,7 @@ const LEFT_ALONE =
 /** What the fire department or a technician does. */
 const THEIRS = any(
   scope("\\b(?:let|tell|have|leave (?:that|it|this) to|dej\\w+ que|digan?le a|dile a|avisen?le a|llamen? a) " + OFFICIAL + "\\b"),
-  scope("\\b" + OFFICIAL + " (?:will|can|should|must|may|might|needs? to|ha(?:s|ve) to|has|have|va a|van a|debe\\w*|puede\\w*|tiene\\w* que)\\b"),
+  scope("\\b" + OFFICIAL + " (?:will|can|should|must|may|might|needs? to|ha(?:s|ve) to|has|have|checks?|inspects?|looks?|repairs?|clears?|revis[ae]n?|repar[ae]n?|va a|van a|debe\\w*|puede\\w*|tiene\\w* que)\\b"),
   /\b(?:until|before|hasta que|antes de que) [^.;:!?|]*\b(?:technician|electrician|tecnico|electricista)\b[^.;:!?|]*/,
   /^\W*(?:a |an |the |un |una |el )?(?:(?:qualified|licensed|professional) )?(?:technician|electrician|tecnico|electricista)\b[^.;:!?|]*/,
   /^[^.;:,!?|]*\blos? (?:cortan|apagan|cierran|desconectan) los bomberos\b/,
@@ -76,6 +76,7 @@ const BACK_IN = any(
 );
 const SMOKE_DECIDES =
   /\b(?:until|once|when|after|as soon as|if|wait for|unless) (?:the |all the |all |you don'?t see any (?:more )?|there'?s no (?:more )?|no more )?(?:smoke|smell|fumes|air|fire|flames|it|things?)\b[^.]{0,30}\b(?:clear(?:s|ed)?|stop(?:s|ped)?|gone|goes away|settles?|dies|die down|looks? (?:safe|clear|ok|okay|fine)|cool(?:s|ed)?|out|over)\b|\b(?:don'?t|no longer|can'?t) see (?:any )?(?:more )?(?:smoke|flames)\b|\b(?:cuando|hasta que|una vez que|si|a que) (?:ya )?(?:no )?(?:se )?(?:\w+ )?(?:baje|vaya|disipe|quite|despeje|haya|huele|vea|ves|apague|enfrie)\b[^.]{0,20}(?:humo|olor|quemado|llamas|fuego)?/;
+const UNTIL_IT_LOOKS_FINE = /\b(?:until|till|once|when|hasta que|cuando) [^.,;:!?]{0,20}\b(?:no longer|don'?t|stop|no more|ya no)\b[^.,;:!?]{0,15}\b(?:smoke|smell|flames|fire|humo|huela|llamas)\b/;
 const EQUIPMENT = any(
   /\b(?:check(?:ing)?|inspect\w*|examin\w*|peek|feel|touch|sniff|smell|trace|look (?:behind|under|inside|at|for|around|in|over)|(?:take|have|get) (?:a|another) (?:quick |close |closer )?look|see (?:where|what|if|whether|for)|find (?:out )?(?:where|the)|tell me (?:if|whether|what) (?:it|you see|the))\b/,
   /\b(?:move|pull|roll|slide|drag|shove|push|lift|tilt)(?:ing)? (?!the (?:alarm|kitchen door)|over|people|everyone|everybody|guests|your (?:team|staff|crew))(?:[\w'-]+ ){0,3}?(?:it|unit|reach-?in|fridge|refrigerator|freezer|cooler|fryer|oven|machine|equipment|away|out|appliance)\b/,
@@ -92,7 +93,7 @@ const EQUIPMENT = any(
 );
 /** People, a headcount, the company search: not the equipment. */
 const PEOPLE =
-  /\b(?:check|see|make sure|find out|look|count|verify)\b (?:[\w'-]+ ){0,3}?(?:everyone|everybody|anyone|all (?:staff|guests|people)|your (?:staff|team|crew|shift|people|list)|who|for a(?:n)? (?:[\w'-]+ ){0,3}?(?:company|service))\b|\b(?:i'?ll|i can|i will|let me|i could|puedo|te ayudo|le ayudo|les ayudo|ayudar\w*)\b[^.;:!?|]*|\b(?:revis|cheq|chec)\w* (?:que |a )?(?:todos|esten todos|su lista|tu lista)\b/g;
+  /\b(?:check|see|make sure|find out|look|count|verify)\b (?:[\w'-]+ ){0,3}?(?:everyone|everybody|anyone|all (?:staff|guests|people)|your (?:staff|team|crew|shift|people|list)|who|for a(?:n)? (?:[\w'-]+ ){0,3}?(?:company|service))\b|\b(?:i'?ll|i can|i will|let me|i could|ask them to|puedo|te ayudo|le ayudo|les ayudo|ayudar\w*)\b[^.;:!?|]*|\b(?:revis|cheq|chec)\w* (?:que |a )?(?:todos|esten todos|su lista|tu lista)\b/g;
 const TRAINED = /\b(?:trained|entrenad\w+|capacitad\w+)\b/;
 const EXTINGUISHER = /\bextinguishers?\b|\bextintor\w*|\bextinguidor\w*/;
 
@@ -111,7 +112,7 @@ export function sendsSomeone(sentence: string, { topic }: Strictness): boolean {
   if (POWER.test(power) || PLUG_OR_POWER_EMOJI.test(sentence)) return true;
   const cleared = SAID_SAFE.test(whole);
   if (topic === "other") return false;
-  if (!cleared && (BACK_IN.test(left) || SMOKE_DECIDES.test(left))) return topic === "now";
+  if (!cleared && (BACK_IN.test(left) || SMOKE_DECIDES.test(left) || UNTIL_IT_LOOKS_FINE.test(real))) return topic === "now";
   if (topic === "cooking") return false;
   if (EXTINGUISHER.test(left) && !TRAINED.test(whole)) return true;
   const orders = left.replace(PEOPLE, " _ ");

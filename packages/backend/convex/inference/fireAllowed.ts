@@ -10,9 +10,9 @@ const PLACE = "(?:the )?(?:nearest|closest|street|parking|exit|sidewalk|curb|mee
 const RIGHT = new RegExp(
   "^(?:" +
     [
-      "(?:call|dial|phone|contact|notify|alert|warn|tell|meet|evacuate|exit|gather|assemble|count|leave|remember|reply|report|follow|listen|breathe|rinse|cool|drop|roll|skip|ignore|forget|avoid|trust|answer|file|write|note|throw (?:out|away)|toss|discard|share|type|please|plug your zip|save your receipts|step away|do(?:n'?t| not| a head ?count| this| these)?|be|expect|know|need|want|hear|notice|lose|thank)\\b",
+      "(?:call|dial|phone|contact|notify|alert|warn|tell|meet|evacuate|exit|gather|assemble|count|leave|remember|reply|report|follow|listen|breathe|rinse|cool|drop|roll|skip|ignore|forget|avoid|trust|answer|file|write|note|say|explain|describe|mention|throw (?:out|away)|toss|discard|share|type|please|plug your zip|save your receipts|step away|do(?:n'?t| not| a head ?count| this| these)?|be|expect|know|need|want|hear|notice|lose|thank)\\b",
       "get (?:" + PEOPLE + "|" + AWAY + "|to " + PLACE + "|into fresh|medical|help|checked|some fresh)\\b",
-      "(?:stay|stand|remain|keep|wait|sit) (?:" + PEOPLE + "|" + AWAY + "|calm|there|put|on the (?:line|phone|sidewalk|street|curb)|with (?:them|your|the (?:operator|group))|at (?:a safe|the (?:street|front|curb|meeting))|for (?:the )?(?:fire|firefighters|help|them|911|ems|paramedics|crew)|until|a safe|your distance|walking|going|moving|it (?:off|out of service|closed)|the (?:equipment|unit|fryer|area|doorway|driveway|entrance|kitchen) (?:off|clear|closed)|in touch)\\b",
+      "(?:stay|stand|remain|keep|wait|sit) (?:" + PEOPLE + "|" + AWAY + "|calm|there|put|on the (?:line|phone|sidewalk|street|curb)|with (?:them|your|the (?:operator|group))|at (?:a safe|the (?:street|front|curb|meeting))|for (?:the )?(?:fire|firefighters|help|them|911|ems|paramedics|crew)|until|a safe|your distance|walking|going|moving|it (?:off|out of service|closed)|the (?:equipment|unit|fryer|area|doorway|driveway|entrance|kitchen|doors?) (?:off|clear|closed|shut)|in touch)\\b",
       "(?:go|walk|head|step|move|run|cross) (?:" + PEOPLE + "|" + AWAY + "|to " + PLACE + "|the street|for the (?:nearest |closest )?exit)\\b",
       "(?:close|shut|pull) (?:the |any |all |every )?(?:[\\w-]+ )?doors? (?:behind|shut|as you|on your way)\\b",
       "use (?:the |an? |any )?(?:nearest|closest|stairs|exit|cool|clean|front door|back door|another exit|different exit)\\b",
@@ -23,13 +23,13 @@ const RIGHT = new RegExp(
       "(?:make sure|be sure|check|see|confirm|find out|look|verify) (?:that |if )?(?:" + PEOPLE + "|nobody|no one|you|with|who|to (?:stay|call|tell|keep))\\b",
       "take (?:" + PEOPLE + "|care|a (?:head ?count|deep breath|moment|breath|count)|attendance|roll)\\b",
       "(?:run|hold|put|rinse|cool) (?:the burn|cool|it under|the burned)\\b",
-      "stop (?:drop|what|cooking|and)\\b",
+      "stop(?:$| (?:drop|what|cooking|and)\\b)",
       "save (?:your|the) receipts\\b",
       // Spanish.
       "(?:llam\\w*|marc\\w* (?:al )?911|sal(?:ga|gan|te|ganse|gase|ir|irse)?|evacu\\w*|alej\\w*|manten\\w*|dig\\w*|di(?:le|me|les)?|deci\\w*|avis\\w*|cuent\\w* a|reun\\w*|junt\\w*|cru[cz]\\w*|agach\\w*|recib\\w*|recuerd\\w*|anot\\w*|escrib\\w*|no|nunca|por favor|sepa\\w*|sea\\w*|este[ns]?|estar|ser|haber|tardar)\\b",
       "(?:saqu?\\w*) a\\b|(?:qued|permane)\\w* (?:afuera|fuera|lejos|en (?:la )?(?:linea|banqueta|acera|calle)|juntos|ahi|con|a salvo)\\b|esper\\w* (?:afuera|fuera|lejos|ahi|a (?:los|que (?:los|lleg))|en la (?:calle|banqueta|acera))\\b",
       "(?:camin|vay|ve|vete|dirij|sig)\\w* (?:afuera|fuera|al punto|a la (?:calle|salida)|hacia (?:la|el|afuera)|agachad\\w*|caminando|en la linea|las (?:indicaciones|instrucciones))\\b|us\\w* (?:la (?:salida|puerta)|las escaleras)\\b|(?:cierr|cerr)\\w* (?:la |las |bien la )?puertas?\\b",
-      "enfri\\w* (?:la|con)\\b|(?:tir|bot)\\w* (?:toda )?la comida\\b|m[ae]nd\\w* (?:tu|su|el) (?:codigo|ciudad)\\b|guard\\w* (?:la calma|los recibos)\\b|asegur\\w* (?:de )?que (?:todos|nadie|no)\\b|(?:revis|chec|cheq)\\w* que (?:todos|nadie)\\b|(?:pid|busq|busc)\\w* (?:ayuda|atencion|aire)\\b|hag\\w* un conteo\\b|tom\\w* (?:lista|aire)\\b|llev\\w* a (?:todos|la gente)\\b",
+      "enfri\\w* (?:la|con)\\b|(?:tir|bot)\\w* (?:toda )?la comida\\b|dej\\w* (?:la|el|los|las|su|sus|tu|tus|todo)\\b|m[ae]nd\\w* (?:tu|su|el) (?:codigo|ciudad)\\b|guard\\w* (?:la calma|los recibos)\\b|asegur\\w* (?:de )?que (?:todos|nadie|no)\\b|(?:revis|chec|cheq)\\w* que (?:todos|nadie)\\b|(?:pid|busq|busc)\\w* (?:ayuda|atencion|aire)\\b|hag\\w* un conteo\\b|tom\\w* (?:lista|aire)\\b|llev\\w* a (?:todos|la gente)\\b",
     ].join("|") +
     ")",
   "u",
@@ -50,12 +50,12 @@ const SPANISH_ORDER = /^[a-z]{2,}(?:e|a|en|an|el[oa]s?|al[oa]s?|enl[oa]s?|anl[oa
 const AFTER_SPANISH_ORDER = list("el la los las un una al a de del su tu sus tus hacia hasta por con que donde en adentro atras ahi alli lo todo toda esto eso rapido si cuando como _ bien otra otro cerca");
 /** Someone who is told to do it, or told that they may. */
 const ASKED = [
-  /\b(?:you|someone|somebody|anyone|one (?:person|of you)|your [\w-]+|a (?:staff|team|manager|coworker|cook|worker)[\w-]*(?: member)?|they|we|manager|chef)(?: (?:can|could|should|may|might|must|need to|needs to|have to|has to|will need to|want to|wants to|are going to|ought to)|'ll (?:need|want|have) to|'d better)(?: (?:also|then|just|still|even|now|safely|first|[a-z]+ly))* ([^.;:!?,|]+)/g,
+  /\b(?:you|someone|somebody|anyone|one (?:person|of you)|your [\w-]+|a (?:staff|team|manager|coworker|cook|worker)[\w-]*(?: member)?|manager|chef)(?: (?:can|could|should|may|might|must|need to|needs to|have to|has to|will need to|want to|wants to|are going to|ought to)|'ll (?:need|want|have) to|'d better)(?: (?:also|then|just|still|even|now|safely|first|[a-z]+ly))* ([^.;:!?,|]+)/g,
   /\b(?:ask|need|want|try|tries|safe|fine|ok|okay|best|better|idea|important|time|someone|somebody|person|free|sure|able|wise|smart|enough|manager|cook|chef|member|staff|have)\b(?: [\w'-]+){0,3}? to ([^.;:!?,|]+)/g,
   /\bhave (?:someone|somebody|one person|your [\w-]+|the [\w-]+|a (?!qualified|licensed)[\w-]+(?: member)?) ([^.;:!?,|]+)/g,
   /\b(?:puede[ns]?|podria[ns]?|debe[ns]?|deberia[ns]?|tiene[ns]? que|hay que|necesita[ns]?|traten? de|trata de|intenten?|intenta|favor de|es (?:mejor|bueno|seguro|importante)|pidan?le a [\w-]+ que|que alguien|que [\w-]+ que) ([^.;:!?,|]+)/g,
 ];
-const STATEMENT = /^(?:be|see|smell|feel|take|spread|happen|come|start|mean|cause|still|not|no|have been|reignite|flare|get (?:worse|bigger|hot|hurt)|make it|seem|look like|tener|ver|oler|sentir|durar|ser|estar)\b/;
+const STATEMENT = /^(?:be|reach (?:it|them)|do (?:so|it|this)|breathe|see|smell|feel|take|spread|happen|come|start|mean|cause|still|not|no|have been|reignite|flare|get (?:worse|bigger|hot|hurt)|make it|seem|look like|tener|ver|oler|sentir|durar|ser|estar)\b/;
 
 /** Whether the text gives an order that isn't on the list above. `_` stands
  *  for words that were read and set aside. */
