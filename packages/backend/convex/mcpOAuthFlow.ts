@@ -506,10 +506,8 @@ export function callbackHtml(payload: {
   );
   // When opened in a popup, post the result to the opener and close. When the
   // popup was blocked and this is a full-tab redirect (no opener), send the user
-  // back to the settings page.
-  const returnUrl = JSON.stringify(
-    `${siteUrl()}/settings?section=mcp-servers`,
-  );
+  // back to the Integrations page.
+  const returnUrl = JSON.stringify(`${siteUrl()}/integrations`);
   // The result goes only to the app's own origin, never to whatever page
   // opened this window.
   const appOrigin = JSON.stringify(new URL(siteUrl()).origin);
