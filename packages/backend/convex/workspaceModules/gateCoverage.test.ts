@@ -5,6 +5,7 @@ import type { ValidatorJSON, Value } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import schema from "../schema";
+import { turnedOffText } from "../workspaceModules";
 import { ALL_MODULES, MODULE_KEYS, type ModuleKey } from "./registry";
 
 /* Every public function that can reach a module's records must refuse a
@@ -18,11 +19,28 @@ import { ALL_MODULES, MODULE_KEYS, type ModuleKey } from "./registry";
    order by an id kept on another row. A file that names both tables has to
    check both modules, so keep a function that needs both in its own file. */
 
-const TABLE: Record<ModuleKey, string> = { orders: "purchaseOrders", requests: "serviceRequests" };
+const TABLE: Record<ModuleKey, string> = { agents: "agents", orders: "purchaseOrders", requests: "serviceRequests" };
+
+const REFUSAL: Record<ModuleKey, string> = {
+  agents: turnedOffText("agents"),
+  orders: "MODULE_DISABLED",
+  requests: "MODULE_DISABLED",
+};
 
 /** Owners and admins always have every module, so a function only they may
  *  call refuses a member by role instead. */
 const REFUSED_BY_ROLE = new Set(["procurement:reconcile", "procurement:correct"]);
+
+/** With Agents off these answer as if there were no agents, because a chat
+ *  carries on without one. agents.test.ts checks what each of them says. */
+const ANSWERS_WITHOUT_AGENTS = [
+  "agents:getAgent",
+  "agents:listAgents",
+  "agents:requireAgentForUser",
+  "agents:resolveAgentBinding",
+  "agents:resolveAgentForUser",
+  "agents:threadAgent",
+];
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const sources = import.meta.glob<string>(["/convex/**/*.ts", "!/convex/**/*.test.ts", "!/convex/_generated/**"], {
@@ -104,7 +122,8 @@ async function answer(client: ReturnType<T["withIdentity"]>, name: string, fn: R
     else await client.action(makeFunctionReference<"action">(name), args);
     return "not refused";
   } catch (error) {
-    return (error as { data?: { code?: string } }).data?.code ?? (error as Error).message;
+    const { data, message } = error as Error & { data?: string | { code?: string } };
+    return (typeof data === "string" ? data : data?.code) ?? message;
   }
 }
 
@@ -121,6 +140,11 @@ async function seed(t: T, off: ModuleKey): Promise<Rows> {
       workspaceId: workspaces, userId: "alice", ...ALL_MODULES, [off]: false, updatedBy: "owner", updatedAt: now,
     });
     const threads = await ctx.db.insert("threads", { userId: "alice", title: "Cooler", createdAt: now, updatedAt: now });
+    const agents = await ctx.db.insert("agents", {
+      userId: "alice", version: 1, name: "Walk-in Watch", instructions: "Help with walk-in coolers.",
+      tools: { builtin: [], integrations: [] }, skills: [], permissions: { mode: "read_only" }, trigger: { kind: "chat" },
+      createdAt: now, updatedAt: now,
+    });
     const purchaseOrders = await ctx.db.insert("purchaseOrders", {
       workspaceId: workspaces, requestKey: "order-key", url: "https://www.homedepot.com/p/battery/123456789",
       title: "Battery", quantity: 1, maxCents: 5000, shipTo: "Warehouse", requestedBy: "alice",
@@ -132,7 +156,7 @@ async function seed(t: T, off: ModuleKey): Promise<Rows> {
       contactName: "Jo Manager", contactPhone: "415-555-0199", status: "submitted", statusHistory: [],
       createdAt: now, updatedAt: now,
     });
-    return { workspaces, threads, purchaseOrders, serviceRequests };
+    return { workspaces, threads, agents, purchaseOrders, serviceRequests };
   });
 }
 
@@ -145,13 +169,13 @@ test.each(MODULE_KEYS)(
     const t = convexTest(schema, modules);
     const rows = await seed(t, module);
     const alice = t.withIdentity({ subject: "alice", issuer: "https://test.fes.ai", tokenIdentifier: "https://test.fes.ai|alice" });
-    const functions = await waysIn(TABLE[module]);
+    const functions = (await waysIn(TABLE[module])).filter(([name]) => !ANSWERS_WITHOUT_AGENTS.includes(name));
     expect(functions.length).toBeGreaterThan(0);
 
     const answers: Record<string, string> = {};
     for (const [name, fn] of functions) answers[name] = await answer(alice, name, fn, rows);
     expect(answers).toEqual(
-      Object.fromEntries(functions.map(([name]) => [name, REFUSED_BY_ROLE.has(name) ? "FORBIDDEN" : "MODULE_DISABLED"])),
+      Object.fromEntries(functions.map(([name]) => [name, REFUSED_BY_ROLE.has(name) ? "FORBIDDEN" : REFUSAL[module]])),
     );
   },
 );

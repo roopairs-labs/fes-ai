@@ -164,7 +164,10 @@ export const me = query({
       // Null until Clerk's webhook has confirmed an address.
       email: confirmed,
       // Someone with a seat can't take another, so they are offered nothing.
-      invites: member || !confirmed ? [] : await openInvitesFor(ctx, confirmed),
+      invites:
+        member || !confirmed
+          ? []
+          : await openInvitesFor(ctx, { userId: identity.subject, email: confirmed }),
     };
   },
 });

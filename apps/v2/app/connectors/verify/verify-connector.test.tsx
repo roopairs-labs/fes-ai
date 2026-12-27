@@ -10,6 +10,7 @@ import { useToasts } from "@/lib/toasts";
    little of a browser that openAuthPopup touches are stood in for. */
 
 const RETURN = "/connectors/verify?session_uri=session-1";
+const PASTED_KEY = "/connectors/verify#flow=connector&server=row-1&attempt=try-1";
 
 let active = false;
 let answer: () => Promise<{ name: string }>;
@@ -74,10 +75,14 @@ afterAll(() => {
   active = false;
 });
 
-for (const from of ["/integrations", "/chat/thread-1"]) {
-  test(`a tab that left ${from} to sign in goes back there and says it worked`, async () => {
+for (const [from, why, address] of [
+  ["/integrations", "to sign in", RETURN],
+  ["/chat/thread-1", "to sign in", RETURN],
+  ["/integrations", "to paste a key", PASTED_KEY],
+]) {
+  test(`a tab that left ${from} ${why} goes back there and says it worked`, async () => {
     await leaveToSignIn(from);
-    const view = await mountInTest(<Page />, RETURN);
+    const view = await mountInTest(<Page />, address);
     expect(went).toEqual([from]);
     expect(view.text()).toContain("Gmail connected.");
     await view.unmount();

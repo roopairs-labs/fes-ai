@@ -27,6 +27,7 @@ export function VerifyConnector() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const router = useRouter();
   const finishConnector = useAction(api.connectors.flow.completeVerifiedAuth);
+  const finishPastedKey = useAction(api.connectors.finish.finishConnection);
   const finishServer = useAction(api.mcpOAuthFlow.finishOAuth);
   const finishScan = useAction(api.integrationScan.finishScanSignIn);
   /** Null while the sign-in is being finished. */
@@ -41,8 +42,9 @@ export function VerifyConnector() {
     const signIn = readSignInReturn(window.location);
     const flow = signIn?.flow;
     const isScan = flow === "scan";
-    // The code works once, so it shouldn't stay in the address or the history.
-    if (isScan || flow === "server") {
+    // What our callbacks send works once, so it shouldn't stay in the address
+    // or the history.
+    if (flow && flow !== "composio") {
       window.history.replaceState(null, "", window.location.pathname);
     }
 
@@ -71,11 +73,13 @@ export function VerifyConnector() {
     const finishing =
       signIn.flow === "composio"
         ? finishConnector({ sessionUri: signIn.sessionUri })
-        : (isScan ? finishScan : finishServer)({
-            state: signIn.state,
-            code: signIn.code,
-            iss: signIn.iss,
-          });
+        : signIn.flow === "connector"
+          ? finishPastedKey({ serverId: signIn.server, attemptId: signIn.attempt })
+          : (isScan ? finishScan : finishServer)({
+              state: signIn.state,
+              code: signIn.code,
+              iss: signIn.iss,
+            });
     finishing
       .then(({ name }) => finish({ ok: true, name }))
       .catch((error: unknown) =>
@@ -87,7 +91,15 @@ export function VerifyConnector() {
           ),
         }),
       );
-  }, [finishConnector, finishScan, finishServer, isAuthenticated, isLoading, router]);
+  }, [
+    finishConnector,
+    finishPastedKey,
+    finishScan,
+    finishServer,
+    isAuthenticated,
+    isLoading,
+    router,
+  ]);
 
   const isScan = outcome?.flow === "scan";
 

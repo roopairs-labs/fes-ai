@@ -164,6 +164,14 @@ export async function currentStatus(
   return status === "valid" && !(await senderStillMay(ctx, invite)) ? "revoked" : status;
 }
 
+/** Whether this account may use the invite. One that answers an access request
+ *  is for the account that asked: someone else may have its address by now. */
+async function isFor(ctx: ReadCtx, invite: Doc<"invites">, userId: string): Promise<boolean> {
+  if (!invite.accessRequestId) return true;
+  const request = await ctx.db.get(invite.accessRequestId);
+  return request !== null && (!request.userId || request.userId === userId);
+}
+
 // --- Finding invites ---------------------------------------------------------
 
 /** Not used, withdrawn or expired, newest first. */
@@ -242,8 +250,11 @@ async function seatWithEmail(
   return null;
 }
 
-/** Open invites for a confirmed address, last sent first, one per workspace. */
-export async function openInvitesFor(ctx: ReadCtx, email: string) {
+/** What this account can join with its confirmed address, last sent first, one per workspace. */
+export async function openInvitesFor(
+  ctx: ReadCtx,
+  { userId, email }: { userId: string; email: string },
+) {
   const now = Date.now();
   const rows = await ctx.db
     .query("invites")
@@ -258,8 +269,8 @@ export async function openInvitesFor(ctx: ReadCtx, email: string) {
     .take(50);
   const open = new Map<Id<"workspaces">, Doc<"invites">>();
   for (const row of rows) {
-    if (open.has(row.workspaceId) || (await currentStatus(ctx, row, now)) !== "valid") continue;
-    open.set(row.workspaceId, row);
+    if (open.has(row.workspaceId) || !(await isFor(ctx, row, userId))) continue;
+    if ((await currentStatus(ctx, row, now)) === "valid") open.set(row.workspaceId, row);
   }
   return await Promise.all(
     [...open.values()].map(async (invite) => ({
@@ -402,8 +413,9 @@ async function recordSent(ctx: MutationCtx, invite: Doc<"invites">): Promise<voi
 }
 
 /** A new round: 14 more days, a new email, and every earlier link stops
- *  working. Whoever renews an invite becomes its sender. With no email left
- *  today it is still renewed, and the row says the link has to be copied. */
+ *  working. Whoever renews an invite becomes its sender, and it is for anyone
+ *  with the address, even when it answered an access request. With no email
+ *  left today it is still renewed, and the row says the link has to be copied. */
 async function renew(
   ctx: MutationCtx,
   invite: Doc<"invites">,
@@ -414,6 +426,7 @@ async function renew(
   const round = roundOf(invite) + 1;
   await ctx.db.patch(invite._id, {
     ...changes,
+    accessRequestId: undefined,
     round,
     expiresAt: now + INVITE_TTL_MS,
     delivery: undefined,
@@ -821,6 +834,12 @@ export const accept = mutation({
       throw appError(
         "INVITE_EMAIL_MISMATCH",
         "This invite is for a different email address. Sign in with the invited address.",
+      );
+    }
+    if (!(await isFor(ctx, invite, userId))) {
+      throw appError(
+        "INVITE_OTHER_ACCOUNT",
+        "This invite was for another account with this email. Open FES AI to ask for access yourself.",
       );
     }
     if (isReservedEmail(email) || isPlatformAdminUserId(userId)) {
