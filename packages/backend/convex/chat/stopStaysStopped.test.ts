@@ -32,6 +32,20 @@ vi.mock("/convex/inference/stream.ts", async (importOriginal) => {
   return { ...original, runAssistantTurn };
 });
 
+/** Runs before a turn asks whether the person still has access. */
+const accessChecks = vi.hoisted(() => ({ before: async (): Promise<void> => {} }));
+vi.mock("../membership/accessGate", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../membership/accessGate")>();
+  const accessGateFor: typeof original.accessGateFor = (ctx, userId, options) => {
+    const check = original.stillAllowedCheck(ctx, userId);
+    return original.createAccessGate(async () => {
+      await accessChecks.before();
+      return await check();
+    }, options);
+  };
+  return { ...original, accessGateFor };
+});
+
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
 const BOB = { subject: "bob", issuer: ISSUER, tokenIdentifier: `${ISSUER}|bob` };
@@ -318,6 +332,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.useFakeTimers();
   turnWrites.before = async () => {};
+  accessChecks.before = async () => {};
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   vi.stubEnv("MODEL_KEY_ENCRYPTION_KEY", btoa(String.fromCharCode(...bytes)));
   vi.stubEnv("OPENROUTER_API_KEY", SHARED_KEY);
@@ -414,6 +429,9 @@ test.each([
     else endAccess();
   });
   const warn = vi.spyOn(console, "warn");
+  // The turn looks for a Stop every 400 ms. A check that takes longer is still
+  // waiting when the request is cancelled, and then finds that access ended.
+  accessChecks.before = () => pause(500);
   const twice: string[] = [];
   await atEveryWrite(
     async () => {

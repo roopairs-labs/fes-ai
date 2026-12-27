@@ -13,7 +13,7 @@ import schema from "../schema";
 const modules = import.meta.glob("/convex/**/*.ts");
 const alice = { subject: "user_alice", issuer: "https://test", tokenIdentifier: "https://test|user_alice" };
 
-const UNREACHABLE = "Couldn't reach Composio. Try again in a moment.";
+const UNREACHABLE = "The connection service didn't answer. Try again in a moment.";
 const REFUSED = "This connection can't be set up right now. Ask your workspace admin for help.";
 const NOT_FINISHED = "The sign-in didn't finish. Try connecting again.";
 
@@ -169,7 +169,7 @@ describe.each(OUTAGES)("when Composio %s", (_, failure) => {
     failures.account = failure;
     const { page, posted } = await returnPageError(t, attempt, serverId);
     expect(posted).toEqual({ type: "mcp-oauth", ok: false, error: UNREACHABLE });
-    expect(page).toContain("Couldn&#39;t reach Composio.");
+    expect(page).toContain("The connection service didn&#39;t answer.");
   });
 
   test("the signed-in return page says to try again", async () => {
