@@ -187,6 +187,51 @@ describe("when someone deletes their account", () => {
   });
 });
 
+describe("accounts deleted before their seat ended with them", () => {
+  const cleanup = (t: T) => t.action(internal.membership.accountEvents.endDeletedSeats, {});
+
+  test("lose it when an operator asks, however many accounts come first", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 150; i++) {
+        await ctx.db.insert("clerkUsers", { subject: `other_${i}`, primaryEmailVerified: false, eventAt: 1, updatedAt: 1 });
+      }
+    });
+    const { workspaceId } = await company(t, { ann: "owner", olga: "owner", bob: "admin", cat: "member" });
+    await deletedEarlier(t, "olga");
+    await deletedEarlier(t, "cat");
+    await deletedEarlier(t, "stranger");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", olga: "owner", bob: "admin", cat: "member" });
+
+    expect(await cleanup(t)).toEqual({ ended: 2, withoutOwner: [] });
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", olga: "removed", bob: "admin", cat: "removed" });
+    expect(await cleanup(t)).toEqual({ ended: 0, withoutOwner: [] });
+  });
+
+  test("a last owner keeps theirs and the workspace is listed once, until someone is appointed", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await company(t, { ann: "owner", olga: "owner", bob: "admin" });
+    await deletedEarlier(t, "ann");
+    await deletedEarlier(t, "olga");
+    expect(await cleanup(t)).toEqual({ ended: 0, withoutOwner: [workspaceId] });
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", olga: "owner", bob: "admin" });
+
+    await t.mutation(internal.membership.accountEvents.appointOwner, { membershipId: seats.bob! });
+    expect(await cleanup(t)).toEqual({ ended: 2, withoutOwner: [] });
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", olga: "removed", bob: "owner" });
+  });
+
+  test("open invites to them are withdrawn, and nobody else's", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    await mirror(t, "cat", { email: "cat@new.test" });
+    for (const email of ["cat@acme.test", "cat@new.test", "dee@acme.test"]) await invite(t, "ann", email);
+    await deletedEarlier(t, "cat");
+    await cleanup(t);
+    expect(await openInvites(t)).toEqual([[workspaceId, "dee@acme.test"]]);
+  });
+});
+
 describe("leaving and stepping down", () => {
   test("the last owner with an account can do neither, whatever other owners the list shows", async () => {
     const t = setup();

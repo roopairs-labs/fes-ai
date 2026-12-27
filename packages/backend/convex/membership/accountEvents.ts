@@ -1,6 +1,8 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 
-import { internalMutation, type MutationCtx } from "../_generated/server";
+import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import { internalAction, internalMutation, type MutationCtx } from "../_generated/server";
 import { activeMembershipFor, appError, isAccountDeleted } from "./guard";
 import { endSeat, hasOwner } from "./members";
 
@@ -41,5 +43,63 @@ export const appointOwner = internalMutation({
     }
     await ctx.db.patch(membershipId, { role: "owner", updatedAt: Date.now() });
     return null;
+  },
+});
+
+/**
+ * Ends the seats of accounts deleted before a deletion did that by itself.
+ * Clerk won't tell us about those again, so someone runs this by hand:
+ *
+ *   npx convex run --prod membership/accountEvents:endDeletedSeats
+ *
+ * A workspace's last owner keeps their seat, and the answer lists those
+ * workspaces. Appoint an owner in each and run this again.
+ */
+export const endDeletedSeats = internalAction({
+  args: {},
+  returns: v.object({ ended: v.number(), withoutOwner: v.array(v.id("workspaces")) }),
+  handler: async (ctx) => {
+    let ended = 0;
+    const withoutOwner = new Set<Id<"workspaces">>();
+    let cursor: string | null = null;
+    do {
+      const batch: DeletedSeatsBatch = await ctx.runMutation(
+        internal.membership.accountEvents.endDeletedSeatsBatch,
+        { cursor },
+      );
+      ended += batch.ended;
+      for (const workspaceId of batch.withoutOwner) withoutOwner.add(workspaceId);
+      cursor = batch.next;
+    } while (cursor !== null);
+    return { ended, withoutOwner: [...withoutOwner] };
+  },
+});
+
+const deletedSeatsBatch = v.object({
+  ended: v.number(),
+  withoutOwner: v.array(v.id("workspaces")),
+  next: v.union(v.string(), v.null()),
+});
+type DeletedSeatsBatch = Infer<typeof deletedSeatsBatch>;
+
+/** One transaction's worth of endDeletedSeats: the next 100 accounts. */
+export const endDeletedSeatsBatch = internalMutation({
+  args: { cursor: v.union(v.string(), v.null()) },
+  returns: deletedSeatsBatch,
+  handler: async (ctx, { cursor }) => {
+    const accounts = await ctx.db.query("clerkUsers").paginate({ cursor, numItems: 100 });
+    let ended = 0;
+    const withoutOwner: Id<"workspaces">[] = [];
+    for (const account of accounts.page) {
+      const seat = account.deleted ? await activeMembershipFor(ctx, account.subject) : null;
+      if (!seat) continue;
+      if (seat.role === "owner" && !(await hasOwner(ctx, seat.workspaceId))) {
+        withoutOwner.push(seat.workspaceId);
+        continue;
+      }
+      await endSeat(ctx, seat, account.subject);
+      ended += 1;
+    }
+    return { ended, withoutOwner, next: accounts.isDone ? null : accounts.continueCursor };
   },
 });
