@@ -25,7 +25,8 @@ vi.mock("../posthog", () => ({
   captureAiGeneration: vi.fn().mockResolvedValue(undefined),
   captureServerEvent: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("../braintrust", () => ({
+vi.mock("../braintrust", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../braintrust")>()),
   updateBraintrustSpan: vi.fn().mockResolvedValue(undefined),
   flushBraintrust: vi.fn().mockResolvedValue(undefined),
 }));
