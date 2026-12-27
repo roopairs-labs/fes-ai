@@ -23,13 +23,19 @@ type AnyCtx = QueryCtx | MutationCtx;
 
 type ArtifactRow = {
   content?: string;
+  contentId?: string;
   hasContent?: boolean;
 };
 
 /** Whether an artifact has a non-empty body — without reading the body. Falls
- *  back to the legacy inline field for rows the backfill hasn't reached. */
+ *  back to the legacy inline field for rows the backfill hasn't reached. A row
+ *  with a `contentId` and no `hasContent` is a legacy one whose edit moved the
+ *  body without saying so, back when setDocumentBody left that out. */
 export function hasArtifactBody(row: ArtifactRow): boolean {
-  return row.hasContent ?? (row.content?.trim().length ?? 0) > 0;
+  return (
+    row.hasContent ??
+    (row.contentId !== undefined || (row.content?.trim().length ?? 0) > 0)
+  );
 }
 
 /* --- Documents ------------------------------------------------------------- */
@@ -75,7 +81,7 @@ export async function setDocumentBody(
   }
 
   const hasContent = content.trim().length > 0;
-  if (hasArtifactBody(doc) !== hasContent) patch.hasContent = hasContent;
+  if (doc.hasContent !== hasContent) patch.hasContent = hasContent;
 
   if (Object.keys(patch).length > 0) await ctx.db.patch(doc._id, patch);
 }
@@ -123,7 +129,7 @@ export async function setHtmlBody(
   }
 
   const hasContent = content.trim().length > 0;
-  if (hasArtifactBody(row) !== hasContent) patch.hasContent = hasContent;
+  if (row.hasContent !== hasContent) patch.hasContent = hasContent;
 
   if (Object.keys(patch).length > 0) await ctx.db.patch(row._id, patch);
 }

@@ -160,7 +160,7 @@ type Email = {
 /** What went out, and how the email service answers. */
 export const mail = {
   outbox: [] as Email[],
-  answer: (): Response | Promise<Response> => Response.json({ id: "email_1" }),
+  answer: (_signal?: AbortSignal | null): Response | Promise<Response> => Response.json({ id: "email_1" }),
 };
 
 /** Email set up and switched on, against the stand-in, on a fake clock. */
@@ -172,7 +172,7 @@ export function useMail() {
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
       if (url !== "https://api.resend.com/emails") throw new Error(`unexpected call to ${url}`);
       mail.outbox.push(JSON.parse(String(init.body)) as Email);
-      return await mail.answer();
+      return await mail.answer(init.signal);
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("FES_INVITE_EMAIL", "on");

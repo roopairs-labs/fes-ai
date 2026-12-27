@@ -1,17 +1,10 @@
-/* What the caller may do with their own seat in a workspace: leave it, or
-   make a teammate an owner first. The server decides (membership/members.ts);
-   this only picks what the Team screen draws. No React and no Convex imports,
-   so bun tests run it directly. */
+/* Whether the caller may leave a workspace. The server decides
+   (membership/members.ts); this only picks what the Team screen draws. No
+   React and no Convex imports, so bun tests run it directly. */
 
 import type { AccessMode, TeamMemberRow, TeamRole } from "./team-access";
 
 export type SeatActor = { userId: string; role: TeamRole };
-
-/** Teammates an owner can make an owner: everyone else who isn't one yet. */
-export function ownerCandidates(actor: SeatActor, members: TeamMemberRow[]): TeamMemberRow[] {
-  if (actor.role !== "owner") return [];
-  return members.filter((row) => row.userId !== actor.userId && row.role !== "owner");
-}
 
 export type LeaveBlock = "only_owner" | "only_person";
 
