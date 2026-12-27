@@ -1,6 +1,7 @@
-import { jsonSchema, tool } from "ai";
+import { tool } from "ai";
 
 import type { Id } from "../_generated/dataModel";
+import { checkedSchema } from "./checkedSchema";
 import { FULL_PAGE_DESIGN_NOTES } from "./designTasteSkill";
 import { HTML_THEME_REFERENCE } from "./htmlTheme";
 
@@ -50,7 +51,7 @@ export function createInlineHtmlTool({
 }) {
   return tool({
     description: "Render one compact HTML visualization or demo inline.",
-    inputSchema: jsonSchema<{ title?: string; html: string }>({
+    inputSchema: checkedSchema<{ title?: string; html: string }>({
       type: "object",
       properties: {
         title: {
@@ -107,7 +108,7 @@ export function createFullHtmlTool({
   return tool({
     description:
       "Write a complete, keepable multi-section HTML page that opens in the side panel.",
-    inputSchema: jsonSchema<{ title: string; html: string }>({
+    inputSchema: checkedSchema<{ title: string; html: string }>({
       type: "object",
       properties: {
         title: {
@@ -164,7 +165,7 @@ export function createEditHtmlTool({
   return tool({
     description:
       "Edit an existing HTML artifact with exact, unique current-HTML replacements.",
-    inputSchema: jsonSchema<{
+    inputSchema: checkedSchema<{
       htmlId: string;
       edits: { find: string; replace: string }[];
     }>({
@@ -204,7 +205,10 @@ export function createEditHtmlTool({
       const id = htmlId as Id<"htmlArtifacts">;
       const result = await applyEdits({
         htmlId: id,
-        edits: edits.slice(0, MAX_EDITS_PER_CALL),
+        // Models add fields of their own, such as replace_all.
+        edits: edits
+          .slice(0, MAX_EDITS_PER_CALL)
+          .map(({ find, replace }) => ({ find, replace })),
       });
       if (result.applied > 0) {
         await onResult({
