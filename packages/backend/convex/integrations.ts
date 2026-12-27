@@ -596,9 +596,9 @@ export const reviewRequest = mutation({
     await requireAdmin(ctx);
     const identity = await ctx.auth.getUserIdentity();
     const row = await ctx.db.get(args.id);
-    if (!row) throw new Error("Integration not found");
+    if (!row) throw new ConvexError("This integration was deleted, so there is nothing to review.");
     if (statusOf(row) !== "pending") {
-      throw new Error("This request has already been reviewed.");
+      throw new ConvexError("This request has already been reviewed.");
     }
     if (args.decision === "approve" && args.updatedAt !== row.updatedAt) {
       throw new ConvexError(
@@ -607,7 +607,7 @@ export const reviewRequest = mutation({
     }
     const note = args.note?.trim().slice(0, MAX_REVIEW_NOTE_LENGTH);
     if (args.decision === "deny" && !note) {
-      throw new Error("Give a reason for the denial.");
+      throw new ConvexError("Give a reason for the denial.");
     }
     await ctx.db.patch(args.id, {
       status: args.decision === "approve" ? "approved" : "denied",

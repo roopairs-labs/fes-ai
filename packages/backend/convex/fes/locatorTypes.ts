@@ -43,6 +43,8 @@ export type LocatorListing = {
 export type LocatorSourceStatus = {
   id: string;
   name: string;
+  /** The source's public page, for a person to open. Missing on answers saved before it. */
+  url?: string;
   status: "ok" | "skipped" | "error" | "disabled";
   count: number;
   /** Why it was skipped, why it failed, or why it is off. */

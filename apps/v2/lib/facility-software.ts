@@ -2,10 +2,11 @@
    maintenance systems restaurants run on, prefilled so connecting one is a
    single click through the regular custom MCP server flow (the row is a
    normal `mcpServers` row; any credential goes through its encrypted path).
+   The list, and the rule for which ones get a Connect button, is in
+   packages/backend/convex/integrationRegistry/entries.ts. Evidence for each
+   entry: docs/fes/facility-software-mcp.md. */
 
-   A preset only gets a Connect button once its vendor's official MCP URL
-   and sign-in were checked live. Everything else is "Coming soon" with no
-   link. Evidence for each entry: docs/fes/facility-software-mcp.md. */
+import { INTEGRATIONS } from "@whirl/backend/convex/integrationRegistry/entries";
 
 import type { McpServer } from "@/lib/mcp-servers";
 
@@ -36,76 +37,28 @@ export type FacilityPreset = {
     }
 );
 
-export const FACILITY_PRESETS: readonly FacilityPreset[] = [
-  {
-    id: "maintainx",
-    name: "MaintainX",
-    description: "Read work orders, requests, assets, parts and PMs.",
-    icon: "clipboard",
-    kind: "oauth",
-    url: "https://mcp.maintainx.com/mcp",
-    note: "Read only. Needs a MaintainX plan with MaintainX Assist.",
+/* Why each one isn't live yet, as this card words it. */
+const SOON_REASONS: Record<string, string> = {
+  ecotrak: "Waiting on Ecotrak to approve FES AI's sign-in address.",
+  servicechannel: "No official MCP yet. We're planning our own connector.",
+  square: "Waiting on Square to approve FES AI's sign-in address.",
+  upkeep: "No official MCP yet.",
+  toast: "No official MCP yet.",
+};
+
+/** Every registry entry that doesn't connect through Composio. */
+export const FACILITY_PRESETS: readonly FacilityPreset[] = INTEGRATIONS.flatMap(
+  (entry): FacilityPreset[] => {
+    const { id, name, description, logo } = entry;
+    const icon = logo.kind === "icon" ? logo.icon : "tool";
+    const row = { id, name, description, icon };
+    if (entry.status === "coming-soon") {
+      return [{ ...row, kind: "soon", reason: SOON_REASONS[id] ?? "" }];
+    }
+    if (entry.connect.kind === "composio") return [];
+    return [{ ...row, ...entry.connect, note: entry.note }];
   },
-  {
-    id: "fmx",
-    name: "FMX",
-    description: "Work requests, equipment, inventory and PMs.",
-    icon: "clipboard",
-    kind: "oauth",
-    url: "https://mcp.iris.gofmx.com/mcp/tools/mcp",
-    note: "Early access. Ask your FMX account owner if it is on for you.",
-  },
-  {
-    id: "limble",
-    name: "Limble",
-    description: "Tasks, work orders, assets, parts and vendors.",
-    icon: "tool",
-    kind: "headers",
-    url: "https://mcp.limblecmms.com/mcp",
-    headerKeys: ["Limble-Client-ID", "Limble-Client-Secret"],
-    note: "Paste the Client ID and Client Secret of a Limble API key (a Limble Super User creates these).",
-  },
-  {
-    id: "ecotrak",
-    name: "Ecotrak",
-    description: "Find assets, try troubleshooting steps, create work orders.",
-    icon: "tool",
-    kind: "soon",
-    reason: "Waiting on Ecotrak to approve FES AI's sign-in address.",
-  },
-  {
-    id: "servicechannel",
-    name: "ServiceChannel",
-    description: "Find and create work orders, notes and status.",
-    icon: "building",
-    kind: "soon",
-    reason: "No official MCP yet. We're planning our own connector.",
-  },
-  {
-    id: "square",
-    name: "Square",
-    description: "Locations, team, orders and catalog.",
-    icon: "receipt",
-    kind: "soon",
-    reason: "Waiting on Square to approve FES AI's sign-in address.",
-  },
-  {
-    id: "upkeep",
-    name: "UpKeep",
-    description: "Work orders, assets and parts.",
-    icon: "clipboard",
-    kind: "soon",
-    reason: "No official MCP yet.",
-  },
-  {
-    id: "toast",
-    name: "Toast",
-    description: "Locations, hours, sales and who is on shift.",
-    icon: "receipt",
-    kind: "soon",
-    reason: "No official MCP yet.",
-  },
-];
+);
 
 /** Compare MCP URLs the way a user would: case-insensitive host, no
  *  trailing slash, no query or fragment. */
