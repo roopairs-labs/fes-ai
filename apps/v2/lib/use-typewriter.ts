@@ -39,13 +39,14 @@ export function useTypewriter(
   /** The reply so far. Undefined until it has loaded. */
   loadedText: string | undefined,
   animate: boolean,
+  /** The reply ended early, so its text is final: what was on screen when
+   *  someone pressed Stop, or all the model wrote before it broke off. */
   halted = false,
 ): { text: string; caughtUp: boolean } {
   const sourceText = loadedText ?? "";
-  /* Null until the reply has loaded. A Stop pressed before that has no frame
-     to hold on to, so whatever was saved shows whole. */
+  /* Null until the reply has loaded. */
   const [visibleCount, setVisibleCount] = useState(loadedText?.length ?? null);
-  if (visibleCount === null && loadedText !== undefined && !halted) {
+  if (visibleCount === null && loadedText !== undefined) {
     setVisibleCount(sourceText.length);
   }
 
@@ -64,13 +65,6 @@ export function useTypewriter(
      the end of the new text. */
   const clamped = Math.min(visibleCount ?? sourceText.length, sourceText.length);
   const caughtUp = clamped >= sourceText.length;
-  const [haltedAt, setHaltedAt] = useState<number | null>(null);
-
-  /* Capture the painted character count on the render that observes Stop.
-     Later persisted chunks may still arrive while the backend winds down;
-     they must never move this boundary. */
-  if (halted && haltedAt === null && visibleCount !== null) setHaltedAt(clamped);
-  if (!halted && haltedAt !== null) setHaltedAt(null);
 
   useEffect(() => {
     if (!animate || halted || caughtUp || !visible) return;
@@ -89,12 +83,6 @@ export function useTypewriter(
     return () => clearInterval(id);
   }, [sourceText, animate, halted, caughtUp, visible]);
 
-  if (!animate) return { text: sourceText, caughtUp: true };
-  if (halted) {
-    return {
-      text: sourceText.slice(0, haltedAt ?? clamped),
-      caughtUp: true,
-    };
-  }
+  if (!animate || halted) return { text: sourceText, caughtUp: true };
   return { text: sourceText.slice(0, clamped), caughtUp };
 }
