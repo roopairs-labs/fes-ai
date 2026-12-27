@@ -98,6 +98,7 @@ Shared files with another owner: `packages/backend/vitest.config.ts` and every `
 | `guests/tables.ts`, `guests/validators.ts` | `threadGuests`, as email-guests wrote it |
 | `adminRead/tables.ts` | `adminReadAnnouncements`, `adminReadNotices` |
 | `sharing/tables.ts` | `threadParticipants` |
+| `schema.ts` | optional `messages.fromSharedChat`, asked for by chat-sharing (FESA-33): marks messages copied from a shared chat |
 
 All ten new indexes are on the four new tables, so none has existing rows to work through.
 
