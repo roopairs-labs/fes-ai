@@ -41,6 +41,8 @@ type CaseOptions = {
   acmeGets?: (answer: unknown) => boolean;
   /** For calls Acme is refused too: words in the refusal that only Acme's row can explain. */
   acmeIsRefused?: string;
+  /** For internal functions: what the code fills in about its own caller, so nobody can point it at Acme. */
+  ownOnly?: readonly string[];
 };
 
 export type Case<S = any> = CaseOptions & {
@@ -229,8 +231,10 @@ export async function intrusions(setup: Setup, area: Area, test: Case): Promise<
   for (const { who, caller, leftAcme, own, target } of first.intruders) {
     if (test.platformAdminMay && caller === platformAdmin) continue;
     const leaver = leftAcme ? caller : undefined;
-    const mixes = crossings(argsFrom(setup, area, test, own), { ...argsFrom(setup, area, test, target), ...laterPage });
-    for (const { args, crossed } of mixes) {
+    const mine = argsFrom(setup, area, test, own);
+    const theirs = { ...argsFrom(setup, area, test, target), ...laterPage };
+    for (const name of test.ownOnly ?? []) theirs[name] = mine[name];
+    for (const { args, crossed } of crossings(mine, theirs)) {
       const { world, withoutAcme } = await worldsFor(setup, leaver);
       const seen = await call(world, caller, test, args);
       const alone = await call(withoutAcme, caller, test, args);

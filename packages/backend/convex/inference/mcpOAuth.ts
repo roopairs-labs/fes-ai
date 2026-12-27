@@ -21,6 +21,8 @@ const MAX_OAUTH_BODY_BYTES = 1024 * 1024;
 /** Discovery and registration follow at most this many redirects, each one
  *  re-checked. */
 const MAX_DISCOVERY_REDIRECTS = 3;
+/** The permission that lets a sign-in be renewed without the person. */
+const STAY_SIGNED_IN = "offline_access";
 
 export type AuthServerMetadata = {
   /** The authorization server's name, exactly as its document writes it. */
@@ -30,6 +32,7 @@ export type AuthServerMetadata = {
   authorizationEndpoint: string;
   tokenEndpoint: string;
   registrationEndpoint?: string;
+  /** What a sign-in asks permission for, when the documents name anything. */
   scopesSupported?: string[];
   /** The canonical resource indicator (RFC 8707) to bind tokens to. */
   resource: string;
@@ -77,8 +80,13 @@ const fetchInTime = async (address: URL, init: RequestInit & { signal: AbortSign
 // --- why a sign-in can't start ----------------------------------------------
 
 const isBusyOrDown = (status: number) => status === 408 || status === 429 || status >= 500;
-const unreachable = (host: string, advice = "Try again in a moment.") =>
-  new Error(`Couldn't reach ${host}. ${advice}`);
+/** A server that didn't answer. That can pass by itself. */
+class UnreachableError extends Error {
+  constructor(readonly host: string, advice = "Try again in a moment.") {
+    super(`Couldn't reach ${host}. ${advice}`);
+    this.name = "UnreachableError";
+  }
+}
 const NOT_APPROVED =
   "This service only lets approved apps sign in, and FES AI isn't approved there yet. If it offers an API key, use that instead.";
 
@@ -146,6 +154,23 @@ function asString(value: unknown): string | undefined {
 }
 
 const withoutLastSlash = (text: string) => text.replace(/\/$/, "");
+
+/** The permissions a document lists, or undefined when it names none. */
+function scopeNames(list: unknown): string[] | undefined {
+  const names = Array.isArray(list) ? list.flatMap((name) => asString(name) ?? []) : [];
+  return names.length > 0 ? names : undefined;
+}
+
+/** What a sign-in asks permission for: what the MCP server says it needs, plus
+ *  staying signed in where that's offered. A server that doesn't say gets
+ *  everything its sign-in server lists. */
+function scopesToAskFor(needs: unknown, offers: unknown): string[] | undefined {
+  const needed = scopeNames(needs);
+  const offered = scopeNames(offers);
+  if (!needed) return offered;
+  const staySignedIn = offered?.includes(STAY_SIGNED_IN) ? [STAY_SIGNED_IN] : [];
+  return [...new Set([...needed, ...staySignedIn])];
+}
 
 /** Whether the resource a server names takes in the address the person saved:
  *  the same origin, and the saved path or a parent of it. It's sent on as
@@ -241,12 +266,15 @@ export async function discoverAuthServer(
       if (down) {
         // At the address the person typed, the usual cause is a typo.
         const typed = down === url.host;
-        throw unreachable(down, typed ? "Check the server URL, or try again in a moment." : undefined);
+        throw new UnreachableError(
+          down,
+          typed ? "Check the server URL, or try again in a moment." : undefined,
+        );
       }
       throw new Error(
         misnamed
           ? "OAuth won't work with this server. Its sign-in details don't match its address."
-          : "This server doesn't offer OAuth. Add it again with Headers, plus an API key if it needs one.",
+          : "This server doesn't offer OAuth. Set it up again without OAuth, and add an API key if it needs one.",
       );
     }
     const registrationEndpoint = asString(meta?.registration_endpoint);
@@ -257,23 +285,18 @@ export async function discoverAuthServer(
     signInAddress(tokenEndpoint);
     if (registrationEndpoint) signInAddress(registrationEndpoint);
 
-    const scopesSupported = Array.isArray(meta?.scopes_supported)
-      ? (meta!.scopes_supported as unknown[]).filter(
-          (s): s is string => typeof s === "string",
-        )
-      : undefined;
-
     return {
       issuer,
       returnsIssuer: meta?.authorization_response_iss_parameter_supported === true,
       authorizationEndpoint,
       tokenEndpoint,
       registrationEndpoint,
-      scopesSupported,
+      scopesSupported: scopesToAskFor(prm?.scopes_supported, meta?.scopes_supported),
       resource,
     };
   } finally {
     clearTimeout(timer);
+    if (!controller.signal.aborted) controller.abort();
   }
 }
 
@@ -347,7 +370,7 @@ export async function registerClient({
           body,
           redirect: "manual",
         });
-        if (!res || isBusyOrDown(res.status)) throw unreachable(host);
+        if (!res || isBusyOrDown(res.status)) throw new UnreachableError(host);
         if (res.type !== "opaqueredirect" && (res.status < 300 || res.status >= 400)) {
           return res;
         }
@@ -391,7 +414,7 @@ export async function registerClient({
     const data = await readTextCapped(res, MAX_OAUTH_BODY_BYTES)
       .then((text) => JSON.parse(text) as Record<string, unknown> | null)
       .catch(() => null);
-    if (!data && controller.signal.aborted) throw unreachable(host);
+    if (!data && controller.signal.aborted) throw new UnreachableError(host);
     const clientId = asString(data?.client_id);
     if (!clientId) {
       throw new Error("OAuth won't work with this server. It didn't give FES AI a client ID.");
@@ -403,6 +426,7 @@ export async function registerClient({
     };
   } finally {
     clearTimeout(timer);
+    if (!controller.signal.aborted) controller.abort();
   }
 }
 
@@ -417,9 +441,12 @@ export async function registerClient({
 export async function discoverAndRegister({
   mcpUrl,
   redirectUri,
+  ownUrl = true,
 }: {
   mcpUrl: string;
   redirectUri: string;
+  /** Whether the person typed the URL. For a store app, somebody else did. */
+  ownUrl?: boolean;
 }): Promise<{ meta: AuthServerMetadata; client: RegisteredClient }> {
   try {
     const meta = await discoverAuthServer(mcpUrl);
@@ -427,7 +454,7 @@ export async function discoverAndRegister({
     const client = await registerClient({
       registrationEndpoint: meta.registrationEndpoint,
       redirectUri,
-      // Ask for everything the server advertises; registration may narrow it.
+      // Registration may narrow it.
       scope: meta.scopesSupported?.length
         ? meta.scopesSupported.join(" ")
         : undefined,
@@ -435,10 +462,15 @@ export async function discoverAndRegister({
     return { meta, client };
   } catch (error) {
     if (error instanceof ConvexError) throw error;
+    const reason =
+      error instanceof Error ? error.message : "Couldn't set up sign-in for this server.";
+    if (ownUrl) throw new ConvexError(reason);
+    if (error instanceof UnreachableError) {
+      throw new ConvexError(new UnreachableError(error.host).message);
+    }
+    console.warn(`[mcp] Connect failed at ${new URL(mcpUrl).host}: ${reason}`);
     throw new ConvexError(
-      error instanceof Error
-        ? error.message
-        : "Couldn't set up sign-in for this server.",
+      "This connection can't be set up right now. Ask your workspace admin for help.",
     );
   }
 }
@@ -736,14 +768,17 @@ export async function exchangeCode({
   );
 }
 
-/** Trade a refresh token for a fresh access token. */
+/**
+ * Trade a refresh token for a fresh access token. It names no permissions, so
+ * the new token keeps the ones the person allowed (RFC 6749, section 6). Those
+ * can be more or fewer than Connect asked for.
+ */
 export async function refreshAccessToken({
   tokenEndpoint,
   clientId,
   clientSecret,
   refreshToken,
   resource,
-  scope,
   transport,
 }: {
   tokenEndpoint: string;
@@ -751,7 +786,6 @@ export async function refreshAccessToken({
   clientSecret?: string;
   refreshToken: string;
   resource?: string;
-  scope?: string;
   transport?: TokenTransport;
 }): Promise<OAuthTokens> {
   const tokens = await postToken(
@@ -761,7 +795,6 @@ export async function refreshAccessToken({
       refresh_token: refreshToken,
       client_id: clientId,
       resource,
-      scope,
     },
     clientSecret,
     transport,
@@ -812,7 +845,6 @@ export async function resolveBearer(
       clientSecret: oauth.clientSecret,
       refreshToken: oauth.refreshToken,
       resource: oauth.resource,
-      scope: oauth.scope,
       ...(transport ? { transport } : {}),
     });
     await onRefreshed(tokens);
