@@ -167,3 +167,14 @@ test("no credits: the provider's words, and the key is left alone", async () => 
   expect(openRouter.requests).toEqual(["/chat/completions"]);
   expect(await savedStatus(t)).toBe("valid");
 });
+
+test("a failure that comes once the reply has opened: the provider's words", async () => {
+  const t = await setup();
+  const failure = { error: { code: 502, message: "The model is overloaded." } };
+  fakeOpenRouter(
+    new Response(`data: ${JSON.stringify(failure)}\n\n`, { headers: { "content-type": "text/event-stream" } }),
+  );
+  await saveKey(t);
+
+  expect((await lockedTurn(t)).events).toEqual([{ t: "error", message: failure.error.message }]);
+});

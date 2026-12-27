@@ -9,7 +9,7 @@ const SHARE_LINK = "Made for people outside the company: whoever holds the link 
 
 /** Chats, and the folders they are kept in. */
 export const chats = defineArea({
-  files: ["threads", "folders"],
+  files: ["threads", "folders", "threadCleanup"],
 
   async seed(ctx, side) {
     const { tag, workspaceId, me, thread } = side;
@@ -64,5 +64,6 @@ export const chats = defineArea({
   exempt: {
     "threads:getSharedThread": SHARE_LINK,
     "threads:forkSharedThread": SHARE_LINK,
+    "threadCleanup:removeRest": "Internal. Deleting a chat passes that chat, once deleteThread or purgeIncognito has removed it.",
   },
 });

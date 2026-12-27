@@ -124,6 +124,7 @@ export async function runLocator(
     now,
     gate,
     minIntervalMs: LOCATOR_HOST_INTERVAL_MS,
+    robotsStore: deps.store,
     ...(signal ? { signal } : {}),
   };
   // Nothing can be answered without the place, so a refusal there is not kept for the next ask.
