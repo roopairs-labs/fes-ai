@@ -1,8 +1,8 @@
 # Facility software: official MCP endpoints and auth
 
-Checked 23 Dec 2026. Backs the "Facility software" entries in the integration
-registry, `packages/backend/convex/integrationRegistry/entries.ts` (Settings >
-Integrations).
+Checked 23 Dec 2026. Backs the facility software entries in the integration
+registry, `packages/backend/convex/integrationRegistry/entries.ts`, which the
+Integrations page shows.
 
 **How each row was checked.** An unauthenticated MCP `initialize` POST to the
 URL, then the discovery documents the server pointed at
