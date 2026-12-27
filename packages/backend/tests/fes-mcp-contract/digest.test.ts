@@ -16,6 +16,12 @@ function recordedCall(tool: FesToolName, { error = false } = {}): RecordedCall {
   return call;
 }
 
+/** The recorded answer with some of its fields changed. */
+function answering(call: RecordedCall, fields: Record<string, unknown>): RecordedCall {
+  const structuredContent = { ...call.result.structuredContent, ...fields };
+  return { ...call, response: { ...call.response, result: { ...call.result, structuredContent } } };
+}
+
 /** Runs the chat tool the way the model calls it, against a recorded answer. */
 async function run(call: RecordedCall): Promise<{ text: string; write: FesPhaseWrite }> {
   const writes: FesPhaseWrite[] = [];
@@ -54,7 +60,7 @@ describe("what the model reads from a recorded answer", () => {
   test("a profile says where the company is, what it does and every branch it has", async () => {
     const call = recordedCall("get_company");
     const { text } = await run(call);
-    expect(text).toContain("Lathrop, CA");
+    expect(text).toContain("Service Companies · Lathrop, CA");
     expect(text).toContain("Services commercial cooking equipment");
     expect(text).toContain("https://www.ustservice.com");
     const locations = call.result.structuredContent?.locations as { address: string }[];
@@ -106,6 +112,39 @@ describe("what the model reads from a recorded answer", () => {
       const notes = call.result.structuredContent?.notes as string[];
       expect(notes.length).toBeGreaterThan(0);
       for (const note of notes) expect(text).toContain(note);
+    },
+  );
+});
+
+describe("an answer longer than the model needs", () => {
+  test("a profile lists eight branches and counts the rest", async () => {
+    const call = recordedCall("get_company");
+    const [branch] = call.result.structuredContent?.locations as { address: string }[];
+    const locations = Array.from({ length: 11 }, (_, i) => ({ ...branch, address: `${i + 1} Branch Street` }));
+    const { text } = await run(answering(call, { locations }));
+    expect(text).toContain("Locations (11):");
+    expect(text).toContain("8 Branch Street");
+    expect(text).not.toContain("9 Branch Street");
+    expect(text).toContain("…and 3 more in the profile.");
+  });
+
+  test("a brand page names twenty companies in a list and counts the rest", async () => {
+    const call = recordedCall("get_brand");
+    const [dealer] = call.result.structuredContent?.dealers as { slug: string }[];
+    const dealers = Array.from({ length: 25 }, (_, i) => ({ ...dealer, slug: `dealer-${i + 1}` }));
+    const { text } = await run(answering(call, { dealers }));
+    expect(text).toContain("(dealer-20)");
+    expect(text).not.toContain("(dealer-21)");
+    expect(text).toContain("; and 5 more");
+  });
+
+  test.each(["search_companies", "find_by_brand", "list_brands"] as const)(
+    "%s says when there are more results, and only then",
+    async (tool) => {
+      const call = recordedCall(tool);
+      const more = "More results exist; narrow the search.";
+      expect((await run(answering(call, { hasMore: true }))).text).toContain(more);
+      expect((await run(answering(call, { hasMore: false }))).text).not.toContain(more);
     },
   );
 });
