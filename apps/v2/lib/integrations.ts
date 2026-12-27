@@ -3,12 +3,8 @@
 import { useMemo } from "react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
+import { mentionTargets } from "@/lib/integration-list";
 import { useMemberQuery } from "@/lib/use-member-query";
-
-/* Client bindings for the integration store, v2 edition. Mirrors the main
-   app's useMentionableIntegrations (apps/legacy/app/components/
-   composer-mentions.tsx) — installs are the whole gate; plan limits are
-   the backend's job. */
 
 /** Something the user can @mention from the composer's plus menu. */
 export type MentionTarget = {
@@ -16,31 +12,22 @@ export type MentionTarget = {
   name: string;
   logoUrl: string | null;
   iconSvg?: string;
+  /** The color behind a logo that has no background of its own. */
+  tile?: string;
 };
 
 /**
- * The user's mentionable integrations: installed, enabled, and (for OAuth
- * ones) actually signed in. Empty while signed out or still loading.
+ * What the user can tag in a chat: every app and server they connected on the
+ * Integrations page that works right now. Empty while signed out or still
+ * loading.
  */
 export function useMentionableIntegrations(): MentionTarget[] {
-  const installed = useMemberQuery(
-    api.integrationStore.listInstalled,
-    {},
-    "mentionable integrations",
+  const region = "mentionable integrations";
+  const servers = useMemberQuery(api.mcpServers.listServers, {}, region);
+  const overview = useMemberQuery(api.connectors.overview.overview, {}, region);
+  const installed = useMemberQuery(api.integrationStore.listInstalled, {}, region);
+  return useMemo(
+    () => mentionTargets({ overview, installed: installed ?? null, servers }),
+    [overview, installed, servers],
   );
-  return useMemo(() => {
-    if (!installed) return [];
-    return installed
-      .filter(
-        (integration) =>
-          integration.enabled &&
-          (integration.authMode !== "oauth" || integration.oauthConnected),
-      )
-      .map((integration) => ({
-        serverId: integration.serverId,
-        name: integration.name,
-        logoUrl: integration.logoUrl,
-        iconSvg: integration.iconSvg,
-      }));
-  }, [installed]);
 }

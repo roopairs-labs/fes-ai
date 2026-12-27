@@ -302,6 +302,7 @@ export function buildCommands(
           name={integration.name}
           logoUrl={integration.logoUrl}
           iconSvg={integration.iconSvg}
+          tile={integration.tile}
           size={16}
         />
       ),

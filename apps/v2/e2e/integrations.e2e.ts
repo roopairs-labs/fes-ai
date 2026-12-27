@@ -1,4 +1,15 @@
+import type { Page } from "@playwright/test";
+
 import { expect, test } from "./support/fixtures";
+
+async function connectLimble(page: Page) {
+  await page.getByRole("button", { name: "Connect Limble" }).click();
+  const keys = page.getByRole("dialog", { name: "Connect Limble" });
+  await keys.getByLabel("Client ID").fill("an-id");
+  await keys.getByLabel("Client Secret").fill("a-secret");
+  await keys.getByRole("button", { name: "Connect" }).click();
+  await expect(page.getByRole("article").getByText("Connected just now")).toBeVisible();
+}
 
 test("someone finds Limble, connects it with keys and disconnects it", async ({ page, signIn }) => {
   await signIn();
@@ -7,13 +18,7 @@ test("someone finds Limble, connects it with keys and disconnects it", async ({ 
   await page.getByRole("searchbox", { name: "Search integrations" }).fill("limble");
   const card = page.getByRole("article");
   await expect(card).toHaveCount(1);
-  await card.getByRole("button", { name: "Connect Limble" }).click();
-
-  const keys = page.getByRole("dialog", { name: "Connect Limble" });
-  await keys.getByLabel("Client ID").fill("an-id");
-  await keys.getByLabel("Client Secret").fill("a-secret");
-  await keys.getByRole("button", { name: "Connect" }).click();
-  await expect(card.getByText("Connected just now")).toBeVisible();
+  await connectLimble(page);
 
   await card.getByRole("button", { name: "Actions for Limble" }).click();
   await page.getByRole("menuitem", { name: "Disconnect" }).click();
@@ -35,4 +40,23 @@ test("Escape closes what is open, then leaves the page", async ({ page, signIn }
 
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL("/");
+});
+
+test("a connected app can be tagged in a chat", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/integrations");
+  await connectLimble(page);
+
+  await page.goto("/");
+  const message = page.getByPlaceholder("Ask anything");
+  await message.pressSequentially("@lim");
+  await page.getByRole("menuitem", { name: "Limble" }).click();
+  await expect(message).toHaveValue("@Limble ");
+
+  await page
+    .getByRole("button", { name: "Attach files, dictate, or mention an integration" })
+    .click();
+  await page.getByRole("menuitem", { name: "Integrations" }).click();
+  await page.getByRole("menuitem", { name: "Limble" }).click();
+  await expect(message).toHaveValue("@Limble @Limble ");
 });

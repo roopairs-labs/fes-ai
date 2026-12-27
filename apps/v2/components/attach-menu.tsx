@@ -60,6 +60,7 @@ function MentionSubmenu({
               name={mention.name}
               logoUrl={mention.logoUrl}
               iconSvg={mention.iconSvg}
+              tile={mention.tile}
               size={18}
             />
             <span className="min-w-0 truncate">{mention.name}</span>
