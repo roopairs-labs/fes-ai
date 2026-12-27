@@ -28,8 +28,11 @@ import {
 import {
   AI_COST_FEATURE_ID,
   deductUsageWithOverflow,
+  readExtraPortion,
   SEARCH_FEATURE_ID,
+  trackOrThrow,
 } from "./inference/billing";
+import { retryTransient } from "./inference/transient";
 import { captureServerEvent } from "./posthog";
 import { usageChargeFeatureValidator } from "./validators";
 
@@ -42,15 +45,19 @@ export type UsageChargeFeature =
   | typeof FREE_MESSAGES_FEATURE_ID;
 
 // Roughly 30s, 2m, 8m, 30m, 2h, then hourly — an Autumn outage is ridden out
-// without hammering it, and a transient blip clears on the first retry.
+// without hammering it, and a transient blip clears on the first retry. Keep the
+// total well under the 24 hours Autumn remembers a key: after that, a charge it
+// already took would be taken again.
 const RETRY_BACKOFF_MS = [
   30_000, 120_000, 480_000, 1_800_000, 7_200_000, 3_600_000,
 ];
 const MAX_ATTEMPTS = 8;
 
 // Per sweep. Pending rows are a near-empty set in steady state; the cap only
-// matters when draining a backlog after an outage.
-const SWEEP_BATCH = 100;
+// matters when draining a backlog after an outage. Charges go out one by one, so
+// a sweep takes about 17 minutes if every one runs into SETTLE_TIMEOUT_MS, and
+// Convex stops an action after 30.
+const SWEEP_BATCH = 50;
 
 // How long a settled charge is kept as a receipt before the sweeper drops it.
 // Long enough to answer "was I billed for this?" about anything recent.
@@ -137,6 +144,23 @@ export const openCharge = internalMutation({
       source: args.source,
       createdAt: now,
     });
+  },
+});
+
+/**
+ * Save how much of a charge comes out of extra usage, before it is first sent.
+ * By the next send the plan can hold less, because the first one took its part,
+ * and splitting the charge again would take that part twice. Two sends can
+ * overlap, so the first save wins: each asks for the split this returns.
+ */
+export const saveExtraPortion = internalMutation({
+  args: { chargeId: v.id("usageCharges"), extraPortion: v.number() },
+  handler: async (ctx, { chargeId, extraPortion }): Promise<number> => {
+    const charge = await ctx.db.get(chargeId);
+    if (!charge) throw new Error("This charge is not on the books.");
+    if (charge.extraPortion !== undefined) return charge.extraPortion;
+    await ctx.db.patch(chargeId, { extraPortion });
+    return extraPortion;
   },
 });
 
@@ -248,37 +272,50 @@ type PendingCharge = {
   idempotencyKey: string;
   feature: UsageChargeFeature;
   amount: number;
+  /** Missing until the charge is first sent. */
+  extraPortion?: number;
   source: string;
 };
 
-/** Report one charge to Autumn and mark the row. Never throws. */
+/**
+ * Report one charge to Autumn and mark the row. Returns what came out of extra
+ * usage, or null while the charge is still waiting.
+ */
 async function settleCharge(
   ctx: ActionCtx,
   autumn: Autumn,
   charge: PendingCharge,
-): Promise<boolean> {
+): Promise<number | null> {
   try {
-    const settle = async () => {
-      if (charge.feature === FREE_MESSAGES_FEATURE_ID) {
-        const { error } = await autumn.track({
-          customer_id: charge.customerId,
-          feature_id: FREE_MESSAGES_FEATURE_ID,
-          value: charge.amount,
-          idempotency_key: charge.idempotencyKey,
+    const settle = async (): Promise<number> => {
+      const { customerId, idempotencyKey, feature, amount } = charge;
+      if (feature === FREE_MESSAGES_FEATURE_ID) {
+        await trackOrThrow(autumn, {
+          customer_id: customerId,
+          feature_id: feature,
+          value: amount,
+          idempotency_key: idempotencyKey,
         });
-        if (error) throw new Error(JSON.stringify(error));
-        return { extraPortion: 0 };
+        return 0;
       }
-      return await deductUsageWithOverflow({
+      const extraPortion =
+        charge.extraPortion ??
+        (await ctx.runMutation(internal.usageLedger.saveExtraPortion, {
+          chargeId: charge._id,
+          extraPortion: await readExtraPortion({ autumn, customerId, amount }),
+        }));
+      await deductUsageWithOverflow({
         autumn,
-        customerId: charge.customerId,
-        amount: charge.amount,
-        primaryFeatureId: charge.feature,
-        idempotencyKey: charge.idempotencyKey,
+        customerId,
+        amount,
+        extraPortion,
+        primaryFeatureId: feature,
+        idempotencyKey,
       });
+      return extraPortion;
     };
 
-    const { extraPortion } = await Promise.race([
+    const extraPortion = await Promise.race([
       settle(),
       new Promise<never>((_, reject) =>
         setTimeout(
@@ -292,7 +329,7 @@ async function settleCharge(
       chargeId: charge._id,
       extraPortion,
     });
-    return true;
+    return extraPortion;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.warn("usage_charge_deferred", {
@@ -307,7 +344,7 @@ async function settleCharge(
       chargeId: charge._id,
       error: message,
     });
-    return false;
+    return null;
   }
 }
 
@@ -341,15 +378,17 @@ export async function recordCharge(
   if (!(amount > 0) && !(args.messageCost && args.messageCost > 0)) return null;
 
   try {
-    const chargeId = await ctx.runMutation(internal.usageLedger.openCharge, {
-      customerId: args.customerId,
-      idempotencyKey: args.idempotencyKey,
-      feature: args.feature,
-      amount,
-      source: args.source,
-      ...(args.assistantId ? { assistantId: args.assistantId } : {}),
-      ...(args.messageCost ? { messageCost: args.messageCost } : {}),
-    });
+    const chargeId = await retryTransient(() =>
+      ctx.runMutation(internal.usageLedger.openCharge, {
+        customerId: args.customerId,
+        idempotencyKey: args.idempotencyKey,
+        feature: args.feature,
+        amount,
+        source: args.source,
+        ...(args.assistantId ? { assistantId: args.assistantId } : {}),
+        ...(args.messageCost ? { messageCost: args.messageCost } : {}),
+      }),
+    );
     // Already settled, or nothing to report to Autumn (a $0 charge that only
     // existed to write the cost onto the message).
     if (!chargeId || !(amount > 0)) return null;
@@ -378,17 +417,18 @@ export async function recordCharge(
 
 /**
  * Send a charge that is on the books to Autumn. Refused or cut off, it stays
- * there and the sweeper sends it again under the same key. Never throws.
+ * there and the sweeper sends it again under the same key. Returns what came
+ * out of extra usage, 0 while the charge is still waiting. Never throws.
  */
 export async function sendCharge(
   ctx: ActionCtx,
   charge: PendingCharge,
-): Promise<void> {
+): Promise<number> {
   const autumn = autumnClient();
-  if (!autumn) return;
+  if (!autumn) return 0;
 
   try {
-    await settleCharge(ctx, autumn, charge);
+    return (await settleCharge(ctx, autumn, charge)) ?? 0;
   } catch (error) {
     // Autumn was asked, but the row couldn't be marked. It is still pending.
     console.error("usage_charge_not_marked", {
@@ -397,21 +437,23 @@ export async function sendCharge(
       source: charge.source,
       error: error instanceof Error ? error.message : String(error),
     });
+    return 0;
   }
 }
 
 /**
  * Bill a customer, durably. Call this instead of touching Autumn directly:
  * whatever happens to the request, the charge is on the books and will be
- * retried until it lands. Never throws — a billing problem must never be the
+ * retried until it lands. Returns what came out of extra usage, 0 while the
+ * charge is still waiting. Never throws — a billing problem must never be the
  * reason a user's reply fails.
  */
 export async function chargeUsage(
   ctx: ActionCtx,
   args: UsageCharge,
-): Promise<void> {
+): Promise<number> {
   const charge = await recordCharge(ctx, args);
-  if (charge) await sendCharge(ctx, charge);
+  return charge ? await sendCharge(ctx, charge) : 0;
 }
 
 /**
@@ -438,7 +480,7 @@ export const sweepPendingCharges = internalAction({
 
     let settled = 0;
     for (const charge of due) {
-      if (await settleCharge(ctx, autumn, charge)) settled += 1;
+      if ((await settleCharge(ctx, autumn, charge)) !== null) settled += 1;
     }
 
     console.warn("usage_charge_sweep", {

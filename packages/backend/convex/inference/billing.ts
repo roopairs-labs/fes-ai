@@ -665,54 +665,55 @@ export async function hasUsageBalance({
   return false;
 }
 
-// Deduct a USD charge with plan-first priority: spend the plan `usage` pool
-// down to zero, then bill the remainder to the purchased `extra_usage` bucket.
-// `amount` is the already-scaled value to deduct (caller applies any usage
-// multiplier). The plan portion is tracked against `primaryFeatureId` (its
-// credit-system member — `ai_cost` or `search`); the overflow goes straight to
-// `extra_usage`. Each portion gets its own idempotency key so retries are safe.
-// On a transient balance-read error we bill the whole charge to the plan pool
-// rather than risk draining purchased credit.
+// How much of a USD charge comes out of the purchased `extra_usage` bucket: what
+// the plan's `usage` pool can't cover. Plan usage is always spent first.
+export async function readExtraPortion({
+  autumn,
+  customerId,
+  amount,
+}: {
+  autumn: Autumn;
+  customerId: string;
+  amount: number;
+}): Promise<number> {
+  // Read the plan pool's remaining balance from the customer's feature map —
+  // the same field the UI trusts. We deliberately avoid `check().balance`: for
+  // a credit-system feature it can come back null/undefined, which would make
+  // us treat the pool as "unknown" and never bill the extra-usage overflow.
+  const { data: customer, error } = await autumn.customers.get(customerId);
+  // On a transient read error the plan pays the whole charge, rather than risk
+  // draining purchased credit.
+  if (error || !customer) return 0;
+  const usage = customer.features?.[USAGE_FEATURE_ID];
+  if (usage?.unlimited) return 0;
+  // A plan pool with no numeric balance (e.g. fully drained) covers nothing.
+  const planBalance =
+    typeof usage?.balance === "number" ? Math.max(0, usage.balance) : 0;
+  return Math.max(0, amount - planBalance);
+}
+
+// Deduct a USD charge: `extraPortion` from the purchased `extra_usage` bucket
+// and the rest from the plan. `amount` is the already-scaled value to deduct
+// (caller applies any usage multiplier). The plan portion is tracked against
+// `primaryFeatureId` (its credit-system member — `ai_cost` or `search`). Each
+// portion has its own idempotency key, so a charge can be sent again as long as
+// it asks for the same split.
 export async function deductUsageWithOverflow({
   autumn,
   customerId,
   amount,
+  extraPortion,
   primaryFeatureId,
   idempotencyKey,
 }: {
   autumn: Autumn;
   customerId: string;
   amount: number;
+  extraPortion: number;
   primaryFeatureId: typeof AI_COST_FEATURE_ID | typeof SEARCH_FEATURE_ID;
   idempotencyKey: string;
-}): Promise<{ usagePortion: number; extraPortion: number }> {
-  if (!(amount > 0)) return { usagePortion: 0, extraPortion: 0 };
-
-  // Read the plan pool's remaining balance from the customer's feature map —
-  // the same field the UI trusts. We deliberately avoid `check().balance`: for
-  // a credit-system feature it can come back null/undefined, which would make
-  // us treat the pool as "unknown" and never bill the extra-usage overflow.
-  // `planBalance` stays null only when we genuinely can't read it (a transient
-  // error), in which case we bill the plan rather than risk draining purchased
-  // credit. An unlimited plan never overflows.
-  let planBalance: number | null = null;
-  const { data: customer, error } = await autumn.customers.get(customerId);
-  if (!error && customer) {
-    const usage = customer.features?.[USAGE_FEATURE_ID];
-    if (usage?.unlimited) {
-      planBalance = amount;
-    } else if (typeof usage?.balance === "number") {
-      planBalance = Math.max(0, usage.balance);
-    } else {
-      // Customer read succeeded but the plan pool has no numeric balance left
-      // (e.g. fully drained) — send the whole charge to the extra bucket.
-      planBalance = 0;
-    }
-  }
-
-  const usagePortion = planBalance == null ? amount : Math.min(amount, planBalance);
-  const extraPortion = amount - usagePortion;
-
+}): Promise<void> {
+  const usagePortion = amount - extraPortion;
   if (usagePortion > 0) {
     await trackOrThrow(autumn, {
       customer_id: customerId,
@@ -729,16 +730,16 @@ export async function deductUsageWithOverflow({
       idempotency_key: `${idempotencyKey}:extra`,
     });
   }
-
-  return { usagePortion, extraPortion };
 }
 
 // `autumn.track()` reports failure by RETURNING an error, not by throwing — so
 // awaiting it without reading the result treats a rejected charge as a
 // collected one. Turn it into an exception, which is what every caller already
 // assumed it was: the usage ledger catches it and retries the charge later
-// (see convex/usageLedger.ts).
-async function trackOrThrow(
+// (see convex/usageLedger.ts). A repeated key is the exception. For 24 hours
+// Autumn refuses it with a 409 because it already has that charge, so it counts
+// as sent. https://docs.useautumn.com/api-reference/core/track
+export async function trackOrThrow(
   autumn: Autumn,
   params: {
     customer_id: string;
@@ -748,7 +749,7 @@ async function trackOrThrow(
   },
 ): Promise<void> {
   const { error } = await autumn.track(params);
-  if (error) {
+  if (error && error.code !== "duplicate_idempotency_key") {
     throw new Error(
       `Autumn rejected the ${params.feature_id} charge: ${
         typeof error === "string" ? error : JSON.stringify(error)

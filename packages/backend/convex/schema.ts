@@ -1098,14 +1098,16 @@ export default defineSchema({
     // What to report: USD for the metered features (already scaled by any
     // active usage multiplier), a message count for `messages`.
     amount: v.number(),
+    // How much of `amount` comes out of extra usage. Saved before the first
+    // send, so a resend asks for the same split.
+    extraPortion: v.optional(v.number()),
     status: usageChargeStatusValidator,
     attempts: v.number(),
     // Earliest the sweeper may try again — backs off after each failure.
     nextAttemptAt: v.number(),
     lastError: v.optional(v.string()),
-    // The assistant message this charge belongs to, when it has one. The
-    // extra-usage split isn't known until Autumn answers, so it's written back
-    // here on settle.
+    // The assistant message this charge belongs to, when it has one. Its
+    // extra-usage part is added to the message once Autumn has taken the charge.
     assistantId: v.optional(v.id("messages")),
     // Which path opened the charge ("assistant_turn", "web_search", …) —
     // purely for reading the ledger back when something looks off.

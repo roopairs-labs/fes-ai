@@ -21,7 +21,6 @@ import {
 } from "./_generated/server";
 import {
   AI_COST_FEATURE_ID,
-  deductUsageWithOverflow,
   hasUsageBalance,
   isPaidCustomer,
 } from "./inference/billing";
@@ -504,30 +503,15 @@ export const runCompaction = internalAction({
           {},
         );
         const usageFactor = multiplierEvent?.multiplier ?? 1;
-        const idempotencyKey = `${threadId}:compact:${boundary}`;
-        try {
-          // Compaction is AI token spend, so it bills plan-first via `ai_cost`
-          // and overflows into the extra-usage bucket — same as inference.
-          const { extraPortion } = await deductUsageWithOverflow({
-            autumn: new Autumn({ secretKey: autumnSecretKey }),
-            customerId,
-            amount: cost * usageFactor,
-            primaryFeatureId: AI_COST_FEATURE_ID,
-            idempotencyKey,
-          });
-          extraCost = extraPortion;
-        } catch {
-          // Autumn wouldn't take it right now. Hand the charge to the ledger
-          // to retry rather than throwing away a summary that's already
-          // written and paid for — the same key, so it can't double-bill.
-          await chargeUsage(ctx, {
-            customerId,
-            idempotencyKey,
-            feature: AI_COST_FEATURE_ID,
-            amount: cost * usageFactor,
-            source: "compaction",
-          });
-        }
+        // Compaction is AI token spend, so it bills plan-first via `ai_cost`
+        // and overflows into the extra-usage bucket — same as inference.
+        extraCost = await chargeUsage(ctx, {
+          customerId,
+          idempotencyKey: `${threadId}:compact:${boundary}`,
+          feature: AI_COST_FEATURE_ID,
+          amount: cost * usageFactor,
+          source: "compaction",
+        });
       }
 
       await ctx.runMutation(internal.compaction.applyCompactionResult, {
