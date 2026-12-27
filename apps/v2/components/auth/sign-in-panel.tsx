@@ -29,9 +29,13 @@ import { codeSubtitle, nextStep, resendCode, verifyCode, type CodeFactor } from 
 type Step = "start" | "verify-2fa" | "forgot-email" | "forgot-reset";
 
 export function SignInPanel({
+  invitedEmail,
   onSwitch,
   onDone,
 }: {
+  /** From a team invite: the one address it works for, so it's filled in and
+   *  locked, as on the sign-up form. */
+  invitedEmail?: string;
   onSwitch: () => void;
   onDone: () => void;
 }) {
@@ -41,7 +45,7 @@ export function SignInPanel({
   const minLength = usePasswordMinLength();
   const [step, setStep] = useState<Step>("start");
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(invitedEmail ?? "");
   const [password, setPassword] = useState("");
   const [factor, setFactor] = useState<CodeFactor>("totp");
   /* Device Trust: a new device confirms a delivered code before the
@@ -246,7 +250,8 @@ export function SignInPanel({
               value={email}
               onChange={setEmail}
               required
-              autoFocus
+              readOnly={!!invitedEmail}
+              autoFocus={!invitedEmail}
             />
             <PasswordField
               autoComplete="current-password"
@@ -254,6 +259,7 @@ export function SignInPanel({
               value={password}
               onChange={setPassword}
               required
+              autoFocus={!!invitedEmail}
             />
             <SubtleAction
               onClick={() => {
@@ -327,7 +333,9 @@ export function SignInPanel({
             subtitle={
               leaked
                 ? "Your password was found in an online data breach, so it can't be used anymore. We'll email you a code to set a new one."
-                : "Enter the email tied to your account and we'll send a code."
+                : invitedEmail
+                  ? "We'll email you a code to set a new one."
+                  : "Enter the email tied to your account and we'll send a code."
             }
             subtitleId={hintId}
           />
@@ -341,6 +349,7 @@ export function SignInPanel({
               value={email}
               onChange={setEmail}
               required
+              readOnly={!!invitedEmail}
               autoFocus
             />
             <ErrorNote message={error} />
