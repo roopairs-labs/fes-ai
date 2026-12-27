@@ -14,6 +14,7 @@ import { clearThreadMessageCache } from "@/lib/message-cache";
 import { paneFlip } from "@/lib/motion";
 import { SECTION_TITLES } from "@/lib/settings-sections";
 import { useThreadPaging, useThreadSummary, useThreads } from "@/lib/threads";
+import { useDeviceContextReport } from "@/lib/use-device-context";
 import { useView } from "@/lib/view";
 import { ChatView } from "./chat-view";
 import { SectionErrorBoundary } from "./errors/section-error-boundary";
@@ -25,6 +26,7 @@ import { Sidebar } from "./sidebar";
 import { LockDialogs } from "./locked/lock-dialogs";
 import { Toaster } from "./toaster";
 import { ShellGate } from "./shell-gate";
+import { messageRows, WarmMessages } from "./thread/thread-view";
 import {
   DeploymentWatcher,
   ResetNoticeDialog,
@@ -89,6 +91,8 @@ function useWarmAwayFace() {
     /* After first paint and only when the main thread is free — this must
        never compete with the chat face becoming interactive. */
     const warm = () => {
+      /* First in line: from home, the likeliest next thing is a message. */
+      messageRows.warm();
       void importSettings();
       void importIntegrations();
       void importAgents();
@@ -198,10 +202,14 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
      the shell (and none of its queries, the shared thread listing
      included) mounts until `me` says member. */
   const pathname = usePathname() ?? "/";
+  const { threadId } = useView();
   return (
-    <ShellGate pathname={pathname}>
-      <ShellFrame>{children}</ShellFrame>
-    </ShellGate>
+    <>
+      {threadId && <WarmMessages />}
+      <ShellGate pathname={pathname}>
+        <ShellFrame>{children}</ShellFrame>
+      </ShellGate>
+    </>
   );
 }
 
@@ -236,6 +244,7 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
                 : null;
   useWarmAwayFace();
   const { isAuthenticated } = useConvexAuth();
+  useDeviceContextReport(isAuthenticated);
   /* Shares the sidebar's subscription — no extra wire traffic. */
   const threads = useThreads(isAuthenticated);
   const { exhausted: allThreadsLoaded } = useThreadPaging(isAuthenticated);
