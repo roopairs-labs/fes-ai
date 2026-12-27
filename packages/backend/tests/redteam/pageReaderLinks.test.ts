@@ -140,6 +140,23 @@ describe("links written in a message", () => {
     expect(linkMatcher(linksInText(message))(link)).toBeNull();
   });
 
+  test.each([
+    ["a bracket in a query", "https://shop.example.com/parts?filter[brand]=Hobart"],
+    ["braces", "https://shop.example.com/a{b}c"],
+    ["a pipe", "https://shop.example.com/a|b"],
+    ["an apostrophe", "https://shop.example.com/o'brien"],
+  ])("a pasted link with %s is kept whole", (_what, link) => {
+    // Recognised as one page (not truncated at the special character). URL
+    // parsing may percent-encode it, so the whole link matching is the point.
+    expect(linkMatcher(linksInText(`please read ${link} thanks`))(link)).not.toBeNull();
+  });
+
+  test("both links in a comma-joined pair without spaces are kept", () => {
+    const open = linkMatcher(linksInText("https://a.example.com/x,https://b.example.com/y"));
+    expect(open("https://a.example.com/x")).toBe("https://a.example.com/x");
+    expect(open("https://b.example.com/y")).toBe("https://b.example.com/y");
+  });
+
   test("a very long message is searched quickly", () => {
     const started = performance.now();
     linksInText(`${"a.".repeat(200_000)} ${"https://example.com/).".repeat(10_000)} ${"-a".repeat(200_000)}`);

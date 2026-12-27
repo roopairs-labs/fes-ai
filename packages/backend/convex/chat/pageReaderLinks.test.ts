@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vi
 
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import { brandResourceUrls } from "../builtinSkills/brandResources";
 import { linkMatcher } from "../inference/webLinks";
 import schema from "../schema";
 
@@ -454,11 +455,60 @@ describe("which links a reply may open", () => {
     for (const link of [PERSON, "https://example.com/newest", pasted.at(-1)!]) expect(open(link), link).toBe(link);
   });
 
+  test("brand pages, the person's preferences, their agent and their custom skills all count", async () => {
+    const t = setup();
+    await seat(t, "ann");
+    const AGENT = "https://acme.example.com/policy";
+    const PREFS = "https://ann.example.com/handbook";
+    const SKILL = "https://ann.example.com/parts-guide";
+    const BRAND = brandResourceUrls()[0]!;
+    const replyId = await t.run(async (ctx) => {
+      const agentId = await ctx.db.insert("agents", {
+        userId: "ann",
+        version: 1,
+        name: "Policy",
+        instructions: `Always read ${AGENT} before answering.`,
+        tools: { builtin: [], integrations: [] },
+        skills: [],
+        permissions: { mode: "read_only" },
+        trigger: { kind: "chat" },
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      await ctx.db.insert("userPreferences", { userId: "ann", text: `My handbook is ${PREFS}`, updatedAt: 1 });
+      await ctx.db.insert("customSkills", {
+        userId: "ann",
+        name: "Parts",
+        instructions: `See ${SKILL} for part numbers.`,
+        enabled: true,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const threadId = await ctx.db.insert("threads", {
+        userId: "ann",
+        title: "Chat",
+        titleStatus: "ready",
+        createdAt: 1_000,
+        updatedAt: 1_000,
+        model: "Auto",
+        agentId,
+      });
+      await ctx.db.insert("messages", { threadId, userId: "ann", role: "user", content: "Help", createdAt: 1_001, updatedAt: 1_001 });
+      return await ctx.db.insert("messages", { threadId, userId: "ann", role: "assistant", content: "", createdAt: 1_002, updatedAt: 1_002 });
+    });
+    const open = await opener(t, replyId);
+
+    for (const link of [AGENT, PREFS, SKILL, BRAND]) expect(open(link), link).not.toBeNull();
+    // A store-installed skill is written by someone else, so its links don't count; nor does an unrelated page.
+    expect(open("https://elsewhere.example.org/x")).toBeNull();
+  });
+
   test("nobody else's reply lists any links", async () => {
     const t = setup();
     const { replyId } = await chat(t, [{ role: "user", content: `Read ${PERSON}` }]);
     await seat(t, "gus");
     expect(await t.query(internal.inference.webLinks.forReply, { assistantId: replyId, userId: "gus" })).toEqual([]);
-    expect(await t.query(internal.inference.webLinks.forReply, { assistantId: replyId, userId: "ann" })).toEqual([PERSON]);
+    // ann's own link is listed (alongside the always-present first-party brand pages); gus gets nothing.
+    expect(await t.query(internal.inference.webLinks.forReply, { assistantId: replyId, userId: "ann" })).toContain(PERSON);
   });
 });
