@@ -24,7 +24,11 @@ function isUnauthorized(error: unknown): boolean {
 /** Marks the saved key, unless it was replaced or removed since. */
 async function markSavedKey(
   ctx: Ctx,
-  { userId, apiKey, status }: { userId: string; apiKey: string; status: ModelKeyStatus },
+  {
+    userId,
+    apiKey,
+    ...result
+  }: { userId: string; apiKey: string; status?: ModelKeyStatus; refusedAt: number },
 ): Promise<void> {
   const row = await ctx.runQuery(internal.modelKeys.manage.keyForResolver, {
     userId,
@@ -34,7 +38,7 @@ async function markSavedKey(
   await ctx.runMutation(internal.modelKeys.manage.recordCheck, {
     id: row._id,
     keyCipher: row.keyCipher,
-    status,
+    ...result,
   });
 }
 
@@ -57,14 +61,21 @@ export async function rejectedKeyProblem(
   },
 ): Promise<ModelKeyProblem | null> {
   if (key.source !== "user" || !isUnauthorized(error)) return null;
+  const refusedAt = Date.now();
   const check = await checkOpenRouterKey(key.apiKey);
   if (check === "valid") return null;
 
-  const status = check === "invalid" ? "invalid" : "unverified";
+  const answered = check === "invalid";
+  const status = answered ? "invalid" : "unverified";
   console.warn("model_key_rejected", { userId, provider: "openrouter", status });
   await bestEffort(
     "model key status",
-    markSavedKey(ctx, { userId, apiKey: key.apiKey, status }),
+    markSavedKey(ctx, {
+      userId,
+      apiKey: key.apiKey,
+      refusedAt,
+      ...(answered ? { status } : {}),
+    }),
   );
   return `key_${status}`;
 }
