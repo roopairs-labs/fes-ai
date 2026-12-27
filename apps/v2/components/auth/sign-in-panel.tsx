@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useSignIn } from "@clerk/nextjs";
 import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { IconMailFilled } from "@tabler/icons-react";
@@ -21,12 +21,12 @@ import {
   SubtleAction,
   SwitchHint,
 } from "./bits";
-import { useGoogleEnabled, usePasswordMinLength } from "./auth-strategies";
+import { useEmailCodeEnabled, useGoogleEnabled, usePasswordMinLength } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
 import { rememberReturnTo } from "./return-to";
 import { codeSubtitle, nextStep, resendCode, verifyCode, type CodeFactor } from "./second-factor";
 
-type Step = "start" | "verify-2fa" | "forgot-email" | "forgot-reset";
+type Step = "start" | "email-code" | "verify-2fa" | "forgot-email" | "forgot-reset";
 
 export function SignInPanel({
   onSwitch,
@@ -38,9 +38,11 @@ export function SignInPanel({
   const { signIn } = useSignIn();
   /* Google only when the Clerk instance has it on (production has it off). */
   const google = useGoogleEnabled();
+  const emailCode = useEmailCodeEnabled();
   const minLength = usePasswordMinLength();
   const [step, setStep] = useState<Step>("start");
 
+  const emailField = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [factor, setFactor] = useState<CodeFactor>("totp");
@@ -99,8 +101,37 @@ export function SignInPanel({
     setBusy(false);
   };
 
-  /* After a password or a reset: finish, or move to the code screen for a
-     second factor or a new device's trust code. */
+  const handleEmailCode = async () => {
+    if (!signIn || busy || !emailField.current?.reportValidity()) return;
+    setError(null);
+    setBusy(true);
+
+    const { error } = await signIn.emailCode.sendCode({ emailAddress: email });
+    const failure = failureOf(error);
+    if (failure) {
+      setError(failure);
+    } else {
+      setCode("");
+      setStep("email-code");
+    }
+    setBusy(false);
+  };
+
+  const handleVerifyEmailCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!signIn || busy) return;
+    setError(null);
+    setBusy(true);
+
+    const { error } = await signIn.emailCode.verifyCode({ code });
+    const failure = failureOf(error);
+    if (failure) setError(failure);
+    else await continueAfter("Couldn't finish signing in. Try again.");
+    setBusy(false);
+  };
+
+  /* After a password, an emailed code or a reset: finish, or move to the code
+     screen for a second factor or a new device's trust code. */
   const continueAfter = async (fallback: string) => {
     const next = await nextStep(signIn);
     if (next.kind === "complete") {
@@ -239,6 +270,7 @@ export function SignInPanel({
           )}
           <form onSubmit={handlePassword} className="flex flex-col gap-2.5">
             <IconField
+              ref={emailField}
               icon={IconMailFilled}
               type="email"
               autoComplete="email"
@@ -255,15 +287,20 @@ export function SignInPanel({
               onChange={setPassword}
               required
             />
-            <SubtleAction
-              onClick={() => {
-                setLeaked(false);
-                goTo("forgot-email");
-              }}
-              className="-mt-0.5 self-end"
-            >
-              Forgot password?
-            </SubtleAction>
+            <div className="-mt-0.5 flex">
+              {emailCode && (
+                <SubtleAction onClick={handleEmailCode}>Email me a code</SubtleAction>
+              )}
+              <SubtleAction
+                onClick={() => {
+                  setLeaked(false);
+                  goTo("forgot-email");
+                }}
+                className="ml-auto"
+              >
+                Forgot password?
+              </SubtleAction>
+            </div>
             <ErrorNote message={error} />
             <CaptchaSlot />
             <SubmitButton busy={busy && !redirecting} held={redirecting}>
@@ -275,6 +312,30 @@ export function SignInPanel({
             actionLabel="Sign up"
             onClick={onSwitch}
           />
+        </motion.div>
+      )}
+
+      {step === "email-code" && (
+        <motion.div key="email-code" {...stepMotion}>
+          <BackButton onClick={() => goTo("start")} />
+          <StepTitle
+            title="Check your email"
+            subtitle={`Enter the 6-digit code we sent to ${email}.`}
+            subtitleId={hintId}
+          />
+          <form onSubmit={handleVerifyEmailCode} className="flex flex-col gap-2.5">
+            <CodeField
+              label="Code"
+              describedBy={hintId}
+              value={code}
+              onChange={setCode}
+              autoFocus
+              required
+            />
+            <ResendCode onSend={() => handleResend(() => signIn.emailCode.sendCode())} />
+            <ErrorNote message={error} />
+            <SubmitButton busy={busy}>Continue</SubmitButton>
+          </form>
         </motion.div>
       )}
 

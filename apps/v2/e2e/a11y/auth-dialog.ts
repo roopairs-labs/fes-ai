@@ -16,6 +16,7 @@ export const REFUSED = {
   leaked: "Password has been found in an online data breach. For account safety, please use a different password.",
   tooMany: "Too many requests. Please try again in a bit.",
   unverified: "Verify your email address first.",
+  unknown: "Couldn't find your account.",
 };
 
 /** What the app says when there's no connection. */
@@ -27,7 +28,7 @@ export const OFFLINE = "You're offline. Check your connection and try again.";
 export async function openDialog(
   page: Page,
   opener: "Sign in" | "Request beta access",
-  { google = false } = {},
+  { google = false, emailCode = true } = {},
 ) {
   await visitSignedOut(page);
   await page.goto("/");
@@ -39,6 +40,7 @@ export async function openDialog(
     goodCode: CODE,
     leakedPassword: LEAKED_PASSWORD,
     google,
+    emailCode,
   });
   await button.press("Enter");
   return { button, dialog: page.getByRole("dialog") };
@@ -95,12 +97,14 @@ function standInForClerk({
   goodCode,
   leakedPassword,
   google,
+  emailCode,
 }: {
   refused: typeof REFUSED;
   minPassword: number;
   goodCode: string;
   leakedPassword: string;
   google: boolean;
+  emailCode: boolean;
 }) {
   const { Clerk } = window as unknown as {
     Clerk: {
@@ -117,6 +121,9 @@ function standInForClerk({
   Clerk.__internal_environment = {
     userSettings: {
       authenticatableSocialStrategies: google ? ["oauth_google"] : [],
+      attributes: {
+        email_address: { used_for_first_factor: true, first_factors: emailCode ? ["email_code"] : [] },
+      },
       passwordSettings: { min_length: minPassword },
     },
   };
@@ -155,6 +162,19 @@ function standInForClerk({
       signIn.status = "needs_second_factor";
       return answer();
     }),
+    emailCode: {
+      sendCode: online(({ emailAddress = "" }: { emailAddress?: string } = {}) => {
+        if (emailAddress.startsWith("nobody")) return answer(new Refusal(refused.unknown));
+        signIn.identifier ||= emailAddress;
+        return sendCode();
+      }),
+      verifyCode: online(({ code }: { code: string }) => {
+        if (code !== goodCode) return answer(new Refusal(refused.code));
+        const secured = String(signIn.identifier).startsWith("secured");
+        signIn.status = secured ? "needs_second_factor" : "complete";
+        return answer();
+      }),
+    },
     mfa: {
       sendEmailCode: sendCode,
       verifyEmailCode: () => answer(new Refusal(refused.code)),

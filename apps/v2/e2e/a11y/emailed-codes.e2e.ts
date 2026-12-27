@@ -153,7 +153,61 @@ test("signing in with a leaked password leads to a reset", async ({ page }) => {
   await expect(email).toHaveAccessibleDescription(/found in an online data breach/);
 });
 
+test("an emailed code signs someone in without a password", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  const email = dialog.getByLabel("Email", { exact: true });
+  const emailMe = dialog.getByRole("button", { name: "Email me a code" });
+  await emailMe.press("Enter");
+  await expect(email).toBeFocused();
+  expect(await askedOfClerk(page)).toEqual({ codes: 0 });
+
+  await email.fill("nobody@example.com");
+  await emailMe.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText(REFUSED.unknown);
+  await expect(emailMe).toBeFocused();
+
+  await email.fill("jo@example.com");
+  await emailMe.press("Enter");
+  await expect(dialog.getByRole("heading")).toHaveText("Check your email");
+  const code = dialog.getByLabel("Code", { exact: true });
+  await expect(code).toBeFocused();
+  await expect(code).toHaveAccessibleDescription("Enter the 6-digit code we sent to jo@example.com.");
+  await page.keyboard.type("000000");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText(REFUSED.code);
+
+  await code.fill(CODE);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  expect(await askedOfClerk(page)).toEqual({ codes: 1 });
+});
+
+test("an emailed code doesn't skip a second factor", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  await dialog.getByLabel("Email", { exact: true }).fill("secured@example.com");
+  await dialog.getByRole("button", { name: "Email me a code" }).press("Enter");
+  await dialog.getByLabel("Code", { exact: true }).fill(CODE);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("heading")).toHaveText("Two-factor authentication");
+  await expect(dialog.getByLabel("Code", { exact: true })).toHaveValue("");
+});
+
+test("signing in with a code is offered only when Clerk has it on", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Sign in", { emailCode: false });
+  await expect(dialog.getByRole("button", { name: "Forgot password?" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Email me a code" })).toBeHidden();
+});
+
 for (const { screen, opener, open } of [
+  {
+    screen: "sign-in code",
+    opener: "Sign in",
+    async open(page: Page, dialog: Locator) {
+      await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+      await dialog.getByRole("button", { name: "Email me a code" }).press("Enter");
+      await expect(dialog.getByRole("heading")).toHaveText("Check your email");
+    },
+  },
   {
     screen: "two-factor",
     opener: "Sign in",
