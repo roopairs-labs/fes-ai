@@ -9,6 +9,7 @@ import {
   safeHref,
   SOURCE_NOT_ON_FILE,
   sourceName,
+  titleFromSlug,
   uniqueSources,
 } from "./fes-format";
 import { GREEN_TEXT, PhoneLink } from "./fes-ui";
@@ -31,13 +32,15 @@ export function Row({ left, right }: { left: ReactNode; right?: ReactNode }) {
   );
 }
 
+/** Sits beside the first line when the row wraps. */
 export function EvidenceIcon({ evidence }: { evidence: Evidence }) {
+  const place = "mt-[2.5px] shrink-0 self-start";
   return evidence.assertedBy === "issuer" ? (
-    <IconCircleCheckFilled size={15} className={cn("shrink-0", GREEN_TEXT)} aria-label="From the source" />
+    <IconCircleCheckFilled size={15} className={cn(place, GREEN_TEXT)} aria-label="From the source" />
   ) : (
     <IconCircleDot
       size={15}
-      className="shrink-0 text-muted-foreground/60"
+      className={cn(place, "text-muted-foreground/60")}
       aria-label={evidence.assertedBy === "company_says" ? "Company says" : "Other source"}
     />
   );
@@ -72,13 +75,13 @@ export function LocationRow({ location }: { location: CompanyLocation }) {
     ? `https://maps.google.com/?q=${encodeURIComponent(location.address)}`
     : null;
   return (
-    <div className="grid grid-cols-1 gap-1 border-b border-border py-3 sm:grid-cols-[1fr_auto] sm:gap-x-4">
+    <div className="flex flex-col gap-1 border-b border-border py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4">
       <div className="min-w-0">
-        <div className="flex items-center gap-2 text-[14px]/5">
-          <span className="truncate">{location.address ?? "Address not on file"}</span>
+        <div className="flex flex-wrap items-center gap-x-2 text-[14px]/5">
+          <span>{location.address ?? "Address not on file"}</span>
           {kind !== "branch" && (
-            <span className="shrink-0 rounded-full bg-foreground/[0.05] px-1.5 text-[11px]/4 text-muted-foreground">
-              {kind === "headquarters" ? "HQ" : location.kind}
+            <span className="rounded-full bg-foreground/[0.05] px-1.5 text-[11px]/4 text-muted-foreground">
+              {kind === "headquarters" ? "HQ" : titleFromSlug(kind)}
             </span>
           )}
         </div>

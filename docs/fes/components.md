@@ -56,6 +56,11 @@ The same fact reads the same on every card. The helpers are in `fes-format.ts` a
 | Coverage | `coverageText` | the directory's reason, or "Coverage not confirmed" |
 | Source | `sourceName`, `uniqueSources` | a name, never an id like `jackson_wws`, and once per source |
 | Who said it | `evidenceText` | "Listed by Jackson", "Company says it services Hobart", "Per CFESA member directory" |
+| Brand owner | `ownerLine` in `brand-results.tsx` | "Owned by Ali Group", or "Owner not on file". Nothing when the brand is its own company. |
+
+A missing fact is said, not skipped: "No locations on file", "Not on file". An empty result says what to try next (`empty-copy.ts`).
+
+Long text wraps on the company, coverage, compare and brand cards and in the profile, so the city or count at the end of a line is never lost. Two places still shorten: the profile's header, and its Overview tiles, which open the full tab. Inside the profile, size layouts by container (`@lg:`), not screen (`sm:`): the side panel is about 420px wide on a desktop.
 
 ## Honest-label rules (enforced in render tests)
 

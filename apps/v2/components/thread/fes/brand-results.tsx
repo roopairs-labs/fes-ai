@@ -12,6 +12,12 @@ import { SectionHead, WELL } from "./fes-ui";
 
 type BrandsResult = FesResultFor<"fes_brands">;
 
+/** Null when the brand is its own company: "Hobart, owned by Hobart" says nothing. */
+function ownerLine(brand: string, owner: string | null | undefined): string | null {
+  if (!owner) return "Owner not on file";
+  return owner === brand ? null : `Owned by ${owner}`;
+}
+
 /* list_brands as brand tiles; get_brand as one brand's page: who the brand
    lists, who says they service it, reps by region, parts and dealers. */
 export function BrandResults({
@@ -49,14 +55,11 @@ function BrandTiles({
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {brands.map((brand) => {
           const linked = Object.values(brand.counts).reduce((sum, n) => sum + n, 0);
+          const owner = ownerLine(brand.name, brand.owner);
           return (
-            <div key={brand.slug} className={cn(WELL, "flex min-w-0 flex-col gap-0.5 px-3.5 py-3")}>
-              <span className="truncate text-[14px]/5 font-medium" title={brand.name}>
-                {brand.name}
-              </span>
-              <span className="truncate text-[12px]/4 text-muted-foreground">
-                {brand.owner ?? "Owner not on file"}
-              </span>
+            <div key={brand.slug} className={cn(WELL, "flex min-w-0 flex-col gap-0.5 px-3.5 py-3 wrap-anywhere")}>
+              <span className="text-[14px]/5 font-medium">{brand.name}</span>
+              {owner && <span className="text-[12px]/4 text-muted-foreground">{owner}</span>}
               <span className="text-[12px]/4 text-muted-foreground">
                 {linked ? plural(linked, "linked company", "linked companies") : "No companies on file"}
               </span>
@@ -73,15 +76,17 @@ function BrandPage({
 }: {
   output: Extract<BrandsResult, { tool: "get_brand" }>["output"];
 }) {
+  const about = [
+    ownerLine(output.brand.name, output.owner?.name),
+    output.aliases.length ? `Also ${output.aliases.join(", ")}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <div className={cn(WELL, "flex flex-col gap-4 px-4 py-3.5")}>
       <div>
         <h3 className="text-[15px]/5 font-medium tracking-tight">{output.brand.name}</h3>
-        <p className="text-[12.5px]/4 text-muted-foreground">
-          {[output.owner ? `Owned by ${output.owner.name}` : null, output.aliases.length ? `Also ${output.aliases.join(", ")}` : null]
-            .filter(Boolean)
-            .join(" · ") || "Owner not on file"}
-        </p>
+        {about && <p className="text-[12.5px]/4 text-muted-foreground">{about}</p>}
       </div>
       <CompanyList title={`Listed by ${output.brand.name}`} companies={output.servicers.listedBy} />
       <CompanyList title="Company says it services" companies={output.servicers.companySays} />
@@ -111,7 +116,7 @@ function CompanyList({ title, companies }: { title: string; companies: BrandComp
               <button
                 type="button"
                 onClick={() => openCompanyPanel(company.slug)}
-                className="max-w-full truncate text-left text-[13px]/5 underline-offset-2 hover:underline"
+                className="text-left text-[13px]/5 underline-offset-2 wrap-anywhere hover:underline"
               >
                 {company.name}
                 {company.place && <span className="text-muted-foreground"> · {company.place}</span>}
