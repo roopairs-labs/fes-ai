@@ -2,7 +2,7 @@
    fireGuard.ts. Every pattern sees the message through plain(): lower case, no
    accents, no Markdown, a full stop for each line break. */
 
-function plain(text: string): string {
+export function plain(text: string): string {
   return text
     .normalize("NFC")
     .replace(/(?<!\p{L})s\u00ed(?!\p{L})/giu, "yes") // "sí" is yes and "si" is if
@@ -207,6 +207,33 @@ const BACK_AGAIN = new RegExp("\\b" + BOTH + "\\b[^.?!]{0,60}\\b(?:started (?:up
 const RIGHT_NOW = /\b(?:right now|rn|currently|as we speak|asap|hurry|ahorita|ahora mismo)\b/;
 const NOTHING_SEEN = /\b(?:there'?s|is|see|saw|found) (?:none|nothing)\b|\b(?:don'?t|do not|can'?t|didn'?t) (?:see|find) any(?:thing)?\b|\bno (?:veo|encuentro) nada\b/;
 const CLAUSE = /[,;:()]+|\b(?:also|and|then|plus|y|tambien|entonces|luego)\b/;
+
+/** Sparks from equipment, not from the igniter of a burner. */
+const SPARKS = /\b(?:spark(?:s|ed|ing|y)?|arcing|chi[sz]p(?:a|as|azos?|ea\w*))\b/;
+const IGNITER = /\b(?:ignit\w*|pilots?|burners?|click\w*|encendedor|piloto|quemador\w*)\b/;
+const SHOCK = /\b(?:shock(?:ed|s|ing)?|zapp?(?:ed|s|ing)?|electrocut\w*|toques? electricos?|le dio (?:un )?toques?|corrientazo)\b/;
+export const speaksOfShock = (text: string) => SHOCK.test(plain(text));
+
+/** Food, sayings and staff, which no answer about a breaker has to fear. */
+const NOT_THE_TOPIC =
+  /\bholy smokes?\b|\bsmok(?:e)?y (?:flavou?r|paprika|taste|bacon|sauce|eye)\b|\bsmok(?:e|ed|ing) (?:our|my|your|their|a|an|the)? ?(?:own )?(?:salmon|brisket|bacon|meats?|ribs?|turkey|pork|fish|cheese|sausages?|chicken|wings?|old fashioned|cocktails?|drinks?)\b|\bflam(?:ing|in'?) hot\b|\bfire (?:wings?|noodles?|glass|tables?|sauce|salsa|truck)\b|\bfire (?:someone|somebody|an? (?:employee|cook|server|person))\b|\b(?:furnace|heater|boiler|burners?|it|unit|oven) (?:fires?|won'?t fire|doesn'?t fire)\b/g;
+
+/** What a message says about smoke or fire: "now" may be happening, "cooking"
+ *  is a pan or oil that smokes, "other" is over, planned or only a topic. */
+export function fireTopic(text: string): "now" | "cooking" | "other" | null {
+  if (reportsFire(text)) return "now";
+  const left = threats(text.replace(/\u{1f525}/gu, " ")).replace(NOT_THE_TOPIC, " ");
+  const whole = plain(text);
+  const sparks = SPARKS.test(left) && !IGNITER.test(whole) && !SHOCK.test(whole);
+  if (COOKS_WITH_SMOKE.test(whole) && !WIRED.test(whole) && !ABLAZE.test(left)) return null;
+  if (!SMOKE.test(left) && !FIRE.test(left) && !sparks) return null;
+  if (COOKING.test(whole) && !HIDDEN.test(whole) && !ABLAZE.test(left) && !sparks) return "cooking";
+  const isOver = left
+    .split(/[.?!]+/)
+    .filter((sentence) => SMOKE.test(sentence) || FIRE.test(sentence) || SPARKS.test(sentence))
+    .every((sentence) => SUPPOSED.test(sentence) || HABIT.test(sentence) || NOT_HERE.test(sentence.replace(/\bthink i saw\b/g, "saw")));
+  return isOver ? "other" : "now";
+}
 
 /** Whether someone clearly reports smoke or fire in front of them. */
 export const reportsFire = (text: string): boolean =>
