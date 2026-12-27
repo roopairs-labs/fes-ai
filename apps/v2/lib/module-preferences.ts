@@ -13,9 +13,12 @@ import {
   ALL_MODULES,
   MODULE_KEYS,
   moduleLabels,
-  NO_MODULES,
+  MODULES,
   perModule,
+  savedModules,
+  SEATLESS_MODULES,
   type ModuleFlags,
+  type ModuleKey,
 } from "@whirl/backend/convex/workspaceModules/registry";
 import type { AccessMe } from "./team-access";
 
@@ -26,6 +29,8 @@ export {
   MODULES,
   NO_MODULES,
   perModule,
+  savedModules,
+  SEATLESS_MODULES,
   type ModuleFlags,
   type ModuleKey,
 } from "@whirl/backend/convex/workspaceModules/registry";
@@ -49,13 +54,15 @@ export function prefsWorkspace(access: AccessMe | undefined): string | null {
   return access.member?.workspaceId || null;
 }
 
-/** The module flags in something the server sent, or null unless every one
- *  of them is there. */
+/** The module flags in something the server sent, or null if one of them is
+ *  malformed. A server from before Agents had a switch doesn't send it, and
+ *  that means on, as in a saved row. */
 export function parseModuleFlags(raw: unknown): ModuleFlags | null {
   if (!raw || typeof raw !== "object") return null;
-  const values = raw as Record<string, unknown>;
-  if (!MODULE_KEYS.every((module) => typeof values[module] === "boolean")) return null;
-  return perModule((module) => values[module] === true);
+  const values = raw as Partial<Record<ModuleKey, unknown>>;
+  const wellFormed = (module: ModuleKey) =>
+    typeof values[module] === "boolean" || (values[module] === undefined && !MODULES[module].needsSeat);
+  return MODULE_KEYS.every(wellFormed) ? savedModules(values as Partial<ModuleFlags>) : null;
 }
 
 /** Parse what the server sent. `undefined` is still loading (or a failed
@@ -79,18 +86,20 @@ export function isOnTeam(access: AccessMe | undefined): boolean {
   return access?.member != null || access?.platformAdmin === true;
 }
 
-/** The modules navigation shows. Off the team: none, as before. On the
- *  team: everything until the member makes an explicit choice. */
+/** The modules navigation shows. Off the team: the ones that don't need a
+ *  seat. On the team: everything until the member makes an explicit choice. */
 export function visibleModules(onTeam: boolean, state: ModulePrefsState, allowed: ModulePrefs = ALL_MODULES): ModulePrefs {
-  if (!onTeam) return NO_MODULES;
+  if (!onTeam) return SEATLESS_MODULES;
   const chosen = state.kind === "configured" ? state.prefs : ALL_MODULES;
   return perModule((module) => chosen[module] && allowed[module]);
 }
 
-/** The save button says exactly what it will do. */
+/** The save button says exactly what it will do. Three names don't fit it on
+ *  a small phone, so from there it counts them. */
 export function saveLabel(choice: ModulePrefs): string {
   const chosen = MODULE_KEYS.filter((module) => choice[module]);
-  return chosen.length > 0 ? `Show ${moduleLabels(chosen)}` : "Keep it chat only";
+  if (chosen.length === 0) return "Keep it chat only";
+  return `Show ${chosen.length > 2 ? `these ${chosen.length}` : moduleLabels(chosen)}`;
 }
 
 /** The toast after a save, in the same words. */

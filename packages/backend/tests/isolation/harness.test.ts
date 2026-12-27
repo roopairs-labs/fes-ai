@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { makeFunctionReference, paginationOptsValidator } from "convex/server";
+import { httpRouter, makeFunctionReference, paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 
 import { components } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "../../convex/_generated/server";
+import { action, httpAction, mutation, query, type MutationCtx, type QueryCtx } from "../../convex/_generated/server";
 import { isPlatformAdminUserId, requireMember } from "../../convex/membership/guard";
 import { controlProblem, intrusions, type Case } from "./lib/cases";
 import { applySettings } from "./lib/world";
@@ -12,8 +12,8 @@ import { chats } from "./areas/chats";
 import { orders } from "./areas/orders";
 
 /* The suite is worth trusting only if it finds a hole that is there. These
-   functions exist only in this file. Two are right, two never work, and each
-   of the others lacks one check. */
+   functions and routes exist only in this file. Two are right, two never work,
+   and each of the others lacks one check. */
 
 const args = { id: v.id("purchaseOrders") };
 const file = { storageId: v.id("_storage") };
@@ -130,9 +130,31 @@ const functions = {
     args: { streamId: v.string() },
     handler: (ctx, { streamId }) => ctx.runQuery(components.persistentTextStreaming.lib.getStreamText, { streamId }),
   }),
+
+  asksForAny: action({
+    args,
+    handler: (ctx, sent): Promise<unknown> => ctx.runQuery(makeFunctionReference<"query">("planted:readsAny"), sent),
+  }),
+  editsAnyThenFails: action({
+    args,
+    handler: async (ctx, sent) => {
+      await ctx.runMutation(makeFunctionReference<"mutation">("planted:editsAny"), sent);
+      throw refused();
+    },
+  }),
 };
 
-const planted = { "/convex/planted.ts": async () => functions };
+const http = httpRouter();
+/** Says the same about every order, except in a header. */
+const saysWhoseItIs = httpAction(async (ctx, request) => {
+  const id = request.method === "GET" ? new URL(request.url).searchParams.get("id") : ((await request.json()) as { id: string }).id;
+  const order = await ctx.runQuery(makeFunctionReference<"query">("planted:readsAny"), { id });
+  return new Response("Order not found.", { status: 404, headers: order ? { "X-Workspace": order.workspaceId } : {} });
+});
+http.route({ path: "/order", method: "GET", handler: saysWhoseItIs });
+http.route({ path: "/order", method: "POST", handler: saysWhoseItIs });
+
+const planted = { "/convex/planted.ts": async () => functions, "/convex/http.ts": async () => ({ default: http }) };
 const setup = { areas: [orders], planted };
 const chatSetup = { areas: [chats], planted };
 
@@ -144,12 +166,13 @@ const sent: Partial<Record<keyof typeof functions, Case["args"]>> = {
   readsAnyReply: ({ streamId }) => ({ streamId }),
 };
 
-const calling = (name: keyof typeof functions): Case => ({
-  name,
-  kind: "isMutation" in functions[name] ? "mutation" : "query",
-  fn: makeFunctionReference(`planted:${name}`),
-  args: sent[name] ?? (({ requested }) => ({ id: requested })),
-});
+const orderId: Case["args"] = ({ requested }) => ({ id: requested });
+
+function calling(name: keyof typeof functions): Case {
+  const fn = functions[name];
+  const kind = "isMutation" in fn ? "mutation" : "isAction" in fn ? "action" : "query";
+  return { name, kind, fn: makeFunctionReference(`planted:${name}`), args: sent[name] ?? orderId };
+}
 
 describe("the isolation suite", () => {
   applySettings("invite_only");
@@ -166,9 +189,16 @@ describe("the isolation suite", () => {
     ["editsAnySoon", "Beta's owner, with Acme's id: changed Acme's rows"],
     ["seatsFormerColleagues", "Beta's owner: gave someone a second seat"],
     ["trustsLaterPages", "Beta's owner, with Acme's workspaceId and paginationOpts: can tell Acme exists"],
+    ["asksForAny", "Beta's owner, with Acme's id: can tell Acme exists"],
+    ["editsAnyThenFails", "Beta's owner, with Acme's id: changed Acme's rows"],
   ] as const)("finds the hole in %s", async (name, problem) => {
     const [first] = await intrusions(setup, orders, calling(name));
     expect(first).toStartWith(problem);
+  });
+
+  test.each(["GET /order", "POST /order"] as const)("finds the hole in %s", async (route) => {
+    const [first] = await intrusions(setup, orders, { name: route, kind: "route", fn: route, args: orderId });
+    expect(first).toStartWith("Beta's owner, with Acme's id: can tell Acme exists");
   });
 
   // Kept outside the app's own tables.

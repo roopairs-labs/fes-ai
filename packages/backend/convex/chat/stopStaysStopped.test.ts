@@ -32,6 +32,20 @@ vi.mock("/convex/inference/stream.ts", async (importOriginal) => {
   return { ...original, runAssistantTurn };
 });
 
+/** Runs before a turn asks whether the person still has access. */
+const accessChecks = vi.hoisted(() => ({ before: async (): Promise<void> => {} }));
+vi.mock("../membership/accessGate", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../membership/accessGate")>();
+  const accessGateFor: typeof original.accessGateFor = (ctx, userId, options) => {
+    const check = original.stillAllowedCheck(ctx, userId);
+    return original.createAccessGate(async () => {
+      await accessChecks.before();
+      return await check();
+    }, options);
+  };
+  return { ...original, accessGateFor };
+});
+
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
 const BOB = { subject: "bob", issuer: ISSUER, tokenIdentifier: `${ISSUER}|bob` };
@@ -318,12 +332,14 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.useFakeTimers();
   turnWrites.before = async () => {};
+  accessChecks.before = async () => {};
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   vi.stubEnv("MODEL_KEY_ENCRYPTION_KEY", btoa(String.fromCharCode(...bytes)));
   vi.stubEnv("OPENROUTER_API_KEY", SHARED_KEY);
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -395,6 +411,42 @@ test("a save that finds the Stop first cuts the model off too", async () => {
   await settle(chat.t, 5);
   expect((await replyOf(chat)).status).toBe("stopped");
   expect(writing?.signal?.aborted).toBe(true);
+}, 60_000);
+
+// After a request has used a controller's signal, a second abort() ends the
+// whole action in Convex. Here it does nothing, so this counts them instead.
+test.each([
+  ["at that moment", 0],
+  ["just after", 30],
+])("Stop cancels the model's request once, also when access ends %s", async (_when, later) => {
+  const { abort } = AbortController.prototype;
+  const cancels = new Map<AbortController, number>();
+  vi.spyOn(AbortController.prototype, "abort").mockImplementation(function (this: AbortController, reason) {
+    cancels.set(this, (cancels.get(this) ?? 0) + 1);
+    abort.call(this, reason);
+    const endAccess = () => vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    if (later) setTimeout(endAccess, later);
+    else endAccess();
+  });
+  const warn = vi.spyOn(console, "warn");
+  // The turn looks for a Stop every 400 ms. A check that takes longer is still
+  // waiting when the request is cancelled, and then finds that access ended.
+  accessChecks.before = () => pause(500);
+  const twice: string[] = [];
+  await atEveryWrite(
+    async () => {
+      vi.clearAllTimers();
+      vi.stubEnv("FES_ACCESS_MODE", "public");
+      cancels.clear();
+      return await sent(TURNS["a reply that writes a document"]!);
+    },
+    async (chat) => void (await pressStop(chat)),
+    async (_chat, when) => {
+      if ([...cancels.values()].some((times) => times > 1)) twice.push(when);
+    },
+  );
+  expect(twice).toEqual([]);
+  expect(warn).toHaveBeenCalledWith("assistant_turn_access_ended", expect.anything());
 }, 60_000);
 
 /* ---- a reply deleted right after Stop ------------------------------- */

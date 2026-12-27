@@ -93,9 +93,17 @@ reply says the same, or to add a key in Settings > Models. Once the count has
 reset, it offers a retry.
 
 A reply that fails gives its message back: the provider refused it, it broke
-off partway, it came back empty, or the server died. Each user gets back at
-most `FES_FREE_DAILY_LIMIT` messages a day. A reply the user stops still
-counts.
+off or went silent partway, it came back empty, or the server died. Each user
+gets back at most `FES_FREE_DAILY_LIMIT` messages a day. A reply the user
+stops still counts, unless the model hadn't been asked yet.
+
+Voice input, chat summaries and chat titles also run on `OPENROUTER_API_KEY`.
+Each user gets 100 recordings, 10 summaries and 100 titles per UTC day
+([`convex/freeTier/jobs.ts`](../packages/backend/convex/freeTier/jobs.ts)).
+Past that, voice input says so, a long chat goes on without a new summary
+until the next day, and a new chat is named after its first message. Setting
+`FES_FREE_DAILY_LIMIT` to `0` stops all three. As with messages, a user's own
+key and paid plans have no limit.
 
 | Variable                      | Default | Meaning                                                    |
 | ----------------------------- | ------- | ---------------------------------------------------------- |
