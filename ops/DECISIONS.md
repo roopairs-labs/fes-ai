@@ -41,3 +41,11 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-22 (fes-ai#10): The `me` stand-in is typed by the real query. Renaming, adding or removing a field there fails the typecheck.
 - 2026-12-27 FESA-22 (fes-ai#10): The server runs on `localhost`, not 127.0.0.1. On 127.0.0.1 Next and Clerk forward each page request back to the server until it times out.
 - 2026-12-27 FESA-22 (fes-ai#10): Only WebKit installs system libraries. The runner already has the ones Chromium needs, and skipping them saves 21 s.
+- 2026-12-27 FESA-47 (fes-ai#12): Nonce rather than a longer host list: a list goes stale with every new domain, and the nonce is stricter.
+- 2026-12-27 FESA-47 (fes-ai#12): Browser specs wait for the Playwright scaffold; the test page for them is on `fes/cloud/mermaid-safari-2`.
+- 2026-12-27 FESA-16 (fes-ai#13): The map reads the theme itself when it opens. The shared `useIsDark` hook starts as light on every mount, but five other components use it, so changing it is left for its own PR.
+- 2026-12-27 FESA-24 (fes-ai#16): The branch gets the agent the chat runs as now, even when it starts from a message sent before that agent was picked. The model is copied the same way, and messages don't record which agent wrote them.
+- 2026-12-27 FESA-24 (fes-ai#16): Forking someone else's shared chat still starts without an agent: a custom agent belongs to the person who made it.
+- 2026-12-27 FESA-60 (fes-ai#17): Validate with `z.fromJSONSchema` from the zod version already installed. Why: no new dependency.
+- 2026-12-27 FESA-60 (fes-ai#17): Build the answer variants from the contract file instead of listing them by hand. Why: a new value in the contract fails here until chat can read it.
+- 2026-12-27 FESA-60 (fes-ai#17): Leave `fesTranscripts.test.ts` as it is. Why: it already covers the recorded answers, so I did not repeat that check.
