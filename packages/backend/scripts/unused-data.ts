@@ -8,9 +8,10 @@
    in locked chats, or `--clear all` to clear the reply streams no reply names
    as well. It asks before it clears anything.
 
-   Every other flag goes to `convex run`. Name the deployment: --prod is ignored
-   in a checkout linked to a local one. The count uses read-only inline queries,
-   so it works before unusedData.ts is deployed. It fetches ids, never text. */
+   Every other flag goes to `convex run`. Give the deployment's full name, like
+   word-word-123: a checkout linked to a local deployment ignores --prod, and
+   `--deployment prod` too. The count uses read-only inline queries, so it works
+   before unusedData.ts is deployed. It fetches ids, never text. */
 
 import { join } from "node:path";
 
