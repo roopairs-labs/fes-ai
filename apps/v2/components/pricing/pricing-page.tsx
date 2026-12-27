@@ -9,7 +9,6 @@ import { motion } from "motion/react";
 import { PaywallView } from "@/components/analytics/paywall-view";
 import { pinRasterPath, rise } from "@/lib/motion";
 import { PlanPicker } from "./plan-picker";
-import { PlatinumStrip } from "./platinum-strip";
 
 export function PricingPage() {
   const router = useRouter();
@@ -67,10 +66,6 @@ export function PricingPage() {
 
         <motion.div {...rise(0.1)} className="mt-8">
           <PlanPicker />
-        </motion.div>
-
-        <motion.div {...rise(0.14)}>
-          <PlatinumStrip className="mt-3" />
         </motion.div>
 
         <motion.p
