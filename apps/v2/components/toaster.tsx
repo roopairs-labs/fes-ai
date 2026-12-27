@@ -69,8 +69,8 @@ function goBack(cameFrom: RefObject<HTMLElement | null>) {
 }
 
 /* Fixed viewport for app toasts (delete + undo lives here). Mounted once
-   in the shell; newest toast lands at the bottom. On a phone it clears the tab
-   bar and the message box.
+   in the shell; newest toast lands at the bottom. It clears the message box,
+   and on a phone the tab bar under it.
 
    The region is there before any toast is, because a screen reader only reads
    what is added to one it knows. It is on the body and has `aria-live`, which
@@ -135,7 +135,7 @@ export function Toaster() {
           goBack(cameFrom);
         }
       }}
-      className="pointer-events-none fixed right-4 bottom-[calc(9rem+env(safe-area-inset-bottom))] z-80 flex flex-col items-end gap-2 md:bottom-4"
+      className="pointer-events-none fixed right-4 bottom-[calc(9rem+env(safe-area-inset-bottom))] z-80 flex flex-col items-end gap-2 md:bottom-22"
     >
       <AnimatePresence mode="popLayout">
         {toasts.map((toast) => (

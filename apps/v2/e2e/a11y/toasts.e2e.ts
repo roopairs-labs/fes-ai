@@ -158,18 +158,23 @@ test.describe("on a touch screen", () => {
   });
 });
 
-test("on a phone, a toast keeps off the message box and the tabs", async ({ page, startChat }) => {
-  await startChat(ICE);
-  await startChat(COOLER);
-  await deleteChat(page, ICE);
-  await page.setViewportSize(PHONE);
-  await expect(undo(page, ICE)).toBeInViewport();
-  /* The toast stays for 20 seconds. Given longer than that, a click it blocks
-     would go through once it has left. */
-  for (const name of ["Choose model", "More sections"]) {
-    await page.getByRole("button", { name }).click({ trial: true, timeout: 5_000 });
-  }
-});
+for (const { on, size, clear } of [
+  { on: "a computer", size: { width: 1280, height: 800 }, clear: ["Choose model", "Start voice input"] },
+  { on: "a phone", size: PHONE, clear: ["Choose model", "More sections"] },
+]) {
+  test(`on ${on}, a toast keeps off the buttons at the bottom of a chat`, async ({ page, startChat }) => {
+    await startChat(ICE);
+    await startChat(COOLER);
+    await deleteChat(page, ICE);
+    await page.setViewportSize(size);
+    await expect(undo(page, ICE)).toBeInViewport();
+    /* The toast stays for 20 seconds. Given longer than that, a click it
+       blocks would go through once it has left. */
+    for (const name of clear) {
+      await page.getByRole("button", { name }).click({ trial: true, timeout: 5_000 });
+    }
+  });
+}
 
 for (const { how, press } of [
   { how: "a tap", press: (page: Page) => undo(page, ICE).click() },
