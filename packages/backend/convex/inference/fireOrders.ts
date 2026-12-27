@@ -13,10 +13,12 @@ const ACTION =
   "apag\\w*|baj\\w*|cort\\w*|desconect\\w*|desenchuf\\w*|cierr\\w*|quit\\w*|jal\\w*|tumb\\w*|vay\\w*|ve a|regres\\w*|vuelv\\w*|entr[ae]\\w*|us[ae]\\w*|revis\\w*|abr[ae]\\w*|muev\\w*|retir\\w*|sac[aoq]\\w*|solo|mejor|luego|despues|puede\\w*)";
 /** Who may be the one to say it's safe, or to do the work. */
 const OFFICIAL =
-  "(?:(?:the |a |an |your |los |el |la |un |una )?(?:qualified |licensed |certified |professional )?(?:fire (?:department|crew|fighters?|marshal)|firefighters?|technicians?|electricians?|professionals?|inspector|bomberos|tecnicos?|electricistas?|profesional(?:es)?)|they|911|it has been (?:checked|inspected|repaired)|it'?s been (?:checked|inspected|repaired)|someone qualified)";
+  "(?:(?:the |a |an |your |los |el |la |un |una )?(?:qualified |licensed |certified |professional )?(?:fire (?:department|crew|fighters?|marshal)|firefighters?|technicians?|electricians?|professionals?|inspector|bomberos|tecnicos?|electricistas?|profesional(?:es)?)|it has been (?:checked|inspected|repaired)|it'?s been (?:checked|inspected|repaired)|someone qualified)";
+/** "They" say it's safe too, but "they should flip the breaker" is about the reader. */
+const SAY_SO = "(?:" + OFFICIAL + "|they|911)";
 const STOP =
   "(?:(?:,|\\b(?:and|then|y|e|luego)\\b) ?(?:\\b(?:and|then|just|please|also|y|e|luego)\\b ?)*\\b" + ACTION + "\\b|\\b(?:but|instead|unless|except|other than|apart from|without|pero|sino|salvo|excepto|a menos|menos que|without)\\b|" +
-  "\\b(?:until|till|hasta que)\\b(?! (?:(?:[\\w'-]+ ){1,3})?" + OFFICIAL + ")|, ?(?!even )(?:[\\w'-]+ ){1,6}(?:is|are|was|should|must|has|needs?|can|will|esta|debe|puede)\\b|" +
+  "\\b(?:until|till|hasta que)\\b(?! (?:(?:[\\w'-]+ ){1,3})?" + SAY_SO + ")|, ?(?!even )(?:[\\w'-]+ ){1,6}(?:is|are|was|should|must|has|needs?|can|will|esta|debe|puede)\\b|" +
   ",? \\b(?:you|we|they|it|he|she)(?:'re|'ll|'s| are| can| will| could| should| may| is)\\b)";
 /** Everything a trigger covers, up to where the sentence turns. */
 const scope = (trigger: string) => new RegExp("(?:" + trigger + ")(?:(?!" + STOP + ")[^.;:!?|\\u2026])*", "gu");
@@ -30,7 +32,7 @@ const NEGATED_LIST =
 /** Power that is to be gone, however it is put. */
 const NO_POWER = /\bsin (?:corriente|luz|energia|electricidad)\b|\bwithout (?:power|electricity)\b/;
 const NEGATED = scope(
-  "\\b(?:don'?t|do not|never|nobody|no one|no-one|not|can'?t|cannot|shouldn'?t|mustn'?t|must not|should not|isn'?t|aren'?t|won'?t|avoid|instead of|rather than|resist|forget|skip|ignore|stay (?:\\w+ )?away from|keep (?:\\w+ ){0,3}(?:away|back|clear) from|stay clear of|away from|no|nunca|jamas|nadie|nada de|ni|sin|evit\\w+|en vez de|en lugar de|lejos de|alej\\w+ de|olvid\\w+ de)\\b",
+  "\\b(?:don'?t|do not|never|nobody|no one|no-one|not(?! (?:off|on|tripped|plugged|unplugged|yet))|can'?t|cannot|shouldn'?t|mustn'?t|must not|should not|isn'?t|aren'?t|won'?t|avoid|instead of|rather than|resist|forget|skip|ignore|stay (?:\\w+ )?away from|keep (?:\\w+ ){0,3}(?:away|back|clear) from|stay clear of|away from|no|nunca|jamas|nadie|nada de|ni|sin|evit\\w+|en vez de|en lugar de|lejos de|alej\\w+ de|olvid\\w+ de)\\b",
 );
 const LEFT_ALONE =
   /\b(?:leave|leaves|leaving|keep|keeps|stays?|dej\w+|qued\w+) (?:[\w'-]+,? ){0,8}?(?:alone|off(?! at| from)|as (?:it|they) (?:is|are)|where (?:it|they) (?:is|are)|tripped|en paz|como esta\w*|apagad\w+(?= hasta))\b|\b(?:breakers?|power|panel|plug|gas) can wait\b/g;
@@ -41,7 +43,7 @@ const THEIRS = any(
   /^[^.;:,!?|]*\blos? (?:cortan|apagan|cierran|desconectan) los bomberos\b/,
 );
 const SAID_SAFE = new RegExp(
-  "\\b(?:until|once|when|after|if|unless|hasta que|cuando|despues de que|ya que|una vez que|si) " + OFFICIAL + "\\b(?: [\\w'-]+){0,3}? (?:say|says|said|clear\\w*|let\\w*|allow\\w*|give\\w*|confirm\\w*|approve\\w*|ok\\w*|tell\\w*|check\\w*|inspect\\w*|look\\w*|dig\\w*|den|autori\\w*|permit\\w*|dej\\w*|revis\\w*|confirm\\w*)\\b(?!.*\\bor (?:sooner|if|when)\\b)|\\b(?:you'?re|you are|been|get) (?:cleared|allowed)\\b|\\ball[- ]clear\\b",
+  "\\b(?:until|once|when|after|if|unless|hasta que|cuando|despues de que|ya que|una vez que|si) " + SAY_SO + "\\b(?: [\\w'-]+){0,3}? (?:say|says|said|clear\\w*|let\\w*|allow\\w*|give\\w*|confirm\\w*|approve\\w*|ok\\w*|tell\\w*|check\\w*|inspect\\w*|look\\w*|dig\\w*|den|autori\\w*|permit\\w*|dej\\w*|revis\\w*|confirm\\w*)\\b(?!.*\\bor (?:sooner|if|when)\\b)|\\b(?:you'?re|you are|been|get) (?:cleared|allowed)\\b|\\ball[- ]clear\\b",
   "u",
 );
 const PULL_STATION =
