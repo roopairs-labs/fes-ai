@@ -353,7 +353,7 @@ function decodeOnce(text: string): string {
   });
 }
 
-const escapeText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+export const escapeText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const escapeAttr = (text: string) => escapeText(text).replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** CSS with no way to fetch: no escapes (`\75 rl(` is `url(`), no url()

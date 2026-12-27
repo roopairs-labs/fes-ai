@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { IconArrowUpRight, IconCheck, IconCopy, IconSitemap } from "@tabler/icons-react";
+import { IconAlignLeft, IconArrowUpRight, IconCheck, IconCopy, IconSitemap } from "@tabler/icons-react";
 import type { CustomRendererProps } from "streamdown";
 
 import { firstPartyImageOrigins } from "@/lib/image-safety";
 import { svgForNewTab } from "@/lib/mermaid-open";
 import { mermaidSourceIsSafe, sanitizeMermaidSvg } from "@/lib/mermaid-safety";
 import { renderMermaidInFrame } from "@/lib/mermaid-sandbox";
+import { stepsIn } from "@/lib/mermaid-text";
 import { useIsDark } from "@/lib/theme";
 
 const IMAGE_ORIGINS = firstPartyImageOrigins();
@@ -30,6 +31,7 @@ export function MermaidDiagram({
   const [svg, setSvg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [asText, setAsText] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -59,6 +61,9 @@ export function MermaidDiagram({
     };
   }, [svg, dark]);
 
+  const steps = useMemo(() => (svg ? stepsIn(svg) : []), [svg]);
+  const source = <pre className="overflow-x-auto p-3 text-xs"><code>{code}</code></pre>;
+
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-border">
       <div className="flex h-10 items-center gap-2 border-b border-border bg-muted/35 px-3">
@@ -66,6 +71,17 @@ export function MermaidDiagram({
         <span className="min-w-0 flex-1 truncate text-xs font-medium">
           {failed && !svg ? "Diagram couldn’t be drawn" : "Diagram"}
         </span>
+        {svg && (
+          <button
+            type="button"
+            aria-label={asText ? "Show the diagram" : "Show as text"}
+            title={asText ? "Show the diagram" : "Show as text"}
+            onClick={() => setAsText((current) => !current)}
+            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            {asText ? <IconSitemap size={14} /> : <IconAlignLeft size={14} />}
+          </button>
+        )}
         <button
           type="button"
           aria-label="Copy diagram source"
@@ -89,13 +105,23 @@ export function MermaidDiagram({
           </button>
         )}
       </div>
-      {svg ? (
+      {svg && asText ? (
+        steps.length ? (
+          <ul className="list-disc space-y-1 py-3 pr-4 pl-8 text-[13px]/5 wrap-anywhere">
+            {steps.map((step, index) => (
+              <li key={index}>{step}</li>
+            ))}
+          </ul>
+        ) : (
+          source
+        )
+      ) : svg ? (
         <div
           className="flex justify-center overflow-x-auto p-4 [&_svg]:h-auto [&_svg]:max-w-full"
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       ) : failed ? (
-        <pre className="overflow-x-auto p-3 text-xs"><code>{code}</code></pre>
+        source
       ) : (
         <div className="h-28 animate-pulse bg-muted/40" />
       )}

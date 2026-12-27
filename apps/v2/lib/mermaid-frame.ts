@@ -127,6 +127,11 @@ export type MermaidLike = {
   render(id: string, code: string): Promise<{ svg: string }>;
 };
 
+/** The parsed diagram, which only mermaid-runtime/frame.ts reads. */
+export type MermaidWithDiagrams = MermaidLike & {
+  mermaidAPI: { getDiagramFromText(code: string): Promise<{ type: string; db: unknown }> };
+};
+
 /** Draws one request at a time (Mermaid keeps global state while it renders)
  *  and answers null for anything that doesn't parse or throws. */
 export function createFrameRenderer(
