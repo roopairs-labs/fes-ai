@@ -112,6 +112,7 @@ import type * as inference_mutationQueue from "../inference/mutationQueue.js";
 import type * as inference_openMeteo from "../inference/openMeteo.js";
 import type * as inference_reactArtifact from "../inference/reactArtifact.js";
 import type * as inference_reasoningReplay from "../inference/reasoningReplay.js";
+import type * as inference_replyAttempt from "../inference/replyAttempt.js";
 import type * as inference_replyRepair from "../inference/replyRepair.js";
 import type * as inference_search from "../inference/search.js";
 import type * as inference_settleFailedTurn from "../inference/settleFailedTurn.js";
@@ -350,6 +351,7 @@ declare const fullApi: ApiFromModules<{
   "inference/openMeteo": typeof inference_openMeteo;
   "inference/reactArtifact": typeof inference_reactArtifact;
   "inference/reasoningReplay": typeof inference_reasoningReplay;
+  "inference/replyAttempt": typeof inference_replyAttempt;
   "inference/replyRepair": typeof inference_replyRepair;
   "inference/search": typeof inference_search;
   "inference/settleFailedTurn": typeof inference_settleFailedTurn;
