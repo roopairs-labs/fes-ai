@@ -11,7 +11,7 @@ const DAY = 24 * 60 * 60 * 1000;
 export const membership = defineArea({
   files: [
     "membership/access", "membership/admin", "membership/guard", "membership/invites", "membership/members",
-    "membership/workspaceSettings",
+    "membership/workspaceSettings", "membership/accountEvents",
   ],
 
   async seed(ctx, { company, tag, workspaceId, member, me }) {
@@ -84,6 +84,7 @@ export const membership = defineArea({
 
   exempt: {
     "membership/members:bootstrapOwner": "Internal. It seats people on the platform admin list, in the platform workspace only.",
+    "membership/accountEvents:appointOwner": "Internal. An operator runs it by hand, and it refuses while the workspace has an owner.",
     "membership/access:requestAccess": "Names no workspace. It files a request under the caller's own verified email.",
     "membership/invites:preview": "Made for people outside the workspace: whoever holds the link sees what it is for.",
     "membership/invites:accept": "Made for people outside the workspace. inviteLinks.test.ts shows it never moves anyone between two.",
