@@ -175,27 +175,35 @@ describe("decideFreeCap", () => {
   const limits = { dailyLimit: 3, globalDailyLimit: 10 };
 
   test("under both caps passes", () => {
-    expect(decideFreeCap({ userUsed: 2, globalUsed: 9, ...limits })).toEqual({
+    expect(decideFreeCap({ pool: { members: 1, used: 2 }, globalUsed: 9, ...limits })).toEqual({
       ok: true,
     });
   });
 
   test("the user's own cap names the user", () => {
-    expect(decideFreeCap({ userUsed: 3, globalUsed: 0, ...limits })).toEqual({
+    expect(decideFreeCap({ pool: { members: 1, used: 3 }, globalUsed: 0, ...limits })).toEqual({
       ok: false,
       reason: "user",
     });
   });
 
+  test("a workspace shares what its members bring, and its cap names it", () => {
+    const pool = { members: 4, used: 11 };
+    expect(decideFreeCap({ pool, globalUsed: 0, ...limits })).toEqual({ ok: true });
+    expect(
+      decideFreeCap({ pool: { ...pool, used: 12 }, globalUsed: 0, ...limits }),
+    ).toEqual({ ok: false, reason: "workspace" });
+  });
+
   test("the global cap stops someone who still has messages left", () => {
-    expect(decideFreeCap({ userUsed: 0, globalUsed: 10, ...limits })).toEqual({
+    expect(decideFreeCap({ pool: { members: 1, used: 0 }, globalUsed: 10, ...limits })).toEqual({
       ok: false,
       reason: "global",
     });
   });
 
   test("both hit: the user's own cap wins, it says when it resets", () => {
-    expect(decideFreeCap({ userUsed: 3, globalUsed: 10, ...limits })).toEqual({
+    expect(decideFreeCap({ pool: { members: 1, used: 3 }, globalUsed: 10, ...limits })).toEqual({
       ok: false,
       reason: "user",
     });
@@ -212,5 +220,6 @@ describe("utcDay", () => {
 
 test("sentinel format", () => {
   expect(freeCapSentinel("user")).toBe("__FREE_CAP__:user");
+  expect(freeCapSentinel("workspace")).toBe("__FREE_CAP__:workspace");
   expect(freeCapSentinel("global")).toBe("__FREE_CAP__:global");
 });
