@@ -4,6 +4,7 @@ import { httpAction as publicHttpAction } from "../_generated/server";
 import { isAccessDenial } from "../membership/accessGate";
 import { callbackHtml } from "../mcpOAuthFlow";
 import { callbackVerifierEnabled, requireComposioClient } from "./composioApi";
+import { connectorErrorText, SIGN_IN_NOT_FINISHED } from "./errors";
 import { currentInstall } from "./rows";
 import {
   checkCallback,
@@ -111,7 +112,7 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
     const sameToolkit = !account.toolkit || account.toolkit === install.toolkit;
     if (account.status !== "ACTIVE" || !sameToolkit) {
       const error = sameToolkit
-        ? "The sign-in didn't finish. Try connecting again."
+        ? SIGN_IN_NOT_FINISHED
         : "This connect link doesn't match a pending connection.";
       if (statusFromAccount(account.status) === "error" || !sameToolkit) {
         await ctx.runMutation(internal.connectors.rows.markError, {
@@ -163,11 +164,7 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
       await queueCleanup();
       return respond({ ok: false, error: ACCESS_ENDED });
     }
-    return respond({
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Couldn't verify the sign-in.",
-    });
+    return respond({ ok: false, error: connectorErrorText(error, SIGN_IN_NOT_FINISHED) });
   }
 });
 
