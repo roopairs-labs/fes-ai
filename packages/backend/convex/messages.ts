@@ -1171,10 +1171,9 @@ export const updateAssistantMessage = mutationGeneric({
         ? { phases: message.phases.filter((phase: MessagePhase) => !isUnpaintedPicture(phase)) }
         : {}),
     });
-    // An approved action this run hadn't started yet doesn't run.
-    if (message.streamId) {
-      await voidUnusedContinuation(ctx, threadId, { streamId: message.streamId });
-    }
+    // An approved action this run hadn't started yet doesn't run, and neither
+    // does one this reply asked for that was waiting for it to end.
+    await voidUnusedContinuation(ctx, threadId, { streamId: message.streamId, assistantId: messageId });
     await ctx.db.patch(threadId, {
       updatedAt: now,
     });

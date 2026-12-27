@@ -375,18 +375,32 @@ const SENDS_AN_EMAIL: Turn = {
   ends: "complete",
 };
 
+/** A chat where Bob has just asked for an email. Its reply will ask him to
+ *  approve it; that turn has not started yet. */
+async function asking() {
+  const chat = await sent(SENDS_AN_EMAIL);
+  const now = Date.now();
+  await chat.t.run((ctx) =>
+    ctx.db.insert("mcpServers", { userId: "bob", name: "Gmail", url: MAIL_URL, enabled: true, createdAt: now, updatedAt: now }),
+  );
+  return chat;
+}
+
+/** Bob approves the email. False when its card isn't up yet. */
+async function approve({ t }: Chat) {
+  const row = await t.run((ctx) => ctx.db.query("agentApprovals").first());
+  if (!row) return false;
+  await t.withIdentity(BOB).mutation(api.agentApprovals.decideApproval, { approvalId: row._id, decision: "approved" });
+  return true;
+}
+
 /** A chat where Bob has just approved an email. Its reply is the one that
  *  sends it; that turn has not started yet. */
 async function approved() {
-  const asked = await sent(SENDS_AN_EMAIL);
+  const asked = await asking();
   const { t, threadId } = asked;
-  const now = Date.now();
-  await t.run((ctx) =>
-    ctx.db.insert("mcpServers", { userId: "bob", name: "Gmail", url: MAIL_URL, enabled: true, createdAt: now, updatedAt: now }),
-  );
   await settle(t);
-  const approvalId = (await t.run((ctx) => ctx.db.query("agentApprovals").first()))!._id;
-  await t.withIdentity(BOB).mutation(api.agentApprovals.decideApproval, { approvalId, decision: "approved" });
+  expect(await approve(asked)).toBe(true);
   const reply = await t.run((ctx) =>
     ctx.db
       .query("messages")
@@ -399,8 +413,7 @@ async function approved() {
 
 describe("an email the person approved", () => {
   /** The card's last word on the email. */
-  const outcome = async ({ asked }: Awaited<ReturnType<typeof approved>>) =>
-    (await replyOf(asked)).phases?.find((phase) => phase.kind === "approval")?.outcome;
+  const outcome = async (asked: Chat) => (await replyOf(asked)).phases?.find((phase) => phase.kind === "approval")?.outcome;
 
   test("doesn't go out once Stop is pressed", async () => {
     let stop!: Awaited<ReturnType<typeof pressStop>>;
@@ -414,7 +427,7 @@ describe("an email the person approved", () => {
       },
       async (chat, when) => {
         if (chat.emails.length > sentBefore) lost.push(`${when}: the email went out`);
-        const card = await outcome(chat);
+        const card = await outcome(chat.asked);
         if (card !== (sentBefore ? "executed" : "cancelled")) lost.push(`${when}: the card says ${card}`);
         const end = await replyOf(chat);
         const wrong = stop.reply.status === "complete" ? end.status !== "complete" && "changed a finished reply" : whatCameBack(end, stop);
@@ -423,7 +436,45 @@ describe("an email the person approved", () => {
     );
     expect(lost).toEqual([]);
     expect(undisturbed.emails).toHaveLength(1);
-    expect(await outcome(undisturbed)).toBe("executed");
+    expect(await outcome(undisturbed.asked)).toBe("executed");
+  }, 60_000);
+
+  test("doesn't go out when Stop ends the reply that asked for it", async () => {
+    let stop: Awaited<ReturnType<typeof pressStop>> | undefined;
+    let held = 0;
+    const lost: string[] = [];
+    await atEveryWrite(
+      async () => {
+        stop = undefined;
+        return await asking();
+      },
+      async (chat) => {
+        if (await approve(chat)) stop = await pressStop(chat);
+      },
+      async (chat, when) => {
+        if (!stop) return;
+        // Pressed once that reply had ended: the email is another reply's.
+        const tooLate = stop.reply.status === "complete";
+        if (!tooLate) held += 1;
+        if (chat.emails.length !== (tooLate ? 1 : 0)) lost.push(`${when}: ${chat.emails.length} emails went out`);
+        const card = await outcome(chat);
+        if (card !== (tooLate ? "executed" : "cancelled")) lost.push(`${when}: the card says ${card}`);
+      },
+    );
+    expect(lost).toEqual([]);
+    expect(held, "times Stop held the email back").toBeGreaterThan(0);
+  }, 60_000);
+
+  test("still goes out when Stop ends another reply", async () => {
+    const chat = await asking();
+    await settle(chat.t);
+    const { threadId } = chat;
+    const later = await chat.t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { threadId, content: "and the freezer?" });
+    expect(await approve(chat)).toBe(true);
+    await pressStop({ ...chat, assistantId: later.assistantId });
+    await settle(chat.t);
+    expect(chat.emails).toHaveLength(1);
+    expect(await outcome(chat)).toBe("executed");
   }, 60_000);
 
   test("isn't sent by either turn after Stop and Try again", async () => {
