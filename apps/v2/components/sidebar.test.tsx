@@ -4,19 +4,20 @@ import { afterAll, expect, mock, test } from "bun:test";
 import type { ComponentProps, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import type { ModuleFlags } from "@/lib/module-preferences";
+import { ALL_MODULES, type ModuleFlags } from "@/lib/module-preferences";
 import type { SidebarRow } from "./sidebar-row";
 
-/* Which module rows the desktop rail draws and where each one goes. The rail
-   runs for real; its data hooks and the panels around the rows are stood in
-   for, and only while this file's tests run. */
+/* Which module rows the desktop rail draws, where each one goes and which one
+   says "you are here". The rail runs for real; its data hooks and the panels
+   around the rows are stood in for, and only while this file's tests run. */
 
 let active = true;
+let page = "";
 let nav: ModuleFlags & { team: boolean };
 let rows: ComponentProps<typeof SidebarRow>[] = [];
 const opened: string[] = [];
 const view = new Proxy({}, {
-  get: (_, name: string) => (name.startsWith("open") ? () => opened.push(name) : false),
+  get: (_, name: string) => (name.startsWith("open") ? () => opened.push(name) : name === `${page}Open`),
 });
 
 /** Swaps some of a module's exports while this file runs, then hands back the real ones. */
@@ -59,9 +60,18 @@ test("the rail shows only the modules a member has, and each opens its own page"
   const always = [["Integrations", "openIntegrations"], ["Agents", "openAgents"]];
   const team = ["Team", "openTeam"];
   const orders = ["Orders", "openOrders"];
-  const requests = ["Requests", "openRequests"];
+  const requests = ["Service requests", "openRequests"];
   expect(rail({ orders: true, requests: true })).toEqual([...always, orders, requests, team]);
   expect(rail({ orders: false, requests: true })).toEqual([...always, requests, team]);
   expect(rail({ orders: true, requests: false })).toEqual([...always, orders, team]);
   expect(rail({ orders: false, requests: false })).toEqual([...always, team]);
+});
+
+test("a row lights up on the page it opens, and on no other", () => {
+  for (const [label, opens] of rail(ALL_MODULES)) {
+    page = opens!.replace("open", "").toLowerCase();
+    rail(ALL_MODULES);
+    expect([page, ...rows.filter((row) => row.active).map((row) => row.label)]).toEqual([page, label!]);
+  }
+  page = "";
 });

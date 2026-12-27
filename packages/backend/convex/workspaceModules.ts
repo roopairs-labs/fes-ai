@@ -12,6 +12,7 @@ import {
   type Role,
 } from "./membership/guard";
 import { roleValidator } from "./membership/validators";
+import { recordWorkspaceEvent } from "./workspaceEvents/record";
 import {
   ALL_MODULES,
   MODULE_KEYS,
@@ -73,7 +74,7 @@ export async function requireModule(
   throw new ConvexError({
     code: "MODULE_DISABLED",
     module,
-    message: `${MODULES[module].label} is turned off for you in this workspace. Ask a workspace admin to turn it on.`,
+    message: `Your access to ${MODULES[module].label} is turned off in this workspace. Ask a workspace admin to turn it on.`,
   });
 }
 
@@ -194,6 +195,9 @@ export const setMember = existingSeatMutation({
         ...next,
         updatedBy: userId,
         updatedAt: change.updatedAt,
+      });
+      await recordWorkspaceEvent(ctx, seat, {
+        kind: "module_switched", userId: target.userId, module: args.module, on: args.enabled,
       });
     }
     return { workspaceId: seat.workspaceId, userId: target.userId, ...next };
