@@ -77,6 +77,11 @@ test("with nothing left to confirm, every note stays in view", () => {
   expect(notesUnder(known, [])).toEqual({ inView: "", inside: "" });
 });
 
+test("a note written for whoever called the directory reads as one for a person", () => {
+  const { inView } = notesUnder([card({})], ["12 more within 100 mi; raise limit to see them."]);
+  expect(inView).toBe("Call first to confirm their hours. 12 more within 100 miles. Ask to see them.");
+});
+
 test("an empty list keeps its notes and doesn't say to call", () => {
   const none = "No Parts Suppliers within 50 mi of 94539.";
   expect(notesUnder([], [none])).toEqual({ inView: none, inside: "" });
