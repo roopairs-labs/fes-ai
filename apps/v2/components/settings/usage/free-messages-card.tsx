@@ -44,7 +44,7 @@ export function FreeMessagesCard() {
         ) : (
           <Statement
             title="Your own OpenRouter key"
-            body="Replies run on your own key, added in Settings > Models. There's no daily limit from FES AI, and OpenRouter charges you for them."
+            body="Replies run on the key you add in Settings > Models. There's no daily limit from FES AI, and OpenRouter charges you for them."
           />
         )}
       </div>

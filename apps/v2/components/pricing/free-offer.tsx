@@ -45,7 +45,7 @@ function freeFacts(perDay: PublicOffer["freeMessagesPerDay"]) {
     ...facts,
     {
       icon: IconPaperclip,
-      label: `Files up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB each`,
+      label: `Photos and PDFs up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB each`,
     },
   ];
 }

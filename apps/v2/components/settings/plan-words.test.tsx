@@ -120,7 +120,7 @@ describe("billing off", () => {
   test("Usage with free messages turned off points to your own key", () => {
     status = { ...ON_FREE, dailyLimit: 0, used: 0, remaining: 0 };
     const usage = words(<UsageSection />);
-    expect(usage).toContain("added in Settings > Models");
+    expect(usage).toContain("Replies run on the key you add in Settings > Models.");
     expect(usage).not.toMatch(/0 of 0|free messages/i);
   });
 
