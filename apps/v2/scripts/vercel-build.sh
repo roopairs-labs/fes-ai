@@ -19,9 +19,13 @@ if [ -n "${CONVEX_DEPLOY_KEY:-}" ]; then
   # backfills and deletions, so nothing here guards large indexes any more.
   # Large index changes must be staged (`staged: true`) so they backfill in
   # the background; an unstaged one blocks this deploy until it is built.
-  exec bunx convex deploy -y --skip-large-indexes-check \
+  # Convex prints a document that doesn't match the schema. deploy.yml copies
+  # this output into a public log, so what the document holds is left out.
+  bunx convex deploy -y --skip-large-indexes-check \
     --cmd "cd ../../apps/v2 && bun run build" \
-    --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL
+    --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL 2>&1 |
+    node ../../apps/v2/scripts/hide-stored-documents.mjs
+  exit
 fi
 
 if [ "${VERCEL_ENV:-}" = "production" ]; then

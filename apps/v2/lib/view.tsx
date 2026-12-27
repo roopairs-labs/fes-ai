@@ -32,7 +32,7 @@ export function useView() {
   const segment = settingsOpen ? (pathname.split("/")[2] ?? "") : "";
   const section: SettingsSection = isSettingsSection(segment)
     ? segment
-    : "general";
+    : "preferences";
 
   /* The integrations store rides the same page slide as settings — it's
      the content pane's other "away from chats" face. */
@@ -61,7 +61,7 @@ export function useView() {
   const threadId =
     threadSegment && !threadSegment.includes("/") ? threadSegment : null;
 
-  const openSettings = useCallback((target: SettingsSection = "general") => {
+  const openSettings = useCallback((target: SettingsSection = "preferences") => {
     window.history.pushState(null, "", settingsPath(target));
   }, []);
 

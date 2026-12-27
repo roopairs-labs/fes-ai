@@ -2,7 +2,6 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
 
-import { reviewQty } from "./store-search";
 import {
   findPurchaseRequests,
   ordersHref,
@@ -167,7 +166,7 @@ describe("parts specifications are not order quantities", () => {
     "order 3–5 of these", "qty: 2.5", "order 3 to 5 of these", "buy $25 of these",
   ]) {
     test(phrase, () => {
-      expect(reviewQty(parseQuantity(phrase))).toBe(1);
+      expect(parseQuantity(phrase) ?? 1).toBe(1);
       const [request] = findPurchaseRequests(`${phrase} ${HD}`);
       if (request) expect(request.qty).toBe(1);
     });
@@ -176,7 +175,7 @@ describe("parts specifications are not order quantities", () => {
   for (const rating of ["12V-battery", "12 V-battery", "100W/120V bulb", "100 W/120 V bulb", "100 W / 120 V bulb"]) {
     test(`electrical rating: ${rating}`, () => {
       const phrase = `buy ${rating}`;
-      expect(reviewQty(parseQuantity(phrase))).toBe(1);
+      expect(parseQuantity(phrase) ?? 1).toBe(1);
       expect(findPurchaseRequests(`${phrase} ${HD}`)[0].qty).toBe(1);
       expect(findPurchaseRequests(`buy 3 of these ${rating} ${HD}`)[0].qty).toBe(3);
     });
