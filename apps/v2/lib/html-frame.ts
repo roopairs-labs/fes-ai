@@ -106,12 +106,14 @@ code, pre { font-family: var(--whirl-font-mono); }
    ('whirl-html-app') and pins html+body to that stage's height.
 
    Detection: a <canvas> anywhere, viewport units / full-height styles on
-   the document's own elements, or the loop's signature itself — reports
-   that stay a constant hair above a growing viewport. Harmless in the
-   side panel (already a fixed stage; messages are ignored). */
+   the document's own elements, or the loop's signature itself — a document
+   that grows with the viewport and stays a constant hair above it. (The
+   card reaches its height over a few frames, so the viewport also grows
+   under ordinary content, which keeps its height.) Harmless in the side
+   panel (already a fixed stage; messages are ignored). */
 const FRAME_AGENT = `(function(){
   var appMode = false;
-  var creep = 0, lastVh = 0, lastDelta = -1;
+  var creep = 0, lastVh = 0, lastDelta = -1, lastH = 0;
   function goApp(){
     if (appMode) return;
     appMode = true;
@@ -139,13 +141,14 @@ const FRAME_AGENT = `(function(){
       if (appMode) return;
       var h = Math.ceil(document.documentElement.getBoundingClientRect().height);
       var d = h - window.innerHeight;
-      if (d > 0 && d <= 64 && window.innerHeight > lastVh && Math.abs(d - lastDelta) <= 2) {
+      if (d > 0 && d <= 64 && h > lastH && window.innerHeight > lastVh && Math.abs(d - lastDelta) <= 2) {
         creep++;
         if (creep >= 3) { goApp(); return; }
       } else {
         creep = 0;
       }
       lastDelta = d;
+      lastH = h;
       lastVh = Math.max(lastVh, window.innerHeight);
       parent.postMessage({ type: 'whirl-html-height', height: h }, '*');
     } catch (e) {}

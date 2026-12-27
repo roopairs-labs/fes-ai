@@ -31,6 +31,7 @@ export const storeSearch = defineArea({
   // No store can be reached from here, so a search that is let through says so.
   cases: (on) => [
     on.action(api.storeSearch.products, () => ({ term: TERM, store: "homedepot" }), { acmeIsRefused: "Store search is unavailable" }),
+    on.action(api.storeSearch.everyStore, () => ({ term: TERM }), { acmeIsRefused: "None of the stores answered" }),
     on.action(api.storeSearch.fromCard, (side) => ({ messageId: side.reply, waitingFor: side.waitingFor, term: TERM }), {
       acmeIsRefused: "None of the stores answered",
     }),
@@ -50,6 +51,6 @@ export const storeSearch = defineArea({
   ],
 
   exempt: {
-    "storeSearch:takeSearch": "Internal. products passes its own caller.",
+    "storeSearch:takeSearch": "Internal. everyStore and products pass their own caller.",
   },
 });
