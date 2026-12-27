@@ -69,16 +69,21 @@ test("a formula that begins a list item stays in it", () => {
 });
 
 test("a formula in a list item is still there after a save", () => {
-  const formula = { type: "inlineMath", attrs: { latex: "Q\n+ b" } };
-  const item = { type: "listItem", content: [{ type: "paragraph", content: [formula] }] };
+  const saved = (latex: string) => {
+    const formula = { type: "inlineMath", attrs: { latex } };
+    const words = [{ type: "hardBreak" }, { type: "text", text: "where Q is heat" }];
+    const item = { type: "listItem", content: [{ type: "paragraph", content: [formula, ...words] }] };
+    return getMarkdown(editorWith({ type: "orderedList", attrs: { tight: true }, content: [item] }));
+  };
 
-  const saved = getMarkdown(editorWith({ type: "orderedList", attrs: { tight: true }, content: [item] }));
-  expect(opened(saved)).toBe("<ol><li>[Q\n+ b]</li></ol>");
+  expect(opened(saved("Q\n+ b"))).toBe("<ol><li>[Q + b]<br>where Q is heat</li></ol>");
+  expect(opened(saved("Q % heat\n= b"))).toBe("<ol><li>[Q % heat\n= b]<br>where Q is heat</li></ol>");
 });
 
 test("a formula after Shift+Enter stays in its paragraph", () => {
   expect(opened("The load is\\\n$$x$$ here")).toBe("<p>The load is<br>[x] here</p>");
   expect(opened("The load is\\\n$$x$$")).toBe("<p>The load is<br>[x]</p>");
+  expect(opened("The load is\\\n$$x\n+ y$$")).toContain("[[x\n+ y]]");
 });
 
 test("a formula that never closes is text, and the next one is still a formula", () => {

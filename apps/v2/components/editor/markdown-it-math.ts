@@ -75,7 +75,7 @@ function mathBlock(
   let firstLine = state.src.slice(pos, max);
   if (hasEarlierDollars(firstLine)) return false;
   // Shift+Enter saves as a `\` at the end of the line, and the paragraph goes on.
-  if (startLine > 0 && firstLine.trim() && state.src[state.eMarks[startLine - 1] - 1] === "\\") return false;
+  if (startLine > 0 && firstLine.trim().endsWith("$$") && state.src[state.eMarks[startLine - 1] - 1] === "\\") return false;
   if (silent) return true;
 
   let found = false;
