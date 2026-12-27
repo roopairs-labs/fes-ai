@@ -2680,6 +2680,7 @@ export async function runAssistantTurn(
                 runMutation(internal.documents.applyDocumentEdits, {
                   documentId,
                   userId: customerId,
+                  threadId: requestInfo.threadId,
                   edits,
                 }),
               onResult: persistDocument,
@@ -2740,6 +2741,7 @@ export async function runAssistantTurn(
                       runMutation(internal.html.applyHtmlEdits, {
                         htmlId,
                         userId: customerId,
+                        threadId: requestInfo.threadId,
                         edits,
                       }),
                     onResult: async (payload) => {
