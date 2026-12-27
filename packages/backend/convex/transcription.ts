@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { type ActionCtx } from "./_generated/server";
 import { AI_COST_FEATURE_ID } from "./inference/billing";
+import { mayRunFreeJob } from "./freeTier/jobs";
 import { chargeUsage } from "./usageLedger";
 import { rejectedKeyProblem } from "./modelKeys/rejection";
 import {
@@ -76,6 +77,14 @@ function transcriptionFailureMessage(
   return "Voice input couldn't transcribe that. Try again?";
 }
 
+/* MODEL_KEY, because the way out is Settings > Models: the composer offers
+   that button instead of Try again (apps/v2/lib/model-key.ts). */
+const VOICE_LIMIT = {
+  code: "MODEL_KEY",
+  message:
+    "You've reached today's limit for voice input. Add your own OpenRouter key in Settings > Models, or try again tomorrow.",
+};
+
 /** Turn a recorded clip into text. The clip is deleted either way — a
  * dictation is a keystroke, not an attachment, and nothing should outlive the
  * words it became. */
@@ -109,6 +118,13 @@ export const transcribe = action({
           "That recording was too long to transcribe. Try a shorter one.",
         );
       }
+
+      const allowed = await mayRunFreeJob(ctx, {
+        userId: identity.subject,
+        job: "voice",
+        keySource: openRouterKey.source,
+      });
+      if (!allowed) throw new ConvexError(VOICE_LIMIT);
 
       /* Re-wrap rather than forwarding the storage handle straight into the
          multipart body. The blob that comes back out of storage carries
@@ -218,7 +234,8 @@ async function billTranscription({
   );
   await chargeUsage(ctx, {
     customerId: userId,
-    idempotencyKey: `transcription:${clip}`,
+    // One key per request: the same clip sent again is paid for again.
+    idempotencyKey: `transcription:${clip}:${crypto.randomUUID()}`,
     feature: AI_COST_FEATURE_ID,
     amount: cost * (multiplierEvent?.multiplier ?? 1),
     source: "transcription",

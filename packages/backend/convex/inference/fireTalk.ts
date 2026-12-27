@@ -43,6 +43,10 @@ const HARMLESS = [
   /\bput(?:ting)? out fires\b|\bapagando fuegos\b|\bwhere there'?s smoke\b.*|\bsmoke on the water\b/g,
   /\b(?:we|they|team|crew|staff|sales|business|wings?|burgers?|tacos?|menu|specials?|orders?|reviews?)(?:'re| are| is| was| were)? (?:so |literally |absolutely |straight )*on fire\b(?! (?:in|on|at|from|behind|under|inside)\b)|\bon fire (?:tonight|today|lately|this week)\b/g,
   /(?<!\bthere )\b(?:is|are|was|were|esta|estan|quedo|quedaron) (?:so |straight |pure |absolute |absolutely |actual )?(?:fire|fuego)\b(?! (?:in|on|at|from|behind|under|inside|near|by|coming|everywhere|en|del?|atras|detras)\b)/g,
+  // An arm "on fire" from a cleaner, or a mouth from a hot pepper. Those need water, not an exit.
+  /(?:^|[.,;!?] |\b(?:my|his|her|their|our|your|both|and|\w+'s) (?:\w+ )?)(?:eyes?|hands?|fingers?|arms?|wrists?|skin|face|mouth|tongue|lips|nose|throat|lungs?|stomach|legs?|knees?|foot|feet)(?: (?:is|are|was|were|feels?|felt|still|just|really|so|all|literally|like|its|it's|they're))+ (?:on fire|in flames|smoking)\b|\b(?:my|his|her) (?:\w+ )?(?:back|chest)(?: (?:is|feels?|still|just|really|so|literally|like|its|it's))+ on fire\b/g,
+  /\b(?:on|in|into|onto|all over) (?:my|his|her|their|the cook's|the chef's) (?:\w+ )?(?:eyes?|hands?|fingers?|arms?|wrists?|skin|face|mouth|nose|legs?|foot|feet)\b[^.?!]{0,20}\b(?:it|they)(?:'?s|'?re| is| are| feels?)(?: \w+)? (?:on fire|smoking)\b/g,
+  /\b(?:burn\w*|hurt\w*|sting\w*|itch\w*) (?:[\w']+ ){0,4}like fire\b|\b(?:ojos?|manos?|brazos?|piel|cara|boca|garganta|lengua)(?: \w+){0,2} en (?:llamas|fuego)\b/g,
   // Smoked food, places to smoke, people who smoke, and what copes with smoke.
   /\bsmokers?\b|\bsmoke[- ]?(?:houses?|stacks?|box(?:es)?|shops?|shack|joint|rings?|flavou?r\w*|taste|stains?|residue|tests?|machine|screen|breaks?|points?|tubes?|guns?|bombs?|bubbles?|eaters?|hoods?|infus\w*|free|season)\b/g,
   /\b(?:liquid|hickory|mesquite|apple ?wood|oak|cherry|pecan|wood|cold|cigar\w*|tobacco|blue) smok(?:e|ed|ing)\b|\b(?:no|non|quit|quitting)[- ]smoking\b/g,
@@ -198,7 +202,7 @@ const HABIT =
   /\b(?:every|each time|whenever|when (?:(?:we|i|it|they|you) (?!\w+ed\b|went|came|got|ran|lit|hit|put|set)|the (?!fire))|cada|cuando|siempre)\b/;
 /** A question about fires, or one that is over or somewhere else. */
 const NOT_HERE = any(
-  /\bhow (?!do (?:i|we) (?:put|stop|kill|get|fight|control)\b)|\bwhat (?:kind|temp\w*|puts?|to do (?:for|in|about))\b|\b(?:good|best|used|work\w*|safe) (?:for|on)\b|\bis it (?:true|ok|okay|safe|bad|normal)\b|\bnever\b|\bcan (?:a|an|the|you|my|our|it)\b|\bwildfires?\b|\b(?:burn|break)[- ]?in\b|\bfirst (?:time|use)\b|\bcomo (?!apag|par|control)/,
+  /\bhow (?!do (?:i|we) (?:put|stop|kill|get|fight|control)\b)|\bwhat (?:kind|temp\w*|puts?|to do (?:for|in|about))\b|\b(?:good|best|used|work\w*|safe) (?:for|on)\b|\bis it (?:true|ok|okay|safe|bad|normal)\b|\bnever\b|\bcan (?:a|an|the|you|my|our|it)\b|\bwildfires?\b|\b(?:burn|break)[- ]?in\b|\bfirst (?:time|use)\b|\bcomo (?!(?:l[oa]s? )?(?:apag|par|control))/,
   /\b(?:was|were|(?<!just )had|used to|earlier|yesterday|last|(?:hours?|days?|weeks?|months?|years?|while) ago|this morning|the other day|(?:mon|tues|wednes|thurs|fri|satur|sun)day|stopped|gone|went away|no longer|(?:is|its|it'?s|'s) out|out now|(?<!\b(?:to|do i|do we|can i|can we|should i|can'?t|cannot|could|couldn'?t) )put (?:it|the fire|out)|got it out|cleared|after the (?:fire|smoke)|breathed|inhaled|next door|neighbou?rs?|think i saw|said (?:they|he|she|it) (?:saw|was|were))\b|'s out\b/,
   /\b(?:ayer|anoche|hace (?!(?:\w+ )?(?:minutos?|segundos?|min|poco|rato|ratito|momento)\b)|pasad[oa]|antes|despues|salia|echaba|habia|hubo|tuvimos|tuve|apagamos|se apago|paro|vecinos?|en la manana|esta manana|ya vin(?:o|ieron))\b/,
 );

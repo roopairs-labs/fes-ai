@@ -48,6 +48,10 @@ export type StoredMcpServer = {
   };
 };
 
+/** A connected server that was left out of one use: its sign-in has expired, or
+ *  couldn't be renewed this time. */
+export type SkippedMcpServer = { name: string; signIn: "expired" | "not-renewed" };
+
 /**
  * Resolve every server that can actually be reached right now. A server whose
  * grant is missing, or whose refresh fails, drops out rather than throwing:
@@ -65,6 +69,7 @@ export async function resolveMcpServerConfigs(
   {
     persistRefreshedTokens,
     onAuthExpired,
+    onSkipped,
     fetch: tokenFetch,
     signal,
   }: {
@@ -93,6 +98,9 @@ export async function resolveMcpServerConfigs(
       expectedRefreshTokenCipher?: string;
       expectedServerRevision?: string;
     }) => Promise<void>;
+    /** Names each connected server that is left out, and why, so a caller
+     *  doesn't take it for one that isn't connected. */
+    onSkipped?: (server: SkippedMcpServer) => void;
     /** Sends an OAuth refresh: the user's gated fetch (membership/accessGate
      *  gatedFetch), so a removed member's grant is never refreshed. A denial
      *  (or an abort) throws out of this call instead of reading as an
@@ -154,6 +162,7 @@ export async function resolveMcpServerConfigs(
               reason: "Sign-in expired. Reconnect to keep using this.",
               ...(server.revision ? { expectedServerRevision: server.revision } : {}),
             });
+            onSkipped?.({ name: server.name, signIn: "expired" });
             return null;
           }
           return {
@@ -179,6 +188,7 @@ export async function resolveMcpServerConfigs(
                 : {}),
               ...(server.revision ? { expectedServerRevision: server.revision } : {}),
             });
+            onSkipped?.({ name: server.name, signIn: "expired" });
             return null;
           }
           // Everything else says nothing about the grant: a refresh lost in
@@ -194,6 +204,7 @@ export async function resolveMcpServerConfigs(
               }`,
             );
           }
+          onSkipped?.({ name: server.name, signIn: "not-renewed" });
           return null;
         }
       }

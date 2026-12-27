@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { useUser } from "@clerk/nextjs";
 import { IconChevronUp, IconLogin2 } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCustomer } from "@/lib/billing";
 import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { useCachedPlan, type PlanSummary } from "@/lib/plan-cache";
 import { PlanBadge } from "./plan-badge";

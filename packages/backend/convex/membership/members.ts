@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
-import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import {
   appError,
   displayEmailFor,
@@ -17,6 +17,7 @@ import {
 } from "./guard";
 import { deactivateTeamMembershipsFor } from "../sharing/teams";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
+import { sentAtOf } from "./invites";
 import { PERMISSIONS } from "./permissions";
 import { roleValidator } from "./validators";
 
@@ -29,7 +30,7 @@ import { roleValidator } from "./validators";
  *  use it with. With a role, only people who hold it count. Reads active seats
  *  directly, so removed rows can't hide anyone behind a read limit. */
 async function hasPeople(
-  ctx: MutationCtx,
+  ctx: QueryCtx | MutationCtx,
   workspaceId: Id<"workspaces">,
   { role, except }: { role?: Role; except?: Id<"memberships"> },
 ): Promise<boolean> {
@@ -44,11 +45,18 @@ async function hasPeople(
 }
 
 /** Whether the workspace has an owner who can run it, not counting `except`. */
-export const hasOwner = (ctx: MutationCtx, workspaceId: Id<"workspaces">, except?: Id<"memberships">) =>
-  hasPeople(ctx, workspaceId, { role: "owner", except });
+export const hasOwner = (
+  ctx: QueryCtx | MutationCtx,
+  workspaceId: Id<"workspaces">,
+  except?: Id<"memberships">,
+) => hasPeople(ctx, workspaceId, { role: "owner", except });
 
 // A link issued before removal or a downgrade must not restore the old role.
-async function revokeOutstanding(ctx: MutationCtx, target: Doc<"memberships">) {
+async function revokeOutstanding(
+  ctx: MutationCtx,
+  target: Doc<"memberships">,
+  { accountDeleted = false } = {},
+) {
   const now = Date.now();
   const identity = await ctx.db.query("clerkUsers")
     .withIndex("by_subject", (q) => q.eq("subject", target.userId)).first();
@@ -64,15 +72,21 @@ async function revokeOutstanding(ctx: MutationCtx, target: Doc<"memberships">) {
     );
     for await (const invite of open) {
       // Sent after the account was deleted, so it's for whoever has the address now.
-      if (identity?.deleted && invite.createdAt > identity.eventAt) continue;
+      if (accountDeleted && identity && sentAtOf(invite) > identity.eventAt) continue;
       await ctx.db.patch(invite._id, { revokedAt: now });
     }
   }
 }
 
-/** Ends a seat and what was granted with it. What the person made stays. */
-export async function endSeat(ctx: MutationCtx, seat: Doc<"memberships">, endedBy: string) {
-  await revokeOutstanding(ctx, seat);
+/** Ends a seat and what was granted with it. What the person made stays. If it
+ *  ends because their account was deleted, invites sent since then stay too. */
+export async function endSeat(
+  ctx: MutationCtx,
+  seat: Doc<"memberships">,
+  endedBy: string,
+  options: { accountDeleted?: boolean } = {},
+) {
+  await revokeOutstanding(ctx, seat, options);
   // Team grants end with the seat, so rejoining later starts with none.
   await deactivateTeamMembershipsFor(ctx, {
     workspaceId: seat.workspaceId,

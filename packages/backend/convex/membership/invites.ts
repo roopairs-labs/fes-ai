@@ -117,6 +117,11 @@ export function inviteStatus(invite: Doc<"invites">, now = Date.now()): InviteSt
   return "valid";
 }
 
+/** When it was last sent. Sending it again keeps createdAt and moves its end. */
+export function sentAtOf(invite: Doc<"invites">): number {
+  return invite.expiresAt - INVITE_TTL_MS;
+}
+
 export function roundOf(invite: Doc<"invites">): number {
   return invite.round ?? 0;
 }
@@ -157,6 +162,14 @@ export async function currentStatus(
 ): Promise<InviteStatus> {
   const status = inviteStatus(invite, now);
   return status === "valid" && !(await senderStillMay(ctx, invite)) ? "revoked" : status;
+}
+
+/** Whether this account may use the invite. One that answers an access request
+ *  is for the account that asked: someone else may have its address by now. */
+async function isFor(ctx: ReadCtx, invite: Doc<"invites">, userId: string): Promise<boolean> {
+  if (!invite.accessRequestId) return true;
+  const request = await ctx.db.get(invite.accessRequestId);
+  return request !== null && (!request.userId || request.userId === userId);
 }
 
 // --- Finding invites ---------------------------------------------------------
@@ -237,8 +250,11 @@ async function seatWithEmail(
   return null;
 }
 
-/** Open invites for a confirmed address, last sent first, one per workspace. */
-export async function openInvitesFor(ctx: ReadCtx, email: string) {
+/** What this account can join with its confirmed address, last sent first, one per workspace. */
+export async function openInvitesFor(
+  ctx: ReadCtx,
+  { userId, email }: { userId: string; email: string },
+) {
   const now = Date.now();
   const rows = await ctx.db
     .query("invites")
@@ -253,8 +269,8 @@ export async function openInvitesFor(ctx: ReadCtx, email: string) {
     .take(50);
   const open = new Map<Id<"workspaces">, Doc<"invites">>();
   for (const row of rows) {
-    if (open.has(row.workspaceId) || (await currentStatus(ctx, row, now)) !== "valid") continue;
-    open.set(row.workspaceId, row);
+    if (open.has(row.workspaceId) || !(await isFor(ctx, row, userId))) continue;
+    if ((await currentStatus(ctx, row, now)) === "valid") open.set(row.workspaceId, row);
   }
   return await Promise.all(
     [...open.values()].map(async (invite) => ({
@@ -397,8 +413,9 @@ async function recordSent(ctx: MutationCtx, invite: Doc<"invites">): Promise<voi
 }
 
 /** A new round: 14 more days, a new email, and every earlier link stops
- *  working. Whoever renews an invite becomes its sender. With no email left
- *  today it is still renewed, and the row says the link has to be copied. */
+ *  working. Whoever renews an invite becomes its sender, and it is for anyone
+ *  with the address, even when it answered an access request. With no email
+ *  left today it is still renewed, and the row says the link has to be copied. */
 async function renew(
   ctx: MutationCtx,
   invite: Doc<"invites">,
@@ -409,6 +426,7 @@ async function renew(
   const round = roundOf(invite) + 1;
   await ctx.db.patch(invite._id, {
     ...changes,
+    accessRequestId: undefined,
     round,
     expiresAt: now + INVITE_TTL_MS,
     delivery: undefined,
@@ -442,12 +460,6 @@ function cleanEmail(raw: string): string {
   if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
     throw appError("INVALID_INPUT", "Enter a valid email address.");
   }
-  if (isReservedEmail(email)) {
-    throw appError(
-      "PLATFORM_ADMIN_EMAIL",
-      "Platform admins are seated in the platform workspace automatically.",
-    );
-  }
   return email;
 }
 
@@ -476,6 +488,12 @@ export async function createInviteRow(
 ): Promise<{ inviteId: Id<"invites">; inviteUrl: string; expiresAt: number }> {
   const email = cleanEmail(input.email);
   await requireNotAMember(ctx, input.workspaceId, email);
+  if (isReservedEmail(email)) {
+    throw appError(
+      "PLATFORM_ADMIN_EMAIL",
+      "Platform admins are seated in the platform workspace automatically.",
+    );
+  }
   const [waiting] = await waitingFor(ctx, input.workspaceId, email);
   if (waiting) {
     const invite = await renew(ctx, waiting, { invitedBy: input.invitedBy, role: input.role });
@@ -607,7 +625,8 @@ export const create = mutation({
 });
 
 /** Everyone invited who hasn't joined: every open invite, then expired ones.
- *  "revoked" here means its sender can no longer invite, so it needs a resend. */
+ *  "revoked" here means its sender can no longer invite, so it needs a resend.
+ *  An address that someone here uses is left out for as long as they use it. */
 export const list = query({
   args: {},
   returns: v.array(
@@ -621,8 +640,6 @@ export const list = query({
       // The last time it was sent or renewed.
       sentAt: v.number(),
       delivery: v.union(v.object({ state: v.literal("not_sent") }), inviteDeliveryValidator),
-      // The address already belongs to someone here, so this has nothing to do.
-      alreadyMember: v.boolean(),
     }),
   ),
   handler: async (ctx) => {
@@ -637,18 +654,21 @@ export const list = query({
       )
       .order("desc")
       .take(MAX_LISTED);
+    const seats = await Promise.all(
+      rows.map((row) => seatWithEmail(ctx, row.workspaceId, row.email)),
+    );
+    const waiting = rows.filter((_, index) => !seats[index]);
     const now = Date.now();
     return await Promise.all(
-      rows.map(async (row) => ({
+      waiting.map(async (row) => ({
         inviteId: row._id,
         email: row.email,
         role: row.role,
         status: await currentStatus(ctx, row, now),
         expiresAt: row.expiresAt,
         createdAt: row.createdAt,
-        sentAt: row.expiresAt - INVITE_TTL_MS,
+        sentAt: sentAtOf(row),
         delivery: row.delivery ?? { state: "not_sent" as const },
-        alreadyMember: (await seatWithEmail(ctx, row.workspaceId, row.email)) !== null,
       })),
     );
   },
@@ -816,6 +836,12 @@ export const accept = mutation({
       throw appError(
         "INVITE_EMAIL_MISMATCH",
         "This invite is for a different email address. Sign in with the invited address.",
+      );
+    }
+    if (!(await isFor(ctx, invite, userId))) {
+      throw appError(
+        "INVITE_OTHER_ACCOUNT",
+        "This invite was for another account with this email. Open FES AI to ask for access yourself.",
       );
     }
     if (isReservedEmail(email) || isPlatformAdminUserId(userId)) {

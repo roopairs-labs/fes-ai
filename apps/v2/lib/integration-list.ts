@@ -30,6 +30,8 @@ export type Connection = {
   status: ConnectionStatus;
   error: string | null;
   connectedAt: number | null;
+  /** Who signed in, for an app that says. Often an email address. */
+  account: string | null;
   /** How to sign in again. Null when the app has no sign-in. */
   signIn: "composio" | "oauth" | "keys" | null;
   /** FES AI can also take back its access at the app itself. */
@@ -146,6 +148,7 @@ function vendorConnection(server: McpServer, connect: LiveIntegration["connect"]
     status: serverStatus(server, signedIn),
     error: server.lastError ?? null,
     connectedAt: server.lastConnectedAt ?? null,
+    account: null,
     signIn: server.authMode === "oauth" ? "oauth" : "keys",
     canRevoke: false,
   };
@@ -160,6 +163,7 @@ function installConnection(item: InstalledIntegration, server: McpServer | undef
     status: serverStatus(item, signedIn),
     error: item.lastError ?? null,
     connectedAt: server?.lastConnectedAt ?? null,
+    account: null,
     signIn: item.composioConnect
       ? "composio"
       : item.authMode === "oauth"
@@ -202,6 +206,7 @@ export function listIntegrations({
         status: withPause(connection.status, serverById.get(connection.serverId)?.enabled),
         error: connection.error,
         connectedAt: connection.connectedAt,
+        account: connection.account,
         signIn: "composio",
         canRevoke: connection.canRevoke,
       },
@@ -276,7 +281,8 @@ export function listIntegrations({
       reminders: [],
     });
   }
-  for (const item of installed ?? []) {
+  // Its card is the listing's, so it waits until we know which one that is.
+  for (const item of store ? (installed ?? []) : []) {
     const listing = listingByServer.get(item.serverId);
     const server = serverById.get(item.serverId);
     apps.push({

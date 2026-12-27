@@ -22,7 +22,18 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 
 - Values are encrypted when they are saved and never sent back to the browser. The form only knows that one exists.
 - Leaving a saved value blank keeps it. Renaming its header asks for the value again.
+- Connect asks for the permissions the MCP server says it needs (`scopes_supported` in the server's own document). It adds `offline_access` where the sign-in server offers that, so the sign-in can be renewed. When the server doesn't say what it needs, Connect asks for everything the sign-in server lists.
 - A saved value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and an OAuth server has to be connected again.
+- A renewed sign-in keeps the permissions the person allowed on the service's page. That can be more or less than Connect asked for, so the renewal doesn't name any.
+
+## When a server can't be used
+
+- Test connection says why in one sentence. A server without any tools counts as connected, with a note that chats can't use it yet.
+- The row keeps how the last test, chat or Connect went. A test of something that isn't saved yet doesn't change it. The saved key typed again counts as saved.
+- A chat that started before an edit doesn't change it either. It used the old address or key.
+- A tool that refuses one call leaves the row alone, because the connection works. The chat shows that one.
+- Saving another address or key clears the old result, and the row says "Not tested yet".
+- The sentences are in `describeMcpFailure` (`inference/mcpDiagnostics.ts`). The ones for Connect are in `inference/mcpOAuth.ts`.
 
 ## What a server has to support
 
@@ -41,4 +52,4 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 | Which addresses may be called | `packages/backend/convex/inference/urlSafety.ts` |
 | The list and the form | `servers-card.tsx` and `mcp-server-form.tsx` in `apps/v2/components/settings/integrations/` |
 
-Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess` and `mcpServerCap` in `packages/backend/convex/membership/`, and `mcp-server-form.test.tsx` next to the form.
+Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess`, `connectionReasons` and `mcpServerCap` in `packages/backend/convex/membership/`, and `mcp-server-form.test.tsx` and `connection-result.test.tsx` next to the form.

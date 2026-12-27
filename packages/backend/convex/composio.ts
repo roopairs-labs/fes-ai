@@ -7,7 +7,7 @@ import {
   internalQuery,
   type QueryCtx,
 } from "./_generated/server";
-import { isAdminIdentity, requireAdmin } from "./admin";
+import { isAdminIdentity, requireAdmin } from "./adminIdentity";
 import { action, query } from "./membership/guard";
 
 // Admin-curated Composio extensions. Rather than exposing Composio's entire
@@ -277,11 +277,6 @@ export const listAddedSlugs = internalQuery({
     const rows = await addedComposioRows(ctx);
     return rows.map((row) => row.composio!.slug);
   },
-});
-
-export const getListing = internalQuery({
-  args: { id: v.id("integrations") },
-  handler: async (ctx, args) => ctx.db.get(args.id),
 });
 
 // --- Catalog search ---------------------------------------------------------

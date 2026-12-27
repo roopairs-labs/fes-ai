@@ -195,6 +195,13 @@ describe("an app through Composio", () => {
     expect(connection?.status).toBe("paused");
   });
 
+  test("its card says which account signed in, once Composio has", () => {
+    const connections = [composio("gmail", { account: "sam@example.com" }), composio("airtable")];
+    const patch = { overview: overview({ connections }) };
+    expect(card("Gmail", patch).connection?.account).toBe("sam@example.com");
+    expect(card("Airtable", patch).connection?.account).toBeNull();
+  });
+
   test("a disconnect still being followed up stays on the card", () => {
     const gmail = card("Gmail", { overview: overview({ revocations: [reminder("gmail", "Gmail")] }) });
     expect(gmail.connection).toBeNull();
@@ -247,6 +254,11 @@ describe("an approved listing", () => {
     });
     expect(acme.id).toBe("listing:listing");
     expect(acme.connection).toMatchObject({ status: "needs_reconnect", signIn: "oauth" });
+  });
+
+  test("waits for the listings, so it doesn't show twice while the page loads", () => {
+    const { apps } = list({ store: null, installed: [installed()] });
+    expect(apps.some(({ name }) => name === "Acme Parts")).toBe(false);
   });
 
   test("one failed call doesn't break it", () => {

@@ -319,6 +319,17 @@ export const startOAuth = action({
     const { meta, client } = await discoverAndRegister({
       mcpUrl: server.url,
       redirectUri,
+      ownUrl: server.integrationId === undefined,
+    }).catch(async (error: unknown) => {
+      // The pop-up with the reason is gone in seconds. The row keeps it.
+      await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
+        id,
+        ok: false,
+        error: error instanceof ConvexError ? String(error.data) : undefined,
+        at: Date.now(),
+        expectedServerRevision: await mcpServerRevision(server),
+      });
+      throw error;
     });
     // Ask for what registration actually granted, not what discovery advertised.
     const scope = client.scope;
@@ -506,10 +517,8 @@ export function callbackHtml(payload: {
   );
   // When opened in a popup, post the result to the opener and close. When the
   // popup was blocked and this is a full-tab redirect (no opener), send the user
-  // back to the settings page.
-  const returnUrl = JSON.stringify(
-    `${siteUrl()}/settings?section=mcp-servers`,
-  );
+  // back to the Integrations page.
+  const returnUrl = JSON.stringify(`${siteUrl()}/integrations`);
   // The result goes only to the app's own origin, never to whatever page
   // opened this window.
   const appOrigin = JSON.stringify(new URL(siteUrl()).origin);

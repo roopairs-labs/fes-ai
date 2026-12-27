@@ -13,6 +13,7 @@ import {
 import { ACCESS_ENDED_NOTICE } from "../membership/guard";
 import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
+import { createToolStarts } from "./toolStarts";
 import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
 import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
@@ -131,7 +132,7 @@ import {
   type McpServerConfig,
 } from "./mcp";
 import { resolveMcpLifecycleMetadata } from "./mcpMetadata";
-import { findMcpServer, resolveMcpServerConfigs } from "./mcpResolve";
+import { findMcpServer, resolveMcpServerConfigs, type SkippedMcpServer } from "./mcpResolve";
 import { createExaAnswerTool } from "./search";
 import { findBuiltinSkill, withBuiltinSkills } from "../builtinSkills";
 import { createLoadSkillTool, LOAD_SKILL_NAME } from "./skills";
@@ -144,6 +145,7 @@ import { createFesTools } from "../fes/tools";
 import { withToolDeadline, withToolDeadlines } from "./toolDeadline";
 import { retryTransient } from "./transient";
 import {
+  endedCutShort,
   errorForLog,
   providerStreamError,
   ReplyCutShortError,
@@ -194,22 +196,6 @@ const FES_TOOL_DEADLINE_MS = 30_000;
 const LOCATOR_TOOL_DEADLINE_MS = 45_000;
 // Longest silence allowed between stream parts, tool time included.
 const MODEL_STALL_MS = 120_000;
-
-const STREAM_CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Cache-Control": "no-cache, no-transform",
-  "Content-Type": "text/plain; charset=utf-8",
-  Vary: "Origin",
-} as const;
-
-function addStreamCorsHeaders(response: Response) {
-  for (const [key, value] of Object.entries(STREAM_CORS_HEADERS)) {
-    response.headers.set(key, value);
-  }
-  return response;
-}
 
 // --- Server-driven stream plumbing -----------------------------------------
 // The component's stream() helper needs a live HTTP Response to pump; these
@@ -361,18 +347,6 @@ async function rejectOverloadedRequest({
     status: "error",
     content: OVERLOAD_SENTINEL,
   });
-}
-
-// Legacy HTTP entry. Generation is server-driven now — the send/retry
-// mutations schedule runAssistantTurn directly, so a POST landing here is a
-// stale tab from before the switch. 205 is the "someone else is driving"
-// signal those clients have always answered by falling back to the reactive
-// stream query, which is what carries every turn these days.
-export async function handleStreamAssistant(
-  _ctx: ActionCtx,
-  _request: Request,
-) {
-  return addStreamCorsHeaders(new Response("", { status: 205 }));
 }
 
 // Run one assistant turn to completion, writing chunks into the streaming
@@ -1616,6 +1590,7 @@ export async function runAssistantTurn(
           gatewayTool: string;
         }
       >();
+      const toolStarts = createToolStarts();
       // HTML creates whose execute() already finalized. The trailing
       // `tool-call` stream part often arrives AFTER execute finished (the part
       // loop lags behind on awaited mutations), and finalize deletes the map
@@ -2013,7 +1988,7 @@ export async function runAssistantTurn(
           }
           await ctx.scheduler.runAfter(
             0,
-            internal.inference.finalizeAssistantTurn,
+            internal.replyJobs.finalizeAssistantTurn,
             {
               assistantId: requestInfo.assistantId,
               threadId: requestInfo.threadId,
@@ -2275,7 +2250,9 @@ export async function runAssistantTurn(
         // Shared with artifact data bindings (convex/artifactData.ts), so the
         // model and a running dashboard can never disagree about which
         // integrations are reachable. A server whose grant is missing or whose
-        // refresh fails drops out rather than failing the turn.
+        // refresh fails drops out rather than failing the turn. The gateway
+        // tells the model about the ones left out here.
+        const skippedServers: SkippedMcpServer[] = [];
         const resolveConfigs = (): Promise<McpServerConfig[]> =>
           resolveMcpServerConfigs(requestInfo.mcpServers, {
             // An OAuth refresh is a provider request like any other: it goes
@@ -2309,6 +2286,7 @@ export async function runAssistantTurn(
                 ...(expectedServerRevision ? { expectedServerRevision } : {}),
               });
             },
+            onSkipped: (server) => skippedServers.push(server),
           });
 
         // Memoized so the OAuth refresh + header decryption run at most once
@@ -2317,6 +2295,7 @@ export async function runAssistantTurn(
         resolveMcpConfigs = () => (configsPromise ??= resolveConfigs());
         const gateway = createMcpGatewayTools({
           resolveServers: resolveMcpConfigs,
+          skippedServers,
           authorize: approvalGate,
           // Including the @mention preload, which runs outside any tool call.
           beforeDispatch: () => access.allowed(),
@@ -2341,7 +2320,7 @@ export async function runAssistantTurn(
               ...(error ? { error } : {}),
             }),
           onToolResult: persistMcp,
-          onServerResult: async ({ id, ok, error, authExpired }) => {
+          onServerResult: async ({ id, revision, ok, error, authExpired }) => {
             if (!id) return;
             await runMutation(
               internal.mcpServers.recordConnectionResult,
@@ -2351,6 +2330,7 @@ export async function runAssistantTurn(
                 ...(error ? { error } : {}),
                 ...(authExpired ? { authExpired } : {}),
                 at: Date.now(),
+                expectedServerRevision: revision,
               },
             );
           },
@@ -2483,6 +2463,18 @@ export async function runAssistantTurn(
       // total is correct for a turn that ran sixteen tool steps AND available
       // the moment a user hits stop.
       const meter = createTurnUsageMeter();
+      const turnUsage = () => {
+        const usage = meter.snapshot();
+        // Custom catalog models bill a premium over the provider's reported
+        // cost (whirl's own tiers keep their negotiated rates) — except on
+        // Platinum, which pays the provider's own rate. Marked up BEFORE
+        // finalize, same as the Image tier, so the deduction, the persisted
+        // usageCost and the LLM analytics all agree on one number.
+        const cost = modelConfig.custom
+          ? usage.costUsd * customModelMarkupFor(isPlatinum)
+          : usage.costUsd;
+        return { ...usage, cost };
+      };
 
       // Hand the turn's bookkeeping — LLM analytics, the usage deduction, the
       // memory write and auto-compaction — to a scheduled action so this one
@@ -2495,15 +2487,7 @@ export async function runAssistantTurn(
       // spent every token it spent — the partial reply is kept and shown —
       // so it settles the same way a completed one does.
       const scheduleFinalize = async (latencyMs: number) => {
-        const usage = meter.snapshot();
-        // Custom catalog models bill a premium over the provider's reported
-        // cost (whirl's own tiers keep their negotiated rates) — except on
-        // Platinum, which pays the provider's own rate. Marked up BEFORE
-        // finalize, same as the Image tier, so the deduction, the persisted
-        // usageCost and the LLM analytics all agree on one number.
-        const cost = modelConfig.custom
-          ? usage.costUsd * customModelMarkupFor(isPlatinum)
-          : usage.costUsd;
+        const { cost, ...usage } = turnUsage();
         // A step that finished without a price is a step we ate. Rare, and
         // invisible until now — worth a line in the logs when it happens.
         if (usage.unpricedSteps > 0) {
@@ -2518,7 +2502,7 @@ export async function runAssistantTurn(
         try {
           await ctx.scheduler.runAfter(
             0,
-            internal.inference.finalizeAssistantTurn,
+            internal.replyJobs.finalizeAssistantTurn,
             {
               assistantId: requestInfo.assistantId,
               threadId: requestInfo.threadId,
@@ -2994,6 +2978,9 @@ export async function runAssistantTurn(
             check: () => access.allowed(),
             onDenied: () => access.deny(),
           }),
+          // A tool runs once the loop below has read its call.
+          onToolExecutionStart: ({ toolCall }) =>
+            toolStarts.wait(toolCall.toolCallId),
           prepareStep: ({ steps, messages }) => {
             // Auto picks a model per request, so the encrypted reasoning the
             // last step produced can't be replayed into this one — the
@@ -3508,6 +3495,7 @@ export async function runAssistantTurn(
                   );
                 }
               }
+              toolStarts.release(part.toolCallId);
               break;
             }
             case "text-delta": {
@@ -3892,6 +3880,21 @@ export async function runAssistantTurn(
           written: error instanceof ReplyCutShortError ? text : undefined,
         });
         timings.mark("error");
+        // Nobody is charged for it, but someone's own key still paid for the
+        // steps that finished. With billing on, Usage lists only charges.
+        const { cost, inputTokens, outputTokens } = turnUsage();
+        if (!autumn && cost > 0) {
+          await bestEffort(
+            "failed reply usage",
+            runMutation(internal.inference.setAssistantStats, {
+              ...attempt,
+              usageCost: cost,
+              inputTokens,
+              outputTokens,
+              promptContentTokens,
+            }),
+          );
+        }
         await captureGeneration({ isError: true });
         timings.log("error", true);
         throw turnFailure(error, privacy);
@@ -3915,13 +3918,6 @@ export async function runAssistantTurn(
     // error.
     await flushBraintrust();
   }
-}
-
-export function streamAssistantOptionsResponse() {
-  return new Response(null, {
-    status: 204,
-    headers: STREAM_CORS_HEADERS,
-  });
 }
 
 /**
