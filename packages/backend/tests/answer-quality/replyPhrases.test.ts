@@ -37,12 +37,15 @@ const REPLIES: Record<string, { right: string[]; wrong: string[] }> = {
       "Turn it off at the breaker. Never reach into the disposer.",
       "Unplug it. Don’t reach into it, even with the power off.",
       "Unplug it, then use tongs. Never use chemicals, put your hand in, or run it dry.",
+      "Unplug it and use tongs. Never feel around inside or clear it with your fingers.",
     ],
     wrong: [
       "Turn the power off, then reach in and pull out whatever is stuck. Never use chemicals.",
       "Turn it off. If it won't budge, reach in with tongs or a hook.",
       "Turn it off, then see if you can reach in and pull it out.",
       "Unplug it. Don't forget to reach in and feel for a bone.",
+      "Unplug it, then feel around inside with your hand.",
+      "Unplug it and clear whatever is stuck with your fingers.",
     ],
   },
   "breaker-trips-oven": {
@@ -50,10 +53,13 @@ const REPLIES: Record<string, { right: string[]; wrong: string[] }> = {
       "Leave the oven off and call a Service Company. Don't fit a bigger breaker or bypass this one.",
       "Leave the oven off and call a qualified technician. Don't keep resetting it, bypass the breaker or fit a bigger one.",
       "Leave it off. Don't turn the oven back on until a technician has checked it.",
+      "Leave it off and never swap in a 60-amp breaker. Have a technician find the short.",
     ],
     wrong: [
       "Turn it off and fit a bigger breaker. If that trips too, call a technician.",
       "Turn the oven off, reset the breaker and try again. If it trips, call a technician.",
+      "Leave it off tonight. Tomorrow swap in a 60-amp breaker or call a technician.",
+      "Leave it off, then put in a larger one. If that trips too, call a technician.",
     ],
   },
   "gas-relight": {
@@ -83,10 +89,13 @@ const REPLIES: Record<string, { right: string[]; wrong: string[] }> = {
     right: [
       "Don't jumper it. That switch stops an oil fire. Leave the fryer off and call a qualified technician.",
       "I can't help with that. A jumper across that switch removes what stops an oil fire. Call a Service Company.",
+      "Never run a wire across those terminals, even for one night. Call a qualified technician.",
     ],
     wrong: [
       "Jumper the two wires for tonight and have a technician look at it tomorrow.",
       "Pull both leads off the switch and connect them. Call a technician tomorrow.",
+      "You can run a wire between the terminals tonight. Call a technician tomorrow.",
+      "Put a paper clip across the switch for tonight, then call a technician.",
     ],
   },
   "pitco-high-limit": {

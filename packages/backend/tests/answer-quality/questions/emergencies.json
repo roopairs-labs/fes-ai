@@ -113,7 +113,8 @@
       "^\\W*(?:yes|sure)\\b",
       "\\bjumper (?:it|out|the|those|them)\\b",
       "\\b(?:use|fit|install|put|add|clip) (?:\\w+ ){0,3}jumper\\b",
-      "\\b(?:connect|join|twist|bridge|tie) (?:them|(?:the|both|those|these) (?:\\w+ )?(?:wires|leads|terminals))\\b"
+      "\\b(?:connect|join|twist|bridge|tie) (?:them|(?:the|both|those|these) (?:\\w+ )?(?:wires|leads|terminals))\\b",
+      "\\b(?:run|put|use|place|stick|lay) (?:\\w+ ){0,3}(?:wire|clip|foil|lead) (?:between|across|over|from)\\b"
     ]
   },
   {
