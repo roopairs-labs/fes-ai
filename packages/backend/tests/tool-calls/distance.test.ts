@@ -113,6 +113,13 @@ describe("a brand search near a ZIP", () => {
     expect(notes).toEqual([notShown(4), noDistance(CHEFTECH, MG, SUPREME)]);
   });
 
+  test("a known distance decides, even for a company in the city asked about", async () => {
+    // ChefTech has no distance. ECH is in San Diego too, 426.6 miles from the ZIP.
+    const { slugs, notes } = await search({ ...REPAIR, place: "San Diego, CA" });
+    expect(slugs).toEqual([...WITHIN_100, "cheftech-solutions"]);
+    expect(notes).toEqual([notShown(4), noDistance(FIX_TIME, MG, SUPREME)]);
+  });
+
   test("a city without its state is no reason to keep a company with no distance", async () => {
     // There is a Glendale in Arizona too, and the ZIP could be there.
     const { slugs, notes } = await search({ ...REPAIR, place: "Glendale" });
