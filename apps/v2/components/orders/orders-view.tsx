@@ -503,9 +503,9 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                   const done = resolution.kind === "paid" ? "Order recorded." : "Request closed.";
                   await settle(selected, "reconcile", done, (target) => reconcile({ ...target, resolution }));
                 }}
-                onOutcome={(outcome, expectedStatus) =>
+                onOutcome={(outcome, expectedSteps) =>
                   settle(selected, "outcome", OUTCOME_TOASTS[outcome], (target) =>
-                    setOutcome({ ...target, expectedStatus, outcome }),
+                    setOutcome({ ...target, expectedSteps, outcome }),
                   )
                 }
                 onCorrect={(changes) =>

@@ -709,7 +709,7 @@ describe("how a bought order ended", () => {
   test.each(["cancelled", "lost", "refunded"] as const)("an admin says it was %s, and nothing else on it changes", async (outcome) => {
     const { devon, target, read } = await shipped();
     const before = await read();
-    await devon.mutation(setOutcome, { ...target, expectedActorUserId: "devon", expectedStatus: "shipped", outcome });
+    await devon.mutation(setOutcome, { ...target, expectedActorUserId: "devon", expectedSteps: 4, outcome });
     const after = await read();
     expect(after).toEqual({ ...before, status: outcome, history: [...before.history, expect.anything()] });
     expect(after.history.at(-1)).toEqual({
@@ -720,17 +720,17 @@ describe("how a bought order ended", () => {
   test("a lost package can turn up, and one that arrived can be sent back", async () => {
     const { alice, devon, target, read } = await shipped();
     const asDevon = { ...target, expectedActorUserId: "devon" };
-    await devon.mutation(setOutcome, { ...asDevon, expectedStatus: "shipped", outcome: "lost" });
-    await alice.mutation(setOutcome, { ...target, expectedActorUserId: "alice", expectedStatus: "lost", outcome: "delivered" });
-    await devon.mutation(setOutcome, { ...asDevon, expectedStatus: "delivered", outcome: "refunded" });
+    await devon.mutation(setOutcome, { ...asDevon, expectedSteps: 4, outcome: "lost" });
+    await alice.mutation(setOutcome, { ...target, expectedActorUserId: "alice", expectedSteps: 5, outcome: "delivered" });
+    await devon.mutation(setOutcome, { ...asDevon, expectedSteps: 6, outcome: "refunded" });
     expect(steps(await read()).slice(-3)).toEqual([["lost", "devon"], ["delivered", "alice"], ["refunded", "devon"]]);
   });
 
   test("an order closed by mistake picks up where it was", async () => {
     const { bob, devon, args, target, read } = await shipped();
     const tracked = { ...target, expectedActorUserId: "devon" };
-    await devon.mutation(setOutcome, { ...tracked, expectedStatus: "shipped", outcome: "lost" });
-    await devon.mutation(setOutcome, { ...tracked, expectedStatus: "lost", outcome: "in_progress" });
+    await devon.mutation(setOutcome, { ...tracked, expectedSteps: 4, outcome: "lost" });
+    await devon.mutation(setOutcome, { ...tracked, expectedSteps: 5, outcome: "in_progress" });
     expect((await read()).status).toBe("shipped");
     await devon.mutation(transition, { ...target, event: "deliver", expectedStatus: "shipped" });
     expect((await read()).status).toBe("delivered");
@@ -741,8 +741,8 @@ describe("how a bought order ended", () => {
     await devon.mutation(transition, { ...untracked, event: "approve" });
     await devon.mutation(transition, { ...untracked, event: "record", orderNumber: "WM-1", totalCents: 100 });
     const outcome = { ...untracked, expectedActorUserId: "devon" };
-    await devon.mutation(setOutcome, { ...outcome, expectedStatus: "ordered", outcome: "cancelled" });
-    await devon.mutation(setOutcome, { ...outcome, expectedStatus: "cancelled", outcome: "in_progress" });
+    await devon.mutation(setOutcome, { ...outcome, expectedSteps: 3, outcome: "cancelled" });
+    await devon.mutation(setOutcome, { ...outcome, expectedSteps: 4, outcome: "in_progress" });
     expect(await status()).toBe("ordered");
     await devon.mutation(transition, { ...untracked, event: "ship", carrier: "UPS", trackingNumber: "1Z" });
     expect(await status()).toBe("shipped");
@@ -757,7 +757,7 @@ describe("how a bought order ended", () => {
       const before = (await t.run((ctx) => ctx.db.get(id)))!;
       for (const outcome of ["in_progress", "delivered", "cancelled", "lost", "refunded"] as const) {
         await expect(devon.mutation(setOutcome, {
-          ...target, expectedActorUserId: "devon", expectedStatus: before.status, outcome,
+          ...target, expectedActorUserId: "devon", expectedSteps: before.history.length, outcome,
         })).rejects.toMatchObject({ data: { code: "NOT_BOUGHT" } });
       }
       expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
@@ -766,24 +766,47 @@ describe("how a bought order ended", () => {
 
   test("a screen that is out of date can't undo what a colleague just saved", async () => {
     const { alice, devon, target, read } = await shipped();
-    const lost = { ...target, expectedActorUserId: "devon", expectedStatus: "shipped", outcome: "lost" } as const;
+    const lost = { ...target, expectedActorUserId: "devon", expectedSteps: 4, outcome: "lost" } as const;
     await alice.mutation(transition, { ...target, event: "deliver" });
     await expect(devon.mutation(setOutcome, lost)).rejects.toMatchObject({
       data: { code: "ORDER_CHANGED", message: expect.stringContaining("it's now delivered") },
     });
     expect((await read()).status).toBe("delivered");
-    await devon.mutation(setOutcome, { ...lost, expectedStatus: "delivered" });
+    await devon.mutation(setOutcome, { ...lost, expectedSteps: 5 });
     // The same answer sent twice is one step.
-    await devon.mutation(setOutcome, { ...lost, expectedStatus: "delivered" });
+    await devon.mutation(setOutcome, { ...lost, expectedSteps: 5 });
     expect(steps(await read()).slice(-2)).toEqual([["delivered", "alice"], ["lost", "devon"]]);
     // A tab that still shows it on the way can't press on either.
     await expect(alice.mutation(transition, { ...target, event: "deliver", expectedStatus: "shipped" })).rejects.toThrow();
     expect((await read()).status).toBe("lost");
   });
 
+  test("an answer picked before a colleague closed and reopened the order is refused", async () => {
+    const { alice, devon, target, read } = await shipped();
+    const asAlice = { ...target, expectedActorUserId: "alice" };
+    await alice.mutation(setOutcome, { ...asAlice, expectedSteps: 4, outcome: "lost" });
+    await alice.mutation(setOutcome, { ...asAlice, expectedSteps: 5, outcome: "in_progress" });
+    const lost = { ...target, expectedActorUserId: "devon", outcome: "lost" } as const;
+    await expect(devon.mutation(setOutcome, { ...lost, expectedSteps: 4 })).rejects.toMatchObject({
+      data: { code: "ORDER_CHANGED", message: expect.stringContaining("it's now shipped") },
+    });
+    expect((await read()).status).toBe("shipped");
+    await devon.mutation(setOutcome, { ...lost, expectedSteps: 6 });
+    expect((await read()).status).toBe("lost");
+  });
+
+  test("a typo fixed after someone picked an answer doesn't get in its way", async () => {
+    const { alice, devon, target, read } = await shipped();
+    await alice.mutation(correct, {
+      ...target, expectedActorUserId: "alice", changes: { totalCents: { from: 2000, to: 2100 } },
+    });
+    await devon.mutation(setOutcome, { ...target, expectedActorUserId: "devon", expectedSteps: 4, outcome: "refunded" });
+    expect(await read()).toMatchObject({ status: "refunded", totalCents: 2100 });
+  });
+
   test("only a current owner or admin of that workspace can say how it ended", async () => {
     const { t, alice, bob, chris, devon, elsewhere, target, read } = await shipped();
-    const end = { ...target, expectedStatus: "shipped", outcome: "refunded" } as const;
+    const end = { ...target, expectedSteps: 4, outcome: "refunded" } as const;
     const before = await read();
     for (const [client, expectedActorUserId, workspaceId] of [
       [bob, "bob", target.workspaceId],
@@ -813,9 +836,9 @@ describe("how a bought order ended", () => {
       await ctx.db.patch(id, { history: [...order.history, ...Array(50 - order.history.length).fill(step)] });
     });
     const outcome = { ...target, expectedActorUserId: "devon" };
-    await devon.mutation(setOutcome, { ...outcome, expectedStatus: "shipped", outcome: "lost" });
+    await devon.mutation(setOutcome, { ...outcome, expectedSteps: 50, outcome: "lost" });
     for (const next of ["delivered", "in_progress"] as const) {
-      await expect(devon.mutation(setOutcome, { ...outcome, expectedStatus: "lost", outcome: next }))
+      await expect(devon.mutation(setOutcome, { ...outcome, expectedSteps: 51, outcome: next }))
         .rejects.toMatchObject({ data: { code: "HISTORY_FULL" } });
     }
     expect(await read()).toMatchObject({ status: "lost", history: { length: 51 } });
@@ -823,7 +846,7 @@ describe("how a bought order ended", () => {
 
   test("a closed order still takes a corrected receipt and none of the usual steps", async () => {
     const { alice, devon, target, read } = await shipped();
-    await devon.mutation(setOutcome, { ...target, expectedActorUserId: "devon", expectedStatus: "shipped", outcome: "cancelled" });
+    await devon.mutation(setOutcome, { ...target, expectedActorUserId: "devon", expectedSteps: 4, outcome: "cancelled" });
     for (const event of ["approve", "decline", "cancel", "record", "ship", "deliver"] as const) {
       await expect(devon.mutation(transition, {
         ...target, event, orderNumber: "WM-1", totalCents: 1, carrier: "UPS", trackingNumber: "1Z", confirmedNotPlaced: true,

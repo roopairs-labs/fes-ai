@@ -365,17 +365,18 @@ export const correct = mutation({
 // Not every order arrives: the store cancels it, it gets lost, or the money
 // comes back. The people who mark deliveries record that here, and can change
 // it later, because lost packages turn up and orders get closed by mistake.
-// Nothing here contacts the store.
+// Nothing here contacts the store. The steps someone saw say more than the
+// status: an order can be closed and reopened while they decide.
 export const setOutcome = mutation({
   args: {
     workspaceId: v.id("workspaces"),
     id: v.id("purchaseOrders"),
     expectedActorUserId: v.string(),
-    expectedStatus: orderStatus,
+    expectedSteps: v.number(),
     outcome: orderOutcome,
   },
   returns: v.null(),
-  handler: async (ctx, { workspaceId, id, expectedActorUserId, expectedStatus, outcome }) => {
+  handler: async (ctx, { workspaceId, id, expectedActorUserId, expectedSteps, outcome }) => {
     const actor = await requireMember(ctx, { minRole: "admin" });
     await requireModule(ctx, actor, "orders", expectedActorUserId);
     const order = await ctx.db.get(id);
@@ -383,7 +384,7 @@ export const setOutcome = mutation({
       throw appError("ORDER_NOT_FOUND", "Order not found in this workspace.");
     const status = outcomeStatus(order, outcome);
     if (status === order.status) return null;
-    if (order.status !== expectedStatus)
+    if (order.history.filter((step) => !step.corrected).length !== expectedSteps)
       throw appError(
         "ORDER_CHANGED",
         `Someone changed this order while you had it open, and it's now ${order.status}. If you still need to change it, pick what happened and save again.`,

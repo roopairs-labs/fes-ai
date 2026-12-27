@@ -37,6 +37,11 @@ export function outcomesFrom(status: OrderStatus) {
   );
 }
 
+/** How many times an order's status has changed. A correction isn't a change. */
+export function statusSteps(history: PurchaseOrder["history"]): number {
+  return history.filter((step) => !step.corrected).length;
+}
+
 /** What a history step says someone did. The store cancels and refunds, and
  *  carriers lose things, so those read "Marked lost", not "Lost by Dana". */
 export function stepName(history: PurchaseOrder["history"], index: number): string {

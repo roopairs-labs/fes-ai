@@ -43,7 +43,7 @@ test("an order that never arrives is closed, reopened, and marked delivered when
   await order.getByText("Cancelled, lost or refunded?").click();
   await order.getByRole("radio", { name: "The store cancelled it" }).check();
   await mia.mutation(api.procurement.setOutcome, {
-    workspaceId, id, expectedActorUserId: owner.id, expectedStatus: "shipped", outcome: "refunded",
+    workspaceId, id, expectedActorUserId: owner.id, expectedSteps: 6, outcome: "refunded",
   });
   await expect(order.getByText("Marked refunded by Mia Torres")).toBeVisible();
   await save.click();

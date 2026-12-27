@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { OrderDetail } from "./order-detail";
 import { matchesFilter, ORDER_STATUSES, type OrderStatus, type Viewer } from "./order-model";
-import { OUTCOME_TOASTS, outcomesFrom, stepName } from "./outcome";
+import { OUTCOME_TOASTS, outcomesFrom, statusSteps, stepName } from "./outcome";
 import type { PurchaseOrder } from "./use-orders";
 
 /* What closing a bought order promises: every ending can be said and taken
@@ -126,6 +126,11 @@ describe("the history of a closed order", () => {
       .toEqual(["Marked cancelled", "Corrected", "Reopened"]);
     expect(names([...BOUGHT, step("ordered", "Olive Owner", { corrected }), step("shipped")]).slice(-2))
       .toEqual(["Corrected", "Shipped"]);
+  });
+
+  test("a corrected receipt isn't a change of status", () => {
+    const corrected = { orderNumber: { from: "WM-5582", to: "WM-55821" } };
+    expect(statusSteps([...BOUGHT, step("ordered", "Olive Owner", { corrected }), step("lost")])).toBe(4);
   });
 
   test("every status still has a name of its own", () => {

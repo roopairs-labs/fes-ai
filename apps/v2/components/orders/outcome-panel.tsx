@@ -8,16 +8,16 @@ import { Spinner } from "@/components/ui/spinner";
 import { Choices, Disclosure, TOUCH_BUTTON, useFold } from "./form-bits";
 import { InlineError } from "./order-actions";
 import { orderChanged, orderErrorText } from "./order-errors";
-import type { BusyAction, OrderStatus } from "./order-model";
-import { onItsWay, outcomesFrom, type Outcome } from "./outcome";
+import type { BusyAction } from "./order-model";
+import { onItsWay, outcomesFrom, statusSteps, type Outcome } from "./outcome";
 import type { PurchaseOrder } from "./use-orders";
 
 /* The way out for a bought order that isn't simply delivered, and the way
-   back when that turns out wrong. A pick remembers the status it was made
+   back when that turns out wrong. A pick remembers the history it was made
    on, so it can't undo what a colleague saves in the meantime. */
 
 /** True once it's saved. A refusal throws, and the form shows why. */
-export type SendOutcome = (outcome: Outcome, expectedStatus: OrderStatus) => Promise<boolean>;
+export type SendOutcome = (outcome: Outcome, expectedSteps: number) => Promise<boolean>;
 
 export function OutcomePanel({
   order,
@@ -29,7 +29,7 @@ export function OutcomePanel({
   onOutcome: SendOutcome;
 }) {
   const { fold, ...box } = useFold();
-  const [pick, setPick] = useState<{ outcome: Outcome; seen: OrderStatus } | null>(null);
+  const [pick, setPick] = useState<{ outcome: Outcome; seen: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const options = outcomesFrom(order.status);
   const picked = options.some(({ value }) => value === pick?.outcome) ? pick : null;
@@ -72,7 +72,7 @@ export function OutcomePanel({
           options={options}
           value={picked?.outcome ?? null}
           onChange={(outcome) => {
-            setPick({ outcome, seen: order.status });
+            setPick({ outcome, seen: statusSteps(order.history) });
             setError(null);
           }}
         />
