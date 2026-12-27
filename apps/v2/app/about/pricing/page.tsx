@@ -7,7 +7,6 @@ import {
   type PlanDefinition,
 } from "@/components/pricing/plan-catalog";
 import { PlanMark } from "@/components/pricing/plan-mark";
-import { PlatinumStrip } from "@/components/pricing/platinum-strip";
 import { publicPageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = publicPageMetadata({
@@ -68,7 +67,6 @@ export default function PricingPage() {
           <PlanCell key={plan.id} plan={plan} />
         ))}
       </div>
-      <PlatinumStrip tone="marketing" className="mt-4 rounded-3xl" />
       <p className="mt-6 text-[13px] text-neutral-500">
         Prices in USD. Change or cancel your plan anytime.
       </p>

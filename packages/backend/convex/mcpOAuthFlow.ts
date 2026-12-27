@@ -2,20 +2,23 @@ import { Autumn } from "autumn-js";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   httpAction as publicHttpAction,
   internalMutation,
+  type MutationCtx,
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { isPaidCustomer } from "./inference/billing";
 import {
+  answerIsFrom,
   buildAuthorizationUrl,
   codeChallengeS256,
   discoverAndRegister,
   exchangeCode,
   randomToken,
   sameStoredRefreshToken,
+  UNCONFIRMED_ANSWER,
 } from "./inference/mcpOAuth";
 import { mcpServerRevision } from "./agentKit/binding";
 import { siteUrl } from "./site";
@@ -27,13 +30,36 @@ import { action, isStillAllowed, mutation } from "./membership/guard";
 // inference/mcpOAuth.ts respectively); this file is just the Convex functions
 // that drive the flow against the `mcpServers` / `mcpOAuthFlows` tables.
 
-/** Persist the registered client + endpoints and open a fresh PKCE flow row. */
+/** Close a server's open sign-ins. Finishing one afterwards stores nothing. */
+export async function closeOAuthFlows(ctx: MutationCtx, serverId: Id<"mcpServers">) {
+  const open = await ctx.db
+    .query("mcpOAuthFlows")
+    .withIndex("by_server", (q) => q.eq("serverId", serverId))
+    .collect();
+  await Promise.all(open.map((row) => ctx.db.delete(row._id)));
+}
+
+/** Close one open sign-in. */
+export const closeOAuthFlow = internalMutation({
+  args: { flowId: v.id("mcpOAuthFlows") },
+  handler: async (ctx, { flowId }) => {
+    if (await ctx.db.get(flowId)) await ctx.db.delete(flowId);
+    return null;
+  },
+});
+
+/** Persist the registered client + endpoints and open a fresh PKCE flow row.
+ *  `serverUrl` is the address discovery ran against: when the server has moved
+ *  since, the sign-in is refused. */
 export const beginOAuthFlow = internalMutation({
   args: {
     serverId: v.id("mcpServers"),
+    serverUrl: v.string(),
     state: v.string(),
     codeVerifier: v.string(),
     redirectUri: v.string(),
+    issuer: v.string(),
+    returnsIssuer: v.boolean(),
     clientId: v.string(),
     clientSecretCipher: v.optional(v.string()),
     authorizationEndpoint: v.string(),
@@ -45,6 +71,11 @@ export const beginOAuthFlow = internalMutation({
   handler: async (ctx, args) => {
     const server = await ctx.db.get(args.serverId);
     if (!server) throw new Error("Server not found");
+    if (server.url !== args.serverUrl) {
+      throw new ConvexError(
+        "Try connecting again. The server's address changed while the sign-in was starting.",
+      );
+    }
 
     await ctx.db.patch(args.serverId, {
       authMode: "oauth",
@@ -63,11 +94,7 @@ export const beginOAuthFlow = internalMutation({
     });
 
     // Drop any prior in-flight flows for this server before opening a new one.
-    const stale = await ctx.db
-      .query("mcpOAuthFlows")
-      .withIndex("by_server", (q) => q.eq("serverId", args.serverId))
-      .collect();
-    await Promise.all(stale.map((row) => ctx.db.delete(row._id)));
+    await closeOAuthFlows(ctx, args.serverId);
 
     await ctx.db.insert("mcpOAuthFlows", {
       userId: server.userId,
@@ -75,6 +102,8 @@ export const beginOAuthFlow = internalMutation({
       state: args.state,
       codeVerifier: args.codeVerifier,
       redirectUri: args.redirectUri,
+      issuer: args.issuer,
+      returnsIssuer: args.returnsIssuer,
       createdAt: Date.now(),
     });
     return null;
@@ -288,9 +317,12 @@ export const startOAuth = action({
 
     await ctx.runMutation(internal.mcpOAuthFlow.beginOAuthFlow, {
       serverId: id,
+      serverUrl: server.url,
       state,
       codeVerifier,
       redirectUri,
+      issuer: meta.issuer,
+      returnsIssuer: meta.returnsIssuer,
       clientId: client.clientId,
       clientSecretCipher,
       authorizationEndpoint: meta.authorizationEndpoint,
@@ -394,13 +426,15 @@ export function callbackHtml(payload: {
  * OAuth redirect target. The provider sends the user here with `?code&state`;
  * we exchange the code for tokens, store them encrypted, and return a small
  * page that tells the opener and closes itself. Not Clerk-authenticated — the
- * unguessable `state` binds the callback to the user/server that started it.
+ * unguessable `state` binds the callback to the user/server that started it,
+ * and nothing in the answer is used or shown before it is known to come from
+ * the server the person was sent to.
  */
 export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
-  const url = new URL(request.url);
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
-  const errorParam = url.searchParams.get("error");
+  const answer = new URL(request.url).searchParams;
+  const code = answer.get("code");
+  const state = answer.get("state");
+  const refused = answer.get("error");
 
   const fail = (error: string) =>
     new Response(callbackHtml({ ok: false, error }), {
@@ -408,18 +442,19 @@ export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
       headers: { "Content-Type": "text/html; charset=utf-8" },
     });
 
-  if (errorParam) {
-    return fail(url.searchParams.get("error_description") || errorParam);
-  }
-  if (!code || !state) return fail("Missing authorization code.");
-
-  const found = await ctx.runMutation(internal.mcpOAuthFlow.getFlowAndServer, {
-    state,
-  });
+  const found = state
+    ? await ctx.runMutation(internal.mcpOAuthFlow.getFlowAndServer, { state })
+    : null;
   if (!found) {
     return fail("This sign-in link has expired. Try connecting again.");
   }
   const { flow, server } = found;
+  if (!answerIsFrom(flow, answer)) {
+    await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
+    return fail(UNCONFIRMED_ANSWER);
+  }
+  if (refused) return fail(answer.get("error_description") || refused);
+  if (!code) return fail("Missing authorization code.");
   if (!server.oauth) return fail("Server is not set up for OAuth.");
 
   try {

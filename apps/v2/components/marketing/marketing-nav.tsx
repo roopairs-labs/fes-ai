@@ -26,10 +26,6 @@ const RESOURCES = [
   { label: "Terms", href: SITE_LINKS.terms },
 ].filter((item): item is { label: string; href: string } => !!item.href);
 
-/* Pages of ours that live under Resources rather than in the main run:
-   the seasonal ones, which shouldn't sit next to Pricing. */
-const EXTRAS = [{ label: "Token Arcade", href: "/about/slots" }];
-
 const row =
   "flex h-8 w-fit items-center rounded-full px-2.5 text-sm font-medium text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-950 dark:text-neutral-400 dark:hover:bg-white/7 dark:hover:text-white";
 
@@ -89,12 +85,6 @@ function ResourceLinks() {
 }
 
 export function MarketingSidebarNav() {
-  const extras = EXTRAS;
-  const pathname = usePathname();
-  /* An extra's own page opens the group it lives in, so the active row is
-     never hidden behind a closed disclosure. */
-  const onExtra = extras.some((item) => pathname.startsWith(item.href));
-
   return (
     <nav
       aria-label="About FES AI"
@@ -109,19 +99,16 @@ export function MarketingSidebarNav() {
             {item.label}
           </NavLink>
         ))}
-        <details className="group" open={onExtra || undefined}>
-          <summary className={`${row} cursor-pointer list-none`}>
-            Resources
-          </summary>
-          <div className="ml-3 flex flex-col gap-1">
-            <ResourceLinks />
-            {extras.map((item) => (
-              <NavLink key={item.href} href={item.href}>
-                {item.label}
-              </NavLink>
-            ))}
-          </div>
-        </details>
+        {RESOURCES.length > 0 && (
+          <details className="group">
+            <summary className={`${row} cursor-pointer list-none`}>
+              Resources
+            </summary>
+            <div className="ml-3 flex flex-col gap-1">
+              <ResourceLinks />
+            </div>
+          </details>
+        )}
         <NavLink href="/about/about">About</NavLink>
         <ExternalLink href={SITE_LINKS.repo}>GitHub</ExternalLink>
       </div>
@@ -135,7 +122,6 @@ export function MarketingSidebarNav() {
 }
 
 export function MarketingMobileNav() {
-  const extras = EXTRAS;
   return (
     <nav aria-label="About FES AI" className="flex flex-col gap-4 md:hidden">
       <div className="flex items-center justify-between">
@@ -153,11 +139,6 @@ export function MarketingMobileNav() {
         <NavLink href="/about/about">About</NavLink>
         <ExternalLink href={SITE_LINKS.repo}>GitHub</ExternalLink>
         <ResourceLinks />
-        {extras.map((item) => (
-          <NavLink key={item.href} href={item.href}>
-            {item.label}
-          </NavLink>
-        ))}
         <MarketingThemeSwitcher className="ml-2" />
       </div>
     </nav>

@@ -18,6 +18,7 @@ import {
   PendingInvites,
   TeamPageFrame,
 } from "./team-parts";
+import { YourSeat } from "./your-seat";
 
 function toRow(row: MemberListRow): TeamMemberRow {
   return {
@@ -34,6 +35,12 @@ const WORKSPACE_PAGE_SIZE = 50;
 
 function fail(err: unknown) {
   showToast(teamErrorText(err, "That didn't work. Try again."));
+}
+
+/** Says why it failed, then rejects so the control that asked can reset. */
+function failAndRethrow(err: unknown): never {
+  fail(err);
+  throw err;
 }
 
 /** /team: the caller's own workspace, plus access requests for the
@@ -77,16 +84,27 @@ export function TeamView() {
           actor={actor}
           onSetRole={(row, role) => void setRole({ membershipId: row.membershipId as Id<"memberships">, role }).catch(fail)}
           onRemove={(row) =>
-            removeMember({ membershipId: row.membershipId as Id<"memberships"> }).catch((err: unknown) => {
-              fail(err);
-              throw err;
-            })
+            removeMember({ membershipId: row.membershipId as Id<"memberships"> }).catch(failAndRethrow)
           }
         />
       )}
       {admin && <InviteForm onCreate={(args) => createInvite(args)} />}
       {admin && invites && (
         <PendingInvites invites={invites} onRevoke={(invite) => void revokeInvite({ inviteId: invite.inviteId }).catch(fail)} />
+      )}
+      {/* A platform admin who leaves is seated again on their next change
+          (membership/guard.ts), so leaving would mean nothing for them. */}
+      {member && self && !platformAdmin && (
+        <YourSeat
+          workspaceName={member.workspaceName}
+          mode={access?.mode ?? "invite_only"}
+          members={rows}
+          actor={actor}
+          onMakeOwner={(row) =>
+            setRole({ membershipId: row.membershipId as Id<"memberships">, role: "owner" }).catch(failAndRethrow)
+          }
+          onLeave={() => removeMember({ membershipId: self.membershipId }).catch(failAndRethrow)}
+        />
       )}
       {platformAdmin && approvedLink && (
         <section aria-label="Invite link for the approved request">

@@ -49,3 +49,68 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-60 (fes-ai#17): Validate with `z.fromJSONSchema` from the zod version already installed. Why: no new dependency.
 - 2026-12-27 FESA-60 (fes-ai#17): Build the answer variants from the contract file instead of listing them by hand. Why: a new value in the contract fails here until chat can read it.
 - 2026-12-27 FESA-60 (fes-ai#17): Leave `fesTranscripts.test.ts` as it is. Why: it already covers the recorded answers, so I did not repeat that check.
+- 2026-12-27 07:21 UTC, Captain: each connector has one source, picked in this order: built in, the vendor's official MCP, Composio, our own MCP server. It is recorded in the registry and never shown to users. Why: direct connections keep a third party from holding credentials, and a server of our own can be reused in other products (Aside's recommendation, FESA-CONN-1226-10).
+- 2026-12-27 07:21 UTC, Captain: a connector shows Connect only after a person has signed in to it end to end; until then it is listed as coming soon. Why: a button that fails at sign-in is worse than no button.
+- 2026-12-27 FESA-58 (fes-ai#37): Same address means the exact saved address, not the same host. One host can serve many servers.
+- 2026-12-27 FESA-58 (fes-ai#37): A blank saved value refuses the edit instead of being dropped. A server never loses its key without saying so.
+- 2026-12-27 FESA-58 (fes-ai#37): The new sign-in argument is required. A sign-in that is starting while this deploys fails once and works on the next click.
+- 2026-12-27 FESA-27 (fes-ai#31): Match the backend's library version, and keep `findLast`. The backend's own config allows ES2023, so rewriting this one call would leave the next one to break the console again.
+- 2026-12-27 FESA-27 (fes-ai#31): The CI guard goes in separately. A step that builds the console would have caught this for about 5 seconds. It has to merge after this PR, or `check` goes red.
+- 2026-12-27 crew (fes-ai#25): The switch is the fallback, not a newer copy of the rollback build. It stops the same deletes and needs no deploy.
+- 2026-12-27 crew (fes-ai#25): Files kept while the switch is off stay stored afterwards. The docs say so. Cleaning them up would need its own change.
+- 2026-12-27 FESA-19 (fes-ai#24): Agents and Integrations can't be switched yet. `setMember` still accepts only Orders and Requests, because no server check enforces the other two.
+- 2026-12-27 FESA-19 (fes-ai#24): Expired guest invites aren't stored. Expiry is worked out from `expiresAt`, so no job has to update rows.
+- 2026-12-27 FESA-19 (fes-ai#24): People on a chat are a table, not a list on the chat. Convex can't index a list, so "Shared with me" would have to scan every chat.
+- 2026-12-27 FESA-19 (fes-ai#24): Two single fields for other threads are included (`clerkUsers.eventTimestamp`, `messages.fromSharedChat`), so there is one schema deploy instead of three.
+- 2026-12-27 FESA-28 (fes-ai#33): Keep `ai` at 7.0.22 and turn its telemetry off. The vendor's fix arrived in 7.0.119, which is too big a jump for this PR.
+- 2026-12-27 FESA-28 (fes-ai#33): Only a 401 counts as a refused key. OpenRouter uses 402 for credits and 403 for limits, moderation and region blocks, and the key still works then.
+- 2026-12-27 FESA-28 (fes-ai#33): Ask the key endpoint before marking a key. A provider key linked inside OpenRouter can fail with a 401 too.
+- 2026-12-27 FESA-28 (fes-ai#33): Leave locked chats for the next PR. They handle a failed call in their own file, so a refused key there still shows the raw error.
+- 2026-12-27 FESA-33 (fes-ai#35): An edit that names no chat is refused: only a reply already running during the deploy makes that call, and letting it through would keep the old behavior open.
+- 2026-12-27 FESA-33 (fes-ai#35): Every refusal reads the same: "not found in this chat" is the answer whether the document is in another chat, belongs to someone else or is gone, so the answer doesn't tell them apart.
+- 2026-12-27 FESA-23 (fes-ai#5): Owner has its own picker for now. It moves into the role menu next to each person, with the same confirmation, in the Team change that comes with email invites.
+- 2026-12-27 FESA-23 (fes-ai#5): Making someone an owner leaves you an owner too, and leaving is a separate step. This reuses the existing server rules.
+- 2026-12-27 FESA-23 (fes-ai#5): Platform admins don't get this section: the server seats them again on their next change, so leaving would do nothing. They get the owner option with the role menu.
+- 2026-12-27 FESA-23 (fes-ai#5): Someone alone in a workspace still can't leave. That needs a decision on deleting a workspace or belonging to several, so it is not built here.
+- 2026-12-27 FESA-48 (fes-ai#21): Fixed in the page instead of opening the two lists to everyone, so access stays as it is.
+- 2026-12-27 FESA-48 (fes-ai#21): If a deployment is ever open to the public, signed-out visitors see the saved or built-in models until they sign in. Checking the site's mode first would add a request for every visitor.
+- 2026-12-27 FESA-44 (fes-ai#55): Create account comes first because most invited people are new.
+- 2026-12-27 FESA-44 (fes-ai#55): The invited email stays hidden behind stars for now. The new server functions send it in full while the invite is open, and the sign-up form will fill it in.
+- 2026-12-27 FESA-44 (fes-ai#55): Dead ends open the front page in the quieter button style, because the real next step is asking the person who sent the invite.
+- 2026-12-27 crew (fes-ai#68): The runtime adds the policy, rather than a tag in the page after the script, so it is always there before the frame reports ready.
+- 2026-12-27 FESA-44 (fes-ai#27): Error logs name the headers they keep instead of the ones they drop, so a new header stays out until someone adds it.
+- 2026-12-27 FESA-44 (fes-ai#27): If the app starts using PostHog feature flags, that request needs its own scrubbing before it is turned back on.
+- 2026-12-27 FESA-57 (fes-ai#44): 4 and 5 minutes. The request limit is a judgement: generous for one model request, and short enough that nobody waits long. The check runs a minute later, so a healthy run has time to save first.
+- 2026-12-27 FESA-57 (fes-ai#44): A late summary is dropped, not saved. The messages it retells may no longer be in the chat.
+- 2026-12-27 FESA-22 (fes-ai#62): One limit for all backend tests, not one per test: the slow test is whichever loads the modules first, so it changes when tests are added or moved. A test that hangs now takes 30 seconds to fail instead of 5.
+- 2026-12-27 FESA-20 (fes-ai#77): It works from the makers we cleared, not the ones we blocked: a maker nobody has reviewed is then never opened by accident.
+- 2026-12-27 FESA-20 (fes-ai#77): Kept, not removed: the brand table tells its editors to run it before changing a link.
+- 2026-12-27 FESA-20 (fes-ai#77): A redirect to another host is "by hand", not "broken": the client does not follow it, so the script can't tell whether the link still ends on the maker's own site.
+- 2026-12-27 FESA-60 (fes-ai#28): ServiceChannel before UpKeep. UpKeep is less work, but only its Enterprise accounts have the API, and I found no test environment for it. It goes first if an Enterprise customer asks first.
+- 2026-12-27 FESA-60 (fes-ai#28): The server keeps each person's ServiceChannel sign-in, not FES AI. Our December 23 plan had it the other way round, which would have kept Claude and ChatGPT out. Everyone still signs in with their own account, so they only see what ServiceChannel lets them see.
+- 2026-12-27 FESA-60 (fes-ai#28): No Connect button in this PR. An app gets one only after someone has signed in to it end to end.
+- 2026-12-27 FESA-19 (fes-ai#34): The audit log is its own table, separate from `adminReadAudit`. That one also acts as the pass that lets an admin read a chat, so mixing the two would tie a permission to a log.
+- 2026-12-27 FESA-19 (fes-ai#34): Old order entries stay as they are. For the ones that hold only a name, matching it to a person would be a guess.
+- 2026-12-27 FESA-23 (fes-ai#87): Invites sent by someone who leaves or loses the role stop working, and someone else has to send them again. They work again if that person gets the role back before they expire.
+- 2026-12-27 FESA-23 (fes-ai#87): 200 open invites at a time, the number the list already read.
+- 2026-12-27 FESA-39 (fes-ai#101): Turned off, rather than cleared before each build. It is Next.js's own switch, and it works the same on Vercel and on our machines.
+- 2026-12-27 FESA-64 (fes-ai#85): `/platinum` is a leftover too. It sells the template's own plans. For signed-out visitors it was already an error page.
+- 2026-12-27 FESA-64 (fes-ai#85): The redirects are permanent (308), so search engines drop the old addresses.
+- 2026-12-27 FESA-64 (fes-ai#85): The Resources menu hides itself when it has no links. The arcade was its only one here. It comes back once a link such as Terms is configured.
+- 2026-12-27 FESA-64 (fes-ai#85): The backend stays as it is. A tab opened before this release can still call those functions, and nobody has checked whether production has rows in their tables. The list of what is left is with FESA-27.
+- 2026-12-27 FESA-64 (fes-ai#85): An account on a Platinum plan still counts as paid. `lib/plan.ts` and the plan badge keep the plan's name.
+- 2026-12-27 FESA-39 (fes-ai#26): Visible labels instead of hidden ones: a hidden label fixes the name for screen readers, but everyone else still loses the hint once they type.
+- 2026-12-27 FESA-39 (fes-ai#26): The busy button uses `aria-disabled` instead of `disabled`, because a disabled button loses focus. Each form already ignores a second submit while it is busy.
+- 2026-12-27 FESA-39 (fes-ai#26): One line of the existing `e2e/sign-in.e2e.ts` now finds the password field by its label, because the placeholder is gone.
+- 2026-12-27 FESA-40 (fes-ai#18): Kept the existing wording and swapped "tomorrow" for the time, so there is no new voice to approve.
+- 2026-12-27 FESA-40 (fes-ai#18): "For today" became "for now" in the headlines, because the reset is often later the same day.
+- 2026-12-27 FESA-40 (fes-ai#18): A refusal in the last second before 00:00 UTC can show the next day's time. Sending again works.
+- 2026-12-27 FESA-17 (fes-ai#29): These run under `bun test`, not Vitest, so they fall into a CI step that already exists.
+- 2026-12-27 FESA-17 (fes-ai#29): Every optional feature is switched on with placeholder settings and `fetch` is blocked. Otherwise "not configured" could hide whether a function checks its caller.
+- 2026-12-27 FESA-17 (fes-ai#29): Rows are built from the schema's own validators, so a new table is seeded without editing the tests.
+- 2026-12-27 FESA-47 (fes-ai#22): Rewrite the icons rather than allow `style` in the sanitizer. Allowing it would leave our source check as the only thing stopping CSS in a label.
+- 2026-12-27 FESA-47 (fes-ai#22): Do it at build time rather than register our own icon pack. Mermaid registers its pack again when the first architecture diagram loads, and its "?" icon can't be replaced.
+- 2026-12-27 FESA-54 (fes-ai#56): David has nothing to decide here. The pick adds no second source for who owns an address, no new secret and no Clerk setting.
+- 2026-12-27 FESA-54 (fes-ai#56): Not built yet. It waits for that one try on a development instance.
+- 2026-12-27 FESA-55 (fes-ai#64): The notes are recommendations. Whatever costs money, loosens access or erases data waits for David.
+- 2026-12-27 FESA-55 (fes-ai#64): Who can invite, and who can change an admin's role, stay as they are. Both are close to how Linear works.
