@@ -12,8 +12,9 @@ import { useIsDark } from "@/lib/theme";
 
 const IMAGE_ORIGINS = firstPartyImageOrigins();
 
-/* A diagram shrinks to fit the chat, but not below this share of the size it
-   was drawn at: its 16px words stay above 11px, and the box scrolls instead. */
+/* In a narrow chat, as on a phone, a diagram doesn't shrink below this share of
+   the size it was drawn at: its 16px words stay above 11px, and the box scrolls
+   instead. */
 const SMALLEST = 0.7;
 
 function smallestWidth(svg: string) {
@@ -69,7 +70,7 @@ export function MermaidDiagram({
   }, [svg, dark]);
 
   return (
-    <div className="my-3 overflow-hidden rounded-xl border border-border">
+    <div className="@container my-3 overflow-hidden rounded-xl border border-border">
       <div className="flex h-10 items-center gap-2 border-b border-border bg-muted/35 px-3">
         <IconSitemap size={15} className="text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-xs font-medium">
@@ -100,7 +101,7 @@ export function MermaidDiagram({
       </div>
       {svg ? (
         <div
-          className="flex justify-center-safe overflow-x-auto p-4 [&_svg]:h-auto [&_svg]:max-w-full [&>svg]:min-w-(--smallest)"
+          className="flex justify-center-safe overflow-x-auto p-4 [&_svg]:h-auto [&_svg]:max-w-full @max-lg:[&>svg]:min-w-(--smallest)"
           style={{ "--smallest": smallestWidth(svg) } as React.CSSProperties}
           dangerouslySetInnerHTML={{ __html: svg }}
         />
