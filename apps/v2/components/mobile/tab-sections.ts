@@ -1,22 +1,23 @@
 /* Which tabs the phone's bar shows and what sits behind More, as plain data
-   so tests can read it without a shell. Orders and Requests follow the
-   member's module choice; Team, Settings and the rest never do. */
+   so tests can read it without a shell. Between them they hold every section
+   the desktop sidebar shows. Modules follow the member's choice; Agents,
+   Settings and the rest never do. */
 
-export type TabKey = "chat" | "history" | "orders" | "integrations" | "settings";
-export type MoreItem = "requests" | "team" | "settings";
+export type TabKey = "chat" | "history" | "orders" | "integrations" | "more";
+export type MoreItem = "agents" | "requests" | "team" | "settings";
 
 export function mobileSections(
   nav: { orders: boolean; requests: boolean; team: boolean },
   incognito: boolean,
-): { tabs: TabKey[]; more: MoreItem[] | null } {
+): { tabs: TabKey[]; more: MoreItem[] } {
   const tabs: TabKey[] = ["chat"];
   /* Incognito hides history the same way it hides the rail. */
   if (!incognito) tabs.push("history");
   if (nav.orders) tabs.push("orders");
-  tabs.push("integrations", "settings");
-  /* On a team, the last tab is More: requests (if chosen), Team, Settings. */
-  const more: MoreItem[] | null = nav.team
-    ? [...(nav.requests ? (["requests"] as const) : []), "team", "settings"]
-    : null;
+  tabs.push("integrations", "more");
+  const more: MoreItem[] = ["agents"];
+  if (nav.requests) more.push("requests");
+  if (nav.team) more.push("team");
+  more.push("settings");
   return { tabs, more };
 }

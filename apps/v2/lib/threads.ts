@@ -420,11 +420,8 @@ export function useThreadActions() {
     removeThreadLocally(store, args.threadId);
   });
   const shareThreadMutation = useMutation(api.threads.shareThread);
-  const unshareThreadMutation = useMutation(
-    api.threads.unshareThread,
-  ).withOptimisticUpdate((store, args) => {
-    patchThread(store, args.threadId, { shareId: null });
-  });
+  /* Not optimistic: until the server answers, the link still works. */
+  const unshareThreadMutation = useMutation(api.threads.unshareThread);
 
   return useMemo(
     () => ({
