@@ -83,8 +83,9 @@ and image painting stay off, locked chats ask for their own key, and each
 user gets a fixed number of messages per UTC day. A global daily ceiling
 across all free users sits under the OpenRouter key's own budget. Users with
 their own key skip all of this. On a billed deployment, paid plans skip it
-too. The picker shows the free model and what's left today; past the cap
-the reply says to come back tomorrow or add a key in Settings > Models.
+too. The picker shows the free model, what's left, and when the count resets
+on the reader's own clock. Past the cap the reply says the same, or to add a
+key in Settings > Models. Once the count has reset, it offers a retry.
 
 | Variable                      | Default | Meaning                                                    |
 | ----------------------------- | ------- | ---------------------------------------------------------- |

@@ -5,11 +5,33 @@
 
 import type { FreeTierStatus } from "@whirl/backend/convex/freeTier/usage";
 
+import type { FreeCapReason } from "./messages";
+
 export type ActiveFreeTier = Extract<FreeTierStatus, { active: true }>;
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /** Today in UTC, "YYYY-MM-DD": the day the server counts against. */
 export function utcDay(now: number = Date.now()): string {
   return new Date(now).toISOString().slice(0, 10);
+}
+
+/** When the count running at `at` resets: the next 00:00 UTC. */
+export function freeResetAt(at: number): number {
+  return (Math.floor(at / MS_PER_DAY) + 1) * MS_PER_DAY;
+}
+
+/** "at 4:00 PM", "tomorrow at 7:00 PM" or "at midnight", on the reader's own
+ *  clock. A reset is never more than a day away, so that covers it. */
+export function resetTimeLabel(resetsAt: number, now: number): string {
+  const reset = new Date(resetsAt);
+  if (reset.getHours() === 0 && reset.getMinutes() === 0) return "at midnight";
+  const time = reset.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const today = reset.toDateString() === new Date(now).toDateString();
+  return today ? `at ${time}` : `tomorrow at ${time}`;
 }
 
 /** The server says "shared key"; the plan decides whether that's capped.
@@ -35,11 +57,35 @@ export function modelLabelFromSlug(slug: string): string {
   return slug.slice(slug.lastIndexOf("/") + 1) || slug;
 }
 
-/** "27 of 30 free messages left today", or the cap-hit version. */
+/** "27 of 30 free messages left.", or the cap-hit version. */
 export function freeMessagesLeftLabel({
   remaining,
   dailyLimit,
 }: Pick<ActiveFreeTier, "remaining" | "dailyLimit">): string {
-  if (remaining <= 0) return "No free messages left today.";
-  return `${remaining} of ${dailyLimit} free messages left today.`;
+  if (remaining <= 0) return "No free messages left.";
+  return `${remaining} of ${dailyLimit} free messages left.`;
+}
+
+/** What a reply refused at a daily cap says. `resets` is when the count
+ *  resets (resetTimeLabel), or null once it has. */
+export function freeCapCopy(
+  reason: FreeCapReason,
+  resets: string | null,
+): { headline: string; subline: string } {
+  const ownCap = reason === "user";
+  if (resets === null) {
+    return {
+      headline: ownCap
+        ? "Your free messages have reset."
+        : "The free tier has reset.",
+      subline: "Try again to get this reply.",
+    };
+  }
+  const comeBack = ownCap ? `${resets} for a fresh batch` : resets;
+  return {
+    headline: ownCap
+      ? "You're out of free messages for now."
+      : "The free tier is all tapped out for now.",
+    subline: `Come back ${comeBack}, or add your own OpenRouter key in Settings > Models to keep going now.`,
+  };
 }
