@@ -65,7 +65,7 @@ describe("asking the app", () => {
   });
 
   test("the app gets a made-up environment, and closing it gives yours back", () => {
-    process.env.MINE_ALONE = "kept";
+    Object.assign(process.env, { MINE_ALONE: "kept" });
     const app = openApp();
     const inside = { mine: process.env.MINE_ALONE, key: process.env.OPENROUTER_API_KEY };
     app.close();
