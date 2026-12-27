@@ -107,7 +107,7 @@ export async function requestTitleFromModel({
   if (!openRouterKey.ok) return null;
   const openRouterApiKey = openRouterKey.apiKey;
 
-  const trimmedPrompt = prompt.trim();
+  const trimmedPrompt = wholeText(prompt.trim());
   if (!trimmedPrompt) return null;
   if (!(await access.allowed())) return null;
   const allowed = await mayRunFreeJob(ctx, {

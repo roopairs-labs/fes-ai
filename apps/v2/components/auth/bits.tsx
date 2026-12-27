@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import {
   IconAlertCircleFilled,
   IconArrowRight,
@@ -47,6 +48,21 @@ export function describeError(
 export function failureOf(error: Parameters<typeof describeError>[0]): string | null {
   if (navigator.onLine === false) return "You're offline. Check your connection and try again.";
   return error ? describeError(error) : null;
+}
+
+function refusalCode(error: Error | null): string | undefined {
+  return error !== null && isClerkAPIResponseError(error) ? error.errors[0]?.code : undefined;
+}
+
+/** Whether Clerk refused an address because it already has an account. */
+export function isEmailTaken(error: Error | null): boolean {
+  return refusalCode(error) === "form_identifier_exists";
+}
+
+/** Whether they signed in from another tab. Clerk doesn't tell this one, so it
+ *  has to load again. */
+export function isSignedInAlready(error: Error | null): boolean {
+  return refusalCode(error) === "session_exists";
 }
 
 export function Spinner({ size = 16 }: { size?: number }) {
