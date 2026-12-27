@@ -22,6 +22,14 @@ export async function elsewhere(person: Person): Promise<ConvexHttpClient> {
   return client;
 }
 
+/** What the browser tells a box when another window comes to the front. The
+ *  cursor is still in it. */
+export const switchWindows = (box: Locator) =>
+  box.evaluate((input) => {
+    input.dispatchEvent(new FocusEvent("blur"));
+    input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+
 /** Records every state a text box goes through from here on, looking once a
  *  frame. Call what it returns for the states so far. */
 export async function film(box: Locator) {
