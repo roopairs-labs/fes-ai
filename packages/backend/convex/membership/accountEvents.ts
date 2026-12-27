@@ -51,8 +51,10 @@ export const appointOwner = internalMutation({
 
 /**
  * Ends the seats of accounts deleted before a deletion did that by itself.
- * Clerk won't tell us about those again, so someone runs this by hand:
+ * Clerk won't tell us about those again, so someone runs this by hand. A dry
+ * run gives the same answer and changes nothing:
  *
+ *   npx convex run --prod membership/accountEvents:endDeletedSeats '{"dryRun": true}'
  *   npx convex run --prod membership/accountEvents:endDeletedSeats
  *
  * If people are left without an owner, the last owner's seat stays for now and
@@ -61,16 +63,16 @@ export const appointOwner = internalMutation({
  * can send that message again for 30 days.
  */
 export const endDeletedSeats = internalAction({
-  args: {},
+  args: { dryRun: v.optional(v.boolean()) },
   returns: v.object({ ended: v.number(), withoutOwner: v.array(v.id("workspaces")) }),
-  handler: async (ctx) => {
+  handler: async (ctx, { dryRun = false }) => {
     let ended = 0;
     const withoutOwner = new Set<Id<"workspaces">>();
     let cursor: string | null = null;
     do {
       const batch: DeletedSeatsBatch = await ctx.runMutation(
         internal.membership.accountEvents.endDeletedSeatsBatch,
-        { cursor },
+        { cursor, dryRun },
       );
       ended += batch.ended;
       for (const workspaceId of batch.withoutOwner) withoutOwner.add(workspaceId);
@@ -100,9 +102,9 @@ async function someoneIsLeft(ctx: MutationCtx, workspaceId: Id<"workspaces">): P
 
 /** One transaction's worth of endDeletedSeats: the next 100 accounts. */
 export const endDeletedSeatsBatch = internalMutation({
-  args: { cursor: v.union(v.string(), v.null()) },
+  args: { cursor: v.union(v.string(), v.null()), dryRun: v.boolean() },
   returns: deletedSeatsBatch,
-  handler: async (ctx, { cursor }) => {
+  handler: async (ctx, { cursor, dryRun }) => {
     const accounts = await ctx.db.query("clerkUsers").paginate({ cursor, numItems: 100 });
     let ended = 0;
     const withoutOwner: Id<"workspaces">[] = [];
@@ -117,7 +119,7 @@ export const endDeletedSeatsBatch = internalMutation({
         withoutOwner.push(seat.workspaceId);
         continue;
       }
-      await endSeat(ctx, seat, account.subject);
+      if (!dryRun) await endSeat(ctx, seat, account.subject);
       ended += 1;
     }
     return { ended, withoutOwner, next: accounts.isDone ? null : accounts.continueCursor };

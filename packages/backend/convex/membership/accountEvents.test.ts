@@ -217,7 +217,8 @@ describe("when someone deletes their account", () => {
 });
 
 describe("accounts deleted before their seat ended with them", () => {
-  const cleanup = (t: T) => t.action(internal.membership.accountEvents.endDeletedSeats, {});
+  const cleanup = (t: T, args: { dryRun?: boolean } = {}) =>
+    t.action(internal.membership.accountEvents.endDeletedSeats, args);
 
   test("lose it when an operator asks, however many accounts come first", async () => {
     const t = setup();
@@ -272,6 +273,22 @@ describe("accounts deleted before their seat ended with them", () => {
     expect(await cleanup(t)).toEqual({ ended: 2, withoutOwner: [] });
     expect(await letBackIn()).toBe("ok");
     expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "removed", cat: "removed", ann_again: "admin" });
+  });
+
+  test("a dry run gives the same answer and changes nothing", async () => {
+    const t = setup();
+    await company(t, { ann: "owner", olga: "owner", cat: "member" });
+    await company(t, { kim: "owner", lee: "admin" });
+    for (const who of ["olga", "cat", "kim"]) await deletedEarlier(t, who);
+    await invite(t, "ann", "cat@acme.test");
+    const everything = () =>
+      t.run(async (ctx) => [await ctx.db.query("memberships").collect(), await ctx.db.query("invites").collect()]);
+    const before = await everything();
+    const answer = await cleanup(t, { dryRun: true });
+    expect(await everything()).toEqual(before);
+    expect(answer).toEqual({ ended: 2, withoutOwner: [expect.any(String)] });
+    expect(await cleanup(t)).toEqual(answer);
+    expect(await everything()).not.toEqual(before);
   });
 
   test("the answer adds up what every batch did", async () => {
