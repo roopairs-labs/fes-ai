@@ -23,6 +23,7 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 - Values are encrypted when they are saved and never sent back to the browser. The form only knows that one exists.
 - Leaving a saved value blank keeps it. Renaming its header asks for the value again.
 - A saved value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and an OAuth server has to be connected again.
+- A renewed sign-in keeps the permissions the person allowed on the service's page. That can be more or less than Connect asked for, so the renewal doesn't name any.
 
 ## What a server has to support
 
