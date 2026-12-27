@@ -100,10 +100,10 @@ export function MemoriesCard({
         title="Saved memories"
         description={
           capped
-            ? `Showing the ${count} most recent of ${totalItems}.`
+            ? `Showing the newest ${count} of ${totalItems}.`
             : count > 0
-              ? `${count} ${count === 1 ? "memory" : "memories"} FES AI carries between chats.`
-              : "Facts FES AI carries between chats."
+              ? `${count} ${count === 1 ? "thing" : "things"} FES AI remembers about you.`
+              : "Things FES AI remembers about you."
         }
         control={
           <div className="flex items-center gap-1">
@@ -148,8 +148,8 @@ export function MemoriesCard({
           </div>
         ) : count === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
-            Nothing yet. FES AI picks memories up as you chat, or write the
-            first one yourself.
+            No memories yet. FES AI saves them as you chat, and you can add
+            your own.
           </p>
         ) : visible?.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">

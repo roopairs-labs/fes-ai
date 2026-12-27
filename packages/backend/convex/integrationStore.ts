@@ -16,7 +16,7 @@ import { isPaidCustomer } from "./inference/billing";
 import { encryptSecret } from "./inference/crypto";
 import { isApproved, reviewedListing } from "./integrationListing";
 import { MAX_MCP_SERVERS_PER_USER, SERVER_LIMIT_MESSAGE } from "./mcpServers";
-import { action, assertStillAllowed, query } from "./membership/guard";
+import { action, assertStillAllowed, query, signedInIdentity } from "./membership/guard";
 
 // The user-facing side of the integration store: browsing approved
 // integrations, installing one, and managing the installs. Registration and
@@ -103,7 +103,7 @@ export const listStore = publicQuery({
     const listable = rows.filter(isListable);
     listable.sort((a, b) => a.name.localeCompare(b.name));
 
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     const installed = identity
       ? await installsByIntegration(ctx, identity.subject)
       : new Map<Id<"integrations">, Doc<"mcpServers">>();
