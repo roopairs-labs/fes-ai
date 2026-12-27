@@ -479,3 +479,34 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-24 (fes-ai#268): The line says "each time", because today every call to an integration asks first, even one that only looks something up. If that changes, this line has to change with it.
 - 2026-12-27 FESA-35 (fes-ai#249): The photo comes first, before what the part does. A number printed on the part settles which one it is.
 - 2026-12-27 FESA-35 (fes-ai#249): It doesn't also ask where the part sits. That would be two questions again.
+- 2026-12-27 FESA-19 (fes-ai#232): 8 seconds, the same as a tool call to an integration.
+- 2026-12-27 FESA-19 (fes-ai#232): No second try after a 429, because asking again right away adds to the load we were just asked to reduce.
+- 2026-12-27 FESA-19 (fes-ai#232): The error never quotes the link, because the link holds the person's location. The old errors didn't show it in the logs either.
+- 2026-12-27 FESA-20 (fes-ai#311): The locator itself, not a page for each company. Neither maker's list names a page for a single company.
+- 2026-12-27 FESA-20 (fes-ai#311): How to Buy for Alto-Shaam, because that's where its list of companies is.
+- 2026-12-27 FESA-36 (fes-ai#296): The profile remembers its own request, apart from the card in the chat. If you record a request from the card, the form in the profile starts empty and doesn't mention it. Two cards for the same company already work this way, and a repeat has to be typed again in full. To link them, the profile would need to know which card opened it, and it isn't always a card.
+- 2026-12-27 FESA-20 (fes-ai#282): The lookup itself still counts as failed, so the model isn't told that a list is on screen when it isn't.
+- 2026-12-27 FESA-64 (fes-ai#259): No Save button. Every switch here saves by itself, so the text boxes do too, and the instructions box now says so.
+- 2026-12-27 FESA-64 (fes-ai#259): Names don't save while you type. Your team sees them, so a half-typed one shouldn't show. They save when you leave the box or the window.
+- 2026-12-27 FESA-64 (fes-ai#259): Escape leaves the text box before it closes Settings. Closing at once would hide whether your text was saved.
+- 2026-12-27 FESA-64 (fes-ai#259): Leaving with unsaved text doesn't stop you with a question. The text is kept, and the pop-up says where.
+- 2026-12-27 FESA-28 (fes-ai#256): This differs from the fix suggested in review in one way: an unanswered check no longer refreshes "checked just now" on a working key, because nothing was checked.
+- 2026-12-27 FESA-28 (fes-ai#256): The person's own refused message still says "We couldn't check your OpenRouter key yet", even if another check has just answered. Sending it again works.
+- 2026-12-27 crew (fes-ai#198): With billing on, this changes what is charged. A reply deleted while it's being written now closes the way a stopped one does, so the steps that had finished are charged. The same goes for a Stop or a delete that lands just as the model fails. It never costs more than a Stop at the same moment, and nobody is charged twice. FESA-19 measured this in its review. It follows the rule already in the code that stopping doesn't refund.
+- 2026-12-27 crew (fes-ai#264): Text is cleaned where it leaves, not at each cut: a cut that someone adds later is covered too.
+- 2026-12-27 crew (fes-ai#264): Half an emoji whose other half never comes is left out: a replacement mark would only show that something broke.
+- 2026-12-27 FESA-21 (fes-ai#300): Someone who left keeps the chats they wrote. That is how the app works today, so the tests accept it. Who should keep a chat when its writer leaves is still open (section 10 of `docs/fes/workspaces-sharing-onboarding.md`).
+- 2026-12-27 FESA-21 (fes-ai#279): Taking back someone else's message does nothing, instead of giving an error: taking back one that was just sent does nothing too, and the two should look the same.
+- 2026-12-27 FESA-59 (fes-ai#267): Stop takes away only cards that are still loading. Companies already on screen stay.
+- 2026-12-27 FESA-59 (fes-ai#267): The cards take up to a second to go because a running reply looks for Stop every 0.4 seconds. I left that as it is.
+- 2026-12-27 FESA-24 (fes-ai#265): Use the shared check, not a special case for skills: the model hears about a wrong input the same way from every tool that has the check.
+- 2026-12-27 FESA-28 (fes-ai#260): On a phone the field comes into view but doesn't open the keyboard. That's how #107 set it up: most people have to go and get a key first.
+- 2026-12-27 FESA-28 (fes-ai#257): Discard at "Transcribing…" doesn't stop the server, because a page can't call off an action that's running. It finishes, counts towards usage and deletes the clip as before. The app ignores the answer.
+- 2026-12-27 FESA-28 (fes-ai#257): If Discard lands just as an upload finishes, the clip never gets transcribed, and the existing clean-up of unused uploads deletes it after about a day.
+- 2026-12-27 FESA-28 (fes-ai#257): Leaving the page during an upload now stops it too. Before, the clip was transcribed for nobody.
+- 2026-12-27 FESA-59 (fes-ai#255): 90 seconds for voice typing. OpenRouter says it gives up on the provider behind it [after 60 seconds](https://openrouter.ai/docs/guides/overview/multimodal/stt). Ours is longer, so its own answer still gets through.
+- 2026-12-27 FESA-59 (fes-ai#255): 5 minutes for a picture. OpenRouter states no limit. [Its example](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) of a high quality picture took 94 seconds.
+- 2026-12-27 FESA-59 (fes-ai#255): No automatic second try. Both requests cost money, and OpenRouter may still finish the first one after we stop waiting.
+- 2026-12-27 FESA-59 (fes-ai#255): The list at the top of `connector-reliability.md` still names these two as open. fes-ai#232 edits the same lines, so I'll update them once it has merged.
+- 2026-12-27 FESA-19 (fes-ai#275): Next pick: a company's own AI key (gap 3). It was order history, which is done. Gap 3 is the only open gap that waits for nothing, and the order in which keys are used is already decided.
+- 2026-12-27 FESA-33 (fes-ai#258): The commands are removed, not repaired. They need a link that a terminal can read without signing in, and the private beta doesn't allow that.
