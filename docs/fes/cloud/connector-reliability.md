@@ -4,19 +4,19 @@ Every request the backend sends to someone else's server: how long it may take, 
 
 ## Where it stands
 
-**Already bounded:** FES Directory, the manufacturer locators, custom integrations (listing and calling tools), chat replies, locked chats and store search.
+**Already bounded:** FES Directory, the manufacturer locators, integrations (signing in, listing and calling tools), chat replies, locked chats and store search.
 
 **Still open, in the order they will be closed:**
 
-1. **Integration sign-in.** The token request has no time limit. A person's integrations are all prepared together the first time a reply needs one, so one silent sign-in server holds up every one of them. If the message @mentions an integration, the reply can't start until that server answers.
-2. **Weather.** Neither request has a time limit, and weather is on in every chat.
+1. **A tool that hangs, weather first.** Neither weather request has a time limit, and weather is on in every chat. With a silent weather server, a reply in the browser was still waiting after 135 seconds. The chat's own two-minute limit doesn't end it: the AI SDK (7.0.22) only acts on that limit when the next piece of the reply arrives, and none does while a tool hangs.
+2. **What the model hears about a skipped integration.** When a sign-in can't be renewed in time, the integration sits that reply out. The model is then told it isn't connected, which is wrong.
 3. **Composio.** No request has a time limit, so a silent answer leaves the connect window waiting.
 4. **Dictation and images.** No time limit. A dropped connection during dictation reads as a general server error, and a picture can stay loading.
 5. **Calls that are off until a key is set.** Web search, the page reader, memory, email and analytics.
 
 ## Rules for a new call
 
-1. **Give it a time limit with `callOutbound`** (`outbound/call.ts`). The limit covers every round trip, reading every body, and the second try.
+1. **Give it a time limit with `callOutbound`** (`outbound/call.ts`). The limit covers every round trip, reading every body, and the second try. If a chat reply is waiting for the call, pass the reply's `signal` too, so Stop ends it.
 2. **Read the body inside the call.** A server can send its headers and then go quiet.
 3. **Ask for a second try only when sending the request twice is harmless.** Reads qualify. A tool call on a custom integration, a sign-in code, an order and a charge do not.
 4. **Try again after** a dropped connection, a cut-off answer, a 408 or a 5xx. **Not after** any other 4xx.
@@ -37,8 +37,8 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 | FES Directory lookups in chat and the company panel (`fes/client.ts`) | 10 s for the whole lookup, with another 30 s limit around it in chat | Once, after a dropped or cut-off answer, a 408 or a 5xx | A 429 is not repeated. A repeat within one reply reuses the first answer | A plain sentence: couldn't reach it, took too long, had a problem, or busy |
 | City against ZIP check (`fes/placeCheck.ts`) | 3 s | No | None | The check is skipped and the lookup goes ahead |
 | Manufacturer locators (`fes/locator.ts`, `packages/connectors`) | 15 s a request, 45 s a lookup | No | One request per host every 2 s across all chats, robots.txt, `Retry-After` within one lookup, 24 h cache | That source reads "could not be reached". The others still show |
-| Weather (`inference/openMeteo.ts`) | **None** | No | None | The model gets a bare status code. A silent server ends the whole reply after two minutes |
-| Chat replies (`inference/stream.ts`) | Ends after 120 s of silence | Model retries | Follows the provider's retry headers | "The model stopped responding, so I ended this reply instead of leaving you waiting." |
+| Weather (`inference/openMeteo.ts`) | **None** | No | None | The model gets a bare status code. A silent server leaves the reply hanging |
+| Chat replies (`inference/stream.ts`) | Ends after 120 s of silence from the model. A tool that hangs is not covered | Model retries | Follows the provider's retry headers | "The model stopped responding, so I ended this reply instead of leaving you waiting." |
 | Repair of an empty reply (`inference/replyRepair.ts`) | 60 s for each repair, retries included | Model retries | None | The reply ends with the provider's error |
 | Locked chats (`lockedInference.ts`) | 5 min for the reply | Model retries | None | "This reply took too much time. FES AI stopped it." |
 | Images (`inference/image.ts`) | **None** | No | None | The provider's error. If the server stays silent, the picture keeps loading until Convex ends the action |
@@ -57,7 +57,7 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 | Listing an integration's tools (`inference/mcp.ts`) | 8 s for the handshake and up to five pages | No | Answers over 4 MiB are not read | The other integrations still load |
 | Calling an integration's tool (`inference/mcp.ts`) | 8 s with the handshake | Never. It may already have acted | Answers over 4 MiB are not read | Says whether the call failed, or was sent and can't be confirmed |
 | Finding and registering with a sign-in server (`inference/mcpOAuth.ts`) | 8 s each | No | Answers over 1 MiB are not read | A sentence in the connect window |
-| Sign-in token, first and renewed (`inference/mcpOAuth.ts`) | **None** | No. A sign-in code works once | Answers over 1 MiB are not read | A renewal sits this use out and is tried on the next one |
+| Sign-in token, first and renewed (`inference/mcpOAuth.ts`) | 15 s | Never. A code works once, and a renewal may already have replaced the token | Answers over 1 MiB are not read | A renewal sits this use out and is tried on the next one. The connect window says the server took too long |
 | Composio connections (`connectors/composioApi.ts`) | **None** | Setup after 10 s, 1 min and 5 min. Cleanup after 30 s, 2 min and 10 min | A 429 counts as worth trying again in both | "Couldn't reach Composio. Try again in a moment." |
 | Composio extensions in the admin console (`composio.ts`) | **None** | No | None | An error in the console. A failed add is undone |
 
@@ -81,7 +81,7 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 Both were confirmed on December 27, 2026 by running them on a local Convex backend (build `precompiled-2026-12-21-26984c6`), and match that build's source. Tests in Bun don't show either one.
 
 - **Abort a controller once.** A second `abort()` does nothing in a browser. In Convex it throws "The stream is not in a state that permits close" outside any `try` block, and the whole action ends there. `callOutbound` aborts in one place only.
-- **A request started with a signal that is already aborted still goes out.** Check `signal.aborted` before sending, as `mcpFetch` in `inference/mcp.ts` does.
+- **A request started with a signal that is already aborted still goes out.** Check `signal.aborted` before sending, as `callOutbound` and `mcpFetch` in `inference/mcp.ts` do.
 
 ## Vendor limits worth knowing
 

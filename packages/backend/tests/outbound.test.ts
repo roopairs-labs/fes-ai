@@ -247,6 +247,94 @@ describe("the second try", () => {
   });
 });
 
+/* A chat reply the person stops, or whose access ends. */
+describe("a stop from the caller", () => {
+  const stopAfter = (ms: number) => {
+    const caller = new AbortController();
+    setTimeout(() => caller.abort(), ms);
+    return caller.signal;
+  };
+
+  test("ends the call at once, as the call's own failure and not a timeout", async () => {
+    const signal = stopAfter(300);
+    const end = await finish(callOutbound("Vendor", untilStopped, { timeoutMs: LIMIT, signal }));
+    expect(end.at).toBe(300);
+    expect(end.error).toEqual(new Error("The operation was aborted."));
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test("before the call means nothing is sent", async () => {
+    const caller = new AbortController();
+    caller.abort();
+    let tries = 0;
+    const end = await finish(
+      callOutbound(
+        "Vendor",
+        async () => {
+          tries += 1;
+          return "answer";
+        },
+        { timeoutMs: LIMIT, signal: caller.signal },
+      ),
+    );
+    expect(end).toEqual({ error: caller.signal.reason, at: 0 });
+    expect(tries).toBe(0);
+  });
+
+  test("leaves a call that won't stop behind a moment later", async () => {
+    const signal = stopAfter(300);
+    const end = await finish(callOutbound("Vendor", never, { timeoutMs: LIMIT, signal }));
+    expect(end.at).toBe(400);
+    expect(end.error).toBe(signal.reason);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test("during the pause means no second try", async () => {
+    let tries = 0;
+    const fault = new Error("dropped");
+    const end = await finish(
+      callOutbound(
+        "Vendor",
+        async () => {
+          tries += 1;
+          throw fault;
+        },
+        { timeoutMs: LIMIT, retryIf: () => true, signal: stopAfter(PAUSE / 2 - 20) },
+      ),
+    );
+    expect(end.error).toBeInstanceOf(Error);
+    expect(end.error).not.toBeInstanceOf(OutboundTimeoutError);
+    expect(tries).toBe(1);
+  });
+
+  test("just after the limit doesn't abort the call again", async () => {
+    const abort = spyOn(AbortController.prototype, "abort");
+    try {
+      const signal = stopAfter(LIMIT + 50);
+      const end = await finish(callOutbound("Vendor", never, { timeoutMs: LIMIT, signal }));
+      expect(end.at).toBe(LIMIT + 100);
+      expect(signal.aborted).toBe(true);
+      expect(abort).toHaveBeenCalledTimes(2); // The limit's, and the caller's own.
+    } finally {
+      abort.mockRestore();
+    }
+  });
+
+  test("after the call has ended reaches nothing", async () => {
+    const caller = new AbortController();
+    const abort = spyOn(AbortController.prototype, "abort");
+    try {
+      await finish(
+        callOutbound("Vendor", async () => "answer", { timeoutMs: LIMIT, signal: caller.signal }),
+      );
+      caller.abort();
+      expect(abort).toHaveBeenCalledTimes(1); // The caller's own.
+    } finally {
+      abort.mockRestore();
+    }
+  });
+});
+
 test("statuses that can clear by themselves", () => {
   for (const status of [408, 429, 500, 502, 503, 504]) {
     expect([status, isTransientStatus(status)]).toEqual([status, true]);
