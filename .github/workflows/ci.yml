@@ -108,9 +108,9 @@ jobs:
         working-directory: apps/v2
         run: bunx playwright install --only-shell --no-progress chromium
 
-      # LIBRARIES is what WebKit needs and the runner image lacks. Playwright's
-      # own list is ten times longer and slower to install, so it is only used
-      # when WebKit does not start with this one.
+      # LIBRARIES is what WebKit needs and the runner image lacks: 40 packages
+      # with their dependencies. Playwright's own list brings in 187, so it is
+      # only used when WebKit does not start with these.
       - name: Install WebKit
         if: matrix.engine == 'webkit'
         working-directory: apps/v2
