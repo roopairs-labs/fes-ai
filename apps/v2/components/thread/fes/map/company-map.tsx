@@ -405,8 +405,12 @@ export function CompanyMap({
 
   return (
     <div className="fes-map absolute inset-0 bg-surface">
-      {/* MapLibre makes its container position: relative, so size it outright. */}
-      <div ref={containerRef} className={cn("h-full w-full", failed && !map && "invisible")} />
+      {/* MapLibre makes its container position: relative, so size it outright.
+          It also adds its own classes there, which React would drop if ours
+          changed, so hiding a failed map is the wrapper's job. */}
+      <div className={cn("h-full w-full", failed && !map && "invisible")}>
+        <div ref={containerRef} className="h-full w-full" />
+      </div>
       {!map && loadState === "loading" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <IconLoader2 size={18} className="animate-spin text-muted-foreground" />
