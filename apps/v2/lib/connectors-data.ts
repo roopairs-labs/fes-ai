@@ -24,7 +24,8 @@ export function useConnectorsOverview(): ConnectorsOverview | undefined {
   return useQuery(api.connectors.overview.overview, isAuthenticated ? {} : "skip");
 }
 
-/** Refresh cached logos once per mount when the server says they're stale. */
+/** Refresh what the server keeps from Composio, like logos, when it is stale.
+ *  Asks each time `enabled` turns on, which is each time the page opens. */
 export function useCatalogRefresh(enabled: boolean) {
   const refresh = useAction(api.connectors.sync.refreshIfStale);
   useEffect(() => {

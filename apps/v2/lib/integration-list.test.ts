@@ -1,0 +1,294 @@
+// @ts-expect-error Bun provides this module to its test runner; the Next app
+// intentionally does not include Bun's ambient types in its client tsconfig.
+import { describe, expect, test } from "bun:test";
+
+import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+import {
+  catalogItem,
+  groupApps,
+  isListed,
+  listIntegrations,
+  matchesSearch,
+  needsAttention,
+  type IntegrationSources,
+} from "./integration-list";
+import type { InstalledIntegration, StoreIntegration } from "./integrations-data";
+import type { McpServer } from "./mcp-servers";
+import { FALLBACK_CATEGORY } from "./store-categories";
+
+const MAINTAINX = "https://mcp.maintainx.com/mcp";
+
+type Overview = NonNullable<IntegrationSources["overview"]>;
+
+const serverId = (value: string) => value as Id<"mcpServers">;
+
+const server = (patch: Partial<McpServer> = {}): McpServer => ({
+  id: serverId("server"),
+  name: "MaintainX",
+  url: MAINTAINX,
+  enabled: true,
+  fromStore: false,
+  authMode: "oauth",
+  headers: [],
+  oauthConnected: true,
+  needsReauth: false,
+  updatedAt: 0,
+  ...patch,
+});
+
+const composio = (
+  toolkit: string,
+  patch: Partial<Overview["connections"][number]> = {},
+): Overview["connections"][number] => ({
+  serverId: serverId(`${toolkit}-row`),
+  toolkit,
+  name: toolkit,
+  status: "connected",
+  error: null,
+  connectedAt: null,
+  canRevoke: true,
+  ...patch,
+});
+
+const reminder = (toolkit: string, name: string): Overview["revocations"][number] => ({
+  cleanupId: `${toolkit}-cleanup` as Id<"composioCleanup">,
+  toolkit,
+  name,
+  state: "failed",
+  at: 0,
+});
+
+const listing = (patch: Partial<StoreIntegration> = {}): StoreIntegration => ({
+  id: "listing" as Id<"integrations">,
+  name: "Acme Parts",
+  category: null,
+  verified: true,
+  logoUrl: null,
+  bannerUrl: null,
+  authMode: "oauth",
+  authFields: [],
+  toolCount: 3,
+  composioConnect: false,
+  installedServerId: null,
+  installedConnected: false,
+  ...patch,
+});
+
+const installed = (patch: Partial<InstalledIntegration> = {}): InstalledIntegration => ({
+  serverId: serverId("acme-row"),
+  name: "Acme Parts",
+  verified: true,
+  logoUrl: null,
+  authMode: "oauth",
+  enabled: true,
+  oauthConnected: true,
+  composioConnect: false,
+  composioConnected: false,
+  needsReauth: false,
+  ...patch,
+});
+
+const overview = (patch: Partial<Overview> = {}): Overview => ({
+  configured: true,
+  curated: [],
+  connections: [],
+  revocations: [],
+  ...patch,
+});
+
+const list = (patch: Partial<IntegrationSources> = {}) =>
+  listIntegrations({ overview: overview(), store: [], installed: [], servers: [], ...patch });
+
+/** The one card for an app. Fails when there are two, or none. */
+function card(name: string, patch: Partial<IntegrationSources> = {}) {
+  const found = list(patch).apps.filter((app) => app.name === name);
+  expect(found).toHaveLength(1);
+  return found[0]!;
+}
+
+describe("before anything is connected", () => {
+  test("every app offers Connect and none looks connected", () => {
+    const { apps } = list();
+    expect(apps.length).toBeGreaterThan(0);
+    for (const app of apps) {
+      expect(app.connect).not.toBeNull();
+      expect(app.connection).toBeNull();
+    }
+  });
+
+  test("coming soon apps are kept apart", () => {
+    const { apps, soon } = list();
+    expect(soon.map(({ name }) => name)).toContain("Square");
+    expect(apps.some(({ name }) => name === "Square")).toBe(false);
+  });
+
+  test("a connection is unknown, not missing, until the server answers", () => {
+    const waiting = { overview: undefined, servers: undefined };
+    expect(card("Gmail", waiting).connection).toBeUndefined();
+    expect(card("MaintainX", waiting).connection).toBeUndefined();
+  });
+});
+
+describe("an app with its own MCP server", () => {
+  test("a renamed connection is still that app's", () => {
+    const { connection } = card("MaintainX", { servers: [server({ name: "Our CMMS" })] });
+    expect(connection).toMatchObject({ serverId: "server", status: "connected", signIn: "oauth" });
+  });
+
+  test("a trailing slash or a capital in the host is the same address", () => {
+    const servers = [server({ url: "https://MCP.maintainx.com/mcp/" })];
+    expect(card("MaintainX", { servers }).connection?.status).toBe("connected");
+  });
+
+  test("a server that points somewhere else isn't", () => {
+    const servers = [server({ url: "https://example.com/mcp" })];
+    expect(card("MaintainX", { servers }).connection).toBeNull();
+  });
+
+  test("nor is one that signs in another way, or an approved listing's", () => {
+    expect(card("MaintainX", { servers: [server({ authMode: "headers" })] }).connection).toBeNull();
+    expect(card("MaintainX", { servers: [server({ fromStore: true })] }).connection).toBeNull();
+  });
+
+  test("its state says what is wrong first", () => {
+    const status = (patch: Partial<McpServer>) =>
+      card("MaintainX", { servers: [server(patch)] }).connection?.status;
+    expect(status({ oauthConnected: false })).toBe("pending");
+    expect(status({ enabled: false })).toBe("paused");
+    expect(status({ lastError: "Timed out" })).toBe("error");
+    expect(status({ needsReauth: true, lastError: "401", enabled: false })).toBe("needs_reconnect");
+  });
+
+  test("with keys, it is connected once every key it asks for is saved", () => {
+    const limble = (...saved: string[]) =>
+      card("Limble", {
+        servers: [
+          server({
+            url: "https://mcp.limblecmms.com/mcp",
+            authMode: "headers",
+            headers: saved.map((key) => ({ key, hasValue: true })),
+          }),
+        ],
+      });
+    const keys = ["Limble-Client-ID", "Limble-Client-Secret"];
+    expect(limble().keys?.fields.map(({ key }) => key)).toEqual(keys);
+    expect(limble("Limble-Client-ID").connection).toMatchObject({ status: "pending", signIn: "keys" });
+    expect(limble(...keys).connection).toMatchObject({ status: "connected", signIn: "keys" });
+  });
+});
+
+describe("an app through Composio", () => {
+  test("a connection that was switched off is paused", () => {
+    const { connection } = card("Gmail", {
+      overview: overview({ connections: [composio("gmail")] }),
+      servers: [server({ id: serverId("gmail-row"), fromStore: true, enabled: false })],
+    });
+    expect(connection?.status).toBe("paused");
+  });
+
+  test("a disconnect still being followed up stays on the card", () => {
+    const gmail = card("Gmail", { overview: overview({ revocations: [reminder("gmail", "Gmail")] }) });
+    expect(gmail.connection).toBeNull();
+    expect(gmail.reminders).toHaveLength(1);
+  });
+
+  test("without Composio set up, only what is already connected shows", () => {
+    const off = overview({ configured: false, connections: [composio("gmail")] });
+    const names = list({ overview: off }).apps.map(({ name }) => name);
+    expect(names).toContain("Gmail");
+    expect(names).toContain("MaintainX");
+    expect(names).not.toContain("Slack");
+  });
+
+  test("an app connected from the wider catalog has one card, even with a reminder", () => {
+    const jira = card("Jira", {
+      overview: overview({
+        connections: [composio("jira", { name: "Jira" })],
+        revocations: [reminder("jira", "Jira")],
+      }),
+    });
+    expect(jira.connection?.status).toBe("connected");
+    expect(jira.reminders).toHaveLength(1);
+  });
+
+  test("a coming soon app someone already connected isn't also coming soon", () => {
+    const connected = overview({ connections: [composio("square", { name: "Square" })] });
+    expect(card("Square", { overview: connected }).connection?.status).toBe("connected");
+    expect(list({ overview: connected }).soon.some(({ name }) => name === "Square")).toBe(false);
+  });
+});
+
+describe("an approved listing", () => {
+  test("opens its own dialog, under Other until it has a category", () => {
+    expect(card("Acme Parts", { store: [listing()] })).toMatchObject({
+      connect: { via: "listing", id: "listing" },
+      connection: null,
+      category: FALLBACK_CATEGORY,
+    });
+  });
+
+  test("isn't a second card for an app we list ourselves", () => {
+    expect(card("Gmail", { store: [listing({ name: "gmail " })] }).connect?.via).toBe("composio");
+  });
+
+  test("shows its connection on the same card once added", () => {
+    const acme = card("Acme Parts", {
+      store: [listing({ installedServerId: serverId("acme-row") })],
+      installed: [installed({ needsReauth: true })],
+    });
+    expect(acme.id).toBe("listing:listing");
+    expect(acme.connection).toMatchObject({ status: "needs_reconnect", signIn: "oauth" });
+  });
+
+  test("one that was taken down can still be disconnected, but not added again", () => {
+    const acme = card("Acme Parts", { installed: [installed()] });
+    expect(acme.connect).toBeNull();
+    expect(acme.connection?.serverId).toBe(serverId("acme-row"));
+  });
+});
+
+describe("finding an app", () => {
+  test("every word has to match, in any order, across name, text and group", () => {
+    const gmail = card("Gmail");
+    expect(matchesSearch(gmail, "GMAIL")).toBe(true);
+    expect(matchesSearch(gmail, "calendar gmail")).toBe(true);
+    expect(matchesSearch(gmail, "gmail invoices")).toBe(false);
+    expect(matchesSearch(gmail, "")).toBe(true);
+  });
+
+  test("More apps leaves out what the page already has", () => {
+    const more = (slug: string, name: string) => ({
+      slug,
+      name,
+      description: "",
+      logoUrl: null,
+      categories: [],
+    });
+    const listed = list();
+    expect(isListed(more("gmail", "Gmail"), listed)).toBe(true);
+    expect(isListed(more("square", "Square"), listed)).toBe(true);
+    expect(isListed(more("maintainx_v2", "MaintainX"), listed)).toBe(true);
+    expect(isListed(more("jira", "Jira"), listed)).toBe(false);
+  });
+
+  test("groups keep the page's order, and an empty one isn't there", () => {
+    const { apps } = list({ store: [listing()] });
+    const titles = groupApps(apps).map(({ title }) => title);
+    expect(titles[0]).toBe("Email and calendar");
+    expect(titles.at(-1)).toBe(FALLBACK_CATEGORY);
+    expect(titles).not.toContain("POS");
+    expect(new Set(titles).size).toBe(titles.length);
+  });
+});
+
+test("only a connection that stopped working needs attention", () => {
+  const withStatus = (status: "connected" | "pending" | "needs_reconnect" | "error") => ({
+    ...catalogItem({ slug: "jira", name: "Jira", description: "", logoUrl: null, categories: [] }),
+    connection: { ...card("Gmail", { overview: overview({ connections: [composio("gmail")] }) }).connection!, status },
+  });
+  expect(needsAttention(withStatus("needs_reconnect"))).toBe(true);
+  expect(needsAttention(withStatus("error"))).toBe(true);
+  expect(needsAttention(withStatus("connected"))).toBe(false);
+  expect(needsAttention(withStatus("pending"))).toBe(false);
+  expect(needsAttention({ connection: null })).toBe(false);
+});

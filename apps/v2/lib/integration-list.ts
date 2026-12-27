@@ -114,11 +114,13 @@ function vendorServer(
   );
 }
 
-function vendorConnection(server: McpServer): Connection {
+function vendorConnection(server: McpServer, connect: LiveIntegration["connect"]): Connection {
   const signedIn =
-    server.authMode === "oauth"
-      ? server.oauthConnected
-      : server.headers.some((header) => header.hasValue);
+    connect.kind === "headers"
+      ? connect.fields.every(({ key }) =>
+          server.headers.some((header) => header.hasValue && sameName(header.key, key)),
+        )
+      : server.oauthConnected;
   const status: ConnectionStatus = server.needsReauth
     ? "needs_reconnect"
     : server.lastError
@@ -247,7 +249,7 @@ export function listIntegrations({
       ...(connect.kind === "headers"
         ? { keys: { url: connect.url, fields: connect.fields, help: note } }
         : {}),
-      connection: servers ? (server ? vendorConnection(server) : null) : undefined,
+      connection: servers ? (server ? vendorConnection(server, connect) : null) : undefined,
       reminders: [],
     });
   }

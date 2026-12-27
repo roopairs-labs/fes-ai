@@ -63,7 +63,7 @@ export function IntegrationsView() {
   const installed = useInstalledIntegrations();
   const { servers } = useMcpServers();
   const canSearchMore = !signedOut && !locked && overview?.configured === true;
-  useCatalogRefresh(!signedOut && overview?.configured === true);
+  useCatalogRefresh(integrationsOpen && !signedOut && overview?.configured === true);
 
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
