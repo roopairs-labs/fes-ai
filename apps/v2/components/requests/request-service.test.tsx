@@ -156,8 +156,8 @@ describe("the card for one company", () => {
           </WorkspaceModulesContext.Provider>
         </TeamAccessContext.Provider>,
       );
-    expect(text(profile(["Service Companies"]))).toContain("Request service");
-    expect(text(profile(["Manufacturer Reps"]))).not.toContain("Request service");
+    expect(profile(["Service Companies"])).toContain("</svg>Request service</button>");
+    expect(profile(["Manufacturer Reps"])).not.toContain("Request service");
   });
 
   test("keeps that button outside the one that opens the profile", () => {
