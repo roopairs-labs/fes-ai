@@ -9,7 +9,8 @@ async function inviteAdmin(page: Page, email: string): Promise<string> {
   await page.goto("/team?as=owner");
   const form = page.getByRole("form", { name: "Invite someone" });
   await form.getByRole("textbox", { name: "Email" }).fill(email);
-  await form.getByRole("combobox", { name: "Role" }).selectOption("Admin");
+  await form.getByRole("button", { name: "Role: Member" }).click();
+  await page.getByRole("menuitemradio", { name: "Admin" }).click();
   await form.getByRole("button", { name: "Create invite link" }).click();
   return page.getByRole("textbox", { name: "Invite link" }).inputValue();
 }
@@ -61,8 +62,9 @@ test("the invited person joins with the role they were given, and the used link 
   await page.getByRole("button", { name: "Open FES AI" }).click();
   await expect(page.getByPlaceholder("Ask anything")).toBeVisible();
 
-  const danasRow = ownerPage.getByRole("row", { name: `Dana Ortiz ${dana.email}` });
-  await expect(danasRow.getByRole("combobox", { name: "Role" })).toHaveValue("admin");
+  /* Until she joins, her row has only her email on it. */
+  const danasRow = ownerPage.getByRole("listitem").filter({ hasText: "Dana Ortiz" });
+  await expect(danasRow.getByRole("button", { name: `Role for ${dana.email}: Admin` })).toBeVisible();
 
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "This invite was already used" })).toBeVisible();
@@ -93,9 +95,9 @@ test("someone in the wrong account reads which one they are in, and switches", a
 
 test("a cancelled invite says so and leads to the front page", async ({ context, page }) => {
   const link = await inviteAdmin(page, "dana@example.com");
-  const revoke = page.getByRole("button", { name: "Revoke" });
-  await revoke.click();
-  await expect(revoke).toBeHidden();
+  const cancel = page.getByRole("button", { name: "Cancel the invite for dana@example.com" });
+  await cancel.click();
+  await expect(cancel).toBeHidden();
 
   await context.clearCookies();
   await page.goto(link);
