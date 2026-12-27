@@ -23,3 +23,8 @@ One line each: when, who, what, why.
 - 2026-12-27 Captain: first group is FESA-4, 16, 22, 23, 35, 38, 43, 44, 47 with review desks FESA-51 and FESA-52. Why: code already pushed, or a fix with a confirmed failing case.
 - 2026-12-27 Release owner (FESA-53): release PRs into main use merge commits, never squash. Why: main and fes/cloud-integration then share one history, so the next release PR shows only new work.
 - 2026-12-27 Release owner (FESA-53): the smoke test runs signed out only, so changes behind sign-in are proven by the tests and review in their PR, and each release note says what production did not verify. Why: no test accounts, no messages and no form submissions in production.
+- 2026-12-27 FESA-4 (fes-ai#2): A separate test file for each store, instead of the original shared one: the two changes belong to different threads, so each PR can land on its own.
+- 2026-12-27 FESA-46 (fes-ai#8): An image needs both sides to agree. Storage's own type decides, and a file the message doesn't call an image keeps the cap as it did before.
+- 2026-12-27 FESA-46 (fes-ai#8): Older inline files keep the old check. There is no stored file to measure, and refusing them would break replies in old chats.
+- 2026-12-27 FESA-4 (fes-ai#4): No ports beyond the seat check: nothing else on the branches is missing from `main`.
+- 2026-12-27 FESA-4 (fes-ai#4): Rollback and unfinished upload work is described, not merged: the brief asked for that.
