@@ -36,6 +36,7 @@ import { isStarter } from "@/lib/fes-starters";
 import { claimSharedText } from "@/lib/share-target";
 import {
   latchIncognitoThread,
+  sweepsDone,
   useIncognitoActions,
   useIncognitoState,
 } from "@/lib/incognito";
@@ -573,6 +574,7 @@ export function ChatView({
        a slow send must not wipe what the user typed since, or a locked
        chat's draft they moved to. */
     try {
+      if (incognito.enabled && !threadId) await sweepsDone();
       const targetThreadId = await actions.send({
         threadId: threadId ?? undefined,
         text,
