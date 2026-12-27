@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SourceHttpError } from "../src/core/errors";
-import { PoliteHttp, type Transport } from "../src/core/http";
+import { memoryGate, PoliteHttp, type Transport } from "../src/core/http";
 import { throughStore, type ConnectorCacheStore } from "../src/search";
 
 /* A host that turns us away, and loads that fail while other callers wait on them. */
@@ -77,6 +77,19 @@ describe("a host that turns us away", () => {
     expect(calls).toEqual(["/robots.txt", "/list"]);
   });
 
+  test("a client waiting its turn sends nothing once another has been turned away", async () => {
+    const { store, now, sleep } = world();
+    const { calls, transport } = site({ "/list": () => new Response("no", { status: 403 }) });
+    // Each wait lets the other client's answer land first, as a real one would.
+    const gate = memoryGate(now, async (ms) => {
+      await sleep(ms);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    });
+    const ask = () => statusOf(new PoliteHttp({ transport, now, sleep, store, gate }).text("https://a.test/list"));
+    expect(await Promise.all([ask(), ask()])).toEqual([403, 403]);
+    expect(calls.filter((path) => path === "/list")).toHaveLength(1);
+  });
+
   test("Retry-After sets the time instead of the hour, and other hosts are not held up", async () => {
     const { store, now, sleep, advance } = world();
     let busy = true;
@@ -124,6 +137,18 @@ describe("a host that turns us away", () => {
     const http = new PoliteHttp({ transport, now, sleep, store: { get: fail, set: fail } });
     expect(await http.text("https://a.test/list")).toBe("ok");
   });
+});
+
+test("Stop ends a wait for a host's turn at once", async () => {
+  const { now, sleep } = world();
+  const { calls, transport } = site({ "/list": () => new Response("ok") });
+  const stop = new AbortController();
+  const gate = () => new Promise<void>(() => undefined);
+  const request = new PoliteHttp({ transport, now, sleep, gate, signal: stop.signal }).text("https://a.test/list");
+  setTimeout(() => stop.abort(new Error("stopped")), 1);
+  const stillWaiting = new Promise((resolve) => setTimeout(resolve, 200, "still waiting"));
+  expect(await Promise.race([request.catch((error: Error) => error.message), stillWaiting])).toBe("stopped");
+  expect(calls).toEqual([]);
 });
 
 describe("one load at a time", () => {
