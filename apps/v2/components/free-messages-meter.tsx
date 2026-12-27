@@ -25,7 +25,7 @@ export function FreeMessagesMeter({
         className="mt-2"
       />
       <p className="mt-1.5 text-xs text-muted-foreground">
-        {members > 1 && `Shared by ${members} people. `}Resets {resets}
+        {members > 1 ? `Shared by ${members} people, resets` : "Resets"} {resets}
       </p>
     </>
   );

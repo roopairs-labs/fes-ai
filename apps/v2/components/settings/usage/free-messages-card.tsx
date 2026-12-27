@@ -30,7 +30,7 @@ export function FreeMessagesCard() {
             title="Free messages"
             body="Couldn't load today's count. Refresh the page to try again."
           />
-        ) : status.active ? (
+        ) : status.active && status.dailyLimit > 0 ? (
           <>
             <FreeMessagesMeter freeTier={status} />
             <p className={`mt-3 border-t border-border pt-3 ${BODY}`}>
@@ -44,7 +44,7 @@ export function FreeMessagesCard() {
         ) : (
           <Statement
             title="Your own OpenRouter key"
-            body="Replies run on your key, so there's no daily limit from FES AI. OpenRouter charges you for them."
+            body="Replies run on your own key, added in Settings > Models. There's no daily limit from FES AI, and OpenRouter charges you for them."
           />
         )}
       </div>
