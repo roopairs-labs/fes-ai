@@ -178,6 +178,7 @@ test("finding a part takes one question at a time, and none when the part is alr
 test("asked for a part by name, the stores come first and the one question goes under them", () => {
   const [before, steps] = findBuiltinSkill("Finding parts")!.instructions.split("Steps:\n");
   expect(before).toMatch(/ask to find, price or buy a part they name[^.]*start with step 6 and the words they typed\. Then ask your one question[^.]*under the results\./);
+  expect(before).toContain("If this chat has no store search, say so and go through the steps below.");
   expect(steps).toMatch(/^6\. When they want to find, price or buy the part, search the stores\./m);
 });
 
