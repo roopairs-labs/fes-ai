@@ -78,7 +78,7 @@ async function seed(t: T, opts: { removed?: boolean; longThread?: boolean } = {}
       updatedAt: now - 4_000,
       status: "complete",
       streamId: "stream_1",
-      phases: [{ kind: "image", prompt: "a cooler", pending: true }],
+      phases: [{ kind: "image", prompt: "a cooler", callIdx: 0, pending: true }],
     });
     return { seat, threadId, assistantId };
   });
@@ -106,7 +106,6 @@ describe("image painter", () => {
       assistantId,
       threadId,
       userId: "bob",
-      prompt: "a cooler",
       callIdx: 0,
       streamId: "stream_1",
       billingKey: "bill_1",

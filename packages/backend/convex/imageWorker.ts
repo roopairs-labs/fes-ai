@@ -16,7 +16,7 @@ import {
   modelKeyProblemMessage,
   resolveOpenRouterKey,
 } from "./modelKeys/resolve";
-import { isWaitingCard, PAINT_CHECK_MS, type CardKey } from "./paintCard";
+import { isWaitingCard, PAINT_CHECK_MS } from "./paintCard";
 
 /** Time limit on the provider request. OpenAI's image guide says a complex
  *  prompt can take up to 2 minutes. */
@@ -34,19 +34,15 @@ const paintArgs = {
   callIdx: v.number(),
   streamId: v.string(),
   billingKey: v.string(),
-  // Only on a paint queued before cards had numbers.
-  prompt: v.optional(v.string()),
 };
 type PaintArgs = ObjectType<typeof paintArgs>;
-
-const cardKey = ({ callIdx, prompt }: PaintArgs): CardKey => (prompt === undefined ? { callIdx } : { prompt });
 
 /** What to paint, off the card that waits for it. Null once the reply has moved
  *  on: it was stopped, retried or deleted, or the chat was locked. */
 async function readRequest(ctx: QueryCtx, args: PaintArgs) {
   const message = await ctx.db.get(args.assistantId);
   if (!message || message.streamId !== args.streamId) return null;
-  const card = message.phases?.findLast((phase) => isWaitingCard(phase, cardKey(args)));
+  const card = message.phases?.findLast((phase) => isWaitingCard(phase, args.callIdx));
   if (card?.kind !== "image" || card.prompt === undefined) return null;
   const thread = await ctx.db.get(message.threadId);
   return { prompt: card.prompt, incognito: thread?.incognito === true };
@@ -82,7 +78,7 @@ export const paintImage = internalAction({
     }) => {
       const save = {
         assistantId: args.assistantId,
-        ...cardKey(args),
+        callIdx: args.callIdx,
         ...(result.count !== undefined ? { count: result.count } : {}),
         ...(result.images !== undefined ? { images: result.images } : {}),
         // Attached only if the paint lands on the message (uploads/ownership.ts).
@@ -225,10 +221,10 @@ export const checkPaint = internalMutation({
     }
     const args = paint.args[0] as PaintArgs;
     if (!(await readRequest(ctx, args))) return null;
-    const { assistantId, streamId } = args;
+    const { assistantId, callIdx, streamId } = args;
     await ctx.runMutation(internal.inference.finalizeLastPendingImage, {
       assistantId,
-      ...cardKey(args),
+      callIdx,
       ok: false,
       error: "the image never finished",
       expectedStreamId: streamId,

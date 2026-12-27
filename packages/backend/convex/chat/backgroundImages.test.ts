@@ -198,8 +198,6 @@ describe("an image card never loads for good", () => {
 });
 
 describe("a picture finds its own card", () => {
-  const { paintImage, checkPaint } = internal.imageWorker;
-
   test("when the reply asked for the same thing twice", async () => {
     const t = setup();
     const chat = await reply(t);
@@ -275,36 +273,6 @@ describe("a picture finds its own card", () => {
     const made = expect.objectContaining({ prompt: "a cooler", ok: true });
     const refused = { kind: "image", contentOffset: 0, ...refusal };
     expect(await cards(t, chat)).toEqual(place === "before" ? [refused, made] : [made, refused]);
-  });
-
-  /* A job that is waiting when a version ships runs on the new code with its
-     old arguments. Until cards had numbers, a paint carried its prompt. */
-  test.each([
-    { name: "lands", dies: false, card: { prompt: "a cooler", ok: true, images: [expect.any(String)] } },
-    { name: "dies", dies: true, card: { prompt: "a cooler", ok: false } },
-  ])("when it was queued before cards had numbers, and $name", async ({ dies, card }) => {
-    const t = setup();
-    const chat = await reply(t);
-    stubImages(async () => picture());
-    await t.run(async (ctx) => {
-      const waiting = { kind: "image" as const, contentOffset: 0, pending: true };
-      const cooler = { ...waiting, prompt: "a cooler" };
-      const phases = [cooler, { ...waiting, prompt: "a freezer" }, { ...cooler, callIdx: 1 }];
-      await ctx.db.patch(chat.assistantId, { phases });
-      const job = await ctx.scheduler.runAfter(0, paintImage, {
-        ...chat,
-        userId: "bob",
-        prompt: "a cooler",
-        callIdx: 0,
-        streamId: "stream_1",
-        billingKey: "bill_0",
-      });
-      await ctx.scheduler.runAfter(MINUTE, checkPaint, { job });
-      if (dies) await ctx.scheduler.cancel(job);
-    });
-
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(await cards(t, chat)).toMatchObject([card, { prompt: "a freezer", pending: true }, { callIdx: 1, pending: true }]);
   });
 
   test("and isn't painted once its reply was started over", async () => {

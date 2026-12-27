@@ -880,7 +880,6 @@ describe("attached only when something keeps the file", () => {
     expect(await attachedAt(t, storageId)).toBeUndefined();
     await t.mutation(internal.inference.finalizeLastPendingImage, {
       assistantId,
-      prompt: "a van",
       images: ["https://files.test/van.png"],
       ok: true,
       expectedStreamId: "stream_before_retry",
@@ -898,7 +897,6 @@ describe("attached only when something keeps the file", () => {
     const { storageId, assistantId } = await paintedImage(t);
     await t.mutation(internal.inference.finalizeLastPendingImage, {
       assistantId,
-      prompt: "a van",
       images: ["https://files.test/van.png"],
       ok: true,
       expectedStreamId: "stream_now",
@@ -919,7 +917,6 @@ describe("attached only when something keeps the file", () => {
     await t.run(async (ctx) => ctx.db.delete(assistantId));
     await t.mutation(internal.inference.finalizeLastPendingImage, {
       assistantId,
-      prompt: "a van",
       images: ["https://files.test/van.png"],
       ok: true,
       storageIds: [storageId],
@@ -1155,7 +1152,6 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     if (storageId) {
       await t.mutation(internal.inference.finalizeLastPendingImage, {
         assistantId,
-        prompt: "a van",
         images: ["https://files.test/van.png"],
         ok: true,
         storageIds: [storageId],
@@ -2217,7 +2213,6 @@ describe("a lock or incognito purge keeps a file another chat still shows", () =
     });
     await t.mutation(internal.inference.finalizeLastPendingImage, {
       assistantId,
-      prompt: "two vans",
       images: ["https://files.test/a.png", "https://files.test/b.png"],
       ok: true,
       storageIds: [first, second],

@@ -12,7 +12,7 @@ import {
 import { hasFileOver, leaveOutFilesOver } from "./uploads/storedSize";
 import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
-import { cardKeyArgs, isWaitingCard, PAINT_CHECK_MS } from "./paintCard";
+import { isWaitingCard, PAINT_CHECK_MS } from "./paintCard";
 import { readCompactionSummary } from "./threadCompaction";
 import {
   httpAction as publicHttpAction,
@@ -1486,7 +1486,7 @@ export const beginImageGeneration = internalMutation({
 
     const phases = [...(assistant.phases ?? [])];
     // The first open card, so that pictures asked for together keep their order.
-    const index = phases.findIndex((phase) => isWaitingCard(phase, {}));
+    const index = phases.findIndex((phase) => isWaitingCard(phase));
     const card = phases[index];
     if (card?.kind === "image") {
       phases[index] = { ...card, prompt, callIdx };
@@ -1516,7 +1516,8 @@ export const beginImageGeneration = internalMutation({
 export const finalizeLastPendingImage = internalMutation({
   args: {
     assistantId: v.id("messages"),
-    ...cardKeyArgs,
+    // Missing on a call that was refused before it got a number.
+    callIdx: v.optional(v.number()),
     count: v.optional(v.number()),
     images: v.optional(v.array(v.string())),
     ok: v.optional(v.boolean()),
@@ -1536,7 +1537,6 @@ export const finalizeLastPendingImage = internalMutation({
     {
       assistantId,
       callIdx,
-      prompt,
       count,
       images,
       ok,
@@ -1577,14 +1577,14 @@ export const finalizeLastPendingImage = internalMutation({
       if (storageIds) await recordFileThreads(ctx, assistant.threadId, storageIds);
     };
 
-    const index = phases.findIndex((phase) => isWaitingCard(phase, { callIdx, prompt }));
+    const index = phases.findIndex((phase) => isWaitingCard(phase, callIdx));
     const card = phases[index];
     if (card?.kind === "image") {
       phases[index] = buildPhase(card);
     } else {
       // Its card is gone: Stop took it off, or the reply ended without one.
       if (!isOpenAttempt(assistant, expectedStreamId)) return;
-      phases.push(buildPhase({ prompt, contentOffset }));
+      phases.push(buildPhase({ contentOffset }));
     }
     await keepFiles();
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
