@@ -216,7 +216,11 @@ export const speaksOfShock = (text: string) => SHOCK.test(plain(text));
 
 /** Food, sayings and staff, which no answer about a breaker has to fear. */
 const NOT_THE_TOPIC =
-  /\bholy smokes?\b|\bsmok(?:e)?y (?:flavou?r|paprika|taste|bacon|sauce|eye)\b|\bsmok(?:e|ed|ing) (?:our|my|your|their|a|an|the)? ?(?:own )?(?:salmon|brisket|bacon|meats?|ribs?|turkey|pork|fish|cheese|sausages?|chicken|wings?|old fashioned|cocktails?|drinks?)\b|\bflam(?:ing|in'?) hot\b|\bfire (?:wings?|noodles?|glass|tables?|sauce|salsa|truck)\b|\bfire (?:someone|somebody|an? (?:employee|cook|server|person))\b|\b(?:furnace|heater|boiler|burners?|it|unit|oven) (?:fires?|won'?t fire|doesn'?t fire)\b/g;
+  /\bholy smokes?\b|\bsmok(?:e)?y (?:flavou?r|paprika|taste|bacon|sauce|eye)\b|\bsmok(?:e|ed|ing) (?:our|my|your|their|a|an|the)? ?(?:own )?(?:salmon|brisket|bacon|meats?|ribs?|turkey|pork|fish|cheese|sausages?|chicken|wings?|old fashioned|cocktails?|drinks?)\b|\bflam(?:ing|in'?) hot\b|\bfire (?:wings?|noodles?|glass|tables?|sauce|salsa|truck|anyone|vs)\b|\bchicago fire\b|\bsmokey the bear\b|\bchispas de chocolate\b|\b(?:le doy|dar) fire\b|\barde (?:la|el|los|las) (?:mano|brazo|cara|ojos|piel)\w*\b|\bfires at \d|\b(?:over|on|at) (?:a )?(?:low |high |medium |open |slow )?fire\b(?! (?:in|on|at|from|behind|under|inside)\b)(?<!\b(?:is|its|it's|caught|are) on fire)|\bturn the fire (?:down|up)\b|\b(?:fire|lumbre|fuego)\b (?:[\w'-]+ ){0,4}?(?:yellow|orange|blue|amarill\w|low|weak|strong enough|too high|keeps going out|goes out|stay lit|bajo)\b|\bsparks? but no (?:fire|flames?)\b|\b(?:hornilla|quemador|estufa) no da lumbre\b|\bfire (?:someone|somebody|an? (?:employee|cook|server|person))\b|\b(?:furnace|heater|boiler|burners?|it|unit|oven) (?:fires?|won'?t fire|doesn'?t fire)\b/g;
+
+/** Worries, habits, ventilation and names: smoke or fire as a subject. */
+const ONLY_A_TOPIC =
+  /\b(?:prevent\w*|worr(?:y|ied)|afraid|avoid|make sure|complain\w*|could (?:this|it|that|lint|an?|the)|don'?t want|what should (?:my|our|the|we|i)\b.*\bin a|ventilat\w*|ventless|makeup air|(?:hood|filter|purifier|fan) (?:for|that)|exhaust|remove smoke|smell out|no more smoke|during (?:rush|service)|called|named|instagram|article|tickets|e-?mail|cooked over|patio|looks like smoke|dry ice)\b/;
 
 /** What a message says about smoke or fire: "now" may be happening, "cooking"
  *  is a pan or oil that smokes, "other" is over, planned or only a topic. */
@@ -232,7 +236,7 @@ export function fireTopic(text: string): "now" | "cooking" | "other" | null {
     .split(/[.?!]+/)
     .filter((sentence) => SMOKE.test(sentence) || FIRE.test(sentence) || SPARKS.test(sentence))
     .every((sentence) => SUPPOSED.test(sentence) || HABIT.test(sentence) || NOT_HERE.test(sentence.replace(/\bthink i saw\b/g, "saw")));
-  return isOver ? "other" : "now";
+  return isOver || ONLY_A_TOPIC.test(whole) ? "other" : "now";
 }
 
 /** Whether someone clearly reports smoke or fire in front of them. */
