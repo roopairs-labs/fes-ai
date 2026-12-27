@@ -8,6 +8,7 @@ import { Markdown } from "tiptap-markdown";
 import { AnimatePresence, motion } from "motion/react";
 import { IconMessagePlus } from "@tabler/icons-react";
 
+import { DocumentTable } from "@/components/editor/document-table";
 import {
   EditHighlight,
   clearEditHighlight,
@@ -124,7 +125,8 @@ export function MarkdownEditor({
       /* Markdown `![alt](url)` images round-trip through tiptap-markdown
          once the node is registered. */
       GatedImage,
-      TableKit.configure({ table: { resizable: true } }),
+      DocumentTable.configure({ resizable: true }),
+      TableKit.configure({ table: false }),
       InlineMath,
       BlockMath,
       Markdown.configure({
