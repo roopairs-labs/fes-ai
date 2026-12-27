@@ -117,6 +117,10 @@ const attach = async (...files: File[]) => {
   act(() => tray.addFiles(files));
   await settle();
 };
+/** Answers a file's upload, and sees through whatever follows from it. */
+const answer = (name: string, status: number, body?: unknown) =>
+  act(async () => UploadRequest.sent[name].answer(status, body));
+const lands = (name: string, storageId: string) => answer(name, 200, { storageId });
 const chip = (name: string) => tray.drafts.find((draft) => draft.name === name);
 const inTray = () => tray.drafts.map((draft) => draft.name);
 const outcome = (send: Promise<unknown>) => send.then(() => "sent", () => "held");
@@ -146,7 +150,7 @@ describe("taking a file out of the tray", () => {
     expect(UploadRequest.sent["two.txt"].state).toBe("open");
 
     const sending = tray.resolve();
-    UploadRequest.sent["two.txt"].answer(200, { storageId: "s2" });
+    await lands("two.txt", "s2");
     expect(ids(await sending)).toEqual(["s2"]);
   });
 
@@ -178,14 +182,14 @@ describe("taking a file out of the tray", () => {
   ])("calls off a send at once when the file %s", async (_case: string, read: () => Promise<unknown>) => {
     readDocument = read;
     await attach(pdf, note("one.txt"));
-    await act(async () => UploadRequest.sent["manual.pdf"].answer(200, { storageId: "s1" }));
+    await lands("manual.pdf", "s1");
     const sending = outcome(tray.resolve());
     act(() => tray.remove(chip("manual.pdf")!.id));
     expect(await sending).toBe("held");
     expect(toasts).toEqual([]);
 
     const again = tray.resolve();
-    UploadRequest.sent["one.txt"].answer(200, { storageId: "s2" });
+    await lands("one.txt", "s2");
     expect(ids(await again)).toEqual(["s2"]);
   });
 });
@@ -194,7 +198,7 @@ describe("after Send", () => {
   test("a file still uploading goes with the message once it lands", async () => {
     await attach(note("one.txt"));
     const sending = tray.resolve();
-    UploadRequest.sent["one.txt"].answer(200, { storageId: "s1" });
+    await lands("one.txt", "s1");
     expect(ids(await sending)).toEqual(["s1"]);
   });
 
@@ -202,14 +206,13 @@ describe("after Send", () => {
     await attach(note("one.txt"));
     const sending = tray.resolve();
     await attach(note("two.txt"));
-    await act(async () => UploadRequest.sent["one.txt"].answer(200, { storageId: "s1" }));
+    await lands("one.txt", "s1");
     const sent = await sending;
     expect(ids(sent)).toEqual(["s1"]);
     act(() => tray.clear(sent));
     expect(inTray()).toEqual(["two.txt"]);
     expect(UploadRequest.sent["two.txt"].state).toBe("open");
   });
-
 });
 
 describe("leaving the page", () => {
@@ -229,8 +232,8 @@ describe("leaving the page", () => {
     const sending = tray.resolve();
     leave();
     expect(await opens(preview)).toBe(false);
-    UploadRequest.sent["one.txt"].answer(200, { storageId: "s2" });
-    UploadRequest.sent["plate.png"].answer(200, { storageId: "s1" });
+    await lands("one.txt", "s2");
+    await lands("plate.png", "s1");
     expect(ids(await sending)).toEqual(["s1", "s2"]);
   });
 });
@@ -238,7 +241,7 @@ describe("leaving the page", () => {
 describe("another question in the same composer", () => {
   test("starts with an empty tray, so nothing left behind can hold its answer", async () => {
     await attach(note("one.txt"), note("two.txt"));
-    await act(async () => UploadRequest.sent["one.txt"].answer(500));
+    await answer("one.txt", 500);
     ask("q2");
     expect(inTray()).toEqual([]);
     expect(UploadRequest.sent["two.txt"].state).toBe("stopped");
@@ -249,7 +252,7 @@ describe("another question in the same composer", () => {
     await attach(note("one.txt"));
     const sending = tray.resolve();
     ask("q2");
-    UploadRequest.sent["one.txt"].answer(200, { storageId: "s1" });
+    await lands("one.txt", "s1");
     expect(ids(await sending)).toEqual(["s1"]);
   });
 });
@@ -286,7 +289,7 @@ describe("a file that doesn't upload", () => {
   test("holds a waiting send at once, and the send after it is replaced gets everything", async () => {
     await attach(note("one.txt"), note("two.txt"));
     const sending = outcome(tray.resolve());
-    await act(async () => UploadRequest.sent["two.txt"].answer(500));
+    await answer("two.txt", 500);
     expect(await sending).toBe("held");
     await settle();
     expect(toasts.map(({ message }) => message)).toEqual(["That didn't send. A file didn't upload."]);
@@ -295,15 +298,17 @@ describe("a file that doesn't upload", () => {
     act(() => tray.remove(chip("two.txt")!.id));
     await attach(note("two.txt"));
     const again = tray.resolve();
-    UploadRequest.sent["one.txt"].answer(200, { storageId: "s1" });
-    UploadRequest.sent["two.txt"].answer(200, { storageId: "s2" });
+    await lands("one.txt", "s1");
+    await lands("two.txt", "s2");
     expect(ids(await again)).toEqual(["s1", "s2"]);
   });
 
   test("still holds every send until it is taken out", async () => {
     await attach(note("one.txt"));
-    await act(async () => UploadRequest.sent["one.txt"].answer(500));
-    expect(await outcome(tray.resolve())).toBe("held");
+    await answer("one.txt", 500);
+    const sending = outcome(tray.resolve());
+    await settle();
+    expect(await sending).toBe("held");
     act(() => tray.remove(chip("one.txt")!.id));
     expect(await tray.resolve()).toEqual([]);
   });
