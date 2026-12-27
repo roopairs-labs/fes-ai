@@ -70,12 +70,13 @@ export function newSession(prefill?: RequestPrefill & { rejectedUrl: boolean }):
 /** The product a request is for, however its link is written. */
 const productOf = ({ draft }: RequestSession) => parseProductItem(draft.url)?.itemKey;
 
-/** What New purchase request or a product link opens. A send still waiting
- *  comes back first, same key and same details, so a resend gets the request
- *  the server already has instead of a second one. The fresh form waits behind
- *  Start another. Then what was typed or refused comes back: the last one, or
- *  for a link the one for its own product. A fresh form there would leave two
- *  copies to send. */
+/** What New purchase request or a product link opens: a request that isn't
+ *  filed yet, same key and same details, so a resend gets the one the server
+ *  already has instead of a second one. New purchase request brings back a
+ *  refused one first, since the message about it says to look there, and then
+ *  the last one touched. A link brings back a send still waiting, and then the
+ *  request for its own product: a fresh form would leave two copies to send.
+ *  What was asked for now waits behind Start another. */
 export function openRequest(owner: string | null, prefill?: RequestPrefill & { rejectedUrl: boolean }): RequestSession {
   return pickUp(newSession(prefill), owner);
 }
@@ -87,7 +88,9 @@ export function pickUp(session: RequestSession, owner: string | null): RequestSe
   const requests = unfiledBy(owner);
   const linked = session.handoff ? productOf(session) : undefined;
   const started = linked && requests.findLast((item) => !item.pending && productOf(item) === linked);
-  const last = requests.findLast((item) => item.pending || !session.handoff);
+  const last = session.handoff
+    ? requests.findLast((item) => item.pending)
+    : (requests.findLast((item) => item.refused) ?? requests.at(-1));
   if (last) {
     if (started) return { ...last, another: { ...started, handoff: true } };
     // Once this product's own send lands, the link has nothing left to ask for.

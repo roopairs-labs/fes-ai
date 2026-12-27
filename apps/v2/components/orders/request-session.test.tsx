@@ -147,18 +147,28 @@ describe("a request that isn't filed yet", () => {
     expect(openRequest(ANN).draft).toEqual(EMPTY_DRAFT);
   });
 
-  test("what was typed comes back until Cancel, the last one first", async () => {
-    await refuse("po_refused0002");
-    const form = newSession();
+  test("what was typed comes back until Cancel, the last one first", () => {
+    const [older, form] = [newSession(), newSession()];
+    keepTyped(ANN, older, DRILL);
     keepTyped(ANN, form, { ...DRILL, title: "Gas" });
     keepTyped(ANN, form, { ...DRILL, title: "Gasket" });
     expect(openRequest(ANN)).toMatchObject({ requestKey: form.requestKey, draft: { title: "Gasket" } });
     expect(openRequest(BEN).draft).toEqual(EMPTY_DRAFT);
 
     dropTyped(ANN, form.requestKey);
+    expect(openRequest(ANN).requestKey).toBe(older.requestKey);
+    dropTyped(ANN, older.requestKey);
+    expect(openRequest(ANN).draft).toEqual(EMPTY_DRAFT);
+  });
+
+  test("a refusal comes first, even after typing in another one since", async () => {
+    await refuse("po_refused0002");
+    const form = newSession();
+    keepTyped(ANN, form, { ...DRILL, title: "Gasket" });
     expect(openRequest(ANN).requestKey).toBe("po_refused0002");
     dropTyped(ANN, "po_refused0002");
-    expect(openRequest(ANN).draft).toEqual(EMPTY_DRAFT);
+    expect(openRequest(ANN).requestKey).toBe(form.requestKey);
+    forgetSends(ANN);
   });
 
   test("neither Cancel nor a late edit touches a send on its way", () => {
