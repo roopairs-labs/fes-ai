@@ -824,6 +824,8 @@ export const setAssistantStats = internalMutation({
     cacheWriteTokens: v.optional(v.number()),
     totalTokens: v.optional(v.number()),
     promptContentTokens: v.optional(v.number()),
+    // Only for a reply that is never charged. A charge saves its own cost.
+    usageCost: v.optional(v.number()),
   },
   handler: async (
     ctx,
@@ -837,6 +839,7 @@ export const setAssistantStats = internalMutation({
       cacheWriteTokens,
       totalTokens,
       promptContentTokens,
+      usageCost,
     },
   ) => {
     const reply = await ctx.db.get(assistantId);
@@ -852,6 +855,8 @@ export const setAssistantStats = internalMutation({
     if (typeof totalTokens === "number") patch.totalTokens = totalTokens;
     if (typeof promptContentTokens === "number")
       patch.promptContentTokens = promptContentTokens;
+    if (typeof usageCost === "number")
+      patch.usageCost = (reply.usageCost ?? 0) + usageCost;
     await ctx.db.patch(assistantId, patch);
   },
 });
@@ -1963,6 +1968,16 @@ export const replyForMemory = internalQuery({
   },
 });
 
+/** Whether a chat can still be named here. A locked chat's name is sealed. */
+export const canNameThread = internalQuery({
+  args: { threadId: v.id("threads") },
+  returns: v.boolean(),
+  handler: async (ctx, { threadId }) => {
+    const thread = await ctx.db.get(threadId);
+    return thread !== null && !thread.lock;
+  },
+});
+
 export const setThreadTitle = internalMutation({
   args: {
     threadId: v.id("threads"),
@@ -1997,6 +2012,13 @@ export const finishTitleRegeneration = internalMutation({
       titleStatus: "ready",
     });
   },
+});
+
+/** Whose chat this is. Scheduled actions run without an auth identity. */
+export const threadOwner = internalQuery({
+  args: { threadId: v.id("threads") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { threadId }) => (await ctx.db.get(threadId))?.userId ?? null,
 });
 
 // These four moved to replyJobs.ts, which checks what they are given. A reply

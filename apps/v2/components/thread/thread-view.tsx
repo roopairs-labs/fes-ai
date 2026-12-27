@@ -99,9 +99,9 @@ export function ThreadView({
   /** Where the scroller opens: the live edge (default) or the top —
    *  a shared conversation reads from the beginning. */
   defaultScrollPosition?: "start" | "end";
-  /** Extra classes for the transcript column — the app thread passes a
-   *  taller top pad so the first message clears the floating toolbar;
-   *  the share viewer's in-flow header needs none. */
+  /** Extra classes for the transcript column. The app thread sits below its
+   *  own strip and needs little space on top; a locked one still pads for the
+   *  corner; the share viewer's in-flow header needs none. */
   contentClassName?: string;
   /** The transcript is paged newest first: older turns load as the reader
    *  scrolls up. Absent for fixtures and fully loaded transcripts. */
@@ -319,7 +319,11 @@ export function ThreadNotFound({ onBackHome }: { onBackHome: () => void }) {
    network death) — this catches that for the thread face and offers a
    plain way back instead of a white screen. */
 export class ThreadErrorBoundary extends Component<
-  { children: ReactNode; onBackHome: () => void },
+  {
+    children: ReactNode;
+    /** Left out for an incognito chat: its address is home already. */
+    onBackHome?: () => void;
+  },
   { failed: boolean; codeMissing: boolean; askedAgain: boolean }
 > {
   state = { failed: false, codeMissing: false, askedAgain: false };
@@ -338,7 +342,8 @@ export class ThreadErrorBoundary extends Component<
   };
 
   render() {
-    if (!this.state.failed) return this.props.children;
+    const { children, onBackHome } = this.props;
+    if (!this.state.failed) return children;
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 px-6">
         <div className="flex items-center gap-2 text-muted-foreground">
@@ -355,16 +360,18 @@ export class ThreadErrorBoundary extends Component<
           >
             Try again
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              this.setState({ failed: false });
-              this.props.onBackHome();
-            }}
-            className="cursor-pointer rounded-full px-3.5 py-2 text-[13px]/4 font-medium text-muted-foreground transition-colors duration-150 hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.06]"
-          >
-            Back home
-          </button>
+          {onBackHome && (
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ failed: false });
+                onBackHome();
+              }}
+              className="cursor-pointer rounded-full px-3.5 py-2 text-[13px]/4 font-medium text-muted-foreground transition-colors duration-150 hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.06]"
+            >
+              Back home
+            </button>
+          )}
         </div>
       </div>
     );

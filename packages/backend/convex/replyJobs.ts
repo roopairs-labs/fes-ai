@@ -56,16 +56,17 @@ export const generateThreadTitle = internalAction({
     prompt: v.string(),
   },
   handler: async (ctx, { threadId, prompt }) => {
+    const userId = await ctx.runQuery(internal.inference.threadOwner, { threadId });
     // No model call for someone whose access ended since the send; the
     // title request re-reads access again right before it leaves.
     const access = createAccessGate(() =>
       ctx.runQuery(internal.membership.turnAccess.threadOwnerStillAllowed, { threadId }),
     );
-    if (!(await access.allowed())) {
+    if (!userId || !(await access.allowed())) {
       await ctx.runMutation(internal.inference.finishTitleRegeneration, { threadId });
       return;
     }
-    await generateThreadTitleForPrompt({ ctx, threadId, prompt, access });
+    await generateThreadTitleForPrompt({ ctx, threadId, userId, prompt, access });
   },
 });
 
