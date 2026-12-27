@@ -73,7 +73,7 @@ export async function requireModule(
   throw new ConvexError({
     code: "MODULE_DISABLED",
     module,
-    message: `${MODULES[module].label} is turned off for you in this workspace. Ask a workspace admin to turn it on.`,
+    message: `Your access to ${MODULES[module].label} is turned off in this workspace. Ask a workspace admin to turn it on.`,
   });
 }
 

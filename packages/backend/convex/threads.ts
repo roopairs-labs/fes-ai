@@ -17,7 +17,7 @@ import {
   readHtmlBody,
 } from "./artifactContent";
 import { uniqueDocumentShortId } from "./documents";
-import { deleteApprovalsForThread } from "./agentApprovals";
+import { approvedCallMayBeSent, deleteApprovalsForThread } from "./agentApprovals";
 import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
@@ -1046,7 +1046,8 @@ export const forkSharedThread = mutationGeneric({
  * across threads, and pending phases from an interrupted run have nothing to
  * show, so they're dropped too.
  */
-function branchArtifactPhases(
+async function branchArtifactPhases(
+  ctx: any,
   phases: any[] | undefined,
   docIdMap: Map<string, any>,
   htmlIdMap: Map<string, any>,
@@ -1069,16 +1070,16 @@ function branchArtifactPhases(
       out.push({ ...phase, htmlId: mapped });
     } else if (phase.kind === "approval") {
       // An approval belongs to the chat it was raised in. The copy keeps the
-      // record but loses the id, so it can't be answered or run from here;
-      // anything that hadn't run yet reads as cancelled.
-      const { approvalId: _dropped, expiresAt: _lapsed, ...rest } = phase;
-      out.push({
-        ...rest,
-        outcome:
-          phase.outcome === "executed" || phase.outcome === "failed"
-            ? phase.outcome
-            : "cancelled",
-      });
+      // record but loses the id, so it can't be answered or run from here. A
+      // card still open reads as cancelled, unless its call may have gone out.
+      const { approvalId, expiresAt: _lapsed, ...rest } = phase;
+      if (rest.outcome || rest.decision === "denied") {
+        out.push(rest);
+        continue;
+      }
+      const mayBeSent =
+        rest.decision === "approved" && (await approvedCallMayBeSent(ctx, approvalId));
+      out.push({ ...rest, outcome: mayBeSent ? "unknown" : "cancelled" });
     } else {
       out.push(phase);
     }
@@ -1205,7 +1206,7 @@ export const branchThread = mutationGeneric({
     let copied = 0;
     for (const message of source) {
       if (message.role === "assistant" && message.status === "error") continue;
-      const phases = branchArtifactPhases(message.phases, docIdMap, htmlIdMap);
+      const phases = await branchArtifactPhases(ctx, message.phases, docIdMap, htmlIdMap);
       const hasText = Boolean(message.content && message.content.trim());
       const hasAttachments = (message.attachments?.length ?? 0) > 0;
       if (!hasText && phases.length === 0 && !hasAttachments) continue;

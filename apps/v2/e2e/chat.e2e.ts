@@ -22,3 +22,21 @@ test("a member finds a company, then opens the chat again from the sidebar", asy
   await expect(page.getByText(question)).toBeVisible();
   await expect(page.getByText(answer)).toBeVisible();
 });
+
+test("a reply that fails says why, and Try again gets an answer", async ({ browserName, page, setReply, signIn }) => {
+  const question = `Why is my fryer beeping? Asked in ${browserName}.`;
+  const refusal = "This model is offline for maintenance.";
+  const answer = "Most fryers beep when the oil is ready.";
+  await setReply({ to: question, steps: [{ status: 400, message: refusal }] });
+  await signIn();
+  await page.goto("/");
+
+  await page.getByPlaceholder("Ask anything").fill(question);
+  await page.getByPlaceholder("Ask anything").press("Enter");
+  await expect(page.getByText(refusal)).toBeVisible();
+
+  await setReply({ to: question, steps: [{ text: answer }] });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText(answer)).toBeVisible();
+  await expect(page.getByText(refusal)).toBeHidden();
+});
