@@ -40,7 +40,7 @@ function hostOf(url: string) {
   }
 }
 
-function statusLine(server: McpServer): React.ReactNode {
+export function statusLine(server: McpServer): React.ReactNode {
   const host = (
     <span className="text-muted-foreground/70">{hostOf(server.url)}</span>
   );
@@ -54,7 +54,7 @@ function statusLine(server: McpServer): React.ReactNode {
           <IconAlertTriangleFilled size={11} className="mr-0.5 -mt-px inline" />
           {server.authMode === "oauth"
             ? "Sign-in expired. Reconnect"
-            : "Credentials stopped working"}
+            : (server.lastError ?? "The server refused your key. Enter a new one.")}
         </span>
       </>
     );
