@@ -25,7 +25,10 @@ import {
 import { ratePassword } from "@/lib/locked/crypto";
 import { downloadRecoveryKey } from "@/lib/locked/recovery-file";
 import { useLockActions } from "@/lib/locked/thread-lock";
+import { useModelAccess } from "@/lib/model-access";
 import { showToast } from "@/lib/toasts";
+import { useFreeTier } from "@/lib/use-free-tier";
+import { useView } from "@/lib/view";
 import {
   LockPoint,
   PasswordField,
@@ -215,9 +218,10 @@ export function LockSetupModal({
             </StepHint>
           )}
 
-          <Button className="mt-4 h-10 w-full" onClick={() => goTo("password")}>
-            Set a password
-          </Button>
+          <IntroAction
+            onStart={() => goTo("password")}
+            onLeave={() => onOpenChange(false)}
+          />
         </div>
       )}
 
@@ -329,6 +333,45 @@ export function LockSetupModal({
         />
       )}
     </StepModal>
+  );
+}
+
+/** The intro's way on. A locked chat never runs on the shared key
+ *  (convex/lockedInference.ts), so someone without a key of their own adds
+ *  one before they pick a password for a chat that couldn't answer. */
+function IntroAction({
+  onStart,
+  onLeave,
+}: {
+  onStart: () => void;
+  onLeave: () => void;
+}) {
+  const { isPaid } = useModelAccess();
+  const freeTier = useFreeTier(isPaid);
+  const { openSettings } = useView();
+
+  if (!freeTier) {
+    return (
+      <Button className="mt-4 h-10 w-full" onClick={onStart}>
+        Set a password
+      </Button>
+    );
+  }
+  return (
+    <>
+      <StepHint tone="warn">
+        Locked chats need your own OpenRouter key.
+      </StepHint>
+      <Button
+        className="mt-4 h-10 w-full"
+        onClick={() => {
+          onLeave();
+          openSettings("models");
+        }}
+      >
+        Add your key
+      </Button>
+    </>
   );
 }
 
