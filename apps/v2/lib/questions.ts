@@ -49,6 +49,7 @@ type MessageLike = {
   id: string;
   role: "user" | "assistant";
   status?: string;
+  streamId?: string;
   phases?: QuestionPhaseLike[];
 };
 
@@ -57,7 +58,7 @@ type MessageLike = {
  * has moved on and the form is moot. */
 export function findPendingQuestion(
   messages: MessageLike[] | undefined,
-): { messageId: string; questions: QuestionSpec[] } | null {
+): { messageId: string; streamId?: string; questions: QuestionSpec[] } | null {
   const last = messages?.[messages.length - 1];
   if (!last || last.role !== "assistant" || last.status !== "complete") {
     return null;
@@ -70,7 +71,11 @@ export function findPendingQuestion(
       !phase.answered &&
       (phase.questions?.length ?? 0) > 0
     ) {
-      return { messageId: last.id, questions: phase.questions! };
+      return {
+        messageId: last.id,
+        streamId: last.streamId,
+        questions: phase.questions!,
+      };
     }
   }
   return null;
