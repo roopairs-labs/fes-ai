@@ -12,9 +12,9 @@ import { OfflineNote } from "./offline-note";
 /* The private beta's front door. Signed-out visitors get a landing page
    (never the chat): what FES AI is, "Private beta", and two ways in. A
    signed-in person who isn't on a team gets the invites waiting for them
-   (invite-offer.tsx), or the request form, then a pending note. All
-   presentational: the shell (access-gate-connected.tsx) owns the Convex
-   calls and the Clerk modal. */
+   (invite-offer.tsx), word that they're no longer on theirs (seat-ended.tsx),
+   or the request form, then a pending note. All presentational: the shell
+   (access-gate-connected.tsx) owns the Convex calls and the Clerk modal. */
 
 export function GateFrame({ children }: { children: ReactNode }) {
   return (
@@ -290,6 +290,6 @@ export function AccessGateView({
   if (state === "loading") return <GateLoading />;
   if (state === "error") return <GateError {...(onRetry ? { onRetry } : {})} />;
   if (state === "sign_in") return <>{landing}</>;
-  if (state === "invited" || state === "request_access") return <>{requestAccess}</>;
+  if (state === "invited" || state === "ended" || state === "request_access") return <>{requestAccess}</>;
   return <>{children}</>;
 }

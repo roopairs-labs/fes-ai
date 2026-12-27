@@ -15,6 +15,7 @@ import { SignOutContext, TeamAccessContext } from "@/lib/team-context";
 import { AccessGateView, BetaLanding, GateError, GateFrame, RequestAccessScreen } from "./access-gate";
 import { AccountLine } from "./account-line";
 import { InviteOffer } from "./invite-offer";
+import { SeatEnded } from "./seat-ended";
 
 function LandingWithAuth() {
   const [authMode, setAuthMode] = useState<"sign-in" | "sign-up" | null>(null);
@@ -35,15 +36,21 @@ function LandingWithAuth() {
   );
 }
 
-/** The quiet way past an invite: to the request they sent, or to the form. */
-function wayPastInvite(request: AccessMe["pendingRequest"]): string {
+/** The quiet way to the request they sent, or to the form. */
+function wayToRequest(request: AccessMe["pendingRequest"]): string {
   const sent = request?.status === "pending" || request?.status === "denied";
   return sent ? "See your access request" : "Request access instead";
 }
 
-/** Someone signed in without a seat: the workspaces they're invited to, or the
- *  request form. One frame holds both, so the button that goes from one to the
- *  other stays where it is and keeps the focus. */
+/** The way back from there, if there is something to go back to. */
+function wayBack(invites: number, endedSeat: AccessMe["endedSeat"]): string | null {
+  if (invites > 0) return invites > 1 ? "Back to your invites" : "Back to your invite";
+  return endedSeat ? "Back" : null;
+}
+
+/** Someone signed in without a seat: the workspaces they're invited to, word
+ *  that their last seat ended, or the request form. One frame holds them all,
+ *  so the button to the form and back stays where it is and keeps the focus. */
 function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
   const requestAccess = useMutation(teamApi.requestAccess);
   const accept = useMutation(teamApi.acceptInvite);
@@ -51,19 +58,23 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
   const offline = useOfflineHint();
   const [joining, setJoining] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /* Where they were when they passed on their invites. Only the request form
-     has an address of its own, so going back returns them to theirs. */
-  const [cameFrom, setCameFrom] = useState<string | null>(null);
+  /* What they passed on to ask for access instead, and where they were. Only
+     the request form has an address of its own, so going back returns them to
+     theirs. An invite that comes after that is news, and shows. */
+  const [passed, setPassed] = useState<{ on: "invites" | "ended"; from: string } | null>(null);
   const invites = me.invites ?? [];
-  const offering = invites.length > 0 && cameFrom === null;
-  const wayBack = invites.length > 1 ? "Back to your invites" : "Back to your invite";
-  const otherWay = offering ? wayPastInvite(me.pendingRequest) : invites.length > 0 ? wayBack : null;
+  const { endedSeat } = me;
+  const face = invites.length > 0 && passed?.on !== "invites" ? "invites" : endedSeat && !passed ? "ended" : "request";
+  /* A request decided before they had that seat is an old story. */
+  const request = endedSeat && me.pendingRequest?.status !== "pending" ? null : me.pendingRequest;
+  const otherWay = face === "request" ? wayBack(invites.length, endedSeat) : wayToRequest(request);
 
   const switchFace = () => {
     const { pathname, search, hash } = window.location;
+    const from = passed?.from ?? pathname + search + hash;
     setError(null);
-    setCameFrom(offering ? pathname + search + hash : null);
-    if (syncUrl) window.history.replaceState(null, "", cameFrom ?? "/request-access");
+    setPassed(face === "request" ? null : { on: face, from });
+    if (syncUrl) window.history.replaceState(null, "", face === "request" ? from : "/request-access");
   };
 
   /* Once the seat exists the next `me` opens the app in place of this. */
@@ -80,11 +91,13 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
 
   return (
     <GateFrame>
-      {offering ? (
+      {face === "invites" ? (
         <InviteOffer invites={invites} joining={joining} offline={offline} onJoin={(invite) => void join(invite)} />
+      ) : face === "ended" && endedSeat ? (
+        <SeatEnded workspaceName={endedSeat.workspaceName} />
       ) : (
         <RequestAccessScreen
-          me={me}
+          me={{ ...me, pendingRequest: request }}
           defaultName={user?.fullName ?? ""}
           onSubmit={async (args) => {
             await requestAccess(args);

@@ -58,6 +58,20 @@ describe("access gate", () => {
     expect(accessGate(me({ email: "a@acme.com", invites, mode: "public" }))).toBe("open");
   });
 
+  test("a seat that ended comes before the request form, and an open invite before that", () => {
+    const endedSeat = { workspaceName: "Acme Kitchens", endedAt: 1 };
+    const invites = [
+      { inviteId: "i1", workspaceName: "Acme Kitchens", inviterName: null, role: "member" as const, expiresAt: 2 },
+    ];
+    expect(accessGate(me({ endedSeat }))).toBe("ended");
+    expect(accessGate(me({ endedSeat, email: null }))).toBe("ended");
+    expect(accessGate(me({ endedSeat, pendingRequest: { status: "approved", createdAt: 0 } }))).toBe("ended");
+    expect(accessGate(me({ endedSeat, invites }))).toBe("invited");
+    expect(accessGate(me({ endedSeat: null }))).toBe("request_access");
+    expect(accessGate(me({ endedSeat, member }))).toBe("open");
+    expect(accessGate(me({ endedSeat, mode: "public" }))).toBe("open");
+  });
+
   test("just signed up: waits for the address to be confirmed, but not past the limit", () => {
     const unconfirmed = me({ email: null, invites: [] });
     expect(accessGate(unconfirmed)).toBe("loading");
