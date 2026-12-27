@@ -18,7 +18,7 @@ Severity: S1 blocks a core task, S2 makes it hard or hides an error or result, S
 | A11Y-8 | S3 | 1.4.11 | Field borders and switches that are off are nearly invisible | `components/ui/input.tsx:11`, `components/toggle-switch.tsx` |
 | A11Y-9 | S3 | 2.4.1, 2.4.3 | No skip link, and focus stays put when the page changes | `lib/view.tsx`, `components/app-shell.tsx` |
 | A11Y-10 | S4 | 4.1.3 | The access check's loading state is silent | `components/team/access-gate.tsx:28` |
-| A11Y-11 | S4 | 2.3.3 | Motion library animations ignore the reduced motion setting | no `MotionConfig` in the app |
+| A11Y-11 | S4 | 2.3.3 | Most motion library animations ignore the reduced motion setting | no `MotionConfig` in the app |
 
 ## Findings
 
@@ -36,8 +36,8 @@ Severity: S1 blocks a core task, S2 makes it hard or hides an error or result, S
 - Test: render each field and expect a label tied to the input.
 
 ### A11Y-3 The question form breaks radio button rules
-- What happens: every radio is its own Tab stop and arrow keys do nothing. The "Something else" text box sits inside an element with `role="radio"`, whose contents assistive tech may flatten, so the box can go missing. Neither text box has a label. Focus on the text answer only changes a border from 6% to 10% ink.
-- Reproduce: `/debug`, a scenario with a question. Tab through the options, then press the arrow keys.
+- What happens: every radio is its own Tab stop and arrow keys do nothing. The "Something else" text box sits inside an element with `role="radio"`, whose contents assistive tech may flatten, so the box can go missing. Neither text box has a label. Focus on the text answer only changes a border from 6% to 10% ink in light mode.
+- Reproduce: in a signed-in chat where the assistant asks a question, Tab through the options, then press the arrow keys. `/debug` does not mount this form.
 - Fix: real radio inputs or Base UI's RadioGroup, the "Something else" box as a sibling of its option, labels on both boxes, and the app's `focus-visible:ring-2 ring-ring`.
 - Test: assert no input inside `role="radio"`; browser check for arrow keys.
 
@@ -73,14 +73,14 @@ Severity: S1 blocks a core task, S2 makes it hard or hides an error or result, S
 - Evidence: `aria-label="Loading"` is on a plain `div`, which screen readers generally ignore.
 - Fix: `role="status"` with visually hidden text.
 
-### A11Y-11 Motion library animations ignore the reduced motion setting
-- Evidence: the CSS animations and the map respect it, but there is no `MotionConfig` or `useReducedMotion` in the app.
+### A11Y-11 Most motion library animations ignore the reduced motion setting
+- Evidence: some CSS rules and a few components check the setting themselves. There is no `MotionConfig` or `useReducedMotion`, so toasts and the sign-in steps, for example, still slide.
 - Fix: `<MotionConfig reducedMotion="user">` in `app/providers.tsx`.
 
 ## Not audited yet
 - Any signed-in screen in a browser: chat, search, settings, orders, requests, team, agents, integrations.
 - Streaming replies, artifacts and the editor, charts, the results map, public and marketing pages.
-- The eight other accent colours and the canvas tints, Windows High Contrast, 400% zoom, target sizes.
+- The nine optional accent colours and the canvas tints, Windows High Contrast, 400% zoom, target sizes.
 
 ## Next step
 Reproduce A11Y-1 to A11Y-5 in a browser, fix them in small PRs by area, then audit the rest.
