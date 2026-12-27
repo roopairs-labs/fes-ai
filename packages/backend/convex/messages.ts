@@ -11,6 +11,7 @@ import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
 import { isCurrentAttempt } from "./inference/replyAttempt";
 import { isApproved } from "./integrationListing";
+import { settleIfJobDies } from "./jobWatch";
 import { drainQueuedMessages } from "./messageQueue";
 import {
   editedRowProblem,
@@ -811,9 +812,12 @@ export const sendUserMessage = mutationGeneric({
     );
 
     if (scheduleTitleFor !== null) {
-      await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
         threadId: resolvedThreadId,
         prompt: scheduleTitleFor,
+      });
+      await settleIfJobDies(ctx, job, internal.inference.finishTitleRegeneration, {
+        threadId: resolvedThreadId,
       });
     }
 
@@ -909,10 +913,11 @@ export const updateUserMessage = mutationGeneric({
         titleStatus: "generating",
         updatedAt: now,
       });
-      await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
         threadId,
         prompt: titlePrompt,
       });
+      await settleIfJobDies(ctx, job, internal.inference.finishTitleRegeneration, { threadId });
     }
 
     return null;
