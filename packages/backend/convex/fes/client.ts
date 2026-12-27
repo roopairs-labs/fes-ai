@@ -23,6 +23,7 @@ export type FesErrorCode =
   | "unauthorized"
   | "server"
   | "tool"
+  | "not_found"
   | "bad_response";
 
 export class FesDirectoryError extends Error {
@@ -192,10 +193,7 @@ export function parseToolResult<T extends FesToolName>(
 
   if (record.isError) {
     if (text) logDetail(`${tool} tool error`, text);
-    throw new FesDirectoryError(
-      "tool",
-      `FES Directory couldn't run ${tool} with those details.`,
-    );
+    throw toolError(tool, text);
   }
 
   let payload = record.structuredContent;
@@ -209,7 +207,7 @@ export function parseToolResult<T extends FesToolName>(
   if (payload === undefined) {
     throw new FesDirectoryError(
       "bad_response",
-      `FES Directory answered ${tool} without any data.`,
+      "FES Directory sent an empty answer.",
     );
   }
 
@@ -222,10 +220,30 @@ export function parseToolResult<T extends FesToolName>(
     );
     throw new FesDirectoryError(
       "bad_response",
-      `FES Directory's ${tool} answer didn't match the expected shape.`,
+      "FES Directory sent an answer this app can't read yet. Try again later.",
     );
   }
   return parsed.data as FesToolOutput<T>;
+}
+
+/* The directory opens a tool error with its code ("NOT_FOUND: No published
+   company has the slug …"). Only the code is used; the wording stays in the
+   log. */
+function toolError(tool: FesToolName, text: string): FesDirectoryError {
+  if (!/^NOT_FOUND\b/.test(text)) {
+    return new FesDirectoryError("tool", "FES Directory couldn't look that up with those details.");
+  }
+  switch (tool) {
+    case "get_company":
+      return new FesDirectoryError("not_found", "Couldn't find that company in FES Directory.");
+    case "get_brand":
+      return new FesDirectoryError("not_found", "Couldn't find that brand in FES Directory.");
+    default:
+      return new FesDirectoryError(
+        "not_found",
+        "FES Directory couldn't find one of those details. Check the name, ZIP or place.",
+      );
+  }
 }
 
 /** One JSON-RPC message by id, from a JSON body or an SSE stream. */

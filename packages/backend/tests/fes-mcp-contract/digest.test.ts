@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+
+import { createFesClient } from "../../convex/fes/client";
+import type { FesToolName } from "../../convex/fes/schemas";
+import { createFesTools, type FesPhaseWrite } from "../../convex/fes/tools";
+import { recorded, recordedCalls, type RecordedCall } from "./contract";
+
+/* What the model reads, and what the card says, when the directory gives the
+   answers we recorded. */
+
+function recordedCall(tool: FesToolName, { error = false } = {}): RecordedCall {
+  const call = recordedCalls.find(
+    (entry) => entry.tool === tool && Boolean(entry.result.isError) === error,
+  );
+  if (!call) throw new Error(`No recorded ${tool} call`);
+  return call;
+}
+
+/** Runs the chat tool the way the model calls it, against a recorded answer. */
+async function run(call: RecordedCall): Promise<{ text: string; write: FesPhaseWrite }> {
+  const writes: FesPhaseWrite[] = [];
+  const server = (async (_url: string, init: RequestInit) => {
+    const { id, method } = JSON.parse(String(init.body)) as { id?: number; method: string };
+    if (id === undefined) return new Response(null, { status: 202 });
+    const { response } = method === "initialize" ? recorded("initialize") : call;
+    return Response.json({ ...response, id });
+  }) as unknown as typeof fetch;
+  const tools = createFesTools({
+    client: createFesClient({ url: "https://fes.test/mcp/fes", fetch: server }),
+    onPhase: async (write) => {
+      writes.push(write);
+    },
+  });
+  /* The model passes a flat zip where the directory takes `near`. */
+  const { near, ...args } = call.args as { near?: Record<string, unknown> };
+  const text = await tools[call.tool as FesToolName].execute!({ ...args, ...near }, {
+    toolCallId: "t",
+    messages: [],
+  } as never);
+  return { text: text as string, write: writes[0] };
+}
+
+describe("what the model reads from a recorded answer", () => {
+  test("a profile carries the phone, addresses and hours its card leaves out", async () => {
+    const { text } = await run(recordedCall("get_company"));
+    expect(text).toContain("714-630-3569");
+    expect(text).toContain("48521 Warm Springs Blvd #313, Fremont, CA 94539");
+    expect(text).toContain("M - F 7:00a - 4:00p (closed now)");
+    expect(text).toContain("Hours not confirmed");
+  });
+
+  test("a profile never claims the side panel is open", async () => {
+    const { text } = await run(recordedCall("get_company"));
+    expect(text).not.toMatch(/panel is open/i);
+    expect(text).not.toContain("phones and hours included");
+  });
+
+  test("a brand page names every company with the slug a follow-up needs", async () => {
+    const { text } = await run(recordedCall("get_brand"));
+    for (const slug of ["bay-master-appliance-services", "premier-marketing-group", "alex-s-restaurant-equipment"]) {
+      expect(text).toContain(`(${slug})`);
+    }
+  });
+
+  test.each(["search_companies", "nearby", "find_by_brand", "get_company", "check_coverage", "get_brand"] as const)(
+    "%s passes on what the directory could not answer",
+    async (tool) => {
+      const call = recordedCall(tool);
+      const { text } = await run(call);
+      const notes = call.result.structuredContent?.notes as string[];
+      expect(notes.length).toBeGreaterThan(0);
+      for (const note of notes) expect(text).toContain(note);
+    },
+  );
+});
+
+describe("a company the directory doesn't have", () => {
+  beforeEach(() => {
+    spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    mock.restore();
+  });
+
+  test("tells the model how to find the right one", async () => {
+    const { text } = await run(recordedCall("get_company", { error: true }));
+    expect(text).toContain("search_companies");
+  });
+
+  test("tells the person plainly, with no tool name and none of the server's wording", async () => {
+    const { write } = await run(recordedCall("get_company", { error: true }));
+    expect(write).toEqual({
+      kind: "fes_company",
+      toolCallId: "t",
+      error: "Couldn't find that company in FES Directory.",
+    });
+  });
+});
