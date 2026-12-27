@@ -572,11 +572,8 @@ export default defineSchema({
     sourceMessageId: v.optional(v.id("messages")),
   }).index("by_user", ["userId"]),
 
-  // The two home-screen starters, the batch they were drawn from, and what
-  // the user has already turned down. This lives in the database rather than
-  // the browser because it decides when a user pays for a generation: a
-  // cleared localStorage must never be able to bill someone for a batch they
-  // already have. The client's cache is only there to paint the first frame.
+  // Each person's starters on the old home screen. Nothing reads or writes
+  // these rows any more.
   homeSuggestions: defineTable({
     userId: v.string(),
     // What the two cards show, in order.
