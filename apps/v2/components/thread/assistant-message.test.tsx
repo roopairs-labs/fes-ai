@@ -83,3 +83,12 @@ test("other errors keep their own words and their retry", () => {
   expect(banner).toContain("Try again");
   expect(banner).not.toContain("free messages");
 });
+
+test("a running reply draws a table once it is one, not as loose text", () => {
+  const heading = "| Check | How often |\n";
+  // A running reply draws each letter in its own element, so compare without spaces.
+  const reply = (status: ChatMessage["status"], content: string) =>
+    bannerAt(REFUSED_AT, { status, content }).replaceAll(" ", "");
+  expect(reply("streaming", heading)).not.toContain("Check");
+  expect(reply("streaming", heading + "|---|---|\n")).toContain("CheckHowoften");
+});

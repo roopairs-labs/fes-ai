@@ -23,6 +23,7 @@ mock.module("convex/react", () => ({
       ? { results: [{ id: threadId, shareId: "share1" }], status: "Exhausted", loadMore: () => {} }
       : convexReact.usePaginatedQuery(ref, args, options),
   useQuery: (ref: never, args: never) => (active ? [] : convexReact.useQuery(ref, args)),
+  useQueries: (queries: never) => (active ? {} : convexReact.useQueries(queries)),
   useMutation: (ref: never) => {
     if (!active) return convexReact.useMutation(ref);
     const mutate = () =>
