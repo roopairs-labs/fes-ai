@@ -3,7 +3,7 @@ import { ConvexError } from "convex/values";
 
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MutationCtx } from "../../../convex/_generated/server";
-import { isTable, runDueJobs } from "./backend";
+import { isTable, runDueJobs, type Backend } from "./backend";
 import {
   allRows,
   erase,
@@ -25,10 +25,13 @@ import {
    function of a side. intrusions() crosses Acme's values into calls from
    outside Acme. controlProblem() makes the same call from inside. */
 
-type Kind = "query" | "mutation";
+type FunctionKind = "query" | "mutation" | "action";
+type Kind = FunctionKind | "route";
 type Visibility = "public" | "internal";
-type Reference = FunctionReference<Kind, Visibility>;
+type Reference = FunctionReference<FunctionKind, Visibility>;
 type Args = Record<string, unknown>;
+/** A web route: how it is asked and where it is. */
+type Route = `${"GET" | "HEAD" | "POST"} /${string}`;
 
 type CaseOptions = {
   /** Tells several cases for one function apart. */
@@ -48,7 +51,7 @@ type CaseOptions = {
 export type Case<S = any> = CaseOptions & {
   name: string;
   kind: Kind;
-  fn: Reference;
+  fn: Reference | Route;
   args: (side: S) => Args;
 };
 
@@ -56,11 +59,14 @@ export type Case<S = any> = CaseOptions & {
 type Written<T> = T extends string ? T : T extends (infer Item)[] ? readonly Written<Item>[] : { [Key in keyof T]: Written<T[Key]> };
 
 type On<S> = {
-  [K in Kind]: <A extends Args, const Sent extends Written<A>>(
+  [K in FunctionKind]: <A extends Args, const Sent extends Written<A>>(
     fn: FunctionReference<K, Visibility, A, any>,
     args: (side: S) => Sent,
     options?: CaseOptions,
   ) => Case<S>;
+} & {
+  /** Arguments go in the address for GET and HEAD, and in the body for POST. */
+  route: (route: Route, args: (side: S) => Args, options?: CaseOptions) => Case<S>;
 };
 
 /** One part of the app: its rows, and every way its functions are called. */
@@ -74,9 +80,12 @@ export type Area<Seeded extends object = any> = {
   exempt: Record<string, string>;
 };
 
+/** Convex answers HEAD with the route for GET. */
+const nameOf = (fn: Reference | Route) => (typeof fn === "string" ? fn.replace(/^HEAD/, "GET") : getFunctionName(fn));
+
 function caseBuilder<S>(kind: Kind) {
-  return (fn: Reference, args: (side: S) => Args, options: CaseOptions = {}): Case<S> => ({
-    ...options, name: getFunctionName(fn), kind, fn, args,
+  return (fn: Reference | Route, args: (side: S) => Args, options: CaseOptions = {}): Case<S> => ({
+    ...options, name: nameOf(fn), kind, fn, args,
   });
 }
 
@@ -86,7 +95,9 @@ export function defineArea<Seeded extends object>(spec: {
   cases: (on: On<Side & Seeded>) => Case<Side & Seeded>[];
   exempt?: Record<string, string>;
 }): Area<Seeded> {
-  const on = { query: caseBuilder("query"), mutation: caseBuilder("mutation") };
+  const on = {
+    query: caseBuilder("query"), mutation: caseBuilder("mutation"), action: caseBuilder("action"), route: caseBuilder("route"),
+  };
   return { files: spec.files, seed: spec.seed, cases: spec.cases(on as On<Side & Seeded>), exempt: spec.exempt ?? {} };
 }
 
@@ -126,19 +137,31 @@ function changesBetween(before: Rows, after: Rows): Change[] {
     .filter((change) => !same(change.before, change.after));
 }
 
+type Client = Record<FunctionKind, (fn: Reference, args: Args) => Promise<unknown>> & Pick<Backend, "fetch">;
+
+/** Everything a web route sends back. */
+async function visit(client: Client, route: Route, args: Args) {
+  const [method, path] = route.split(" ") as [string, string];
+  const response =
+    method === "POST"
+      ? await client.fetch(path, { method, body: JSON.stringify(args) })
+      : await client.fetch(`${path}?${new URLSearchParams(args as Record<string, string>)}`, { method });
+  return { status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() };
+}
+
 async function call({ t, baseline }: World, caller: Person, { fn, kind }: Case, args: Args): Promise<Effect> {
-  const client = t.withIdentity(identityOf(caller)) as unknown as Record<Kind, (fn: Reference, args: Args) => Promise<unknown>>;
-  let answer: unknown;
+  const client = t.withIdentity(identityOf(caller)) as unknown as Client;
+  let reply: Reply;
   try {
-    answer = await client[kind](fn, args);
+    reply = { answer: typeof fn === "string" ? await visit(client, fn, args) : await client[kind as FunctionKind](fn, args) };
   } catch (error) {
-    // Convex rolls a refused mutation back, so there is nothing to compare.
-    return { reply: { refused: error instanceof ConvexError ? error.data : (error as Error).message }, changes: [] };
+    reply = { refused: error instanceof ConvexError ? error.data : (error as Error).message };
   }
-  if (kind === "query") return { reply: { answer }, changes: [] };
+  // Queries write nothing, and Convex rolls a refused mutation back. An action keeps what it wrote before it failed.
+  if (kind === "query" || (kind === "mutation" && "refused" in reply)) return { reply, changes: [] };
   // Jobs the call started are part of what it did.
   await runDueJobs(t);
-  return { reply: { answer }, changes: changesBetween(baseline, await allRows(t)) };
+  return { reply, changes: changesBetween(baseline, await allRows(t)) };
 }
 
 const isJob = ({ table }: Row) => table === "_scheduled_functions";

@@ -105,7 +105,8 @@ describe("who can use it", () => {
     const t = setup();
     await approved(t);
     const { workspaceId } = await seedWorkspace(t, "Best Bikes", [["bea", "owner"]]);
-    const theirs = await oldInvite(t, workspaceId, "dee@diner.test", { invitedBy: "bea" });
+    // It ends sooner, so it's listed after the one that isn't for Eve.
+    const theirs = await oldInvite(t, workspaceId, "dee@diner.test", { invitedBy: "bea", expiresIn: DAY_MS });
     await eveTakesTheAddress(t);
     expect((await me(t, "eve")).invites).toMatchObject([{ inviteId: theirs.inviteId }]);
   });

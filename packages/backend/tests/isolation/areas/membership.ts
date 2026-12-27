@@ -33,6 +33,14 @@ export const membership = defineArea({
       email: `newcomer@${tag}.test`, name: `${tag} newcomer`, company, note: "We run six kitchens.",
       status: "pending", createdAt: NOW,
     });
+    // For listWithoutOwnerPage: the only owner deleted their account, and a member is left.
+    const ownerless = await ctx.db.insert("workspaces", {
+      name: `${company} Night Shift`, ownerUserId: `former-owner-of-${tag}`, createdAt: NOW, kind: "company",
+    });
+    await ctx.db.insert("memberships", {
+      workspaceId: ownerless, userId: `night-cook-at-${tag}`, email: `night-cook@${tag}.test`, role: "member",
+      status: "active", createdAt: NOW, updatedAt: NOW,
+    });
     const approvedEmail = `approved@${tag}.test`;
     const approvedRequest = await ctx.db.insert("accessRequests", {
       email: approvedEmail, name: `${tag} approved`, company, status: "invited", createdAt: NOW, decidedAt: NOW,
@@ -84,6 +92,11 @@ export const membership = defineArea({
     on.query(api.membership.admin.listWorkspaces, () => ({}), { as: "platformAdmin", platformAdminMay: CONSOLE }),
     on.query(
       api.membership.admin.listWorkspacesPage,
+      () => ({ paginationOpts: { numItems: 10, cursor: null } }),
+      { as: "platformAdmin", platformAdminMay: CONSOLE },
+    ),
+    on.query(
+      api.membership.admin.listWithoutOwnerPage,
       () => ({ paginationOpts: { numItems: 10, cursor: null } }),
       { as: "platformAdmin", platformAdminMay: CONSOLE },
     ),

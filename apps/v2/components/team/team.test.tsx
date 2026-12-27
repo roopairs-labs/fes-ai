@@ -154,6 +154,7 @@ describe("invites and access requests", () => {
             workspaceId: "w1" as never,
             name: "Acme Kitchens",
             kind: "company",
+            hasOwner: true,
             ownerEmail: null,
             memberCount: 1,
             memberCountCapped: false,
@@ -181,7 +182,7 @@ describe("invites and access requests", () => {
               status: "pending", decidedAt: null, createdAt: 1,
             }}
             workspaces={kinds.map((kind) => ({
-              workspaceId: kind as never, name: kind, kind, ownerEmail: null, memberCount: 1, memberCountCapped: false, createdAt: 1,
+              workspaceId: kind as never, name: kind, kind, hasOwner: true, ownerEmail: null, memberCount: 1, memberCountCapped: false, createdAt: 1,
             }))}
             onDecide={noop}
           />,

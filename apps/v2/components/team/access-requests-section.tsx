@@ -11,6 +11,7 @@ import { showToast } from "@/lib/toasts";
 import { ApprovedList } from "./approved-list";
 import { say, sayAndReject } from "./failure-toasts";
 import { AccessRequestsPanel } from "./team-parts";
+import { WorkspacesWithoutOwner } from "./workspaces-without-owner";
 
 /* Matches the server's per-page cap (membership/admin.ts). */
 const WORKSPACE_PAGE_SIZE = 50;
@@ -40,6 +41,7 @@ export function AccessRequestsSection() {
         <SectionErrorBoundary label="Approved people" variant="inline">
           <Approved />
         </SectionErrorBoundary>
+        <WorkspacesWithoutOwner />
       </div>
     </>
   );

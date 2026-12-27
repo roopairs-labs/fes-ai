@@ -19,6 +19,21 @@ import { RolePicker, SELECT } from "./role-picker";
 export const OWNER_RULES =
   "Owners and admins can invite people and change roles. Only an owner can change or remove another owner. Nobody can change their own role here.";
 
+/** People are in it, and none of them is an owner. */
+const needsOwner = ({ hasOwner, memberCount }: WorkspaceOption) => !hasOwner && memberCount > 0;
+
+/** The companies someone can join. The ones that need an owner come first. Ours
+ *  isn't one, which seats platform admins only, nor is a personal workspace. */
+export function companyChoices(workspaces: WorkspaceOption[]) {
+  return workspaces
+    .filter(({ kind }) => kind !== "platform" && kind !== "personal")
+    .sort((a, b) => Number(needsOwner(b)) - Number(needsOwner(a)))
+    .map((workspace) => {
+      const note = workspace.memberCount === 0 ? "Empty" : needsOwner(workspace) ? "No owner" : workspace.ownerEmail;
+      return { workspaceId: workspace.workspaceId, label: note ? `${workspace.name} (${note})` : workspace.name };
+    });
+}
+
 /** One access request with the platform admin's three choices. */
 export function AccessRequestCard({
   request,
@@ -35,8 +50,7 @@ export function AccessRequestCard({
   const personId = useId();
   const [mode, setMode] = useState<"new" | "existing">("new");
   const [name, setName] = useState(request.company ?? "");
-  /* Ours seats platform admins only, and a personal one its owner; people join companies. */
-  const companies = workspaces.filter(({ kind }) => kind !== "platform" && kind !== "personal");
+  const companies = companyChoices(workspaces);
   const [workspaceId, setWorkspaceId] = useState("");
   const [role, setRole] = useState<"admin" | "member">("member");
   const chosen = companies.find((company) => company.workspaceId === workspaceId);
@@ -93,9 +107,9 @@ export function AccessRequestCard({
               onChange={(event) => setWorkspaceId(event.target.value)}
             >
               <option value="" disabled>Choose a company</option>
-              {companies.map((workspace) => (
-                <option key={workspace.workspaceId} value={workspace.workspaceId}>
-                  {workspace.name}{workspace.ownerEmail ? ` (${workspace.ownerEmail})` : ""}
+              {companies.map((company) => (
+                <option key={company.workspaceId} value={company.workspaceId}>
+                  {company.label}
                 </option>
               ))}
             </select>
@@ -146,9 +160,9 @@ export function AccessRequestsPanel({
     <SettingsCard>
       <div {...place} className="divide-y divide-border">
         {!requests?.length ? (
-          <p tabIndex={-1} className="p-4 text-[13px] text-muted-foreground outline-none">
-            {requests ? "No requests waiting." : "Loading requests"}
-          </p>
+          <div tabIndex={-1} className="p-4 text-[13px] text-muted-foreground outline-none">
+            <p>{requests ? "No requests waiting." : "Loading requests"}</p>
+          </div>
         ) : (
           requests.map((request) => (
             <AccessRequestCard

@@ -7,11 +7,12 @@ import { ConvexHttpClient } from "convex/browser";
 import { sessionToken } from "./clerk";
 import { CONVEX_SITE_URL, CONVEX_URL } from "./server";
 
-const SEATS = ["owner", "admin", "member", "none"] as const;
+const SEATS = ["owner", "admin", "member", "none", "platform-admin"] as const;
 
 export type NewPerson = {
   /** Their role in a workspace. "none" is someone who signed up and has not
-   *  been let in. */
+   *  been let in. "platform-admin" is our own staff: always the same person,
+   *  who sees every workspace that any test makes. */
   seat?: (typeof SEATS)[number];
   /** For an admin or a member: whose team they join. A new one if left out. */
   workspaceId?: string;
@@ -48,6 +49,11 @@ export async function createPerson({
   lastName = "Rivera",
 }: NewPerson): Promise<Person> {
   if (!SEATS.includes(seat)) throw new Error(`"${seat}" is not a seat. Use ${SEATS.join(", ")}.`);
+  if (seat === "platform-admin") {
+    const pat = { id: PLATFORM_ADMIN_ID, firstName: "Pat", lastName: "Ito", email: "pat.ito@example.com" };
+    await announce(pat);
+    return { ...pat, workspaceId: null };
+  }
   const key = randomUUID().slice(0, 8);
   const person = {
     id: `user_e2e_${key}`,
@@ -81,21 +87,23 @@ function convexAs(userId: string): ConvexHttpClient {
   return client;
 }
 
-/** Clerk's "user.created" webhook, signed the way Svix signs it. */
-async function announce(person: { id: string; firstName: string; lastName: string; email: string }) {
-  const now = Date.now();
-  const body = JSON.stringify({
-    type: "user.created",
-    timestamp: now,
-    data: {
-      id: person.id,
-      first_name: person.firstName,
-      last_name: person.lastName,
-      primary_email_address_id: "email",
-      email_addresses: [{ id: "email", email_address: person.email, verification: { status: "verified" } }],
-      updated_at: now,
-    },
+const announce = (person: { id: string; firstName: string; lastName: string; email: string }) =>
+  sendClerkWebhook("user.created", {
+    id: person.id,
+    first_name: person.firstName,
+    last_name: person.lastName,
+    primary_email_address_id: "email",
+    email_addresses: [{ id: "email", email_address: person.email, verification: { status: "verified" } }],
+    updated_at: Date.now(),
   });
+
+/** What our backend hears when someone deletes their Clerk account. */
+export const deleteAccount = (id: string) => sendClerkWebhook("user.deleted", { id, object: "user", deleted: true });
+
+/** One of Clerk's webhooks, signed the way Svix signs it. */
+async function sendClerkWebhook(type: string, data: object) {
+  const now = Date.now();
+  const body = JSON.stringify({ type, timestamp: now, data });
   const id = `msg_${randomUUID()}`;
   const timestamp = Math.floor(now / 1000);
   const secret = Buffer.from(WEBHOOK_SECRET.replace("whsec_", ""), "base64");
