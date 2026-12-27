@@ -12,8 +12,10 @@ type ProviderSettings = { enabled?: boolean; authenticatable?: boolean };
 export type ClerkEnvironmentLike =
   | {
       userSettings?: {
+        attributes?: { first_name?: { enabled?: boolean } };
         authenticatableSocialStrategies?: readonly string[];
         social?: Record<string, ProviderSettings | undefined>;
+        passwordSettings?: { min_length?: number };
       };
     }
   | null
@@ -35,8 +37,28 @@ export function showGoogleButton(env: ClerkEnvironmentLike): boolean {
   return socialStrategyEnabled(env, "oauth_google") === true;
 }
 
+/** The shortest password Clerk takes, so the rule on screen is the one it
+ *  enforces. Clerk still refuses a short one while this is unknown. */
+export function passwordMinLength(env: ClerkEnvironmentLike): number | undefined {
+  return env?.userSettings?.passwordSettings?.min_length;
+}
+
 /** Re-reads on every render; the panels re-render as Clerk loads. */
+function useClerkEnvironment(): ClerkEnvironmentLike {
+  return (useClerk() as unknown as { __internal_environment?: ClerkEnvironmentLike })
+    .__internal_environment;
+}
+
 export function useGoogleEnabled(): boolean {
-  const clerk = useClerk() as unknown as { __internal_environment?: ClerkEnvironmentLike };
-  return showGoogleButton(clerk.__internal_environment);
+  return showGoogleButton(useClerkEnvironment());
+}
+
+export function usePasswordMinLength(): number | undefined {
+  return passwordMinLength(useClerkEnvironment());
+}
+
+/** Whether Clerk keeps names. When it doesn't, it refuses a sign-up that
+ *  sends one. */
+export function useNamesEnabled(): boolean {
+  return useClerkEnvironment()?.userSettings?.attributes?.first_name?.enabled === true;
 }

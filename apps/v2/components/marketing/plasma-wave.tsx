@@ -195,16 +195,23 @@ export function PlasmaWave({
     if (!container) return;
     const initial = initialSettingsRef.current;
 
-    const renderer = new Renderer({
-      alpha: true,
-      dpr: Math.min(window.devicePixelRatio, 1.5),
-      antialias: false,
-      depth: false,
-      stencil: false,
-      premultipliedAlpha: false,
-      preserveDrawingBuffer: false,
-      powerPreference: "high-performance",
-    });
+    let renderer: Renderer;
+    try {
+      renderer = new Renderer({
+        alpha: true,
+        dpr: Math.min(window.devicePixelRatio, 1.5),
+        antialias: false,
+        depth: false,
+        stencil: false,
+        premultipliedAlpha: false,
+        preserveDrawingBuffer: false,
+        powerPreference: "high-performance",
+      });
+    } catch {
+      /* ogl throws when the browser gives it no WebGL. The wave is only
+         decoration, so the card stays plain and the page carries on. */
+      return;
+    }
     const gl = renderer.gl;
     gl.clearColor(0, 0, 0, 0);
     container.appendChild(gl.canvas);

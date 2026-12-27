@@ -142,8 +142,19 @@ function isMutationCtx(ctx: DbCtx): ctx is MutationCtx {
   return "scheduler" in ctx;
 }
 
-async function requireIdentity(ctx: AnyCtx): Promise<UserIdentity> {
+/**
+ * The person signed in here, or null. Clerk marks a session `sts: "pending"`
+ * while a sign-in step is still owed, and adds `act` when someone else opened
+ * it. The gate reads the caller through this, and so must a function outside it.
+ */
+export async function signedInIdentity(ctx: AnyCtx): Promise<UserIdentity | null> {
   const identity = await ctx.auth.getUserIdentity();
+  if (!identity || identity.sts === "pending" || identity.act != null) return null;
+  return identity;
+}
+
+async function requireIdentity(ctx: AnyCtx): Promise<UserIdentity> {
+  const identity = await signedInIdentity(ctx);
   if (!identity) throw membershipError("NOT_SIGNED_IN");
   return identity;
 }
@@ -171,6 +182,20 @@ export async function activeMembershipFor(
     .query("memberships")
     .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "active"))
     .first();
+}
+
+/**
+ * A seat keeps the address it was created with. Once its holder uses another
+ * one, that address is free for someone else. A blank one is nobody's.
+ */
+export async function seatStillUses(
+  ctx: DbCtx,
+  seat: Doc<"memberships">,
+  email: string,
+): Promise<boolean> {
+  if (!email) return false;
+  const current = await mirroredPrimaryEmail(ctx, seat.userId);
+  return current === null || current === email;
 }
 
 /**
@@ -207,11 +232,14 @@ export async function activateSeat(
       q.eq("workspaceId", seat.workspaceId).eq("email", email),
     )
     .take(100);
-  if (sameEmail.some((row) => row.status === "active" && row.userId !== seat.userId)) {
-    throw appError(
-      "EMAIL_SEAT_TAKEN",
-      "Another account with this email already has a seat in this workspace.",
-    );
+  for (const row of sameEmail) {
+    if (row.status !== "active" || row.userId === seat.userId) continue;
+    if (await seatStillUses(ctx, row, email)) {
+      throw appError(
+        "EMAIL_SEAT_TAKEN",
+        "Another account with this email already has a seat in this workspace.",
+      );
+    }
   }
   const prior = sameEmail.find((row) => row.userId === seat.userId);
   if (prior) {
@@ -403,7 +431,7 @@ async function bootstrapFromIdentity(
 export const resolveForAction = internalQuery({
   args: {},
   handler: async (ctx): Promise<Resolution | null> => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) return null;
     return await resolveIdentity(ctx, identity);
   },
@@ -413,7 +441,7 @@ export const resolveForAction = internalQuery({
 export const bootstrapSelfForAction = internalMutation({
   args: {},
   handler: async (ctx): Promise<Resolution | null> => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) return null;
     if (isPlatformAdmin(identity)) await bootstrapFromIdentity(ctx, identity);
     return await resolveIdentity(ctx, identity);
@@ -548,13 +576,16 @@ export async function requireUserId(ctx: AnyCtx): Promise<string> {
 }
 
 /**
- * The gate every guarded builder runs before the handler. A no-op in public
- * mode, so production behaves exactly as before. In invite_only mode it
- * rejects signed-out callers and signed-in non-members. Platform admins pass
- * even before their seat exists.
+ * The gate every guarded builder runs before the handler. In invite_only mode
+ * it rejects signed-out callers and signed-in non-members. Platform admins
+ * pass even before their seat exists. Public mode lets everyone through except
+ * a session that doesn't count as signed in (signedInIdentity).
  */
 export async function enforceAccess(ctx: AnyCtx): Promise<void> {
-  if (accessMode() !== "invite_only") return;
+  if (accessMode() !== "invite_only") {
+    if (await ctx.auth.getUserIdentity()) await requireIdentity(ctx);
+    return;
+  }
   const identity = await requireIdentity(ctx);
   const resolved = await resolveCaller(ctx, identity);
   if (!resolved.role && !resolved.platformAdmin) {

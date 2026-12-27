@@ -9,6 +9,7 @@
  */
 
 import type * as admin from "../admin.js";
+import type * as adminRead_tables from "../adminRead/tables.js";
 import type * as agentApprovals from "../agentApprovals.js";
 import type * as agentKit_binding from "../agentKit/binding.js";
 import type * as agentKit_policy from "../agentKit/policy.js";
@@ -56,6 +57,7 @@ import type * as emails_platinumInvite from "../emails/platinumInvite.js";
 import type * as features from "../features.js";
 import type * as fes_actions from "../fes/actions.js";
 import type * as fes_client from "../fes/client.js";
+import type * as fes_input from "../fes/input.js";
 import type * as fes_kinds from "../fes/kinds.js";
 import type * as fes_locator from "../fes/locator.js";
 import type * as fes_locatorConfig from "../fes/locatorConfig.js";
@@ -72,6 +74,8 @@ import type * as freeTier_policy from "../freeTier/policy.js";
 import type * as freeTier_tables from "../freeTier/tables.js";
 import type * as freeTier_usage from "../freeTier/usage.js";
 import type * as funnel from "../funnel.js";
+import type * as guests_tables from "../guests/tables.js";
+import type * as guests_validators from "../guests/validators.js";
 import type * as historySearch from "../historySearch.js";
 import type * as homeSuggestions from "../homeSuggestions.js";
 import type * as html from "../html.js";
@@ -125,9 +129,14 @@ import type * as inference_turnUsage from "../inference/turnUsage.js";
 import type * as inference_urlSafety from "../inference/urlSafety.js";
 import type * as inference_weather from "../inference/weather.js";
 import type * as inference_webFetch from "../inference/webFetch.js";
+import type * as inference_webLinks from "../inference/webLinks.js";
+import type * as integrationListing from "../integrationListing.js";
+import type * as integrationRegistry_entries from "../integrationRegistry/entries.js";
+import type * as integrationRegistry_types from "../integrationRegistry/types.js";
 import type * as integrationScan from "../integrationScan.js";
 import type * as integrationStore from "../integrationStore.js";
 import type * as integrations from "../integrations.js";
+import type * as listingText from "../listingText.js";
 import type * as lockedInference from "../lockedInference.js";
 import type * as lockedPolicy from "../lockedPolicy.js";
 import type * as lockedThreads from "../lockedThreads.js";
@@ -136,6 +145,7 @@ import type * as mcpServers from "../mcpServers.js";
 import type * as membership_access from "../membership/access.js";
 import type * as membership_accessGate from "../membership/accessGate.js";
 import type * as membership_admin from "../membership/admin.js";
+import type * as membership_clerkEvents from "../membership/clerkEvents.js";
 import type * as membership_emailVerification from "../membership/emailVerification.js";
 import type * as membership_guard from "../membership/guard.js";
 import type * as membership_invites from "../membership/invites.js";
@@ -144,6 +154,7 @@ import type * as membership_publicAllowlist from "../membership/publicAllowlist.
 import type * as membership_tables from "../membership/tables.js";
 import type * as membership_turnAccess from "../membership/turnAccess.js";
 import type * as membership_validators from "../membership/validators.js";
+import type * as membership_workspaceSettings from "../membership/workspaceSettings.js";
 import type * as memory from "../memory.js";
 import type * as memoryIndex from "../memoryIndex.js";
 import type * as messageLimits from "../messageLimits.js";
@@ -152,6 +163,7 @@ import type * as messages from "../messages.js";
 import type * as modelFavorites from "../modelFavorites.js";
 import type * as modelKeys_manage from "../modelKeys/manage.js";
 import type * as modelKeys_openrouter from "../modelKeys/openrouter.js";
+import type * as modelKeys_rejection from "../modelKeys/rejection.js";
 import type * as modelKeys_resolve from "../modelKeys/resolve.js";
 import type * as modelKeys_tables from "../modelKeys/tables.js";
 import type * as models from "../models.js";
@@ -209,6 +221,7 @@ import type * as suggestions_types from "../suggestions/types.js";
 import type * as supermemory from "../supermemory.js";
 import type * as supermemoryManage from "../supermemoryManage.js";
 import type * as supermemorySearch from "../supermemorySearch.js";
+import type * as svix from "../svix.js";
 import type * as threadCompaction from "../threadCompaction.js";
 import type * as threads from "../threads.js";
 import type * as transcription from "../transcription.js";
@@ -234,6 +247,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  "adminRead/tables": typeof adminRead_tables;
   agentApprovals: typeof agentApprovals;
   "agentKit/binding": typeof agentKit_binding;
   "agentKit/policy": typeof agentKit_policy;
@@ -281,6 +295,7 @@ declare const fullApi: ApiFromModules<{
   features: typeof features;
   "fes/actions": typeof fes_actions;
   "fes/client": typeof fes_client;
+  "fes/input": typeof fes_input;
   "fes/kinds": typeof fes_kinds;
   "fes/locator": typeof fes_locator;
   "fes/locatorConfig": typeof fes_locatorConfig;
@@ -297,6 +312,8 @@ declare const fullApi: ApiFromModules<{
   "freeTier/tables": typeof freeTier_tables;
   "freeTier/usage": typeof freeTier_usage;
   funnel: typeof funnel;
+  "guests/tables": typeof guests_tables;
+  "guests/validators": typeof guests_validators;
   historySearch: typeof historySearch;
   homeSuggestions: typeof homeSuggestions;
   html: typeof html;
@@ -350,9 +367,14 @@ declare const fullApi: ApiFromModules<{
   "inference/urlSafety": typeof inference_urlSafety;
   "inference/weather": typeof inference_weather;
   "inference/webFetch": typeof inference_webFetch;
+  "inference/webLinks": typeof inference_webLinks;
+  integrationListing: typeof integrationListing;
+  "integrationRegistry/entries": typeof integrationRegistry_entries;
+  "integrationRegistry/types": typeof integrationRegistry_types;
   integrationScan: typeof integrationScan;
   integrationStore: typeof integrationStore;
   integrations: typeof integrations;
+  listingText: typeof listingText;
   lockedInference: typeof lockedInference;
   lockedPolicy: typeof lockedPolicy;
   lockedThreads: typeof lockedThreads;
@@ -361,6 +383,7 @@ declare const fullApi: ApiFromModules<{
   "membership/access": typeof membership_access;
   "membership/accessGate": typeof membership_accessGate;
   "membership/admin": typeof membership_admin;
+  "membership/clerkEvents": typeof membership_clerkEvents;
   "membership/emailVerification": typeof membership_emailVerification;
   "membership/guard": typeof membership_guard;
   "membership/invites": typeof membership_invites;
@@ -369,6 +392,7 @@ declare const fullApi: ApiFromModules<{
   "membership/tables": typeof membership_tables;
   "membership/turnAccess": typeof membership_turnAccess;
   "membership/validators": typeof membership_validators;
+  "membership/workspaceSettings": typeof membership_workspaceSettings;
   memory: typeof memory;
   memoryIndex: typeof memoryIndex;
   messageLimits: typeof messageLimits;
@@ -377,6 +401,7 @@ declare const fullApi: ApiFromModules<{
   modelFavorites: typeof modelFavorites;
   "modelKeys/manage": typeof modelKeys_manage;
   "modelKeys/openrouter": typeof modelKeys_openrouter;
+  "modelKeys/rejection": typeof modelKeys_rejection;
   "modelKeys/resolve": typeof modelKeys_resolve;
   "modelKeys/tables": typeof modelKeys_tables;
   models: typeof models;
@@ -434,6 +459,7 @@ declare const fullApi: ApiFromModules<{
   supermemory: typeof supermemory;
   supermemoryManage: typeof supermemoryManage;
   supermemorySearch: typeof supermemorySearch;
+  svix: typeof svix;
   threadCompaction: typeof threadCompaction;
   threads: typeof threads;
   transcription: typeof transcription;

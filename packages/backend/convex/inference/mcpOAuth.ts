@@ -23,6 +23,10 @@ const MAX_OAUTH_BODY_BYTES = 1024 * 1024;
 const MAX_DISCOVERY_REDIRECTS = 3;
 
 export type AuthServerMetadata = {
+  /** The authorization server's name, exactly as its document writes it. */
+  issuer: string;
+  /** Whether it says it sends that name back with every answer. */
+  returnsIssuer: boolean;
   authorizationEndpoint: string;
   tokenEndpoint: string;
   registrationEndpoint?: string;
@@ -103,11 +107,32 @@ function asString(value: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
+const withoutLastSlash = (text: string) => text.replace(/\/$/, "");
+
+/** Whether the resource a server names takes in the address the person saved:
+ *  the same origin, and the saved path or a parent of it. It's sent on as
+ *  written, so a user name, a password or a `#` rules it out. */
+function covers(resource: string, saved: URL): boolean {
+  try {
+    const named = new URL(resource);
+    return (
+      named.origin === saved.origin &&
+      !named.username &&
+      !named.password &&
+      !resource.includes("#") &&
+      `${withoutLastSlash(saved.pathname)}/`.startsWith(`${withoutLastSlash(named.pathname)}/`)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Discover the authorization server for an MCP endpoint. Tries OAuth Protected
  * Resource Metadata (RFC 9728) to find the authorization server, then that
  * server's metadata (RFC 8414 / OpenID Connect discovery) for the endpoints.
  * Falls back to treating the resource origin as its own authorization server.
+ * A document counts only when it is about the address it was asked for.
  */
 export async function discoverAuthServer(
   mcpUrl: string,
@@ -130,6 +155,11 @@ export async function discoverAuthServer(
     const authServerUrl =
       (Array.isArray(authServers) && asString(authServers[0])) || origin;
     const resource = asString(prm?.resource) ?? mcpUrl;
+    if (!covers(resource, url)) {
+      throw new Error(
+        "Check the server URL. This server's sign-in details are for a different address.",
+      );
+    }
 
     // 2. Authorization Server Metadata → the actual endpoints. Try the RFC 8414
     // and OpenID Connect well-known locations against the discovered server.
@@ -137,27 +167,41 @@ export async function discoverAuthServer(
     // so re-validate it before we fetch it.
     const asBase = assertSafeFetchUrl(authServerUrl);
     const asOrigin = asBase.origin;
-    const asPath =
-      asBase.pathname && asBase.pathname !== "/" ? asBase.pathname : "";
-    const candidates = [
-      `${asOrigin}/.well-known/oauth-authorization-server${asPath}`,
-      `${asOrigin}/.well-known/openid-configuration${asPath}`,
-      `${asOrigin}/.well-known/oauth-authorization-server`,
-      `${asOrigin}/.well-known/openid-configuration`,
+    const asPath = withoutLastSlash(asBase.pathname);
+    // Each place to look, with the name the document has to carry there.
+    const candidates: [address: string, name: string][] = [
+      [`${asOrigin}/.well-known/oauth-authorization-server${asPath}`, authServerUrl],
+      [`${asOrigin}/.well-known/openid-configuration${asPath}`, authServerUrl],
     ];
+    if (asPath) {
+      candidates.push(
+        [`${asOrigin}${asPath}/.well-known/openid-configuration`, authServerUrl],
+        [`${asOrigin}/.well-known/oauth-authorization-server`, asOrigin],
+        [`${asOrigin}/.well-known/openid-configuration`, asOrigin],
+      );
+    }
 
     let meta: Record<string, unknown> | null = null;
-    for (const candidate of candidates) {
-      meta = await fetchJson(candidate, controller.signal);
-      if (meta?.authorization_endpoint && meta?.token_endpoint) break;
-      meta = null;
+    let issuer = authServerUrl;
+    let misnamed = false;
+    for (const [address, name] of candidates) {
+      const found = await fetchJson(address, controller.signal);
+      if (!found?.authorization_endpoint || !found.token_endpoint) continue;
+      issuer = asString(found.issuer) ?? name;
+      if (withoutLastSlash(issuer) === withoutLastSlash(name)) {
+        meta = found;
+        break;
+      }
+      misnamed = true;
     }
 
     const authorizationEndpoint = asString(meta?.authorization_endpoint);
     const tokenEndpoint = asString(meta?.token_endpoint);
     if (!authorizationEndpoint || !tokenEndpoint) {
       throw new Error(
-        "This server doesn't advertise OAuth (no authorization metadata found).",
+        misnamed
+          ? "OAuth won't work with this server. Its sign-in details don't match its address."
+          : "This server doesn't advertise OAuth (no authorization metadata found).",
       );
     }
     const registrationEndpoint = asString(meta?.registration_endpoint);
@@ -175,6 +219,8 @@ export async function discoverAuthServer(
       : undefined;
 
     return {
+      issuer,
+      returnsIssuer: meta?.authorization_response_iss_parameter_supported === true,
       authorizationEndpoint,
       tokenEndpoint,
       registrationEndpoint,
@@ -389,6 +435,26 @@ export function buildAuthorizationUrl({
   if (scope) url.searchParams.set("scope", scope);
   if (resource) url.searchParams.set("resource", resource);
   return url.toString();
+}
+
+/** What a callback says when answerIsFrom turns an answer down. */
+export const UNCONFIRMED_ANSWER =
+  "Nothing was connected. We couldn't confirm which service this sign-in came from.";
+
+/**
+ * Whether the answer to a sign-in came from the server the person was sent to.
+ * Checked before anything in the answer is used or shown. The name in it
+ * (`iss`) has to be the one noted when the sign-in started, character for
+ * character, and appear once. It may be left out, unless the server said it
+ * always sends it.
+ */
+export function answerIsFrom(
+  { issuer, returnsIssuer }: { issuer?: string; returnsIssuer?: boolean },
+  answer: URLSearchParams,
+): boolean {
+  if (!issuer) return false;
+  const names = answer.getAll("iss");
+  return names.length === 0 ? !returnsIssuer : names.length === 1 && names[0] === issuer;
 }
 
 /** How a token request goes out: a gated fetch (membership/accessGate
