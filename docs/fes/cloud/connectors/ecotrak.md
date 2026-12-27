@@ -18,7 +18,7 @@ Evidence labels:
 ## What this repo already has
 
 - Repo. The Ecotrak preset exists and is off. `apps/v2/lib/facility-software.ts` lists it with `kind: "soon"` and the reason "Waiting on Ecotrak to approve FES AI's sign-in address."
-- Repo. `docs/fes/facility-software-mcp.md` (checked 23 Dec 2026) records a live probe. MCP URL `https://api.ecotrak.com/mcp`. OAuth with PKCE. Authorization server `https://api.ecotrak.com/oauth`. Scopes `openid email profile offline_access`. Client ID metadata documents supported. Dynamic client registration open. Registration with our callback `https://<deployment>.convex.site/mcp/oauth/callback` failed with `invalid_redirect_uri`, "Redirect URI is not allowed". I did not repeat that probe.
+- Repo. `docs/fes/facility-software-mcp.md` (checked 23 Dec 2026) records a live probe. MCP URL `https://api.ecotrak.com/mcp`. OAuth with PKCE. Authorization server `https://api.ecotrak.com/oauth`. Scopes `openid email profile offline_access`. Client ID metadata documents supported. Dynamic client registration open. Registration with our callback `https://<deployment>.convex.site/mcp/oauth/callback` failed with `invalid_redirect_uri`, "Redirect URI is not allowed". I did not repeat the registration test.
 - Repo. The gateway reads at most 40 tools per server (`MAX_MCP_TOOLS` in `packages/backend/convex/inference/mcp.ts`). Custom MCP servers, and so the presets, are a paid feature and need `MCP_ENCRYPTION_KEY` (`docs/fes/connectors-config.md`, sections 5 and 6).
 - Repo. `docs/fes/servicechannel-connector.md` describes the other pattern: a FES-hosted MCP endpoint that calls a vendor REST API with the user's own token.
 - Repo. `ops/BACKLOG.md` item 68 asks for one common work-order shape across ServiceChannel, Corrigo, Ecotrak and Fexa. It says a private Field Service MCP with 19 connectors exists outside this repo: "design to plug into it, do not rebuild it".
@@ -46,6 +46,7 @@ Ecotrak describes the server as "structured access to Ecotrak facility, asset, t
 | `search_work_orders` | Finds work orders by name, type or location, inside the user's access | reads |
 | `get_work_order_info` | Detail for one work order by ID | reads |
 
+- Seen. The public OAuth metadata still matches the 23 Dec record: the same authorization server and scopes, PKCE with `S256`, `client_id_metadata_document_supported: true`, and a registration endpoint. An `initialize` call without a token returned 401.
 - Seen. `create_work_order` is the only write tool in the Tool Reference. The list has no tool to update, cancel, add a note to or invoice a work order.
 - Seen. Ecotrak's own flow is: user, location, asset, problem, troubleshooting steps, priority, provider if needed, category if needed, then create. The page says agents "should not create a work order immediately from incomplete information".
 - Snippet. Ecotrak's blog post of 24 July 2026 (https://www.ecotrak.com/resources/blog/ai-in-facilities-workshop-connecting-claude-and-chatgpt-to-ecotrak) says "The access follows your Ecotrak role" and tells customers to "reach out to your Ecotrak CSM" for setup help.
@@ -89,7 +90,7 @@ A new field on `serviceRequests`, such as an Ecotrak work order id, is a schema 
 
 - External API: endpoint list, object fields, pagination, webhooks, sandbox and rate limits.
 - Terms: Ecotrak's terms of service, any API or AI terms, robots.txt, rate limits and fees. There is no terms verdict yet. Unclear is not permission.
-- MCP: the OAuth metadata was not re-read today. Setup steps for Claude and ChatGPT, the plan and price after the 90 day offer, and which clients Ecotrak allows are not confirmed.
+- MCP: registration with our callback was not tried again, so the 23 Dec rejection is the latest evidence. Setup steps for Claude and ChatGPT, the plan and price after the 90 day offer, and which clients Ecotrak allows are not confirmed.
 - Users: whether the first user is an operator (an Ecotrak customer) or a Service Company (an Ecotrak service provider), and whether providers get any API.
 - Third-party routes: Makini, Zapier and MindCloud are not compared.
 - What can be built and tested with fixtures only, the phased build and the effort.
@@ -111,6 +112,8 @@ The External API needs credentials that Ecotrak support issues, so it looks like
 | What | URL or path | Read |
 |---|---|---|
 | Ecotrak MCP Technical Overview | https://www.ecotrak.com/legal/mcp | 2026-12-26, Seen (tail cut off) |
+| Ecotrak protected resource metadata | https://api.ecotrak.com/.well-known/oauth-protected-resource | 2026-12-26, Seen |
+| Ecotrak authorization server metadata | https://api.ecotrak.com/oauth/.well-known/oauth-authorization-server | 2026-12-26, Seen |
 | Ecotrak blog, connecting Claude and ChatGPT (24 July 2026) | https://www.ecotrak.com/resources/blog/ai-in-facilities-workshop-connecting-claude-and-chatgpt-to-ecotrak | 2026-12-26, Snippet |
 | Ecotrak AI feature page | https://www.ecotrak.com/feature/ai | 2026-12-26, Snippet |
 | Ecotrak External API docs | https://api-docs.ecotrak.com/ | 2026-12-26, Snippet |
