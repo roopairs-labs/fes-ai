@@ -38,6 +38,8 @@ import type * as composerGates from "../composerGates.js";
 import type * as composio from "../composio.js";
 import type * as connectors_catalog from "../connectors/catalog.js";
 import type * as connectors_composioApi from "../connectors/composioApi.js";
+import type * as connectors_errors from "../connectors/errors.js";
+import type * as connectors_finish from "../connectors/finish.js";
 import type * as connectors_flow from "../connectors/flow.js";
 import type * as connectors_http from "../connectors/http.js";
 import type * as connectors_migrate from "../connectors/migrate.js";
@@ -296,6 +298,8 @@ declare const fullApi: ApiFromModules<{
   composio: typeof composio;
   "connectors/catalog": typeof connectors_catalog;
   "connectors/composioApi": typeof connectors_composioApi;
+  "connectors/errors": typeof connectors_errors;
+  "connectors/finish": typeof connectors_finish;
   "connectors/flow": typeof connectors_flow;
   "connectors/http": typeof connectors_http;
   "connectors/migrate": typeof connectors_migrate;
