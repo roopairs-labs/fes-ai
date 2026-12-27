@@ -6,17 +6,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import {
-  createDocumentBody,
-  createHtmlBody,
-  readDocumentBody,
-  readHtmlBody,
-} from "../artifactContent";
+import { createDocumentBody, createHtmlBody } from "../artifactContent";
 import schema from "../schema";
 
 /* "Continue this chat" copies a shared chat into the reader's own account.
    The copy holds the documents and visuals the share page shows, and no
-   others: each one has a card on the page and a card in the copy. */
+   others: each one has a card on the page and a card in the copy, and opens
+   the same way in both. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
@@ -41,7 +37,7 @@ async function sharedChat(
   t: T,
   write: (chat: {
     say: (role: "user" | "assistant", content: string, rest?: Partial<Doc<"messages">>) => Promise<void>;
-    document: (title: string) => Promise<Phase>;
+    document: (title: string, rest?: Partial<Doc<"documents">>) => Promise<Phase>;
     visual: (title: string, rest?: Partial<Doc<"htmlArtifacts">>) => Promise<Phase>;
   }) => Promise<void>,
 ) {
@@ -82,7 +78,7 @@ async function sharedChat(
           ...rest,
         });
       },
-      document: async (title) => ({
+      document: async (title, rest = {}) => ({
         kind: "document",
         op: "create",
         ok: true,
@@ -96,6 +92,7 @@ async function sharedChat(
           format: "markdown",
           status: "complete",
           updatedAt: now,
+          ...rest,
         }),
       }),
       visual: async (title, rest = {}) => ({
@@ -128,37 +125,43 @@ const mixedChat = (t: T) =>
   sharedChat(t, async ({ say, document, visual }) => {
     const plan = await document("Plan");
     await say("user", "What does this cooler need?");
-    await say("assistant", "Here is the plan.", { phases: [plan] });
+    await say("assistant", "Here is the plan.", { phases: [{ ...plan, contentOffset: 4 } as Phase] });
+    const script = await document("Timer", { format: "code", fileName: "timer.py", language: "python" });
+    await say("assistant", "Here is the script.", { phases: [script] });
     await say("assistant", "Here is the page.", { phases: [await visual("Page", { shortId: "pagelink0001" })] });
     await say("assistant", "And one made after the link.", { phases: [await visual("Late page")] });
-    await say("assistant", "A small app too.", { phases: [await visual("App", { runtime: "react" })] });
-    const renamed = await visual("Current name");
-    await say("assistant", "One more page.", { phases: [{ ...renamed, title: "Working name", mode: "inline" } as Phase] });
-    await say("assistant", "I changed the plan.", { phases: [{ ...plan, op: "edit", editCount: 1 } as Phase] });
+    await say("assistant", "A small app too.", { phases: [await visual("App", { kind: "inline", runtime: "react" })] });
+    const renamed = await visual("Current name", { kind: "inline" });
+    await say("assistant", "One more page.", { phases: [{ ...renamed, title: "Working name" } as Phase] });
+    await say("assistant", "I changed the plan.", { phases: [{ ...plan, op: "edit", editCount: 2 } as Phase] });
     await say("assistant", "Your jobs at a glance.", { phases: [await visual("Held back", LIVE_DATA)] });
     await say("assistant", "", { phases: [await visual("Held back alone", LIVE_DATA)] });
+    await say("assistant", "This page is not done.", { phases: [await visual("Half a page", { status: "streaming" })] });
     await say("assistant", "Something went wrong.", { status: "error", phases: [await document("Failed draft")] });
     await say("assistant", "That did not work.", { phases: [{ ...(await document("Dropped")), ok: false } as Phase] });
     await document("No card");
     await visual("No card page");
   });
 
-type Card = { op?: string; title?: string; body: string | null; shownAs?: string; mode?: string };
+type Card = Record<string, unknown>;
 
-/** The cards on the share page, message by message, without held-back ones. */
-async function pageCards(t: T) {
+/** The share page, message by message, with what each card opens. The locked
+ *  cards of held-back visuals are left out. */
+async function sharePage(t: T) {
   const page = (await t
     .withIdentity(as("ann"))
     .query(api.threads.getSharedThread, { shareId: SHARE_ID, sandboxedPreview: true }))!;
-  return page.messages.map((message) => ({
-    content: message.content,
-    cards: message.artifacts.flatMap(({ kind, refId, op }): Card[] => {
-      if (kind === "document") {
-        const { title, content: body, format: shownAs } = page.documents[refId]!;
-        return [{ op, title, body, shownAs }];
+  return page.messages.map(({ role, content, createdAt, artifacts }) => ({
+    role,
+    content,
+    createdAt,
+    cards: artifacts.flatMap(({ refId, ...card }): Card[] => {
+      if (card.kind === "document") {
+        const { shortId: _link, ...file } = page.documents[refId]!;
+        return [{ ...card, ...file }];
       }
-      const { title, content: body, runtime: shownAs, kind: mode, dataLocked } = page.visualizations[refId]!;
-      return dataLocked ? [] : [{ op, title, body, shownAs, mode }];
+      const { shortId: _link, dataLocked, kind: mode, ...file } = page.visualizations[refId]!;
+      return dataLocked ? [] : [{ ...card, ...file, mode }];
     }),
   }));
 }
@@ -170,34 +173,45 @@ async function continueChat(t: T) {
   return threadId as Id<"threads">;
 }
 
-/** The copy as its new owner sees it: each message's cards, with what they
- *  open, and the title of every document and visual the chat holds. */
-async function copyOf(t: T, threadId: Id<"threads">) {
-  return await t.run(async (ctx) => {
-    const inChat = <Row extends { threadId: Id<"threads"> }>(row: Row | null) =>
-      row?.threadId === threadId ? row : null;
-    const messages = await ctx.db
+/** The copy, message by message, with what each card opens in its new owner's
+ *  app. A card is null when its file is not theirs, not in this chat, or not
+ *  the size the card says. */
+async function continuedChat(t: T, threadId: Id<"threads">) {
+  const asAnn = t.withIdentity(as("ann"));
+  const messages = await t.run((ctx) =>
+    ctx.db
       .query("messages")
       .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId))
-      .collect();
-    const cards = await Promise.all(
-      messages.map(async (message) => ({
-        content: message.content,
-        cards: await Promise.all(
-          (message.phases ?? []).map(async (phase): Promise<Card> => {
-            if (phase.kind === "document") {
-              const row = inChat(await ctx.db.get(phase.documentId!));
-              const body = row && (await readDocumentBody(ctx, row));
-              return { op: phase.op, title: phase.title, body, shownAs: row?.format };
-            }
-            if (phase.kind !== "html") throw new Error(`Unexpected ${phase.kind} card`);
-            const row = inChat(await ctx.db.get(phase.htmlId!));
-            const body = row && (await readHtmlBody(ctx, row));
-            return { op: phase.op, title: phase.title, body, shownAs: row?.runtime ?? "html", mode: phase.mode };
-          }),
-        ),
-      })),
-    );
+      .collect(),
+  );
+  const open = async (phase: Phase): Promise<Card | null> => {
+    if (phase.kind !== "document" && phase.kind !== "html") throw new Error(`Unexpected ${phase.kind} card`);
+    const { kind, op, title, editCount = null, contentOffset = null } = phase;
+    const card = { kind, op, title, editCount, contentOffset };
+    if (phase.kind === "document") {
+      const file = await asAnn.query(api.documents.getDocument, { documentId: phase.documentId! });
+      if (file?.threadId !== threadId) return null;
+      const { content, format, fileName = null, language = null } = file;
+      return { ...card, content, format, fileName, language };
+    }
+    const file = await asAnn.query(api.html.getHtmlArtifact, { htmlId: phase.htmlId!, sandboxedPreview: true });
+    if (file?.threadId !== threadId || file.kind !== phase.mode) return null;
+    const { content, runtime = "html", kind: mode } = file;
+    return { ...card, content, runtime, mode };
+  };
+  return await Promise.all(
+    messages.map(async ({ role, content, createdAt, phases = [] }) => ({
+      role,
+      content,
+      createdAt,
+      cards: await Promise.all(phases.map(open)),
+    })),
+  );
+}
+
+/** Every document and visual a chat holds, whether or not a card shows it. */
+async function filesIn(t: T, threadId: Id<"threads">) {
+  return await t.run(async (ctx) => {
     const documents = await ctx.db
       .query("documents")
       .withIndex("by_thread", (q) => q.eq("threadId", threadId))
@@ -206,7 +220,7 @@ async function copyOf(t: T, threadId: Id<"threads">) {
       .query("htmlArtifacts")
       .withIndex("by_thread", (q) => q.eq("threadId", threadId))
       .collect();
-    return { cards, titles: [...documents, ...visuals].map((row) => row.title).sort() };
+    return [...documents, ...visuals];
   });
 }
 
@@ -226,30 +240,39 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
     const t = setup();
     await mixedChat(t);
 
-    const copy = await copyOf(t, await continueChat(t));
+    const files = await filesIn(t, await continueChat(t));
 
-    expect(copy.titles).toEqual(["App", "Current name", "Late page", "Page", "Plan"]);
+    expect(files.map(({ title }) => title).sort()).toEqual([
+      "App",
+      "Current name",
+      "Late page",
+      "Page",
+      "Plan",
+      "Timer",
+    ]);
   });
 
   test("keeps every message the page shows, with the same cards", async () => {
     const t = setup();
     await mixedChat(t);
-    const page = await pageCards(t);
+    const page = await sharePage(t);
 
-    const copy = await copyOf(t, await continueChat(t));
+    const copy = await continuedChat(t, await continueChat(t));
 
     // A held-back visual leaves its message's words. A message that was only
     // that visual has nothing left to show.
-    expect(copy.cards).toEqual(page.filter(({ content, cards }) => content || cards.length > 0));
-    expect(copy.cards.map(({ content }) => content)).toEqual([
+    expect(copy).toEqual(page.filter(({ content, cards }) => content || cards.length > 0));
+    expect(copy.map(({ content }) => content)).toEqual([
       "What does this cooler need?",
       "Here is the plan.",
+      "Here is the script.",
       "Here is the page.",
       "And one made after the link.",
       "A small app too.",
       "One more page.",
       "I changed the plan.",
       "Your jobs at a glance.",
+      "This page is not done.",
       "That did not work.",
     ]);
   });
@@ -266,9 +289,9 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
 
     expect(turn.messages.at(-1)?.role).toBe("user");
     expect(JSON.stringify(turn.messages.at(-1))).toContain("What should I do first?");
-    expect(turn.threadDocuments.map(({ title }) => title)).toEqual(["Plan"]);
+    expect(turn.threadDocuments.map(({ title }) => title).sort()).toEqual(["Plan", "Timer"]);
     expect(turn.threadHtmlArtifacts.map(({ title }) => title).sort()).toEqual(["App", "Current name", "Late page", "Page"]);
-    for (const title of ["Held back", "Failed draft", "Dropped", "No card", "Working name"]) {
+    for (const title of ["Held back", "Half a page", "Failed draft", "Dropped", "No card", "Working name"]) {
       expect(JSON.stringify(turn)).not.toContain(title);
     }
   });
@@ -276,10 +299,10 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
   test("leaves the shared chat as it was", async () => {
     const t = setup();
     const source = await mixedChat(t);
-    const before = await copyOf(t, source);
+    const before = [await sharePage(t), await filesIn(t, source)];
 
     await continueChat(t);
 
-    expect(await copyOf(t, source)).toEqual(before);
+    expect([await sharePage(t), await filesIn(t, source)]).toEqual(before);
   });
 });
