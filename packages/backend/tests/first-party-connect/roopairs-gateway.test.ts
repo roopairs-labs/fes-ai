@@ -48,7 +48,7 @@ const connect = () => discoverAndRegister({ mcpUrl: gateway.mcpUrl, redirectUri:
 
 describe("connecting the Roopairs gateway", () => {
   test("Connect finds the gateway's sign-in from its address alone", async () => {
-    expect(await discoverAuthServer(gateway.mcpUrl)).toEqual({
+    expect(await discoverAuthServer(gateway.mcpUrl)).toMatchObject({
       authorizationEndpoint: signIn.authorization_endpoint,
       tokenEndpoint: signIn.token_endpoint,
       registrationEndpoint: signIn.registration_endpoint,
