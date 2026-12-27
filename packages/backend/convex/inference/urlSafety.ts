@@ -152,6 +152,9 @@ export class ResponseTooLargeError extends Error {
   }
 }
 
+/** The most of one answer we read. A caller whose good answers can be bigger names its own limit. */
+const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
+
 /**
  * Read a response body as text, refusing to buffer more than `maxBytes`.
  * A server we fetch on a user's behalf can send any amount, so nothing reads
@@ -159,7 +162,7 @@ export class ResponseTooLargeError extends Error {
  * over the cap (by its declared length or as it streams) is cancelled and
  * throws ResponseTooLargeError.
  */
-export async function readTextCapped(response: Response, maxBytes: number): Promise<string> {
+export async function readTextCapped(response: Response, maxBytes = MAX_ANSWER_BYTES): Promise<string> {
   return new TextDecoder().decode(await readBytesCapped(response, maxBytes));
 }
 
@@ -194,13 +197,9 @@ export async function readBytesCapped(response: Response, maxBytes: number): Pro
   return bytes;
 }
 
-/** Parse a capped body as JSON; null when it isn't JSON. Throws
- *  ResponseTooLargeError like readTextCapped. */
-export async function readJsonCapped(response: Response, maxBytes: number): Promise<unknown> {
-  const text = await readTextCapped(response, maxBytes);
-  try {
-    return text ? (JSON.parse(text) as unknown) : null;
-  } catch {
-    return null;
-  }
+/** The same cap for `response.json()`, which it otherwise behaves like. Parse
+ *  a large answer here and not in the caller: a function that parses keeps the
+ *  text in memory until it returns. */
+export async function readJsonCapped(response: Response, maxBytes = MAX_ANSWER_BYTES): Promise<unknown> {
+  return JSON.parse(await readTextCapped(response, maxBytes)) as unknown;
 }

@@ -17,15 +17,18 @@ Every request the backend sends to someone else's server: how long it may take, 
 
 1. **Give it a time limit with `callOutbound`** (`outbound/call.ts`). The limit covers every round trip, reading every body, and the second try. When the call is over, it ends the request too, so nothing more is downloaded. If a chat reply is waiting for the call, pass the reply's `signal` too, so Stop ends it. Without the signal, Stop only changes the screen: the reply's job keeps running until the call ends. Convex runs a fixed number of scheduled jobs at once ([8 on its Free and Starter plans, 256 on Professional](https://docs.convex.dev/production/state/limits)). When all of those places are taken, everyone's replies wait.
 2. **Read the body inside the call.** A server can send its headers and then go quiet.
-3. **Ask for a second try only when sending the request twice is harmless.** Reads qualify. A tool call on a custom integration, a sign-in code, an order and a charge do not.
-4. **Try again after** a dropped connection, a cut-off answer, a 408 or a 5xx. **Not after** any other 4xx.
-5. **Treat 429 as "wait", not "try again".** Go back only after the time the server asks for in `Retry-After`. If that doesn't fit in the limit, say it is busy.
-6. **Retry in one place.** Two layers that each try twice send four requests to a server that is already struggling.
-7. **Tell the person what failed and what to do next.** The vendor's own error text goes to the server log, with links and keys masked.
+3. **Read it with `readJsonCapped` or `readTextCapped`** (`inference/urlSafety.ts`). They give up after 4 MiB, or after the size you name when a good answer can be bigger. A job has 64 MB of memory, and an answer that fills it ends the job on the spot, the whole chat reply included. `outbound/answers.test.ts` fails when our code reads one any other way.
+4. **Ask for a second try only when sending the request twice is harmless.** Reads qualify. A tool call on a custom integration, a sign-in code, an order and a charge do not.
+5. **Try again after** a dropped connection, a cut-off answer, a 408 or a 5xx. **Not after** any other 4xx, or an answer that was too long.
+6. **Treat 429 as "wait", not "try again".** Go back only after the time the server asks for in `Retry-After`. If that doesn't fit in the limit, say it is busy.
+7. **Retry in one place.** Two layers that each try twice send four requests to a server that is already struggling.
+8. **Tell the person what failed and what to do next.** The vendor's own error text goes to the server log, with links and keys masked.
 
 ## Every call
 
 "Model retries" means the AI SDK's default: up to two more tries before an answer starts, with growing waits that follow the provider's retry headers.
+
+Our own code reads an answer up to 4 MiB, unless the row names another size. A longer one fails the call. Two calls don't need the text of the answer: an email the service accepted still counts as sent, and a key it accepted still counts as valid. Libraries read their answers themselves, so this limit doesn't cover them: the AI SDK for model replies, and Autumn's for charges and plan checks.
 
 ### Always on
 
@@ -40,8 +43,8 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 | Chat replies (`inference/stream.ts`) | Ends after 120 s of silence from the model. A tool that hangs is not covered | Model retries | Follows the provider's retry headers | "The model stopped responding, so I ended this reply instead of leaving you waiting." |
 | Repair of an empty reply (`inference/replyRepair.ts`) | 60 s for each repair, retries included | Model retries | None | The reply ends with the provider's error |
 | Locked chats (`lockedInference.ts`) | 5 min for the reply. The browser gives up after 90 s without a word | Model retries | None | The text so far stays and says "Stopped". With no text, after 90 s of silence: "The model stopped responding. Try again." At the 5 minute limit: "This reply took too much time. FES AI stopped it." When the model breaks off: "FES AI couldn't finish this reply. Try again." |
-| A picture asked for in a chat reply (`imageWorker.ts`) | 5 min | No | None | "Couldn't make that image". If the job dies, the card says so about a minute later |
-| A picture from the Image model (`inference/image.ts`) | 5 min | No | None | The provider's error, or "This image took too long, so I stopped waiting for it. Try again." It isn't charged |
+| A picture asked for in a chat reply (`imageWorker.ts`) | 5 min | No | Answers over 30 MiB are not read. That's a picture of about 22 MiB | "Couldn't make that image". If the job dies, the card says so about a minute later |
+| A picture from the Image model (`inference/image.ts`) | 5 min | No | Answers over 30 MiB are not read, as above | The provider's error, or "This image took too long, so I stopped waiting for it. Try again." It isn't charged |
 | Pictures fetched by link: an old attachment, or a made picture that comes back as a link (`inference/image.ts`) | 30 s for an attachment. A made picture shares the limit of the request that made it | No | Attachments over 8 MiB and made pictures over 16 MiB are not read | "Couldn't be downloaded" for an attachment. A made picture is left out |
 | Chat titles (`inference/titles.ts`) | 30 s, retries included | Model retries | None | The first few words of the question, or "New thread" |
 | Store categories (`storeCategorize.ts`) | None | Model retries | None | The next run, six hours later |
@@ -68,7 +71,7 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 
 | Call | Key | Time limit | Tried again | When it fails |
 |---|---|---|---|---|
-| Web search and page reader (`inference/search.ts`, `inference/webFetch.ts`) | `EXA_API_KEY` | None | No | The model gets the vendor's raw error text |
+| Web search and page reader (`inference/search.ts`, `inference/webFetch.ts`) | `EXA_API_KEY` | None | No | The model gets the vendor's raw error text. Answers over 16 MiB are not read, and the model is told so |
 | Memory (`supermemory.ts`) | `SUPERMEMORY_API_KEY` | 5 s when a reply looks something up. None elsewhere | No | The reply goes on without it |
 | Billing (`usageLedger.ts`, `inference/billing.ts`, `slots/billing.ts`) | `AUTUMN_SECRET_KEY` | 20 s for a charge, 25 s for a prize pass. None for plan checks | A charge up to 8 times, with one idempotency key. A prize pass never | The charge stays on the books until it lands |
 | Email (`email.ts`) | `RESEND_API_KEY` | 15 s | Never. No answer can mean it was sent | The caller gets a sentence saying why, and whether it may have been sent all the same |

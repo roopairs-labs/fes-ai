@@ -3,6 +3,7 @@
 // and the forecast itself. Everything here runs in the default Convex runtime.
 
 import { callOutbound, isTransientStatus, OutboundTimeoutError } from "../outbound/call";
+import { readJsonCapped, ResponseTooLargeError } from "./urlSafety";
 
 export type WeatherUnits = {
   /** "C" or "F" — what `temperature_unit` we asked the API for. */
@@ -85,6 +86,7 @@ export class WeatherServiceError extends Error {
 
 /** A dropped or cut-off answer, a 408 or a 5xx can pass by itself. */
 function canAskAgain(error: unknown): boolean {
+  if (error instanceof ResponseTooLargeError) return false;
   if (!(error instanceof WeatherServiceError)) return true;
   const { status } = error;
   return status !== undefined && status !== 429 && isTransientStatus(status);
@@ -100,7 +102,7 @@ async function readOpenMeteo<T>(url: string, stop?: AbortSignal): Promise<T> {
         if (!response.ok) {
           throw new WeatherServiceError(`It answered with status ${response.status}.`, response.status);
         }
-        return (await response.json()) as T;
+        return (await readJsonCapped(response)) as T;
       },
       { timeoutMs: REQUEST_TIMEOUT_MS, retryIf: canAskAgain, signal: stop },
     );
@@ -108,7 +110,11 @@ async function readOpenMeteo<T>(url: string, stop?: AbortSignal): Promise<T> {
     if (stop?.aborted) throw stop.reason;
     if (error instanceof WeatherServiceError) throw error;
     throw new WeatherServiceError(
-      error instanceof OutboundTimeoutError ? "It took too long to answer." : "The connection failed.",
+      error instanceof OutboundTimeoutError
+        ? "It took too long to answer."
+        : error instanceof ResponseTooLargeError
+          ? "Its answer was too long to read."
+          : "The connection failed.",
     );
   }
 }
