@@ -66,10 +66,6 @@ class PageNode {
     this.listeners.get("focusin")?.({ type: "focusin", target });
     this.parentNode?.focus(target);
   }
-  click(target: PageNode = this) {
-    this.listeners.get("click")?.({ type: "click", target });
-    this.parentNode?.click(target);
-  }
   /** The innermost element with this text in it. */
   find(text: string): PageNode | undefined {
     if (this.nodeType !== ELEMENT || !this.textContent.includes(text)) return undefined;
@@ -124,9 +120,8 @@ export async function mountInTest(element: ReactNode, address = "/") {
     focus: (text: string) => act(async () => container.find(text)?.focus()),
     /** The text of whatever has the focus. */
     focused: () => (page.activeElement === page.body ? null : plain(page.activeElement)),
-    /** Presses what this text is in, in a browser that doesn't focus it. */
-    click: (text: string) => act(async () => container.find(text)?.click()),
     render: (next: ReactNode) => act(async () => root.render(next)),
+    /** Presses what this text is in, without giving it the focus, as Safari does. */
     press: (text: string) => act(async () => container.find(text)?.press()),
     /** Sends the form this text is in, as its button would. */
     submit: (text: string) => act(async () => container.find(text)?.submit()),

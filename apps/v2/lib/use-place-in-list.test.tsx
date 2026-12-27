@@ -76,7 +76,7 @@ test("rows that come and go above it don't change which one is next", async () =
 
 test("a button that was only pressed counts, for browsers that don't focus those", async () => {
   const page = await visit(["Ann", "Bo"]);
-  await page.click("Deny Ann");
+  await page.press("Deny Ann");
   await page.settle(["Bo"]);
   expect(page.focused()).toBe(row("Bo"));
   await page.unmount();
