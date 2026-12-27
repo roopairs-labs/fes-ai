@@ -98,8 +98,17 @@ function listen(answer: Answer): http.RequestListener {
   return async (incoming, outgoing) => {
     const body = await buffer(incoming);
     const url = new URL(incoming.url!, `https://${incoming.headers.host}`);
+    const { authorization = "" } = incoming.headers;
     const response = await Promise.resolve()
-      .then(() => answer(new Request(url, { method: incoming.method, ...(body.length > 0 ? { body } : {}) })))
+      .then(() =>
+        answer(
+          new Request(url, {
+            method: incoming.method,
+            headers: { authorization },
+            ...(body.length > 0 ? { body } : {}),
+          }),
+        ),
+      )
       .catch((error) => {
         console.error(`${incoming.method} ${url} failed in its stand-in.`, error);
         return new Response(String(error), { status: 500 });
