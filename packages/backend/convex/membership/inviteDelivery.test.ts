@@ -116,7 +116,7 @@ describe("while an email is on its way", () => {
     await accept(t, "dee", { token: linkIn(mail.outbox[0]) });
     release();
     await pass(t, 2 * 60 * 1000);
-    expect(await seatsOf(t, "dee")).toHaveLength(1);
+    expect(await seatsOf(t, "dee@acme.test")).toHaveLength(1);
     expect(await code(resend(t, "bob", inviteId))).toBe("INVITE_USED");
     expect(mail.outbox).toHaveLength(1);
   });

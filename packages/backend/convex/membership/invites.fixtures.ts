@@ -107,9 +107,9 @@ export const revoke = (t: T, sender: string, inviteId: Id<"invites">) =>
 export const copyLink = async (t: T, sender: string, inviteId: Id<"invites">) =>
   tokenOf((await as(t, sender).mutation(api.membership.invites.copyLink, { inviteId })).inviteUrl);
 export const me = (t: T, subject: string) => as(t, subject).query(api.membership.access.me, {});
-/** The seats a person holds at Acme HVAC, as ann sees them. */
-export const seatsOf = async (t: T, userId: string) =>
-  (await as(t, "ann").query(api.membership.members.list, {})).filter((seat) => seat.userId === userId);
+/** The seats at Acme HVAC whose holder uses this address, as ann sees them. */
+export const seatsOf = async (t: T, email: string) =>
+  (await as(t, "ann").query(api.membership.members.list, {})).filter((seat) => seat.email === email);
 
 /** An invite as it was stored before email: no round, no delivery, and not
  *  checked against the invites or seats already there. */

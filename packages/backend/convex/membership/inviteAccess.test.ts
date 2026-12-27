@@ -131,7 +131,7 @@ describe("who gets a seat", () => {
       code(accept(t, "dee", { inviteId })),
     ]);
     expect(results.filter((why) => why === "INVITE_USED")).toHaveLength(1);
-    expect((await seatsOf(t, "dee")).length + (await seatsOf(t, "dee2")).length).toBe(1);
+    expect(await seatsOf(t, "dee@acme.test")).toHaveLength(1);
   });
 
   test("not a removed person, on any link they held or on the offer", async () => {
@@ -141,7 +141,7 @@ describe("who gets a seat", () => {
     const first = await oldInvite(t, workspaceId, "dee@acme.test");
     const second = await oldInvite(t, workspaceId, "dee@acme.test", { role: "admin" });
     await accept(t, "dee", { token: first.token });
-    const [seat] = await seatsOf(t, "dee");
+    const [seat] = await seatsOf(t, "dee@acme.test");
     await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seat!.membershipId });
     expect((await me(t, "dee")).invites).toEqual([]);
     for (const { token, inviteId } of [first, second]) {
@@ -149,7 +149,7 @@ describe("who gets a seat", () => {
         expect(await code(accept(t, "dee", args))).toMatch(/^INVITE_(USED|REVOKED)$/);
       }
     }
-    expect(await seatsOf(t, "dee")).toEqual([]);
+    expect(await seatsOf(t, "dee@acme.test")).toEqual([]);
   });
 
   test("not a platform admin, by either way of knowing them", async () => {
@@ -170,7 +170,7 @@ describe("who gets a seat", () => {
     await mirror(t, "cat", "cat@acme.test");
     const { token } = await oldInvite(t, workspaceId, "cat@acme.test", { role: "admin" });
     expect(await accept(t, "cat", { token })).toEqual({ workspaceId, role: "admin" });
-    expect(await seatsOf(t, "cat")).toMatchObject([{ role: "admin" }]);
+    expect(await seatsOf(t, "cat@acme.test")).toMatchObject([{ role: "admin" }]);
   });
 });
 
@@ -226,7 +226,7 @@ describe("what a link is worth", () => {
     await revoke(t, "bob", inviteId);
     expect(await preview(t, token)).toMatchObject({ status: "used" });
     expect(await code(accept(t, "cat", { token }))).toBe("INVITE_USED");
-    const [seat] = await seatsOf(t, "dee");
+    const [seat] = await seatsOf(t, "dee@acme.test");
     await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seat!.membershipId });
     await invite(t, "bob");
     expect(await preview(t, token)).toMatchObject({ status: "used" });
