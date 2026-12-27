@@ -1,8 +1,8 @@
-import { expect as baseExpect, test as base } from "@playwright/test";
+import { expect as baseExpect, test as base, type BrowserContext } from "@playwright/test";
 
 import { PERSON_COOKIE, personCookie } from "./clerk-browser";
 import type { Reply } from "./model";
-import type { NewPerson, Person } from "./people";
+import { STAFF, type NewPerson, type Person } from "./people";
 import { baseURL, OUTSIDE_URL } from "./server";
 
 /** A reply takes about three seconds to show, and longer on a busy machine.
@@ -13,11 +13,16 @@ type Fixtures = {
   /** Makes a new person and signs this browser in as them. Without options
    *  they own a new, empty workspace. Call it before `page.goto`. */
   signIn: (person?: NewPerson) => Promise<Person>;
+  /** Signs this browser in as one of our own staff. */
+  signInAsStaff: () => Promise<void>;
   /** Sets what the model answers to one message. Both browsers share the
    *  model, so a message whose reply changes needs its own words in each. */
   setReply: (reply: Reply) => Promise<void>;
   staysOnThisMachine: void;
 };
+
+const comeInAs = (context: BrowserContext, person: Person) =>
+  context.addCookies([{ name: PERSON_COOKIE, value: personCookie(person), url: baseURL }]);
 
 export const test = base.extend<Fixtures>({
   signIn: async ({ context, request }, provide) => {
@@ -25,9 +30,12 @@ export const test = base.extend<Fixtures>({
       const response = await request.post(`${OUTSIDE_URL}/people`, { data: options });
       if (!response.ok()) throw new Error(`Making a test person failed: ${await response.text()}`);
       const person: Person = await response.json();
-      await context.addCookies([{ name: PERSON_COOKIE, value: personCookie(person), url: baseURL }]);
+      await comeInAs(context, person);
       return person;
     });
+  },
+  signInAsStaff: async ({ context }, provide) => {
+    await provide(() => comeInAs(context, STAFF));
   },
   setReply: async ({ request }, provide) => {
     await provide(async (reply) => {
