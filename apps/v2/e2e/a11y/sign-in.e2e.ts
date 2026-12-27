@@ -46,7 +46,7 @@ async function openDialog(page: Page, opener: "Sign in" | "Request beta access")
         create: () => answer(),
         resetPasswordEmailCode: { sendCode: () => answer(), verifyCode: () => answer(wrongCode) },
       });
-      Object.assign(signUpSignal().signUp, { password: () => answer(emailTaken) });
+      Object.assign(signUpSignal().signUp, { create: () => answer(emailTaken) });
     },
     {
       wrongPassword: WRONG_PASSWORD,
