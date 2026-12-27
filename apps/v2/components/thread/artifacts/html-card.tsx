@@ -70,9 +70,10 @@ export function HtmlCard({
 
   /* A full page streaming in opens its panel once, so the wait happens
      somewhere the result will actually appear. A card is also working while
-     its row loads, as every finished page is when its chat opens, so this
-     waits for the row. */
-  const beingWritten = working && live !== undefined;
+     its row loads, as every finished page is when its chat opens, so until
+     the row is read this goes by whether the reply is still writing it. */
+  const beingWritten =
+    working && (live !== undefined || (phase.pending === true && !messageTerminal));
   useEffect(() => {
     if (beingWritten && mode === "full" && !isEdit && phase.htmlId) {
       autoOpenStreamingHtml(phase.htmlId);

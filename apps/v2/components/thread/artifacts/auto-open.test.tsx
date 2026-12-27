@@ -99,6 +99,23 @@ test("a page opens while it's being written, and only the first time", async () 
   await screen.unmount();
 });
 
+test("a page opens as soon as the reply starts it, before its row is read", async () => {
+  const screen = await mountInTest(pageCard({ htmlId: "first-words", pending: true }, false));
+  expect(screen.text()).toContain("Open: first-words");
+  await screen.unmount();
+});
+
+test("a page from a reply that broke off stays closed", async () => {
+  const card = () => pageCard({ htmlId: "half-a-page", pending: true }, true);
+  const screen = await mountInTest(card());
+  expect(screen.text()).toContain("Nothing open");
+
+  rows.set("half-a-page", pageRow("streaming"));
+  await screen.render(card());
+  expect(screen.text()).toBe("Nothing open Training page HTML page Open");
+  await screen.unmount();
+});
+
 test("a document opens while it's being written, but not from a reply that broke off", async () => {
   const screen = await mountInTest(documentCard({ documentId: "broken-off", pending: true }, true));
   expect(screen.text()).toContain("Nothing open");
