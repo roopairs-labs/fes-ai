@@ -53,6 +53,7 @@ import { readCustomModel, readTierOverride } from "./models";
 import { documentShareLink, visualShareLink } from "./shareLinks";
 import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import { isComposioReady } from "./connectors/state";
+import { reviewedListing } from "./integrationListing";
 import {
   findRuntimeCustomSkill,
   listRuntimeCustomSkills,
@@ -246,9 +247,7 @@ export const getRequestForStream = internalQuery({
         // servers drop out in the stream's config resolution.
         .filter((row) => row.enabled && isComposioReady(row))
         .map(async (row) => {
-          const listing = row.integrationId
-            ? await ctx.db.get(row.integrationId)
-            : null;
+          const listing = await reviewedListing(ctx, row.integrationId);
           return {
             id: row._id,
             revision: await mcpServerRevision(row),
@@ -450,7 +449,10 @@ export const getRequestForStream = internalQuery({
       if (message.role === "assistant") {
         pendingEvents.push(...assistantHistoryEvents(message, { shareLinks }));
         const prose = message.content.trim();
-        if (prose) modelMessages.push({ role: "assistant", content: prose });
+        // A failed reply's text is our error, not something the model said.
+        if (prose && message.status !== "error") {
+          modelMessages.push({ role: "assistant", content: prose });
+        }
         continue;
       }
       pushUserContent(
