@@ -208,6 +208,7 @@ describe("when someone deletes their account", () => {
     const deletedAt = Date.now() - 60_000;
     await mirror(t, "cat_again", { email: "cat@acme.test" });
     await as(t, "ann").mutation(api.membership.invites.resend, { inviteId });
+    expect(await as(t, "ann").query(api.membership.invites.list, {})).toMatchObject([{ inviteId, sentAt: Date.now() }]);
     const again = await as(t, "ann").mutation(api.membership.invites.copyLink, { inviteId });
     await deleteAccount(t, "cat", deletedAt);
     expect(await accept(t, "cat_again", again)).toBe("ok");
