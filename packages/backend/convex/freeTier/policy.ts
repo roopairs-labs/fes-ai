@@ -135,13 +135,12 @@ export type FreeShare = { userId: string; used: number };
  *  past a day's worth, and when someone leaves, or a team breaks up, what was
  *  used stays used. Call it only while the pool has a message left. */
 export function nextShare(
-  senderId: string,
-  shares: FreeShare[],
+  own: FreeShare,
+  teammates: FreeShare[],
   dailyLimit: number,
-): string {
-  const own = shares.find((share) => share.userId === senderId);
-  if (!own || own.used < dailyLimit) return senderId;
-  return shares.reduce((most, share) => (share.used < most.used ? share : most), own).userId;
+): FreeShare {
+  if (own.used < dailyLimit) return own;
+  return teammates.reduce((most, share) => (share.used < most.used ? share : most), own);
 }
 
 /** Whose messages ran out: this person's own, the ones they share with their

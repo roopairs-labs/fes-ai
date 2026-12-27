@@ -212,23 +212,21 @@ describe("decideFreeCap", () => {
 });
 
 describe("nextShare", () => {
-  const team = (alice: number, bob: number, carol: number) => [
-    { userId: "alice", used: alice },
-    { userId: "bob", used: bob },
-    { userId: "carol", used: carol },
-  ];
+  const share = (userId: string, used: number) => ({ userId, used });
+  const next = (own: number, bob: number, carol: number) =>
+    nextShare(share("alice", own), [share("bob", bob), share("carol", carol)], 3).userId;
 
   test("the sender's own messages go first, even when a teammate has more left", () => {
-    expect(nextShare("alice", team(2, 0, 0), 3)).toBe("alice");
+    expect(next(2, 0, 0)).toBe("alice");
   });
 
   test("then the teammate's with the most left", () => {
-    expect(nextShare("alice", team(3, 2, 1), 3)).toBe("carol");
-    expect(nextShare("carol", team(1, 2, 3), 3)).toBe("alice");
+    expect(next(3, 2, 1)).toBe("carol");
+    expect(next(3, 1, 2)).toBe("bob");
   });
 
   test("on your own, they are always yours", () => {
-    expect(nextShare("alice", [{ userId: "alice", used: 0 }], 3)).toBe("alice");
+    expect(nextShare(share("alice", 0), [], 3).userId).toBe("alice");
   });
 });
 

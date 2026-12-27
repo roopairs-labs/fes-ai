@@ -70,7 +70,7 @@ async function readPool(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   day: string,
-): Promise<FreePool & { shares: FreeShare[] }> {
+): Promise<FreePool & { own: FreeShare; teammates: FreeShare[] }> {
   const seat = await activeMembershipFor(ctx, userId);
   const seats = seat
     ? await ctx.db
@@ -80,17 +80,21 @@ async function readPool(
         )
         .take(POOL_MEMBERS_MAX)
     : [];
-  const members = new Set([userId, ...seats.map((row) => row.userId)]);
-  const shares = await Promise.all(
-    [...members].map(async (id) => {
-      const row = await readCounter(ctx.db, day, userCounter(id));
-      return { userId: id, used: row?.count ?? 0 };
-    }),
-  );
+  const others = new Set(seats.map((row) => row.userId));
+  others.delete(userId);
+  const readShare = async (id: string): Promise<FreeShare> => {
+    const row = await readCounter(ctx.db, day, userCounter(id));
+    return { userId: id, used: row?.count ?? 0 };
+  };
+  const [own, ...teammates] = await Promise.all([
+    readShare(userId),
+    ...[...others].map(readShare),
+  ]);
   return {
-    members: shares.length,
-    used: shares.reduce((sum, share) => sum + share.used, 0),
-    shares,
+    members: 1 + teammates.length,
+    used: teammates.reduce((sum, share) => sum + share.used, own.used),
+    own,
+    teammates,
   };
 }
 
@@ -141,7 +145,7 @@ export const claimFreeMessage = internalMutation({
     });
     if (!decision.ok) return decision;
 
-    const userId = nextShare(args.userId, pool.shares, args.dailyLimit);
+    const { userId } = nextShare(pool.own, pool.teammates, args.dailyLimit);
     await addToCounter(ctx, day, userCounter(userId), 1);
     await addToCounter(ctx, day, GLOBAL_COUNTER, 1);
     if (args.streamId) {
