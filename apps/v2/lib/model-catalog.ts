@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import {
@@ -105,7 +105,9 @@ function useAdminModels(): AdminModel[] {
     return () => cancelAnimationFrame(id);
   }, []);
 
-  const live = useQuery(api.models.listEnabled);
+  const { isAuthenticated } = useConvexAuth();
+  // Members only, like the tier list in lib/model-access.ts.
+  const live = useQuery(api.models.listEnabled, isAuthenticated ? {} : "skip");
 
   useEffect(() => {
     if (!live) return;
