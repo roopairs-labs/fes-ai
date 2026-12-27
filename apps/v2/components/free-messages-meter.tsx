@@ -7,7 +7,7 @@ import { UsageMeter } from "./usage-meter";
 /* What's left of today's free messages. The account menu and the settings
    card both show this, so they can't say different things. */
 export function FreeMessagesMeter({
-  freeTier: { remaining, dailyLimit },
+  freeTier: { remaining, dailyLimit, members },
 }: {
   freeTier: ActiveFreeTier;
 }) {
@@ -24,7 +24,9 @@ export function FreeMessagesMeter({
         remainingPct={dailyLimit > 0 ? (remaining / dailyLimit) * 100 : 0}
         className="mt-2"
       />
-      <p className="mt-1.5 text-xs text-muted-foreground">Resets {resets}</p>
+      <p className="mt-1.5 text-xs text-muted-foreground">
+        {members > 1 && `Shared by ${members} people. `}Resets {resets}
+      </p>
     </>
   );
 }

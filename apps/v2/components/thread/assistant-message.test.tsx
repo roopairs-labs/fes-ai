@@ -55,7 +55,7 @@ function bannerAt(now: number, message: Partial<ChatMessage>): string {
 test("before the reset it gives the time and the way to keep going", () => {
   const banner = bannerAt(REFUSED_AT, { updatedAt: REFUSED_AT });
   expect(banner).toContain("You're out of free messages for now.");
-  expect(banner).toContain("Come back at 4:00 PM for a fresh batch");
+  expect(banner).toContain("Come back at 4:00 PM, or add your own OpenRouter key");
   expect(banner).toContain("Add my key");
   expect(banner).not.toContain("Try again");
 });
@@ -72,7 +72,7 @@ test("from the reset on it offers the reply again", () => {
 test("a retry refused on a later day counts from the refusal, not from the send", () => {
   const nextDay = Date.UTC(2026, 11, 29, 18);
   const banner = bannerAt(nextDay, { createdAt: REFUSED_AT, updatedAt: nextDay });
-  expect(banner).toContain("Come back at 4:00 PM for a fresh batch");
+  expect(banner).toContain("Come back at 4:00 PM, or add your own OpenRouter key");
 });
 
 test("other errors keep their own words and their retry", () => {

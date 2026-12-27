@@ -35,7 +35,9 @@ function freeFacts(perDay: PublicOffer["freeMessagesPerDay"]) {
       : [
           {
             icon: IconSparkles,
-            label: perDay ? freeDailyLabel(perDay) : "Free messages every day",
+            label: perDay
+              ? `${freeDailyLabel(perDay)} for each person, shared by your team`
+              : "Free messages every day",
           },
           { icon: IconFeather, label: "A fast AI model for every reply" },
         ];

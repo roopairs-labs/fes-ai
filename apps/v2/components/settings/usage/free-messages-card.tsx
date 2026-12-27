@@ -34,6 +34,8 @@ export function FreeMessagesCard() {
           <>
             <FreeMessagesMeter freeTier={status} />
             <p className={`mt-3 border-t border-border pt-3 ${BODY}`}>
+              {status.members > 1 &&
+                `Each person on your team adds ${status.dailyLimit / status.members} a day. `}
               Every reply runs on one fast model. To use any model with no
               daily limit from FES AI, add your own OpenRouter key in Settings
               &gt; Models.
