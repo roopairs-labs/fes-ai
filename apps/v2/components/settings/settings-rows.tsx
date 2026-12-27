@@ -118,6 +118,7 @@ export function SettingsRow({
   title,
   description,
   control,
+  stackOnPhone = false,
   children,
 }: {
   icon?: Icon;
@@ -128,17 +129,31 @@ export function SettingsRow({
   /** A node so callers can color a status phrase; still rendered muted. */
   description?: React.ReactNode;
   control?: React.ReactNode;
+  /** For a control too wide to share a phone's width with the copy: there it
+   *  goes below, still pinned right. */
+  stackOnPhone?: boolean;
   children?: React.ReactNode;
 }) {
   return (
     <div className="p-4">
-      <div className="flex items-center gap-3">
+      <div
+        className={cn(
+          "flex items-center gap-3",
+          stackOnPhone && "flex-wrap sm:flex-nowrap",
+        )}
+      >
         {(iconNode || RowIcon) && (
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-well text-foreground shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]">
             {iconNode ?? (RowIcon && <RowIcon size={18} />)}
           </span>
         )}
-        <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            "min-w-0 flex-1",
+            // The whole first line, next to the icon.
+            stackOnPhone && "basis-[calc(100%-3rem)] sm:basis-0",
+          )}
+        >
           <div className="truncate text-sm font-medium">{title}</div>
           {/* Descriptions carry hostnames, URLs and raw server errors —
               without a break they'd sail straight out of the card. */}
@@ -148,7 +163,7 @@ export function SettingsRow({
             </p>
           )}
         </div>
-        {control && <div className="shrink-0">{control}</div>}
+        {control && <div className="ml-auto shrink-0">{control}</div>}
       </div>
       {children && <div className="mt-3">{children}</div>}
     </div>
