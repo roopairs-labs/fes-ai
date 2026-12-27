@@ -49,6 +49,7 @@ function modelReply(): Response {
 const down = () => Response.json({ message: "unavailable", code: "unavailable" }, { status: 503 });
 
 async function openRouter(path: string): Promise<Response> {
+  if (path.endsWith("/key")) return Response.json({ data: { label: "test" } });
   if (busy > 0) {
     busy -= 1;
     return down();
@@ -220,12 +221,12 @@ describe("a reply in a locked chat", () => {
     return { status: response.status, events: events.map((line) => JSON.parse(line) as { t: string; message?: string }) };
   }
 
-  const finish = (t: T, { threadId, assistantId, attemptId }: Reply) =>
+  const finish = (t: T, { threadId, assistantId, attemptId }: Reply, status: "complete" | "stopped" = "complete") =>
     t.withIdentity(BOB).mutation(api.lockedThreads.finishLockedTurn, {
       threadId,
       assistantId,
       content: SEALED,
-      status: "complete",
+      status,
       ...(attemptId ? { attemptId } : {}),
     });
 
@@ -364,6 +365,43 @@ describe("a reply in a locked chat", () => {
     await write(t, await edit(t, reply, opened));
     expect(paid).toBe(2);
     expectEachCharged(REPLY_COST);
+  });
+
+  /** With billing off, a locked chat runs on the person's own key. */
+  async function turnBillingOff(t: T) {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "");
+    vi.stubEnv("MODEL_KEY_ENCRYPTION_KEY", btoa("k".repeat(32)));
+    await t.withIdentity(BOB).action(api.modelKeys.manage.save, {
+      provider: "openrouter",
+      apiKey: "sk-or-" + "test-bob-0001",
+    });
+  }
+
+  test.each([
+    ["on", true],
+    ["off", false],
+  ])("can have its prompt edited when the model finishes after Stop, with billing %s", async (_, billed) => {
+    const t = await setup();
+    if (!billed) await turnBillingOff(t);
+    const reply = await send(t);
+    let opened = await chat(t, reply);
+    meanwhile = async () => {
+      await finish(t, reply, "stopped");
+      opened = await chat(t, reply);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    await write(t, reply);
+    expect((await chat(t, reply)).answer).toMatchObject({
+      status: "stopped",
+      usageCost: REPLY_COST,
+      updatedAt: opened.answer!.updatedAt,
+    });
+
+    meanwhile = async () => {};
+    expect((await write(t, await edit(t, reply, opened))).events.at(-1)?.t).toBe("done");
+    expect(paid).toBe(2);
+    if (billed) expectEachCharged(REPLY_COST);
+    else expect(sent).toEqual([]);
   });
 
   test("is charged each time it is written for a tab that sends no attempt ids", async () => {

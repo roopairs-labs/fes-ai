@@ -80,6 +80,10 @@ function autumnClient(): Autumn | null {
  * `messageCost` is the raw provider cost to show on the assistant message,
  * before any usage multiplier; it lands here rather than on settle so the usage
  * tab updates with the reply instead of trailing the Autumn round trip.
+ *
+ * Neither this nor the settle moves the message's `updatedAt`. Both can land
+ * after the reply is over, and a locked chat takes a new time to mean that
+ * another tab changed it.
  */
 export const openCharge = internalMutation({
   args: {
@@ -109,7 +113,6 @@ export const openCharge = internalMutation({
       if (assistant) {
         await ctx.db.patch(args.assistantId, {
           usageCost: (assistant.usageCost ?? 0) + args.messageCost,
-          updatedAt: Date.now(),
         });
       }
     }
@@ -156,8 +159,6 @@ export const markChargeSettled = internalMutation({
     if (charge.assistantId && extraPortion && extraPortion > 0) {
       const assistant = await ctx.db.get(charge.assistantId);
       if (assistant) {
-        // `updatedAt` stays: this can land long after the reply, and a locked
-        // chat takes a new time to mean that another tab changed it.
         await ctx.db.patch(charge.assistantId, {
           extraUsageCost: (assistant.extraUsageCost ?? 0) + extraPortion,
         });
