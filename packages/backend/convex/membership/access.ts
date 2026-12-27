@@ -7,6 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { plainLine } from "../listingText";
 import { confirmedEmailFor, confirmedEmailOrNull } from "./emailVerification";
 import {
   accessMode,
@@ -46,7 +47,7 @@ export function cleanText(
   max: number,
   required = false,
 ): string | undefined {
-  const trimmed = value?.replace(/\s+/g, " ").trim();
+  const trimmed = plainLine(value ?? "");
   if (!trimmed) {
     if (required) throw appError("INVALID_INPUT", `Add your ${field}.`);
     return undefined;
@@ -264,7 +265,7 @@ export const listRequests = query({
       rows.map(async (row) => ({
         requestId: row._id,
         email: row.status === "pending" ? await requesterEmail(ctx, row) : row.email,
-        name: row.name,
+        name: plainLine(row.name),
         company: row.company ?? null,
         role: row.role ?? null,
         note: row.note ?? null,

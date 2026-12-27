@@ -7,7 +7,6 @@ import {
   IconChartPieFilled,
   IconCoinFilled,
   IconCreditCardFilled,
-  IconPaletteFilled,
   IconSparklesFilled,
   IconUserFilled,
   type Icon,
@@ -15,20 +14,20 @@ import {
 
 import { IconBrainFilled } from "@/components/icons/brain-filled";
 import { useSettingsSections } from "@/lib/deployment-features";
+import { SECTION_LABELS } from "@/lib/settings-sections";
 import { useView, type SettingsSection } from "@/lib/view";
 import { SidebarRow } from "../sidebar-row";
 
-const SECTIONS: { key: SettingsSection; label: string; icon: Icon }[] = [
-  { key: "general", label: "General", icon: IconAdjustmentsFilled },
-  { key: "personalization", label: "Personalization", icon: IconPaletteFilled },
-  { key: "skills", label: "Skills", icon: IconBulbFilled },
-  { key: "memory", label: "Memory", icon: IconBrainFilled },
-  { key: "models", label: "Models", icon: IconSparklesFilled },
-  { key: "account", label: "Account", icon: IconUserFilled },
-  { key: "billing", label: "Billing", icon: IconCreditCardFilled },
-  { key: "usage", label: "Usage", icon: IconChartPieFilled },
-  { key: "extra-usage", label: "Extra usage", icon: IconCoinFilled },
-];
+const ICONS: Record<SettingsSection, Icon> = {
+  preferences: IconAdjustmentsFilled,
+  account: IconUserFilled,
+  skills: IconBulbFilled,
+  memory: IconBrainFilled,
+  models: IconSparklesFilled,
+  usage: IconChartPieFilled,
+  billing: IconCreditCardFilled,
+  "extra-usage": IconCoinFilled,
+};
 
 /* The sidebar's settings face: same rail, same pitch as the chats face —
    Back sits in the New pill's slot and the section rows tuck under it on
@@ -41,8 +40,7 @@ export function SettingsSidebar({
   onNavigate?: () => void;
 }) {
   const { section, setSection, closeSettings } = useView();
-  const visible = useSettingsSections();
-  const sections = SECTIONS.filter(({ key }) => visible.includes(key));
+  const sections = useSettingsSections();
 
   return (
     <>
@@ -56,11 +54,11 @@ export function SettingsSidebar({
         }}
       />
       <nav className="-mt-1.5 flex flex-col gap-0.5">
-        {sections.map(({ key, label, icon }, index) => (
+        {sections.map((key, index) => (
           <SidebarRow
             key={key}
-            icon={icon}
-            label={label}
+            icon={ICONS[key]}
+            label={SECTION_LABELS[key]}
             active={section === key}
             className={
               index === sections.length - 1

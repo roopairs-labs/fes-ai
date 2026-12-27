@@ -19,6 +19,7 @@ import {
   buildThreadTranscript,
   type SharedThreadPayload,
 } from "@/lib/thread-transcript";
+import { showToast } from "@/lib/toasts";
 import { NotAvailable } from "./not-available";
 
 /* The raw face of a shared conversation: the whole thread serialized to
@@ -53,8 +54,7 @@ export function SharedTranscript({ shareId }: { shareId: string }) {
         setTimeout(() => setCopied(false), COPY_FLASH_MS);
       })
       .catch(() => {
-        /* Clipboard may be blocked (insecure context); the text is still
-           right there to select by hand. */
+        showToast("Copying is blocked. Select the text instead.");
       });
   };
 

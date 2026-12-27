@@ -22,6 +22,7 @@ import {
   StepModalIconButton,
   SuccessStep,
 } from "@/components/ui/step-modal";
+import { errorText } from "@/lib/integrations-data";
 import { ratePassword } from "@/lib/locked/crypto";
 import { downloadRecoveryKey } from "@/lib/locked/recovery-file";
 import { useLockActions } from "@/lib/locked/thread-lock";
@@ -130,11 +131,7 @@ export function LockSetupModal({
       setConfirmation("");
       goTo("key");
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "FES AI cannot lock this chat. Try again.",
-      );
+      setError(errorText(cause, "FES AI cannot lock this chat. Try again."));
     } finally {
       setBusy(false);
     }

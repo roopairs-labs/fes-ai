@@ -447,16 +447,16 @@ export function useLockedMessageActions() {
         return { text, error: undefined, stopped: false };
       }
 
+      /* The reply, or why there isn't one. Sealed either way. */
+      const kept = hasText ? text : (failure ?? "");
+
       try {
         await finishLockedTurn({
           threadId: threadId as Id<"threads">,
           assistantId: assistantId as Id<"messages">,
           ...(attemptId ? { attemptId } : {}),
-          content: hasText ? await seal(key, text) : "",
+          content: kept ? await seal(key, kept) : "",
           status,
-          ...(status === "error"
-            ? { errorMessage: failure ?? "This reply did not complete." }
-            : {}),
           ...(outputTokens !== undefined ? { outputTokens } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
         });
