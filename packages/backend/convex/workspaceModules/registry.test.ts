@@ -12,8 +12,8 @@ import { ALL_MODULES, MODULE_KEYS, moduleLabels, type ModuleKey } from "./regist
 const modules = import.meta.glob("/convex/**/*.ts");
 
 const REFUSAL: Record<ModuleKey, string> = {
-  orders: "Orders is turned off for you in this workspace. Ask a workspace admin to turn it on.",
-  requests: "Requests is turned off for you in this workspace. Ask a workspace admin to turn it on.",
+  orders: "Your access to Orders is turned off in this workspace. Ask a workspace admin to turn it on.",
+  requests: "Your access to Service requests is turned off in this workspace. Ask a workspace admin to turn it on.",
 };
 
 test.each(MODULE_KEYS)("an admin can turn off %s alone for a member, and turn it back on", async (module) => {
@@ -53,6 +53,6 @@ test.each(MODULE_KEYS)("an admin can turn off %s alone for a member, and turn it
 test("module names read as a sentence", () => {
   expect(moduleLabels([])).toBe("");
   expect(moduleLabels(["orders"])).toBe("Orders");
-  expect(moduleLabels(["orders", "requests"])).toBe("Orders and Requests");
-  expect(moduleLabels(["orders", "requests", "orders"])).toBe("Orders, Requests and Orders");
+  expect(moduleLabels(["orders", "requests"])).toBe("Orders and Service requests");
+  expect(moduleLabels(["orders", "requests", "orders"])).toBe("Orders, Service requests and Orders");
 });
