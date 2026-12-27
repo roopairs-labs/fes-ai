@@ -320,6 +320,11 @@ describe("a server's row", () => {
     ["one more header", { headers: [...SAVED_KEY, { key: "X-Team", value: "west" }] }],
     ["a header taken out", { headers: [] }],
     ["another address", { url: `${HOME}/v2`, headers: [] }, { headers: [] }],
+    [
+      "a key, when the saved one can't be read back",
+      { headers: [{ key: "X-Key", value: "old-key" }] },
+      { headers: [{ key: "X-Key", valueCipher: "unreadable" }] },
+    ],
   ])("doesn't change over a test of what isn't saved: %s", async (_label, typed, saved) => {
     const t = await setup();
     const id = await addServer(t, saved);
@@ -336,6 +341,7 @@ describe("a server's row", () => {
 
   test.each<[string, { url?: string; headers: Header[] }]>([
     ["a new key", { headers: [{ key: "X-Key", value: "new-key" }] }],
+    ["the same key, entered again", { headers: [{ key: "X-Key", value: "old-key" }] }],
     ["a header taken out", { headers: [] }],
     ["a new address", { url: `${HOME}/v2`, headers: [{ key: "X-Key", value: "new-key" }] }],
   ])("starts over once %s is saved", async (_label, change) => {
@@ -359,6 +365,49 @@ describe("a server's row", () => {
     });
     await testServer(t, { id, headers: SAVED_KEY });
     expect(await shown(t)).toEqual(UNTESTED);
+  });
+
+  /* What the Integrations page does with pasted keys: it saves them, then tests
+     the saved server with the keys still typed in. */
+  const PASTED: Header[] = [
+    { key: "X-Id", value: "new-id" },
+    { key: "X-Key", value: "new-key" },
+  ];
+  test.each<[string, (t: T) => Promise<Id<"mcpServers">>]>([
+    [
+      "for a new server",
+      (t) =>
+        t.withIdentity(BOB).mutation(api.mcpServers.addServer, {
+          name: "Tracker",
+          url: HOME,
+          authMode: "headers",
+          headers: PASTED,
+        }),
+    ],
+    [
+      "in place of one that stopped working",
+      async (t) => {
+        const id = await addServer(t, BROKEN);
+        await update(t, { id, headers: PASTED });
+        return id;
+      },
+    ],
+  ])("keeps a test with the key that was just saved: %s", async (_label, save) => {
+    const t = await setup();
+    const id = await save(t);
+    expect(await shown(t)).toEqual(UNTESTED);
+
+    const sent = serve({});
+    expect((await testServer(t, { id, headers: PASTED })).ok).toBe(true);
+    expect(sent[0].headers.get("x-key")).toBe("new-key");
+    const works = { ...WORKED, lastConnectedAt: expect.any(Number) };
+    expect(await shown(t)).toEqual(works);
+
+    serve({ all: page(401) });
+    await testServer(t, { id, headers: [PASTED[0], { key: "X-Key", value: "newer-key" }] });
+    expect(await shown(t)).toEqual(works);
+    await testServer(t, { id, headers: PASTED });
+    expect(await shown(t)).toEqual({ ...works, lastError: KEY_REFUSED, needsReauth: true });
   });
 
   test("drops a Connect that fails after the address changed", async () => {

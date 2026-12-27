@@ -229,6 +229,23 @@ function sameHeaders(row: Doc<"mcpServers">, headers: HeaderInput[]): boolean {
   );
 }
 
+/** The same headers, with a value left out where it's the saved one typed again. */
+async function leaveOutSavedValues(
+  row: Doc<"mcpServers">,
+  headers: HeaderInput[],
+): Promise<HeaderInput[]> {
+  const savedByKey = new Map((row.headers ?? []).map((h) => [h.key, h.valueCipher]));
+  return await Promise.all(
+    headers.map(async ({ key, value }) => {
+      const cipher = savedByKey.get(key);
+      if (!value || !cipher) return { key, value };
+      // One that can't be read back isn't known to be the same.
+      const saved = await decryptSecret(cipher).catch(() => undefined);
+      return { key, value: value === saved ? undefined : value };
+    }),
+  );
+}
+
 /**
  * Build the stored header rows from client input, encrypting any newly supplied
  * value and reusing the existing ciphertext (matched by key) when the value was
@@ -718,7 +735,9 @@ export const testConnection = action({
     /** Keeps the outcome on the row, if this tested what is saved there. */
     const keep = async (outcome: { ok: boolean; error?: string; authExpired?: boolean }) => {
       if (!row || addressChanged) return;
-      if (row.authMode !== "oauth" && !sameHeaders(row, typed)) return;
+      if (row.authMode !== "oauth" && !sameHeaders(row, await leaveOutSavedValues(row, typed))) {
+        return;
+      }
       await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
         id: row._id,
         at,
