@@ -140,7 +140,7 @@ describe("a sign-up counts once", () => {
 
   test("when Resend is down: Clerk still gets a 200, and only the Resend call is retried", async () => {
     const t = setup();
-    resendAnswers = [500, "none", 429];
+    resendAnswers = [500, "none", 429, 201];
     const res = await deliver(t, created, { id: "msg_1" });
     expect(res.status).toBe(200);
     await settle(t);
@@ -150,7 +150,7 @@ describe("a sign-up counts once", () => {
       { resend_status: 500, success: false },
       { resend_status: null, success: false },
       { resend_status: 429, success: false },
-      { resend_status: 200, success: true },
+      { resend_status: 201, success: true },
     ]);
     expect(resendCalls()).toHaveLength(4);
     expect(resendCalls()[3]!.body).toMatchObject({ email: "pat@acme.test", first_name: "Pat", last_name: "Lee" });
@@ -320,6 +320,7 @@ describe("the signature", () => {
     ["another version", (valid) => `v2,${valid}`],
     ["no version", (valid) => valid],
     ["a cut-off signature", (valid) => `v1,${valid.slice(0, -4)}`],
+    ["a last letter that is wrong", (valid) => `v1,${valid.slice(0, -2)}${valid.at(-2) === "A" ? "E" : "A"}=`],
     ["an empty signature", () => "v1,"],
     ["an empty header", () => ""],
   ])("is refused with %s", async (_label, signatures) => {
@@ -338,6 +339,16 @@ describe("the signature", () => {
     const t = setup();
     const res = await deliver(t, event, { id: "msg_1", offsetMs: minutes * 60_000 });
     expect(res.status).toBe(status);
+  });
+
+  test("is refused with a timestamp that isn't a number", async () => {
+    const t = setup();
+    const body = JSON.stringify(event);
+    const signature = await svixSignature({ id: "msg_1", timestamp: Number.NaN, body });
+    const headers = { "svix-id": "msg_1", "svix-timestamp": "NaN", "svix-signature": `v1,${signature}` };
+    const res = await t.fetch(WEBHOOK_PATH, { method: "POST", headers, body });
+    expect(res.status).toBe(401);
+    expect(await mirrorRow(t, "user_1")).toBeNull();
   });
 
   test.each([undefined, "", "whsec_", "whsec_not base64!"])(
@@ -361,8 +372,9 @@ describe("order and repetition don't matter", () => {
   test("what counts is when the account changed, not when the event was made", async () => {
     const t = setup();
     await deliver(t, change("new@acme.test", 2000), { id: "msg_1" });
-    const late = await deliver(t, change("old@acme.test", 1000, 3000), { id: "msg_2" });
-    expect(await late.text()).toBe("stale");
+    const late = () => deliver(t, change("old@acme.test", 1000, 3000), { id: "msg_2" });
+    expect(await (await late()).text()).toBe("stale");
+    expect(await (await late()).text()).toBe("duplicate");
     expect((await mirrorRow(t, "user_1"))?.primaryEmail).toBe("new@acme.test");
   });
 
