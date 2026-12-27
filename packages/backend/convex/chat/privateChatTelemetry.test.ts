@@ -3,7 +3,7 @@ import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import { flushBraintrust } from "../braintrust";
 import { MODEL_IDS } from "../inference/billing";
 import schema from "../schema";
@@ -38,6 +38,8 @@ const LOOKED_UP = "compressor invoices";
 const PLACE = "Fremont";
 const WORDS = [ASKED, EDITED, ANSWERED, LOOKED_UP, PLACE, PIXEL];
 
+const LOCK = { version: 1, salt: "c2FsdA", iterations: 1, passwordWrapped: "aXY.d3JhcA", recoveryWrapped: "aXY.d3JhcA" };
+
 const POSTHOG = "us.i.posthog.com";
 const BRAINTRUST = "api.braintrust.dev";
 
@@ -65,7 +67,13 @@ const FORECAST = {
   daily: { time: ["2026-12-27"], weather_code: [1], temperature_2m_max: [15], temperature_2m_min: [7] },
 };
 
-type ModelRequest = { stream?: boolean; messages?: { role: string }[] };
+type ModelRequest = {
+  stream?: boolean;
+  prompt?: string;
+  messages?: { role: string; content?: unknown }[];
+  tools?: { function: { name: string; parameters: Schema } }[];
+};
+type Schema = { type?: string; enum?: unknown[]; properties?: Record<string, Schema>; items?: Schema };
 type Answer = (request: ModelRequest) => Response;
 
 const completion = { id: "gen-1", created: 1, model: "test/model" };
@@ -103,10 +111,19 @@ const quotedBack = () =>
     { status: 400 },
   );
 
-const toolCalls = (calls: Record<string, unknown>) =>
+/** A reply that breaks off partway, with the provider's reason. */
+function cutOff(): Response {
+  const chunks = [
+    { choices: [{ index: 0, delta: { role: "assistant", content: ANSWERED }, finish_reason: null }] },
+    { choices: [], error: { code: 502, message: "Provider disconnected" } },
+  ].map((chunk) => `data: ${JSON.stringify({ ...completion, object: "chat.completion.chunk", ...chunk })}\n\n`);
+  return new Response(chunks.join(""), { status: 200, headers: { "content-type": "text/event-stream" } });
+}
+
+const toolCalls = (calls: [name: string, input: unknown][]) =>
   streamed(
     {
-      tool_calls: Object.entries(calls).map(([name, input], index) => ({
+      tool_calls: calls.map(([name, input], index) => ({
         index,
         id: `call_${index}`,
         type: "function",
@@ -118,11 +135,13 @@ const toolCalls = (calls: Record<string, unknown>) =>
 
 const answers: Answer = ({ stream }) => (stream ? streamed({ content: ANSWERED }, "stop") : written(ANSWERED));
 
-/** Calls these tools first, then answers. */
+/** Calls these tools first, then answers. A list can call the same tool twice. */
 const uses =
-  (calls: Record<string, unknown>): Answer =>
+  (calls: Record<string, unknown> | [name: string, input: unknown][]): Answer =>
   (request) =>
-    request.stream && !request.messages?.some(({ role }) => role === "tool") ? toolCalls(calls) : answers(request);
+    request.stream && !request.messages?.some(({ role }) => role === "tool")
+      ? toolCalls(Array.isArray(calls) ? calls : Object.entries(calls))
+      : answers(request);
 
 const usesTools = uses({
   suggestIntegrations: { query: LOOKED_UP },
@@ -241,6 +260,27 @@ test("an ordinary chat is traced and measured, words included", async () => {
   expect(holdsWords(await jobs())).toBe(true);
 });
 
+test("an ordinary chat's pictures each land on their own card and are measured, and the log says why one failed", async () => {
+  const [poster, label] = [`A poster: ${ASKED}`, `A label: ${ASKED}`];
+  const asksForTwo = uses([
+    ["generateImage", { prompt: poster }],
+    ["generateImage", { prompt: label }],
+  ]);
+  // Only a picture request has no messages.
+  answer = (request) => {
+    if (request.messages) return asksForTwo(request);
+    return request.prompt === poster ? Response.json({ data: [{ b64_json: PIXEL }] }) : quotedBack();
+  };
+  const { reply } = await chat({ incognito: false });
+
+  const cards = reply?.phases?.filter(({ kind }) => kind === "image");
+  expect(cards).toHaveLength(2);
+  expect(cards).toContainEqual(expect.objectContaining({ prompt: poster, ok: true }));
+  expect(cards).toContainEqual(expect.objectContaining({ prompt: label, ok: false }));
+  expect(posthogEvents().filter(({ event }) => event === "image_generated")).toHaveLength(2);
+  expect(logged.filter((line) => line.startsWith("paintImage failed") && holdsWords(line))).toHaveLength(1);
+});
+
 describe("an incognito chat reports its tokens, cost and timings, and nothing it was about", () => {
   test.each([
     { name: "a reply that uses tools", answer: usesTools, status: "complete" },
@@ -254,6 +294,7 @@ describe("an incognito chat reports its tokens, cost and timings, and nothing it
       answer: uses({ calculate: { expression: [LOOKED_UP] } }),
       status: "complete",
     },
+    { name: "a reply that calls a tool it made up", answer: uses({ [LOOKED_UP]: {} }), status: "complete" },
     {
       name: "a reply that comes back empty, then fails",
       answer: (request: ModelRequest) => (request.stream ? streamed({}, "stop") : quotedBack()),
@@ -290,6 +331,26 @@ describe("an incognito chat reports its tokens, cost and timings, and nothing it
     if (status === "complete") expect(generation.$ai_total_cost_usd).toBeGreaterThan(0);
   });
 
+  test.each([
+    {
+      name: "painted",
+      paint: () => Response.json({ data: [{ b64_json: PIXEL }], usage: { cost: 0.01 } }),
+      card: { count: 1 },
+    },
+    { name: "refused", paint: quotedBack, card: { error: expect.any(String) } },
+  ])("a picture asked for in the middle of a reply, $name", async ({ paint, card }) => {
+    const asksForOne = uses({ generateImage: { prompt: `A poster: ${ASKED}` } });
+    // Only a picture request has no messages.
+    answer = (request) => (request.messages ? asksForOne(request) : paint());
+    const { reply, jobs } = await chat({ incognito: true });
+
+    expect(reply?.phases).toContainEqual(expect.objectContaining({ kind: "image", ...card }));
+    expect(toldWords()).toEqual([]);
+    expect(holdsWords(await jobs())).toBe(false);
+    expect(logged.filter(holdsWords)).toEqual([]);
+    expect(posthogEvents().map(({ event }) => event)).not.toContain("image_generated");
+  });
+
   test("editing its first message doesn't get it named", async () => {
     const { t, bob, jobs, threadId, userMessageId } = await chat({ incognito: true });
     asked = [];
@@ -305,6 +366,95 @@ describe("an incognito chat reports its tokens, cost and timings, and nothing it
     expect(toldWords()).toEqual([]);
     expect(holdsWords(await jobs())).toBe(false);
   });
+
+  test("asking for a summary of it is refused", async () => {
+    const { t, bob, threadId } = await chat({ incognito: true });
+    asked = [];
+
+    const refused = "You cannot compact an incognito chat.";
+    await expect(bob.action(api.compaction.compactThread, { threadId })).rejects.toThrow(refused);
+    await expect(t.mutation(internal.compaction.markCompacting, { threadId, customerId: "bob" })).rejects.toThrow(refused);
+    await settle(t);
+    expect(asked).toEqual([]);
+  });
+});
+
+/* A tool that saves what the model wrote checks the types first
+   (inference/checkedSchema.ts), so the model hears what to put right. */
+test("no tool hands the database something it refuses", async () => {
+  const REFUSED = "Validator error";
+  answer = uses({
+    createDocument: { title: "Quote", content: "One walk-in." },
+    createInlineHtml: { title: "Quote", html: "<p>One walk-in.</p>" },
+  });
+  const { t, bob, threadId, assistantId } = await chat({ incognito: true });
+  await expect(
+    t.mutation(internal.inference.finalizeLastPendingCalc, { assistantId, expression: [LOOKED_UP] } as never),
+  ).rejects.toThrow(REFUSED);
+
+  const real = await t.run(async (ctx) => {
+    const now = Date.now();
+    const app = { name: "Work Orders", url: "https://orders.example.com/mcp", enabled: true };
+    await ctx.db.insert("mcpServers", { ...app, userId: "bob", createdAt: now, updatedAt: now });
+    return {
+      documentId: (await ctx.db.query("documents").first())!._id,
+      htmlId: (await ctx.db.query("htmlArtifacts").first())!._id,
+      integration: app.name,
+      arguments: "{}",
+      // Whatever a binding names is asked for before anything is saved.
+      bindings: [],
+    } as Record<string, unknown>;
+  });
+  const right = ({ type, enum: choices, properties = {}, items = {} }: Schema): unknown => {
+    if (type === "object") {
+      return Object.fromEntries(Object.entries(properties).map(([name, field]) => [name, real[name] ?? right(field)]));
+    }
+    if (type === "array") return [right(items)];
+    return choices?.[0] ?? (type === "string" ? "x" : type === "boolean" ? true : 1);
+  };
+  /** The right input, over and over, each time with one thing wrong: a value of the wrong
+   *  type, text where an id or a listed choice belongs, or a field the tool doesn't have. */
+  const wrong = (schema: Schema): unknown[] => {
+    const { type, properties = {}, items = {} } = schema;
+    const inside =
+      type === "object"
+        ? [
+            { ...(right(schema) as object), [LOOKED_UP]: LOOKED_UP },
+            ...Object.entries(properties).flatMap(([name, field]) =>
+              wrong(field).map((value) => ({ ...(right(schema) as object), [name]: value })),
+            ),
+          ]
+        : type === "array"
+          ? wrong(items).map((value) => [value])
+          : [];
+    return [...(type === "string" ? [[LOOKED_UP]] : []), LOOKED_UP, ...inside];
+  };
+
+  const called = new Set<string>();
+  answer = (request) => {
+    if (!request.stream || request.messages?.at(-1)?.role === "tool") return answers(request);
+    const calls = request.tools!.flatMap(({ function: { name, parameters } }) =>
+      wrong(parameters).map((input): [string, unknown] => [name, input]),
+    );
+    for (const [name] of calls) called.add(name);
+    return toolCalls(calls);
+  };
+  const next = await bob.mutation(api.messages.sendUserMessage, {
+    threadId,
+    content: ASKED,
+    options: { model: "Fast", thinking: false, search: false },
+  });
+  await settle(t);
+
+  expect([...called]).toEqual(expect.arrayContaining(["calculate", "editDocument", "createReactArtifact", "mcp_call_tool"]));
+  const heard = asked
+    .findLast(({ messages }) => messages?.some(({ role }) => role === "tool"))!
+    .messages!.filter(({ role }) => role === "tool")
+    .map(({ content }) => String(content));
+  expect(heard.length).toBeGreaterThan(called.size);
+  expect(heard.filter((result) => result.includes(REFUSED))).toEqual([]);
+  expect(logged.filter(holdsWords)).toEqual([]);
+  expect(await t.run((ctx) => ctx.db.get(next.assistantId))).toMatchObject({ status: "complete", content: ANSWERED });
 });
 
 describe("a locked reply", () => {
@@ -321,7 +471,7 @@ describe("a locked reply", () => {
         titleStatus: "ready",
         createdAt: now,
         updatedAt: now,
-        lock: { version: 1, salt: "c2FsdA", iterations: 1, passwordWrapped: "aXY.d3JhcA", recoveryWrapped: "aXY.d3JhcA" },
+        lock: LOCK,
       });
       const assistantId = await ctx.db.insert("messages", {
         threadId,
@@ -364,6 +514,17 @@ describe("a locked reply", () => {
     expect(logged.filter(holdsWords)).toEqual([]);
   });
 
+  test("that breaks off partway says why, and its log entry has the provider's status", async () => {
+    answer = cutOff;
+    expect(await lockedReply()).toMatchObject([
+      { t: "delta", v: ANSWERED },
+      { t: "error", message: "Provider disconnected" },
+    ]);
+    expect(logged.filter((line) => line.startsWith("locked_turn_failed"))).toEqual([
+      expect.stringContaining('"statusCode":502'),
+    ]);
+  });
+
   test.each([
     { name: "the provider turns it down", answer: quotedBack },
     { name: "the reply can't be read", answer: garbled },
@@ -373,5 +534,27 @@ describe("a locked reply", () => {
     expect(sent).toEqual([]);
     expect(logged.filter((line) => line.startsWith("locked_turn_failed"))).toHaveLength(1);
     expect(logged.filter(holdsWords)).toEqual([]);
+  });
+});
+
+describe("a reply that makes its chat long enough for a summary", () => {
+  test.each([
+    { name: "gets one started in an ordinary chat", kind: {}, scheduled: true },
+    { name: "doesn't in a chat that was locked since", kind: { lock: LOCK }, scheduled: false },
+    { name: "doesn't in an incognito chat", kind: { incognito: true }, scheduled: false },
+  ])("$name", async ({ kind, scheduled }) => {
+    const { t } = await setup();
+    const at = { createdAt: Date.now(), updatedAt: Date.now() };
+    const threadId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("threads", { userId: "bob", title: "Walk-in", titleStatus: "ready", ...at, ...kind });
+      await ctx.db.insert("messages", { threadId: id, userId: "bob", role: "user", content: ASKED.repeat(20_000), ...at });
+      return id;
+    });
+
+    const started = await t.mutation(internal.compaction.maybeScheduleCompaction, { threadId, customerId: "bob" });
+
+    expect(started).toEqual({ scheduled });
+    const thread = await t.run((ctx) => ctx.db.get(threadId));
+    expect(thread?.compactionStatus).toBe(scheduled ? "compacting" : undefined);
   });
 });

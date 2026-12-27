@@ -94,8 +94,9 @@ export const listStore = publicQuery({
  * The caller's installed skills for the manage tab: the install row
  * (enable/disable) joined with the listing's branding. A listing that was
  * deleted or unlisted after install still shows, just with whatever branding
- * survives — though a delisted skill won't load in chat anymore. Branding is
- * part of what an admin approves, so an unapproved listing shows none of it.
+ * survives — though a delisted skill won't load in chat anymore, which
+ * `available` says. Branding is part of what an admin approves, so an
+ * unapproved listing shows none of it.
  */
 export const listInstalled = query({
   args: {},
@@ -122,6 +123,7 @@ export const listInstalled = query({
             : null,
           iconSvg: listing?.iconSvg,
           enabled: install.enabled,
+          available: current !== null && isListable(current),
           installedAt: install.createdAt,
         };
       }),
