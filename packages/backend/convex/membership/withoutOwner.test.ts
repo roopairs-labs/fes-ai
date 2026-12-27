@@ -77,6 +77,22 @@ describe("a workspace that lost its only owner", () => {
     expect((await listed(t)).map(({ people }) => people.map(({ email }) => email))).toEqual([["bob@acme.test"]]);
   });
 
+  test("offers nobody whose seat had already ended", async () => {
+    const t = setup();
+    const { seats } = await seedWorkspace(t, "Acme", [["ann", "owner"], ["bob", "admin"], ["cat", "member"]]);
+    await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seats.bob! });
+    await deleteAccount(t, "ann");
+    expect((await listed(t)).map(({ people }) => people.map(({ email }) => email))).toEqual([["cat@acme.test"]]);
+  });
+
+  test("still has an owner when we have no address for them", async () => {
+    const t = setup();
+    const { seats } = await seedWorkspace(t, "Acme", [["ann", "owner"], ["bob", "admin"]]);
+    await t.run((ctx) => ctx.db.patch(seats.ann!, { email: "" }));
+    expect(await picker(t)).toEqual([{ name: "Acme", hasOwner: true, ownerEmail: null, memberCount: 2 }]);
+    expect(await listed(t)).toEqual([]);
+  });
+
   test("isn't listed when nobody is left to take over", async () => {
     const t = setup();
     await seedWorkspace(t, "Solo", [["ann", "owner"]]);
