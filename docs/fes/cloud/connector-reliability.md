@@ -36,17 +36,17 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 |---|---|---|---|---|
 | FES Directory lookups in chat and the company panel (`fes/client.ts`) | 10 s for the whole lookup, with another 30 s limit around it in chat | Once, after a dropped or cut-off answer, a 408 or a 5xx | A 429 is not repeated. A repeat within one reply reuses the first answer | A plain sentence: couldn't reach it, took too long, had a problem, or busy |
 | City against ZIP check (`fes/placeCheck.ts`) | 3 s | No | None | The check is skipped and the lookup goes ahead |
-| Manufacturer locators (`fes/locator.ts`, `packages/connectors`) | 15 s a request, 45 s a lookup | No | One request per host every 2 s across all chats, robots.txt, `Retry-After` within one lookup, 24 h cache | That source reads "could not be reached". The others still show |
+| Manufacturer locators (`fes/locator.ts`, `packages/connectors`) | 15 s a request, 45 s a lookup | No | One request per host every 2 s across all chats, robots.txt, 24 h cache. A site that turns us away is left alone in every chat for as long as its `Retry-After` asks. Without one: a minute after a 429, an hour after a 401, 403 or 451 | That source reads "could not be reached". The others still show |
 | Weather (`inference/openMeteo.ts`) | **None** | No | None | The model gets a bare status code. A silent server leaves the reply hanging |
 | Chat replies (`inference/stream.ts`) | Ends after 120 s of silence from the model. A tool that hangs is not covered | Model retries | Follows the provider's retry headers | "The model stopped responding, so I ended this reply instead of leaving you waiting." |
 | Repair of an empty reply (`inference/replyRepair.ts`) | 60 s for each repair, retries included | Model retries | None | The reply ends with the provider's error |
 | Locked chats (`lockedInference.ts`) | 5 min for the reply | Model retries | None | "This reply took too much time. FES AI stopped it." |
 | A picture asked for in a chat reply (`imageWorker.ts`) | 5 min | No | None | "Couldn't make that image". If the job dies, the card says so about a minute later |
-| A picture from the Image model (`inference/image.ts`) | **None** | No | None | The provider's error. If the server stays silent, the picture keeps loading until Convex ends the action |
-| Pictures fetched by link: an old attachment, or a made picture that comes back as a link (`inference/image.ts`) | **None** for an attachment. A made picture shares the limit of the request that made it | No | Attachments over 8 MiB and made pictures over 16 MiB are not read | "Couldn't be downloaded" for an attachment. A made picture is left out |
+| A picture from the Image model (`inference/image.ts`) | 5 min | No | None | The provider's error, or "This image took too long, so I stopped waiting for it. Try again." It isn't charged |
+| Pictures fetched by link: an old attachment, or a made picture that comes back as a link (`inference/image.ts`) | 30 s for an attachment. A made picture shares the limit of the request that made it | No | Attachments over 8 MiB and made pictures over 16 MiB are not read | "Couldn't be downloaded" for an attachment. A made picture is left out |
 | Chat titles, starters, store categories (`inference/titles.ts`, `suggestions/generate.ts`, `storeCategorize.ts`) | None | Model retries | None | The default title, the ready-made starters, or the next run six hours later |
 | Shortening a long chat (`compaction.ts`) | 4 min, retries included | Model retries | None | The chat keeps its full history. The person can't send while it runs. If the job dies, the chat opens again after 5 minutes |
-| Dictation (`transcription.ts`) | **None** | No | None | A sentence by status code. A dropped connection reads as a general server error |
+| Dictation (`transcription.ts`) | 90 s | No | None | A sentence by status code, or "Voice input took too long to answer. Try again?" The clip is deleted either way, so it has to be spoken again |
 | Check of a person's own model key (`modelKeys/openrouter.ts`) | 8 s | No | None | "Couldn't reach OpenRouter. Try again in a moment." |
 | Model lookup in the admin console (`models.ts`) | None | No | None | An error in the console |
 | List of models that keep no data (`zeroRetention.ts`) | None | On the next run, six hours later | Keeps the last good list | Nothing changes for the person |
@@ -93,6 +93,7 @@ Both were confirmed on December 27, 2026 by running them on a local Convex backe
 Read from each vendor's own pages on December 27, 2026.
 
 - **Open-Meteo** answers weather and the city against ZIP check. Its free service is for non-commercial use only, with fewer than 10,000 calls a day, 5,000 an hour and 600 a minute ([terms](https://open-meteo.com/en/terms)). Which plan or source FES AI should use is a separate decision.
+- **OpenRouter** gives the provider behind a dictation 60 seconds ([speech to text](https://openrouter.ai/docs/guides/overview/multimodal/stt)). Our limit is longer, so its own answer still gets through. For pictures it states no limit. Its example of a high quality one took 94 seconds ([image generation](https://openrouter.ai/docs/guides/overview/multimodal/image-generation)).
 - **Composio** counts requests for the whole organization over a fixed one-minute window that all its signed-in endpoints share. A tool call can also run into the connected app's own quota ([rate limits](https://docs.composio.dev/reference/rate-limits)).
 - **MCP** says clients should set a time limit on every request, and tell the server when they give up on one ([lifecycle](https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle)).
 - **Convex** never repeats an action by itself, because it can't know whether the action already did something outside ([actions](https://docs.convex.dev/functions/actions)).
