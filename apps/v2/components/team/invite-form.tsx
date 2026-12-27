@@ -98,7 +98,12 @@ export function InviteForm({
         }
       />
       <SettingsCard>
-        <form onSubmit={submit} className="flex flex-wrap items-center gap-2 p-4" aria-label="Invite someone">
+        <form
+          onSubmit={submit}
+          data-unsaved={email !== "" || undefined}
+          className="flex flex-wrap items-center gap-2 p-4"
+          aria-label="Invite someone"
+        >
           <Input
             name="email"
             type="email"

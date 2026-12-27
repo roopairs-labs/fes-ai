@@ -2,10 +2,10 @@ import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
 /** The modules the server enforces today, so the ones an admin can switch. */
-export const moduleNameValidator = v.union(v.literal("orders"), v.literal("requests"));
+export const moduleNameValidator = v.union(v.literal("orders"), v.literal("requests"), v.literal("agents"));
 
-/** Every module with a stored switch. Agents and Integrations join
- * moduleNameValidator once their functions check the switch. */
+/** Every module with a stored switch. Integrations joins moduleNameValidator
+ * once its functions check the switch. */
 export const moduleKeyValidator = v.union(
   v.literal("orders"),
   v.literal("requests"),

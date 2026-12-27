@@ -1,11 +1,13 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { activeMembershipFor, appError, mutation, query, requireMember } from "./membership/guard";
-import { cents, correctionOf, MAX_CENTS, nextStatus, recorded, text } from "./procurement/policy";
+import { PERMISSIONS, roleAtLeast } from "./membership/permissions";
+import { cents, correctionOf, isOpen, MAX_CENTS, nextStatus, recorded, text } from "./procurement/policy";
 import { parseProductItem } from "./procurement/productUrl";
 import {
+  askedFields,
   corrections,
   orderStatus,
   receiptFields,
@@ -14,10 +16,6 @@ import {
 } from "./procurement/tables";
 import { displayNameFromIdentity } from "./turns";
 import { requireModule } from "./workspaceModules";
-
-function canApprove(role: string) {
-  return role === "owner" || role === "admin";
-}
 
 async function actorName(ctx: MutationCtx, userId: string) {
   const name = (await displayNameFromIdentity(ctx))?.trim();
@@ -37,10 +35,10 @@ function pageSize(requested: number): number {
 export const overview = query({
   args: {},
   handler: async (ctx) => {
-    const member = await requireMember(ctx);
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.orders.view });
     await requireModule(ctx, member, "orders");
     const { workspaceId, userId, role } = member;
-    return { workspaceId, userId, canApprove: canApprove(role) };
+    return { workspaceId, userId, canApprove: roleAtLeast(role, PERMISSIONS.orders.approve) };
   },
 });
 
@@ -53,7 +51,7 @@ export const listOrders = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const member = await requireMember(ctx);
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.orders.view });
     await requireModule(ctx, member, "orders");
     const { workspaceId, role } = member;
     if (workspaceId !== args.workspaceId)
@@ -66,7 +64,9 @@ export const listOrders = query({
       : orders.withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId)))
       .order("desc")
       .paginate({ ...args.paginationOpts, numItems: pageSize(args.paginationOpts.numItems) });
-    const abandoned = role === "owner" ? await abandonedOn(ctx, result.page) : new Set<string>();
+    const abandoned = roleAtLeast(role, PERMISSIONS.orders.reconcile)
+      ? await abandonedOn(ctx, result.page)
+      : new Set<string>();
     return {
       ...result,
       page: result.page.map((order) => ({ ...order, abandoned: abandoned.has(order._id) })),
@@ -79,7 +79,7 @@ export const listOrders = query({
 export const orderById = query({
   args: { workspaceId: v.id("workspaces"), id: v.string() },
   handler: async (ctx, args) => {
-    const member = await requireMember(ctx);
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.orders.view });
     await requireModule(ctx, member, "orders");
     const { workspaceId, role } = member;
     if (workspaceId !== args.workspaceId || args.id.length > 128) return null;
@@ -87,7 +87,7 @@ export const orderById = query({
     if (!id) return null;
     const order = await ctx.db.get(id);
     if (!order || order.workspaceId !== workspaceId) return null;
-    const recovery = role === "owner" ? await recoveryFor(ctx, order) : null;
+    const recovery = roleAtLeast(role, PERMISSIONS.orders.reconcile) ? await recoveryFor(ctx, order) : null;
     return { ...order, recovery };
   },
 });
@@ -104,7 +104,7 @@ function requestByKey(ctx: QueryCtx, workspaceId: Doc<"workspaces">["_id"], user
 export const manualReceipt = query({
   args: { workspaceId: v.id("workspaces"), expectedActorUserId: v.string(), requestKey: v.string() },
   handler: async (ctx, args) => {
-    const member = await requireMember(ctx);
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.orders.request });
     await requireModule(ctx, member, "orders", args.expectedActorUserId);
     if (args.workspaceId !== member.workspaceId) throw new ConvexError("Workspace changed. Reopen Orders.");
     if (!/^po_[a-zA-Z0-9_-]{5,69}$/.test(args.requestKey)) throw new ConvexError("Invalid request identifier.");
@@ -113,10 +113,52 @@ export const manualReceipt = query({
   },
 });
 
+// A chat message and a product share one request key, so opening that card again
+// can't file the same purchase twice. Once every request it made is closed, asking
+// again puts a number after the key, and the highest number is the latest request.
+const ASK_AGAIN_KEY = /^(chat_[0-9a-f]{64})_\d\d$/;
+
+/** Everything one chat card has asked for, latest first. */
+function chatRequests(ctx: QueryCtx, workspaceId: Id<"workspaces">, userId: string, chatKey: string) {
+  return ctx.db
+    .query("purchaseOrders")
+    .withIndex("by_workspaceId_and_requestedBy_and_requestKey", (q) =>
+      q.eq("workspaceId", workspaceId).eq("requestedBy", userId)
+        .gte("requestKey", chatKey).lte("requestKey", `${chatKey}_99`),
+    )
+    .order("desc")
+    .take(99);
+}
+
+/** The request a chat card should show: the one that's still open, or the latest. */
+export const chatReceipt = query({
+  args: { workspaceId: v.id("workspaces"), expectedActorUserId: v.string(), requestKey: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ id: v.id("purchaseOrders"), status: orderStatus, askAgainKey: v.string(), ...askedFields }),
+  ),
+  handler: async (ctx, { workspaceId, expectedActorUserId, requestKey }) => {
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.orders.request });
+    await requireModule(ctx, member, "orders", expectedActorUserId);
+    if (workspaceId !== member.workspaceId)
+      throw appError("WORKSPACE_CHANGED", "Your workspace changed. Close this and start again.");
+    if (!/^chat_[0-9a-f]{64}$/.test(requestKey))
+      throw appError("INVALID_REQUEST_KEY", "Invalid request identifier.");
+    const requests = await chatRequests(ctx, workspaceId, member.userId, requestKey);
+    if (requests.length === 0) return null;
+    const asked = Number(requests[0].requestKey.slice(requestKey.length + 1) || 1);
+    const { _id: id, status, url, title, quantity, maxCents, shipTo, po } = requests.find(isOpen) ?? requests[0];
+    return {
+      id, status, url, title, quantity, maxCents, shipTo, po,
+      askAgainKey: `${requestKey}_${String(asked + 1).padStart(2, "0")}`,
+    };
+  },
+});
+
 export const request = mutation({
   args: { ...requestFields, expectedActorUserId: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const member = await requireMember(ctx);
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.orders.request });
     await requireModule(ctx, member, "orders", args.expectedActorUserId);
     const { workspaceId, userId } = member;
     if (workspaceId !== args.workspaceId)
@@ -153,6 +195,12 @@ export const request = mutation({
       }
       return previous._id;
     }
+    const chatKey = ASK_AGAIN_KEY.exec(args.requestKey)?.[1];
+    if (chatKey && (await chatRequests(ctx, workspaceId, userId, chatKey)).some(isOpen))
+      throw appError(
+        "STILL_OPEN",
+        "You already asked for this, and that request is still open. Check Orders before asking again.",
+      );
     const requesterName = await actorName(ctx, userId);
     return await ctx.db.insert("purchaseOrders", {
       ...fields,
@@ -187,10 +235,7 @@ export const transition = mutation({
       order.workspaceId !== workspaceId
     )
       throw new ConvexError("Order not found in this workspace.");
-    const status = nextStatus(order, args.event, {
-      userId,
-      canApprove: canApprove(role),
-    });
+    const status = nextStatus(order, args.event, { userId, role });
     if (args.expectedStatus !== undefined && order.status !== args.expectedStatus)
       throw new ConvexError("Order status changed. Check its history before continuing.");
     // Old tabs send the same cancellation for pending requests and active checkouts.
@@ -232,7 +277,7 @@ export const transition = mutation({
 // over-limit receipt exception; nothing says it was actually overpaid.
 function recoveryOf(order: Doc<"purchaseOrders">, buyer: Doc<"memberships"> | null) {
   if (order.status !== "approved") return null;
-  return buyer?.workspaceId === order.workspaceId && canApprove(buyer.role)
+  return buyer?.workspaceId === order.workspaceId && roleAtLeast(buyer.role, PERMISSIONS.orders.record)
     ? "over_limit" as const
     : "abandoned" as const;
 }
@@ -275,7 +320,7 @@ export const reconcile = mutation({
     ),
   },
   handler: async (ctx, { workspaceId, id, resolution, expectedActorUserId }) => {
-    const actor = await requireMember(ctx, { minRole: "owner" });
+    const actor = await requireMember(ctx, { minRole: PERMISSIONS.orders.reconcile });
     await requireModule(ctx, actor, "orders", expectedActorUserId);
     const order = await ctx.db.get(id);
     if (!order || actor.workspaceId !== workspaceId || order.workspaceId !== workspaceId)
@@ -316,14 +361,17 @@ export const correct = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { workspaceId, id, expectedActorUserId, changes }) => {
-    const actor = await requireMember(ctx, { minRole: "admin" });
+    const actor = await requireMember(ctx, { minRole: PERMISSIONS.orders.correct });
     await requireModule(ctx, actor, "orders", expectedActorUserId);
     const order = await ctx.db.get(id);
     if (!order || actor.workspaceId !== workspaceId || order.workspaceId !== workspaceId)
       throw appError("ORDER_NOT_FOUND", "Order not found in this workspace.");
     const corrected = correctionOf(order, changes);
     if (!corrected) return null;
-    if (corrected.totalCents && corrected.totalCents.to > order.maxCents && actor.role !== "owner")
+    if (
+      corrected.totalCents && corrected.totalCents.to > order.maxCents &&
+      !roleAtLeast(actor.role, PERMISSIONS.orders.reconcile)
+    )
       throw appError(
         "OVER_LIMIT",
         `That's over the $${(order.maxCents / 100).toFixed(2)} limit, so only an owner can save it.`,

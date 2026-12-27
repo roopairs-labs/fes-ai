@@ -7,12 +7,10 @@ import { IconLogin2, IconLogout } from "@tabler/icons-react";
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useSavedText } from "@/lib/saved-text";
+import { useSignOut } from "@/lib/team-context";
 import { showToast } from "@/lib/toasts";
-import { useLogOut } from "@/lib/use-log-out";
-import { SaveMark, SaveProblem } from "./save-status";
+import { SavedNameRow } from "./saved-name-row";
 import { SettingsCard, SettingsHeader, SettingsRow } from "./settings-rows";
 
 const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -23,58 +21,15 @@ function clerkErrorMessage(err: unknown, fallback: string): string {
   return first?.longMessage ?? first?.message ?? fallback;
 }
 
-function NameRow({
-  id,
-  label,
-  autoComplete,
-  stored,
-  save,
-}: {
-  id: string;
-  label: string;
-  autoComplete: string;
-  stored: string;
-  save: (name: string) => Promise<unknown>;
-}) {
-  const box = useSavedText({
-    id,
-    stored,
-    save,
-    problem: "Couldn't save your name.",
-    explain: clerkErrorMessage,
-  });
-  return (
-    <SettingsRow
-      title={label}
-      control={
-        <div className="relative">
-          <Input
-            value={box.value}
-            onChange={(event) => {
-              box.type(event.target.value);
-              /* Autofill writes both names while the cursor is in one. */
-              if (event.target !== document.activeElement) void box.leave();
-            }}
-            onBlur={box.blur}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
-            }}
-            autoComplete={autoComplete}
-            aria-label={label}
-            className="w-44 pr-8"
-          />
-          <SaveMark status={box.status} />
-        </div>
-      }
-    >
-      {box.problem && <SaveProblem box={box} />}
-    </SettingsRow>
-  );
-}
+/** What saving either name has in common. */
+const NAME = {
+  problem: "Couldn't save your name.",
+  explain: clerkErrorMessage,
+};
 
 export function AccountSection() {
   const clerk = useClerk();
-  const logOut = useLogOut();
+  const signOut = useSignOut();
   const { user, isLoaded } = useUser();
   const [authOpen, setAuthOpen] = useState(false);
 
@@ -192,14 +147,16 @@ export function AccountSection() {
                 {uploadingPhoto ? "Uploading…" : "Change"}
               </Button>
             </div>
-            <NameRow
+            <SavedNameRow
+              {...NAME}
               id={`${user.id}:first-name`}
               label="First name"
               autoComplete="given-name"
               stored={user.firstName ?? ""}
               save={(firstName) => user.update({ firstName })}
             />
-            <NameRow
+            <SavedNameRow
+              {...NAME}
               id={`${user.id}:last-name`}
               label="Last name"
               autoComplete="family-name"
@@ -234,7 +191,7 @@ export function AccountSection() {
               title="Log out"
               description="Log out of FES AI on this device."
               control={
-                <Button variant="destructive" onClick={logOut}>
+                <Button variant="destructive" onClick={signOut}>
                   <IconLogout size={16} />
                   Log out
                 </Button>

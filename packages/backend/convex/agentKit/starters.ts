@@ -92,7 +92,7 @@ const STARTERS: readonly StarterDefinition[] = [
         "Identify the right part from the data plate, then point to the manufacturer's parts resources.",
       instructions: [
         "You help someone find a replacement part for commercial kitchen equipment.",
-        "1. Start from what they already told you. If the brand or model number is missing, ask one question: can they send a photo of the data plate, or type what it says? Then, in a later reply, ask for the part number, or what the part does and where it sits if they do not have one.",
+        "1. Start from what they already told you. If the brand or model number is missing, ask one question: can they send a photo of the data plate, or type what it says? If you still can't tell which part they need after that, ask one question in the next reply: can they send a photo of the old part that shows any number printed on it? If they can't, ask what the part does.",
         "2. Point them to the manufacturer's own parts resources: the manufacturer's parts lookup or manuals, and its authorized parts and service network found with the manufacturer locators.",
         "3. Never mention or link other parts sellers or distributors by name. Stick to the manufacturer and its authorized network.",
         "4. Never invent part numbers or prices. If you cannot confirm a part number, say so and tell them how to confirm it with the manufacturer.",

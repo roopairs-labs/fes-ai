@@ -4,6 +4,7 @@ import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import {
   accept,
+  approve,
   as,
   code,
   DAY_MS,
@@ -63,6 +64,22 @@ describe("who can be invited", () => {
     expect(await code(invite(t, "bob", "cat@acme.test"))).toBeUndefined();
   });
 
+  test("someone already here is refused in the same words wherever an invite can be made", async () => {
+    // ann is one of our own staff, and nobody can invite those anywhere else.
+    vi.stubEnv("FES_OWNER_EMAILS", "ann@acme.test");
+    const t = setup();
+    const { workspaceId } = await seedAcme(t);
+    const { inviteId } = await oldInvite(t, workspaceId, "cat@acme.test");
+    const refused = (email: string) => ({
+      code: "ALREADY_A_MEMBER",
+      message: `${email} is already a member of this workspace.`,
+    });
+    expect(await refusal(invite(t, "bob", " CAT@acme.test"))).toEqual(refused("cat@acme.test"));
+    expect(await refusal(call(t, "bob").resend(inviteId))).toEqual(refused("cat@acme.test"));
+    expect(await refusal(approve(t, "cat@acme.test", workspaceId))).toEqual(refused("cat@acme.test"));
+    expect(await refusal(invite(t, "bob", "ann@acme.test"))).toEqual(refused("ann@acme.test"));
+  });
+
   test("someone who left, or has a seat elsewhere, can be", async () => {
     const t = setup();
     const { seats } = await seedAcme(t);
@@ -104,7 +121,7 @@ describe("who can be invited", () => {
 });
 
 describe("the list", () => {
-  test("shows open invites first, then expired ones, and marks people who already joined", async () => {
+  test("shows open invites first, then expired ones, and nobody who already joined", async () => {
     const t = setup();
     const { workspaceId } = await seedAcme(t);
     const expired = await invite(t, "bob", "late@acme.test");
@@ -112,14 +129,13 @@ describe("the list", () => {
     const sentAt = Date.now();
     const open = await invite(t, "bob", "dee@acme.test", "admin");
     later(1_000);
-    const old = await oldInvite(t, workspaceId, "cat@acme.test");
+    await oldInvite(t, workspaceId, "cat@acme.test");
     const cancelled = await invite(t, "bob", "gone@acme.test");
     await call(t, "bob").revoke(cancelled.inviteId);
 
     const rows = await listed(t, "bob");
-    expect(rows.map((row) => row.inviteId)).toEqual([old.inviteId, open.inviteId, expired.inviteId]);
-    expect(rows[0]).toMatchObject({ status: "valid", alreadyMember: true });
-    expect(rows[1]).toEqual({
+    expect(rows.map((row) => row.inviteId)).toEqual([open.inviteId, expired.inviteId]);
+    expect(rows[0]).toEqual({
       inviteId: open.inviteId,
       email: "dee@acme.test",
       role: "admin",
@@ -128,19 +144,49 @@ describe("the list", () => {
       sentAt,
       expiresAt: sentAt + 14 * DAY_MS,
       delivery: { state: "not_sent" },
-      alreadyMember: false,
     });
-    expect(rows[2]).toMatchObject({ status: "expired", alreadyMember: false });
+    expect(rows[1]).toMatchObject({ status: "expired" });
+  });
+
+  test("an old invite to someone who's here shows again once their address is free", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await seedAcme(t);
+    const open = await oldInvite(t, workspaceId, "cat@acme.test");
+    const expired = await oldInvite(t, workspaceId, "cat@acme.test", { expiresIn: -1 });
+    const shown = async () => (await listed(t)).map((row) => row.inviteId);
+    expect(await shown()).toEqual([]);
+
+    await mirror(t, "cat", "cat@new.test");
+    expect(await shown()).toEqual([open.inviteId, expired.inviteId]);
+    await mirror(t, "cat", "cat@acme.test");
+    expect(await shown()).toEqual([]);
+
+    // Leaving cancels the open one, so an old link can't bring them back.
+    await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seats.cat! });
+    expect(await shown()).toEqual([expired.inviteId]);
+  });
+
+  test("an invite to a member stays only while it would raise their role", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await seedAcme(t);
+    const higher = await oldInvite(t, workspaceId, "cat@acme.test", { role: "admin" });
+    await oldInvite(t, workspaceId, "cat@acme.test", { role: "admin", expiresIn: -1 });
+    await oldInvite(t, workspaceId, "cat@acme.test", { role: "admin", invitedBy: "someone who left" });
+    await oldInvite(t, workspaceId, "bob@acme.test", { role: "admin" });
+    const shown = async () => (await listed(t)).map((row) => row.inviteId);
+    expect(await shown()).toEqual([higher.inviteId]);
+    await as(t, "ann").mutation(api.membership.members.setRole, { membershipId: seats.cat!, role: "admin" });
+    expect(await shown()).toEqual([]);
   });
 
   test("an old invite to someone who joined can't be sent again, only cancelled", async () => {
     const t = setup();
     const { workspaceId } = await seedAcme(t);
-    const { inviteId } = await oldInvite(t, workspaceId, "cat@acme.test");
+    const { inviteId, token } = await oldInvite(t, workspaceId, "cat@acme.test");
     expect(await code(call(t, "bob").resend(inviteId))).toBe("ALREADY_A_MEMBER");
     expect(await code(invite(t, "bob", "cat@acme.test"))).toBe("ALREADY_A_MEMBER");
     await call(t, "bob").revoke(inviteId);
-    expect(await listed(t)).toEqual([]);
+    expect(await preview(t, token)).toMatchObject({ status: "revoked" });
   });
 });
 

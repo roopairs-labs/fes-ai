@@ -26,8 +26,14 @@ import { toContentParts } from "./inference/attachments";
 import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
+import { createFireGuard, fireReply } from "./inference/fireGuard";
 import { createPlainDashes } from "./inference/plainDashes";
-import { errorForLog, providerStreamError } from "./inference/turnErrors";
+import {
+  endedCutShort,
+  errorForLog,
+  providerStreamError,
+  ReplyCutShortError,
+} from "./inference/turnErrors";
 import { createTurnUsageMeter } from "./inference/turnUsage";
 import { buildLockedSystemPrompt } from "./prompts";
 import { recordCharge, sendCharge } from "./usageLedger";
@@ -116,6 +122,9 @@ const ACCESS_POLL_INTERVAL_MS = 5_000;
 /** The turn's ceiling. With no tool loop to run away, this only ever catches
  *  a provider that has stopped talking mid-reply. */
 const TURN_TIMEOUT_MS = 5 * 60_000;
+
+/** What a tab with no text to keep shows. */
+const CUT_SHORT_MESSAGE = "FES AI couldn't finish this reply. Try again.";
 
 /* ---- the wire protocol ---------------------------------------------- */
 
@@ -387,6 +396,17 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     return withCors(new Response(line(event), { status: 409 }));
   }
 
+  // Smoke or fire gets our own words and no model, ahead of the key and plan
+  // checks below. The tab seals them like any other reply.
+  const emergency = fireReply(messages.at(-1)?.content ?? "");
+  if (emergency) {
+    const events: TurnEvent[] = [
+      { t: "delta", v: emergency },
+      { t: "done", outputTokens: 0, durationMs: 0 },
+    ];
+    return withCors(new Response(events.map(line).join(""), { status: 200 }));
+  }
+
   // Anything that stops the turn before it starts settles the message row
   // too, so the thread never sits shimmering at a reply that will never come.
   const fail = async (message: string, status: number) => {
@@ -410,7 +430,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   const customerId = identity.subject;
   const autumn = createBillingClient();
   const [promotion, customer] = await Promise.all([
-    ctx.runQuery(internal.admin.getActiveMultiplierInternal, {}),
+    autumn ? ctx.runQuery(internal.admin.getActiveMultiplierInternal, {}) : null,
     autumn ? fetchBillingCustomer({ autumn, customerId }) : null,
   ]);
   const { isPaid, isPlatinum } = !autumn
@@ -562,21 +582,25 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
 
   const runTurn = async () => {
     const abort = new AbortController();
+    // Only once: in Convex a second abort ends the whole action.
+    const cancelRequest = (reason?: unknown) => {
+      if (!abort.signal.aborted) abort.abort(reason);
+    };
     let accessEnded = false;
     let clientGone = false;
     onTurnAccessEnded = () => {
       accessEnded = true;
       log(turnSettled ? "turn_settled" : "access_ended");
-      abort.abort(new AccessEndedError());
+      cancelRequest(new AccessEndedError());
     };
     onClientGone = () => {
       if (clientGone) return;
       clientGone = true;
       log("client_gone");
-      abort.abort();
+      cancelRequest();
     };
     if (access.denied) onTurnAccessEnded();
-    const deadline = setTimeout(() => abort.abort(), TURN_TIMEOUT_MS);
+    const deadline = setTimeout(() => cancelRequest(), TURN_TIMEOUT_MS);
     const beat = setInterval(() => {
       // A provider that has gone quiet sends no parts to poll on, so the
       // beat re-reads access too.
@@ -615,6 +639,15 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
 
       log("stream_opened", { thinking });
       const plainDashes = createPlainDashes();
+      // Whether the model quit before saying its answer was done.
+      let cutShort = false;
+      const said = messages.flatMap(({ role, content }) => (role === "user" ? [content] : []));
+      const replyGuard = createFireGuard(said);
+      const thoughtGuard = createFireGuard(said, { silent: true });
+      /** Sends what a guard still holds, when no more of that text comes for now. */
+      const emitWaiting = async (t: "delta" | "reasoning", v: string) => {
+        if (v) await emit({ t, v });
+      };
       for await (const part of result.fullStream) {
         if (accessEnded) throw new AccessEndedError();
         if (Date.now() - lastAccessPollAt >= ACCESS_POLL_INTERVAL_MS) {
@@ -625,25 +658,39 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
           case "finish-step":
             // The only place a per-request price is ever visible.
             meter.recordStep(part);
+            cutShort = endedCutShort(part);
             // Step boundary: re-read access before anything else goes out.
             lastAccessPollAt = Date.now();
             if (!(await access.allowed())) throw new AccessEndedError();
             break;
           case "reasoning-delta":
-            if (thinking) await emit({ t: "reasoning", v: part.text });
+            // Goes out even when the guard holds it all back: the tab gives up
+            // on a turn it hasn't heard from in a while.
+            if (thinking) await emit({ t: "reasoning", v: thoughtGuard.push(part.text) });
+            break;
+          case "reasoning-end":
+            await emitWaiting("reasoning", thoughtGuard.end());
             break;
           case "text-delta":
             produced = true;
-            await emit({ t: "delta", v: plainDashes(part.text) });
+            await emit({ t: "delta", v: replyGuard.push(plainDashes(part.text)) });
             break;
           case "error":
             throw providerStreamError(part.error);
+          case "abort":
+            // Silent until the turn's time limit.
+            cutShort = true;
+            break;
           default:
             break;
         }
       }
 
       if (accessEnded || access.denied) throw new AccessEndedError();
+      await emitWaiting("reasoning", thoughtGuard.end());
+      await emitWaiting("delta", replyGuard.end());
+      // Half an answer isn't a finished one, and neither is an empty one.
+      if (cutShort || !produced) throw new ReplyCutShortError();
       log("stream_finished", {
         produced,
         durationMs: Date.now() - startedAt,
@@ -702,9 +749,11 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
           ? modelKeySentinel(keyProblem)
           : abort.signal.aborted
             ? "This reply took too much time. FES AI stopped it."
-            : error instanceof Error
-              ? error.message
-              : "The model stopped.",
+            : error instanceof ReplyCutShortError
+              ? CUT_SHORT_MESSAGE
+              : error instanceof Error
+                ? error.message
+                : "The model stopped.",
       };
     } finally {
       clearTimeout(deadline);

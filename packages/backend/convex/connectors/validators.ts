@@ -17,6 +17,18 @@ export const connectorStatusValidator = v.union(
 );
 export type ConnectorStatus = Infer<typeof connectorStatusValidator>;
 
+/** What one person can ask Composio for, each counted on its own (quota.ts). */
+export const connectorRequestValidator = v.union(
+  v.literal("search"),
+  // Start a sign-in, finish one, or open the page it came back to once more.
+  v.literal("connect"),
+  v.literal("finish"),
+  v.literal("revisit"),
+  // Settings asking again for the names and logos on our list.
+  v.literal("refresh"),
+);
+export type ConnectorRequest = Infer<typeof connectorRequestValidator>;
+
 /** One in-flight hosted sign-in, on the row of the user who started it. The
  * callback must match all of it, and only once: `usedAt` marks the first
  * callback that presented the id. */

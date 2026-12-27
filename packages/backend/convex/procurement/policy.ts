@@ -1,6 +1,7 @@
 import { ConvexError, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../membership/guard";
+import { PERMISSIONS, roleAtLeast, type Role } from "../membership/permissions";
 import type { corrections, transitionEvent } from "./tables";
 
 type Order = Doc<"purchaseOrders">;
@@ -19,16 +20,21 @@ const transitions = {
   deliver: { from: ["ordered", "shipped"], to: "delivered" },
 } satisfies Record<Event, { from: Order["status"][]; to: Order["status"] }>;
 
+/** Still waiting for approval, being bought or on its way. */
+export function isOpen({ status }: Order): boolean {
+  return status === "requested" || status === "approved" || status === "ordered" || status === "shipped";
+}
+
 export function nextStatus(
   order: Order,
   event: Event,
-  actor: { userId: string; canApprove: boolean },
+  actor: { userId: string; role: Role },
 ) {
   const selfCancel =
     event === "cancel" &&
     order.status === "requested" &&
     order.requestedBy === actor.userId;
-  if (!actor.canApprove && !selfCancel)
+  if (!roleAtLeast(actor.role, PERMISSIONS.orders[selfCancel ? "cancelOwnRequest" : event]))
     throw new ConvexError("Only a workspace owner or admin can do that.");
   if (order.status === "approved" && actor.userId !== order.buyerId) {
     throw new ConvexError(

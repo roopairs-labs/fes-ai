@@ -264,7 +264,7 @@ describe("connect start", () => {
       ),
     );
     await expect(t.withIdentity(alice).action(api.connectors.flow.connect, { toolkit: "gmail" })).rejects.toThrow(
-      "Couldn't reach Composio. Try again in a moment.",
+      "The connection service didn't answer. Try again in a moment.",
     );
   });
 
@@ -1454,6 +1454,17 @@ describe("callback identity verifier", () => {
     expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_1" });
   });
 
+  test("a finished link that's opened again says so, and the connection stays", async () => {
+    const t = convexTest(schema, modules);
+    const { serverId } = await startGmail(t);
+    const finish = () => t.withIdentity(alice).action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "su_1" });
+    await finish();
+    const connected = await t.run((ctx) => ctx.db.get(serverId));
+
+    await expect(finish()).rejects.toThrow("This sign-in already finished or was cancelled. Check the connection in Integrations.");
+    expect(await t.run((ctx) => ctx.db.get(serverId))).toEqual(connected);
+  });
+
   test("someone else finishing the link can't attach their account", async () => {
     const t = convexTest(schema, modules);
     const { serverId } = await startGmail(t);
@@ -1470,7 +1481,7 @@ describe("callback identity verifier", () => {
     const res = await t.fetch(
       callbackUrl({ server: serverId, attempt: install!.attempt!.id, connected_account_id: "ca_1" }),
     );
-    expect(await res.text()).toContain('"ok":false');
+    expect(res.headers.get("Location")).toContain("/connectors/verify#flow=connector&");
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({ status: "pending" });
   });

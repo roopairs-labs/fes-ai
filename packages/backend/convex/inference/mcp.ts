@@ -713,6 +713,20 @@ function failureForModel(
   return `${frameIntegrationData(integration, details)}\n${guidance}`;
 }
 
+/** A tool list that couldn't be read, as the answer to a call that needed it.
+ *  Our advice for a failed request says it may have done something, and this
+ *  call was never sent. */
+function callNotSent(failure: McpFailureDiagnostic): McpFailureDiagnostic {
+  return createMcpFailureDiagnostic({
+    ...failure,
+    retrySafe: !isAuthFailure(failure),
+    retryGuidance: isAuthFailure(failure)
+      ? "Reconnect the integration or fix its permissions before retrying; no provider action was sent."
+      : "Retry once the integration is reachable; no provider action was sent.",
+    retryAfterSeconds: failure.retry.afterSeconds,
+  });
+}
+
 /** Whether a tool name belongs to the MCP gateway (both tools share the prefix). */
 export function isMcpToolName(name: string): boolean {
   return name.startsWith("mcp_");
@@ -768,6 +782,8 @@ export function createMcpGatewayTools({
   /** Persist a connection outcome for the settings UI ("Connected" / lastError). */
   onServerResult?: (info: {
     id?: string;
+    /** The server's settings in this turn, which may have been edited since. */
+    revision?: string;
     ok: boolean;
     error?: string;
     /** The server rejected our credential — the row needs a reconnect. */
@@ -790,21 +806,56 @@ export function createMcpGatewayTools({
   ) => Promise<{ server: string; toolLines: string[] } | null>;
 } {
   const dispatchAllowed = async () => (beforeDispatch ? await beforeDispatch() : true);
+  const keyOf = (server: McpServerConfig) => server.id ?? server.name;
+
+  // The servers this turn already saved as working.
+  const working = new Set<string>();
+
+  /** Saves that a server works, or why it doesn't. */
+  const saveServerResult = async (
+    server: McpServerConfig,
+    failure?: McpFailureDiagnostic,
+  ) => {
+    const key = keyOf(server);
+    if (failure) working.delete(key);
+    else if (working.has(key)) return;
+    else working.add(key);
+    await onServerResult?.({
+      id: server.id,
+      revision: server.revision,
+      ok: !failure,
+      ...(failure
+        ? {
+            error: formatMcpFailureDiagnostic(failure),
+            authExpired: isAuthFailure(failure),
+          }
+        : {}),
+    });
+  };
 
   // One tools/list per server per turn: list → call → list again reuses it.
   // Failed listings are evicted so a retry actually retries.
   const listings = new Map<string, Promise<McpToolDef[]>>();
 
   const listServerTools = (server: McpServerConfig) => {
-    const key = server.id ?? server.name;
+    const key = keyOf(server);
     const existing = listings.get(key);
     if (existing) return existing;
     const listing = mcpListTools(server.url, server.headers, {
       beforeRequest: dispatchAllowed,
       ...(signal ? { signal } : {}),
+    }).catch(async (error: unknown) => {
+      listings.delete(key);
+      // Access that ended and a stopped turn aren't the server's fault.
+      if (isAccessDenial(error) || error instanceof McpAbortedError) throw error;
+      const failure = withMcpIntegration(
+        diagnosticFromThrownError("tools/list", error),
+        server.name,
+      );
+      await saveServerResult(server, failure);
+      throw new McpFailureError(failure);
     });
     listings.set(key, listing);
-    listing.catch(() => listings.delete(key));
     return listing;
   };
 
@@ -898,7 +949,7 @@ export function createMcpGatewayTools({
       if (!(await dispatchAllowed())) return ACCESS_ENDED_TOOL_RESULT;
       try {
         const defs = await listServerTools(server);
-        await onServerResult?.({ id: server.id, ok: true });
+        await saveServerResult(server);
         await onToolsListed({ server: server.name, toolCount: defs.length });
         await onToolsListResult({ server: server.name, ok: true });
         if (defs.length === 0) {
@@ -917,17 +968,10 @@ export function createMcpGatewayTools({
           diagnosticFromThrownError("tools/list", error),
           server.name,
         );
-        const message = formatMcpFailureDiagnostic(diagnostic);
         await onToolsListResult({
           server: server.name,
           ok: false,
-          error: message,
-        });
-        await onServerResult?.({
-          id: server.id,
-          ok: false,
-          error: message,
-          authExpired: isAuthFailure(diagnostic),
+          error: formatMcpFailureDiagnostic(diagnostic),
         });
         return `Couldn't reach ${server.name}:\n${failureForModel(server.name, diagnostic)}`;
       }
@@ -1029,17 +1073,14 @@ export function createMcpGatewayTools({
       } catch (error) {
         if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
         if (error instanceof McpAbortedError) return MCP_CANCELLED_TOOL_RESULT;
-        return fail(
-          server.name,
-          createMcpFailureDiagnostic({
-            operation: toolName,
-            code: "TOOL_LIST_UNAVAILABLE",
-            reason: `Couldn't confirm that ${server.name} offers "${toolName}", so it was not run.`,
-            retryGuidance:
-              "Retry once the integration is reachable; no provider action was sent.",
-            requestWasSent: false,
-          }),
+        const failure = callNotSent(
+          withMcpIntegration(
+            diagnosticFromThrownError("tools/list", error),
+            server.name,
+          ),
         );
+        await fail(server.name, failure);
+        return `Couldn't read the list of tools from ${server.name}, so the call was not made:\n${failureForModel(server.name, failure)}`;
       }
       if (!def) {
         return fail(
@@ -1105,13 +1146,9 @@ export function createMcpGatewayTools({
           },
         );
         await settle?.({ ok: !result.isError });
-        if (result.failure && isAuthFailure(result.failure)) {
-          await onServerResult?.({
-            id: server.id,
-            ok: false,
-            error: result.text,
-            authExpired: true,
-          });
+        // A tool that only turned this call down says nothing about the server.
+        if (!result.failure || isAuthFailure(result.failure)) {
+          await saveServerResult(server, result.failure);
         }
         await onToolResult({
           server: server.name,
@@ -1161,19 +1198,13 @@ export function createMcpGatewayTools({
           diagnosticFromThrownError(toolName, error),
           server.name,
         );
-        const message = formatMcpFailureDiagnostic(diagnostic);
         // Sent with no answer: the server may have acted.
         await settle?.(
           error instanceof McpDeliveryUnknownError
             ? { ok: false, delivery: "unknown" }
             : { ok: false },
         );
-        await onServerResult?.({
-          id: server.id,
-          ok: false,
-          error: message,
-          authExpired: isAuthFailure(diagnostic),
-        });
+        await saveServerResult(server, diagnostic);
         await fail(server.name, diagnostic);
         return failureForModel(server.name, diagnostic);
       }
@@ -1204,26 +1235,14 @@ export function createMcpGatewayTools({
     if (!(await dispatchAllowed())) return null;
     try {
       const defs = await listServerTools(server);
-      await onServerResult?.({ id: server.id, ok: true });
+      await saveServerResult(server);
       await onToolsListed({ server: server.name, toolCount: defs.length });
       if (defs.length === 0) return null;
       return {
         server: server.name,
         toolLines: listingLines(defs),
       };
-    } catch (error) {
-      if (isAccessDenial(error) || error instanceof McpAbortedError) return null;
-      const diagnostic = withMcpIntegration(
-        diagnosticFromThrownError("tools/list", error),
-        server.name,
-      );
-      const message = formatMcpFailureDiagnostic(diagnostic);
-      await onServerResult?.({
-        id: server.id,
-        ok: false,
-        error: message,
-        authExpired: isAuthFailure(diagnostic),
-      });
+    } catch {
       return null;
     }
   };

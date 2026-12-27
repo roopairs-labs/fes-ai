@@ -1,5 +1,6 @@
 "use client";
 
+import type { ComponentProps } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { stepMotion } from "./bits";
@@ -15,19 +16,18 @@ export function AuthPanels({
   onModeChange,
   onDone,
   invitedEmail,
+  makeAccount,
   onCreated,
 }: {
   mode: AuthMode;
   onModeChange: (mode: AuthMode) => void;
   onDone: () => void;
-  invitedEmail?: string;
-  onCreated?: (userId: string) => void;
-}) {
+} & Pick<ComponentProps<typeof SignUpPanel>, "invitedEmail" | "makeAccount" | "onCreated">) {
   return (
     <AnimatePresence mode="wait" initial={false}>
       {mode === "sign-in" ? (
         <motion.div key="sign-in" {...stepMotion}>
-          <SignInPanel onSwitch={() => onModeChange("sign-up")} onDone={onDone} />
+          <SignInPanel onSwitch={() => onModeChange("sign-up")} onDone={onDone} invitedEmail={invitedEmail} />
         </motion.div>
       ) : (
         <motion.div key="sign-up" {...stepMotion}>
@@ -35,6 +35,7 @@ export function AuthPanels({
             onSwitch={() => onModeChange("sign-in")}
             onDone={onDone}
             invitedEmail={invitedEmail}
+            makeAccount={makeAccount}
             onCreated={onCreated}
           />
         </motion.div>

@@ -39,6 +39,12 @@ export class ReplyCutShortError extends Error {
   }
 }
 
+/** Whether a step ended without the model saying it was done. OpenRouter gives
+ *  every finished answer a reason of its own. */
+export function endedCutShort(step: { finishReason: string; rawFinishReason?: string }): boolean {
+  return step.finishReason === "other" && (step.rawFinishReason ?? "error") === "error";
+}
+
 /** What an `error` stream part throws: an Error as it came (judged by its
  *  name below), the provider's own data as a ProviderStreamError. */
 export function providerStreamError(raw: unknown): Error {
