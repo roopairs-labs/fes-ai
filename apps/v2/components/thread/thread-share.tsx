@@ -24,14 +24,14 @@ import {
 import { threadSharePath, threadShareUrl } from "@/lib/share";
 import { useTeamAccess } from "@/lib/team-context";
 import { useThreadActions, useThreadSummary } from "@/lib/threads";
-import { runMutation as run, showToast } from "@/lib/toasts";
+import { showToast } from "@/lib/toasts";
 import { TOOLBAR_PILL_CLASS } from "./toolbar-pill";
 
 /* The thread share control: one pill that reads "Share" until a public
    link exists, then "Shared". The popover holds both faces — an explainer
    with a create button, and the manage view (link, copy, open, revoke).
-   Revoking confirms first; the link dies immediately and re-sharing mints
-   a fresh token.
+   Revoking confirms first; the control says "Shared" until the server has
+   turned the link off, and re-sharing mints a fresh token.
 
    The freshly-minted token rides in local state until the thread list
    query echoes it back, so the manage view never flickers empty. Keyed by
@@ -52,6 +52,7 @@ export function ThreadShare({ threadId }: { threadId: string }) {
   const [creating, setCreating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmingStop, setConfirmingStop] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
 
   const shareId = thread?.shareId ?? localShareId;
@@ -77,15 +78,21 @@ export function ThreadShare({ threadId }: { threadId: string }) {
         setTimeout(() => setCopied(false), COPY_FLASH_MS);
       })
       .catch(() => {
-        /* Clipboard may be blocked (insecure context); the visible URL is
-           still there to select by hand. */
+        showToast("Copying is blocked. Select the link instead.");
       });
   };
 
-  const stopSharing = () => {
-    setLocalShareId(null);
-    run(unshare(threadId as Id<"threads">));
-    showToast("Sharing stopped. That link won't work anymore.");
+  const stopSharing = async () => {
+    setStopping(true);
+    try {
+      await unshare(threadId as Id<"threads">);
+      setLocalShareId(null);
+      showToast("Sharing stopped. The link no longer works.");
+    } catch {
+      showToast("Couldn't stop sharing. The link still works.");
+    } finally {
+      setStopping(false);
+    }
   };
 
   return (
@@ -95,7 +102,9 @@ export function ThreadShare({ threadId }: { threadId: string }) {
           aria-label={shared ? "Manage the share link" : "Share this conversation"}
           className={TOOLBAR_PILL_CLASS}
         >
-          {shared ? (
+          {stopping ? (
+            <IconLoader2 size={15} stroke={2} className="animate-spin" />
+          ) : shared ? (
             <IconLink size={15} stroke={2} />
           ) : (
             <IconShare2 size={15} stroke={2} />
@@ -176,6 +185,7 @@ export function ThreadShare({ threadId }: { threadId: string }) {
                 <Button
                   variant="destructive"
                   size="sm"
+                  disabled={stopping}
                   onClick={() => setConfirmingStop(true)}
                 >
                   Stop sharing

@@ -11,6 +11,7 @@ import {
   IconRobotFace,
   IconSearch,
   IconUsersGroup,
+  type Icon,
 } from "@tabler/icons-react";
 
 import { useIncognitoState } from "@/lib/incognito";
@@ -20,6 +21,7 @@ import {
   SIDEBAR_MIN_WIDTH,
   useSidebar,
 } from "@/lib/sidebar";
+import { MODULE_KEYS, MODULES, type ModuleKey } from "@/lib/module-preferences";
 import { useNavModules } from "@/lib/module-preferences-data";
 import { useView } from "@/lib/view";
 import { DialogTrigger } from "@/components/ui/dialog";
@@ -102,9 +104,13 @@ export function Sidebar() {
     openRequests,
   } = useView();
   /* Team beta rows: only for people on a team (or the platform admin, who
-     decides access requests from the Team page). Orders and Requests also
-     follow the member's module choice; until they make one, both show. */
+     decides access requests from the Team page). Module rows also follow the
+     member's choice; until they make one, every module they may use shows. */
   const nav = useNavModules();
+  const moduleRows: Record<ModuleKey, { icon: Icon; active: boolean; onClick: () => void }> = {
+    orders: { icon: IconPackage, active: ordersOpen, onClick: openOrders },
+    requests: { icon: IconClipboardList, active: requestsOpen, onClick: openRequests },
+  };
   /* Incognito tucks the whole rail away: width glides to a slim gutter
      (so the main pane keeps its 8px inset) while the contents fade, and
      `invisible` lands at the curve's end to drop it from the tab order.
@@ -210,24 +216,14 @@ export function Sidebar() {
                 onClick={openAgents}
                 className={nav.team ? "before:-top-px before:-bottom-px" : "before:-top-px before:-bottom-1"}
               />
-              {nav.orders && (
+              {MODULE_KEYS.filter((module) => nav[module]).map((module) => (
                 <SidebarRow
-                  icon={IconPackage}
-                  label="Orders"
-                  active={ordersOpen}
-                  onClick={openOrders}
+                  key={module}
+                  {...moduleRows[module]}
+                  label={MODULES[module].label}
                   className="before:-top-px before:-bottom-px"
                 />
-              )}
-              {nav.requests && (
-                <SidebarRow
-                  icon={IconClipboardList}
-                  label="Requests"
-                  active={requestsOpen}
-                  onClick={openRequests}
-                  className="before:-top-px before:-bottom-px"
-                />
-              )}
+              ))}
               {nav.team && (
                 <SidebarRow
                   icon={IconUsersGroup}
