@@ -1,7 +1,8 @@
 # Facility software: official MCP endpoints and auth
 
-Checked 23 Dec 2026. Backs the "Facility software" presets in
-`apps/v2/lib/facility-software.ts` (Settings > Integrations).
+Checked 23 Dec 2026. Backs the "Facility software" entries in the integration
+registry, `packages/backend/convex/integrationRegistry/entries.ts` (Settings >
+Integrations).
 
 **How each row was checked.** An unauthenticated MCP `initialize` POST to the
 URL, then the discovery documents the server pointed at
@@ -42,11 +43,14 @@ same `resource` value, so no code change was needed.
 - **Needs a vendor allowlist entry for our callback host
   (`aromatic-swordfish-453.convex.site`), not a client ID:** Ecotrak, Square.
   Ask Ecotrak through its customer success team; Square has a request form
-  (we did not submit it). When either approves, change its preset to
-  `kind: "oauth"` with the URL above. If the Convex site host ever changes
-  (custom domain), the allowlist entries must change too.
+  (we did not submit it). When either approves, add its URL above as a custom
+  server and sign in once. If that works, make its registry entry
+  `status: "live"` with `connect: { kind: "oauth", url }`.
+  If the Convex site host ever changes (custom domain), the allowlist entries
+  must change too.
 - **Needs keys from the customer, no vendor step:** Limble.
-- **No official MCP:** ServiceChannel, UpKeep, Toast.
+- **No official MCP:** ServiceChannel, UpKeep, Toast. Composio's catalog doesn't
+  have them either (checked December 27, 2026).
 
 ## Limits worth knowing
 
