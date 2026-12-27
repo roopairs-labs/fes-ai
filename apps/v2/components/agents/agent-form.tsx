@@ -13,6 +13,7 @@ import {
 import { ChoiceCapsules } from "@/components/settings/choice-capsules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { offeredGrants, type AgentInput } from "@/lib/agents";
 import { useCustomSkills } from "@/lib/custom-skills";
@@ -112,10 +113,12 @@ export function AgentForm({
   const { skills: customSkills } = useCustomSkills();
   const { search: searchOn } = useDeploymentFeatures();
 
+  /* Until a list arrives, the names the agent already has stand as they are:
+     nothing can be called missing yet. */
   const integrationOptions = useMemo(
     () =>
       withSaved(
-        (servers ?? []).map((server) => server.name),
+        servers?.map((server) => server.name) ?? draft.tools.integrations,
         draft.tools.integrations,
       ),
     [servers, draft.tools.integrations],
@@ -123,10 +126,9 @@ export function AgentForm({
   const skillOptions = useMemo(
     () =>
       withSaved(
-        [
-          ...(installedSkills ?? []).map((skill) => skill.name),
-          ...(customSkills ?? []).map((skill) => skill.name),
-        ],
+        installedSkills && customSkills
+          ? [...installedSkills, ...customSkills].map((skill) => skill.name)
+          : draft.skills,
         draft.skills,
       ),
     [installedSkills, customSkills, draft.skills],
@@ -244,6 +246,8 @@ export function AgentForm({
               })
             }
           />
+        ) : !servers ? (
+          <Skeleton className="h-8 w-28 rounded-full" />
         ) : (
           <p className="text-[12.5px] text-muted-foreground">
             No integrations connected yet. Add one from Integrations to let an
@@ -265,6 +269,8 @@ export function AgentForm({
               setDraft({ ...draft, skills: toggle(draft.skills, value) })
             }
           />
+        ) : !installedSkills || !customSkills ? (
+          <Skeleton className="h-8 w-28 rounded-full" />
         ) : (
           <p className="text-[12.5px] text-muted-foreground">
             No skills installed yet.
