@@ -1,6 +1,8 @@
 import { jsonSchema, tool } from "ai";
 
-import { frameData } from "./dataFrame";
+import { frameWebData } from "./dataFrame";
+
+export { frameWebData } from "./dataFrame";
 
 export type ExaCitation = {
   id?: string;
@@ -35,12 +37,6 @@ export type SearchSource = {
 const MAX_CITATIONS = 8;
 const MAX_CITATION_TEXT_CHARS = 2_000;
 const MAX_ANSWER_CHARS = 8_000;
-
-/** Web text (page bodies, Exa's synthesized answer, citation excerpts) is
- *  whatever a site chose to say. */
-export function frameWebData(tool: string, body: string): string {
-  return frameData("web_data", `tool="${tool}"`, "Text from the public web.", body);
-}
 
 function clampText(text: string, maxChars: number) {
   if (text.length <= maxChars) return text;

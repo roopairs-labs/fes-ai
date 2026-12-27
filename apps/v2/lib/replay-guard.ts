@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
-import posthog from "posthog-js";
+import type { PostHog } from "posthog-js";
+
+import { withPostHog } from "./posthog";
 
 /* Turning session replay off over surfaces that must never be recorded.
 
@@ -27,33 +29,21 @@ const holds = new Set<object>();
  *  when recording wasn't running in the first place. */
 let resumeOnRelease = false;
 
-function recordingIsRunning(): boolean {
-  try {
-    return posthog.__loaded === true && posthog.sessionRecordingStarted();
-  } catch {
-    return false;
-  }
-}
-
-function stop() {
-  resumeOnRelease = recordingIsRunning();
-  if (!resumeOnRelease) return;
-  try {
-    posthog.stopSessionRecording();
-  } catch {
-    // Analytics must never be the reason a surface fails to render. The
-    // masking in the markup is the backstop for exactly this.
-  }
+/** PostHog can arrive after a surface asked for this. By then the surface may
+ *  be gone, or another one may have stopped the recording already. */
+function stop(posthog: PostHog) {
+  if (holds.size === 0 || resumeOnRelease) return;
+  resumeOnRelease = posthog.sessionRecordingStarted();
+  /* If this fails, the masking in the markup is the backstop. */
+  if (resumeOnRelease) posthog.stopSessionRecording();
 }
 
 function resume() {
   if (!resumeOnRelease) return;
   resumeOnRelease = false;
-  try {
-    posthog.startSessionRecording();
-  } catch {
-    // Recording stays off for the rest of the session. The safe direction.
-  }
+  /* If this fails, recording stays off for the rest of the session. The safe
+     direction. */
+  withPostHog((posthog) => posthog.startSessionRecording());
 }
 
 /**
@@ -63,7 +53,7 @@ function resume() {
 export function suppressReplay(): () => void {
   const hold = {};
   holds.add(hold);
-  if (holds.size === 1) stop();
+  if (holds.size === 1) withPostHog(stop);
 
   let released = false;
   return () => {

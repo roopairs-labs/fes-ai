@@ -256,6 +256,11 @@ describe("an approved listing", () => {
     expect(acme.connection).toMatchObject({ status: "needs_reconnect", signIn: "oauth" });
   });
 
+  test("waits for the listings, so it doesn't show twice while the page loads", () => {
+    const { apps } = list({ store: null, installed: [installed()] });
+    expect(apps.some(({ name }) => name === "Acme Parts")).toBe(false);
+  });
+
   test("one failed call doesn't break it", () => {
     const acme = card("Acme Parts", { installed: [installed({ lastError: "Timed out" })] });
     expect(acme.connection).toMatchObject({ status: "connected", error: "Timed out" });

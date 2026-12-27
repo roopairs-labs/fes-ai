@@ -1,9 +1,9 @@
 import type { UserContent } from "ai";
 
-import { MCP_LIST_TOOLS_NAME } from "./mcp";
+import { MCP_LIST_TOOLS_NAME } from "./mcpToolListing";
 import type { Id } from "../_generated/dataModel";
 import { isFesPhaseKind } from "../fes/kinds";
-import { summarizeLocatorForModel } from "../fes/locator";
+import { summarizeLocatorForModel } from "../fes/locatorSummary";
 import { LOCATOR_TOOL_NAME, type LocatorResult } from "../fes/locatorTypes";
 import type { FesResult } from "../fes/schemas";
 import { summarizeForModel } from "../fes/summary";

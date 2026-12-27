@@ -134,6 +134,16 @@ describe("starting a sign-in", () => {
     await start();
   });
 
+  test("somebody else's connection is refused, and uses none of them", async () => {
+    const t = setup();
+    const { serverId } = await connect(t);
+    const reconnect = () => t.withIdentity(BEN).action(api.connectors.flow.reconnect, { serverId });
+    await times(20, () => expectNoneLeft(reconnect, "That connector isn't yours to connect."));
+
+    await times(12, () => connect(t, BEN));
+    await expectNoneLeft(() => connect(t, BEN), NO_TRIES_LEFT);
+  });
+
   test("an app that needs no sign-in is kept, and can be connected a minute later", async () => {
     const t = setup();
     const id = await storeApp(t, { noAuth: true });
