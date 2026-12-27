@@ -11,6 +11,7 @@ import {
   StepModalCloseButton,
   SuccessStep,
 } from "@/components/ui/step-modal";
+import { errorText } from "@/lib/integrations-data";
 import { ratePassword } from "@/lib/locked/crypto";
 import { useLockActions, useThreadLock } from "@/lib/locked/thread-lock";
 import {
@@ -70,11 +71,7 @@ export function ChangePasswordModal({
       setConfirmation("");
       setStep("done");
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "FES AI cannot change the password. Try again.",
-      );
+      setError(errorText(cause, "FES AI cannot change the password. Try again."));
     } finally {
       setBusy(false);
     }

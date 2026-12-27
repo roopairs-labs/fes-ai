@@ -2,11 +2,11 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useMutation } from "convex/react";
-import { ConvexError } from "convex/values";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { ThreadView } from "@/components/thread/thread-view";
+import { errorText } from "@/lib/integrations-data";
 import { useIsThreadOpen } from "@/lib/locked/keyring";
 import {
   type LockedEditSnapshot,
@@ -77,11 +77,7 @@ export const LockedThread = memo(function LockedThread({
       }
       void actions
         .retry(threadId, message, rendered)
-        .catch((error: unknown) =>
-          showToast(
-            error instanceof Error ? error.message : "FES AI cannot retry.",
-          ),
-        );
+        .catch((error: unknown) => showToast(errorText(error, "FES AI cannot retry.")));
     },
     [actions, threadId],
   );
@@ -114,15 +110,9 @@ export const LockedThread = memo(function LockedThread({
           opened as LockedEditSnapshot | undefined,
         );
       } catch (error) {
-        showToast(
-          // A refusal (chat changed in another tab, page out of date)
-          // carries its own words.
-          error instanceof ConvexError && typeof error.data === "string"
-            ? error.data
-            : error instanceof Error
-              ? error.message
-              : "FES AI cannot save the change.",
-        );
+        // A refusal (chat changed in another tab, page out of date) carries
+        // its own words.
+        showToast(errorText(error, "FES AI cannot save the change."));
         // Rejecting reopens the editor with the typed text (UserMessage).
         throw error;
       }
