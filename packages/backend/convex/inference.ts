@@ -26,6 +26,7 @@ import {
   historyEventsBlock,
   hydrateAttachmentUrls,
   messageContentForModel,
+  recentLookups,
   toContentParts,
   withHistoryEvents,
   type AttachmentStorage,
@@ -444,10 +445,11 @@ export const getRequestForStream = internalQuery({
       modelMessages.push({ role: "user", content });
     };
 
+    const lookups = recentLookups(hydratedHistory);
     let pendingEvents: string[] = [];
     for (const message of hydratedHistory) {
       if (message.role === "assistant") {
-        pendingEvents.push(...assistantHistoryEvents(message, { shareLinks }));
+        pendingEvents.push(...assistantHistoryEvents(message, { shareLinks, lookups }));
         const prose = message.content.trim();
         if (prose) modelMessages.push({ role: "assistant", content: prose });
         continue;
