@@ -87,6 +87,16 @@ describe("a workspace that lost its only owner", () => {
     expect(await picker(t)).toMatchObject([{ name: "Pair", hasOwner: false }, { name: "Solo", hasOwner: false, memberCount: 0 }]);
   });
 
+  test("lists its first 50 people, admins before members", async () => {
+    const t = setup();
+    const crowd = Array.from({ length: 50 }, (_, i): [string, "member"] => [`member${i}`, "member"]);
+    await seedWorkspace(t, "Acme", [["ann", "owner"], ...crowd, ["bob", "admin"]]);
+    await deleteAccount(t, "ann");
+    const [acme] = await listed(t);
+    expect(acme!.people).toHaveLength(50);
+    expect(acme!.people[0]).toMatchObject({ email: "bob@acme.test", role: "admin" });
+  });
+
   test("is found on whichever page it is", async () => {
     const t = setup();
     await seedWorkspace(t, "Oldest", [["ann", "owner"], ["bob", "admin"]]);
