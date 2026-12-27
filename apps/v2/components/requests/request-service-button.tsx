@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { threadIdFromPath } from "@/lib/team-access";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { useTeamMember } from "@/lib/team-context";
+import { draftFor, dropDraft, keepDraft } from "./request-drafts";
 import { forgetSave, saveFor, showingCard, subscribeToSaves, trackSave, type Save } from "./request-saves";
 import { RequestRecorded, RequestServiceForm, StillSaving, type RequestPrefill } from "./request-service-form";
 
@@ -244,10 +245,15 @@ function CardJob({
       company={company}
       prefill={prefill}
       defaultContactName={ownName}
+      draft={draftFor(card)}
       refused={job.refused}
       saving={saving}
       slow={slow}
-      onCancel={onClose}
+      onType={(fields) => keepDraft(card, fields)}
+      onCancel={() => {
+        if (!saving) dropDraft(card);
+        onClose();
+      }}
       onSubmit={async (value) => {
         if (window.location.pathname !== path) {
           onClose();
@@ -264,6 +270,7 @@ function CardJob({
           });
           trackSave(card, { key: job.key, sent: value }, sending, () => clerk.user?.id === creator);
           await sending;
+          dropDraft(card);
           setJob({ receipt: true, key: job.key });
         } finally {
           setSaving(false);

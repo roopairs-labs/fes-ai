@@ -275,6 +275,13 @@ export default defineSchema({
     // Powers the stuck-turn watchdog: only the (tiny) in-flight statuses are
     // ever queried through this.
     .index("by_status", ["status"])
+    // Will let the watchdog read only the replies that have gone quiet. Staged:
+    // messages is large, so the index backfills without blocking the push and
+    // is enabled in a later deploy. Nothing queries it yet.
+    .index("by_status_and_heartbeatAt", {
+      fields: ["status", "heartbeatAt"],
+      staged: true,
+    })
     .index("by_user_created_at", ["userId", "createdAt"])
     .index("by_user_role_created_at", ["userId", "role", "createdAt"])
     // Powers the searchChatHistory tool: BM25 over message bodies, scoped to
@@ -618,9 +625,9 @@ export default defineSchema({
   // Auto-captured device context (IANA timezone + locale), one row per user.
   // Reported silently by the client on load — the user is never asked — and
   // used to tell the model the user's local time and approximate whereabouts.
-  // Precise coordinates are only ever filled in when the browser geolocation
-  // permission is already granted (read silently) or the user explicitly opts
-  // in via the weather widget; otherwise location stays timezone-coarse.
+  // Precise coordinates are only ever filled in when the user presses the
+  // location button on a weather card; otherwise location stays
+  // timezone-coarse. They are dropped when the device changes timezone.
   userContext: defineTable({
     userId: v.string(),
     timeZone: v.string(),

@@ -96,6 +96,18 @@ describe("locator cards", () => {
     expect(render("locator-error")).toContain("Give a ZIP or a city and state");
   });
 
+  test("which locators were checked sits behind Details, unless nobody was found", () => {
+    const found = html("locator-mixed");
+    const inside = /<\/summary>([\s\S]*?)<\/details>/.exec(found)?.[1] ?? "";
+    expect(text(inside).trim()).toBe("Checked: True service locator (1), CFESA member directory (1).");
+    const inView = text(found.replace(inside, ""));
+    expect(inView).toContain("Call first to confirm their hours and that they cover your area. Details");
+    expect(inView).toContain("CFESA does not say which brands they service.");
+
+    expect(html("locator-empty")).not.toContain("<details");
+    expect(render("locator-empty")).not.toContain("Call first");
+  });
+
   test("source lines group by outcome", () => {
     expect(
       sourceLines([

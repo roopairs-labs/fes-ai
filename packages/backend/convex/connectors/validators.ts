@@ -1,8 +1,9 @@
 import { type Infer, v } from "convex/values";
 
-// Stored shapes for Composio connectors. Only ids and status live in the
-// database: provider tokens stay at Composio, and the org COMPOSIO_API_KEY is
-// read from the deployment env at call time (see inference/mcpResolve.ts).
+// Stored shapes for Composio connectors. Only ids, status and the name of the
+// signed-in account live in the database: provider tokens stay at Composio,
+// and the org COMPOSIO_API_KEY is read from the deployment env at call time
+// (see inference/mcpResolve.ts).
 
 export const connectorStatusValidator = v.union(
   // Row exists, the hosted sign-in hasn't finished yet.
@@ -46,6 +47,9 @@ export const composioInstallValidator = v.object({
    *  rows.setPinnedSession. A row with a committed account is usable only
    *  while this equals `connectedAccountId` (state.isComposioReady). */
   pinnedAccountId: v.optional(v.string()),
+  /** Who signed in, as Composio names them ("sam@example.com"). Null when it
+   *  has no name for the account; absent until it was asked. */
+  accountName: v.optional(v.union(v.string(), v.null())),
   /** The unpinned session sign-in links are minted from (flow.beginConnect).
    *  One per row, reused for every attempt, its MCP URL never stored;
    *  queued for deletion with the row (rows.removeRowWithProviderCleanup). */

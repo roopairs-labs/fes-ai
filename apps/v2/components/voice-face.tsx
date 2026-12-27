@@ -11,6 +11,7 @@ import { AnimatePresence, motion } from "motion/react";
 
 import { pinRasterPath } from "@/lib/motion";
 import type { VoiceInput, VoiceStatus } from "@/lib/use-voice-input";
+import { useView } from "@/lib/view";
 import { SquishButton } from "./squish-button";
 import { VoiceWaveform } from "./voice-waveform";
 
@@ -35,7 +36,9 @@ const SWAP = {
 type Face = "permission" | "listening" | "trouble";
 
 function faceFor(status: VoiceStatus): Face {
-  if (status === "denied" || status === "error") return "trouble";
+  if (status === "denied" || status === "error" || status === "key") {
+    return "trouble";
+  }
   /* "opening" belongs here, not on the permission face: the mic is already
      granted and the device is just warming up. The waveform sits flat for the
      moment that takes, which reads as listening — because it is. */
@@ -100,6 +103,7 @@ function RoundButton({
 export function VoiceFace({ voice }: { voice: VoiceInput }) {
   const { status, error, elapsedMs, analyserRef, grant, stop, cancel } = voice;
   const face = faceFor(status);
+  const { openSettings } = useView();
 
   return (
     <div className="relative p-2">
@@ -166,8 +170,20 @@ export function VoiceFace({ voice }: { voice: VoiceInput }) {
                 Close
               </button>
               {/* A browser-level block can't be undone from here, so retrying
-                  would just fail again — that face only offers the way out. */}
-              {status !== "denied" && (
+                  would just fail again — that face only offers the way out.
+                  A key that doesn't work gets fixed in Settings. */}
+              {status === "key" && (
+                <SquishButton
+                  onClick={() => {
+                    cancel();
+                    openSettings("models");
+                  }}
+                  className="rounded-full px-3.5 py-1.5"
+                >
+                  Open Settings
+                </SquishButton>
+              )}
+              {status === "error" && (
                 <SquishButton
                   onClick={grant}
                   className="rounded-full px-3.5 py-1.5"

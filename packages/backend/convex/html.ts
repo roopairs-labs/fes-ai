@@ -279,7 +279,8 @@ export const failStreamingHtml = internalMutation({
  */
 export const applyHtmlEdits = internalMutation({
   args: {
-    htmlId: v.id("htmlArtifacts"),
+    // As the model wrote it, so it may not be an id at all.
+    htmlId: v.string(),
     userId: v.string(),
     // The chat the turn runs in, from the turn itself, never from the model.
     // Optional only for a reply that was already running when this shipped:
@@ -291,7 +292,8 @@ export const applyHtmlEdits = internalMutation({
     edits: v.array(findReplaceEditValidator),
   },
   handler: async (ctx, { htmlId, userId, threadId, assistantId, streamId, edits }) => {
-    const row = await ctx.db.get(htmlId);
+    const id = ctx.db.normalizeId("htmlArtifacts", htmlId);
+    const row = id && (await ctx.db.get(id));
     if (
       !row ||
       row.userId !== userId ||
@@ -336,7 +338,7 @@ export const applyHtmlEdits = internalMutation({
 
     if (applied > 0) {
       await setHtmlBody(ctx, row, content);
-      await ctx.db.patch(htmlId, {
+      await ctx.db.patch(row._id, {
         status: "complete",
         updatedAt: Date.now(),
       });
