@@ -137,6 +137,7 @@ describe("the list", () => {
     const { workspaceId } = await seedAcme(t);
     const { inviteId } = await oldInvite(t, workspaceId, "cat@acme.test");
     expect(await code(call(t, "bob").resend(inviteId))).toBe("ALREADY_A_MEMBER");
+    expect(await code(invite(t, "bob", "cat@acme.test"))).toBe("ALREADY_A_MEMBER");
     await call(t, "bob").revoke(inviteId);
     expect(await listed(t)).toEqual([]);
   });
