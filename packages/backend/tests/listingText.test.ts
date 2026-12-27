@@ -1,0 +1,42 @@
+import { describe, expect, test } from "bun:test";
+
+import { shownLine, shownText } from "../convex/listingText";
+
+/* Store listings are saved as text an admin can see on the approval page. */
+
+const tag = (text: string) =>
+  [...text].map((char) => String.fromCodePoint(0xe0000 + char.codePointAt(0)!)).join("");
+
+const UNSEEN: Record<string, string> = {
+  "tag characters": tag("more words"),
+  "zero-width characters": "\u200b\u200c\u200d\u2060\ufeff",
+  "variation selectors": "\ufe00\u{e0101}\u{e0102}",
+  "text direction marks": "\u202e\u2066\u200f",
+  "control characters": "\u0000\u0007\u001b\u0085",
+  "blank fillers": "\u115f\u3164\u00ad",
+  "note marks and object placeholders": "\ufff9\ufffa\ufffb\ufffc",
+};
+
+describe("listing text", () => {
+  for (const [name, unseen] of Object.entries(UNSEEN)) {
+    test(`leaves out ${name}`, () => {
+      expect(shownLine(`Finds ${unseen}open jobs.${unseen}`)).toBe("Finds open jobs.");
+      expect(shownText(`Finds ${unseen}open jobs.${unseen}`)).toBe("Finds open jobs.");
+    });
+  }
+
+  test("a name or a description is one line", () => {
+    expect(shownLine("  Work orders.\r\n\n\tAnd\u2028quotes. ")).toBe("Work orders. And quotes.");
+  });
+
+  test("longer text keeps its lines and indents", () => {
+    expect(shownText("  # Steps\n\n1. Look\n\t- twice\n")).toBe("# Steps\n\n1. Look\n\t- twice");
+  });
+
+  test("ordinary text is left alone", () => {
+    for (const text of ["Café & Söhne: 24/7 HVAC (50%)", "冷蔵庫の修理", "تكييف", "Réfrigération 🧊"]) {
+      expect(shownLine(text)).toBe(text);
+      expect(shownText(text)).toBe(text);
+    }
+  });
+});
