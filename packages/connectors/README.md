@@ -39,7 +39,7 @@ The chat calls this package through one native Convex tool, `manufacturer_locato
 | `true-mfg` | True service locator (WP Store Locator) | near point | service_agent | allowed |
 | `pitco` | Pitco ASAP locator (generic Bullseye client) | near ZIP | service_agent | allowed |
 | `southbend` | Southbend service agents (Bullseye, shared with Crown; Southbend category only) | near ZIP | service_agent | allowed |
-| `rational` | Rational Service Partner (`servicepartnerjson.json`) | full list | service_agent | allowed |
+| `rational` | Rational Service Partner (`servicepartnerjson.json`) | full list, US, Canada and Mexico only | service_agent | allowed |
 | `ice-o-matic` | Ice-O-Matic Find a Service Technician (Store Locator Widgets JSON) | full list | service_agent | allowed |
 | `jackson` | Jackson Find a Service Agent (embedded `markers[]`) | full list | service_agent | allowed |
 | `hobart`, `vulcan`, `traulsen` | ITW Food Equipment Group Terms of Use ban republishing or storing site material without consent | | | blocked |
