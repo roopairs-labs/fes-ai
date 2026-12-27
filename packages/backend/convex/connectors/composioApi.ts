@@ -1,3 +1,5 @@
+import { readTextCapped } from "../inference/urlSafety";
+
 // A small typed client for Composio's REST v3.1 (https://docs.composio.dev/reference.md).
 // Plain fetch instead of @composio/core: it runs in Convex's default runtime,
 // keeps the bundle small, and tests swap `fetch` for a fake. Every response is
@@ -93,6 +95,8 @@ export type ComposioAccount = {
   id: string;
   toolkit: string;
   status: ComposioAccountStatus;
+  /** The person typed in a key or a password, with no sign-in at a provider. */
+  pastedKey: boolean;
   /** Who signed in, such as an email address or a username. Composio fills it
    *  in for the apps that say (https://docs.composio.dev/docs/authentication/manually-authenticating#identify-the-connected-account). */
   displayName?: string;
@@ -155,6 +159,20 @@ const ACCOUNT_STATUSES = new Set<ComposioAccountStatus>([
   "EXPIRED",
   "INACTIVE",
   "REVOKED",
+]);
+
+/** The `state.authScheme` of accounts made without a sign-in at a provider. A
+ *  kind missing here counts as one that needs Composio's identity check.
+ *  BILLCOM_AUTH and GOOGLE_SERVICE_ACCOUNT are left out because Composio's
+ *  types give them an address to send the person to. */
+const PASTED_KEY_SCHEMES = new Set([
+  "API_KEY",
+  "BASIC",
+  "BASIC_WITH_JWT",
+  "BEARER_TOKEN",
+  "CALCOM_AUTH",
+  "S2S_OAUTH2",
+  "SERVICE_ACCOUNT",
 ]);
 
 export function parseAccountStatus(value: unknown): ComposioAccountStatus {
@@ -246,9 +264,11 @@ export function createComposioClient(
             : {}),
         },
         body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+        // Our key goes to Composio only.
+        redirect: "manual",
         signal,
       });
-      text = await res.text();
+      text = await readTextCapped(res);
     } catch (error) {
       throw signal.aborted ? new Error("Composio didn't answer in time.") : error;
     }
@@ -323,11 +343,13 @@ export function createComposioClient(
       if (str(json.id) !== id) {
         throw new ComposioApiError("Composio didn't return the account.", 502);
       }
+      const state = obj(json.state);
       return {
         id,
         toolkit: str(obj(json.toolkit).slug) ?? "",
         status: parseAccountStatus(json.status),
-        displayName: str(obj(obj(json.state).val).displayName)?.slice(0, MAX_NAME_LENGTH),
+        pastedKey: PASTED_KEY_SCHEMES.has(str(state.authScheme) ?? ""),
+        displayName: str(obj(state.val).displayName)?.slice(0, MAX_NAME_LENGTH),
       };
     },
 

@@ -31,9 +31,6 @@ const date = (ms: number, now: number) =>
 
 /** Where an invite stands. It never says sent unless the email service took it. */
 export function inviteLine(invite: InviteRow, emailOn: boolean, now = Date.now()): InviteLine {
-  if (invite.alreadyMember) {
-    return { badge: "Invited", text: "Already a member, so you can cancel this.", tone: "plain" };
-  }
   if (invite.status === "expired") {
     return { badge: "Expired", text: `Stopped working ${date(invite.expiresAt, now)}.`, tone: "warning" };
   }
@@ -75,7 +72,6 @@ const NOTHING: InviteActions = { roles: [], resend: null, copyLink: false, cance
 /** What someone with this role may do with an invite, in its present state. */
 export function inviteActions(viewer: TeamRole, invite: InviteRow, emailOn: boolean): InviteActions {
   if (!isTeamAdmin(viewer) || (invite.role === "owner" && viewer !== "owner")) return NOTHING;
-  if (invite.alreadyMember) return { ...NOTHING, cancel: true };
   if (invite.status !== "valid") {
     return { ...NOTHING, resend: emailOn ? "Resend" : "Renew", cancel: true };
   }

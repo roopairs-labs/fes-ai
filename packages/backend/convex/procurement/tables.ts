@@ -13,15 +13,19 @@ export const orderStatus = v.union(
   v.literal("refunded"),
 );
 
-export const requestFields = {
-  workspaceId: v.id("workspaces"),
-  requestKey: v.string(),
+/** What a person fills in to ask for something. */
+export const askedFields = {
   url: v.string(),
   title: v.string(),
   quantity: v.number(),
   maxCents: v.number(),
   shipTo: v.string(),
   po: v.optional(v.string()),
+};
+export const requestFields = {
+  workspaceId: v.id("workspaces"),
+  requestKey: v.string(),
+  ...askedFields,
 };
 export const receiptFields = {
   orderNumber: v.optional(v.string()),

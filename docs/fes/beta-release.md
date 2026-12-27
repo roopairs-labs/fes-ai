@@ -1,6 +1,6 @@
 # Private beta release
 
-The public page accepts requests, not chats. Clerk verifies identity; Convex decides access. A Clerk account alone does not grant a seat. Approval creates a separate company workspace. Workspace owners and admins share single-use invitations with their own team. Platform administration is a separate privilege from the operator's seat in the platform workspace.
+The public page accepts requests, not chats. Clerk verifies identity; Convex decides access. A Clerk account alone does not grant a seat. Approval sends an invite, to a new company workspace or to one that already exists, and the seat comes with accepting it. Workspace owners and admins share single-use invitations with their own team. Platform administration is a separate privilege from the operator's seat in the platform workspace.
 
 ## Before the push
 
@@ -16,7 +16,7 @@ The native Clerk integration can issue a session with an audience of `convex` an
 
 - In a signed-out browser, verify Request beta access and Sign in on `/`, `/orders` and deep links. Verify direct unauthenticated chat/API requests cannot initiate inference. Inspect responses, not just rendered screens.
 - Verify real Clerk login and platform owner seat. Verify signed webhook delivery, verified primary address binding, duplicate rejection or safe replay and no marketing sync. Never use a live customer as test data.
-- With isolated test accounts verify a pending user cannot chat, an approved owner gets a new workspace, and a same-email invite works once. Test wrong address, expired invite, removal, cross-company reads and writes, and restricted approvals. Check web, HTTP and direct Convex paths, including old clients.
+- With isolated test accounts verify a pending user cannot chat, an approved owner cannot either until they accept their invite to a new workspace, and a same-email invite works once. Test wrong address, expired invite, removal, cross-company reads and writes, and restricted approvals. Check web, HTTP and direct Convex paths, including old clients.
 - In light/dark and phone/desktop layouts check chat listing review, team service requests, a purchase request, buyer assignment and tracking. Verify malformed currency is rejected and repeated submission does not duplicate. No real checkout, retailer credential or outbound service dispatch in QA. Public listings are not stock, fit or price guarantees. AI usage is unrelated to the purchase limit. See [Zinc test boundaries](zinc-integration.md).
 
 ## Private recovery

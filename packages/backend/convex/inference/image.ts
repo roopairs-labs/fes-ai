@@ -3,7 +3,7 @@ import { callOutbound, OutboundTimeoutError } from "../outbound/call";
 import { dataUrlBytes } from "../uploads/limits";
 import { MODEL_IDS } from "./billing";
 import { errorForLog } from "./turnErrors";
-import { assertSafeFetchUrl, readBytesCapped, ResponseTooLargeError } from "./urlSafety";
+import { assertSafeFetchUrl, readBytesCapped, readJsonCapped, readTextCapped, ResponseTooLargeError } from "./urlSafety";
 
 // Everything the Image tier needs to talk to OpenRouter's unified Images API
 // (POST /api/v1/images). It's a single non-streaming request/response — no AI
@@ -369,6 +369,11 @@ export async function callOpenRouterImageGeneration({
  *  of that size already come through. */
 export const MAX_GENERATED_IMAGE_BYTES = 16 * 1024 * 1024;
 
+/** The most of one answer from the Images API we read. A picture in it is a
+ *  third longer than its file (base64), and a job runs out of memory at about
+ *  32 MiB. */
+const MAX_IMAGES_ANSWER_BYTES = 30 * 1024 * 1024;
+
 /**
  * One `data[].url` from the Images API. We never ask for links (no
  * `response_format`, so the default inline `b64_json` comes back), but
@@ -486,11 +491,11 @@ async function requestImageGeneration({
   });
 
   if (!response.ok) {
-    const detail = await response.text().catch(() => "");
+    const detail = await readTextCapped(response).catch(() => "");
     throw new ImageGenerationHttpError(response.status, detail);
   }
 
-  const payload = (await response.json()) as {
+  const payload = (await readJsonCapped(response, MAX_IMAGES_ANSWER_BYTES)) as {
     data?: {
       b64_json?: string;
       url?: string;

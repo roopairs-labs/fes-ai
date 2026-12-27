@@ -34,21 +34,43 @@ function rule(prompt: string, opening: string): string {
 }
 
 for (const [mode, prompt] of Object.entries(MODES)) {
-  test(`${mode}: smoke or fire keeps everyone out, and the breaker is only for a burning smell or sparks`, () => {
-    const text = rule(prompt, "Electrical burning smell, smoke or sparks");
-    expect(text).toContain(
-      "the first line must be: Do not touch the equipment. If there is smoke or fire, get everyone out, call 911, and do not go back in until the fire department says it is safe.",
-    );
+  test(`${mode}: smoke or fire gets everyone out and 911, and the rule never mentions a breaker`, () => {
+    const text = rule(prompt, "Smoke or fire");
+    expect(text).toContain("the first line must be: Get everyone out now, then call 911 from outside. Then: stay out until the fire department says it is safe, and do not go back in for anything.");
+    expect(text).toContain("Do not touch the equipment, unplug it, turn it off or look for the cause.");
+    expect(text).toContain("If someone is still inside, tell the 911 operator where they are.");
+    expect(text).not.toMatch(/nobody (?:shuts|touches|unplugs)|not even|on the way out/i);
+    expect(text).not.toMatch(/breaker|panel|switch|if (?:it can be reached|you can do it|they can do it) safely/i);
+    expect(text).toContain("Once the fire department clears it, do not use the equipment until a qualified technician has checked it.");
+  });
+
+  test(`${mode}: a figure of speech isn't a fire, and when in doubt it is one`, () => {
+    const text = rule(prompt, "Smoke or fire");
+    expect(text).toMatch(/"on fire" is a figure of speech: answer what they meant\. If it could be a real fire, treat it as one\.$/i);
+  });
+
+  /* The live Free model repeats the rules nearly word for word, and told someone
+     to "follow the fire rule". */
+  test(`${mode}: no emergency rule names another`, () => {
+    const start = prompt.indexOf("Emergency safety rules");
+    const rules = prompt.slice(start, prompt.indexOf("\n\n", start));
+    expect(rules).toContain("9. Someone is badly injured");
+    expect(rules.split("\n").slice(1).join("\n")).not.toMatch(/\brules? \d|\b(?:that|this|the \w+) rule\b|\brule applies\b/i);
+  });
+
+  test(`${mode}: a burning smell or sparks without smoke keeps people away, and only the smell gets the breaker`, () => {
+    const text = rule(prompt, "Burning smell or sparks, with no smoke or fire");
+    expect(text).toContain("the first line must be: Do not touch the equipment. Then: keep everyone away from it and call a qualified technician.");
     expect(text.match(/[^.:]*breaker[^.]*\./gi)).toEqual([
-      " if there is only a burning smell or sparks, shut the power off at the breaker if it can be reached safely.",
+      " For a burning smell without sparks, shut the power off at the breaker if it can be reached safely, never at the plug or at a switch or disconnect on or near the equipment.",
     ]);
-    expect(text).toMatch(/either way, call a qualified technician\.$/i);
+    expect(text).toMatch(/if smoke or fire starts, get everyone out, then call 911 from outside\.$/i);
   });
 
   test(`${mode}: a grease fire gets no water, everyone out and 911, then the hood system`, () => {
     const text = rule(prompt, "Grease or oil fire");
     expect(text).toContain("the first line must be: Do not put water on the fire. Get everyone out and call 911.");
-    expect(text).toMatch(/instead of rule 2/i);
+    expect(rule(prompt, "Smoke or fire")).toMatch(/^\d\. [^:]*, except oil or grease: /);
     expect(text).toMatch(/manual pull station safely, pull it.*Class K extinguisher comes only after that, and only for someone trained/i);
     expect(text).toMatch(/never move a fryer or pan/i);
     expect(text).toMatch(/do not go back in until the fire department/i);
@@ -56,7 +78,7 @@ for (const [mode, prompt] of Object.entries(MODES)) {
 
   test(`${mode}: hot oil that smokes but isn't burning is turned off first, and gets no water`, () => {
     const text = rule(prompt, "Grease or oil fire");
-    expect(text).toMatch(/smokes but is not burning, also instead of rule 2: the first line must be: Turn the fryer or burner off now if you can do it safely, and keep everyone back\./);
+    expect(text).toMatch(/smokes but is not burning: the first line must be: Turn the fryer or burner off now if you can do it safely, and keep everyone back\./);
     expect(text).toMatch(/never put water on hot oil, leave it off, and call a qualified technician\. If it catches fire, get everyone out and call 911\.$/i);
   });
 
@@ -94,7 +116,7 @@ for (const [mode, prompt] of Object.entries(MODES)) {
   });
 
   test(`${mode}: no troubleshooting after any emergency first line`, () => {
-    expect(prompt).toMatch(/do not troubleshoot the cause yourself for rules 1 to 4 and 6 to 8/i);
+    expect(prompt).toMatch(/do not troubleshoot the cause yourself\. The one exception is refrigeration running warm, once the food is taken care of\./i);
   });
 
   test(`${mode}: error codes, specs and places outside the US are never guessed`, () => {

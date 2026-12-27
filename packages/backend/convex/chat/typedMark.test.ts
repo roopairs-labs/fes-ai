@@ -54,25 +54,25 @@ const send = async (t: T, content: string, extra: { threadId?: ThreadId; typed?:
 const stop = (t: T, threadId: ThreadId, messageId: Id<"messages">) =>
   t.withIdentity(as("ann")).mutation(api.messages.updateAssistantMessage, { threadId, messageId, status: "stopped" });
 
-/** A chat with one typed message and one that isn't, and no reply running. */
+/** A chat with one typed message and the answer to a form, and no reply running. */
 async function chat(t: T) {
   const { threadId, assistantId } = await send(t, "Our fryer is a Vulcan", { typed: true });
   await stop(t, threadId, assistantId);
-  const next = await send(t, "Which part?: the thermostat", { threadId });
+  const next = await send(t, "Which part?: the thermostat", { threadId, typed: false });
   await stop(t, threadId, next.assistantId);
   return threadId;
 }
 const MARKS = [
   ["Our fryer is a Vulcan", true],
-  ["Which part?: the thermostat", undefined],
+  ["Which part?: the thermostat", false],
 ];
 
 describe("the typed mark", () => {
-  test("is saved only on the messages the tab sends it with", async () => {
+  test("is saved as the tab sends it, and left out when it sends none", async () => {
     const t = setup();
     expect(await marks(t, await chat(t))).toEqual(MARKS);
-    const { threadId } = await send(t, "not typed", { typed: false });
-    expect(await marks(t, threadId)).toEqual([["not typed", undefined]]);
+    const { threadId } = await send(t, "from an older tab");
+    expect(await marks(t, threadId)).toEqual([["from an older tab", undefined]]);
   });
 
   test("waits in the queue with its message", async () => {

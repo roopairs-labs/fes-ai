@@ -13,6 +13,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import { ICON_ACTION } from "@/components/thread/fes/listing-row";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { holdArtifactPanel } from "@/lib/artifact-panel";
 import { threadIdFromPath } from "@/lib/team-access";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { useTeamMember } from "@/lib/team-context";
@@ -159,6 +160,7 @@ function CardDialog(props: DialogProps & { creator: string }) {
   const save = useSyncExternalStore(subscribeToSaves, () => saveFor(card), () => undefined);
   const attempt = save ? attemptAfter(save) : savedCard ? recovered : ephemeral;
   useEffect(() => showingCard(card), [card]);
+  useEffect(holdArtifactPanel, []);
   const close = () => {
     forgetSave(card);
     onClose();
@@ -241,6 +243,8 @@ function CardJob({
   const clerk = useClerk();
   // Pin this draft to the job it opened on, even if another tab submits first.
   const [job, setJob] = useState(attempt);
+  // A company opened from another search starts with what that search was given.
+  const draftKey = JSON.stringify([card, prefill]);
   if (job.receipt) {
     const nextKey = saved ? nextServiceJobKey(job.key) : null;
     return (
@@ -257,13 +261,13 @@ function CardJob({
       company={company}
       prefill={prefill}
       defaultContactName={ownName}
-      draft={draftFor(card)}
+      draft={draftFor(draftKey)}
       refused={job.refused}
       saving={saving}
       slow={slow}
-      onType={(fields) => keepDraft(card, fields)}
+      onType={(fields) => keepDraft(draftKey, fields)}
       onCancel={() => {
-        if (!saving) dropDraft(card);
+        if (!saving) dropDraft(draftKey);
         onClose();
       }}
       onSubmit={async (value) => {
@@ -282,7 +286,7 @@ function CardJob({
           });
           trackSave(card, { key: job.key, sent: value }, sending, () => clerk.user?.id === creator);
           await sending;
-          dropDraft(card);
+          dropDraft(draftKey);
           setJob({ receipt: true, key: job.key });
         } finally {
           setSaving(false);

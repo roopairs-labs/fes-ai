@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useCustomer } from "autumn-js/react";
 
 import { ModelGlyph } from "@/components/model-glyph";
 import { Button } from "@/components/ui/button";
@@ -11,6 +10,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useCustomer } from "@/lib/billing";
 import { formatUsdFine } from "@/lib/money";
 import { readUsageSummary } from "@/lib/plan";
 import {

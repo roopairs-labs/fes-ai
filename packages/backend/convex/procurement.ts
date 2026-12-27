@@ -1,6 +1,6 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import {
   activeMembershipFor,
@@ -14,6 +14,7 @@ import { PERMISSIONS, roleAtLeast } from "./membership/permissions";
 import {
   cents,
   correctionOf,
+  isOpen,
   MAX_CENTS,
   nextStatus,
   outcomeStatus,
@@ -22,6 +23,7 @@ import {
 } from "./procurement/policy";
 import { parseProductItem } from "./procurement/productUrl";
 import {
+  askedFields,
   corrections,
   orderOutcome,
   orderStatus,
@@ -128,6 +130,48 @@ export const manualReceipt = query({
   },
 });
 
+// A chat message and a product share one request key, so opening that card again
+// can't file the same purchase twice. Once every request it made is closed, asking
+// again puts a number after the key, and the highest number is the latest request.
+const ASK_AGAIN_KEY = /^(chat_[0-9a-f]{64})_\d\d$/;
+
+/** Everything one chat card has asked for, latest first. */
+function chatRequests(ctx: QueryCtx, workspaceId: Id<"workspaces">, userId: string, chatKey: string) {
+  return ctx.db
+    .query("purchaseOrders")
+    .withIndex("by_workspaceId_and_requestedBy_and_requestKey", (q) =>
+      q.eq("workspaceId", workspaceId).eq("requestedBy", userId)
+        .gte("requestKey", chatKey).lte("requestKey", `${chatKey}_99`),
+    )
+    .order("desc")
+    .take(99);
+}
+
+/** The request a chat card should show: the one that's still open, or the latest. */
+export const chatReceipt = query({
+  args: { workspaceId: v.id("workspaces"), expectedActorUserId: v.string(), requestKey: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ id: v.id("purchaseOrders"), status: orderStatus, askAgainKey: v.string(), ...askedFields }),
+  ),
+  handler: async (ctx, { workspaceId, expectedActorUserId, requestKey }) => {
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.orders.request });
+    await requireModule(ctx, member, "orders", expectedActorUserId);
+    if (workspaceId !== member.workspaceId)
+      throw appError("WORKSPACE_CHANGED", "Your workspace changed. Close this and start again.");
+    if (!/^chat_[0-9a-f]{64}$/.test(requestKey))
+      throw appError("INVALID_REQUEST_KEY", "Invalid request identifier.");
+    const requests = await chatRequests(ctx, workspaceId, member.userId, requestKey);
+    if (requests.length === 0) return null;
+    const asked = Number(requests[0].requestKey.slice(requestKey.length + 1) || 1);
+    const { _id: id, status, url, title, quantity, maxCents, shipTo, po } = requests.find(isOpen) ?? requests[0];
+    return {
+      id, status, url, title, quantity, maxCents, shipTo, po,
+      askAgainKey: `${requestKey}_${String(asked + 1).padStart(2, "0")}`,
+    };
+  },
+});
+
 export const request = mutation({
   args: { ...requestFields, expectedActorUserId: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -168,6 +212,12 @@ export const request = mutation({
       }
       return previous._id;
     }
+    const chatKey = ASK_AGAIN_KEY.exec(args.requestKey)?.[1];
+    if (chatKey && (await chatRequests(ctx, workspaceId, userId, chatKey)).some(isOpen))
+      throw appError(
+        "STILL_OPEN",
+        "You already asked for this, and that request is still open. Check Orders before asking again.",
+      );
     const requesterName = await actorName(ctx, userId);
     return await ctx.db.insert("purchaseOrders", {
       ...fields,

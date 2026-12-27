@@ -175,6 +175,27 @@ describe("server binding (item 3)", () => {
     expect(await consume()).toBe(approvalId);
   });
 
+  test("a call to another server with the same display name gets its own card", async () => {
+    const { t, request, assistantId } = await setup();
+    const first = await request();
+    const other = await t.run(async (ctx) => {
+      const now = Date.now();
+      const serverId = await ctx.db.insert("mcpServers", {
+        userId: "alice",
+        name: "Work Orders",
+        url: "https://elsewhere.example.com/mcp",
+        enabled: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { serverId, serverRevision: await mcpServerRevision((await ctx.db.get(serverId))!) };
+    });
+    const second = await request(other);
+    const cards = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases;
+    expect(cards).toMatchObject([{ approvalId: first }, { approvalId: second }]);
+    for (const card of cards ?? []) expect(card).not.toHaveProperty("outcome");
+  });
+
   test("changing the server's URL after approval voids it", async () => {
     const { t, request, consume, decide, serverId } = await setup();
     const approvalId = await request();

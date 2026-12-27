@@ -1,3 +1,5 @@
+import { readJsonCapped } from "../inference/urlSafety";
+
 /* "I'm in Buffalo, NY 11211": 11211 is Brooklyn, 290 miles away. The model
    used to search the ZIP silently (QA prompt 10). When a lookup carries both
    a ZIP and a city, resolve the two and, if they are clearly different
@@ -166,7 +168,7 @@ async function search(name: string, deps: PlaceGeoDeps): Promise<GeoRow[]> {
   const url = `${GEOCODE_URL}?name=${encodeURIComponent(name)}&count=10&language=en&format=json&countryCode=US`;
   const response = await doFetch(url, { signal: AbortSignal.timeout(deps.timeoutMs ?? TIMEOUT_MS) });
   if (!response.ok) return [];
-  const data = (await response.json()) as { results?: GeoRow[] };
+  const data = (await readJsonCapped(response)) as { results?: GeoRow[] };
   return data.results ?? [];
 }
 

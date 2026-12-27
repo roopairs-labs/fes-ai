@@ -164,6 +164,11 @@ const WAYS: Ways = {
         const receipt = { workspaceId, expectedActorUserId: "me", requestKey: "po_test_key_1" };
         return (await me.query(procurement.manualReceipt, receipt)) !== null;
       },
+      "own chat request": async ({ me, workspaceId, order }) => {
+        const card = { workspaceId, expectedActorUserId: "me", requestKey: `chat_${"a".repeat(64)}` };
+        await order({ requestedBy: "me", requestKey: card.requestKey });
+        return (await me.query(procurement.chatReceipt, card)) !== null;
+      },
     },
     cancelOwnRequest: { "own request": move("cancel", { status: "requested", requestedBy: "me" }) },
     approve: {

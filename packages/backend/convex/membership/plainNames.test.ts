@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
-import { accept, as, code, invite, me, mirror, seedAcme, seedWorkspace, setup, type T } from "./invites.fixtures";
+import { accept, as, code, invite, me, mirror, seedAcme, seedWorkspace, setup, takeOffer, type T } from "./invites.fixtures";
 
 /* A name is someone's own words, shown next to addresses and inside our own
    sentences. So it's one line, without the marks that set which way text runs. */
@@ -62,6 +62,7 @@ describe("one plain line is kept of", () => {
       decision: "approve",
       placement: { kind: "new_workspace", name: `Dee's ${MARK}Diner` },
     });
+    await takeOffer(t, "dee");
     expect((await me(t, "dee")).member?.workspaceName).toBe("Dee's Diner");
 
     await as(t, "dee").mutation(api.membership.workspaceSettings.rename, {

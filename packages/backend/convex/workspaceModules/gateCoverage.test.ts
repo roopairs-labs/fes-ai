@@ -19,9 +19,15 @@ import { ALL_MODULES, MODULE_KEYS, type ModuleKey } from "./registry";
    order by an id kept on another row. A file that names both tables has to
    check both modules, so keep a function that needs both in its own file. */
 
-const TABLE: Record<ModuleKey, string> = { agents: "agents", orders: "purchaseOrders", requests: "serviceRequests" };
+const TABLE: Record<ModuleKey, string> = {
+  integrations: "mcpServers",
+  agents: "agents",
+  orders: "purchaseOrders",
+  requests: "serviceRequests",
+};
 
 const REFUSAL: Record<ModuleKey, string> = {
+  integrations: turnedOffText("integrations"),
   agents: turnedOffText("agents"),
   orders: "MODULE_DISABLED",
   requests: "MODULE_DISABLED",
@@ -31,16 +37,37 @@ const REFUSAL: Record<ModuleKey, string> = {
  *  call refuses a member by role instead. */
 const REFUSED_BY_ROLE = new Set(["procurement:reconcile", "procurement:correct", "procurement:setOutcome"]);
 
-/** With Agents off these answer as if there were no agents, because a chat
- *  carries on without one. agents.test.ts checks what each of them says. */
-const ANSWERS_WITHOUT_AGENTS = [
+/** These answer while their module is off. */
+const ANSWERS_WHILE_OFF = new Set([
+  // As if there were no agents, because a chat carries on without one.
+  // agents.test.ts checks what each of them says.
   "agents:getAgent",
   "agents:listAgents",
+  "agents:requireAgentBinding",
   "agents:requireAgentForUser",
   "agents:resolveAgentBinding",
   "agents:resolveAgentForUser",
   "agents:threadAgent",
-];
+  // People still see what they connected and can disconnect it, and a sign-in
+  // they had open can finish. integrations.test.ts checks them.
+  "connectors/finish:finishConnection",
+  "connectors/flow:completeVerifiedAuth",
+  "connectors/flow:disconnect",
+  "connectors/overview:dismissRevocation",
+  "connectors/overview:overview",
+  "connectors/overview:searchCatalog",
+  "integrationStore:listInstalled",
+  "integrationStore:listStore",
+  "integrationStore:listSuggested",
+  "mcpOAuthFlow:disconnectOAuth",
+  "mcpOAuthFlow:finishOAuth",
+  "mcpServers:listServers",
+  "mcpServers:removeServer",
+  // Nothing goes to an app, and the answer says so. integrations.test.ts too.
+  "agentApprovals:decideApproval",
+  "artifactData:runBinding",
+  "artifactData:runChartBinding",
+]);
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const sources = import.meta.glob<string>(["/convex/**/*.ts", "!/convex/**/*.test.ts", "!/convex/_generated/**"], {
@@ -156,7 +183,15 @@ async function seed(t: T, off: ModuleKey): Promise<Rows> {
       contactName: "Jo Manager", contactPhone: "415-555-0199", status: "submitted", statusHistory: [],
       createdAt: now, updatedAt: now,
     });
-    return { workspaces, threads, agents, purchaseOrders, serviceRequests };
+    const integrations = await ctx.db.insert("integrations", {
+      userId: "dev", name: "Parts lookup", mcpUrl: "https://parts.example.com/mcp", authMode: "none",
+      enabled: true, status: "approved", createdAt: now, updatedAt: now,
+    });
+    const mcpServers = await ctx.db.insert("mcpServers", {
+      userId: "alice", name: "Work Orders", url: "https://orders.example.com/mcp", enabled: true,
+      createdAt: now, updatedAt: now,
+    });
+    return { workspaces, threads, agents, purchaseOrders, serviceRequests, integrations, mcpServers };
   });
 }
 
@@ -169,7 +204,11 @@ test.each(MODULE_KEYS)(
     const t = convexTest(schema, modules);
     const rows = await seed(t, module);
     const alice = t.withIdentity({ subject: "alice", issuer: "https://test.fes.ai", tokenIdentifier: "https://test.fes.ai|alice" });
-    const functions = (await waysIn(TABLE[module])).filter(([name]) => !ANSWERS_WITHOUT_AGENTS.includes(name));
+    // Webhooks, clean-up and replies keep reaching connections while the switch
+    // is off, so for Integrations only what a person can call counts.
+    const functions = (await waysIn(TABLE[module])).filter(
+      ([name, fn]) => !ANSWERS_WHILE_OFF.has(name) && (module !== "integrations" || fn.isPublic),
+    );
     expect(functions.length).toBeGreaterThan(0);
 
     const answers: Record<string, string> = {};

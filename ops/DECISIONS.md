@@ -633,3 +633,133 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-29 (fes-ai#306): Reads answer with nothing instead of refusing, because a chat has to carry on without its agent. Orders and Service requests refuse reads.
 - 2026-12-27 FESA-17 (fes-ai#303): 60 searches, because the box asks again while somebody types. 12 starts and 12 finishes: more than somebody connecting apps one after another needs, with room for a few that go wrong. 5 refreshes, because each can ask about every app on our list.
 - 2026-12-27 FESA-17 (fes-ai#303): A small counter of our own, like the store search's, and not `@convex-dev/rate-limiter` yet. Every test that reaches a connection would have to register that component. `docs/fes/convex-standard.md` (P2-4) now says to move all of these limits in one change.
+- 2026-12-27 FESA-36 (fes-ai#374): Fixed in the shared stack, not in the form. Every window opened from a panel had the same problem. FESA-39, who looks after that file, agreed.
+- 2026-12-27 crew (fes-ai#356): The tool waits, instead of its loading state being taken away afterwards: one place covers every tool, and a slow tool still shows that it's loading.
+- 2026-12-27 FESA-40 (fes-ai#353): The numbers are in `convex/freeTier/jobs.ts`. Each person brings 30 free messages a day, so 100 recordings is about three for each. After a summary, a chat needs about 100,000 more tokens before its next one.
+- 2026-12-27 FESA-40 (fes-ai#353): Someone at the voice limit finds out after recording, because only the server has the count. It should be very rare.
+- 2026-12-27 FESA-40 (fes-ai#353): A summary that fails at the provider still counts.
+- 2026-12-27 FESA-40 (fes-ai#353): Chat titles also run on the shared key without a limit. They cost about a hundredth of a cent each, and they come in the next PR.
+- 2026-12-27 FESA-43 (fes-ai#262): An unknown kind of account is refused. The kinds that need no provider are listed in `connectors/composioApi.ts`. If Composio adds one, it has to be added there. Bill.com and Google service accounts aren't on the list, because Composio's types give them an address to send the person to.
+- 2026-12-27 FESA-43 (fes-ai#262): The functions go live a few minutes before the page. In between, a pasted key ends with "This link was already used or is incomplete." These apps can't connect today either.
+- 2026-12-27 FESA-63 (fes-ai#319): Choosing a product always replaces the name, even one somebody typed. Otherwise an approver could see one product's name next to another product's link.
+- 2026-12-27 FESA-63 (fes-ai#319): It asks all three stores at once, like the chat does, so people can compare prices without searching three times.
+- 2026-12-27 FESA-45 (fes-ai#328): Autumn's library is dropped instead of loading later. Later would still cost 73 KB, and a plan would show even later than today.
+- 2026-12-27 FESA-45 (fes-ai#328): PostHog waits until the page has finished loading, so it never competes with the page. The cost is the early leavers above.
+- 2026-12-27 FESA-58 (fes-ai#396): The row is saved at most once a reply while the server works: a chat can call a tool many times, and one "Connected" is enough. Every failure is saved.
+- 2026-12-27 FESA-58 (fes-ai#396): When the list of tools can't be read, the tool still isn't run: that rule is as before. Only the reason is new.
+- 2026-12-27 FESA-44 (fes-ai#395): The email is locked, not just filled in. Another account can't take this invite, so signing in with one only led to the "Wrong account" screen.
+- 2026-12-27 FESA-39 (fes-ai#382): Fades and color changes stay. The setting is about movement, and a fade still shows that something changed.
+- 2026-12-27 FESA-39 (fes-ai#382): Loading spinners keep turning, so people can see that something is happening.
+- 2026-12-27 FESA-39 (fes-ai#382): The chat still follows a reply while it's being written, one line at a time.
+- 2026-12-27 FESA-58 (fes-ai#362): The new details wait with the sign-in, not on the server's row: chats read the server's row, so nothing there may change until the sign-in works.
+- 2026-12-27 FESA-58 (fes-ai#362): Nothing on the page says a sign-in is open: the app works as before, so there is nothing to do about it.
+- 2026-12-27 FESA-20 (fes-ai#400): 40 seconds: it has to end before chat's own 45 seconds, and before a lookup's 60 second hold on its place runs out. That way it only ever gives back its own.
+- 2026-12-27 FESA-20 (fes-ai#400): A list that wasn't there in time counts as not reached. The answer isn't saved, so asking again tries that maker again. What did arrive is saved.
+- 2026-12-27 FESA-20 (fes-ai#400): The text decides what is a robots.txt, not the content type. Some sites send a block page as plain text, and some send a real robots.txt as something else.
+- 2026-12-27 FESA-19 (fes-ai#386): A new connection, not a page reload. The front page shows in about half a second. After a reload the browser would have to start the whole app again first.
+- 2026-12-27 FESA-36 (fes-ai#344): What came in while the form was open doesn't open when it closes. A panel that jumps open on Cancel would be a surprise too. Picking a company in the list opens the map, and the document has its card in the chat.
+- 2026-12-27 FESA-36 (fes-ai#344): This goes for every Request service form, also the ones opened from a results list or a card.
+- 2026-12-27 FESA-43 (fes-ai#407): Remove no longer waits for Composio. If the last try fails too, the admin isn't told, and the log names what is left. The other way was to keep the app in the list as "being removed", and somebody would have to come back for it.
+- 2026-12-27 FESA-43 (fes-ai#407): People who installed a removed app still keep a dead entry until they remove it, as before.
+- 2026-12-27 FESA-54 (fes-ai#383): Each person in the list still costs three lookups. The review of fes-ai#350 worked out that a page with 27 such workspaces of 50 people each would go over Convex's limit. Getting it down to one means changing `guard.ts`, which every access check goes through, and we're far from that size.
+- 2026-12-27 FESA-44 (fes-ai#352): Our server makes the account, because it's the one that can check the link and vouch for the address. The password passes through it once, in the request that makes the account, and is neither stored nor logged.
+- 2026-12-27 FESA-44 (fes-ai#352): An account from an earlier try opens with the password they type, so pressing Create account again after a hiccup just signs them in.
+- 2026-12-27 crew (fes-ai#423): No setting to turn peer connections back on. No artifact the app writes uses them.
+- 2026-12-27 crew (fes-ai#423): The header goes on the React page only. HTML and SVG artifacts are written straight into the frame and have no headers of their own.
+- 2026-12-27 FESA-36 (fes-ai#408): Only this link changes. It's the only one in the signed-in app that was written as a plain page load.
+- 2026-12-27 FESA-64 (fes-ai#366): Members don't get the page with the workspace's name, because they can't change it. They see the name above the list on Members. Linear also shows its workspace pages only to admins and owners.
+- 2026-12-27 FESA-64 (fes-ai#366): On a phone, General reads "Workspace". The pages there are a row of chips without group names, so "General" alone wouldn't say whose it is.
+- 2026-12-27 FESA-64 (fes-ai#366): `docs/fes/cloud/saas-accounts-audit.md` now describes the settings menu as it is, instead of the plan for it.
+- 2026-12-27 FESA-36 (fes-ai#424): The rule is only for lists, not for the whole page. For the whole page it would also change every scroll bar, and it could change how visuals sit in a chat. That needs its own look.
+- 2026-12-27 crew (fes-ai#415): The loading state goes away without a note, because the reply says what went wrong. A picture still says "Couldn't make that image", because the person is waiting for it to appear.
+- 2026-12-27 FESA-63 (fes-ai#409): A box to press, not a search that runs by itself. Rules can misread a message, and a wrong guess shouldn't send words to a store or use up someone's searches.
+- 2026-12-27 FESA-63 (fes-ai#409): Fixed rules, not a second model call. They cost nothing, add no wait and can be tested. The price is that an unusual wording is missed.
+- 2026-12-27 FESA-63 (fes-ai#409): When the rules can't tell, there's no box. "How much is the thermostat?" gets none, because "the thermostat" is usually one already on screen.
+- 2026-12-27 FESA-63 (fes-ai#409): "Near me" or "near 94539" gets no box. FES Directory has the sellers in a place.
+- 2026-12-27 FESA-63 (fes-ai#409): A message that is only a product's name gets no box. "Vulcan fryer thermostat" can also be the answer to something the assistant asked. It may be worth a rule of its own later.
+- 2026-12-27 FESA-63 (fes-ai#409): "I need a dishwasher for Friday night" gets a box, though it may mean a person. Nothing is sent, so the cost is a box they don't need.
+- 2026-12-27 FESA-63 (fes-ai#409): Smoke and fire never get here. Since #417 the server answers those itself, before the assistant is asked.
+- 2026-12-27 crew (fes-ai#406): The message box ignores the chat you left, instead of that chat going quiet. From reading the animation library, its hook for the second would redraw the whole open chat each time the screen around it updates.
+- 2026-12-27 FESA-55 (fes-ai#418): The focus goes to the request, not to its Approve button. Pressing Enter twice can't approve the next person by mistake.
+- 2026-12-27 FESA-55 (fes-ai#418): It moves after 150 ms. When it moved at once, Orca missed one name in nine and said nothing after the last request.
+- 2026-12-27 FESA-55 (fes-ai#418): It never takes the focus from somewhere else. If you've moved on by then, you stay where you are.
+- 2026-12-27 FESA-55 (fes-ai#418): The list is in Settings now. fes-ai#366 moved it there from the Team page after I took the pictures. The list itself looks the same.
+- 2026-12-27 FESA-58 (fes-ai#410): Capitals don't count: a chat ignores them when it looks for a server by name, so "tracker" and "Tracker" are the same name.
+- 2026-12-27 FESA-58 (fes-ai#410): Servers that already share a name keep it: nothing is renamed for anyone. Only a new name is checked.
+- 2026-12-27 FESA-58 (fes-ai#410): An app's window shows the same message as the form: its name can't be changed there, so only renaming the other server helps.
+- 2026-12-27 FESA-58 (fes-ai#410): Both fixes in one PR: they change the same form.
+- 2026-12-27 FESA-58 (fes-ai#410): One approvals test now uses two names: it added two servers called "Work Orders", which is no longer possible. It still checks the same rule, and FESA-24, who owns it, agreed.
+- 2026-12-27 FESA-42 (fes-ai#401): The clip is on the sliding pages, not on `main`. On `main` it fixed the 8px too, but on a short screen, tabbing to a starter question on the home page no longer scrolled it into view.
+- 2026-12-27 FESA-17 (fes-ai#392): One sentence for both cases, finished and cancelled. Neither leaves anything behind to tell them apart, and Integrations shows whether the app is connected.
+- 2026-12-27 FESA-56 (fes-ai#312): Files give way before anything people typed. OpenRouter can shorten a chat by itself, but it takes messages out of the middle.
+- 2026-12-27 FESA-56 (fes-ai#312): 65% for the chat. Token counts are estimates, and tools can return a lot in one reply. The price is that long English chats lose their oldest files earlier than they have to.
+- 2026-12-27 FESA-56 (fes-ai#312): Auto goes by 1,000,000 tokens. OpenRouter lists 2,000,000 for Auto, and says it depends on the model that answers. In the last week, 86% of its traffic went to six models that each take about 1,000,000.
+- 2026-12-27 FESA-56 (fes-ai#312): The files that no longer fit aren't summarized yet. That comes next, in its own PR.
+- 2026-12-27 FESA-17 (fes-ai#428): What you were typing in the other tab is lost when the lock changes. Locking a chat always clears the message box, so nothing readable stays on the screen.
+- 2026-12-27 FESA-17 (fes-ai#428): A tab that doesn't say which lock its key is for is let through. Refusing it would stop every locked chat that's open during the release. Those tabs get the new behavior once they're reloaded.
+- 2026-12-27 FESA-35 (fes-ai#442): The sentence names the tool that edits, because no tool only reads a document. A missed edit changes nothing and returns the whole text.
+- 2026-12-27 FESA-35 (fes-ai#442): The first item on this list needed no change. `fes/summary.ts` told the model that one company's card has phones and hours and that its profile is open. fes-ai#226 already fixed that, and it is on main.
+- 2026-12-27 FESA-58 (fes-ai#413): Two tests, not one for each message: what the form says about each kind of failure is already covered by faster tests. These two check that the whole path works in a browser.
+- 2026-12-27 FESA-33 (fes-ai#399): "(attached)" stays, so the answer still says that a file came with it.
+- 2026-12-27 FESA-33 (fes-ai#399): A picture's name picked from the @ menu stays. It's part of the sentence the person wrote, and they saw it before they sent it.
+- 2026-12-27 FESA-33 (fes-ai#399): Links people have already shared are covered, because the share page reads the chat live.
+- 2026-12-27 FESA-33 (fes-ai#399): Chats people already continued stay as they are. Only new copies leave the names out.
+- 2026-12-27 FESA-33 (fes-ai#399): Hiding a little too much is fine. The names end at the last bracket on the line, so words between two brackets can go with them.
+- 2026-12-27 FESA-33 (fes-ai#399): If someone deletes the closing bracket while editing their answer, that line still shows the names. That's left for a later change.
+- 2026-12-27 FESA-28 (fes-ai#363): 12 a minute, the same number that connecting an app uses.
+- 2026-12-27 FESA-28 (fes-ai#363): The limit is hand-made like its two sisters. The plan in `docs/fes/convex-standard.md` (P2-4) is to move them to `@convex-dev/rate-limiter` together, and `modelKeyQuota` belongs in its list.
+- 2026-12-27 FESA-28 (fes-ai#363): Only bad news gets a pop-up. A key that OpenRouter accepts after you leave stays quiet, and the card shows it working next time.
+- 2026-12-27 FESA-32 (fes-ai#331): A finished request can be asked for again, an open one can't. That keeps someone from asking twice by accident. A second one on purpose can go through Orders.
+- 2026-12-27 FESA-32 (fes-ai#331): Ask again starts from the last request, not the message. People often change the quantity or address before sending.
+- 2026-12-27 FESA-32 (fes-ai#331): Each new ask uses the message's key plus a number. The card finds requests made before this change, and nothing stored has to change.
+- 2026-12-27 FESA-32 (fes-ai#331): What you typed stays only while the chat is open. Leaving the chat or reloading drops it, and so does switching workspace.
+- 2026-12-27 crew (fes-ai#444): The list stays in one place, so chat, documents, diagrams and HTML artifacts can't drift apart.
+- 2026-12-27 FESA-24 (fes-ai#441): The first card stays, and a repeat gets no card of its own: there is then only one place to approve an action. The cost is that you may have to scroll up to it.
+- 2026-12-27 FESA-24 (fes-ai#441): Asking again on purpose is warned about, not blocked: sending something twice can be what you want.
+- 2026-12-27 FESA-24 (fes-ai#441): Repeating a whole list takes one request per item. If you ask to send the same three checklists again, only the first gets a card, and the reply tells you to ask for the others one by one. Before, all three got one. I took that over an approved reply being able to repeat what already ran.
+- 2026-12-27 FESA-24 (fes-ai#441): An app that was reconnected still counts as the same app when looking at what already ran. That can only add a warning, never let something run.
+- 2026-12-27 FESA-36 (fes-ai#438): "Keep request", not "Cancel". Next to "Cancel request", a plain "Cancel" can be read either way.
+- 2026-12-27 FESA-36 (fes-ai#438): The question says to call the company if a visit is planned, because FES AI doesn't contact them.
+- 2026-12-27 FESA-44 (fes-ai#436): The picked model goes too. Favorites and the chat toggles are saved with the account and come back. The pick is only saved in the browser, so after a log-out the message box starts on Auto.
+- 2026-12-27 FESA-44 (fes-ai#436): Log out doesn't ask "Leave site?" when something is still on its way to our server. The person is signed out by then, and staying would leave them on an empty page. That's a few lines in components/convex-connection.tsx, which came with fes-ai#386.
+- 2026-12-27 FESA-44 (fes-ai#436): A message that wasn't sent goes too, like everything else the person left in the browser.
+- 2026-12-27 FESA-44 (fes-ai#436): When a session runs out, the address stays. Someone else who signs in on a page with a chat's address sees "Chat not found" and "Start a new chat".
+- 2026-12-27 FESA-44 (fes-ai#436): When our server can't be reached, a log-out ends on the loading screen, and some seconds later on "Couldn't check your access". The front page comes by itself once our server is back. The old page still had our server's last answer in memory, and a new page has to ask first, like any page load.
+- 2026-12-27 FESA-44 (fes-ai#436): What stays is a list, in lib/last-person.ts. A new setting that should survive a log-out needs a line there.
+- 2026-12-27 FESA-35 (fes-ai#446): A hyphen, as in replies. It never changes what a sentence says, and "8 AM - 5 PM" is still a range.
+- 2026-12-27 FESA-35 (fes-ai#446): A document someone asks to have copied word for word loses its em dashes too, as a reply already does. Telling the two apart would need a guess.
+- 2026-12-27 FESA-35 (fes-ai#455): Only lines that disagree or promise too much. I didn't reword anything for style.
+- 2026-12-27 FESA-35 (fes-ai#455): "Hours when they're on file" and not "no hours". The side by side comparison can have them, and the cards will too once the directory sends them.
+- 2026-12-27 FESA-35 (fes-ai#455): The tool texts stay as they are, except the line that comes with a list of companies (`fes/summary.ts`), which made the same promise about hours.
+- 2026-12-27 FESA-35 (fes-ai#454): The plug is named too. It sits behind or beside the machine, like the disconnect.
+- 2026-12-27 FESA-35 (fes-ai#454): Into integration, not straight to main. It's a wording fix, so it can go with the next release.
+- 2026-12-27 FESA-39 (fes-ai#453): Only on touch screens. The same measurement also changes when someone zooms in with two fingers on a laptop, and nothing on a computer uses it today.
+- 2026-12-27 FESA-44 (fes-ai#452): After 5 seconds the log-out goes on, even if our server hasn't answered. People see the loading screen until then. Being signed out matters more than a message our server can't take, so one that hasn't arrived by then is lost.
+- 2026-12-27 FESA-44 (fes-ai#452): `lib/convex-answers.ts` is new and used twice. components/convex-connection.tsx already waited like this before it closes an old connection.
+- 2026-12-27 FESA-28 (fes-ai#451): The lock screen says so too, because that's where people decide whether to lock a chat.
+- 2026-12-27 FESA-28 (fes-ai#451): People who want to talk can use an ordinary or an incognito chat.
+- 2026-12-27 FESA-20 (fes-ai#450): The limits sit a little under what a job can hold. Right at the edge it's down to luck: 19 MiB of web pages with curly quotes got through 2 times out of 5.
+- 2026-12-27 FESA-20 (fes-ai#450): An email the service accepted still counts as sent, and a key it accepted still counts as valid, even when the rest of the answer is too long.
+- 2026-12-27 FESA-20 (fes-ai#450): Weather isn't asked a second time after an answer that is too long.
+- 2026-12-27 FESA-20 (fes-ai#450): `readJsonCapped` now throws on text that isn't JSON, like `response.json()`. Nothing used it before.
+- 2026-12-27 FESA-39 (fes-ai#449): Not Base UI's `focusableWhenDisabled`. While a button is off, it stops every key except Tab. Escape then no longer leaves Settings from a button that has just turned off. One of the new tests covers that.
+- 2026-12-27 FESA-39 (fes-ai#449): A button that has been on stays reachable with Tab while it's off. Making it unreachable is what takes the focus away.
+- 2026-12-27 FESA-36 (fes-ai#443): A half-written request belongs to one company and one search. With one per company, an old draft would win over a new search, and the form would show the wrong brand and ZIP.
+- 2026-12-27 FESA-55 (fes-ai#432): Cancelling puts the request back in line, so our staff can approve or deny it again. FESA-19 suggested leaving it as approved with a note that the invite is over. Then the person would wait for an answer that nobody is asked to give.
+- 2026-12-27 FESA-55 (fes-ai#432): When a workspace's own admin cancels the invite or sends it again as theirs, it leaves our staff's list. If it was cancelled, the person can ask again.
+- 2026-12-27 FESA-55 (fes-ai#432): Approving someone again reuses the company the first approval made, as long as nobody has joined it. Once someone else is invited there, another name means another company, with a workspace of its own.
+- 2026-12-27 FESA-55 (fes-ai#432): Only our own staff approve, as today.
+- 2026-12-27 FESA-55 (fes-ai#432): Once this has been used, production can't go back past release 38, which is the first that knows these invites.
+- 2026-12-27 FESA-35 (fes-ai#457): An edit in the same reply can still miss once, when the model looks for the em dash it wrote and the saved text has a hyphen. It gets the current text back and tries again, so I left that alone.
+- 2026-12-27 FESA-42 (fes-ai#419): Touch only. With the layer there for a mouse too, you couldn't select a phone number by dragging from just left of it.
+- 2026-12-27 FESA-42 (fes-ai#419): 33px, not 44, for a chat inside an open folder. The folder clips what sticks out of it.
+- 2026-12-27 FESA-42 (fes-ai#419): 36px, not 44, for the links. The phone number and "Directions" are 12px apart, and a taller area would make the comparison table scroll.
+- 2026-12-27 FESA-29 (fes-ai#402): A sign-in someone already had open can still finish. Chats don't use the app while Integrations is off.
+- 2026-12-27 FESA-29 (fes-ai#402): What's still connected can be disconnected and nothing else, so nobody is stuck with an app they can't remove.
+- 2026-12-27 FESA-29 (fes-ai#402): A suggested app in an older reply stays, without its button.
+- 2026-12-27 FESA-29 (fes-ai#402): No red dot for an expired sign-in while it's off. They can't sign in again until it's back on.
+- 2026-12-27 FESA-29 (fes-ai#402): The developer console isn't covered. It can still list the tools of a server whose address someone types. That uses nothing they've connected and adds nothing to their chats.
+- 2026-12-27 FESA-16 (fes-ai#398): A panel dragged wide gets narrower before it covers the chat. It covers only when even its narrowest, 320px, doesn't fit.
+- 2026-12-27 FESA-16 (fes-ai#398): Documents and pages still open by themselves while they're being written. In a narrow window that now covers the chat, as on a phone, even if you're typing your next message. What you typed is kept.
+- 2026-12-27 FESA-36 (fes-ai#458): The message waits, instead of the server sparing new chats. The server could leave every chat from the last minute alone. But then a chat you left in its first minute would stay there until a later visit. This way none is left behind.
+- 2026-12-27 FESA-36 (fes-ai#458): It waits for the whole cleanup, which is one short trip to the server, and only for a message sent right after "Go incognito". If the connection is down, the message couldn't go out either.

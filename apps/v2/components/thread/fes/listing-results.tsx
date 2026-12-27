@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import { motion } from "motion/react";
+import { plainNotes } from "@whirl/backend/convex/fes/plainNotes";
 import { askedBrand, countsTheList } from "@whirl/backend/convex/fes/provenance";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
@@ -14,6 +15,7 @@ import {
 import { cachedCompanyProfile, retryCompanyLocation } from "@/lib/fes-locations";
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
+import { panelCoversChat } from "@/lib/panel-room";
 import { listingRequestPrefill } from "@/components/requests/request-prefill";
 import { EMPTY_LISTINGS, MORE_COMPANIES } from "./empty-copy";
 import { cn } from "@/lib/utils";
@@ -26,13 +28,11 @@ import { useCompanyPoints } from "./map/use-company-points";
 import { ResultNotes, whatToConfirm } from "./result-notes";
 import { useShortList } from "./use-short-list";
 
-const WIDE_SCREEN = "(min-width: 1024px)";
-
 /* The short results list for search_companies, nearby and find_by_brand,
    with a map of everybody in the side panel. A fresh search opens the map
-   where the list stays readable beside it; on a smaller screen the Map button
-   opens it. Server notes (filters the data couldn't answer) sit under the
-   list instead of silently dropping results. */
+   where it fits beside the list; elsewhere the Map button opens it. Server
+   notes (filters the data couldn't answer) sit under the list instead of
+   silently dropping results. */
 export function ListingResults({
   result,
   animate,
@@ -48,7 +48,8 @@ export function ListingResults({
   /** The reply is still streaming, so this result just arrived. */
   live?: boolean;
 }) {
-  const { cards, heading, notes, hasMore } = summarizeListings(result);
+  const { cards, heading, hasMore, ...summary } = summarizeListings(result);
+  const notes = plainNotes(summary.notes, cards.length);
   const view = useMemo(() => mapViewFromListings(result, mapId), [result, mapId]);
   const points = useCompanyPoints(view);
   const selection = useMapSelection();
@@ -61,8 +62,7 @@ export function ListingResults({
   const requestPrefill = useMemo(() => listingRequestPrefill(result), [result]);
 
   useEffect(() => {
-    if (!live || view.companies.length === 0) return;
-    if (window.matchMedia(WIDE_SCREEN).matches) autoOpenMapPanel(view);
+    if (live && view.companies.length > 0 && !panelCoversChat()) autoOpenMapPanel(view);
   }, [live, view]);
 
   return (

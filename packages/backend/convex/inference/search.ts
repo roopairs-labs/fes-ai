@@ -1,6 +1,9 @@
 import { jsonSchema, tool } from "ai";
 
-import { frameData } from "./dataFrame";
+import { frameWebData } from "./dataFrame";
+import { readJsonCapped, readTextCapped } from "./urlSafety";
+
+export { frameWebData } from "./dataFrame";
 
 export type ExaCitation = {
   id?: string;
@@ -35,12 +38,9 @@ export type SearchSource = {
 const MAX_CITATIONS = 8;
 const MAX_CITATION_TEXT_CHARS = 2_000;
 const MAX_ANSWER_CHARS = 8_000;
-
-/** Web text (page bodies, Exa's synthesized answer, citation excerpts) is
- *  whatever a site chose to say. */
-export function frameWebData(tool: string, body: string): string {
-  return frameData("web_data", `tool="${tool}"`, "Text from the public web.", body);
-}
+/** The most of one answer from Exa we read, every page's whole text included.
+ *  A job runs out of memory at about 20 MiB of it. */
+export const MAX_PAGES_BYTES = 16 * 1024 * 1024;
 
 function clampText(text: string, maxChars: number) {
   if (text.length <= maxChars) return text;
@@ -87,16 +87,18 @@ export function createExaAnswerTool({
           query,
           text: true,
         }),
+        // Our key goes to Exa only.
+        redirect: "manual",
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
+        const errorText = await readTextCapped(response).catch(() => "");
         throw new Error(
           `Exa Answer request failed (${response.status}): ${errorText}`,
         );
       }
 
-      const data = (await response.json()) as ExaAnswerResponse;
+      const data = (await readJsonCapped(response, MAX_PAGES_BYTES)) as ExaAnswerResponse;
       const items = (data.citations ?? [])
         .map((citation) => {
           const url = citation.url ?? citation.id ?? "";

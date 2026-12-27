@@ -1,9 +1,9 @@
 import type { UserContent } from "ai";
 
-import { MCP_LIST_TOOLS_NAME } from "./mcp";
+import { MCP_LIST_TOOLS_NAME } from "./mcpToolListing";
 import type { Id } from "../_generated/dataModel";
 import { isFesPhaseKind } from "../fes/kinds";
-import { summarizeLocatorForModel } from "../fes/locator";
+import { summarizeLocatorForModel } from "../fes/locatorSummary";
 import { LOCATOR_TOOL_NAME, type LocatorResult } from "../fes/locatorTypes";
 import type { FesResult } from "../fes/schemas";
 import { summarizeForModel } from "../fes/summary";
@@ -246,6 +246,9 @@ export type HistoryEventOptions = {
   /** The approval this turn was started to run, or null when there is none.
    *  Left out, every approved call reads as this turn's to run. */
   runNow?: string | null;
+  /** Why a card that looks open can't run its action any more, by approval id
+   *  (agentApprovals.ts openApprovals). */
+  deadCards?: ReadonlyMap<string, string>;
   /**
    * Public share links by artifact id (built in getRequestForStream), so the
    * events for document/html phases carry the link the model can hand the
@@ -444,6 +447,13 @@ export function assistantHistoryEvents(
       phase.expiresAt !== undefined &&
       phase.expiresAt < now;
     const mine = options?.runNow === undefined || options.runNow === phase.approvalId;
+    const dead = options?.deadCards?.get(phase.approvalId ?? "");
+    if (dead && !phase.outcome) {
+      events.push(
+        `whirl asked to run ${call}; it did not run, and its approval card can't run it any more. The reason, as the user would read it: "${dead}" If the user says yes or still wants it, call it again, which puts up a new card. If you can't call it, tell them what to do first.`,
+      );
+      continue;
+    }
     events.push(
       phase.outcome === "executed"
         ? `whirl asked to run ${call}; the user approved it and it already ran successfully. Do not run it again unless the user asks for it again.`
@@ -463,7 +473,7 @@ export function assistantHistoryEvents(
                     : `whirl asked to run ${call}; the user approved it, and it runs only in the reply that approval started. Do not run it in this one.`
                   : phase.decision === "denied"
                     ? `whirl asked to run ${call}; the user denied it. Do not run it.`
-                    : `whirl asked to run ${call}; the user has not answered the approval card. It did not run.`,
+                    : `whirl asked to run ${call}; the user has not answered its approval card, which is still up. It did not run, and only pressing Approve on that card runs it. Do not call it again: if the user says yes or asks for it, point them to the card. If they want it changed, make the changed call, which gets its own card.`,
     );
   }
   return events;

@@ -1,7 +1,9 @@
 import { tool } from "ai";
 
 import type { Id } from "../_generated/dataModel";
+import { fileNameLine } from "../listingText";
 import { checkedSchema } from "./checkedSchema";
+import { withPlainDashes } from "./plainDashes";
 
 const MAX_TITLE_LENGTH = 120;
 const MAX_CONTENT_LENGTH = 200_000;
@@ -10,6 +12,8 @@ const MAX_FILE_NAME_LENGTH = 180;
 const MAX_LANGUAGE_LENGTH = 40;
 
 export type DocumentFormat = "markdown" | "code";
+
+const documentTitle = (title: string) => withPlainDashes(title).trim().slice(0, MAX_TITLE_LENGTH) || "Untitled";
 
 /** What gets persisted onto the assistant message's `document` phase. */
 export type DocumentPhasePayload = {
@@ -63,13 +67,7 @@ const LANGUAGE_EXTENSIONS: Record<string, string> = {
 };
 
 export function sanitizeCodeFileName(fileName: string, language: string) {
-  const baseName = fileName
-    .split(/[\\/]/)
-    .pop()
-    ?.replace(/[\u0000-\u001f<>:"|?*]/g, "-")
-    .replace(/[. ]+$/g, "")
-    .trim()
-    .slice(0, MAX_FILE_NAME_LENGTH);
+  const baseName = fileNameLine(fileName).slice(0, MAX_FILE_NAME_LENGTH);
   if (baseName) return baseName;
   const extension = LANGUAGE_EXTENSIONS[language.toLowerCase()] ?? "txt";
   return `untitled.${extension}`;
@@ -196,11 +194,11 @@ export function createDocumentTool({
       additionalProperties: false,
     }),
     execute: async ({ title, content }, { toolCallId }) => {
-      const cleanTitle = title.trim().slice(0, MAX_TITLE_LENGTH) || "Untitled";
+      const cleanTitle = documentTitle(title);
       const { documentId } = await finalize({
         toolCallId,
         title: cleanTitle,
-        content,
+        content: withPlainDashes(content),
         format: "markdown",
       });
       await onResult({ op: "create", documentId, title: cleanTitle });
@@ -276,7 +274,7 @@ export function createCodeDocumentTool({
       { title, fileName, language, content },
       { toolCallId },
     ) => {
-      const cleanTitle = title.trim().slice(0, MAX_TITLE_LENGTH) || "Untitled";
+      const cleanTitle = documentTitle(title);
       const cleanLanguage =
         language.trim().toLowerCase().slice(0, MAX_LANGUAGE_LENGTH) || "text";
       const cleanFileName = sanitizeCodeFileName(fileName, cleanLanguage);

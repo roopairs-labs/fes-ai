@@ -99,6 +99,21 @@ export const matchVerifiedAttempt = internalMutation({
   },
 });
 
+/** Whether any sign-in this person started is still waiting to be finished. */
+export const signInUnderWay = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, { userId }): Promise<boolean> => {
+    const rows = await ctx.db
+      .query("mcpServers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    return rows.some((row) => {
+      const attempt = currentInstall(row)?.attempt;
+      return attempt !== undefined && attempt.usedAt === undefined;
+    });
+  },
+});
+
 export const getRow = internalQuery({
   args: { serverId: v.id("mcpServers") },
   handler: async (ctx, { serverId }) => ctx.db.get(serverId),
@@ -1015,7 +1030,9 @@ function failClosed(
 }
 
 /**
- * Spend an attempt on its first callback, atomically.
+ * Spend an attempt on its first callback, atomically. With a `nextId` only
+ * the link is spent: the attempt goes on under that id, for the one browser
+ * that is told it (finish.handOver).
  *
  * - "fresh": this callback may go on to finish the connection. Carries the
  *   account id stored on the attempt, for cleanup if a later step refuses.
@@ -1028,7 +1045,7 @@ function failClosed(
  *   (failClosed). The callback itself makes no provider call.
  */
 export const useAttempt = internalMutation({
-  args: { serverId: v.id("mcpServers"), attemptId: v.string() },
+  args: { serverId: v.id("mcpServers"), attemptId: v.string(), nextId: v.optional(v.string()) },
   handler: async (
     ctx,
     args,
@@ -1045,7 +1062,8 @@ export const useAttempt = internalMutation({
     }
     const now = Date.now();
     if (await isStillAllowed(ctx, row.userId)) {
-      await patchInstall(ctx, row, { ...install, attempt: { ...attempt, usedAt: now } });
+      const next = args.nextId ? { ...attempt, id: args.nextId } : { ...attempt, usedAt: now };
+      await patchInstall(ctx, row, { ...install, attempt: next });
       return {
         status: "fresh",
         connectedAccountId: attempt.connectedAccountId,
@@ -1276,8 +1294,8 @@ export const markError = internalMutation({
     if (failed?.id !== args.attemptId) return null;
     // A working connection stays working: a failed reconnect attempt
     // doesn't take it down.
-    if (install.status === "connected") return null;
-    await patchInstall(ctx, row, { ...kept, status: "error", error: args.error }, { lastError: args.error });
+    if (install.status === "connected") await patchInstall(ctx, row, kept);
+    else await patchInstall(ctx, row, { ...kept, status: "error", error: args.error }, { lastError: args.error });
     await queueOrphanCleanup(ctx, kept, failed.connectedAccountId, failed.id, row.userId);
     return null;
   },

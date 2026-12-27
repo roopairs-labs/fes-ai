@@ -6,6 +6,7 @@ import { getFunctionName } from "convex/server";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { OFFLINE_HINT_DELAY_MS } from "@/lib/connection-hint";
+import { storageInTest } from "@/lib/storage-in-test";
 import { ME_TIMEOUT_MS, type AccessMe, type OpenInvite } from "@/lib/team-access";
 import { useSignOut } from "@/lib/team-context";
 import { mountInTest } from "./mount-in-test";
@@ -29,6 +30,11 @@ let connected = true;
 /** Where Clerk is with them. It takes someone off the page before its server
  *  has answered a sign-out. */
 let session: "signed in" | "signing out" | "signed out" = "signed in";
+const CLERK_SAYS = {
+  "signed in": { isLoaded: true, isSignedIn: true, userId: "u1" },
+  "signing out": { isLoaded: false, isSignedIn: undefined, userId: undefined },
+  "signed out": { isLoaded: true, isSignedIn: false, userId: null },
+};
 /** What each button on the last screen does. */
 let presses = new Map<string, () => void>();
 
@@ -55,14 +61,17 @@ mock.module("convex/react", () => ({
 const clerk = { ...(await import("@clerk/nextjs")) };
 const clerkInTests = {
   openUserProfile: (...args: unknown[]) => void asked.push(["openUserProfile", ...args]),
-  signOut: (...args: unknown[]) => {
-    asked.push(["signOut", ...args]);
-    return signOutReply();
+  /** Once what it was given is done, it asks for the page again. */
+  signOut: async (leave: () => unknown) => {
+    asked.push(["signOut"]);
+    await signOutReply();
+    await leave();
+    asked.push(["refresh"]);
   },
 };
 mock.module("@clerk/nextjs", () => ({
   ...clerk,
-  useAuth: () => (active ? { isLoaded: true, isSignedIn: true, userId: "u1" } : clerk.useAuth()),
+  useAuth: () => (active ? CLERK_SAYS[session] : clerk.useAuth()),
   useClerk: () => (active ? clerkInTests : clerk.useClerk()),
   useUser: () => {
     if (!active) return clerk.useUser();
@@ -82,6 +91,7 @@ mock.module("@/components/ui/button", () => ({
 }));
 
 const { AccessGate, ShareAccessGate } = await import("./access-gate-connected");
+const { OnePersonPerPage } = await import("@/components/one-person-per-page");
 const { Button } = await import("@/components/ui/button");
 
 /** Lets this much time go by, once a test has stopped the clock. */
@@ -120,19 +130,26 @@ function gate(answer: Partial<AccessMe>) {
 
 /** The gate on a page that stays open: it can be pressed, and the server can
  *  send a new answer. */
-async function visit(first: Partial<AccessMe>, address = "/", inside: ReactNode = "CHAT APP") {
-  const app = (pathname = address) =>
-    address.startsWith("/share/") ? (
-      <ShareAccessGate>SHARED CHAT</ShareAccessGate>
-    ) : (
-      <AccessGate pathname={pathname}>{inside}</AccessGate>
-    );
-  me = { ...noSeat, ...first };
+async function visit(first: Partial<AccessMe> | undefined, address = "/", inside: ReactNode = "CHAT APP") {
+  const app = (pathname = address) => (
+    <OnePersonPerPage>
+      {address.startsWith("/share/") ? (
+        <ShareAccessGate>SHARED CHAT</ShareAccessGate>
+      ) : (
+        <AccessGate pathname={pathname}>{inside}</AccessGate>
+      )}
+    </OnePersonPerPage>
+  );
+  me = first && { ...noSeat, ...first };
   session = "signed in";
   asked = [];
   reply = async () => undefined;
   presses = new Map();
   const page = await mountInTest(app(), address);
+  Object.assign(location, {
+    reload: () => void asked.push(["reload"]),
+    replace: (address: string) => void asked.push(["open", address]),
+  });
   return {
     ...page,
     /** The next answer about who this is. */
@@ -166,11 +183,14 @@ async function visit(first: Partial<AccessMe>, address = "/", inside: ReactNode 
   };
 }
 
+let saved: ReturnType<typeof storageInTest>;
 beforeAll(() => {
   active = true;
+  saved = storageInTest();
 });
 afterAll(() => {
   active = false;
+  saved.restore();
 });
 
 describe("the account line", () => {
@@ -187,12 +207,13 @@ describe("the account line", () => {
     });
   }
 
-  test("Account opens Clerk's account window, and Sign out ends on the front page", () => {
-    const screen = gate({});
-    screen.press("Account");
+  test("Account opens Clerk's account window, and Sign out ends on the front page", async () => {
+    const page = await visit({});
+    await page.press("Account");
     expect(asked).toEqual([["openUserProfile"]]);
-    screen.press("Sign out");
-    expect(asked).toEqual([["openUserProfile"], ["signOut", { redirectUrl: "/" }]]);
+    await page.press("Sign out");
+    expect(asked).toEqual([["openUserProfile"], ["signOut"], ["open", "/"]]);
+    await page.unmount();
   });
 
   test("a signed-out visitor doesn't get one", () => {
@@ -201,7 +222,9 @@ describe("the account line", () => {
 });
 
 describe("a sign-out Clerk refuses", () => {
-  const REFUSED = "Couldn't sign you out You're still signed in. Check your connection and try again. Retry";
+  const REFUSED =
+    "Couldn't sign you out You're still signed in. Check your connection and try again. Retry Stay signed in";
+  const LogOut = () => <Button onClick={useSignOut()}>Log out</Button>;
   let refuse: () => Promise<void>;
   beforeEach(() => {
     signOutReply = () =>
@@ -221,18 +244,18 @@ describe("a sign-out Clerk refuses", () => {
     expect(page.text()).toBe(REFUSED);
 
     await page.press("Retry");
-    expect(asked).toEqual([
-      ["signOut", { redirectUrl: "/" }],
-      ["signOut", { redirectUrl: "/" }],
-    ]);
+    expect(asked).toEqual([["signOut"], ["signOut"]]);
     expect(page.text()).toBe("");
     await refuse();
     expect(page.text()).toBe(REFUSED);
+
+    signOutReply = async () => undefined;
+    await page.press("Retry");
+    expect(asked.slice(2)).toEqual([["signOut"], ["open", "/"]]);
     await page.unmount();
   });
 
   test("says so for a button inside the app too, and Retry asks Clerk again", async () => {
-    const LogOut = () => <Button onClick={useSignOut()}>Log out</Button>;
     const page = await visit({ member: seat }, "/thread/t1", <LogOut />);
     await page.press("Log out");
     await page.signingOut();
@@ -241,10 +264,18 @@ describe("a sign-out Clerk refuses", () => {
     expect(page.text()).toBe(REFUSED);
 
     await page.press("Retry");
-    expect(asked).toEqual([
-      ["signOut", { redirectUrl: "/" }],
-      ["signOut", { redirectUrl: "/" }],
-    ]);
+    expect(asked).toEqual([["signOut"], ["signOut"]]);
+    await page.unmount();
+  });
+
+  test("Stay signed in loads the page again, where they were", async () => {
+    const page = await visit({ member: seat }, "/thread/t1", <LogOut />);
+    await page.press("Log out");
+    await page.signingOut();
+    await refuse();
+    await page.press("Stay signed in");
+    expect(asked).toEqual([["signOut"], ["reload"]]);
+    expect(page.address()).toBe("/thread/t1");
     await page.unmount();
   });
 
@@ -283,6 +314,26 @@ describe("signing out before our server has heard of it", () => {
       await page.unmount();
     });
   }
+});
+
+describe("someone who asks for access", () => {
+  const waiting = { pendingRequest: { status: "pending", createdAt: 1 } };
+
+  test("is on the word that it was received once the form is gone", async () => {
+    const page = await visit({});
+    await page.submit("Request access");
+    await page.hear(waiting);
+    expect(page.text()).toStartWith("Request received");
+    expect(page.focused()).toBe("Request received");
+    await page.unmount();
+  });
+
+  test("and comes back later keeps the focus where the page put it", async () => {
+    const page = await visit(waiting);
+    expect(page.text()).toStartWith("Request received");
+    expect(page.focused()).toBeNull();
+    await page.unmount();
+  });
 });
 
 describe("someone who was turned down", () => {
@@ -418,6 +469,82 @@ describe("someone with an open invite", () => {
   });
 });
 
+describe("someone we approved", () => {
+  const diner: OpenInvite = {
+    ...acme,
+    inviteId: "diner",
+    workspaceName: "Dana's Diner",
+    inviterName: "Pat Lee",
+    role: "owner",
+  };
+  const waiting = { email: EMAIL, pendingRequest: { status: "pending", createdAt: 1 } };
+  const approved = { email: EMAIL, invites: [diner], pendingRequest: { status: "invited", createdAt: 1 } };
+  const over = { email: EMAIL, pendingRequest: { status: "invite_ended", createdAt: 1 } };
+  const OVER =
+    "Your invite can't be used any more It ran out, was cancelled, or went to an email you've changed since. You can ask for a new one without filling in the form again. Ask for a new invite";
+
+  test("goes from waiting to joining with one press, and never back to the form", async () => {
+    const page = await visit(waiting, "/request-access");
+    expect(page.text()).toStartWith("Request received");
+
+    await page.hear(approved);
+    expect(page.text()).toBe(
+      `Join Dana's Diner Pat Lee invited you to join as an owner. Join Dana's Diner Signed in as ${EMAIL} Account Sign out`,
+    );
+    await page.press("Join Dana's Diner");
+    expect(asked).toEqual([["membership/invites:accept", { inviteId: "diner" }]]);
+
+    await page.hear({ email: EMAIL, member: { ...seat, role: "owner" }, invites: [] });
+    expect(page.text()).toBe("CHAT APP");
+    expect(page.address()).toBe("/");
+    await page.unmount();
+  });
+
+  test("sees that invite even after passing on a teammate's to ask us", async () => {
+    const page = await visit({ email: EMAIL, invites: [acme] });
+    await page.press("Request access instead");
+    await page.hear({ ...waiting, invites: [acme] });
+    expect(page.text()).toStartWith("Request received");
+
+    await page.hear({ ...approved, invites: [diner, acme] });
+    expect(page.text()).toStartWith("Choose a workspace");
+    expect(page.text()).toContain("Dana's Diner Pat Lee invited you to join as an owner.");
+    expect(page.text()).not.toContain("request");
+    await page.unmount();
+  });
+
+  test("and whose invite no longer works asks for another with one press", async () => {
+    const page = await visit(over);
+    expect(page.text()).toBe(`${OVER} Signed in as ${EMAIL} Account Sign out`);
+    await page.press("Ask for a new invite");
+    expect(asked).toEqual([["membership/access:askAgain", {}]]);
+    await page.hear(waiting);
+    expect(page.text()).toStartWith("Request received");
+    await page.unmount();
+  });
+
+  test("hears why asking for another failed, and can press again", async () => {
+    const page = await visit(over);
+    reply = () => Promise.reject(new Error("[CONVEX M(membership/access:askAgain)] Server Error"));
+    await page.press("Ask for a new invite");
+    expect(page.text()).toStartWith(`${OVER} Couldn't send that. Try again.`);
+
+    reply = async () => null;
+    await page.press("Ask for a new invite");
+    expect(page.text()).not.toContain("Couldn't send that");
+    expect(asked).toHaveLength(2);
+    await page.unmount();
+  });
+
+  test("can still ask for another when a teammate's invite is all they're offered", async () => {
+    const page = await visit({ ...over, invites: [acme] });
+    expect(page.text()).toStartWith("Join Acme Kitchens");
+    await page.press("See your access request");
+    expect(page.text()).toStartWith(`${OVER} Back to your invite`);
+    await page.unmount();
+  });
+});
+
 describe("someone whose access ended", () => {
   const endedSeat = { workspaceName: "Acme Kitchens", endedAt: 5 };
   const ENDED = "You're no longer in Acme Kitchens Ask someone there for a new invite, or request access below.";
@@ -500,6 +627,20 @@ describe("waiting", () => {
     await page.unmount();
   });
 
+  test("asking for another invite with no connection says it will go through later", async () => {
+    const page = await visit({ email: EMAIL, pendingRequest: { status: "invite_ended", createdAt: 1 } });
+    await page.connection(false);
+    await pass(OFFLINE_HINT_DELAY_MS);
+    expect(page.text()).not.toContain("You're offline");
+
+    reply = () => new Promise(() => {});
+    await page.press("Ask for a new invite");
+    expect(page.text()).toContain("Sending You're offline. Your request will go through when you're back online.");
+    await page.connection(true);
+    expect(page.text()).not.toContain("You're offline");
+    await page.unmount();
+  });
+
   test("joining with no connection says it will happen later", async () => {
     const page = await visit({ email: EMAIL, invites: [acme] });
     await page.connection(false);
@@ -541,6 +682,19 @@ describe("waiting", () => {
     expect(page.text()).toBe("");
     await pass(1);
     expect(page.text()).toContain("Couldn't check your access");
+    await page.unmount();
+  });
+
+  test("signing out waits its own time too when our server's first answer came too late", async () => {
+    const page = await visit(undefined);
+    await pass(ME_TIMEOUT_MS);
+    expect(page.text()).toContain("Couldn't check your access");
+    await page.hear({});
+    expect(page.text()).toStartWith("Request access");
+
+    await page.signingOut();
+    expect(page.text()).toBe("");
+    expect(presses.has("Retry")).toBe(false);
     await page.unmount();
   });
 

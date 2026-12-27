@@ -25,7 +25,7 @@ import { ModuleSetupOfferView } from "./module-setup-offer";
 
 /* What chat-first setup promises a person: their navigation stays as it was
    until they choose, a choice of all, one or none shows exactly that on
-   desktop and phone, Team never moves, and the home chat offers the choice
+   desktop and phone, Members never moves, and the home chat offers the choice
    quietly without ever standing in the composer's way. */
 
 const text = (markup: string) =>
@@ -71,7 +71,7 @@ describe("who has module preferences", () => {
     expect(modulePrefsState(member, ONLY_REQUESTS)).toEqual(configured(ONLY_REQUESTS));
   });
 
-  test("a choice from a server without the Agents switch still counts", () => {
+  test("a choice from a server without the Agents and Integrations switches still counts", () => {
     expect(modulePrefsState(member, { orders: false, requests: true })).toEqual(configured({ ...ALL_MODULES, orders: false }));
   });
 });
@@ -93,8 +93,8 @@ describe("navigation before and after a choice", () => {
     expect(visibleModules(true, configured(ONLY_REQUESTS), ONLY_ORDERS)).toEqual(NO_MODULES);
   });
 
-  test("off the team only Agents appears, whatever was saved", () => {
-    expect(SEATLESS_MODULES).toEqual({ ...NO_MODULES, agents: true });
+  test("off the team only Integrations and Agents appear, whatever was saved", () => {
+    expect(SEATLESS_MODULES).toEqual({ ...NO_MODULES, integrations: true, agents: true });
     for (const saved of [ALL_MODULES, NO_MODULES]) {
       expect(visibleModules(false, configured(saved))).toEqual(SEATLESS_MODULES);
     }
@@ -108,18 +108,18 @@ describe("navigation before and after a choice", () => {
 });
 
 describe("phone tab bar", () => {
-  const nav = (prefs: ModulePrefs, team = true) => ({ ...prefs, team });
+  const nav = (prefs: ModulePrefs, members = true) => ({ ...prefs, members });
 
   test("a member who never chose gets every section a computer shows", () => {
     const { tabs, more } = mobileSections(nav(visibleModules(true, unconfigured)), false);
     expect(tabs).toEqual(["chat", "history", "orders", "integrations", "more"]);
-    expect(more).toEqual(["agents", "requests", "team", "settings"]);
+    expect(more).toEqual(["agents", "requests", "members", "settings"]);
   });
 
   test("chat only drops every module and keeps the rest", () => {
     const { tabs, more } = mobileSections(nav(NO_MODULES), false);
-    expect(tabs).toEqual(["chat", "history", "integrations", "more"]);
-    expect(more).toEqual(["team", "settings"]);
+    expect(tabs).toEqual(["chat", "history", "more"]);
+    expect(more).toEqual(["members", "settings"]);
   });
 
   test("every module has a place, as a tab or under More", () => {
@@ -129,11 +129,11 @@ describe("phone tab bar", () => {
 
   test("one module shows only that one", () => {
     const { tabs, more } = mobileSections(nav(ONLY_REQUESTS), false);
-    expect(tabs).not.toContain("orders");
-    expect(more).toEqual(["requests", "team", "settings"]);
+    expect(tabs).toEqual(["chat", "history", "more"]);
+    expect(more).toEqual(["requests", "members", "settings"]);
   });
 
-  test("off the team: Agents and Settings under More; incognito still hides history", () => {
+  test("off the team: Integrations has its tab, Agents and Settings are under More; incognito still hides history", () => {
     const { tabs, more } = mobileSections(nav(visibleModules(false, { kind: "ineligible" }), false), true);
     expect(tabs).toEqual(["chat", "integrations", "more"]);
     expect(more).toEqual(["agents", "settings"]);
@@ -220,6 +220,7 @@ describe("home chat setup", () => {
   test("opened, it starts chat only and offers every module as a toggle", () => {
     const out = offer();
     expect(text(out)).toContain("What do you want in your menu?");
+    expect(text(out)).toContain("Integrations");
     expect(text(out)).toContain("Agents");
     expect(text(out)).toContain("Orders");
     expect(text(out)).toContain("Service requests");
@@ -237,7 +238,7 @@ describe("home chat setup", () => {
   });
 
   test("the save button names up to two modules, counts more, and says when it's chat only", () => {
-    expect(text(offer({ choice: ALL_MODULES }))).toContain("Show these 3");
+    expect(text(offer({ choice: ALL_MODULES }))).toContain("Show these 4");
     expect(offer({ choice: ALL_MODULES }).match(/aria-pressed="true"/g)?.length).toBe(MODULE_KEYS.length);
     expect(saveLabel({ ...ONLY_ORDERS, requests: true })).toBe("Show Orders and Service requests");
     expect(saveLabel(ONLY_ORDERS)).toBe("Show Orders");

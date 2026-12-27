@@ -273,7 +273,7 @@ describe("saves that outlive the dialog", () => {
     save.resolve("Nia cannot use Requests in Acme.");
     await new Promise((done) => setTimeout(done, 0));
     expect(inline).toEqual([]);
-    expect(toasts).toEqual(["An access change didn't save. Check Team before trying again."]);
+    expect(toasts).toEqual(["An access change didn't save. Check Settings > Members before trying again."]);
   });
 
   test("a reopened dialog picks the save back up; success stays quiet", async () => {

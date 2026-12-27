@@ -31,4 +31,11 @@ export const modelKeyTables = {
     verifiedAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_userId_and_provider", ["userId", "provider"]),
+  /* How often each person has had a key checked in their current minute
+     (quota.ts). One row a person, used again. */
+  modelKeyQuota: defineTable({
+    userId: v.string(),
+    start: v.number(),
+    count: v.number(),
+  }).index("by_userId", ["userId"]),
 };

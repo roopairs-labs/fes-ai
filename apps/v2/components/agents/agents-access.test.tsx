@@ -104,7 +104,7 @@ test("turned off, it leaves the menu, and it doesn't blink out of it while right
     render("/", rights, <TeamAccessContext.Provider value={access}><Probe /></TeamAccessContext.Provider>);
     return shown;
   };
-  expect(menu(off)).toEqual({ agents: false, orders: true, requests: true, team: true });
-  expect(menu({ kind: "loading" })).toEqual({ agents: true, orders: false, requests: false, team: true });
-  expect(menu(grant)).toEqual({ ...ALL_MODULES, team: true });
+  expect(menu(off)).toEqual({ ...ALL_MODULES, agents: false, members: true });
+  expect(menu({ kind: "loading" })).toEqual({ ...ALL_MODULES, orders: false, requests: false, members: true });
+  expect(menu(grant)).toEqual({ ...ALL_MODULES, members: true });
 });

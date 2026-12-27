@@ -27,7 +27,7 @@ test("a sign-in that can't be renewed for a while is kept", async ({ page, signI
   }).toPass();
 
   const renewed = page.waitForResponse(TOKEN);
-  await page.unroute(TOKEN);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await renewed;
   await expect(app).toBeVisible();
 });

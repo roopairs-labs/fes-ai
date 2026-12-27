@@ -103,7 +103,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   nearby: {
     description:
-      "List companies near a ZIP, covered first, then by distance. Use when the user gives a ZIP and wants who is close (defaults to service companies). Pass the equipment and brand the user named." + ONE_CALL,
+      "List companies near a ZIP, covered first, then by distance (defaults to service companies). Use when the user gives a ZIP, wants who is close and names no brand. It isn't matched to brands: for one they named, use find_by_brand, and come here only if that finds nobody. Pass the equipment and brand they named." + ONE_CALL,
     input: {
       type: "object",
       properties: {
@@ -271,6 +271,8 @@ export function createFesTools({
     const fesTool = tool({
       description: spec.description,
       inputSchema: jsonSchema<unknown>(spec.input),
+      /* The handshake runs while the model writes the details. */
+      onInputStart: ({ abortSignal }) => client.prepare(abortSignal),
       execute: async (raw, { toolCallId, abortSignal }) => {
         const read = readInput(spec.input, raw);
         if (!read.ok) {
@@ -294,9 +296,15 @@ export function createFesTools({
            new, so a parallel twin finds it and waits for our answer. */
         const run = lookup(input, toolCallId, abortSignal);
         answers.set(key, run);
-        const { ok, text } = await run;
-        if (!ok) answers.delete(key);
-        return text;
+        let answered = false;
+        try {
+          const { ok, text } = await run;
+          answered = ok;
+          return text;
+        } finally {
+          /* It also throws, when neither the card nor its error could be saved. */
+          if (!answered) answers.delete(key);
+        }
       },
     });
     return [name, fesTool] as const;

@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { IconInfoCircleFilled } from "@tabler/icons-react";
+import type { Listing } from "@whirl/backend/convex/storeSearch/listings";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { orderErrorText } from "./order-errors";
 import { ManualCheckoutNote } from "./checkout-notice";
+import { FindProduct } from "./find-product";
 import { Field, TEXTAREA_CLASS, TOUCH_BUTTON } from "./form-bits";
 import {
   ORDER_LIMITS,
@@ -18,8 +19,8 @@ import {
   type RequestInput,
 } from "./order-model";
 
-/* Ask for something to be bought: a product link from a supported store,
-   what it is, how many, the most it may cost and where it goes. Submitting
+/* Ask for something to be bought: a product found in the stores or a link to
+   one, what it is, how many, the most it may cost and where it goes. Submitting
    only files the request. Nobody is charged and nothing is ordered until an
    approver buys it by hand on the store's site. */
 
@@ -37,6 +38,7 @@ const SEND_FALLBACK = "Couldn't send that request. Try again.";
 
 export function RequestForm({
   initial,
+  storeSearch = false,
   droppedUrl,
   pending,
   onSubmit,
@@ -47,6 +49,9 @@ export function RequestForm({
   onDraftChange,
 }: {
   initial: RequestDraft;
+  /** Puts a store search above the fields, for a form that starts without a
+   *  product. A form opened from a product in the chat never has one. */
+  storeSearch?: boolean;
   /** A prefilled link was refused, so the field starts empty on purpose. */
   droppedUrl?: boolean;
   /** An earlier send of exactly this form that is still waiting. */
@@ -106,6 +111,14 @@ export function RequestForm({
     if (errors[key]) setErrors((current) => ({ ...current, [key]: undefined }));
   };
 
+  /** Both of a product's fields in one edit, so neither overwrites the other. */
+  const choose = ({ url, title }: Listing) => {
+    const next = { ...draft, url, title };
+    setDraft(next);
+    onDraftChange?.(next);
+    setErrors((current) => ({ ...current, url: undefined, title: undefined }));
+  };
+
   const submit = async () => {
     if (saving) return;
     const result = validateDraft(draft);
@@ -123,7 +136,7 @@ export function RequestForm({
     }
   };
 
-  return (
+  const form = (
     <form
       noValidate
       className="flex flex-col gap-4"
@@ -132,15 +145,7 @@ export function RequestForm({
         void submit();
       }}
     >
-      <div className="flex gap-2.5 rounded-lg bg-well px-3 py-2.5 text-[12.5px]/5 text-muted-foreground shadow-[inset_0_0_0_1px_var(--well-outline)]">
-        <IconInfoCircleFilled size={16} className="mt-0.5 shrink-0 text-foreground/60" />
-        <p>
-          Works with US product pages from <span className="font-medium text-foreground">{storeList()}</span>.
-          Open the item on the store&apos;s site and copy the link from the address bar.
-        </p>
-      </div>
-
-      <Field label="Product link" error={errors.url}>
+      <Field label="Product link" hint={`A US product page from ${storeList()}`} error={errors.url}>
         <Input
           type="url"
           inputMode="url"
@@ -240,5 +245,14 @@ export function RequestForm({
         </Button>
       </div>
     </form>
+  );
+
+  /* The search is a form of its own, and forms can't nest. */
+  if (!storeSearch) return form;
+  return (
+    <div className="flex flex-col gap-4">
+      <FindProduct link={draft.url} locked={saving} onChoose={choose} />
+      {form}
+    </div>
   );
 }
