@@ -13,19 +13,26 @@ type Answers = { summary: unknown; exists: boolean | undefined };
 let answers: Answers = { summary: undefined, exists: undefined };
 const issued: Array<{ name: string; args: unknown }> = [];
 
+const ask = (query: unknown, args: unknown = {}) => {
+  if (args === "skip") return undefined;
+  const name = getFunctionName(query as never);
+  issued.push({ name, args });
+  if (name === "threads:getForCurrentUser") return answers.summary;
+  if (name === "threads:existsForCurrentUser") return answers.exists;
+  if (name === "threads:listPinnedForCurrentUser") return [];
+  return undefined;
+};
+
 const realConvexReact = await import("convex/react");
 mock.module("convex/react", () => ({
   ...realConvexReact,
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
-  useQuery: (query: unknown, args: unknown = {}) => {
-    if (args === "skip") return undefined;
-    const name = getFunctionName(query as never);
-    issued.push({ name, args });
-    if (name === "threads:getForCurrentUser") return answers.summary;
-    if (name === "threads:existsForCurrentUser") return answers.exists;
-    if (name === "threads:listPinnedForCurrentUser") return [];
-    return undefined;
-  },
+  useQuery: ask,
+  /* Optional reads (lib/use-optional-query.ts) come through here. */
+  useQueries: (queries: Record<string, { query: unknown; args: unknown }>) =>
+    Object.fromEntries(
+      Object.entries(queries).map(([key, { query, args }]) => [key, ask(query, args)]),
+    ),
   usePaginatedQuery: (query: unknown, args: unknown) => {
     if (args !== "skip") issued.push({ name: getFunctionName(query as never), args });
     return { results: [], status: "Exhausted", isLoading: false, loadMore: () => {} };

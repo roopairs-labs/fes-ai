@@ -33,6 +33,7 @@ import {
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import { requestDelete, showToast, usePendingDeleteIds } from "./toasts";
 import { looksLikeConvexId } from "./thread-route";
+import { useOptionalQuery } from "./use-optional-query";
 
 export type ThreadSummary = FunctionReturnType<
   typeof api.threads.listPage
@@ -83,6 +84,10 @@ type ThreadListState = {
    *  anything, and `retry` asks again. */
   failed: boolean;
   retry: () => void;
+  /** `rows` are from before a failure, so no query moves them any more. */
+  kept: boolean;
+  /** Changes one kept row, or drops it (`null`). */
+  editKept: (threadId: string, patch: Partial<ThreadSummary> | null) => void;
 };
 
 const DISABLED_LIST: ThreadListState = {
@@ -92,6 +97,8 @@ const DISABLED_LIST: ThreadListState = {
   loadMore: () => {},
   failed: false,
   retry: () => {},
+  kept: false,
+  editKept: () => {},
 };
 
 function useThreadListSubscription(enabled: boolean): ThreadListState {
@@ -134,25 +141,39 @@ export function ThreadsProvider({ children }: { children?: ReactNode }) {
   const { isAuthenticated } = useConvexAuth();
   const [list, setList] = useState(DISABLED_LIST);
   const [attempt, setAttempt] = useState(0);
+  const editKept = useCallback<ThreadListState["editKept"]>(
+    (threadId, patch) =>
+      setList((last) => {
+        if (!last.kept) return last;
+        const rows = last.rows?.flatMap((row) => {
+          if (row.id !== threadId) return [row];
+          return patch ? [{ ...row, ...patch }] : [];
+        });
+        return { ...last, rows };
+      }),
+    [],
+  );
   /* Rows already on screen stay there while the listing loads again. */
   const onChange = useCallback(
     (next: ThreadListState) =>
-      setList((last) =>
-        next === DISABLED_LIST
+      setList(({ rows }) =>
+        next === DISABLED_LIST || next.rows || !rows
           ? next
-          : { ...next, rows: next.rows ?? last.rows },
+          : { ...next, rows, kept: true, editKept },
       ),
-    [],
+    [editKept],
   );
   const onError = useCallback(
     () =>
-      setList((last) => ({
+      setList(({ rows }) => ({
         ...DISABLED_LIST,
-        rows: last.rows,
+        rows,
         failed: true,
         retry: () => setAttempt((count) => count + 1),
+        kept: rows !== undefined,
+        editKept,
       })),
-    [],
+    [editKept],
   );
   return createElement(
     ThreadListContext.Provider,
@@ -219,9 +240,9 @@ export function useThreads(enabled: boolean): ThreadSummary[] | undefined {
 /* Paging controls for the sidebar's infinite scroll, and the way back when
    the listing failed. */
 export function useThreadPaging(enabled: boolean) {
-  const { canLoadMore, exhausted, loadMore, failed, retry } =
+  const { canLoadMore, exhausted, loadMore, failed, retry, kept } =
     useThreadList(enabled);
-  return { canLoadMore, exhausted, loadMore, failed, retry };
+  return { canLoadMore, exhausted, loadMore, failed, retry, kept };
 }
 
 /* Threads per page when an open folder pages its own contents. */
@@ -270,29 +291,33 @@ export function useFolderThreads(
 
 /* One thread in sidebar shape: from the loaded listing when it's there,
    otherwise fetched on its own (a thread opened from search or a link that
-   is older than the pages loaded so far). `undefined` while unknown, `null`
-   when there is no such chat for this user: a malformed id (no query is
-   sent for it), a truncated link, a deleted row or another account's
-   thread. Never throws: the id comes straight from the URL and this runs in
-   the app shell, outside any chat error boundary. */
+   is older than the pages loaded so far). A row kept from a listing that
+   failed doesn't count: the open chat has to know at once when it is locked.
+   `undefined` while unknown, `null` when there is no such chat for this
+   user: a malformed id (no query is sent for it), a truncated link, a
+   deleted row or another account's thread. Never throws: the id comes
+   straight from the URL and this runs in the app shell, outside any chat
+   error boundary. */
 export function useThreadSummary(
   threadId: string | null | undefined,
   enabled: boolean,
 ): ThreadSummary | null | undefined {
   const plausible = Boolean(threadId) && looksLikeConvexId(threadId!);
+  const { kept } = useThreadList(enabled);
   const threads = useThreads(enabled);
   const listed =
     plausible && threadId
       ? threads?.find((thread) => thread.id === threadId)
       : undefined;
-  const fetched = useQuery(
+  const fetched = useOptionalQuery(
     api.threads.getForCurrentUser,
-    enabled && plausible && threadId && threads !== undefined && !listed
+    enabled && plausible && threadId && threads !== undefined && (!listed || kept)
       ? { threadId }
       : "skip",
+    "Open chat",
   );
   if (threadId && !plausible) return null;
-  return listed ?? fetched;
+  return fetched === undefined ? listed : fetched;
 }
 
 /* Whether the routed chat exists for this user: false for an id that isn't
@@ -305,16 +330,17 @@ export function useThreadExists(
   enabled: boolean,
 ): boolean | undefined {
   const plausible = Boolean(threadId) && looksLikeConvexId(threadId!);
+  const { kept } = useThreadList(enabled);
   const threads = useThreads(enabled);
   const listed =
     plausible && threads?.some((thread) => thread.id === threadId) === true;
   const answer = useQuery(
     api.threads.existsForCurrentUser,
-    enabled && plausible && threadId && !listed ? { threadId } : "skip",
+    enabled && plausible && threadId && (!listed || kept) ? { threadId } : "skip",
   );
   if (!threadId) return undefined;
   if (!plausible) return false;
-  return listed ? true : answer;
+  return answer ?? (listed || undefined);
 }
 
 const NO_RUNNING_THREADS: ReadonlySet<string> = new Set();
@@ -450,6 +476,7 @@ function removeThreadLocally(
 }
 
 export function useThreadActions() {
+  const { editKept } = useContext(ThreadListContext) ?? DISABLED_LIST;
   const compactThread = useAction(api.compaction.compactThread);
   const updateThread = useMutation(
     api.threads.updateThread,
@@ -501,6 +528,7 @@ export function useThreadActions() {
     () => ({
       rename: async (threadId: Id<"threads">, title: string) => {
         await updateThread({ threadId, title });
+        editKept(threadId, { title, titleStatus: "ready" });
         captureEvent(ANALYTICS_EVENTS.threadRenamed, {
           title_length: title.length,
         });
@@ -522,11 +550,13 @@ export function useThreadActions() {
       /* Kills the link for good; sharing again mints a fresh token. */
       unshare: async (threadId: Id<"threads">) => {
         await unshareThreadMutation({ threadId });
+        editKept(threadId, { shareId: null });
         captureEvent(ANALYTICS_EVENTS.threadShareRevoked);
       },
       setPinned: async (threadId: Id<"threads">, pinned: boolean) => {
         try {
           await setPinnedMutation({ threadId, pinned });
+          editKept(threadId, { pinnedAt: pinned ? Date.now() : null });
         } catch (error) {
           /* Past the pin limit the server says so in words; show them. */
           const data = (error as { data?: { code?: string; message?: string } })
@@ -544,6 +574,7 @@ export function useThreadActions() {
         folderId: Id<"folders"> | null,
       ) => {
         await setFolderMutation({ threadId, folderId });
+        editKept(threadId, { folderId });
         captureEvent(ANALYTICS_EVENTS.threadFolderChanged, {
           has_folder: folderId !== null,
         });
@@ -557,12 +588,14 @@ export function useThreadActions() {
           errorMessage: `Couldn't delete "${thread.title}". Try again.`,
           commit: async () => {
             await deleteThreadMutation({ threadId: thread.id });
+            editKept(thread.id, null);
             captureEvent(ANALYTICS_EVENTS.threadDeleted);
           },
         }),
       compact: (threadId: Id<"threads">) => compactThread({ threadId }),
     }),
     [
+      editKept,
       updateThread,
       regenerateTitleMutation,
       setPinnedMutation,

@@ -74,11 +74,10 @@ export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
   const loadedThreads = useThreads(isAuthenticated);
   /* The listing is paged on the server too: as the DOM window nears the
      end of what has loaded, the next server page is fetched behind it. */
-  const { canLoadMore, loadMore, failed, retry } =
+  const { canLoadMore, loadMore, failed, retry, kept } =
     useThreadPaging(isAuthenticated);
   /* Failed before anything loaded: the cached rows below still work. */
-  const threads =
-    failed && loadedThreads?.length === 0 ? undefined : loadedThreads;
+  const threads = failed && !kept ? undefined : loadedThreads;
   const runningIds = useRunningThreadIds(isAuthenticated);
   const folders = useFolders(isAuthenticated);
   const threadActions = useThreadActions();
