@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
-import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import {
   appError,
   displayEmailFor,
@@ -30,7 +30,7 @@ import { roleValidator } from "./validators";
  *  use it with. With a role, only people who hold it count. Reads active seats
  *  directly, so removed rows can't hide anyone behind a read limit. */
 async function hasPeople(
-  ctx: MutationCtx,
+  ctx: QueryCtx | MutationCtx,
   workspaceId: Id<"workspaces">,
   { role, except }: { role?: Role; except?: Id<"memberships"> },
 ): Promise<boolean> {
@@ -45,8 +45,11 @@ async function hasPeople(
 }
 
 /** Whether the workspace has an owner who can run it, not counting `except`. */
-export const hasOwner = (ctx: MutationCtx, workspaceId: Id<"workspaces">, except?: Id<"memberships">) =>
-  hasPeople(ctx, workspaceId, { role: "owner", except });
+export const hasOwner = (
+  ctx: QueryCtx | MutationCtx,
+  workspaceId: Id<"workspaces">,
+  except?: Id<"memberships">,
+) => hasPeople(ctx, workspaceId, { role: "owner", except });
 
 // A link issued before removal or a downgrade must not restore the old role.
 async function revokeOutstanding(
