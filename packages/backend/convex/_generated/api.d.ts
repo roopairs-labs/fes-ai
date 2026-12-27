@@ -152,6 +152,7 @@ import type * as membership_publicAllowlist from "../membership/publicAllowlist.
 import type * as membership_tables from "../membership/tables.js";
 import type * as membership_turnAccess from "../membership/turnAccess.js";
 import type * as membership_validators from "../membership/validators.js";
+import type * as membership_workspaceSettings from "../membership/workspaceSettings.js";
 import type * as memory from "../memory.js";
 import type * as memoryIndex from "../memoryIndex.js";
 import type * as messageLimits from "../messageLimits.js";
@@ -386,6 +387,7 @@ declare const fullApi: ApiFromModules<{
   "membership/tables": typeof membership_tables;
   "membership/turnAccess": typeof membership_turnAccess;
   "membership/validators": typeof membership_validators;
+  "membership/workspaceSettings": typeof membership_workspaceSettings;
   memory: typeof memory;
   memoryIndex: typeof memoryIndex;
   messageLimits: typeof messageLimits;
