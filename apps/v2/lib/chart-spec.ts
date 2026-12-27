@@ -120,6 +120,12 @@ export function formatChartValue(value: number, spec: ChartSpec): string {
   }).format(value);
 }
 
+/** The spec for the x values of a scatter chart. Its unit is the one of the y
+ *  values: x is another measure, like a unit's age, so it's a plain number. */
+export function forX(spec: ChartSpec): ChartSpec {
+  return { ...spec, format: "number" };
+}
+
 /** The value as an axis tick — always terse, because ticks repeat and a
  *  long one collides with its neighbour. */
 export function formatChartTick(value: number, spec: ChartSpec): string {
