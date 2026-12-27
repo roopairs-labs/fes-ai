@@ -41,6 +41,11 @@ const FIRST_AID = [
   "(?:check|look|watch) (?:(?:" + WHO + "|yourself|everyone) )?for (?:burns|injuries|bleeding|trouble breathing|signs of (?:shock|life)|cough\\w*|dizz\\w*|confus\\w*|swelling)",
   "(?:keep|open) (?:his|her|their|the) " + BODY + "(?: (?:up|open|still|raised|elevated|clean|cool|covered|straight|back|above (?:the|his|her|their) heart))?\\b(?! of)",
   "stay with " + WHO + THERE,
+  "put (?:on )?a tourniquet|d[ae]\\w* (?:\\d+|cinco) (?:golpes|compresiones)|(?:mand|envi)\\w* a (?:alguien|una persona) a la (?:banqueta|calle|acera|entrada|esquina)",
+  "keep " + WHO + " in (?:the )?fresh air|loosen anything tight|lean " + WHO + " forward|push (?:on|in) the (?:center|middle) of (?:the|his|her|their) chest",
+  "help " + WHO + " use (?:it|(?:his|her|their|an?) (?:own )?(?:inhaler|epipen))|let " + WHO + " (?:keep )?(?:cough\\w*|breathe)",
+  "ask " + WHO + "(?= ?[,:]| (?:how|what|where|if|to (?:cough|breathe))\\b)|ask how (?:they|he|she)",
+  "ask (?:(?:the|your) )?(?:rest of (?:the|your) )?(?:crew|staff|team|guests|others|shop next door) (?:who|if|whether|for)",
   "(?:do not|don'?t) touch (?:him|her|them|the (?:person|victim)) until (?:the )?(?:power|electricity) is off",
   "(?:do not|don'?t) stop(?: cpr| compressions| pushing)? until (?:the |an? )?(?:paramedics?|ambulance|ems|help|firefighters)",
   // Spanish, without accents.
@@ -52,6 +57,8 @@ const FIRST_AID = [
   "(?:muev|llev|saqu|sac)\\w* (?:a la persona )?al aire (?:fresco|libre)",
   "quit\\w* (?:(?:los|el|la|las|sus?) )?(?:anillos?|reloj|joyas|pulseras?|ropa)(?:,? (?:y|o) (?:(?:los|el|la|las|sus?) )?(?:anillos?|reloj|joyas|pulseras?|ropa))*",
   "(?:cubr|enfri|enjuag|levant)\\w* (?:la|el|su) (?:quemadura|herida|mano|brazo|pierna|piel)(?: con (?:un |una )?(?:trapo limpio|gasa|venda|agua (?:corriente|fresca|fria)))?",
+  "ech\\w* agua (?:fresca|fria|corriente) (?:al|a la|en el|en la|sobre (?:el|la)) (?:brazo|mano|quemadura|piel|pierna|dedo|cara)",
+  "que (?:l[oa]s?|le) (?:revis\\w*|vea\\w*|examin\\w*) (?:un|una|el|la|los|las) (?:medic|paramedic|doctor|ajustador|inspector|tecnic|electricist|bomber)\\w*",
   "cubr\\w* con (?:un |una )?(?:plastico limpio|gasa|venda)",
   "(?:revis|chec|cheq|fij|vea|vean|mir|vigil|asegur)\\w* (?:de )?(?:si|que) (?:(?:el|ella|la persona|todavia) )?(?:esta |sigue )?respir\\w*",
   "sig\\w* hasta que llegu\\w+ (?:la )?(?:ayuda|ambulancia)",
@@ -65,10 +72,25 @@ const OTHER_HELP = [
   "nothing (?:[\\w'-]+ ){0,4}is worth (?:going|running|heading|coming|getting) back(?: in(?:side)?)?(?: for)?",
   "open (?:(?:until|till|from) (?:\\d|noon|midnight|late)|now|today|24|late|\\d|daily|every day|weekends|(?:on )?" + DAY + ")",
   "(?:see|open|check) (?:the|its|their) (?:full|company) profile",
+  "abr(?:e|en) (?:hasta las|de las|desde las|hoy|las 24|todos los dias|a las)|antes de (?:volver a )?(?:re)?abrir",
   "ask (?:them |each |the company )?(?:if|whether|about|for) (?:they|an?|their|the (?:price|cost|earliest|soonest)|emergency|same[- ]day|price|pricing)",
 ];
 
 const HELP = new RegExp("\\b(?:" + [...FIRST_AID, ...OTHER_HELP].join("|") + ")\\b", "gu");
 
+/** 911, getting out and staying out. */
+const OUT_OR_911 =
+  /\b911\b|\b(?:fire (?:department|crew)|firefighters?|operator|paramedics?|ambulance|bomberos|operador\w*|paramedicos?|ambulancia)\b|\b(?:get|stay|keep|go|move|walk|head|wait|leave|take|bring) (?:[\w'-]+ ){0,4}?(?:out|outside|away|back(?! (?:in|to))|clear)\b|\bleave (?:now|the (?:building|area|kitchen))\b|\bevacuat\w*|\b(?:sal|salg|saqu|sac|qued|manten|alej|esper)\w* (?:[\w'-]+ ){0,3}?(?:fuera|afuera|lejos|todos)\b|^\W*(?:do not|don'?t|never|no|nobody|nunca|nadie)\b/;
+
+/** First aid, 911, getting out or staying out: all that is shown of a paragraph
+ *  or a list after a sentence was cut from it. Expects plain text. */
+export const helpsPeople = (text: string) => OUT_OR_911.test(text) || new RegExp(HELP.source, "u").test(text);
+
+const NAMES_AED = new RegExp("\\b" + AED + "\\b");
+
 /** Expects text that went through plain(). */
-export const setHelpAside = (text: string) => text.replace(HELP, " " + AID + " ").replace(/\btrained to use (?:it|one)\b/g, "trained");
+export function setHelpAside(text: string): string {
+  const aid = " " + AID + " ";
+  const words = NAMES_AED.test(text) ? text.replace(/\b(?:switch|turn|power) it on\b/g, aid) : text;
+  return words.replace(HELP, aid).replace(/\btrained to use (?:it|one)\b/g, "trained");
+}

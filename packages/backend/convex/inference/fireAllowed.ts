@@ -1,8 +1,9 @@
 import { AID } from "./fireHelp";
 
 /* The orders a reply may give while something may be burning, for fireOrders.ts.
-   Any other order is cut, whatever its verb: there are too many ways to say
-   "go and look at it" to list them. */
+   In the answer to a report any other order is cut, whatever its verb: there
+   are too many ways to say "go and look at it" to list them. In later answers
+   one is cut only when it names the equipment, "it" or a place inside. */
 
 const PEOPLE = "(?:everyone|everybody|all|people|guests?|customers|staff|others|anyone|them|yourself|your (?:staff|team|people|crew|guests|customers|self|family|coworkers?))";
 const AWAY = "(?:out|outside|away|far|clear|low|back|well|across|upwind|calmly|safe|safely|straight|directly|together|off the)";
@@ -16,8 +17,8 @@ const RIGHT = new RegExp(
       "get (?:" + PEOPLE + "|" + AWAY + "|to " + PLACE + "|into fresh|medical|help|checked|some fresh)\\b",
       "(?:stay|stand|remain|keep|wait|sit) (?:" + PEOPLE + "|" + AWAY + "|calm|there|put|on the (?:line|phone|sidewalk|street|curb)|with (?:them|your|the (?:operator|group))|at (?:a safe|the (?:street|front|curb|meeting))|for (?:the )?(?:fire|firefighters|help|them|911|ems|paramedics|crew)|until|a safe|your distance|walking|going|moving|it (?:off|out of service|closed)|the (?:equipment|unit|fryer|area|doorway|driveway|entrance|kitchen|doors?) (?:off|clear|closed|shut)|in touch)\\b",
       "(?:go|walk|head|step|move|run|cross) (?:" + PEOPLE + "|" + AWAY + "|to " + PLACE + "|the street|for the (?:nearest |closest )?exit)\\b",
-      "(?:close|shut|pull) (?:the |any |all |every )?(?:[\\w-]+ )?doors? (?:behind|shut|as you|on your way)\\b",
-      "use (?:the |an? |any )?(?:nearest|closest|stairs|exit|cool|clean|front door|back door|another exit|different exit)\\b",
+      "(?:close|shut|pull) (?:the |any |all |every )?(?:[\\w-]+ )?doors? (?:behind|between|shut|as you|on your way)\\b",
+      "use (?:the |an? |any )?(?:(?:food |probe )?thermometer|nearest|closest|stairs|exit|cool|clean|front door|back door|another exit|different exit)\\b",
       "send (?:me |us )?(?:your |the )?(?:zip|city|address|location)\\b",
       "send (?:someone|somebody|one person|a person) (?:to (?:the (?:curb|street|front|entrance)|meet|wave|flag)|out(?:side)?)\\b",
       "(?:let|give|ask|show|help) (?:me|us|the (?:fire|firefighters|operator|crew|dispatcher|paramedics|health|911)|911|firefighters|_|" + PEOPLE + " (?:know|out|outside|stay|calm)|your (?:insurance|landlord|manager) (?:know|about|to call))\\b",
@@ -25,13 +26,14 @@ const RIGHT = new RegExp(
       "(?:make sure|be sure|check|see|confirm|find out|look|verify) (?:that |if )?(?:" + PEOPLE + "|nobody|no one|you|with|who|to (?:stay|call|tell|keep))\\b",
       "take (?:" + PEOPLE + "|care|a (?:head ?count|deep breath|moment|breath|count)|attendance|roll)\\b",
       "(?:run|hold|put|rinse|cool) (?:the burn|cool|it under|the burned)\\b",
+      "(?:offer|ask (?:if|whether|about|how|who|what|when)|hand (?:it|them|the [\\w-]+) to|keep the (?:driveway|street|entrance|hydrant|curb|way))\\b",
       "stop(?:$| (?:drop|what|cooking|and)\\b)",
       "save (?:your|the) receipts\\b",
       // Spanish.
-      "(?:llam\\w*|marc\\w* (?:al )?911|sal(?:ga|gan|te|ganse|gase|ir|irse)?|evacu\\w*|alej\\w*|manten\\w*|dig\\w*|di(?:le|me|les)?|deci\\w*|avis\\w*|cuent\\w* a|reun\\w*|junt\\w*|cru[cz]\\w*|agach\\w*|recib\\w*|recuerd\\w*|anot\\w*|escrib\\w*|no|nunca|por favor|sepa\\w*|sea\\w*|este[ns]?|estar|ser|haber|tardar)\\b",
-      "(?:saqu?\\w*) a\\b|(?:qued|permane)\\w* (?:afuera|fuera|lejos|en (?:la )?(?:linea|banqueta|acera|calle)|juntos|ahi|con|a salvo)\\b|esper\\w* (?:afuera|fuera|lejos|ahi|a (?:los|que (?:los|lleg))|en la (?:calle|banqueta|acera))\\b",
+      "(?:llam\\w*|marc\\w* (?:al )?911|sal(?:ga|gan|te|ganse|gase|ir|irse)?|evacu\\w*|alej\\w*|manten\\w*|dig\\w*|di(?:le|me|les)?|deci\\w*|avis\\w*|cuent\\w*|pregunt\\w*|reun\\w*|junt\\w*|cru[cz]\\w*|agach\\w*|recib\\w*|recuerd\\w*|anot\\w*|escrib\\w*|no|nunca|por favor|sepa\\w*|sea\\w*|este[ns]?|estar|ser|haber|tardar)\\b",
+      "sa(?:ca|qu)\\w* a\\b|(?:qued|permane)\\w* (?:afuera|fuera|lejos|en (?:la )?(?:linea|banqueta|acera|calle)|juntos|ahi|con|a salvo)\\b|esper\\w* (?:afuera|fuera|lejos|ahi|a (?:los|que (?:los|lleg))|en la (?:calle|banqueta|acera))\\b",
       "(?:camin|vay|ve|vete|dirij|sig)\\w* (?:afuera|fuera|al punto|a la (?:calle|salida)|hacia (?:la|el|afuera)|agachad\\w*|caminando|en la linea|las (?:indicaciones|instrucciones))\\b|us\\w* (?:la (?:salida|puerta)|las escaleras)\\b|(?:cierr|cerr)\\w* (?:la |las |bien la )?puertas?\\b",
-      "enfri\\w* (?:la|con)\\b|(?:tir|bot)\\w* (?:toda )?la comida\\b|dej\\w* (?:la|el|los|las|su|sus|tu|tus|todo)\\b|m[ae]nd\\w* (?:tu|su|el) (?:codigo|ciudad)\\b|guard\\w* (?:la calma|los recibos)\\b|asegur\\w* (?:de )?que (?:todos|nadie|no|_)(?!\\w)|(?:revis|chec|cheq)\\w* que (?:todos|nadie)\\b|(?:pid|busq|busc)\\w* (?:ayuda|atencion|aire)\\b|hag\\w* un conteo\\b|tom\\w* (?:lista|aire)\\b|llev\\w* a (?:todos|la gente)\\b",
+      "enfri\\w* (?:la|con)\\b|(?:tir|bot)\\w* (?:toda )?la comida\\b|dej\\w* (?:la|el|los|las|su|sus|tu|tus|todo)\\b|m[ae]nd\\w* (?:tu|su|el) (?:codigo|ciudad)\\b|guard\\w* (?:la calma|los recibos)\\b|asegur\\w* (?:de )?que (?:todos|nadie|no|_)(?!\\w)|(?:revis|chec|cheq)\\w* que (?:todos|nadie)\\b|(?:pid|busq|busc)\\w* (?:ayuda|atencion|aire|un numero|una copia|(?:el|un) reporte|la respuesta)\\b|hag\\w* un conteo\\b|tom\\w* (?:lista|aire)\\b|llev\\w* a (?:todos|la gente)\\b",
     ].join("|") +
     ")",
   "u",
@@ -40,7 +42,7 @@ const RIGHT = new RegExp(
 const list = (words: string) => new Set(words.split(" "));
 /** Words a sentence can start with that aren't orders. */
 const NOT_A_VERB = list(
-  "i you he she it we they this that these those the a an my your his her its our their who what which when where why how if once until till while because since after before as with without from for to of in on at by near and or but so then now also just first next no not nobody none everyone everybody anyone someone somebody people staff guests smoke fire water food grease oil heat steam power there here is are was were been does did can could should would will may might must has had even only all any some each every both either neither most many much more less than such very too still again already always never often usually sometimes maybe probably sorry glad good great ok okay yes right sure thanks hi hello welcome safety step out outside inside back off away down up over under behind anything something nothing everything whoever whatever wherever unless though although despite during between across along around about above below against like same other another one two three four five ten last least part refrigeration compressor equipment unit technician electrician firefighter closest nearest " +
+  "i you he she it we they this that these those the a an my your his her its our their who what which when where why how if once until till while because since after before as with without from for to of in on at by near and or but so then now also just first next no not nobody none everyone everybody anyone someone somebody people staff guests smoke fire water food grease oil heat steam power there here is are was were been does did can could should would will may might must has had even only all any some each every both either neither most many much more less than such very too still again already always never often usually sometimes maybe probably sorry glad good great ok okay yes right sure thanks hi hello welcome safety step out outside inside back off away down up over under behind anything something nothing everything whoever whatever wherever unless though although despite during between across along around about above below against like same other another one two three four five ten last least part into refrigeration compressor equipment unit technician electrician firefighter closest nearest " +
     "una uno la el los las lo le les un esta este esto esa ese eso ella ellos cada para hasta que de donde entre sobre desde ahora afuera adentro nada nunca siempre antes durante gente grasa cocina puerta persona aunque porque aire mientras fuera cerca encima debajo gracias si cuando como con sin por en al a y o e es son han ha haya hay puede pueden debe deben tiene tienen parece suele suena falta alguien nadie todos toda todo su tu sus tus mi me se te nos ya mas muy sea era llama flama tambien luego despues primero quien quienes cual",
 );
 /** What usually comes right after an English order: "detach it", "slip back". */
@@ -65,14 +67,20 @@ const NEAR_IT =
 /** First aid or help with a company, as fireHelp.ts marked it. */
 const isHelp = (words: string) => words.split(" ")[0] === AID && !NEAR_IT.test(words);
 
+/** The equipment, "it", or a place inside. */
+const NAMES_IT =
+  /\b(?:units?|machines?|equipment|appliances?|reach-?in|walk-?in|fridge|refrigerator|freezer|cooler|oven|fryer|grill|griddle|stove|range|compressor|hood|filters?|ducts?|walls?|ceiling|roof|closet|office|basement|kitchen|inside|indoors|smoke|fire|flames|it|the (?:back|side|top|bottom|front|cover)|equipo|maquina|refri(?:gerador\w*)?|nevera|horno|freidora|estufa|campana|pared|techo|cocina|adentro|dentro|humo|fuego|llamas)\b/;
+
 /** Whether the text gives an order that isn't on the list above. `_` stands
- *  for words that were read and set aside. */
-export function givesOtherOrder(text: string): boolean {
-  const clauses = text.replace(/ {2,}/g, " ").split(/[.;:!?,|\u2026()]+|\b(?:and|then|y|luego|after that|but|pero)\b/);
+ *  for words that were read and set aside. When not `strict`, only an order
+ *  about the equipment or a place inside counts. */
+export function givesOtherOrder(text: string, strict: boolean): boolean {
+  const counts = (words: string) => strict || NAMES_IT.test(words.replace(/\bfire (?:trucks?|engine|department|crew|fighters?|marshal|alarm)\b/g, ""));
+  const clauses = text.replace(/ {2,}/g, " ").replace(/_(?: _)+/g, "_").split(/[.;:!?,|\u2026()]+|\b(?:and|then|y|luego|after that|but|pero)\b/);
   const isOrder = clauses.some((clause) => {
     const words = clause.trim().replace(FILLER, "");
     const [verb = "", next = ""] = words.split(" ");
-    if (!verb || /^\d/.test(verb) || NOT_A_VERB.has(verb) || RIGHT.test(words) || isHelp(words)) return false;
+    if (!verb || !counts(words) || /^\d/.test(verb) || NOT_A_VERB.has(verb) || RIGHT.test(words) || isHelp(words)) return false;
     if (verb === AID) return true;
     if (SPANISH_ORDER.test(verb) && (AFTER_SPANISH_ORDER.has(next) || /(?:l[oa]s?|le|me)$/.test(verb) && verb.length > 5)) return true;
     if (/(?:[^s]s|[^e]ed|ing)$/.test(verb) && !/^(?:bring|sling|swing|feed|speed)$/.test(verb)) return false;
@@ -80,6 +88,6 @@ export function givesOtherOrder(text: string): boolean {
   });
   return isOrder || ASKED.some((asked) => [...text.matchAll(asked)].some(([, order = ""]) => {
     const words = order.trim().replace(FILLER, "");
-    return words !== "" && !words.startsWith("_") && !RIGHT.test(words) && !STATEMENT.test(words) && !isHelp(words);
+    return words !== "" && counts(words) && !words.startsWith("_") && !NOT_A_VERB.has(words.split(" ")[0] ?? "") && !RIGHT.test(words) && !STATEMENT.test(words) && !isHelp(words);
   }));
 }

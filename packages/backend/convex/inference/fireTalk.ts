@@ -242,10 +242,22 @@ const CAUGHT_ES = new RegExp("\\b" + CATCHES_FIRE + "\\b.{0,60}\\bprend(?:id[oa]
 const HAPPENING =
   /\b(?:right now|rn|just now|happening|as we speak|ahorita|ahora mismo|911|evacuat\w*|spreading|hurry|ayuda|rapido|bomberos|billow\w*|pouring|shooting|growing|creciendo|fill(?:ing|s) up|everywhere|getting (?:bigger|darker|worse|thicker)|still (?:[\w'-]+ ){0,2}(?:smok\w*|going|hot|there|coming|on fire|glowing)|(?:everyone|we|we'?re|i'?m|all|guests) (?:[\w'-]+ ){0,3}outside|(?:is|are|its|it'?s|'s|esta|estan) (?:still |now |already |actually |literally )?(?:on f(?:ire+|ier|yre)|in flames|en llamas|smoking)|blowing|coming (?:out|from|through|up)|comin|into the|se ve|ya (?:llega|agarr\w*|va)|i see|glowing)\b/;
 
-/** What a message says about smoke or fire: "now" may be happening, "cooking"
- *  is a pan or oil that smokes, "other" is over, planned or only a topic. It
- *  leans to "now": a careful sentence too many hurts nobody. */
-export function fireTopic(text: string): "now" | "cooking" | "other" | null {
+/** "We're on fire" and "going up in flames": a great night, or a real one. Sales
+ *  and wings are only ever a great night. */
+const ON_FIRE =
+  /(?<!\b(?:(?:we|they|i|he|she) (?:were|was)|(?:sales|business|wings?|burgers?|tacos?|menu|specials?|orders?|reviews?|team|crew|staff|chef|cook|hire|catering|playlist)(?:'s| is| are| was| were| be)?)(?: so| really| just| absolutely| literally| straight)? )\b(?:on f(?:ire|ier|yre)|in flames|up in smoke|en llamas)\b/;
+
+/** What a message says about smoke or fire: "now" may be happening, "maybe"
+ *  could be a figure of speech, "cooking" is a pan or oil that smokes, "other"
+ *  is over, planned or only a topic. It leans to "now": a careful sentence too
+ *  many hurts nobody. */
+export type FireTopic = "now" | "maybe" | "cooking" | "other";
+
+export function fireTopic(text: string): FireTopic | null {
+  return literalTopic(text) ?? (ON_FIRE.test(plain(text)) && !ON_SOMEONE.test(plain(text)) ? "maybe" : null);
+}
+
+function literalTopic(text: string): FireTopic | null {
   if (reportsFire(text)) return "now";
   const left = threats(text.replace(/\u{1f525}/gu, " ")).replace(NOT_THE_TOPIC, " ");
   const whole = plain(text);
@@ -263,6 +275,17 @@ export function fireTopic(text: string): "now" | "cooking" | "other" | null {
     .every((sentence) => SUPPOSED.test(sentence) || HABIT.test(sentence) || NOT_HERE.test(sentence.replace(/\bthink i saw\b|\bthere was (?:smoke|fire|flames)\b/g, "saw")));
   return isOver || ONLY_A_TOPIC.test(whole) ? "other" : "now";
 }
+
+const FIRE_CREW = /\b(?:fire (?:dept|department|marshall?|crew|chief|guys|fighters?|inspector)|firefighters?|fd|inspector|bomberos)\b/;
+const ALL_CLEAR =
+  /\b(?:clear(?:ed)?|safe|ok|okay|(?:said|says?|told us|let us) (?:it'?s|its|it is|it was|we can|we'?re|we could|go|back)|finished|done|left|dejaron|dicen|seguro|permiso|terminaron|se fueron|visto bueno)\b/;
+const NOT_CLEAR =
+  /\b(?:not|\w+n't|(?:is|was|are|has|have|does|did|ca|wo|do)nt|never|no|nobody|how|wait\w*|min|minutes|soon|tell|ask|think|guess|can i|til|till|until|before|once|when|if|still|again|yet|did|has|have they|aun|todavia|hasta|cuando|sigue|otra vez)\b/;
+/** Whether they say that the fire department has been and it's safe. Their own
+ *  word for it, or a question, isn't enough. */
+export const saysAllClear = (text: string) =>
+  FIRE_CREW.test(plain(text)) &&
+  (plain(text).match(/[^.?!,;]+[.?!,;]*/g) ?? []).some((clause) => ALL_CLEAR.test(clause) && !NOT_CLEAR.test(clause) && !clause.includes("?"));
 
 /** Whether someone clearly reports smoke or fire in front of them. */
 export const reportsFire = (text: string): boolean =>

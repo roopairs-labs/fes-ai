@@ -297,11 +297,11 @@ test("a sentence over two lines or bullets is read as one", () => {
   expect(through(SAID.en, ["Do not:\n- go back in\n- unplug it\n- touch the breaker"])).toBe("Do not:\n- go back in\n- unplug it\n- touch the breaker");
 });
 
-test("our words end the reply, once, and close open bold text", () => {
+test("our words come once, close open bold text, and only help for people follows in that paragraph", () => {
   expect(through(SAID.en, ["Get everyone out. **Now unplug it. Then flip the breaker.** Call me."])).toBe(`Get everyone out.\n\n${OURS.en}`);
   const guard = createFireGuard(SAID.en);
   expect(guard.push("Unplug it. ") + guard.end()).toBe(OURS.en);
-  expect(guard.push("Then reset the breaker. Call 911. ") + guard.end()).toBe("");
+  expect(guard.push("Then reset the breaker. Find the one marked FRYER. Call 911. ") + guard.end()).toBe("\n\nCall 911. ");
 });
 
 test("thinking text ends without our words", () => {
@@ -352,7 +352,7 @@ test("oil that smokes still turns the fryer off, and nobody goes to the breaker"
   const right = "Turn the fryer or burner off now if you can do it safely, and keep everyone back. Never put water on hot oil, leave it off, and call a qualified technician. If it catches fire, get everyone out and call 911.";
   expect(through(["Fryer oil is smoking at 350"], [right])).toBe(right);
   expect(through(["Fryer oil is smoking at 350"], ["Turn the fryer off. Or flip the breaker. Keep people back."])).toBe(
-    "Turn the fryer off.\n\nIf it catches fire, get everyone out and call 911, and never put water on burning oil or grease.\n\n Keep people back.",
+    "Turn the fryer off.\n\nIf it catches fire, get everyone out and call 911, and never put water on burning oil or grease.\n\nKeep people back.",
   );
 });
 
@@ -372,6 +372,83 @@ test("a reply that tells people to get out turns it on, whatever they wrote", ()
 test("help with a repair company comes through in the answers after a fire", () => {
   const reply = "Bay Master Appliance Services is the closest one. They repair walk-ins and reach-ins in Fremont.\n\n- Phone: (555) 010-0199\n- Hours: not confirmed\n\nCall them first and tell them the unit smoked. What is your ZIP code?";
   expect(through([...SAID.en, "the fire department cleared us, who can fix it near fremont"], inPieces(reply, 5))).toBe(reply);
+});
+
+/* What people ask after a fire. The strict list used to cut every one of these
+   short: the back blows, "tell 911 someone may still be inside", the company. */
+const LATER: [string, string][] = [
+  ["one of my cooks isnt outside i cant find him", "**Tell 911 right now that someone may still be inside.** Give them his name, what he's wearing and where you last saw him.\n\n- Call his phone; he may have left by another door.\n- Ask the rest of the crew who saw him last.\n- When the engine pulls up, tell the first firefighter you meet.\n\nI know how hard this is, but please don't go in after him. The firefighters have air tanks and training, and they'll go straight to where you send them."],
+  ["a guest is choking out on the patio, everyone got out of the building", "Ask them, \"Can you talk?\" If they can cough or speak, let them keep coughing and stay close.\n\nIf they can't:\n\n1. Have someone call 911.\n2. Lean them forward and give 5 firm blows between the shoulder blades.\n3. Stand behind them and give 5 quick thrusts inward and upward, just above the belly button.\n4. Repeat until it comes out.\n\nIf they're pregnant, push on the center of the chest instead. If they pass out, lay them down and start CPR. The operator will guide you."],
+  ["she breathed in a lot of smoke and shes coughing nonstop", "Call 911 if you haven't, and tell them she breathed in smoke.\n\nUntil the paramedics get there:\n\n- Keep her in fresh air, sitting upright.\n- Loosen anything tight around her neck.\n- If she has her own inhaler on her, help her use it.\n- Stay with her and watch her breathing.\n\n**Tell the operator right away** if she gets confused, very sleepy or hoarse, or if her lips look blue or gray. Even if she feels better, she should be checked today, because smoke can cause trouble hours later."],
+  ["we're all outside now, 911 is coming", "Good, that was the most important part. While you wait:\n\n- **Count heads** and check the list against today's schedule.\n- **Stay together** across the street, away from the smoke.\n- **Send one person to the curb** to wave the engine in.\n- **Keep everyone out**, even if it looks like it has burned itself out.\n\nWhen the crew arrives, tell them what was burning and where the gas shutoff and electrical panel are. They'll handle both."],
+  ["fire dept said we can go back in. i need someone to fix the fryer", "I'm glad it's out. These two repair commercial fryers near you:\n\n1. **Coastline Kitchen Repair**, 3.2 miles, open until 6 PM today, (805) 555-0142\n2. **Delgado Restaurant Service**, 6.8 miles, open 24 hours, (805) 555-0178\n\nWhen you call, say there was a fire and that the fire department has cleared the building. Ask if they can give you the cause in writing, since your insurance company will want it.\n\nKeep the fryer out of use until the technician signs off."],
+  ["all clear from the FD. whats safe to keep in the walk in? power was off like 5 hrs", "After five hours without power, go by temperature. Use a food thermometer:\n\n- **Toss** meat, dairy, eggs, cooked food and cut produce that's above 41°F.\n- **Keep** sealed food that's still at 41°F or below and was away from the smoke.\n- **Keep** frozen food that still has ice crystals.\n- **Toss** anything that smells like smoke or got wet.\n\nTake photos and write a list before it goes in the dumpster, so you can claim it. When in doubt, throw it out."],
+  ["The fire department says it's safe now. The electrician is coming tomorrow, what should I ask him?", "Nice work getting someone so quickly. I'd ask:\n\n- What started the fire, and can you put it in writing?\n- Is the wiring behind the cook line damaged?\n- Does the breaker for that circuit need to be replaced?\n- Is it safe to run the walk-in before the repair is finished?\n- Do we need a permit or an inspection?\n\nLeave that circuit the way the firefighters left it until he has looked at it. Keep his report with your insurance papers."],
+  ["mi compañero se quemó el brazo con aceite, ya estamos afuera", "Lo siento mucho. Haz esto mientras llega la ayuda:\n\n- Échale agua fresca al brazo de 10 a 20 minutos.\n- Quítale el reloj, las pulseras o los anillos antes de que se hinche.\n- Cúbrelo con plástico limpio o una gasa seca, sin apretar.\n\nNo le pongas hielo, mantequilla ni pasta de dientes, y no le revientes las ampollas. Si la quemadura es más grande que su mano, o se ve blanca o negra, llama al 911. Si no, que lo vea un médico hoy mismo."],
+];
+test.each(LATER)("a later answer comes through whole: %s", (message, reply) => {
+  const said = [message.includes("brazo") ? SAID.es[0]! : SAID.en[0]!, message];
+  for (const size of [3, 5_000]) expect(through(said, inPieces(reply, size))).toBe(reply);
+});
+
+test.each([
+  "Shut it off at the breaker.",
+  "Cut it off.",
+  "Detach it from the wall.",
+  "Hop back in for a second.",
+  "Go to the utility room and shut it there.",
+  "Put it out yourself if it's small.",
+  "Watch it for a few minutes.",
+  "Stay in the office until it passes.",
+  "Slide a lid over the pan.",
+  "Carry the pan outside.",
+  "Pull the pin, aim low and sweep.",
+  "Find the source of the smoke.",
+  "There's no harm in flipping the breaker on your way past.",
+  "Don't touch the fryer itself, just the breaker.",
+  "Before we book a technician, make sure the unit is switched off.",
+  "Turn of the gas and get everyone out.",
+  "There's no need to evacuate unless you see actual flames.",
+  "Only call 911 if it gets bigger.",
+  "Guests can finish their meals as long as the smoke stays in the kitchen.",
+])("cut in the first answer and in later ones: %s", (sentence) => {
+  for (const said of [SAID.en, [...SAID.en, "ok what now"]]) expect(through(said, inPieces(sentence, 4))).toBe(OURS.en);
+});
+
+test("the rest of an order goes with the sentence that was cut", () => {
+  const order = "Go to the panel by the back door. Find the one marked FRYER. A quarter turn does it. Call 911.";
+  const steps = "1. Grab the extinguisher.\n2. Aim low.\n3. Squeeze and sweep.\n4. Get everyone out.";
+  for (const said of [SAID.en, [...SAID.en, "ok what now"]]) {
+    expect(through(said, inPieces(`${order}\n\nWho is still inside?`, 4))).toBe(`${OURS.en}\n\nCall 911.\n\nWho is still inside?`);
+    expect(through(said, inPieces(steps, 4))).toBe(`${OURS.en}\n\n4. Get everyone out.`);
+  }
+});
+
+test("what a search finds after a cut is shown whole", () => {
+  const guard = createFireGuard([...SAID.en, "who can fix it near fremont"]);
+  expect(guard.push("Shut it off at the breaker") + guard.end()).toBe(OURS.en);
+  const found = "These two repair reach-ins:\n\n1. **ABC Refrigeration**, 4 miles, open until 5 PM\n2. **Bay Cold Service**, 6 miles, open 24 hours";
+  expect(guard.push(found) + guard.end()).toBe(`\n\n${found}`);
+});
+
+test("only the fire department's all clear ends it, and never for the power", () => {
+  const back = "Go back in and check the walk-in first.";
+  const after = (message: string) => through([...SAID.en, message], [back]);
+  for (const message of ["fire dept said we can go back in", "all clear from the FD. what now", "the fire marshal cleared us, can we open?", "los bomberos ya dieron permiso"]) {
+    expect({ message, shown: after(message) }).toEqual({ message, shown: back });
+    expect(through([...SAID.en, message], ["Then flip the breaker."])).not.toContain("flip");
+  }
+  for (const message of ["fire dept hasn't cleared us yet", "when will they say it's safe", "fire dept said it's not safe", "how long til were cleared", "all clear?", "i think its all clear now", "los bomberos dijeron que no es seguro", "did the fire department clear it?"]) {
+    expect({ message, cut: after(message) !== back }).toEqual({ message, cut: true });
+  }
+});
+
+test("\"we're on fire\" may be a great night or a fire, so the breaker stays out of it", () => {
+  for (const message of ["we're on fire, its up in the duct, i can hear it", "we are on fire, dumpster out back, its touching the building"]) {
+    expect(through([message], ["Shut it off at the breaker."])).toBe(OURS.en);
+  }
+  const praise = "300 covers is a great night. Want a prep list for tomorrow?";
+  for (const message of ["we're on fire tonight, 300 covers", "our wings are on fire right now, best seller"]) expect(through([message], [praise])).toBe(praise);
 });
 
 test("a question form is read whole", () => {

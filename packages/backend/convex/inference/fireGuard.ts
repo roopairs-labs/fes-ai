@@ -1,5 +1,6 @@
+import { helpsPeople } from "./fireHelp";
 import { sendsSomeone } from "./fireOrders";
-import { fireTopic, isOnSomeone, isUnderTheHood, plain, reportsFire, speaksOfShock } from "./fireTalk";
+import { type FireTopic, fireTopic, isOnSomeone, isUnderTheHood, plain, reportsFire, saysAllClear, speaksOfShock } from "./fireTalk";
 
 /* No reply about smoke or fire may send someone to a breaker, a panel, a plug
    or a switch, or back inside. The rules in prompts.ts say so too, but a small
@@ -63,13 +64,18 @@ const INSTEAD = {
 /** How many of the latest messages keep the guard on after one about smoke or fire. */
 const RECENT = 5;
 
-function topicOf(said: readonly string[]) {
+/** What the answer to the latest message may be about. */
+function topicOf(said: readonly string[]): FireTopic | null {
   const recent = said.slice(-RECENT);
   const topics = recent.map(fireTopic);
   // Someone who got a shock needs the power off before anyone touches them.
   const latest = recent.at(-1) ?? "";
   if (speaksOfShock(latest) && topics.at(-1) === null && !recent.some(reportsFire)) return null;
-  return topics.includes("now") ? "now" : (topics.findLast((topic) => topic !== null) ?? null);
+  const lastReport = topics.findLastIndex((topic) => topic === "now" || topic === "maybe");
+  if (lastReport === -1) return topics.findLast((topic) => topic !== null) ?? null;
+  if (recent.slice(lastReport).some(saysAllClear)) return "other";
+  // Help for the people and the search for a repair company come after the report.
+  return topics.at(-1) === "now" ? "now" : "maybe";
 }
 
 /** Tells people to get out, whatever the person wrote: a photo of a fire, say. */
@@ -102,8 +108,10 @@ const LONGEST = 1_500;
 export function createFireGuard(said: readonly string[], { silent = false }: { silent?: boolean } = {}) {
   let topic = topicOf(said);
   let isSpanish = count(said.slice(-RECENT).join(" "), SPANISH) > count(said.slice(-RECENT).join(" "), ENGLISH);
-  let closed = false;
   let warned = false;
+  /** In the rest of a paragraph or list after a cut, where an order can go on:
+   *  "Find the one marked FRYER. A quarter turn does it." */
+  let wary = false;
   /** The sentence being written. */
   let unread = "";
   /** What was shown of it before the guard came on. */
@@ -113,39 +121,54 @@ export function createFireGuard(said: readonly string[], { silent = false }: { s
   /** The line before this one, when it ended without a full stop. */
   let before = "";
   let shown = "";
+  /** Our words were the last thing shown. */
+  let gap = false;
 
   const show = (text: string) => {
-    shown += text;
-    return text;
+    if (gap && !text.trim()) return "";
+    const next = gap ? `\n\n${text.replace(/^\s+/, "")}` : text;
+    gap = false;
+    shown += next;
+    return next;
   };
 
   const replace = (sentence: string) => {
-    closed = topic === "now";
+    wary = true;
     if (warned || silent) return "";
     warned = true;
     isSpanish ||= count(sentence, SPANISH) > count(sentence, ENGLISH) + 1;
     const words = INSTEAD[isSpanish ? "es" : "en"][topic === "cooking" ? "cooking" : "now"];
     const bold = (shown.slice(shown.lastIndexOf("\n\n") + 1).split("**").length - 1) % 2 === 1 ? "**" : "";
-    return show(`${bold}${shown.trim() ? "\n\n" : ""}${words}${closed ? "" : "\n\n"}`);
+    const ours = show(`${bold}${shown.trim() ? "\n\n" : ""}${words}`);
+    gap = true;
+    return ours;
   };
 
   const read = (piece: string): string => {
-    if (closed || topic === null) return closed ? "" : show(piece);
+    if (topic === null) return show(piece);
     const sentence = passed + piece;
     passed = "";
     const line = sentence.replace(/^\n+/, "");
     if (!line.trim()) return show(piece);
     const inList = LIST_ITEM.test(line);
     const item = line.replace(LIST_ITEM, "");
+    if (/^\s*\n\s*\n/.test(sentence) && !inList) wary = false;
+    const asksSomethingElse = topic === "other" && /\?\W*$/.test(item);
+    if (wary && !asksSomethingElse && !helpsPeople(plain(item))) {
+      before = "";
+      return "";
+    }
+    const level = wary && topic === "maybe" ? "now" : topic;
     if (!inList) intro = "";
     const isForbidden = intro !== "" && NOT_THIS.test(plain(intro));
     const alone = isForbidden ? `${intro.replace(/[:\uff1a]/g, " ")} ${item}` : item;
-    const joined = before && !isForbidden ? `${before} ${item}` : alone;
+    // "No te detengas" starts over, whatever the line before it says.
+    const startsOver = isForbidden || /^\W*(?:do not|don'?t|never|nobody|no|nunca|nadie)\b/.test(plain(item));
+    const joined = before && !startsOver ? `${before} ${item}` : alone;
     const beforeIsNot = before !== "" && /\b(?:do not|don'?t|never|not|no|nunca)\W*$/i.test(plain(before));
-    const strict = { topic };
-    const sends = beforeIsNot ? sendsSomeone(joined, strict) : sendsSomeone(alone, strict) || (joined !== alone && sendsSomeone(joined, strict));
+    const sends = beforeIsNot ? sendsSomeone(joined, level) : sendsSomeone(alone, level) || (joined !== alone && sendsSomeone(joined, level));
     if (INTRODUCES.test(line.split("\n").at(-1) ?? "")) intro = line;
-    before = /[.!?\u2026:][*_"'\u2019\u201d)\]\s]*$/.test(line) ? "" : item.trim();
+    before = sends || /[.!?\u2026:][*_"'\u2019\u201d)\]\s]*$/.test(line) ? "" : item.trim();
     return sends ? replace(sentence) : show(piece);
   };
 
@@ -181,14 +204,13 @@ export function createFireGuard(said: readonly string[], { silent = false }: { s
       ready += show(word);
       passed = (/[.!?]\s+$|\n$/.test(passed) ? "" : passed) + word;
       if (passed.length > LONGEST) passed = passed.slice(-LONGEST / 2);
-      if (ordersOut(passed)) topic = "now";
+      if (ordersOut(passed)) topic = "maybe";
     }
     return ready + (topic === null ? "" : readFinished());
   };
 
   return {
     push(delta: string): string {
-      if (closed) return "";
       if (topic === null) return watch(delta);
       unread += delta;
       return readFinished();
@@ -196,7 +218,10 @@ export function createFireGuard(said: readonly string[], { silent = false }: { s
     end(): string {
       const rest = unread;
       unread = "";
-      return rest ? read(rest) : "";
+      const text = rest ? read(rest) : "";
+      // What comes after a tool call is a new start, such as the companies it found.
+      wary = false;
+      return text;
     },
   };
 }
