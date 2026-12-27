@@ -255,8 +255,19 @@ function buildUserContextSection({
 // Total characters of document body we'll inject across all thread docs. Edits
 // need the exact current text to anchor, so we'd rather show full docs — but a
 // thread with several large docs shouldn't blow up every prompt, so we budget,
-// newest-first, and flag any doc whose tail got cut.
+// newest-first, flag any doc whose tail got cut, and name the ones left out.
 export const DOCUMENT_CONTEXT_BUDGET = 48_000;
+
+/**
+ * Names what the budget left out. The record of earlier replies has these ids
+ * too, but shortening a chat drops that record. No tool only reads one: a
+ * missed edit is what returns its text (textMatch.ts).
+ */
+function leftOutNote(labels: string[], editTool: "editDocument" | "editHtml") {
+  if (labels.length === 0) return "";
+  const lines = labels.map((label) => `- ${label}`).join("\n");
+  return `\n\n### Also in this chat, but not shown here because there was no room\n\nThese still exist. To read or change one, call \`${editTool}\` with its id: an edit whose \`find\` text isn't there changes nothing and returns the current text.\n${lines}`;
+}
 
 /**
  * The always-on document instruction, plus the current text of any documents
@@ -279,6 +290,7 @@ function buildDocumentSection(
 
   let budget = DOCUMENT_CONTEXT_BUDGET;
   const blocks: string[] = [];
+  const leftOut: string[] = [];
   for (const {
     id,
     title,
@@ -288,25 +300,28 @@ function buildDocumentSection(
     fileName,
     language,
   } of threadDocuments) {
-    if (budget <= 0) break;
-    const truncated = content.length > budget;
-    const body = truncated ? `${content.slice(0, budget)}\n…(truncated)…` : content;
-    budget -= Math.min(content.length, budget);
     const codeDetails =
       format === "code"
         ? `, code file: ${fileName || "untitled.txt"}${language ? `, language: ${language}` : ""}`
         : "";
-    blocks.push(
-      `### "${title || "Untitled"}" (id: ${id}${codeDetails}${link ? `, public link: ${link}` : ""})\n\n${body}`,
-    );
+    const label = `"${title || "Untitled"}" (id: ${id}${codeDetails}${link ? `, public link: ${link}` : ""})`;
+    if (budget <= 0) {
+      leftOut.push(label);
+      continue;
+    }
+    const truncated = content.length > budget;
+    const body = truncated ? `${content.slice(0, budget)}\n…(truncated)…` : content;
+    budget -= Math.min(content.length, budget);
+    blocks.push(`### ${label}\n\n${body}`);
   }
 
-  return `${DOCUMENT_SYSTEM_INSTRUCTION}\n\nCurrent thread documents (use exact text for edits; share public links when asked):\n\n${blocks.join("\n\n")}`;
+  return `${DOCUMENT_SYSTEM_INSTRUCTION}\n\nCurrent thread documents (use exact text for edits; share public links when asked):\n\n${blocks.join("\n\n")}${leftOutNote(leftOut, "editDocument")}`;
 }
 
 // HTML artifacts can be large (embedded SVG, data URIs), so budget a bit more
 // than documents. Newest-first; a doc whose tail got cut is flagged so editHtml
-// re-anchors against the live content the tool returns on a miss.
+// re-anchors against the live content the tool returns on a miss, and one that
+// got no room at all is named.
 export const HTML_CONTEXT_BUDGET = 60_000;
 
 /**
@@ -331,6 +346,7 @@ function buildHtmlSection(
 
   let budget = HTML_CONTEXT_BUDGET;
   const blocks: string[] = [];
+  const leftOut: string[] = [];
   for (const {
     id,
     title,
@@ -340,26 +356,30 @@ function buildHtmlSection(
     runtime,
     bindings,
   } of threadHtmlArtifacts) {
-    if (budget <= 0) break;
-    const truncated = content.length > budget;
-    const body = truncated
-      ? `${content.slice(0, budget)}\n…(truncated)…`
-      : content;
-    budget -= Math.min(content.length, budget);
     const isReact = runtime === "react";
+    const label = `"${title || "Untitled"}" (${isReact ? "React" : "HTML"} ${mode}, id: ${id}${link ? `, public link: ${link}` : ""})`;
     // A react artifact's data bindings are part of its current state: the
     // model has to know which ids useWhirlData can already ask for before it
     // edits the module around them.
     const dataNote =
       isReact && bindings && bindings.length > 0
-        ? `\n\nIts live data bindings: ${bindings.join(", ")}. It is not publicly shareable.`
+        ? `Its live data bindings: ${bindings.join(", ")}. It is not publicly shareable.`
         : "";
+    if (budget <= 0) {
+      leftOut.push(dataNote ? `${label}. ${dataNote}` : label);
+      continue;
+    }
+    const truncated = content.length > budget;
+    const body = truncated
+      ? `${content.slice(0, budget)}\n…(truncated)…`
+      : content;
+    budget -= Math.min(content.length, budget);
     blocks.push(
-      `### "${title || "Untitled"}" (${isReact ? "React" : "HTML"} ${mode}, id: ${id}${link ? `, public link: ${link}` : ""})${dataNote}\n\n\`\`\`${isReact ? "jsx" : "html"}\n${body}\n\`\`\``,
+      `### ${label}${dataNote ? `\n\n${dataNote}` : ""}\n\n\`\`\`${isReact ? "jsx" : "html"}\n${body}\n\`\`\``,
     );
   }
 
-  return `${HTML_SYSTEM_INSTRUCTION}\n\nCurrent artifacts (use exact source for edits; share public links when asked):\n\n${blocks.join("\n\n")}`;
+  return `${HTML_SYSTEM_INSTRUCTION}\n\nCurrent artifacts (use exact source for edits; share public links when asked):\n\n${blocks.join("\n\n")}${leftOutNote(leftOut, "editHtml")}`;
 }
 
 function buildSupermemorySection(context: SupermemoryPromptContext) {

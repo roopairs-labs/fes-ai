@@ -18,6 +18,11 @@ describe("readSignInReturn", () => {
     }
   });
 
+  test("reads what the tool scan's callback sends", () => {
+    const sent = { flow: "scan" as const, state: "state-1", code: "code-1", iss: ["https://auth.example.com"] };
+    expect(read(finishInApp(sent).headers.get("Location")!)).toEqual(sent);
+  });
+
   test("reads Composio's session", () => {
     expect(read("/connectors/verify?session_uri=composio%3A%2F%2Fs%2F1")).toEqual({
       flow: "composio",
@@ -31,6 +36,8 @@ describe("readSignInReturn", () => {
       "/connectors/verify#",
       "/connectors/verify#flow=server&state=state-1",
       "/connectors/verify#flow=server&code=code-1",
+      "/connectors/verify#flow=scan&state=state-1",
+      "/connectors/verify#flow=scan&code=code-1",
       "/connectors/verify#flow=other&state=state-1&code=code-1",
       "/connectors/verify?flow=server&state=state-1&code=code-1",
     ]) {

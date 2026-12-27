@@ -246,6 +246,11 @@ describe("searching a server's tools", () => {
     });
   }
 
+  test("\"note\" doesn't find a tool that only says \"not\"", async () => {
+    const offered = [named("archive_deal", "Does not delete it."), named("add_note")];
+    expect(await found(offered, "note")).toEqual(["add_note"]);
+  });
+
   test("a longer word doesn't match by how it starts", async () => {
     expect(await found([named("add_note"), named("get_address")], "address")).toEqual(["get_address"]);
   });
