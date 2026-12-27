@@ -88,7 +88,14 @@ export function ModuleSetupOfferView({
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
             Chat is always here and Team stays put. Add the tools you use, or keep it chat only.
           </p>
-          <div className={offered.length > 1 ? "mt-3 grid gap-2 sm:grid-cols-2" : "mt-3 grid gap-2"}>
+          {/* Two to a row; an odd one out fills its own. */}
+          <div
+            className={
+              offered.length > 1
+                ? "mt-3 grid gap-2 sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2"
+                : "mt-3 grid gap-2"
+            }
+          >
             {offered.map((module) => (
               <ModuleOption
                 key={module}

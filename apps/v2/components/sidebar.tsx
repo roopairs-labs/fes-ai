@@ -103,11 +103,13 @@ export function Sidebar() {
     openTeam,
     openRequests,
   } = useView();
-  /* Team beta rows: only for people on a team (or the platform admin, who
-     decides access requests from the Team page). Module rows also follow the
-     member's choice; until they make one, every module they may use shows. */
+  /* Team, Orders and Service requests are only for people on a team (or the
+     platform admin, who decides access requests from the Team page). Module
+     rows also follow the member's choice; until they make one, every module
+     they may use shows. */
   const nav = useNavModules();
   const moduleRows: Record<ModuleKey, { icon: Icon; active: boolean; onClick: () => void }> = {
+    agents: { icon: IconRobotFace, active: agentsOpen, onClick: openAgents },
     orders: { icon: IconPackage, active: ordersOpen, onClick: openOrders },
     requests: { icon: IconClipboardList, active: requestsOpen, onClick: openRequests },
   };
@@ -209,19 +211,13 @@ export function Sidebar() {
                 onClick={openIntegrations}
                 className="before:-top-px before:-bottom-px"
               />
-              <SidebarRow
-                icon={IconRobotFace}
-                label="Agents"
-                active={agentsOpen}
-                onClick={openAgents}
-                className={nav.team ? "before:-top-px before:-bottom-px" : "before:-top-px before:-bottom-1"}
-              />
               {MODULE_KEYS.filter((module) => nav[module]).map((module) => (
                 <SidebarRow
                   key={module}
                   {...moduleRows[module]}
                   label={MODULES[module].label}
-                  className="before:-top-px before:-bottom-px"
+                  /* Off the team there is only one, and it ends the list. */
+                  className={nav.team ? "before:-top-px before:-bottom-px" : "before:-top-px before:-bottom-1"}
                 />
               ))}
               {nav.team && (
