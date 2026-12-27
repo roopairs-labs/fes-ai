@@ -36,6 +36,11 @@ streaming reply, and previews of one-off modals, all without a backend.
 ```sh
 bunx tsc --noEmit
 bun run lint
+bunx playwright install chromium webkit   # once
+bun run test:e2e
 ```
+
+`bun run test:e2e` builds the app and opens it in Chromium and WebKit. It needs
+no keys and no backend. Tests live in `e2e/` and end in `.e2e.ts`.
 
 See [CONTRIBUTING.md](../../CONTRIBUTING.md) for conventions.
