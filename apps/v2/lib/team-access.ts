@@ -89,14 +89,13 @@ export type TeamMemberRow = {
 };
 
 /** Roles the actor may give this member, or [] when the row is locked. Only
- *  owners and admins change roles, and only to admin or member (the backend's
- *  grantable roles; ownership isn't handed out from this table). Only an
- *  owner touches another owner, and nobody edits their own row here, so the
- *  last owner can't demote themself by accident. */
+ *  owners and admins change roles, and only an owner makes or touches another
+ *  owner. Nobody edits their own row here, so the last owner can't demote
+ *  themself by accident. */
 export function assignableRoles(actor: { userId: string; role: TeamRole }, target: TeamMemberRow): TeamRole[] {
   if (!isTeamAdmin(actor.role) || actor.userId === target.userId) return [];
   if (target.role === "owner" && actor.role !== "owner") return [];
-  return ["admin", "member"];
+  return actor.role === "owner" ? ["owner", "admin", "member"] : ["admin", "member"];
 }
 
 export function canRemoveMember(actor: { userId: string; role: TeamRole }, target: TeamMemberRow): boolean {

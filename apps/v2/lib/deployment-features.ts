@@ -22,12 +22,16 @@ export type DeploymentFeatures = {
   billing: boolean;
   search: boolean;
   memory: boolean;
+  /** Whether workspace invites go out by email. */
+  inviteEmail: boolean;
 };
 
 const ASSUME_ALL_ON: DeploymentFeatures = {
   billing: true,
   search: true,
   memory: true,
+  // The one that waits for its answer: never promise an email nobody gets.
+  inviteEmail: false,
 };
 
 /* useQueries, not useQuery: it hands a failed query back as an Error instead

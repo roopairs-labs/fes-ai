@@ -1,0 +1,197 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { IconCheck, IconCopy } from "@tabler/icons-react";
+import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+
+import { SettingsCard, SettingsGroupHeader } from "@/components/settings/settings-rows";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { teamErrorText } from "@/lib/team-access";
+import { INVITE_ROLES, openInviteFrom, type InviteRole } from "@/lib/team-list";
+import { cn } from "@/lib/utils";
+import { CopyInviteLink } from "./copy-invite-link";
+import { RolePicker } from "./role-picker";
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type InviteId = Id<"invites">;
+
+type Outcome =
+  | { kind: "refused"; text: string }
+  /** The address has an open invite. The id is there for people who may manage it. */
+  | { kind: "open"; email: string; inviteId: InviteId | null }
+  | { kind: "invited"; email: string }
+  | { kind: "link"; url: string };
+
+export function InviteForm({
+  emailOn,
+  onCreate,
+  onResend,
+  getLink,
+}: {
+  /** Whether invites are emailed. If not, the form hands over a link. */
+  emailOn: boolean;
+  onCreate: (args: { email: string; role: InviteRole }) => Promise<{ inviteUrl: string }>;
+  /** Both reject when the server refused, after the caller showed why. */
+  onResend: (inviteId: InviteId) => Promise<unknown>;
+  getLink: (inviteId: InviteId) => Promise<string>;
+}) {
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<InviteRole>("member");
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    const clean = email.trim().toLowerCase();
+    if (!EMAIL.test(clean)) {
+      setOutcome({ kind: "refused", text: "Enter a valid email." });
+      return;
+    }
+    setBusy(true);
+    setOutcome(null);
+    try {
+      const { inviteUrl } = await onCreate({ email: clean, role });
+      setOutcome(emailOn ? { kind: "invited", email: clean } : { kind: "link", url: inviteUrl });
+      setEmail("");
+    } catch (error) {
+      const open = openInviteFrom(error);
+      setOutcome(
+        open
+          ? { kind: "open", email: clean, ...open }
+          : { kind: "refused", text: teamErrorText(error, "Couldn't create the invite. Try again.") },
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section>
+      <SettingsGroupHeader
+        title="Invite someone"
+        description={
+          emailOn
+            ? "They get an email with a button to join."
+            : "Creates a link for that email. No email is sent: copy the link and send it yourself."
+        }
+      />
+      <SettingsCard>
+        <form onSubmit={submit} className="flex flex-wrap items-center gap-2 p-4" aria-label="Invite someone">
+          <Input
+            name="email"
+            type="email"
+            placeholder="name@company.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            className="min-w-48 flex-1"
+            aria-label="Email"
+          />
+          <RolePicker label="Role" value={role} roles={INVITE_ROLES} onChange={setRole} className="h-9" />
+          <Button type="submit" disabled={busy}>
+            {emailOn ? (busy ? "Sending" : "Send invite") : busy ? "Creating" : "Create invite link"}
+          </Button>
+          {outcome?.kind === "refused" && (
+            <p role="alert" className="basis-full text-[13px] text-destructive">
+              {outcome.text}
+            </p>
+          )}
+          {outcome?.kind === "open" && (
+            <OpenInviteNotice
+              email={outcome.email}
+              inviteId={outcome.inviteId}
+              emailOn={emailOn}
+              onResend={async (inviteId) => {
+                await onResend(inviteId);
+                setEmail("");
+                setOutcome({ kind: "invited", email: outcome.email });
+              }}
+              getLink={getLink}
+              onBlocked={(url) => setOutcome({ kind: "link", url })}
+            />
+          )}
+          {outcome?.kind === "invited" && (
+            <p role="status" className="basis-full text-[13px] text-muted-foreground">
+              Invited {outcome.email}.
+            </p>
+          )}
+        </form>
+        {outcome?.kind === "link" && <InviteLinkResult url={outcome.url} />}
+      </SettingsCard>
+    </section>
+  );
+}
+
+function OpenInviteNotice({
+  email,
+  inviteId,
+  emailOn,
+  onResend,
+  getLink,
+  onBlocked,
+}: {
+  email: string;
+  inviteId: InviteId | null;
+  emailOn: boolean;
+  onResend: (inviteId: InviteId) => Promise<unknown>;
+  getLink: (inviteId: InviteId) => Promise<string>;
+  onBlocked: (link: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div role="alert" className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+      <span className="[overflow-wrap:anywhere]">
+        {email} already has an open invite{inviteId ? "." : ". Only an owner can change it."}
+      </span>
+      {inviteId && emailOn && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void onResend(inviteId).catch(() => setBusy(false));
+          }}
+        >
+          Resend
+        </Button>
+      )}
+      {inviteId && !emailOn && (
+        <CopyInviteLink variant="outline" getLink={() => getLink(inviteId)} onBlocked={onBlocked} />
+      )}
+    </div>
+  );
+}
+
+export function InviteLinkResult({ url, className }: { url: string; className?: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <div className={cn("flex flex-wrap items-center gap-2 p-4", className)}>
+      <Input readOnly value={url} aria-label="Invite link" className="min-w-48 flex-1 font-mono text-[12px]" />
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => {
+          void navigator.clipboard?.writeText(url).then(
+            () => setCopied(true),
+            () => {},
+          );
+        }}
+      >
+        {copied ? <IconCheck /> : <IconCopy />}
+        {copied ? "Copied" : "Copy link"}
+      </Button>
+      <p className="basis-full text-[12.5px] text-muted-foreground">
+        Anyone with this link can join as the invited email after signing in with it.
+      </p>
+    </div>
+  );
+}

@@ -8,6 +8,7 @@ import {
   ensureOwnerSeat,
   isPlatformAdminUserId,
   membershipError,
+  mirroredName,
   requireMember,
   roleAtLeast,
   type MemberContext,
@@ -101,9 +102,9 @@ export const list = query({
       rows.map(async (row) => ({
         membershipId: row._id,
         userId: row.userId,
-        // Their address today, not the one the seat was created with.
+        // Their address and name today, not the ones the seat was created with.
         email: (await displayEmailFor(ctx, row.userId, row.email)) ?? "",
-        name: row.name ?? null,
+        name: (await mirroredName(ctx, row.userId)) ?? row.name ?? null,
         role: row.role,
         createdAt: row.createdAt,
         isYou: row.userId === member.userId,
