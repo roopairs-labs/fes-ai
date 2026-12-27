@@ -49,14 +49,19 @@ test("a connected app can be tagged in a chat", async ({ page, signIn }) => {
 
   await page.goto("/");
   const message = page.getByPlaceholder("Ask anything");
-  await message.pressSequentially("@lim");
-  await page.getByRole("menuitem", { name: "Limble" }).click();
+  const limble = page.getByRole("menuitem", { name: "Limble" });
+  /* Too low for the whole list to fit above the message box. */
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await message.pressSequentially("@");
+  await expect(limble).toBeInViewport({ ratio: 1 });
+  await message.pressSequentially("lim");
+  await limble.click();
   await expect(message).toHaveValue("@Limble ");
 
   await page
     .getByRole("button", { name: "Attach files, dictate, or mention an integration" })
     .click();
   await page.getByRole("menuitem", { name: "Integrations" }).click();
-  await page.getByRole("menuitem", { name: "Limble" }).click();
+  await limble.click();
   await expect(message).toHaveValue("@Limble @Limble ");
 });

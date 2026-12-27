@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -47,6 +48,10 @@ export type CommandTrigger = { start: number; char: "/" | "@"; query: string };
    gated. Long enough for the searching shimmer to read as a beat, not a
    flicker. */
 const SEARCH_DEBOUNCE_MS = 350;
+
+/** Between the palette and the message box (`mb-2`), and at least as much
+ *  above it. */
+const MENU_GAP = 8;
 
 /* Scan left from the caret: the trigger char must sit at the start or
    after whitespace, and the query between it and the caret must be one
@@ -592,6 +597,20 @@ export function useComposerCommandMenu({
     });
     observer.observe(bodyEl);
     return () => observer.disconnect();
+  }, [bodyEl]);
+
+  /* It opens upward, and on home the message box sits high on the page. Any
+     taller than the room above it, and its first rows would be cut off. */
+  useLayoutEffect(() => {
+    const box = bodyEl?.closest<HTMLElement>("[role='menu']")?.offsetParent;
+    const page = bodyEl?.closest("main");
+    if (!bodyEl || !box || !page) return;
+    const top = Math.max(
+      page.getBoundingClientRect().top,
+      window.visualViewport?.offsetTop ?? 0,
+    );
+    const room = box.getBoundingClientRect().top - top - 2 * MENU_GAP;
+    bodyEl.style.maxHeight = `min(20rem, ${room}px - env(safe-area-inset-top, 0px))`;
   }, [bodyEl]);
   const isOpen = trigger !== null;
   const [wasOpen, setWasOpen] = useState(isOpen);
