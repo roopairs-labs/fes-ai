@@ -32,6 +32,7 @@ import {
   takeComposerPrefill,
 } from "@/lib/composer-prefill";
 import { registerQuoteInsert } from "@/lib/composer-ingest";
+import { isStarter } from "@/lib/fes-starters";
 import { claimSharedText } from "@/lib/share-target";
 import {
   latchIncognitoThread,
@@ -58,6 +59,7 @@ import {
 } from "@/lib/messages";
 import { useModelPref } from "@/lib/model-pref";
 import { EASE_OUT, pinRasterPath, SHED_BLUR } from "@/lib/motion";
+import { overlayOpen } from "@/lib/open-overlay";
 import {
   findPendingQuestion,
   type QuestionAnswer,
@@ -409,12 +411,7 @@ export function ChatView({
           active instanceof HTMLAnchorElement)
       )
         return;
-      if (
-        document.querySelector(
-          "[data-popup-open], [role='dialog'], [role='menu']",
-        )
-      )
-        return;
+      if (overlayOpen()) return;
       /* This face can be the shell's hidden side (settings open) — never
          steal keystrokes into an invisible composer. */
       const composer = composerRef.current;
@@ -573,6 +570,8 @@ export function ChatView({
       const targetThreadId = await actions.send({
         threadId: threadId ?? undefined,
         text,
+        /* An answer to a form comes through here too, and isn't the draft. */
+        typed: capture.fromDraft || isStarter(text),
         model,
         attachments,
         search: gates.search,
@@ -627,6 +626,7 @@ export function ChatView({
       await queueActions.queue({
         threadId,
         text,
+        typed: capture.fromDraft,
         model,
         attachments,
         search: gates.search,

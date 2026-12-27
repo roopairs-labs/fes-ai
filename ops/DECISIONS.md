@@ -473,3 +473,67 @@ One line each: when, who, what, why.
 - 2026-12-27 crew (fes-ai#276): `prompt` stays an optional argument of the job for one release: a job queued before the deploy runs on the new code with its old arguments. It can go in the release after.
 - 2026-12-27 FESA-36 (fes-ai#240): No button for companies the directory lists only as something else, because the form asks for a repair. A company with no type on file still gets it.
 - 2026-12-27 FESA-36 (fes-ai#240): The company's name is the card's button now, stretched over the whole card. A button can't sit inside another button. Screen readers hear the name as the button and the facts as text after it.
+- 2026-12-27 FESA-18 (fes-ai#215): 7.15.3 rather than 7.10.2, because the Clerk packages it needs would come in at their newest versions either way. This way they are a set that Clerk released together.
+- 2026-12-27 FESA-54 (fes-ai#292): An admin we have no Clerk record for stays an admin. Otherwise a message that never arrived would lock us out.
+- 2026-12-27 FESA-24 (fes-ai#268): Say it, and leave the integrations pickable: people pick from top to bottom, so they often add an integration before they reach Permissions. Hiding the list would also hide what a saved agent already has.
+- 2026-12-27 FESA-24 (fes-ai#268): The line says "each time", because today every call to an integration asks first, even one that only looks something up. If that changes, this line has to change with it.
+- 2026-12-27 FESA-35 (fes-ai#249): The photo comes first, before what the part does. A number printed on the part settles which one it is.
+- 2026-12-27 FESA-35 (fes-ai#249): It doesn't also ask where the part sits. That would be two questions again.
+- 2026-12-27 FESA-19 (fes-ai#232): 8 seconds, the same as a tool call to an integration.
+- 2026-12-27 FESA-19 (fes-ai#232): No second try after a 429, because asking again right away adds to the load we were just asked to reduce.
+- 2026-12-27 FESA-19 (fes-ai#232): The error never quotes the link, because the link holds the person's location. The old errors didn't show it in the logs either.
+- 2026-12-27 FESA-20 (fes-ai#311): The locator itself, not a page for each company. Neither maker's list names a page for a single company.
+- 2026-12-27 FESA-20 (fes-ai#311): How to Buy for Alto-Shaam, because that's where its list of companies is.
+- 2026-12-27 FESA-36 (fes-ai#296): The profile remembers its own request, apart from the card in the chat. If you record a request from the card, the form in the profile starts empty and doesn't mention it. Two cards for the same company already work this way, and a repeat has to be typed again in full. To link them, the profile would need to know which card opened it, and it isn't always a card.
+- 2026-12-27 FESA-20 (fes-ai#282): The lookup itself still counts as failed, so the model isn't told that a list is on screen when it isn't.
+- 2026-12-27 FESA-64 (fes-ai#259): No Save button. Every switch here saves by itself, so the text boxes do too, and the instructions box now says so.
+- 2026-12-27 FESA-64 (fes-ai#259): Names don't save while you type. Your team sees them, so a half-typed one shouldn't show. They save when you leave the box or the window.
+- 2026-12-27 FESA-64 (fes-ai#259): Escape leaves the text box before it closes Settings. Closing at once would hide whether your text was saved.
+- 2026-12-27 FESA-64 (fes-ai#259): Leaving with unsaved text doesn't stop you with a question. The text is kept, and the pop-up says where.
+- 2026-12-27 FESA-28 (fes-ai#256): This differs from the fix suggested in review in one way: an unanswered check no longer refreshes "checked just now" on a working key, because nothing was checked.
+- 2026-12-27 FESA-28 (fes-ai#256): The person's own refused message still says "We couldn't check your OpenRouter key yet", even if another check has just answered. Sending it again works.
+- 2026-12-27 crew (fes-ai#198): With billing on, this changes what is charged. A reply deleted while it's being written now closes the way a stopped one does, so the steps that had finished are charged. The same goes for a Stop or a delete that lands just as the model fails. It never costs more than a Stop at the same moment, and nobody is charged twice. FESA-19 measured this in its review. It follows the rule already in the code that stopping doesn't refund.
+- 2026-12-27 crew (fes-ai#264): Text is cleaned where it leaves, not at each cut: a cut that someone adds later is covered too.
+- 2026-12-27 crew (fes-ai#264): Half an emoji whose other half never comes is left out: a replacement mark would only show that something broke.
+- 2026-12-27 FESA-21 (fes-ai#300): Someone who left keeps the chats they wrote. That is how the app works today, so the tests accept it. Who should keep a chat when its writer leaves is still open (section 10 of `docs/fes/workspaces-sharing-onboarding.md`).
+- 2026-12-27 FESA-21 (fes-ai#279): Taking back someone else's message does nothing, instead of giving an error: taking back one that was just sent does nothing too, and the two should look the same.
+- 2026-12-27 FESA-59 (fes-ai#267): Stop takes away only cards that are still loading. Companies already on screen stay.
+- 2026-12-27 FESA-59 (fes-ai#267): The cards take up to a second to go because a running reply looks for Stop every 0.4 seconds. I left that as it is.
+- 2026-12-27 FESA-24 (fes-ai#265): Use the shared check, not a special case for skills: the model hears about a wrong input the same way from every tool that has the check.
+- 2026-12-27 FESA-28 (fes-ai#260): On a phone the field comes into view but doesn't open the keyboard. That's how #107 set it up: most people have to go and get a key first.
+- 2026-12-27 FESA-28 (fes-ai#257): Discard at "Transcribing…" doesn't stop the server, because a page can't call off an action that's running. It finishes, counts towards usage and deletes the clip as before. The app ignores the answer.
+- 2026-12-27 FESA-28 (fes-ai#257): If Discard lands just as an upload finishes, the clip never gets transcribed, and the existing clean-up of unused uploads deletes it after about a day.
+- 2026-12-27 FESA-28 (fes-ai#257): Leaving the page during an upload now stops it too. Before, the clip was transcribed for nobody.
+- 2026-12-27 FESA-59 (fes-ai#255): 90 seconds for voice typing. OpenRouter says it gives up on the provider behind it [after 60 seconds](https://openrouter.ai/docs/guides/overview/multimodal/stt). Ours is longer, so its own answer still gets through.
+- 2026-12-27 FESA-59 (fes-ai#255): 5 minutes for a picture. OpenRouter states no limit. [Its example](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) of a high quality picture took 94 seconds.
+- 2026-12-27 FESA-59 (fes-ai#255): No automatic second try. Both requests cost money, and OpenRouter may still finish the first one after we stop waiting.
+- 2026-12-27 FESA-59 (fes-ai#255): The list at the top of `connector-reliability.md` still names these two as open. fes-ai#232 edits the same lines, so I'll update them once it has merged.
+- 2026-12-27 FESA-19 (fes-ai#275): Next pick: a company's own AI key (gap 3). It was order history, which is done. Gap 3 is the only open gap that waits for nothing, and the order in which keys are used is already decided.
+- 2026-12-27 FESA-33 (fes-ai#258): The commands are removed, not repaired. They need a link that a terminal can read without signing in, and the private beta doesn't allow that.
+- 2026-12-27 FESA-64 (fes-ai#324): "Reset colors", not "Reset personalization". Next to the theme, menu and chat settings, the old name would sound like it resets the whole page.
+- 2026-12-27 FESA-64 (fes-ai#324): The order of the menu follows the layout in `docs/fes/cloud/saas-accounts-audit.md`. Skills isn't in that table, so I put it with the other personal pages, after Account.
+- 2026-12-27 crew (fes-ai#318): If the new filter crashes, the build fails, even when Convex had already finished. The new backend can then be live while the site is still the old one, until the deploy is run again. Carrying on with half a log would have hidden that something broke.
+- 2026-12-27 FESA-23 (fes-ai#310): Leaving doesn't erase the workspace. Closing one for good is a separate decision: [leaving-and-deletion.md](https://github.com/roopairs-labs/fes-ai/blob/fes/cloud-integration/docs/fes/cloud/decisions/leaving-and-deletion.md).
+- 2026-12-27 FESA-23 (fes-ai#310): Someone alone still can't step down to Admin or Member. While anyone is in a workspace, it keeps an owner.
+- 2026-12-27 FESA-40 (fes-ai#297): Counting on a teammate, instead of keeping a second count for the workspace, which the review of fes-ai#196 suggested. One count also covers someone who moves to another workspace, and needs no extra row.
+- 2026-12-27 FESA-40 (fes-ai#297): Someone who leaves may have fewer messages left than they'd expect, because their team used some of theirs. That comes with sharing.
+- 2026-12-27 FESA-40 (fes-ai#297): Two existing tests changed. "Someone leaving takes their own use along" described the old rule, so it now checks the new one. "Never reads as less than none left" got there by someone leaving, which can't happen any more, so it now lowers the limit during the day.
+- 2026-12-27 FESA-17 (fes-ai#294): The switch and Remove stay. Someone can still pause or remove a skill while it's unavailable.
+- 2026-12-27 FESA-17 (fes-ai#294): A skill whose state isn't known yet keeps the line it has today. That's a list saved on the device before fes-ai#213, and only until the server answers.
+- 2026-12-27 FESA-28 (fes-ai#285): A typed key that was never saved is dropped on Cancel, on Escape and when Settings closes, so it doesn't stay in the page.
+- 2026-12-27 FESA-28 (fes-ai#285): Replace only shows while the key works. A key that doesn't work already has the field open, as before.
+- 2026-12-27 FESA-39 (fes-ai#281): F6, not Ctrl+Z. Ctrl+Z already undoes typing, and F6 also reaches "Refresh" and error messages. Base UI's own pop-up messages use F6 too.
+- 2026-12-27 FESA-39 (fes-ai#281): 20 seconds. A deleted chat has no other way back, and 20 seconds is what [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/timing-adjustable.html) gives someone to do one simple thing before time runs out. The cost: closing or reloading the tab in those 20 seconds keeps the chat. That already happened with the 5 seconds, and FESA-48 is fixing it in its own PR.
+- 2026-12-27 FESA-39 (fes-ai#281): With the agent picker open, a message covers part of "Manage agents" at 1024 and 1280 wide until it leaves. Lower down it would cover the pickers and Send in every chat instead.
+- 2026-12-27 FESA-39 (fes-ai#281): Every second message ends in a space nobody sees. Without a change to the words, Orca stays silent. fes-ai#167 does the same.
+- 2026-12-27 FESA-39 (fes-ai#281): Not Base UI's own pop-up messages. They drop their timers when they leave the page, so a delete followed by a move to the About page would never go through.
+- 2026-12-27 FESA-63 (fes-ai#162): Words the person didn't type need one click. The assistant reads files, web pages and connected apps, and any of those could put private or planted words into a search. The card says which words weren't typed.
+- 2026-12-27 FESA-63 (fes-ai#162): Only messages with the mark count as typed. If a mark is ever missing, the search waits instead of going out. That costs one press of Search for messages from before this release, and for tabs that haven't been reloaded since.
+- 2026-12-27 FESA-63 (fes-ai#162): Text that a link (`/?text=`) or the phone's share sheet puts in the message box counts once the person presses Send.
+- 2026-12-27 FESA-63 (fes-ai#162): The assistant still picks which of the allowed words go, and in what order. Every word shows on the card, and the three stores are fixed.
+- 2026-12-27 FESA-63 (fes-ai#162): A number like 807-3516 goes out by itself, because most Frymaster part numbers look like that: seven digits that start with 8. After a word like "call" or "phone" it waits, and so does any other number written like 555-0142.
+- 2026-12-27 FESA-63 (fes-ai#162): Words already sent from this chat can go again without a click. Someone who approved "Zephyr 7731" for a thermostat isn't asked again for its gasket.
+- 2026-12-27 FESA-63 (fes-ai#162): A search without a click isn't announced first. The card shows the exact words as they go, and keeps them.
+- 2026-12-27 FESA-63 (fes-ai#162): Someone whose admin turned Orders off can still search. They see products and prices without Request purchase. The search only reads public listings.
+- 2026-12-27 FESA-63 (fes-ai#162): Chats running as an agent don't get the tool yet. An agent only gets tools it was granted, and there is no such grant for this one. If a chat is switched to an agent while a reply is being written, that reply can still search, with typed words only.
+- 2026-12-27 FESA-63 (fes-ai#162): A store that refuses isn't asked again in the same search. Each chat search uses 3 of a person's 12 a minute.

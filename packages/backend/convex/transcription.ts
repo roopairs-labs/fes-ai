@@ -11,6 +11,7 @@ import {
   type ResolvedModelKey,
 } from "./modelKeys/resolve";
 import { action } from "./membership/guard";
+import { callOutbound, OutboundTimeoutError } from "./outbound/call";
 
 /* Dictation. The composer records a clip, drops it in storage, and hands the
    id here; this turns it into text and throws the bytes away. One request to
@@ -25,6 +26,10 @@ const OPENROUTER_TRANSCRIPTIONS_URL =
    before the loading state gets boring, and cheap enough that dictation
    doesn't need its own meter. */
 const TRANSCRIPTION_MODEL = "openai/whisper-large-v3-turbo";
+
+/* OpenRouter gives up on the provider behind it after 60 seconds. This leaves
+   room to hear that from it, and ends a request it goes silent on. */
+const TRANSCRIPTION_TIMEOUT_MS = 90 * 1000;
 
 /* The composer stops recording well before this (see lib/use-voice-input.ts);
    the check here is the backstop for a clip that gets past the UI. */
@@ -126,32 +131,43 @@ export const transcribe = action({
          come from; at zero it at least stops embellishing. */
       form.append("temperature", "0");
 
-      const response = await fetch(OPENROUTER_TRANSCRIPTIONS_URL, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${openRouterKey.apiKey}` },
-        body: form,
+      const payload = await callOutbound(
+        "OpenRouter transcription",
+        async (signal) => {
+          const response = await fetch(OPENROUTER_TRANSCRIPTIONS_URL, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${openRouterKey.apiKey}` },
+            body: form,
+            signal,
+          });
+
+          if (!response.ok) {
+            const detail = await response.text().catch(() => "");
+            console.error(
+              `Transcription failed (${response.status}): ${detail.slice(0, 500)}`,
+            );
+            const keyProblem = await rejectedKeyProblem(ctx, {
+              error: response,
+              userId: identity.subject,
+              key: openRouterKey,
+            });
+            if (keyProblem) throw modelKeyError(keyProblem);
+            throw new ConvexError(
+              transcriptionFailureMessage(response.status, openRouterKey.source),
+            );
+          }
+
+          return (await response.json()) as {
+            text?: string;
+            usage?: { cost?: number };
+          };
+        },
+        { timeoutMs: TRANSCRIPTION_TIMEOUT_MS },
+      ).catch((error: unknown) => {
+        if (!(error instanceof OutboundTimeoutError)) throw error;
+        console.error(error.message);
+        throw new ConvexError("Voice input took too long to answer. Try again?");
       });
-
-      if (!response.ok) {
-        const detail = await response.text().catch(() => "");
-        console.error(
-          `Transcription failed (${response.status}): ${detail.slice(0, 500)}`,
-        );
-        const keyProblem = await rejectedKeyProblem(ctx, {
-          error: response,
-          userId: identity.subject,
-          key: openRouterKey,
-        });
-        if (keyProblem) throw modelKeyError(keyProblem);
-        throw new ConvexError(
-          transcriptionFailureMessage(response.status, openRouterKey.source),
-        );
-      }
-
-      const payload = (await response.json()) as {
-        text?: string;
-        usage?: { cost?: number };
-      };
       const text = (payload.text ?? "").trim();
 
       /* Dictation is AI spend like any other, so it draws on `ai_cost` and

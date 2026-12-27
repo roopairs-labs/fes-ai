@@ -22,9 +22,10 @@ import { settledPhases } from "./validators";
 // them: salvaged partial text lands as a cut-short "stopped" reply, an empty
 // one becomes a clear, retryable error.
 //
-// Liveness comes from `heartbeatAt`, stamped every ~25s by the live handler
-// (see inference/stream.ts). Three missed minutes of beats means the handler
-// is gone — every write path it has would also have refreshed the stamp.
+// Liveness comes from `heartbeatAt`, stamped when a reply is created and then
+// every ~25s by the live handler (see inference/stream.ts). Three missed
+// minutes of beats means the handler is gone — every write path it has would
+// also have refreshed the stamp.
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -34,8 +35,8 @@ const persistentTextStreaming = new PersistentTextStreaming(
 // the deployment itself is having a very bad time.
 const STALE_AFTER_MS = 3 * 60 * 1000;
 
-// Per-status cap per sweep. The in-flight statuses are tiny sets in steady
-// state; the cap only matters for draining the historical backlog gradually.
+// Per-status cap per sweep. Only replies that have gone quiet count towards
+// it, so it only matters when many die at once: the next sweep takes the rest.
 const SWEEP_BATCH = 50;
 
 const LIVE_STATUSES = ["thinking", "searching", "streaming"] as const;
@@ -50,14 +51,19 @@ export const sweepStuckAssistantTurns = internalMutation({
     let reaped = 0;
 
     for (const status of LIVE_STATUSES) {
+      // Longest silent first, so replies that are still running never take up
+      // the batch and hide a dead one. A row without a heartbeat sorts before
+      // all the others, so it is read too.
       const candidates = await ctx.db
         .query("messages")
-        .withIndex("by_status", (q) => q.eq("status", status))
+        .withIndex("by_status_and_heartbeatAt", (q) =>
+          q.eq("status", status).lte("heartbeatAt", now - STALE_AFTER_MS),
+        )
         .take(SWEEP_BATCH);
 
       for (const message of candidates) {
-        // Rows from before the heartbeat existed fall back to their last
-        // known write; either way, silence past the threshold means dead.
+        // Rows without a heartbeat fall back to their last known write, so
+        // one that was only just sent is left alone.
         const lastAlive =
           message.heartbeatAt ??
           Math.max(message.updatedAt ?? 0, message.createdAt);

@@ -281,9 +281,9 @@ describe("cache", () => {
     const first = harness({ store });
     const a = await runLocator(TRUE_94122, first.deps);
     expect(a.cached).toBe(false);
-    expect(store.sets.some((k) => k.startsWith("locator:v2:true:94122:"))).toBe(true);
+    expect(store.sets.some((k) => k.startsWith("locator:v3:true:94122:"))).toBe(true);
     expect(store.sets).toContain("geo:zip:94122");
-    expect(store.sets).toContain("conn:v1:cfesa:all");
+    expect(store.sets).toContain("conn:v2:cfesa:all");
 
     const second = harness({ store });
     const b = await runLocator(TRUE_94122, second.deps);
@@ -387,6 +387,28 @@ describe("the tool", () => {
     const text = await call(tool, { ...TRUE_94122 }, "call-2");
     expect(writes[1]).toEqual({ kind: "fes_locator", toolCallId: "call-2", duplicateOf: "call-1" });
     expect(text).toContain("Same lookup as call call-1");
+  });
+
+  test("a card that can't be saved fails its own call only, and the next ask looks again", async () => {
+    const unhandled: unknown[] = [];
+    const note = (error: unknown) => void unhandled.push(error);
+    process.on("unhandledRejection", note);
+    try {
+      let saves = 0;
+      const tool = createLocatorTool({
+        deps: harness().deps,
+        onPhase: async () => {
+          saves += 1;
+          if (saves <= 2) throw new Error("The card wasn't saved."); // The result, then the error in its place.
+        },
+      });
+      await expect(call(tool, TRUE_94122, "call-1")).rejects.toThrow("The card wasn't saved.");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(unhandled).toEqual([]);
+      expect(await call(tool, TRUE_94122, "call-2")).toContain("Listed by True");
+    } finally {
+      process.off("unhandledRejection", note);
+    }
   });
 
   test("a bad input becomes a readable error phase", async () => {
