@@ -949,13 +949,13 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
     const now = Date.now();
 
     // A retried continuation reply can't spend the approval its first run
-    // didn't use: it is voided, and the new reply asks again.
-    if (userMessage.approvalContinuation || existingAssistant?.streamId) {
-      await voidUnusedContinuation(ctx, threadId, {
-        approvalId: userMessage.approvalContinuation,
-        streamId: existingAssistant?.streamId,
-      });
-    }
+    // didn't use: it is voided, and the new reply asks again. So is one the
+    // replaced reply asked for: its card goes with that reply.
+    await voidUnusedContinuation(ctx, threadId, {
+      approvalId: userMessage.approvalContinuation,
+      streamId: existingAssistant?.streamId,
+      assistantId: existingAssistant?._id,
+    });
 
     if (existingAssistant) {
       const streamId = await persistentTextStreaming.createStream(ctx);
@@ -1029,10 +1029,12 @@ export const resetAssistantMessage = mutationGeneric({
     if (message.status && LIVE_ASSISTANT_STATUSES.has(message.status)) {
       return { assistantId: messageId, streamId: message.streamId };
     }
-    // Redoing a continuation reply voids the approval it didn't use yet.
-    if (message.streamId) {
-      await voidUnusedContinuation(ctx, threadId, { streamId: message.streamId });
-    }
+    // Redoing a reply voids an approval it didn't use yet, and one it asked
+    // for that hasn't run: its card goes with the old reply.
+    await voidUnusedContinuation(ctx, threadId, {
+      streamId: message.streamId,
+      assistantId: messageId,
+    });
     const streamId = await persistentTextStreaming.createStream(ctx);
 
     await ctx.db.patch(messageId, {

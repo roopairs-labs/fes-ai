@@ -618,6 +618,49 @@ describe("plain-chat continuation, production wiring", () => {
     expect(sent).toEqual([]);
   });
 
+  test("editing the message behind a card cancels an approval that waits for that reply to end", async () => {
+    const { t, threadId } = await setup();
+    const asking = await userTurn(t, threadId);
+    await callInTurn(t, asking.streamId);
+    const [card] = await approvalsIn(t, threadId);
+    // Approved while the reply that asked is still being written.
+    await decide(t, card._id, "approved");
+    const asAlice = t.withIdentity(alice);
+    await asAlice.mutation(api.messages.updateUserMessage, {
+      threadId,
+      messageId: asking.userMessageId,
+      content: "Never mind the email. What temperature is safe?",
+    });
+    const redone = await asAlice.mutation(api.messages.prepareAssistantRetryFromUser, {
+      threadId,
+      userMessageId: asking.userMessageId,
+    });
+    await settle(t, redone.assistantId);
+    // Its card went with the old reply, so nothing may start on its own.
+    expect((await newestAssistant(t, threadId))._id).toBe(redone.assistantId);
+    expect((await t.run((ctx) => ctx.db.get(card._id)))?.status).toBe("revoked");
+    expect(sent).toEqual([]);
+  });
+
+  test("Retry on the reply behind a card cancels an approval that waits for another reply to end", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    const asking = await newestAssistant(t, threadId);
+    const busy = await userTurn(t, threadId);
+    await decide(t, approvalId, "approved");
+    const redone = await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
+      threadId,
+      messageId: asking._id,
+    });
+    expect((await callInTurn(t, redone.streamId)).result).toMatch(/Not run yet/);
+    await settle(t, redone.assistantId);
+    await settle(t, busy.assistantId);
+    // Only the new card can send it; the old approval would make it twice.
+    expect((await newestAssistant(t, threadId))._id).toBe(busy.assistantId);
+    expect((await approvalsIn(t, threadId)).map((row) => row.status).sort()).toEqual(["pending", "revoked"]);
+    expect(sent).toEqual([]);
+  });
+
   test("a call already sent stays used when its reply is retried", async () => {
     const { t, threadId } = await setup();
     const approvalId = await cardRaised(t, threadId);

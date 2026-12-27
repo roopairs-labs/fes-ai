@@ -395,9 +395,9 @@ export const approvalStillBound = internalMutation({
 export async function voidUnusedContinuation(
   ctx: MutationCtx,
   threadId: Id<"threads">,
-  which: { approvalId?: Id<"agentApprovals">; streamId?: string },
+  which: { approvalId?: Id<"agentApprovals">; streamId?: string; assistantId?: Id<"messages"> },
 ) {
-  if (!which.approvalId && !which.streamId) return;
+  if (!which.approvalId && !which.streamId && !which.assistantId) return;
   const rows = await ctx.db
     .query("agentApprovals")
     .withIndex("by_thread_and_status", (q) =>
@@ -407,7 +407,8 @@ export async function voidUnusedContinuation(
   for (const row of rows) {
     if (
       (which.approvalId !== undefined && row._id === which.approvalId) ||
-      (which.streamId !== undefined && row.continuationStreamId === which.streamId)
+      (which.streamId !== undefined && row.continuationStreamId === which.streamId) ||
+      (which.assistantId !== undefined && row.assistantId === which.assistantId)
     ) {
       await revoke(ctx, row, "cancelled");
     }
