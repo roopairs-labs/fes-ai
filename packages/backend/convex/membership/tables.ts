@@ -77,6 +77,12 @@ export const membershipTables = {
   })
     .index("by_token_hash", ["tokenHash"])
     .index("by_open_grant", ["workspaceId", "email", "acceptedAt", "revokedAt", "expiresAt"])
+    .index("by_workspaceId_and_acceptedAt_and_revokedAt_and_expiresAt", [
+      "workspaceId",
+      "acceptedAt",
+      "revokedAt",
+      "expiresAt",
+    ])
     .index("by_workspace", ["workspaceId"])
     .index("by_email", ["email"]),
 
