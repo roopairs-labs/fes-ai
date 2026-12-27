@@ -29,6 +29,15 @@ describe("status draft", () => {
     expect(planSend(cleared, 4)).toEqual({ kind: "send", expectedRevision: 4 });
   });
 
+  test("the question whether to cancel is about the version it was asked on", () => {
+    const asked = editDraft(EMPTY_DRAFT, { cancelling: true }, 2);
+    expect(planSend(asked, 2)).toEqual({ kind: "send", expectedRevision: 2 });
+    expect(planSend(asked, 3)).toEqual({ kind: "changed", draft: { next: "", note: "", basis: 3 } });
+    // Kept, it holds nothing back.
+    const kept = editDraft(asked, { cancelling: false }, 3);
+    expect(planSend(kept, 3)).toEqual({ kind: "send", expectedRevision: 3 });
+  });
+
   test("a status that left and came back still reads as changed", () => {
     const draft = editDraft(EMPTY_DRAFT, { next: "cancelled" }, 2); // shows Contacted at version 2
     expect(isStale(draft, 4)).toBe(true); // Contacted again, two entries later
