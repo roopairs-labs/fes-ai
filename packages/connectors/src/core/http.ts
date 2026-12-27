@@ -15,6 +15,11 @@ export type Transport = (url: string, init: RequestInit) => Promise<Response>;
  */
 export type HostGate = (host: string, intervalMs: number, signal?: AbortSignal) => Promise<void>;
 
+type HostStore = {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
+};
+
 export type PoliteHttpOptions = {
   transport?: Transport;
   sleep?: (ms: number) => Promise<void>;
@@ -25,6 +30,11 @@ export type PoliteHttpOptions = {
   robotsTtlMs?: number;
   /** Defaults to an in-memory gate for this instance. */
   gate?: HostGate;
+  /**
+   * Remembers hosts that turned us away, so every client that shares it leaves them alone.
+   * Defaults to this instance's memory.
+   */
+  store?: HostStore;
   /** Stops waits and requests (the user pressed Stop, or a deadline passed). */
   signal?: AbortSignal;
 };
@@ -37,8 +47,18 @@ export type PoliteRequest = {
 
 type RobotsEntry = { rules: Promise<RobotsRules>; expiresAt: number };
 
+/** A host we leave alone until `until`, and the HTTP status that said so. */
+type Quiet = { until: number; status: number };
+
 const MAX_REDIRECTS = 3;
 const MAX_ROBOTS_REDIRECTS = 5;
+/** How long an answer that turns us away keeps us off the host when it names no Retry-After. */
+const QUIET_MS: Readonly<Record<number, number>> = {
+  401: 60 * 60 * 1_000,
+  403: 60 * 60 * 1_000,
+  429: 60 * 1_000,
+  451: 60 * 60 * 1_000,
+};
 /** How long a robots.txt that answered 429 or 5xx keeps us out without a Retry-After. */
 const ROBOTS_UNAVAILABLE_TTL_MS = 60 * 60 * 1_000;
 /** A Retry-After longer than this is capped; the source is simply skipped until then. */
@@ -46,8 +66,9 @@ const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1_000;
 
 /**
  * Fetch with a timeout, a named User-Agent, robots.txt checked before the first request to
- * each host, requests to one host spaced by max(floor, Crawl-delay) at send time, Retry-After
- * honored, and redirects followed only within the same origin after a fresh robots check.
+ * each host, requests to one host spaced by max(floor, Crawl-delay) at send time, hosts that
+ * turn us away left alone, and redirects followed only within the same origin after a fresh
+ * robots check.
  */
 export class PoliteHttp {
   private readonly transport: Transport;
@@ -58,8 +79,8 @@ export class PoliteHttp {
   private readonly robotsTtlMs: number;
   private readonly gate: HostGate;
   private readonly signal: AbortSignal | undefined;
+  private readonly store: HostStore;
   private readonly robots = new Map<string, RobotsEntry>();
-  private readonly quietUntil = new Map<string, number>();
 
   constructor(options: PoliteHttpOptions = {}) {
     this.transport = options.transport ?? ((url, init) => fetch(url, init));
@@ -71,6 +92,7 @@ export class PoliteHttp {
     this.minIntervalMs = options.minIntervalMs ?? 1_000;
     this.robotsTtlMs = options.robotsTtlMs ?? 24 * 60 * 60 * 1_000;
     this.gate = options.gate ?? memoryGate(this.now, this.sleep);
+    this.store = options.store ?? memoryStore();
   }
 
   async text(url: string, request: PoliteRequest = {}): Promise<string> {
@@ -95,7 +117,7 @@ export class PoliteHttp {
         continue;
       }
       if (!response.ok) {
-        this.noteRetryAfter(target.host, response);
+        await this.leaveAlone(target.host, response);
         throw new SourceHttpError(current, response.status);
       }
       return response.text();
@@ -114,9 +136,10 @@ export class PoliteHttp {
   /** Gate, then send once. Network failures pass only the error name (URLs can carry keys). */
   private async dispatch(target: URL, delayMs: number, request: PoliteRequest): Promise<Response> {
     this.signal?.throwIfAborted();
-    const quiet = this.quietUntil.get(target.host) ?? 0;
-    if (quiet > this.now()) throw new SourceHttpError(target.href, 429);
-    await this.gate(target.host, delayMs, this.signal);
+    await this.stopIfQuiet(target);
+    await abortable(this.gate(target.host, delayMs, this.signal), this.signal);
+    // Another client may have been turned away while this one waited its turn.
+    await this.stopIfQuiet(target);
     this.signal?.throwIfAborted();
     try {
       return await this.send(target.href, request);
@@ -126,12 +149,27 @@ export class PoliteHttp {
     }
   }
 
-  private noteRetryAfter(host: string, response: Response): number | null {
-    if (response.status !== 429 && response.status !== 503) return null;
-    const ms = retryAfterMs(response.headers.get("retry-after"), this.now());
-    if (ms === null) return null;
-    this.quietUntil.set(host, this.now() + ms);
-    return ms;
+  private async stopIfQuiet(target: URL): Promise<void> {
+    const quiet = await this.quietFor(target.host);
+    if (quiet) throw new SourceHttpError(target.href, quiet.status);
+  }
+
+  private async quietFor(host: string): Promise<Quiet | undefined> {
+    const quiet = (await this.store.get(quietKey(host)).catch(() => undefined)) as Quiet | undefined;
+    return quiet && quiet.until > this.now() ? quiet : undefined;
+  }
+
+  /** Remembers a host that turned us away or named a time to come back. Returns that time in ms. */
+  private async leaveAlone(host: string, response: Response): Promise<number | null> {
+    const { status } = response;
+    const asked = status === 429 || status === 503 ? retryAfterMs(response.headers.get("retry-after"), this.now()) : null;
+    const ms = asked ?? QUIET_MS[status];
+    if (ms !== undefined) {
+      const quiet: Quiet = { until: this.now() + ms, status };
+      const known = await this.quietFor(host);
+      if (!known || known.until < quiet.until) await this.store.set(quietKey(host), quiet).catch(() => undefined);
+    }
+    return asked;
   }
 
   private rulesFor(target: URL): Promise<RobotsRules> {
@@ -156,14 +194,15 @@ export class PoliteHttp {
         }
         if (response.ok) return parseRobots(await response.text(), USER_AGENT_TOKEN);
         if (response.status >= 400 && response.status < 500 && response.status !== 429) return ALLOW_ALL;
-        const retry = this.noteRetryAfter(target.host, response);
+        const retry = await this.leaveAlone(url.host, response);
         entry.expiresAt = this.now() + (retry ?? ROBOTS_UNAVAILABLE_TTL_MS);
         return DISALLOW_ALL;
       }
       entry.expiresAt = this.now() + ROBOTS_UNAVAILABLE_TTL_MS;
       return DISALLOW_ALL;
     } catch (error) {
-      if (this.signal?.aborted) {
+      // Stopped, or a host we are leaving alone: neither says anything about its robots.txt.
+      if (this.signal?.aborted || error instanceof SourceHttpError) {
         entry.expiresAt = 0;
         throw error;
       }
@@ -204,6 +243,18 @@ export function memoryGate(now: () => number, sleep: (ms: number) => Promise<voi
   };
 }
 
+function memoryStore(): HostStore {
+  const values = new Map<string, unknown>();
+  return {
+    get: async (key) => values.get(key),
+    set: async (key, value) => void values.set(key, value),
+  };
+}
+
+function quietKey(host: string): string {
+  return `quiet:${host}`;
+}
+
 function isRedirect(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
@@ -217,11 +268,12 @@ export function retryAfterMs(value: string | null, now: number): number | null {
   return Math.min(ms, MAX_RETRY_AFTER_MS);
 }
 
+/** Rejects as soon as `signal` stops. It always listens to `promise`, so that one's own rejection is never unhandled. */
 function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
     signal.addEventListener("abort", onAbort, { once: true });
     promise.then(
       (value) => {

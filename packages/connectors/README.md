@@ -26,8 +26,9 @@ The chat calls this package through one native Convex tool, `manufacturer_locato
 
 - **Sources on or off**: `packages/backend/convex/fes/locatorConfig.ts`. Only sources marked `allowed` below are on (CFESA, True, Alto-Shaam, Pitco, Southbend, Rational, Ice-O-Matic, Jackson). An `unclear` source stays off pending a terms check. A test fails if an unclear source is switched on without changing its terms entry here, or if the set of sources that are on changes without the test changing too.
 - **Labels**: a row from a manufacturer's own locator reads exactly "Listed by <manufacturer>". A CFESA row reads "Per CFESA" and is shown whatever brand was asked, since CFESA does not say which brands a member covers. Coverage and hours always read "Coverage not confirmed" and "Hours not confirmed", because no source publishes them.
-- **Cache**: answers, full lists and geocodes live 24 h in the Convex `connectorCache` table (`ConnectorClientOptions.store`). A partial answer (a source failed) is not cached.
+- **Cache**: answers, full lists and geocodes live 24 h in the Convex `connectorCache` table (`ConnectorClientOptions.store`). A partial answer (a source failed) is not cached. A load that fails or is stopped gives its lease back, so the next ask loads at once instead of waiting it out.
 - **Rate limit**: every request first claims a slot in the Convex `connectorHostSlots` table, so all actions together send at most one request per 2 s to any host, on top of robots.txt Crawl-delay. The User-Agent is `USER_AGENT` above.
+- **A source that could not be reached**: the other sources still answer. The card names the maker, says its companies are missing and points to the maker's website or phone, and the model gets the locator's page to link. A host that turned us away is left alone for every chat (see `PoliteHttp` below), so the next ask sends it nothing. The ZIP lookup is the exception: no ask can be answered without it, so each ask tries it again.
 - It never writes FES Directory data.
 
 ## Connectors and terms
@@ -47,6 +48,8 @@ The chat calls this package through one native Convex tool, `manufacturer_locato
 | `frymaster`, `garland`, `cleveland`, `delfield`, `scotsman`, `beverage-air` | Welbilt Terms of Use ban "any robot, spider or other automatic device" | | | blocked |
 | `welbilt-kitchencare`, `parts-town`, `allpoints`, `webstaurantstore`, `henny-penny`, `middleby-advantage` | | | | blocked |
 
+On 2026-12-27 Bullseye's config host (`wswrapper.bullseyelocations.com`, behind `pitco` and `southbend`) answered 403 to this client from a cloud machine. The cause is not known, and production may see the same.
+
 Not built, and why: Manitowoc Ice (unclear: the site's "Terms of use" link is app terms and its legal link goes to Pentair, whose website terms ban robots; the locator is an ASP.NET postback, not a data endpoint) and Continental (terms allow it, but the locator is one PDF per state with no coordinates). Every verdict, with the clause quoted and its URL, is in [`docs/fes/research/locator-terms-2026-12-23.md`](../../docs/fes/research/locator-terms-2026-12-23.md). Parts retailers are never a source.
 
 The stance, recorded per connector in code:
@@ -55,7 +58,7 @@ The stance, recorded per connector in code:
 - **unclear**: robots.txt allows the path, but the terms that apply could not be pinned down. Unclear is not permission. Re-check before switching on.
 - **blocked**: the terms ban automated access or reuse of the data, or robots.txt disallows the path. A blocked source has no fetch code, and `getConnector` / `client.run` throw `ConnectorBlockedError` for it. The reason is in `src/registry.ts`.
 
-Every request goes through `PoliteHttp`: a User-Agent that names FES AI and links here, a 15 s timeout, robots.txt read before the first request to each host (cached for 24 h), and requests to one host spaced by max(1 s, Crawl-delay). Hosts with Crawl-delay 10 (True) therefore take about 10 s on a cold client. Errors never echo a key from a URL. Full lists and the Bullseye page config are cached per client (6 h by default).
+Every request goes through `PoliteHttp`: a User-Agent that names FES AI and links here, a 15 s timeout, robots.txt read before the first request to each host (cached for 24 h), and requests to one host spaced by max(1 s, Crawl-delay). Hosts with Crawl-delay 10 (True) therefore take about 10 s on a cold client. Errors never echo a key from a URL. A host that answers 401, 403 or 451 is left alone for an hour, and one that answers 429 for a minute. A Retry-After on a 429 or 503 sets the time instead. Clients that share a `store` share that memory. Nothing here works around a refusal. Full lists and the Bullseye page config are cached per client (6 h by default).
 
 Sign-in portals may run only under the user's own login. They are out of scope for this package today.
 
