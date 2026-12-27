@@ -3,10 +3,10 @@ import { v } from "convex/values";
 
 export const freeTierTables = {
   /* Free-tier message counters, one row per (UTC day, counter). `counter`
-     is "user:<userId>" for one user's count, "global" for the whole
-     deployment's, or "returned:<userId>" for how many messages that user
-     got back from failed replies. Old days are pruned daily
-     (freeTier/usage.ts). */
+     is "user:<userId>" for how many of the messages that user brings are
+     used, by them or by a teammate, "global" for the whole deployment's
+     count, or "returned:<userId>" for how many of that user's came back from
+     failed replies. Old days are pruned daily (freeTier/usage.ts). */
   freeUsageDaily: defineTable({
     day: v.string(),
     counter: v.string(),
@@ -15,7 +15,8 @@ export const freeTierTables = {
 
   /* One row per free message a reply took, so a reply that fails can give
      back exactly that message. `streamId` is one run of a reply: a retry
-     gets a new stream and takes a message of its own. Pruned with the
+     gets a new stream and takes a message of its own. `userId` is whose
+     messages it came out of, not always who sent it. Pruned with the
      counters. */
   freeMessageClaims: defineTable({
     streamId: v.string(),

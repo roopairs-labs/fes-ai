@@ -78,6 +78,7 @@ export const PARTS_SKILL: BuiltinSkill = {
     "3. Point them to the manufacturer's own parts lookup, parts diagrams or manuals (table below). Manuals usually include the parts list and diagrams.",
     "4. Suggest a factory-authorized Service Company (manufacturer service locator) to confirm, order and install the part, especially for gas, electrical, refrigeration or anything under warranty. Offer to find one near them.",
     "5. Simple owner-replaceable items (gaskets, filters, knobs, racks, curtains) they can often order through the manufacturer's parts page or a Service Company and fit themselves. Anything gas, electrical or refrigerant goes to a qualified technician.",
+    "6. When they want to find, price or buy the part, search the stores. The cards show listings from Home Depot, Lowe's and Amazon. This is the one exception to the retailer rule below, and it covers only what the store search shows on its cards. Fit isn't checked, so tell them to match the model and part number before requesting one. Gas, electrical and refrigeration parts still need a qualified technician to fit them.",
     "",
     "Never invent a part number, price or availability. If the manufacturer's page does not show it, say so and send them to the Service Company or the manufacturer's customer service line.",
     "",

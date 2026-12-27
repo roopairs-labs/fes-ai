@@ -17,6 +17,7 @@ import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
 import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
 import { createTurnUsageMeter } from "./turnUsage";
+import { OutboundTimeoutError } from "../outbound/call";
 import { chargeUsage } from "../usageLedger";
 import { buildSystemPrompt } from "../prompts";
 import {
@@ -145,6 +146,7 @@ import { retryTransient } from "./transient";
 import {
   errorForLog,
   providerStreamError,
+  ReplyCutShortError,
   turnErrorMessage,
   turnFailure,
 } from "./turnErrors";
@@ -152,6 +154,8 @@ import { wholeText } from "./wholeText";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
+import { chatStoreSearch } from "../storeSearch/tool";
+import { STORE_SEARCH_TOOL_NAME } from "../storeSearch/types";
 import {
   ASK_QUESTION_WRAPUP_INSTRUCTION,
   buildRepeatedCallsInstruction,
@@ -719,7 +723,7 @@ export async function runAssistantTurn(
   // Last gate before tokens: take one of today's free messages, or tell the
   // user to come back tomorrow (or bring their own key).
   if (freeTier) {
-    const claim = await ctx.runMutation(
+    const claim = await runMutation(
       internal.freeTier.usage.claimFreeMessage,
       {
         userId: customerId,
@@ -785,8 +789,17 @@ export async function runAssistantTurn(
           requestInfo.thinking && !isImageTurn ? "thinking" : "streaming",
       });
       timings.mark("initialStatus");
-      // Stopped or started over while the turn was getting ready.
-      if (!started) return;
+      // Stopped or started over while the turn was getting ready, so the
+      // model was never asked and the free message it took goes back.
+      if (!started) {
+        if (freeTier) {
+          await bestEffort(
+            "free message return",
+            runMutation(internal.freeTier.usage.returnForStream, { streamId }),
+          );
+        }
+        return;
+      }
 
       let text = "";
       let firstTextDeltaSeen = false;
@@ -798,6 +811,11 @@ export async function runAssistantTurn(
       // independently, so we poll that status while streaming and abort the
       // model request when a stop is requested.
       const abortController = new AbortController();
+      // Only once: after a request has used the signal, a second abort() ends
+      // the whole action in Convex (docs/fes/cloud/connector-reliability.md).
+      const cancelRequest = () => {
+        if (!abortController.signal.aborted) abortController.abort();
+      };
       let stopped = false;
       // Set when a tool-call access re-check fails: the turn ends like a
       // stop, but the reply says why (inference/accessGuard.ts).
@@ -810,7 +828,7 @@ export async function runAssistantTurn(
         console.warn("assistant_turn_access_ended", { streamId });
         accessEnded = true;
         stopped = true;
-        abortController.abort();
+        cancelRequest();
       };
       if (access.denied) onTurnAccessEnded();
 
@@ -932,7 +950,7 @@ export async function runAssistantTurn(
             if (streamEnded || stopped) return;
             if (status === "stopped") {
               stopped = true;
-              abortController.abort();
+              cancelRequest();
               return;
             }
             if (Date.now() - lastAccessPollAt >= ACCESS_POLL_INTERVAL_MS) {
@@ -1014,6 +1032,9 @@ export async function runAssistantTurn(
         ? withToolDeadlines(createFesTools({
             client: createFesClient(fesConfig),
             onPhase: async (write) => {
+              // A reply that has ended clears its own pending cards. A lookup
+              // that was cut short with it is not the directory's failure.
+              if (stopped) return;
               if ("duplicateOf" in write || "skipped" in write) {
                 await runMutation(internal.fes.phases.drop, {
                   ...attempt,
@@ -1058,6 +1079,16 @@ export async function runAssistantTurn(
           });
         },
       }), { ms: LOCATOR_TOOL_DEADLINE_MS });
+
+      // Store search (convex/storeSearch): never in an incognito chat, and
+      // storeSearch/claim.ts decides which words may leave.
+      const storeSearchTool = chatStoreSearch({
+        incognito: requestInfo.incognito,
+        attempt,
+        userId: customerId,
+        runMutation,
+        contentOffset: () => text.length,
+      });
 
       // Write a validated chart spec onto the message's chart phase, filling
       // the pending one opened on tool-input-start so the card draws. Specs
@@ -1839,6 +1870,7 @@ export async function runAssistantTurn(
           const inputReferences = await resolveImageReferences({
             storage: ctx.storage,
             references: referenceSources,
+            abortSignal: abortController.signal,
           });
           timings.mark("imageReferences");
           if (!(await access.allowed())) throw new AccessEndedError();
@@ -2023,7 +2055,9 @@ export async function runAssistantTurn(
               // provider's fault — say what actually went wrong.
               error instanceof ImageReferenceError
                 ? `Image generation failed: ${error.message}.`
-                : await failureReply(error),
+                : error instanceof OutboundTimeoutError
+                  ? "This image took too long, so I stopped waiting for it. Try again."
+                  : await failureReply(error),
           });
           // Finalize never runs on the error path, so capture the failed
           // generation here — mirroring the chat pipeline's error capture.
@@ -2617,6 +2651,7 @@ export async function runAssistantTurn(
             }),
             ...fesTools,
             [LOCATOR_TOOL_NAME]: locatorTool,
+            ...storeSearchTool,
             // Charts. Always on: the model writes a spec, the client draws
             // it, so a chart costs a few hundred tokens instead of a
             // hand-authored SVG — and comes out in the app's own palette,
@@ -3009,6 +3044,8 @@ export async function runAssistantTurn(
           },
         });
 
+        // Whether the model quit before saying its answer was done.
+        let cutShort = false;
         scheduleStopPoll();
         for await (const part of result.fullStream) {
           if (stopped) break;
@@ -3022,6 +3059,10 @@ export async function runAssistantTurn(
               // Each step is its own priced request to OpenRouter — this is
               // the only place the per-step cost is ever visible.
               meter.recordStep(part);
+              // OpenRouter gives every finished answer a reason of its own.
+              cutShort =
+                part.finishReason === "other" &&
+                (part.rawFinishReason ?? "error") === "error";
               if (!protectStepText) break;
               await appendVisibleText(stepOutput.finish(part.finishReason));
               break;
@@ -3138,6 +3179,13 @@ export async function runAssistantTurn(
                         : part.toolName === LOCATOR_TOOL_NAME
                           ? ({
                               kind: "fes_locator" as const,
+                              contentOffset: text.length,
+                              pending: true,
+                              toolCallId: part.id,
+                            })
+                        : part.toolName === STORE_SEARCH_TOOL_NAME
+                          ? ({
+                              kind: "fes_products" as const,
                               contentOffset: text.length,
                               pending: true,
                               toolCallId: part.id,
@@ -3487,6 +3535,10 @@ export async function runAssistantTurn(
               // The provider's own failure; its message is shown only when
               // it really is one (turnErrors.ts).
               throw providerStreamError(part.error);
+            case "abort":
+              // Silent past MODEL_STALL_MS. A Stop ends the loop above.
+              cutShort = true;
+              break;
             default:
               break;
           }
@@ -3549,6 +3601,13 @@ export async function runAssistantTurn(
         if (stopped) {
           await settleStopped();
           return;
+        }
+
+        // Half an answer isn't a finished one. With nothing written, the
+        // repair below gets a go first. A question form that is up is the
+        // whole reply, and only a finished one can be answered.
+        if (cutShort && text.trim() && !askedUserQuestion) {
+          throw new ReplyCutShortError();
         }
 
         // A turn can end with nothing to show two ways: the model spends every
@@ -3728,7 +3787,7 @@ export async function runAssistantTurn(
         // cancelled the model's request yet.
         if (!stopped && !terminalStatusWritten && (isReplyEnded(error) || (await isReplyOver()))) {
           stopped = true;
-          abortController.abort();
+          cancelRequest();
         }
         await finalizeOpenDocStreams();
         await finalizeOpenHtmlStreams();
@@ -3787,6 +3846,7 @@ export async function runAssistantTurn(
           // Cards already saved on the message stay; only the reply text
           // says what went wrong (turnErrors.ts).
           content: await failureReply(error),
+          written: error instanceof ReplyCutShortError ? text : undefined,
         });
         timings.mark("error");
         await captureGeneration({ isError: true });
