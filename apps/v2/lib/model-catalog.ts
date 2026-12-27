@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useConvexAuth, useQuery } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import {
@@ -9,6 +8,7 @@ import {
   type ComposerModel,
   type ThinkingLevel,
 } from "@/lib/models";
+import { useMemberQuery } from "@/lib/use-member-query";
 
 /* Admin-curated models from the console's Models tab (convex/models.ts):
    custom OpenRouter models that join the composer's search list, plus
@@ -105,9 +105,7 @@ function useAdminModels(): AdminModel[] {
     return () => cancelAnimationFrame(id);
   }, []);
 
-  const { isAuthenticated } = useConvexAuth();
-  // Members only, like the tier list in lib/model-access.ts.
-  const live = useQuery(api.models.listEnabled, isAuthenticated ? {} : "skip");
+  const live = useMemberQuery(api.models.listEnabled, {}, "model list");
 
   useEffect(() => {
     if (!live) return;

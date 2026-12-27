@@ -114,8 +114,8 @@ http.route({
   handler: streamAssistantOptions,
 });
 
-// Clerk webhook → syncs newly-created users into a Resend audience. Verifies
-// the Svix signature before acting.
+// Clerk webhook (signed by Svix). Keeps the clerkUsers mirror of verified
+// addresses and names current. Set CLERK_WEBHOOK_SECRET from the endpoint.
 http.route({
   path: "/api/clerk-webhook",
   method: "POST",

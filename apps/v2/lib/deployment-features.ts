@@ -22,6 +22,9 @@ export type DeploymentFeatures = {
   billing: boolean;
   search: boolean;
   memory: boolean;
+  /** Free messages per person per day on the shared model key, or null when
+   *  there are none. Undefined until it's known. */
+  freeMessagesPerDay?: number | null;
 };
 
 const ASSUME_ALL_ON: DeploymentFeatures = {
@@ -42,6 +45,18 @@ export function useDeploymentFeatures(): DeploymentFeatures {
   return features === undefined || features instanceof Error
     ? ASSUME_ALL_ON
     : (features as DeploymentFeatures);
+}
+
+export type BillingState = "on" | "off" | "unknown";
+
+/** Whether this deployment sells plans, for screens that would otherwise
+ *  show one nobody can buy while "assume it's on" holds. A failed read is
+ *  "off": app/providers.tsx never calls the billing service then either. */
+export function useBillingState(): BillingState {
+  const { features } = useQueries(FEATURES_QUERY);
+  if (features === undefined) return "unknown";
+  if (features instanceof Error) return "off";
+  return (features as DeploymentFeatures).billing ? "on" : "off";
 }
 
 /** The settings sections worth showing: billing's and memory's tabs only

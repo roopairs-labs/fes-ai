@@ -1,8 +1,8 @@
-import { v } from "convex/values";
+import { type ObjectType, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalAction } from "./_generated/server";
+import { internalAction, internalMutation } from "./_generated/server";
 import { AI_COST_FEATURE_ID, IMAGE_COST_MARKUP } from "./inference/billing";
 import { callOpenRouterImageGeneration } from "./inference/image";
 import { captureServerEvent } from "./posthog";
@@ -15,6 +15,23 @@ import {
   resolveOpenRouterKey,
 } from "./modelKeys/resolve";
 
+/** Time limit on the provider request. OpenAI's image guide says a complex
+ *  prompt can take up to 2 minutes. */
+const PAINT_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** How often checkPaint looks at a paint that is still running. */
+export const PAINT_CHECK_MS = 60 * 1000;
+
+const paintArgs = {
+  assistantId: v.id("messages"),
+  threadId: v.id("threads"),
+  userId: v.string(),
+  prompt: v.string(),
+  callIdx: v.number(),
+  streamId: v.string(),
+  billingKey: v.string(),
+};
+
 /**
  * Background painter for the generateImage chat tool. Scheduled by
  * beginImageGeneration the moment whirl calls the tool, so the reply stream
@@ -23,18 +40,10 @@ import {
  * bytes, lands the public URLs on the message's pending `image` phase (which
  * the chat renders reactively as an inline picture card), bills the usage
  * pool, and records analytics. Failures finalize the phase with an error so
- * the card never shimmers forever.
+ * the card never shimmers forever; checkPaint covers a paint that dies.
  */
 export const paintImage = internalAction({
-  args: {
-    assistantId: v.id("messages"),
-    threadId: v.id("threads"),
-    userId: v.string(),
-    prompt: v.string(),
-    callIdx: v.number(),
-    streamId: v.string(),
-    billingKey: v.string(),
-  },
+  args: paintArgs,
   handler: async (ctx, args) => {
     const startedAt = Date.now();
     const settle = async (result: {
@@ -104,6 +113,7 @@ export const paintImage = internalAction({
         apiKey: openRouterApiKey,
         prompt: args.prompt,
         inputReferences: [],
+        abortSignal: AbortSignal.timeout(PAINT_TIMEOUT_MS),
         ...(tierOverride ? { model: tierOverride.slug } : {}),
       });
 
@@ -166,5 +176,37 @@ export const paintImage = internalAction({
           error instanceof Error ? error.message : "image generation failed",
       });
     }
+  },
+});
+
+/**
+ * Convex runs an action at most once, so a paint that dies never reports back.
+ * Scheduled beside each paint, this looks in every minute until the job is
+ * over, and fails the card if it is still waiting then.
+ */
+export const checkPaint = internalMutation({
+  args: { job: v.id("_scheduled_functions") },
+  handler: async (ctx, { job }): Promise<null> => {
+    const paint = await ctx.db.system.get(job);
+    if (!paint || paint.state.kind === "success") return null;
+    if (paint.state.kind === "pending" || paint.state.kind === "inProgress") {
+      await ctx.scheduler.runAfter(PAINT_CHECK_MS, internal.imageWorker.checkPaint, { job });
+      return null;
+    }
+    const { assistantId, prompt, streamId } = paint.args[0] as ObjectType<typeof paintArgs>;
+    const message = await ctx.db.get(assistantId);
+    const waiting = message?.phases?.some(
+      (phase) => phase.kind === "image" && phase.pending && phase.prompt === prompt,
+    );
+    if (!waiting) return null;
+    await ctx.runMutation(internal.inference.finalizeLastPendingImage, {
+      assistantId,
+      prompt,
+      ok: false,
+      error: "the image never finished",
+      expectedStreamId: streamId,
+    });
+    console.warn("image_paint_recovered", { assistantId, state: paint.state.kind });
+    return null;
   },
 });
