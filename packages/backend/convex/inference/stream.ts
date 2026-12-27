@@ -131,7 +131,7 @@ import {
   type McpServerConfig,
 } from "./mcp";
 import { resolveMcpLifecycleMetadata } from "./mcpMetadata";
-import { findMcpServer, resolveMcpServerConfigs } from "./mcpResolve";
+import { findMcpServer, resolveMcpServerConfigs, type SkippedMcpServer } from "./mcpResolve";
 import { createExaAnswerTool } from "./search";
 import { findBuiltinSkill, withBuiltinSkills } from "../builtinSkills";
 import { createLoadSkillTool, LOAD_SKILL_NAME } from "./skills";
@@ -2237,7 +2237,9 @@ export async function runAssistantTurn(
         // Shared with artifact data bindings (convex/artifactData.ts), so the
         // model and a running dashboard can never disagree about which
         // integrations are reachable. A server whose grant is missing or whose
-        // refresh fails drops out rather than failing the turn.
+        // refresh fails drops out rather than failing the turn. The gateway
+        // tells the model about the ones left out here.
+        const skippedServers: SkippedMcpServer[] = [];
         const resolveConfigs = (): Promise<McpServerConfig[]> =>
           resolveMcpServerConfigs(requestInfo.mcpServers, {
             // An OAuth refresh is a provider request like any other: it goes
@@ -2271,6 +2273,7 @@ export async function runAssistantTurn(
                 ...(expectedServerRevision ? { expectedServerRevision } : {}),
               });
             },
+            onSkipped: (server) => skippedServers.push(server),
           });
 
         // Memoized so the OAuth refresh + header decryption run at most once
@@ -2279,6 +2282,7 @@ export async function runAssistantTurn(
         resolveMcpConfigs = () => (configsPromise ??= resolveConfigs());
         const gateway = createMcpGatewayTools({
           resolveServers: resolveMcpConfigs,
+          skippedServers,
           authorize: approvalGate,
           // Including the @mention preload, which runs outside any tool call.
           beforeDispatch: () => access.allowed(),
