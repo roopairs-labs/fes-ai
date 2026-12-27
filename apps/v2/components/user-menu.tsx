@@ -11,7 +11,6 @@ import {
   IconSunFilled,
   IconUserPlus,
 } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import {
   DropdownMenuContent,
@@ -23,6 +22,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useCustomer } from "@/lib/billing";
 import {
   formatFreeMessagesLeft,
   formatResetsIn,
@@ -30,8 +30,7 @@ import {
 } from "@/lib/plan";
 import { useCachedUsage } from "@/lib/usage-cache";
 import { isTeamAdmin } from "@/lib/team-access";
-import { useTeamMember } from "@/lib/team-context";
-import { useLogOut } from "@/lib/use-log-out";
+import { useSignOut, useTeamMember } from "@/lib/team-context";
 import { useTheme, type Theme } from "@/lib/theme";
 import { useFreeTierStatus } from "@/lib/use-free-tier";
 import { useView } from "@/lib/view";
@@ -134,7 +133,7 @@ export function UserMenuContent({
   /** False on a deployment without billing: free messages, no plans. */
   billing?: boolean;
 }) {
-  const logOut = useLogOut();
+  const signOut = useSignOut();
   const { theme, setTheme } = useTheme();
   const { openSettings } = useView();
   const canInvite = isTeamAdmin(useTeamMember()?.role);
@@ -210,7 +209,7 @@ export function UserMenuContent({
 
       <DropdownMenuSeparator />
 
-      <DropdownMenuItem className={ITEM} onClick={logOut}>
+      <DropdownMenuItem className={ITEM} onClick={signOut}>
         <IconLogout size={15} className={ICON} />
         Log out
       </DropdownMenuItem>

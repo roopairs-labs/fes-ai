@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { IconPlus } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import { Button } from "@/components/ui/button";
+import { useCustomer } from "@/lib/billing";
 import { billingAnswer, chargeCard, UnconfirmedError } from "@/lib/billing-answer";
 import {
   clampTopupAmount,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { IconPlus, IconSearch, IconShoppingCartFilled } from "@tabler/icons-react";
+import { IconPlus, IconShoppingCartFilled } from "@tabler/icons-react";
 
 import { ConvexError } from "convex/values";
 import { useQuery } from "convex/react";
@@ -11,7 +11,6 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { WorkspaceModulePage } from "@/components/workspace-module-page";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { AuthModal } from "@/components/auth/auth-modal";
-import { StoreSearch } from "@/components/settings/connectors/store-search";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -107,7 +106,6 @@ function useMinuteClock(active: boolean) {
 function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
   const { authLoading, isAuthenticated, overview, list, waiting, request, transition, reconcile, correct } =
     useProcurement();
-  const [finding, setFinding] = useState(false);
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [session, setSession] = useState<RequestSession | null>(null);
@@ -334,28 +332,15 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
               store&apos;s site by hand.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {!signedOut && (
-              <>
-                <Button
-                  variant="outline"
-                  aria-expanded={finding}
-                  onClick={() => setFinding((open) => !open)}
-                >
-                  <IconSearch data-icon="inline-start" />
-                  Find products
-                </Button>
-                <Button disabled={!overview} onClick={openNew}>
-                  <IconPlus data-icon="inline-start" />
-                  New purchase request
-                </Button>
-              </>
-            )}
-          </div>
+          {!signedOut && (
+            <Button disabled={!overview} onClick={openNew}>
+              <IconPlus data-icon="inline-start" />
+              New purchase request
+            </Button>
+          )}
         </header>
 
         <ManualCheckoutNote className="mt-4" />
-        {finding && !signedOut && <div className="mt-6"><StoreSearch /></div>}
 
         {signedOut ? (
           <EmptyState
@@ -373,7 +358,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
         ) : orders.length === 0 && allLoaded ? (
           <EmptyState
             title="No orders yet"
-            body="Paste a product link to ask for something. Nothing is bought until an approver says yes and checks out on the store's site."
+            body="Find a product to ask for something. Nothing is bought until an approver says yes and checks out on the store's site."
             action={
               <Button size="sm" onClick={openNew}>
                 <IconPlus data-icon="inline-start" />
@@ -458,6 +443,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
               <RequestForm
                 key={session.requestKey}
                 initial={session.draft}
+                storeSearch={session.draft.url === ""}
                 droppedUrl={session.droppedUrl}
                 pending={session.pending}
                 onSubmit={submit}
