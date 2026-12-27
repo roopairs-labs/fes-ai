@@ -664,3 +664,29 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-54 (fes-ai#383): Each person in the list still costs three lookups. The review of fes-ai#350 worked out that a page with 27 such workspaces of 50 people each would go over Convex's limit. Getting it down to one means changing `guard.ts`, which every access check goes through, and we're far from that size.
 - 2026-12-27 FESA-44 (fes-ai#352): Our server makes the account, because it's the one that can check the link and vouch for the address. The password passes through it once, in the request that makes the account, and is neither stored nor logged.
 - 2026-12-27 FESA-44 (fes-ai#352): An account from an earlier try opens with the password they type, so pressing Create account again after a hiccup just signs them in.
+- 2026-12-27 crew (fes-ai#423): No setting to turn peer connections back on. No artifact the app writes uses them.
+- 2026-12-27 crew (fes-ai#423): The header goes on the React page only. HTML and SVG artifacts are written straight into the frame and have no headers of their own.
+- 2026-12-27 FESA-36 (fes-ai#408): Only this link changes. It's the only one in the signed-in app that was written as a plain page load.
+- 2026-12-27 FESA-64 (fes-ai#366): Members don't get the page with the workspace's name, because they can't change it. They see the name above the list on Members. Linear also shows its workspace pages only to admins and owners.
+- 2026-12-27 FESA-64 (fes-ai#366): On a phone, General reads "Workspace". The pages there are a row of chips without group names, so "General" alone wouldn't say whose it is.
+- 2026-12-27 FESA-64 (fes-ai#366): `docs/fes/cloud/saas-accounts-audit.md` now describes the settings menu as it is, instead of the plan for it.
+- 2026-12-27 FESA-36 (fes-ai#424): The rule is only for lists, not for the whole page. For the whole page it would also change every scroll bar, and it could change how visuals sit in a chat. That needs its own look.
+- 2026-12-27 crew (fes-ai#415): The loading state goes away without a note, because the reply says what went wrong. A picture still says "Couldn't make that image", because the person is waiting for it to appear.
+- 2026-12-27 FESA-63 (fes-ai#409): A box to press, not a search that runs by itself. Rules can misread a message, and a wrong guess shouldn't send words to a store or use up someone's searches.
+- 2026-12-27 FESA-63 (fes-ai#409): Fixed rules, not a second model call. They cost nothing, add no wait and can be tested. The price is that an unusual wording is missed.
+- 2026-12-27 FESA-63 (fes-ai#409): When the rules can't tell, there's no box. "How much is the thermostat?" gets none, because "the thermostat" is usually one already on screen.
+- 2026-12-27 FESA-63 (fes-ai#409): "Near me" or "near 94539" gets no box. FES Directory has the sellers in a place.
+- 2026-12-27 FESA-63 (fes-ai#409): A message that is only a product's name gets no box. "Vulcan fryer thermostat" can also be the answer to something the assistant asked. It may be worth a rule of its own later.
+- 2026-12-27 FESA-63 (fes-ai#409): "I need a dishwasher for Friday night" gets a box, though it may mean a person. Nothing is sent, so the cost is a box they don't need.
+- 2026-12-27 FESA-63 (fes-ai#409): Smoke and fire never get here. Since #417 the server answers those itself, before the assistant is asked.
+- 2026-12-27 crew (fes-ai#406): The message box ignores the chat you left, instead of that chat going quiet. From reading the animation library, its hook for the second would redraw the whole open chat each time the screen around it updates.
+- 2026-12-27 FESA-55 (fes-ai#418): The focus goes to the request, not to its Approve button. Pressing Enter twice can't approve the next person by mistake.
+- 2026-12-27 FESA-55 (fes-ai#418): It moves after 150 ms. When it moved at once, Orca missed one name in nine and said nothing after the last request.
+- 2026-12-27 FESA-55 (fes-ai#418): It never takes the focus from somewhere else. If you've moved on by then, you stay where you are.
+- 2026-12-27 FESA-55 (fes-ai#418): The list is in Settings now. fes-ai#366 moved it there from the Team page after I took the pictures. The list itself looks the same.
+- 2026-12-27 FESA-58 (fes-ai#410): Capitals don't count: a chat ignores them when it looks for a server by name, so "tracker" and "Tracker" are the same name.
+- 2026-12-27 FESA-58 (fes-ai#410): Servers that already share a name keep it: nothing is renamed for anyone. Only a new name is checked.
+- 2026-12-27 FESA-58 (fes-ai#410): An app's window shows the same message as the form: its name can't be changed there, so only renaming the other server helps.
+- 2026-12-27 FESA-58 (fes-ai#410): Both fixes in one PR: they change the same form.
+- 2026-12-27 FESA-58 (fes-ai#410): One approvals test now uses two names: it added two servers called "Work Orders", which is no longer possible. It still checks the same rule, and FESA-24, who owns it, agreed.
+- 2026-12-27 FESA-42 (fes-ai#401): The clip is on the sliding pages, not on `main`. On `main` it fixed the 8px too, but on a short screen, tabbing to a starter question on the home page no longer scrolled it into view.

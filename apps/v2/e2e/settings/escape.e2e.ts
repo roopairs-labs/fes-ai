@@ -49,6 +49,24 @@ test("Escape doesn't close Settings over a half-written skill", async ({ page, s
   await expect(page).toHaveURL("/");
 });
 
+test("Escape doesn't close Settings over a half-typed invite", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/settings/members");
+  const email = page.getByRole("form", { name: "Invite someone" }).getByLabel("Email");
+  await email.fill("dee@");
+
+  await page.keyboard.press("Escape");
+  await expect(email).not.toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL("/settings/members");
+  await expect(email).toHaveValue("dee@");
+
+  await email.clear();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL("/");
+});
+
 test("Escape first clears the search for a model, then leaves it", async ({ page, signIn }) => {
   await signIn();
   await page.goto("/settings/models");

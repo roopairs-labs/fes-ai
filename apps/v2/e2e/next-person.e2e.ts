@@ -37,8 +37,8 @@ test("after Log out, the next person starts on the front page with an empty mess
   const omar = await addPerson(OMAR);
   await page.goto("/");
   await messageBox(page).fill(UNSENT);
-  await page.getByRole("button", { name: "Team", exact: true }).click();
-  await expect(page).toHaveURL("/team");
+  await page.getByRole("button", { name: "Integrations", exact: true }).click();
+  await expect(page).toHaveURL("/integrations");
 
   await menuOf(page, DANA).click();
   await page.getByRole("menuitem", { name: "Log out" }).click();

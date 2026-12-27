@@ -109,6 +109,25 @@ test("closing the form keeps what was typed, until Cancel", async ({ page, cardI
   await expect(problem).toHaveValue("");
 });
 
+test("View team requests keeps an incognito chat, and the message being written in it", async ({ page, cardIn }) => {
+  const card = await cardIn("incognito");
+  const { open, dialog } = card;
+  const message = page.getByPlaceholder("Ask incognito");
+  await message.fill("Who repairs ice machines?");
+  await open.click();
+  await fillIn(card, "Warm since this morning");
+  await dialog.getByRole("button", { name: "Submit request" }).click();
+
+  // After a release, a page that Next has to ask for is loaded from scratch.
+  await page.route(/[?&]_rsc=/, (route) => route.abort());
+  await dialog.getByRole("link", { name: "View team requests" }).click();
+  await expect(page.getByRole("button", { name: /^Walk-in cooler.*Cal West Service Inc/ })).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await page.goBack();
+  await expect(page.getByText(NEARBY.answer)).toBeVisible();
+  await expect(message).toHaveValue("Who repairs ice machines?");
+});
+
 test("the card for one company opens the form from its button, and the profile from anywhere else", async ({
   page,
   cardIn,
@@ -184,6 +203,19 @@ test.describe("on a phone", () => {
     await problem.click();
     await page.keyboard.type("Warm since this morning");
     await expect(problem).toHaveValue("Warm since this morning");
+  });
+
+  test("View team requests leaves the profile behind, in an incognito chat too", async ({ page, cardIn }) => {
+    const card = await cardIn("incognito", ONE_COMPANY);
+    const { dialog } = card;
+    await page.getByRole("button", { name: ONE_COMPANY.company, exact: true }).click();
+    await page.getByRole("tabpanel").getByRole("button", { name: `Request service from ${ONE_COMPANY.company}` }).click();
+    await fillIn(card, "Warm since this morning");
+    await dialog.getByRole("button", { name: "Submit request" }).click();
+    await dialog.getByRole("link", { name: "View team requests" }).click();
+    // This click fails while the profile covers the request.
+    await page.getByRole("button", { name: /^Walk-in cooler.*United Service Technologies, Inc/ }).click();
+    await expect(page.getByRole("dialog").getByText("Warm since this morning")).toBeVisible();
   });
 });
 

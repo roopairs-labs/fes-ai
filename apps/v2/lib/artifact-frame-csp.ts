@@ -18,6 +18,18 @@ function imageSources(origin: string, convexUrl: string | undefined): string {
   }
 }
 
+/** The `Connection-Allowlist` header, which Chrome and Edge read since 152:
+ *  every connection the frame makes goes to the app or to where its images
+ *  come from, and it makes no peer connections. Email and phone links are on
+ *  the list because Chrome shows an error page in the artifact's place for a
+ *  link that isn't. Other browsers go by the CSP and the runtime
+ *  (artifact-runtime/index.tsx). */
+export function artifactFrameConnections(origin: string, convexUrl: string | undefined): string {
+  const hosts = imageSources(origin, convexUrl).split(" ").filter((source) => source.startsWith("http"));
+  const allowed = [...hosts, "mailto:*", "tel:*"];
+  return `(${["response-origin", ...allowed.map((address) => `"${address}"`)].join(" ")})`;
+}
+
 export function artifactFrameCsp(origin: string, convexUrl: string | undefined): string {
   return [
     "default-src 'none'",

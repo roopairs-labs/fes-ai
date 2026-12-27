@@ -13,7 +13,7 @@ import type { SidebarRow } from "./sidebar-row";
 
 let active = true;
 let page = "";
-let nav: ModuleFlags & { team: boolean };
+let nav: ModuleFlags & { members: boolean };
 let rows: ComponentProps<typeof SidebarRow>[] = [];
 const opened: string[] = [];
 const view = new Proxy({}, {
@@ -46,7 +46,7 @@ const { Sidebar } = await import("./sidebar");
 
 /** Each row's label and what a click on it opens. */
 function rail(modules: ModuleFlags) {
-  nav = { ...modules, team: true };
+  nav = { ...modules, members: true };
   rows = [];
   renderToStaticMarkup(<Sidebar />);
   return rows.map(({ label, onClick }) => {
@@ -58,15 +58,14 @@ function rail(modules: ModuleFlags) {
 
 test("the rail shows only the modules a member has, and each opens its own page", () => {
   const integrations = ["Integrations", "openIntegrations"];
-  const team = ["Team", "openTeam"];
   const agents = ["Agents", "openAgents"];
   const orders = ["Orders", "openOrders"];
   const requests = ["Service requests", "openRequests"];
-  expect(rail(ALL_MODULES)).toEqual([integrations, agents, orders, requests, team]);
-  expect(rail({ ...ALL_MODULES, agents: false })).toEqual([integrations, orders, requests, team]);
-  expect(rail({ ...ALL_MODULES, orders: false })).toEqual([integrations, agents, requests, team]);
-  expect(rail({ ...ALL_MODULES, requests: false })).toEqual([integrations, agents, orders, team]);
-  expect(rail(NO_MODULES)).toEqual([integrations, team]);
+  expect(rail(ALL_MODULES)).toEqual([integrations, agents, orders, requests]);
+  expect(rail({ ...ALL_MODULES, agents: false })).toEqual([integrations, orders, requests]);
+  expect(rail({ ...ALL_MODULES, orders: false })).toEqual([integrations, agents, requests]);
+  expect(rail({ ...ALL_MODULES, requests: false })).toEqual([integrations, agents, orders]);
+  expect(rail(NO_MODULES)).toEqual([integrations]);
 });
 
 test("a row lights up on the page it opens, and on no other", () => {
