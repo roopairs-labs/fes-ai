@@ -49,6 +49,7 @@ class UploadRequest {
     this.onabort?.();
   }
   answer(status: number, body: unknown = {}) {
+    this.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 1 });
     this.state = "done";
     this.status = status;
     this.responseText = JSON.stringify(body);
@@ -179,6 +180,13 @@ describe("taking a file out of the tray", () => {
 });
 
 describe("after Send", () => {
+  test("a file still uploading goes with the message once it lands", async () => {
+    await attach(note("one.txt"));
+    const sending = tray.resolve();
+    UploadRequest.sent["one.txt"].answer(200, { storageId: "s1" });
+    expect(ids(await sending)).toEqual(["s1"]);
+  });
+
   test("a file attached meanwhile waits for the next message", async () => {
     await attach(note("one.txt"));
     const sending = tray.resolve();
