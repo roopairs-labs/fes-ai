@@ -73,7 +73,8 @@ function topicOf(said: readonly string[]): FireTopic | null {
   if (speaksOfShock(latest) && topics.at(-1) === null && !recent.some(reportsFire)) return null;
   const lastReport = topics.findLastIndex((topic) => topic === "now" || topic === "maybe");
   if (lastReport === -1) return topics.findLast((topic) => topic !== null) ?? null;
-  if (recent.slice(lastReport).some(saysAllClear)) return "other";
+  // "They cleared us an hour ago, now there's smoke again" is a new report.
+  if (recent.slice(lastReport).some((text) => !reportsFire(text) && saysAllClear(text))) return "other";
   // Help for the people and the search for a repair company come after the report.
   return topics.at(-1) === "now" ? "now" : "maybe";
 }
