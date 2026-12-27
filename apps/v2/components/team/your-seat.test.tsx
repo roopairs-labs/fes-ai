@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { TeamMemberRow } from "@/lib/team-access";
-import { LEAVE_BLOCK_COPY, type SeatActor } from "@/lib/workspace-seat";
+import { HAND_OVER_FIRST, leaveWarning, type SeatActor } from "@/lib/workspace-seat";
 import { YourSeat } from "./your-seat";
 
 const OWNER: TeamMemberRow = { membershipId: "m1", userId: "ann", email: "ann@acme.test", name: "Ann", role: "owner" };
@@ -34,7 +34,7 @@ describe("your place in the workspace", () => {
   test("the only owner is told to hand over first", () => {
     const out = seat({ userId: "ann", role: "owner" }, [OWNER, ADMIN, MEMBER]);
     expect(out.leaveDisabled).toBe(true);
-    expect(out.text).toContain(LEAVE_BLOCK_COPY.only_owner);
+    expect(out.text).toContain(HAND_OVER_FIRST);
   });
 
   test("with a second owner, an owner can leave", () => {
@@ -43,10 +43,11 @@ describe("your place in the workspace", () => {
     expect(out.leaveDisabled).toBe(false);
   });
 
-  test("an owner with no teammates can't leave and is told why", () => {
+  test("an owner with no teammates can leave, and is told that nobody can open it after that", () => {
     const out = seat({ userId: "ann", role: "owner" }, [OWNER]);
-    expect(out.leaveDisabled).toBe(true);
-    expect(out.text).toContain(LEAVE_BLOCK_COPY.only_person);
+    expect(out.leaveShown).toBe(true);
+    expect(out.leaveDisabled).toBe(false);
+    expect(out.text).toContain(leaveWarning("invite_only", true));
   });
 
   test("admins and members can leave", () => {

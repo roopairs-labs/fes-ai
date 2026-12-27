@@ -6,10 +6,10 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SettingsCard, SettingsGroupHeader, SettingsRow } from "@/components/settings/settings-rows";
 import { Button } from "@/components/ui/button";
 import type { AccessMode, TeamMemberRow } from "@/lib/team-access";
-import { LEAVE_BLOCK_COPY, leaveBlock, leaveWarning, type SeatActor } from "@/lib/workspace-seat";
+import { HAND_OVER_FIRST, leaveWarning, mustHandOver, type SeatActor } from "@/lib/workspace-seat";
 
-/* The caller's own seat, under the Team list: anyone can leave unless they
-   are the last owner. Presentational; team-view.tsx wires it to Convex. */
+/* The caller's own seat, under the Team list: anyone can leave, except the
+   only owner of a team. Presentational; team-view.tsx wires it to Convex. */
 
 export function YourSeat({
   workspaceName,
@@ -25,15 +25,14 @@ export function YourSeat({
   /** Rejects when the server refused, after the caller showed why. */
   onLeave: () => Promise<unknown>;
 }) {
-  const blocked = leaveBlock(actor, members);
   return (
     <section>
       <SettingsGroupHeader title="Your place in this workspace" />
       <SettingsCard>
         <LeaveRow
           workspaceName={workspaceName}
-          warning={leaveWarning(mode)}
-          blockedReason={blocked && LEAVE_BLOCK_COPY[blocked]}
+          warning={leaveWarning(mode, members.length === 1)}
+          blockedReason={mustHandOver(actor, members) ? HAND_OVER_FIRST : null}
           onLeave={onLeave}
         />
       </SettingsCard>
