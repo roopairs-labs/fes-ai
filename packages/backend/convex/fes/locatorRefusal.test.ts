@@ -48,7 +48,7 @@ function chat() {
   };
 
   /** One tool call: a fresh action, as every chat reply gets. */
-  const ask = async (input: Ask, signal?: AbortSignal) => {
+  const ask = async (input: Ask, signal?: AbortSignal, limit?: AbortSignal) => {
     const startedAt = Date.now();
     const before = requests.length;
     const output = await t.action((ctx) =>
@@ -57,6 +57,7 @@ function chat() {
         transport,
         sleep: async (ms) => void vi.setSystemTime(Date.now() + ms),
         ...(signal ? { signal } : {}),
+        ...(limit ? { limit } : {}),
       }),
     );
     return { output, waitedMs: Date.now() - startedAt, requests: requests.slice(before) };
@@ -126,6 +127,28 @@ describe("Stop", () => {
       if (host === "cfesa.com") stop.abort();
     });
     await expect(ask({ brand: "Hobart", zip: "94122" }, stop.signal)).rejects.toThrow();
+    onRequest(() => undefined);
+    const again = await ask({ brand: "Hobart", zip: "94122" });
+    expect(again.output.results).toHaveLength(1);
+    expect(again.waitedMs).toBeLessThan(10_000);
+  });
+});
+
+describe("a lookup that ran out of time", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-27T06:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  test("asking again does not wait for it", async () => {
+    const { ask, onRequest } = chat();
+    const limit = new AbortController();
+    onRequest((host) => {
+      if (host === "cfesa.com") limit.abort();
+    });
+    const first = await ask({ brand: "Hobart", zip: "94122" }, undefined, limit.signal);
+    expect(first.output.sources.find((source) => source.id === "cfesa")?.status).toBe("error");
     onRequest(() => undefined);
     const again = await ask({ brand: "Hobart", zip: "94122" });
     expect(again.output.results).toHaveLength(1);
