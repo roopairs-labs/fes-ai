@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PersistentTextStreaming } from "@convex-dev/persistent-text-streaming";
 import { api, components, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { APPROVAL_RETENTION_MS } from "../agentApprovals";
 import { createChatApprovalGate } from "../inference/chatApprovalGate";
 import { createMcpGatewayTools, MCP_CALL_TOOL_NAME } from "../inference/mcp";
 import schema from "../schema";
@@ -290,7 +291,106 @@ describe("plain-chat continuation, production wiring", () => {
     expect(info.approvalContinuation).toBeUndefined();
     expect(result).toMatch(/Not run yet/);
     expect(sent).toEqual([]);
-    expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("approved");
+    // Closed when its own reply ended, so nothing can use it any more.
+    expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("revoked");
+  });
+
+  /** The approval's row and what its card says. */
+  async function approvalState(t: T, approvalId: Id<"agentApprovals">) {
+    return await t.run(async (ctx) => {
+      const row = (await ctx.db.get(approvalId))!;
+      const [card] = ((await ctx.db.get(row.assistantId))?.phases ?? []).flatMap((phase) =>
+        phase.kind === "approval" && phase.approvalId === approvalId ? [phase] : [],
+      );
+      return { status: row.status, decision: card?.decision, outcome: card?.outcome };
+    });
+  }
+
+  test.each([
+    ["finished in words", (t: T, id: Id<"messages">) => settle(t, id)],
+    [
+      "failed",
+      async (t: T, id: Id<"messages">) => {
+        const { streamId } = (await t.run((ctx) => ctx.db.get(id)))!;
+        await t.mutation(internal.streamWatchdog.failTurnForStream, {
+          streamId: streamId!,
+          content: "The model is unavailable.",
+        });
+      },
+    ],
+  ])("a reply that %s without making the call closes its card", async (_how, end) => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    expect(await approvalState(t, approvalId)).toEqual({ status: "approved", decision: "approved" });
+    await end(t, (await newestAssistant(t, threadId))._id);
+    expect(await approvalState(t, approvalId)).toEqual({
+      status: "revoked",
+      decision: "approved",
+      outcome: "cancelled",
+    });
+  });
+
+  test("a reply that ends after making the call leaves its card alone, result saved or not", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const reply = await newestAssistant(t, threadId);
+    await callInTurn(t, reply.streamId!);
+    await settle(t, reply._id);
+    const ran = { status: "used", decision: "approved", outcome: "executed" };
+    expect(await approvalState(t, approvalId)).toEqual(ran);
+
+    // The reply died between using the approval and saving the result: it may
+    // have been sent, so nothing may say it wasn't.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(approvalId, { outcome: undefined });
+      const row = (await ctx.db.get(approvalId))!;
+      const message = (await ctx.db.get(row.assistantId))!;
+      await ctx.db.patch(message._id, {
+        phases: message.phases!.map((phase) => ({ ...phase, outcome: undefined })),
+      });
+    });
+    await settle(t, reply._id);
+    expect(await approvalState(t, approvalId)).toEqual({ status: "used", decision: "approved" });
+  });
+
+  test("another reply ending doesn't close an approval whose own reply is still running", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    const older = await newestAssistant(t, threadId);
+    await decide(t, approvalId, "approved");
+    const reply = await newestAssistant(t, threadId);
+    await settle(t, older._id);
+    expect((await approvalState(t, approvalId)).status).toBe("approved");
+    expect((await callInTurn(t, reply.streamId!)).result).toContain("email sent");
+  });
+
+  test("two approvals at once: each reply is told to run its own call and leave the other", async () => {
+    const { t, threadId } = await setup();
+    const first = await cardRaised(t, threadId);
+    const busy = await userTurn(t, threadId);
+    await callInTurn(t, busy.streamId);
+    const second = (await approvalsIn(t, threadId)).find((row) => row._id !== first)!._id;
+    // Both approved while a reply is still running, so both wait.
+    await decide(t, first, "approved");
+    await decide(t, second, "approved");
+    await settle(t, busy.assistantId);
+
+    for (const mine of [first, second]) {
+      const reply = await newestAssistant(t, threadId);
+      const { info, result } = await callInTurn(t, reply.streamId!);
+      expect(info.approvalContinuation).toBe(mine);
+      const told = JSON.stringify(info.messages);
+      expect(told.match(/call it again with exactly these arguments/g)).toHaveLength(1);
+      if (mine === first) {
+        expect(told).toMatch(/it runs only in the reply that approval started\. Do not run it in this one/);
+      }
+      expect(result).toContain("email sent");
+      await settle(t, reply._id);
+    }
+    expect(sent).toHaveLength(2);
+    expect((await approvalsIn(t, threadId)).map((row) => row.status)).toEqual(["used", "used"]);
   });
 
   test("switching plain to agent to plain voids an unused approval and its continuation", async () => {
@@ -381,8 +481,20 @@ describe("plain-chat continuation, production wiring", () => {
     expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("revoked");
     const { info, result } = await callInTurn(t, retry.streamId);
     expect(info.approvalContinuation).toBeUndefined();
-    expect(result).not.toContain("email sent");
+    expect(JSON.stringify(info.messages)).toContain(
+      "it did not run. Do not run it unless the user asks for it again, which needs a new approval.",
+    );
+    expect(result).toMatch(/Not run yet/);
     expect(sent).toEqual([]);
+
+    // The fresh card is a real one: approving it sends the call, once.
+    const [fresh] = (await approvalsIn(t, threadId)).filter((row) => row.status === "pending");
+    expect(fresh.assistantId).toBe(retry.assistantId);
+    await settle(t, retry.assistantId);
+    await decide(t, fresh._id, "approved");
+    const next = await newestAssistant(t, threadId);
+    expect((await callInTurn(t, next.streamId!)).result).toContain("email sent");
+    expect(sent).toHaveLength(1);
   });
 
   test("regenerating the reply in place can't spend the approval either", async () => {
@@ -397,7 +509,70 @@ describe("plain-chat continuation, production wiring", () => {
     });
     expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("revoked");
     const { result } = await callInTurn(t, redo.streamId);
-    expect(result).not.toContain("email sent");
+    expect(result).toMatch(/Not run yet/);
+    expect(sent).toEqual([]);
+  });
+
+  test("Retry twice shows a card each time, though the model numbers its calls the same way", async () => {
+    const { t, threadId } = await setup();
+    await decide(t, await cardRaised(t, threadId), "approved");
+    const reply = await newestAssistant(t, threadId);
+    await settle(t, reply._id);
+    const cards: string[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      const redo = await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
+        threadId,
+        messageId: reply._id,
+      });
+      // The first call of every turn here has the id call_0.
+      expect((await callInTurn(t, redo.streamId)).result).toMatch(/Not run yet/);
+      await settle(t, reply._id);
+      const shown = ((await t.run((ctx) => ctx.db.get(reply._id)))?.phases ?? []).flatMap((phase) =>
+        phase.kind === "approval" && phase.approvalId ? [phase.approvalId] : [],
+      );
+      expect(shown).toHaveLength(1);
+      cards.push(shown[0]);
+    }
+    expect(cards[1]).not.toBe(cards[0]);
+    await decide(t, cards[1] as Id<"agentApprovals">, "approved");
+    const next = await newestAssistant(t, threadId);
+    expect((await callInTurn(t, next.streamId!)).result).toContain("email sent");
+    expect(sent).toHaveLength(1);
+  });
+
+  test("Retry still asks again the next day, once the saved approval was cleaned up", async () => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const original = await newestAssistant(t, threadId);
+    await settle(t, original._id);
+    await t.mutation(internal.agentApprovals.pruneExpiredApprovals, {
+      now: Date.now() + APPROVAL_RETENTION_MS + 60_000,
+    });
+    expect(await approvalsIn(t, threadId)).toEqual([]);
+    const redo = await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
+      threadId,
+      messageId: original._id,
+    });
+    const { result } = await callInTurn(t, redo.streamId);
+    expect(result).toMatch(/Not run yet/);
+    expect(sent).toEqual([]);
+  });
+
+  test("Retry asks again after the integration was reconnected", async () => {
+    const { t, threadId, serverId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    await decide(t, approvalId, "approved");
+    const original = await newestAssistant(t, threadId);
+    await settle(t, original._id);
+    // Why the reply couldn't make the call, and what the user fixed.
+    await t.run((ctx) => ctx.db.patch(serverId, { authRevision: 2 }));
+    const redo = await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
+      threadId,
+      messageId: original._id,
+    });
+    const { result } = await callInTurn(t, redo.streamId);
+    expect(result).toMatch(/Not run yet/);
     expect(sent).toEqual([]);
   });
 
@@ -439,7 +614,7 @@ describe("plain-chat continuation, production wiring", () => {
       userMessageId: user._id,
     });
     const { result } = await callInTurn(t, retry.streamId);
-    expect(result).not.toContain("email sent");
+    expect(result).toMatch(/Not run yet/);
     expect(sent).toEqual([]);
   });
 
@@ -451,7 +626,7 @@ describe("plain-chat continuation, production wiring", () => {
     await callInTurn(t, original.streamId!);
     expect(sent).toHaveLength(1);
     await settle(t, original._id);
-    await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
+    const redo = await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
       threadId,
       messageId: original._id,
     });
@@ -459,6 +634,8 @@ describe("plain-chat continuation, production wiring", () => {
       status: "used",
       outcome: "executed",
     });
+    // It ran, so the redone reply can't offer to run it a second time.
+    expect((await callInTurn(t, redo.streamId)).info.mcpServers).toEqual([]);
   });
 
   test("an agent switch after the approval was used up but before tools/call sends nothing", async () => {

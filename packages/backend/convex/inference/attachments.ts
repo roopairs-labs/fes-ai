@@ -225,12 +225,16 @@ export type AssistantHistoryPhase = {
   questions?: { prompt: string }[];
   answered?: boolean;
   arguments?: string;
+  approvalId?: string;
   decision?: string;
   outcome?: string;
   expiresAt?: number;
 };
 
 export type HistoryEventOptions = {
+  /** The approval this turn was started to run, or null when there is none.
+   *  Left out, every approved call reads as this turn's to run. */
+  runNow?: string | null;
   /**
    * Public share links by artifact id (built in getRequestForStream), so the
    * events for document/html phases carry the link the model can hand the
@@ -351,18 +355,19 @@ export function assistantHistoryEvents(
   // Approval cards (agents that may take actions). The exact arguments are
   // replayed so an approved call that has not run yet can be re-issued
   // unchanged: the server only runs the call the user approved, byte for
-  // byte. Once it ran, lapsed or was cancelled, the record says so and stops
-  // asking for it.
+  // byte. Only the reply that approval started is asked to. Once it ran,
+  // lapsed or was cancelled, the record says so and stops asking for it.
   const now = Date.now();
   for (const phase of message.phases ?? []) {
     if (phase.kind !== "approval" || !phase.tool) continue;
     const call = `"${phase.tool}" on ${phase.server ?? "an integration"} with arguments ${phase.arguments ?? "{}"}`;
-    const lapsed =
-      phase.outcome === "expired" ||
-      (phase.decision === "approved" &&
-        !phase.outcome &&
-        phase.expiresAt !== undefined &&
-        phase.expiresAt < now);
+    // An unused approval always closes with an outcome (agentApprovals.ts), so
+    // one that lapsed without any was used, and its result was never saved.
+    const unconfirmed =
+      phase.decision === "approved" &&
+      phase.expiresAt !== undefined &&
+      phase.expiresAt < now;
+    const mine = options?.runNow === undefined || options.runNow === phase.approvalId;
     events.push(
       phase.outcome === "executed"
         ? `whirl asked to run ${call}; the user approved it and it already ran successfully. Do not run it again unless the user asks for it again.`
@@ -371,14 +376,18 @@ export function assistantHistoryEvents(
           : phase.outcome === "unknown"
             ? `whirl asked to run ${call}; the user approved it and it was sent, but no result could be confirmed (a timeout, a provider error, a stop, or access ending), so whether it worked is unknown. Do not run it again; ask the user to check the result first.`
             : phase.outcome === "cancelled"
-            ? `whirl asked to run ${call}; the request was cancelled and it did not run. Do not run it.`
-            : lapsed
+            ? `whirl asked to run ${call}; the request was cancelled and it did not run. Do not run it unless the user asks for it again, which needs a new approval.`
+            : phase.outcome === "expired"
               ? `whirl asked to run ${call}; the approval expired and it did not run. Do not run it without a new approval.`
-              : phase.decision === "approved"
-                ? `whirl asked to run ${call}; the user approved it. If it has not run yet, call it again with exactly these arguments.`
-                : phase.decision === "denied"
-                  ? `whirl asked to run ${call}; the user denied it. Do not run it.`
-                  : `whirl asked to run ${call}; the user has not answered the approval card. It did not run.`,
+              : unconfirmed
+                ? `whirl asked to run ${call}; the user approved it, and the approval expired with no result saved, so whether it ran is unknown. Do not run it again; ask the user to check the result first.`
+                : phase.decision === "approved"
+                  ? mine
+                    ? `whirl asked to run ${call}; the user approved it. If it has not run yet, call it again with exactly these arguments.`
+                    : `whirl asked to run ${call}; the user approved it, and it runs only in the reply that approval started. Do not run it in this one.`
+                  : phase.decision === "denied"
+                    ? `whirl asked to run ${call}; the user denied it. Do not run it.`
+                    : `whirl asked to run ${call}; the user has not answered the approval card. It did not run.`,
     );
   }
   return events;
