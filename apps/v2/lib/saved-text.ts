@@ -149,15 +149,7 @@ export function useSavedText({
     latest.current = { stored, saver };
   });
 
-  const { settingsOpen } = useView();
   const onScreen = useRef(false);
-  useEffect(() => {
-    onScreen.current = settingsOpen;
-    return () => {
-      onScreen.current = false;
-    };
-  }, [settingsOpen]);
-
   const run = useCallback(
     async (step: typeof saveText) => {
       const outcome = await step(
@@ -182,18 +174,27 @@ export function useSavedText({
     return () => clearTimeout(timer);
   }, [waiting, run]);
 
-  /* Two ways out of a box that don't move the cursor: switching apps on a
-     phone, and opening another section. */
+  /* Closing Settings or opening another section doesn't always move the
+     cursor out of the box first. A save that already failed is tried once
+     more here, because the reason under the box is about to go out of sight. */
+  const { settingsOpen } = useView();
+  useEffect(() => {
+    if (!settingsOpen) return;
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+      void leave();
+    };
+  }, [settingsOpen, leave]);
+
+  /* Nor does switching to another app on a phone. */
   useEffect(() => {
     const onHide = () => {
       if (document.visibilityState === "hidden") void run(saveText);
     };
     document.addEventListener("visibilitychange", onHide);
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
-      void leave();
-    };
-  }, [run, leave]);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, [run]);
 
   return {
     ready: box !== undefined || stored !== undefined,

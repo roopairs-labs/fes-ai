@@ -136,9 +136,9 @@ test("a failed save says so, and keeps the text until Try again works", async ({
   expect(await stored(person)).toBe("I run three restaurants.");
 });
 
-test("a save that fails once Settings is closed says so, and the text is still there", async ({ page, signIn }) => {
+test("a save that fails after Settings closed says so", async ({ page, signIn }) => {
   const convex = await interceptConvex(page);
-  const person = await signIn();
+  await signIn();
   await page.goto("/settings");
   convex.hold(SAVE);
   convex.fail(SAVE);
@@ -147,6 +147,19 @@ test("a save that fails once Settings is closed says so, and the text is still t
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL("/");
   convex.release(SAVE);
+  await expect(failureElsewhere(page)).toBeVisible();
+});
+
+test("closing Settings with text that couldn't be saved says so, and the text is still there", async ({ page, signIn }) => {
+  const convex = await interceptConvex(page);
+  const person = await signIn();
+  await page.goto("/settings");
+  convex.fail(SAVE);
+  await box(page).fill("Only call after 9.");
+  await page.keyboard.press("Escape");
+  await expect(failure(page)).toBeVisible();
+  await expect(failureElsewhere(page)).toBeHidden();
+  await page.keyboard.press("Escape");
   await expect(failureElsewhere(page)).toBeVisible();
 
   convex.heal(SAVE);
