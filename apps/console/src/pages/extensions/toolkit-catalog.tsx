@@ -6,6 +6,7 @@ import { Skeleton } from "~/components/skeleton";
 import { Spinner } from "~/components/spinner";
 import { CONSOLE_EVENTS, useCapture } from "~/lib/analytics";
 import { api, type ComposioToolkit } from "~/lib/backend";
+import { userErrorMessage } from "~/lib/errors";
 import { inputClass } from "~/pages/integrations/auth-config-fields";
 import { ExtensionLogo } from "~/pages/extensions/added-extensions";
 
@@ -14,9 +15,15 @@ const SEARCH_DEBOUNCE_MS = 350;
 /**
  * Live search over Composio's toolkit catalog. An empty search shows the
  * most-used toolkits so the page opens with something worth scrolling, and
- * each card adds its toolkit as a draft in one click.
+ * each card adds its toolkit as a draft in one click. `addedSlugs` is the live
+ * list, undefined while it loads; a search result only knows what was in the
+ * store when it was fetched.
  */
-export function ToolkitCatalog({ addedSlugs }: { addedSlugs: Set<string> }) {
+export function ToolkitCatalog({
+  addedSlugs,
+}: {
+  addedSlugs: Set<string> | undefined;
+}) {
   const searchCatalog = useAction(api.composio.searchCatalog);
   const addToolkit = useAction(api.composio.addToolkit);
   const capture = useCapture();
@@ -54,11 +61,7 @@ export function ToolkitCatalog({ addedSlugs }: { addedSlugs: Set<string> }) {
         .catch((err: unknown) => {
           if (seq !== requestSeq.current) return;
           setResults([]);
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Couldn't reach Composio's catalog.",
-          );
+          setError(userErrorMessage(err, "Couldn't reach Composio's catalog."));
         })
         .finally(() => {
           if (seq === requestSeq.current) setLoading(false);
@@ -82,8 +85,7 @@ export function ToolkitCatalog({ addedSlugs }: { addedSlugs: Set<string> }) {
     } catch (err) {
       setAddError({
         slug: toolkit.slug,
-        message:
-          err instanceof Error ? err.message : "Couldn't add that toolkit.",
+        message: userErrorMessage(err, "Couldn't add that toolkit."),
       });
     } finally {
       setAddingSlug(null);
@@ -125,7 +127,7 @@ export function ToolkitCatalog({ addedSlugs }: { addedSlugs: Set<string> }) {
             <ToolkitCard
               key={toolkit.slug}
               toolkit={toolkit}
-              added={toolkit.added || addedSlugs.has(toolkit.slug)}
+              added={addedSlugs?.has(toolkit.slug) ?? toolkit.added}
               adding={addingSlug === toolkit.slug}
               addError={
                 addError?.slug === toolkit.slug ? addError.message : null
