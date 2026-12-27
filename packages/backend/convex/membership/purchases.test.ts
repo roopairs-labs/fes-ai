@@ -23,7 +23,8 @@ beforeEach(() => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (url.host !== "api.useautumn.com") throw new Error(`no answer for ${url.host}`);
-    sent.push({ path: url.pathname, body: (await request.json()) as Body });
+    const body = request.method === "GET" ? Object.fromEntries(url.searchParams) : await request.json();
+    sent.push({ path: url.pathname, body: body as Body });
     return Response.json({ url: "https://pay.test/session" });
   });
 });
@@ -148,6 +149,35 @@ describe.each(PURCHASES)("autumn:%s", (name) => {
     const t = await setup();
     expect(await code(buy(t, name, { productId: "mini" }, { subject: "stranger" }))).toBe("NOT_A_MEMBER");
     expect(sent).toEqual([]);
+  });
+});
+
+/* The three calls that come straight from the Autumn library. Who counts as
+   signed in is what the rest of the app says it is (sessionState.test.ts). */
+describe.each(["invite_only", "public"])("the caller Autumn hears about (%s)", (mode) => {
+  const ask = async (claims: object) => {
+    vi.stubEnv("FES_ACCESS_MODE", mode);
+    const t = (await setup()).withIdentity({ ...BUYER, ...claims });
+    await t.action(api.autumn.createCustomer, {}).catch(() => undefined);
+    await t.action(api.autumn.billingPortal, {}).catch(() => undefined);
+    await t.action(api.autumn.listProducts, {});
+    return sent.map(({ path, body }) => ({ path, id: body.id ?? body.customer_id }));
+  };
+
+  test("is the person signed in", async () => {
+    expect(await ask({ sts: "active" })).toEqual([
+      { path: "/v1/customers", id: "bob" },
+      { path: "/v1/customers/bob/billing_portal", id: undefined },
+      { path: "/v1/products_beta", id: "bob" },
+    ]);
+  });
+
+  test.each([
+    ["sts pending", { sts: "pending" }],
+    ["act present", { sts: "active", act: { iss: "https://dashboard.clerk.com", sid: "sess_operator", sub: "user_operator" } }],
+  ])("is nobody with %s", async (_, claims) => {
+    // The price list needs no customer, so it still loads.
+    expect(await ask(claims)).toEqual([{ path: "/v1/products_beta", id: undefined }]);
   });
 });
 
