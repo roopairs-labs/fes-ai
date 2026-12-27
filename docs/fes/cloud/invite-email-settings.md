@@ -1,0 +1,34 @@
+# Invite emails: what turns them on
+
+Workspace invites can be emailed. Production sends none until every setting below is in place. Until then an invite still works, and its link is copied and passed on by hand.
+
+This lists names and places only, never values. Turning it on needs access to the Resend account and to Convex production.
+
+## In Resend
+
+1. **Verify the sending domain**, or a subdomain just for this kind of email.
+2. **Leave click tracking off for that domain.** It's off by default. Tracking rewrites every link to pass through a tracking address, so that address would see working invite links.
+3. **Make a key with `sending_access`.** It can send email and nothing else.
+4. **Keep the Resend team small.** Everyone on it can open a sent email and read it, working invite link included.
+5. **Check the plan.** The free plan sends 100 emails a day for the whole account. We allow each workspace 100 invite emails in 24 hours, so one busy workspace could use all of it. Resend refuses the rest, and those invites are marked as not sent.
+
+## On Convex production
+
+| Setting | Value |
+|---|---|
+| `RESEND_API_KEY` | The key from step 3. Pipe it to `convex env set` through stdin |
+| `RESEND_FROM_EMAIL` | A sender on the verified domain, written as `FES AI <name@domain>` |
+| `SITE_URL` | Already set. The link and the logo in the email are built from it, so check that it's the public address |
+| `FES_INVITE_EMAIL` | Exactly `on`. Set it last. Anything else means off |
+
+There is nothing to set on Vercel or in Clerk, and no deploy is needed.
+
+The key also lets the Platinum approval email go out (`platinum.ts`). It doesn't add new sign-ups to a mailing list: that also needs `RESEND_AUDIENCE_ID` and public mode.
+
+## Trying it
+
+Use a test workspace and an address you can read. Invite that address and check three things: one email arrives, its button opens the invite, and the invite shows the full address.
+
+## Turning it off
+
+Remove `FES_INVITE_EMAIL`. New invites are no longer emailed. Links that were already sent keep working.

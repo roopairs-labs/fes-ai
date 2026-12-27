@@ -65,6 +65,13 @@ describe("requests page", () => {
       expect(out).toContain(label);
   });
 
+  test("a row counts from the day the request was made, not the day it last changed", () => {
+    const made = new Date(2026, 11, 24).getTime();
+    const row = { ...summary(1), _creationTime: made, updatedAt: Date.now() };
+    const out = text(renderToStaticMarkup(<RequestsList rows={[row]} filter="open" {...base} />));
+    expect(out).toContain("Bay Cold Service · Needed Dec 24");
+  });
+
   test("only exhausted filters claim no matches; an unfinished empty page still offers Load more", () => {
     const empty = (filter: "open" | "all" | "completed", more = false) =>
       text(renderToStaticMarkup(<RequestsList rows={[]} filter={filter} {...base} more={more} />));
