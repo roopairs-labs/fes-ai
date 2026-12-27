@@ -170,6 +170,9 @@ function fakeComposio(
 let composio: ReturnType<typeof fakeComposio>;
 
 beforeEach(() => {
+  /* Pins and cleanups are scheduled jobs. On the real clock they run while a
+     test is still looking, or land in the next one. */
+  vi.useFakeTimers();
   vi.stubEnv("COMPOSIO_API_KEY", "org-test-key");
   vi.stubEnv("CONVEX_SITE_URL", SITE);
   composio = fakeComposio();
@@ -177,6 +180,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -244,6 +248,24 @@ describe("connect start", () => {
       attempt: { connectedAccountId: "ca_1" },
     });
     expect(JSON.stringify(row)).not.toContain("org-test-key");
+  });
+
+  test("when Composio never answers, connecting ends with a sentence instead of hanging", async () => {
+    const t = convexTest(schema, modules);
+    const timeUp = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    onTestFinished(() => timeUp.mockRestore());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_input: unknown, init?: RequestInit) =>
+          new Promise((_, reject) => {
+            if (init?.signal?.aborted) reject(init.signal.reason);
+          }),
+      ),
+    );
+    await expect(t.withIdentity(alice).action(api.connectors.flow.connect, { toolkit: "gmail" })).rejects.toThrow(
+      "Couldn't reach Composio. Try again in a moment.",
+    );
   });
 
   test("a second click reuses the row's one link session and replaces the attempt", async () => {

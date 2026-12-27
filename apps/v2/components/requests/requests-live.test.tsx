@@ -140,6 +140,7 @@ test("a list page that fails shows as failed and holds back no other update in i
       mode: "invite_only",
       platformAdmin: false,
       member: { workspaceId: "w1" as Id<"workspaces">, workspaceName, role: "member", email: "a@acme.test" },
+      endedSeat: null,
       pendingRequest: null,
       email: "a@acme.test",
       invites: [],

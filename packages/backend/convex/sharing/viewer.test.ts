@@ -693,6 +693,17 @@ describe("owner views of incognito and orphaned artifacts", () => {
         updatedAt: 2,
       });
       const tokened = (await ctx.db.query("htmlArtifacts").withIndex("by_short_id", (q) => q.eq("shortId", "legacyvisual1")).first())!._id;
+      // A reply with a card for each: the share page shows only those.
+      await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "Two charts.",
+        status: "complete",
+        phases: [tokened, tokenless].map((htmlId) => ({ kind: "html" as const, op: "create" as const, ok: true, htmlId })),
+        createdAt: Date.now() + 2,
+        updatedAt: 2,
+      });
       return { tokenless, tokened };
     });
     const ann = t.withIdentity(as("ann"));
