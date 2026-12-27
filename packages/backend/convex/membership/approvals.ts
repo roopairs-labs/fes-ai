@@ -44,8 +44,9 @@ export async function reopen(ctx: MutationCtx, request: Doc<"accessRequests">): 
   });
 }
 
-/** The workspace an earlier approval of this request made, while nobody has joined it. */
-async function unusedWorkspace(ctx: MutationCtx, request: Doc<"accessRequests">) {
+/** The workspace an earlier approval of this request made, while nobody has joined
+ *  it. Once someone else is invited there, another name means another company. */
+async function unusedWorkspace(ctx: MutationCtx, request: Doc<"accessRequests">, name: string) {
   const invites = await invitesAnswering(ctx, request._id);
   // Approving into a workspace that was already there never makes an owner.
   const invite = invites.find(({ role }) => role === "owner");
@@ -54,17 +55,27 @@ async function unusedWorkspace(ctx: MutationCtx, request: Doc<"accessRequests">)
     .query("memberships")
     .withIndex("by_workspace", (q) => q.eq("workspaceId", invite.workspaceId))
     .first();
-  return joined ? null : await ctx.db.get(invite.workspaceId);
+  const workspace = joined ? null : await ctx.db.get(invite.workspaceId);
+  if (!workspace || workspace.name === name) return workspace;
+  // Their own were withdrawn when the request was reopened. One that ran out
+  // counts too, because our staff can still send it again.
+  const someoneElse = await ctx.db
+    .query("invites")
+    .withIndex("by_workspaceId_and_acceptedAt_and_revokedAt_and_expiresAt", (q) =>
+      q.eq("workspaceId", workspace._id).eq("acceptedAt", undefined).eq("revokedAt", undefined),
+    )
+    .first();
+  return someoneElse ? null : workspace;
 }
 
 /** A workspace of their own for the person who asked. Approving someone again
- *  gives them the one they never got to join, so there are never two. */
+ *  gives them the one they never got to join. */
 export async function workspaceFor(
   ctx: MutationCtx,
   request: Doc<"accessRequests">,
   { name, approvedBy }: { name: string; approvedBy: string },
 ): Promise<Id<"workspaces">> {
-  const unused = await unusedWorkspace(ctx, request);
+  const unused = await unusedWorkspace(ctx, request, name);
   if (!unused) {
     return await ctx.db.insert("workspaces", {
       name,

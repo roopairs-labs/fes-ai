@@ -517,4 +517,27 @@ describe("where it lets them in", () => {
     await takeOffer(t, "eve");
     expect((await approve(t, requestId)).workspaceId).not.toBe(workspaceId);
   });
+
+  test.each([
+    ["another name, and it is another company", "Dee's Kitchen", false],
+    ["the same name, and it is the same company", "Dee's Diner", true],
+  ])("with someone else invited to the first one, approve again under %s", async (_, name, together) => {
+    const t = setup();
+    const { requestId, workspaceId } = await approved(t);
+    await as(t, DAVID).mutation(cancel, { requestId });
+    await mirror(t, "eve", "eve@diner.test");
+    const eves = await ask(t, "eve");
+    await approve(t, eves, into(workspaceId, "admin"));
+
+    // Eve's invite has run out by now, and our staff can still send it again.
+    await pass(t, 20 * DAY_MS);
+    await approve(t, requestId, { kind: "new_workspace", name });
+    await as(t, DAVID).mutation(resend, { requestId: eves });
+    await takeOffer(t, "dee");
+    await takeOffer(t, "eve");
+    const [dee, eve] = [(await me(t, "dee")).member, (await me(t, "eve")).member];
+    expect(dee).toMatchObject({ workspaceName: name, role: "owner" });
+    expect(eve).toMatchObject({ workspaceId, workspaceName: "Dee's Diner", role: "admin" });
+    expect(dee!.workspaceId === eve!.workspaceId).toBe(together);
+  });
 });
