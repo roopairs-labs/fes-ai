@@ -32,7 +32,7 @@ test("text from another tab shows up, and clicking in and out leaves it alone", 
   await page.goto("/settings");
   await box(page).fill("Old text.");
   await clickAway(page);
-  await expect(saved(page)).toBeVisible();
+  await expect.poll(() => stored(person)).toBe("Old text.");
 
   const otherTab = await elsewhere(person);
   await otherTab.mutation(SAVE, { text: "New text, from another tab." });
