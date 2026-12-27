@@ -1,6 +1,12 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { flushSync } from "react-dom";
 import {
   IconAlertTriangle,
@@ -18,11 +24,40 @@ import { formatRelative } from "@/lib/relative-time";
 import { revealInPane } from "@/lib/reveal";
 import { SITE_NAME } from "@/lib/site";
 import { showToast } from "@/lib/toasts";
-import { useView } from "@/lib/view";
 import { ArmRemoveButton } from "./arm-remove-button";
 import { SettingsRow } from "./settings-rows";
 
 const KEYS_URL = "https://openrouter.ai/keys";
+
+/* Time to read a message, and for a slow phone to finish fading the card. */
+const READ_MS = 2_000;
+
+/** Says in a pop-up what the card says, when people may not see it there: the
+ *  card has gone, or goes before they could read it. Leaving fades it out for
+ *  a moment, and OpenRouter's answer can come during that. */
+function usePopUpIfGone() {
+  const gone = useRef(false);
+  const unread = useRef<{ message: string; since: number } | null>(null);
+
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      const last = unread.current;
+      if (last && Date.now() - last.since < READ_MS) showToast(last.message);
+    };
+  }, []);
+
+  return {
+    tell(message: string) {
+      if (gone.current) showToast(message);
+      else unread.current = { message, since: Date.now() };
+    },
+    forget() {
+      unread.current = null;
+    },
+  };
+}
 
 /* A ref for what turns up in the card after a press. The card is the last one
    on the page, so on a phone that can be below the screen. */
@@ -82,20 +117,31 @@ function KeyForm({
   const [value, setValue] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { tell, forget } = usePopUpIfGone();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (pending) return;
     setPending(true);
     setError(null);
+    forget();
     try {
       await onSave(value);
       setValue("");
     } catch (cause) {
-      setError(errorText(cause, "Couldn't save that key. Try again?"));
+      const said = errorText(cause, "");
+      setError(said || "Couldn't save that key. Try again?");
+      /* Only the server's words. Without any, the connection may have dropped
+         after the key was saved. */
+      if (said) tell(said);
     } finally {
       setPending(false);
     }
+  };
+
+  const cancel = () => {
+    forget();
+    onCancel?.();
   };
 
   /* Settings closes on an Escape that nobody claimed. */
@@ -103,7 +149,7 @@ function KeyForm({
     if (event.key !== "Escape" || !onCancel) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!pending) onCancel();
+    if (!pending) cancel();
   };
 
   return (
@@ -130,7 +176,7 @@ function KeyForm({
               type="button"
               variant="ghost"
               disabled={pending}
-              onClick={onCancel}
+              onClick={cancel}
             >
               Cancel
             </Button>
@@ -157,23 +203,18 @@ function KeyForm({
   );
 }
 
-type ModelKeyCardProps = { inputRef: React.Ref<HTMLInputElement> };
-
 /* Settings > Models > Advanced: the user's own OpenRouter key. Every chat runs
-   on it when it works; the deployment's shared key (if any) covers the rest.
-
-   Settings stays on the page after it closes, so each visit gets a fresh card:
-   a key that was typed and never saved doesn't stay behind with it. */
-export function ModelKeyCard(props: ModelKeyCardProps) {
-  const { settingsOpen } = useView();
-  return <KeyCard key={String(settingsOpen)} {...props} />;
-}
-
-function KeyCard({ inputRef }: ModelKeyCardProps) {
+   on it when it works; the deployment's shared key (if any) covers the rest. */
+export function ModelKeyCard({
+  inputRef,
+}: {
+  inputRef: React.Ref<HTMLInputElement>;
+}) {
   const { settings, saveKey, recheckKey, removeKey } = useModelKey();
   const [checking, setChecking] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const replaceButton = useRef<HTMLButtonElement>(null);
+  const { tell, forget } = usePopUpIfGone();
   const key = settings?.key ?? null;
   const working = key?.status === "valid";
 
@@ -191,8 +232,13 @@ function KeyCard({ inputRef }: ModelKeyCardProps) {
 
   const recheck = async () => {
     setChecking(true);
+    forget();
     try {
-      await recheckKey();
+      const { status } = await recheckKey();
+      if (status === "invalid")
+        tell(
+          "OpenRouter turned your key down. Copy a fresh one from openrouter.ai/keys.",
+        );
     } catch (cause) {
       showToast(errorText(cause, "Couldn't check that key. Try again?"));
     } finally {

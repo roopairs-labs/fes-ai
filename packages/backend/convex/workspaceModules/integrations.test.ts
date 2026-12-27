@@ -254,17 +254,21 @@ for (const mode of ["public", "invite_only"] as const) {
           userId: "alice", threadId: s.threadId, agentKey: PLAIN_CHAT_APPROVAL_KEY, serverId: s.orders,
           serverRevision: call.serverRevision, tool: "create_work_order", arguments: '{"site":"Main St"}',
         };
-        const ask = () =>
-          s.t.mutation(internal.agentApprovals.requestApproval, {
-            ...action, integration: "Work Orders", assistantId: call.assistantId,
-          });
+        const ask = async (args = action.arguments) =>
+          (await s.t.mutation(internal.agentApprovals.requestApproval, {
+            ...action, arguments: args, integration: "Work Orders", assistantId: call.assistantId,
+          })) as Id<"agentApprovals">;
         const approvalId = await ask();
         const answer = (decision: "approved" | "denied") =>
           s.as("alice").mutation(api.agentApprovals.decideApproval, { approvalId, decision });
         const use = () => s.t.mutation(internal.agentApprovals.consumeApproval, { ...action, approvalId });
         const stillBound = () => s.t.mutation(internal.agentApprovals.approvalStillBound, { approvalId, userId: "alice" });
         const cards = async () => (await s.t.run((ctx) => ctx.db.query("agentApprovals").collect())).length;
-        return { ...s, ask, answer, use, stillBound, cards };
+        const card = async () =>
+          (await s.t.run((ctx) => ctx.db.get(call.assistantId)))?.phases?.find(
+            (phase) => phase.kind === "approval" && phase.approvalId === approvalId,
+          );
+        return { ...s, ask, answer, use, stillBound, cards, card };
       }
 
       test("goes out while Integrations is on", async () => {
@@ -276,17 +280,18 @@ for (const mode of ["public", "invite_only"] as const) {
 
       test("isn't put to them if it's turned off while the reply is still running", async () => {
         const { turn, ask, cards } = await asked();
-        await ask();
+        await ask('{"site":"Oak Ave"}');
         expect(await cards()).toBe(2);
         await turn(false);
-        expect(await refusal(ask())).toBe(OFF);
+        expect(await refusal(ask('{"site":"Elm St"}'))).toBe(OFF);
         expect(await cards()).toBe(2);
       });
 
-      test("is cancelled if they approve it after it was turned off", async () => {
-        const { turn, answer, use } = await asked();
+      test("is cancelled if they approve it after it was turned off, and its card says who to ask", async () => {
+        const { turn, answer, use, card } = await asked();
         await turn(false);
         expect(await answer("approved")).toEqual({ status: "cancelled" });
+        expect(await card()).toMatchObject({ outcome: "cancelled", reason: OFF });
         expect(await use()).toBeNull();
       });
 

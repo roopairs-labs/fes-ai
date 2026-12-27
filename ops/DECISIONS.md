@@ -697,3 +697,32 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-56 (fes-ai#312): The files that no longer fit aren't summarized yet. That comes next, in its own PR.
 - 2026-12-27 FESA-17 (fes-ai#428): What you were typing in the other tab is lost when the lock changes. Locking a chat always clears the message box, so nothing readable stays on the screen.
 - 2026-12-27 FESA-17 (fes-ai#428): A tab that doesn't say which lock its key is for is let through. Refusing it would stop every locked chat that's open during the release. Those tabs get the new behavior once they're reloaded.
+- 2026-12-27 FESA-35 (fes-ai#442): The sentence names the tool that edits, because no tool only reads a document. A missed edit changes nothing and returns the whole text.
+- 2026-12-27 FESA-35 (fes-ai#442): The first item on this list needed no change. `fes/summary.ts` told the model that one company's card has phones and hours and that its profile is open. fes-ai#226 already fixed that, and it is on main.
+- 2026-12-27 FESA-58 (fes-ai#413): Two tests, not one for each message: what the form says about each kind of failure is already covered by faster tests. These two check that the whole path works in a browser.
+- 2026-12-27 FESA-33 (fes-ai#399): "(attached)" stays, so the answer still says that a file came with it.
+- 2026-12-27 FESA-33 (fes-ai#399): A picture's name picked from the @ menu stays. It's part of the sentence the person wrote, and they saw it before they sent it.
+- 2026-12-27 FESA-33 (fes-ai#399): Links people have already shared are covered, because the share page reads the chat live.
+- 2026-12-27 FESA-33 (fes-ai#399): Chats people already continued stay as they are. Only new copies leave the names out.
+- 2026-12-27 FESA-33 (fes-ai#399): Hiding a little too much is fine. The names end at the last bracket on the line, so words between two brackets can go with them.
+- 2026-12-27 FESA-33 (fes-ai#399): If someone deletes the closing bracket while editing their answer, that line still shows the names. That's left for a later change.
+- 2026-12-27 FESA-28 (fes-ai#363): 12 a minute, the same number that connecting an app uses.
+- 2026-12-27 FESA-28 (fes-ai#363): The limit is hand-made like its two sisters. The plan in `docs/fes/convex-standard.md` (P2-4) is to move them to `@convex-dev/rate-limiter` together, and `modelKeyQuota` belongs in its list.
+- 2026-12-27 FESA-28 (fes-ai#363): Only bad news gets a pop-up. A key that OpenRouter accepts after you leave stays quiet, and the card shows it working next time.
+- 2026-12-27 FESA-32 (fes-ai#331): A finished request can be asked for again, an open one can't. That keeps someone from asking twice by accident. A second one on purpose can go through Orders.
+- 2026-12-27 FESA-32 (fes-ai#331): Ask again starts from the last request, not the message. People often change the quantity or address before sending.
+- 2026-12-27 FESA-32 (fes-ai#331): Each new ask uses the message's key plus a number. The card finds requests made before this change, and nothing stored has to change.
+- 2026-12-27 FESA-32 (fes-ai#331): What you typed stays only while the chat is open. Leaving the chat or reloading drops it, and so does switching workspace.
+- 2026-12-27 crew (fes-ai#444): The list stays in one place, so chat, documents, diagrams and HTML artifacts can't drift apart.
+- 2026-12-27 FESA-24 (fes-ai#441): The first card stays, and a repeat gets no card of its own: there is then only one place to approve an action. The cost is that you may have to scroll up to it.
+- 2026-12-27 FESA-24 (fes-ai#441): Asking again on purpose is warned about, not blocked: sending something twice can be what you want.
+- 2026-12-27 FESA-24 (fes-ai#441): Repeating a whole list takes one request per item. If you ask to send the same three checklists again, only the first gets a card, and the reply tells you to ask for the others one by one. Before, all three got one. I took that over an approved reply being able to repeat what already ran.
+- 2026-12-27 FESA-24 (fes-ai#441): An app that was reconnected still counts as the same app when looking at what already ran. That can only add a warning, never let something run.
+- 2026-12-27 FESA-36 (fes-ai#438): "Keep request", not "Cancel". Next to "Cancel request", a plain "Cancel" can be read either way.
+- 2026-12-27 FESA-36 (fes-ai#438): The question says to call the company if a visit is planned, because FES AI doesn't contact them.
+- 2026-12-27 FESA-44 (fes-ai#436): The picked model goes too. Favorites and the chat toggles are saved with the account and come back. The pick is only saved in the browser, so after a log-out the message box starts on Auto.
+- 2026-12-27 FESA-44 (fes-ai#436): Log out doesn't ask "Leave site?" when something is still on its way to our server. The person is signed out by then, and staying would leave them on an empty page. That's a few lines in components/convex-connection.tsx, which came with fes-ai#386.
+- 2026-12-27 FESA-44 (fes-ai#436): A message that wasn't sent goes too, like everything else the person left in the browser.
+- 2026-12-27 FESA-44 (fes-ai#436): When a session runs out, the address stays. Someone else who signs in on a page with a chat's address sees "Chat not found" and "Start a new chat".
+- 2026-12-27 FESA-44 (fes-ai#436): When our server can't be reached, a log-out ends on the loading screen, and some seconds later on "Couldn't check your access". The front page comes by itself once our server is back. The old page still had our server's last answer in memory, and a new page has to ask first, like any page load.
+- 2026-12-27 FESA-44 (fes-ai#436): What stays is a list, in lib/last-person.ts. A new setting that should survive a log-out needs a line there.

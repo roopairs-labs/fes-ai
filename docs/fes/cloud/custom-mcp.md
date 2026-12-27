@@ -56,4 +56,4 @@ A URL or a name that stays the same is not checked again, so a stricter check ne
 | Which addresses may be called | `packages/backend/convex/inference/urlSafety.ts` |
 | The list and the form | `servers-card.tsx` and `mcp-server-form.tsx` in `apps/v2/components/settings/integrations/` |
 
-Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess`, `connectionReasons` and `mcpServerCap` in `packages/backend/convex/membership/`, and `servers-card.test.tsx`, `mcp-server-form.test.tsx` and `connection-result.test.tsx` next to the form.
+Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess`, `connectionReasons` and `mcpServerCap` in `packages/backend/convex/membership/`, and `servers-card.test.tsx`, `mcp-server-form.test.tsx` and `connection-result.test.tsx` next to the form. `apps/v2/e2e/custom-servers.e2e.ts` goes through it in a browser: adding a server with a key and using it in a chat, and signing in to one.

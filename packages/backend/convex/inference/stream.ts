@@ -167,7 +167,7 @@ import {
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
 import { createFireGuard, fireReply } from "./fireGuard";
-import { createPlainDashes } from "./plainDashes";
+import { createPlainDashes, withPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
   fetchSupermemoryPromptContext,
@@ -1353,13 +1353,18 @@ export async function runAssistantTurn(
       const docStreams = new Map<string, DocStream>();
       const finishedDocCreates = new Map<string, Id<"documents">>();
 
+      /** A code file is kept as written. In the rest no em dash is ever shown. */
+      const shownDoc = ({ format, title, content }: DocStream) => ({
+        title: withPlainDashes(title),
+        content: format === "code" ? content : withPlainDashes(content),
+      });
+
       const flushDocStream = async (s: DocStream) => {
         if (!s.documentId) return; // row not inserted yet; finalize writes it
         s.lastFlush = Date.now();
         await runMutation(internal.documents.patchStreamingContent, {
           documentId: s.documentId,
-          title: s.title,
-          content: s.content,
+          ...shownDoc(s),
           ...(s.format === "code"
             ? { fileName: s.fileName, language: s.language }
             : {}),
@@ -1539,10 +1544,11 @@ export async function runAssistantTurn(
         // A row the insert refused (access ended) has nothing to settle.
         const documentId = await openStream.ready.catch(() => null);
         if (!documentId) return;
+        const { title, content } = shownDoc(openStream);
         await runMutation(internal.documents.finalizeDocument, {
           documentId,
-          title: openStream.title || "Untitled",
-          content: openStream.content,
+          title: title || "Untitled",
+          content,
           format: openStream.format,
           ...(openStream.format === "code"
             ? {
@@ -1552,13 +1558,13 @@ export async function runAssistantTurn(
             : {}),
         });
         finishedDocCreates.set(toolCallId, documentId);
-        if (openStream.content.trim()) {
+        if (content.trim()) {
           await runMutation(internal.inference.finalizeLastPendingDocument, {
             ...attempt,
             contentOffset: text.length,
             op: "create",
             documentId,
-            title: openStream.title || "Untitled",
+            title: title || "Untitled",
             ok: true,
           });
         } else {

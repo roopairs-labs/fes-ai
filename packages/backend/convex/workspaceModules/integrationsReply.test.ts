@@ -9,6 +9,7 @@ import { mcpServerRevision } from "../agentKit/binding";
 import { PLAIN_CHAT_APPROVAL_KEY } from "../agentKit/policy";
 import { INTEGRATION_SUGGEST_SYSTEM_INSTRUCTION, INTEGRATIONS_OFF_SYSTEM_INSTRUCTION } from "../prompts";
 import schema from "../schema";
+import { turnedOffText } from "../workspaceModules";
 import { ALL_MODULES } from "./registry";
 
 /* What the model is told and handed when a member with a connected app sends a
@@ -142,7 +143,8 @@ test("someone who types yes to a card that was already up hears that Integration
   const off = await ask(false, yes);
   expect(off.appTools).toEqual([]);
   expect(off.system).toContain(INTEGRATIONS_OFF_SYSTEM_INSTRUCTION);
-  // It knows which action he means, and that nothing was sent.
-  expect(off.chat).toMatch(/"create_work_order" on Work Orders .* It did not run\./);
+  // It knows which action he means, that it didn't run, and why.
+  expect(off.chat).toMatch(/"create_work_order" on Work Orders .* it did not run,/);
+  expect(off.chat).toContain(turnedOffText("integrations"));
   expect(off.chat).toContain("Yes, go ahead.");
 });

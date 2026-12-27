@@ -66,6 +66,11 @@ export const approvalPhaseFields = {
       v.literal("unknown"),
     ),
   ),
+  // For the user: why a cancelled action didn't run, and what to do.
+  reason: v.optional(v.string()),
+  // The user already approved this same action in this chat, and it may have
+  // run: the card says so before they approve it again.
+  repeat: v.optional(v.boolean()),
   // When an approval stops being usable, so a later turn's history can say
   // it lapsed instead of asking for it to be run.
   expiresAt: v.optional(v.number()),

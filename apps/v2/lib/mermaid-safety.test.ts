@@ -633,4 +633,11 @@ describe("sanitizeMermaidSvg after the 1d89d40 reviews", () => {
     );
     expect(scrub('<svg width="1"><a href="#x">y</a></svg>')).toBe('<svg width="1"><a href="#x">y</a></svg>');
   });
+
+  test("a line break or picture in a label is closed, for the same parse", () => {
+    const label = (html: string) => `<svg><foreignObject><p>${html}</p></foreignObject></svg>`;
+    expect(scrub(label('Clean the coil<br>then <img src="https://ai.fes.directory/a.png"> wait<br/>'))).toBe(
+      label('Clean the coil<br/>then <img src="https://ai.fes.directory/a.png"/> wait<br/>'),
+    );
+  });
 });

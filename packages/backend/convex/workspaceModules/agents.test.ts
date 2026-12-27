@@ -163,10 +163,10 @@ for (const mode of ["public", "invite_only"] as const) {
           userId: "alice", threadId: s.threadId, agentKey: s.agent, serverId: call.serverId,
           serverRevision: call.serverRevision, tool: "create_work_order", arguments: '{"site":"Main St"}',
         };
-        const ask = () =>
-          s.t.mutation(internal.agentApprovals.requestApproval, {
-            ...action, integration: "Work Orders", assistantId: call.assistantId,
-          });
+        const ask = async (args = action.arguments) =>
+          (await s.t.mutation(internal.agentApprovals.requestApproval, {
+            ...action, arguments: args, integration: "Work Orders", assistantId: call.assistantId,
+          })) as Id<"agentApprovals">;
         const approvalId = await ask();
         const approve = () =>
           s.as("alice").mutation(api.agentApprovals.decideApproval, { approvalId, decision: "approved" });
@@ -186,10 +186,10 @@ for (const mode of ["public", "invite_only"] as const) {
 
       test("isn't put to them if it's turned off while the agent is still replying", async () => {
         const { turn, ask, cards } = await asked();
-        await ask();
+        await ask('{"site":"Oak Ave"}');
         expect(await cards()).toBe(2);
         await turn(false);
-        expect(await refusal(ask())).toBe(OFF);
+        expect(await refusal(ask('{"site":"Elm St"}'))).toBe(OFF);
         expect(await cards()).toBe(2);
       });
 
@@ -213,7 +213,9 @@ for (const mode of ["public", "invite_only"] as const) {
         await approve();
         await use();
         await turn(false);
-        expect(await stillBound()).toBe("The agent changed, so the request was cancelled.");
+        expect(await stillBound()).toBe(
+          "This agent has changed or isn't available any more. Ask again if you still want it.",
+        );
       });
     });
   });
