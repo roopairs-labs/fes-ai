@@ -1082,10 +1082,11 @@ function branchArtifactPhases(
 /**
  * Branch the conversation into a brand-new thread at a checkpoint message: the
  * history up to and including that message is copied, everything after it stays
- * behind. The copy keeps what the owner already sees — attachments, mention
- * chips, phases (with document/HTML artifacts deep-copied and remapped) and
- * per-message model settings — but drops stream state and billing so nothing
- * double-counts. Returns the new thread id; the client navigates straight to it.
+ * behind. The copy keeps what the owner already sees — the chat's agent and its
+ * limits, attachments, mention chips, phases (with document/HTML artifacts
+ * deep-copied and remapped) and per-message model settings — but drops stream
+ * state and billing so nothing double-counts. Returns the new thread id; the
+ * client navigates straight to it.
  */
 export const branchThread = mutationGeneric({
   args: {
@@ -1124,6 +1125,7 @@ export const branchThread = mutationGeneric({
       createdAt: now,
       updatedAt: now,
       model: thread.model ?? "Auto",
+      ...(thread.agentId ? { agentId: thread.agentId } : {}),
       branchedFromThreadId: threadId,
     });
 
