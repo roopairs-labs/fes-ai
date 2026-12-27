@@ -145,11 +145,14 @@ test("with a mouse, Next waits for an answer and Something else goes on into its
   const site = page.getByRole("radiogroup", { name: SITE.question });
   await comeToRest(site);
 
+  /* Next is dimmed, and stays as it is under the mouse. */
   const next = page.getByRole("button", { name: "Next" });
+  const look = () => next.screenshot({ animations: "disabled" });
   await expect(next).toBeDisabled();
+  const dimmed = await look();
   await next.hover();
   await page.mouse.down();
-  expect(await next.evaluate((button) => button.getAnimations().length)).toBe(0);
+  expect(dimmed.equals(await look())).toBe(true);
   await page.mouse.up();
   await expect(page.getByText("1 of 2 · Site")).toBeVisible();
 
@@ -211,7 +214,12 @@ for (const colorScheme of ["light", "dark"] as const) {
     test.use({ colorScheme });
 
     test("focus is easy to see on an option and in both text boxes", async ({ page, ask }) => {
-      await ask(`The dish machine is cold, ${colorScheme}.`, [SITE, MODEL]);
+      /* The cursor is out of the message box, as after a click on an empty
+         part of the page. The question takes focus from there too. */
+      await ask(`The dish machine is cold, ${colorScheme}.`, [SITE, MODEL], () =>
+        page.getByPlaceholder("Ask anything").blur(),
+      );
+      await expect(page.getByRole("radiogroup", { name: SITE.question })).toBeFocused();
       const first = page.getByRole("radio", { name: "Oakland" });
       const other = page.getByRole("radio", { name: "Something else…" });
       const box = page.getByRole("textbox", { name: "Something else…" });
