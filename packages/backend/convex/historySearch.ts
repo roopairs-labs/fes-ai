@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery } from "./_generated/server";
+import { wholeText } from "./inference/wholeText";
 import { query } from "./membership/guard";
 import { clampSearchTerms } from "./searchTerms";
 
@@ -57,7 +58,7 @@ function buildExcerpt(
 
   const start = Math.max(0, (hit === -1 ? 0 : hit) - length / 4);
   const end = Math.min(content.length, start + length);
-  const slice = content.slice(start, end).trim();
+  const slice = wholeText(content.slice(start, end)).trim();
   return `${start > 0 ? "…" : ""}${slice}${end < content.length ? "…" : ""}`;
 }
 

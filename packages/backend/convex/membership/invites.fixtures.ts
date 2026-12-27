@@ -160,6 +160,8 @@ type Email = {
 /** What went out, and how the email service answers. */
 export const mail = {
   outbox: [] as Email[],
+  /** Emails it hasn't answered yet. */
+  unanswered: 0,
   answer: (_signal?: AbortSignal | null): Response | Promise<Response> => Response.json({ id: "email_1" }),
 };
 
@@ -168,11 +170,17 @@ export function useMail() {
   beforeEach(() => {
     vi.useFakeTimers();
     mail.outbox = [];
+    mail.unanswered = 0;
     mail.answer = () => Response.json({ id: "email_1" });
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
       if (url !== "https://api.resend.com/emails") throw new Error(`unexpected call to ${url}`);
       mail.outbox.push(JSON.parse(String(init.body)) as Email);
-      return await mail.answer(init.signal);
+      mail.unanswered += 1;
+      try {
+        return await mail.answer(init.signal);
+      } finally {
+        mail.unanswered -= 1;
+      }
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("FES_INVITE_EMAIL", "on");
@@ -199,13 +207,19 @@ export async function pass(t: T, ms = MOMENT_MS) {
   await t.finishInProgressScheduledFunctions();
 }
 
-/** Taken before any test fakes the clock. */
-const realTimeout = globalThis.setTimeout;
-
-/** Starts what is due after this much time, without waiting for its end. */
-export async function start(ms = MOMENT_MS) {
+/** Starts what is due after this much time. Comes back once each of those jobs
+ *  has ended or waits for the email service, however slow the machine is. */
+export async function start(t: T, ms = MOMENT_MS) {
   vi.advanceTimersByTime(ms);
-  await new Promise((resolve) => realTimeout(resolve, 25));
+  const now = Date.now();
+  const working = () =>
+    t.run(async (ctx) => {
+      const jobs = await ctx.db.system.query("_scheduled_functions").collect();
+      // Timers go by whole milliseconds, so one due a fraction from now has fired.
+      const started = jobs.filter(({ scheduledTime }) => Math.floor(scheduledTime) <= now);
+      return started.filter(({ state }) => state.kind === "pending" || state.kind === "inProgress").length;
+    });
+  await expect.poll(async () => (await working()) - mail.unanswered, { interval: 5, timeout: 4_000 }).toBe(0);
 }
 
 /** Makes the email service wait. It answers when the result is called. */
