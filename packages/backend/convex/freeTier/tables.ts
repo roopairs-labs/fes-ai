@@ -9,6 +9,8 @@ export const freeTierTables = {
      failed replies. Old days are pruned daily (freeTier/usage.ts). */
   freeUsageDaily: defineTable({
     day: v.string(),
+    /* Also "voice:<userId>" and "summary:<userId>": that user's recordings
+       and chat summaries (freeTier/jobs.ts). */
     counter: v.string(),
     count: v.number(),
   }).index("by_day_and_counter", ["day", "counter"]),
