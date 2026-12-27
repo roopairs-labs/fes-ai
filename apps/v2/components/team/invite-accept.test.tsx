@@ -209,10 +209,11 @@ describe("signed in", () => {
     expect(open({}, { signedIn: true }).text).toContain("Signed in as dee@acme.test");
   });
 
-  test("while joining, the button is shut and says so out loud", () => {
+  test("while joining, the button is shut, keeps the focus and says so out loud", () => {
     const page = card("ready", { joining: true });
     expect(page.buttons).toEqual(["Joining"]);
     expect(page.disabled).toBe(true);
+    expect(page.markup).not.toContain(' disabled=""');
     expect(page.markup).toMatch(/role="status"[^>]*>Joining Acme Kitchens</);
   });
 
