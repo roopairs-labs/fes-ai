@@ -178,13 +178,43 @@ describe("a workspace shares its free messages", () => {
     expect(await claim(t, "bob", DAY_1)).toEqual(refused);
   });
 
-  test("someone leaving takes their own use along, and the rest keep theirs", async () => {
+  test("what a team used stays used when someone leaves", async () => {
     const t = setup();
     await workspace(t, "alice", "bob", "carol");
     await use(t, "bob", 9);
     await leave(t, "bob");
-    await use(t, "alice", 6);
+    expect(await claim(t, "alice", DAY_1)).toEqual(refused);
     expect(await claim(t, "carol", DAY_1)).toEqual(refused);
+    expect(await claim(t, "bob", DAY_1)).toEqual({ ok: false, reason: "user" });
+  });
+
+  test("someone leaving takes along what is left of the messages they brought", async () => {
+    const t = setup();
+    await workspace(t, "alice", "bob", "carol");
+    // Alice's own three first, then one of Bob's and one of Carol's.
+    await use(t, "alice", 5);
+    await leave(t, "bob");
+    await use(t, "bob", 2);
+    expect(await claim(t, "bob", DAY_1)).toEqual({ ok: false, reason: "user" });
+    await use(t, "carol", 2);
+    expect(await claim(t, "alice", DAY_1)).toEqual(refused);
+  });
+
+  test("a team that breaks up one by one has no more messages than before", async () => {
+    const t = setup();
+    const people = ["alice", "bob", "carol", "dave"];
+    await workspace(t, ...people);
+    let used = 0;
+    const useAllOf = async (userId: string) => {
+      while ((await claim(t, userId, DAY_1)).ok) used += 1;
+    };
+    for (const userId of people) {
+      await useAllOf(userId);
+      await leave(t, userId);
+      await workspace(t, userId);
+      await useAllOf(userId);
+    }
+    expect(used).toBe(3 * people.length);
   });
 
   test("a new workspace doesn't refill the day", async () => {
@@ -230,13 +260,13 @@ describe("a workspace shares its free messages", () => {
 
   test("never reads as less than none left", async () => {
     const t = setup();
-    vi.stubEnv("FES_FREE_DAILY_LIMIT", "3");
     await workspace(t, "alice", "bob");
     await use(t, "alice", 5);
-    await leave(t, "bob");
+    // The operator lowers the limit during the day.
+    vi.stubEnv("FES_FREE_DAILY_LIMIT", "2");
     expect(
       await t.withIdentity(alice).query(api.freeTier.usage.status, { day: "2026-12-23" }),
-    ).toMatchObject({ members: 1, dailyLimit: 3, used: 5, remaining: 0 });
+    ).toMatchObject({ members: 2, dailyLimit: 4, used: 5, remaining: 0 });
   });
 });
 
