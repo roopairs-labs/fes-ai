@@ -188,7 +188,7 @@ export function AgentForm({
       </label>
 
       <div className="flex flex-col gap-1.5">
-        <FieldLabel hint="Calculators and clarifying questions are always on.">
+        <FieldLabel hint="Calculators, clarifying questions and equipment playbooks are always on.">
           What it can use
         </FieldLabel>
         <ToggleChips
