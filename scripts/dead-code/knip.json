@@ -1,0 +1,39 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/**/*.{ts,mjs}"],
+      "project": ["scripts/**/*.{ts,mjs}"]
+    },
+    "apps/v2": {
+      "entry": [
+        "proxy.ts",
+        "instrumentation.ts",
+        "instrumentation-client.ts",
+        "artifact-runtime/index.tsx",
+        "mermaid-runtime/frame.ts",
+        "scripts/*.mjs",
+        "**/*.test.{ts,tsx}"
+      ],
+      "project": ["**/*.{ts,tsx,mjs,css}", "!public/**"]
+    },
+    "apps/console": {
+      "entry": ["index.html", "src/main.tsx"],
+      "project": ["src/**/*.{ts,tsx,css}"]
+    },
+    "packages/backend": {
+      "entry": [
+        "convex/*.ts",
+        "convex/**/*.ts",
+        "scripts/*.ts",
+        "tests/**/*.test.ts",
+        "convex/**/*.test.ts"
+      ],
+      "project": ["convex/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts", "!convex/_generated/**"]
+    },
+    "packages/connectors": {
+      "entry": ["src/index.ts", "scripts/*.ts", "test/**/*.test.ts"],
+      "project": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
+    }
+  }
+}
