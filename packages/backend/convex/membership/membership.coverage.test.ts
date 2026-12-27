@@ -492,6 +492,7 @@ describe("the roster", () => {
     const { seats } = await seedWorkspace(t, [
       ["ann", "owner"],
       ["eve", "owner"],
+      ["bob", "admin"],
     ]);
     await remove(t, "ann", seats.eve!);
     expect(await code(remove(t, "ann", seats.ann!))).toBe("LAST_OWNER");

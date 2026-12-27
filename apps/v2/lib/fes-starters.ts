@@ -16,3 +16,8 @@ export const FES_STARTERS = [
   "Where can I get a Vulcan fryer thermostat?",
   "Who services Rational ovens in Houston?",
 ] as const;
+
+/** Whether a message is one of the starters, sent as it stands. */
+export function isStarter(text: string): boolean {
+  return FES_STARTERS.some((starter) => starter === text);
+}

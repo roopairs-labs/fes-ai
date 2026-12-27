@@ -2,9 +2,10 @@
    company profile, document). The stack owns the body scroll lock and makes
    everything but the top overlay inert, so two overlays that overlap while
    one animates out never fight: the lock is released only when the last one
-   closes, in whatever order they unmount, and only the newest takes input. */
+   closes, in whatever order they unmount, and only the newest takes input.
+   Toasts are the exception: they show over an overlay, so they work there. */
 
-type InertNode = { inert: boolean };
+type InertNode = { inert: boolean; ariaLive?: string | null };
 
 export type ModalDocument = {
   body: { style: { overflow: string }; children: ArrayLike<InertNode> | Iterable<InertNode> };
@@ -21,7 +22,7 @@ export function createModalStack(doc: ModalDocument): ModalStack {
   function apply() {
     const top = stack.at(-1) ?? null;
     for (const node of Array.from(doc.body.children as ArrayLike<InertNode>)) {
-      const shouldBeInert = top !== null && node !== top;
+      const shouldBeInert = top !== null && node !== top && !node.ariaLive;
       if (shouldBeInert && !node.inert) {
         node.inert = true;
         madeInert.add(node);
