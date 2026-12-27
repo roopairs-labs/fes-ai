@@ -30,9 +30,9 @@ import type { EventExtras } from "./order-actions";
 import { OrderDetail } from "./order-detail";
 import { OrderFilters } from "./order-filters";
 import {
+  filterCounts,
   freshRecovery,
   matchesFilter,
-  ORDER_FILTERS,
   type BusyAction,
   type OrderEvent,
   type OrderFilter,
@@ -105,7 +105,8 @@ function useMinuteClock(active: boolean) {
 }
 
 function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
-  const { authLoading, isAuthenticated, overview, list, request, transition, reconcile, correct } = useProcurement();
+  const { authLoading, isAuthenticated, overview, list, waiting, request, transition, reconcile, correct } =
+    useProcurement();
   const { openSettings } = useView();
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -196,25 +197,27 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
   }, [keeper]);
 
   const orders = list.results;
-  const firstPageLoading = !overview || list.status === "LoadingFirstPage";
+  const firstPageLoading =
+    !overview || list.status === "LoadingFirstPage" || waiting.status === "LoadingFirstPage";
   const allLoaded = list.status === "Exhausted";
-  const counts = useMemo(() => {
-    const result = {} as Record<OrderFilter, number>;
-    for (const { value } of ORDER_FILTERS) {
-      result[value] = orders.filter((order) => matchesFilter(order.status, value)).length;
-    }
-    return result;
-  }, [orders]);
-  const visible = orders.filter((order) => matchesFilter(order.status, filter));
-  const localOrder = orders.find((order) => order._id === selectedId);
-  /* Read by id when the order isn't loaded, and always for an approved one:
-     only that fresh read says whether an owner must reconcile it. */
+  const counts = useMemo(
+    () => filterCounts(orders, { results: waiting.results, status: waiting.status }),
+    [orders, waiting.results, waiting.status],
+  );
+  /* The list the picked filter reads, and loads more of. */
+  const source = filter === "attention" ? waiting : list;
+  const visible = source.results.filter((order) => matchesFilter(order.status, filter));
+  const listed = orders.find((order) => order._id === selectedId);
+  /* Read by id when the order isn't in the main list, and always for an
+     approved one: only that fresh read says whether an owner must reconcile
+     it. One opened from Needs approval leaves that list once it's decided,
+     so this read is already there to take over. */
   const linkedOrder = useQuery(
     api.procurement.orderById,
-    ordersOpen && workspaceId && selectedId && (!localOrder || localOrder.status === "approved")
+    ordersOpen && workspaceId && selectedId && (!listed || listed.status === "approved")
       ? { workspaceId, id: selectedId } : "skip",
   );
-  const selected = localOrder ?? linkedOrder;
+  const selected = listed ?? waiting.results.find((order) => order._id === selectedId) ?? linkedOrder;
   const recovery = freshRecovery(selected, linkedOrder);
   const showDetail = ordersOpen && selectedId !== null && overview !== undefined;
   const viewer = overview ? { userId: overview.userId, canApprove: overview.canApprove } : null;
@@ -331,7 +334,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
               store&apos;s site by hand.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={() => openSettings("connectors")}>
               <IconSearch data-icon="inline-start" />
               Find products
@@ -339,7 +342,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
             {!signedOut && (
               <Button disabled={!overview} onClick={openNew}>
                 <IconPlus data-icon="inline-start" />
-                New request
+                New purchase request
               </Button>
             )}
           </div>
@@ -367,14 +370,16 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
             action={
               <Button size="sm" onClick={openNew}>
                 <IconPlus data-icon="inline-start" />
-                New request
+                New purchase request
               </Button>
             }
           />
         ) : (
           <section className="mt-6">
             <OrderFilters value={filter} counts={counts} onChange={setFilter} />
-            {visible.length === 0 ? (
+            {visible.length === 0 && filter === "attention" && waiting.status !== "Exhausted" ? (
+              <Skeleton className="mt-3 h-16 rounded-lg" />
+            ) : visible.length === 0 ? (
               <p className="mt-3 rounded-xl border border-dashed border-border px-4 py-6 text-center text-[13px] text-muted-foreground">
                 Nothing here right now.
               </p>
@@ -385,21 +390,23 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                 ))}
               </ul>
             )}
-            {!allLoaded && (
-              <div className="mt-4 flex flex-col items-center gap-2">
+            {source.status !== "Exhausted" && (
+              <div className="mt-4 flex justify-center">
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={list.status !== "CanLoadMore"}
+                  disabled={source.status !== "CanLoadMore"}
                   className="min-w-[112px]"
-                  onClick={() => list.loadMore(ORDERS_PAGE_SIZE)}
+                  onClick={() => source.loadMore(ORDERS_PAGE_SIZE)}
                 >
-                  {list.status === "LoadingMore" ? <Spinner /> : "Load more"}
+                  {source.status === "LoadingMore" ? <Spinner /> : "Load more"}
                 </Button>
-                <p className="text-center text-[12px] text-muted-foreground">
-                  Counts cover the {orders.length} newest orders loaded so far.
-                </p>
               </div>
+            )}
+            {!allLoaded && (
+              <p className="mt-2 text-center text-[12px] text-muted-foreground">
+                In progress, Done and All count the {orders.length} newest orders loaded so far.
+              </p>
             )}
           </section>
         )}

@@ -22,6 +22,8 @@ export const ORDER_STATUSES = [
   "ordered",
   "shipped",
   "delivered",
+  "lost",
+  "refunded",
 ] as const;
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
@@ -63,6 +65,8 @@ const NEXT: Record<OrderStatus, readonly OrderEvent[]> = {
   declined: [],
   cancelled: [],
   delivered: [],
+  lost: [],
+  refunded: [],
 };
 
 /** The approver who said yes is the order's only buyer until they record
@@ -118,6 +122,29 @@ export function matchesFilter(status: OrderStatus, filter: OrderFilter): boolean
     case "all":
       return true;
   }
+}
+
+/** The number on each filter. Needs approval is its own list on the server,
+ *  so it covers every order: "25+" when more are waiting than have loaded.
+ *  The others count the orders loaded so far. */
+export function filterCounts(
+  loaded: readonly { status: OrderStatus }[],
+  waiting: { results: readonly unknown[]; status: string },
+): Record<OrderFilter, string> {
+  const count = (filter: OrderFilter) =>
+    String(loaded.filter((order) => matchesFilter(order.status, filter)).length);
+  return {
+    attention: `${waiting.results.length}${waiting.status === "Exhausted" ? "" : "+"}`,
+    open: count("open"),
+    closed: count("closed"),
+    all: count("all"),
+  };
+}
+
+/** Every waiting request that was loaded has been decided and more are behind
+ *  them. A loaded page never refills by itself, so the list has to ask. */
+export function waitingRanOut(waiting: { results: readonly unknown[]; status: string }): boolean {
+  return waiting.results.length === 0 && waiting.status === "CanLoadMore";
 }
 
 /* ---------- money ---------- */

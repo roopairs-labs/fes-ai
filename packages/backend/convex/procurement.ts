@@ -44,9 +44,12 @@ export const overview = query({
   },
 });
 
+// One status is its own index range, so an old request waiting behind any
+// number of newer orders is still on the first page of what's waiting.
 export const listOrders = query({
   args: {
     workspaceId: v.id("workspaces"),
+    status: v.optional(orderStatus),
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
@@ -55,9 +58,12 @@ export const listOrders = query({
     const { workspaceId, role } = member;
     if (workspaceId !== args.workspaceId)
       throw new ConvexError("Workspace changed. Reopen Orders.");
-    const result = await ctx.db
-      .query("purchaseOrders")
-      .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+    const { status } = args;
+    const orders = ctx.db.query("purchaseOrders");
+    const result = await (status
+      ? orders.withIndex("by_workspaceId_and_status", (q) =>
+          q.eq("workspaceId", workspaceId).eq("status", status))
+      : orders.withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId)))
       .order("desc")
       .paginate({ ...args.paginationOpts, numItems: pageSize(args.paginationOpts.numItems) });
     const abandoned = role === "owner" ? await abandonedOn(ctx, result.page) : new Set<string>();

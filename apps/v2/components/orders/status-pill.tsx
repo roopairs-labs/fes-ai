@@ -4,8 +4,10 @@ import {
   IconCircleXFilled,
   IconClockFilled,
   IconPackage,
+  IconPackageOff,
   IconPencil,
   IconReceiptFilled,
+  IconReceiptRefund,
   IconTruckDelivery,
   type Icon,
 } from "@tabler/icons-react";
@@ -28,6 +30,8 @@ export const STATUS_META: Record<
   ordered: { label: "Ordered", short: "Ordered", icon: IconReceiptFilled, tone: "go" },
   shipped: { label: "Shipped", short: "Shipped", icon: IconTruckDelivery, tone: "go" },
   delivered: { label: "Delivered", short: "Delivered", icon: IconPackage, tone: "done" },
+  lost: { label: "Lost on the way", short: "Lost", icon: IconPackageOff, tone: "stopped" },
+  refunded: { label: "Refunded", short: "Refunded", icon: IconReceiptRefund, tone: "quiet" },
 };
 
 const TONE_CLASSES: Record<Tone, string> = {

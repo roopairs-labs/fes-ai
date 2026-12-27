@@ -43,6 +43,7 @@ const ACROSS: Record<string, string> = {
   "membership/guard:platformWorkspace, workspaces": "There is one platform workspace.",
   "membership/invites:findByToken, invites": "Whoever holds an invite link may open it.",
   "membership/members:list, memberships": "The caller's own seat.",
+  "procurement:listOrders, purchaseOrders": "Picks one of two indexes, and both start from the workspace.",
   "procurement:orderById, purchaseOrders": "Turns the text in a link into an id, then checks the order's workspace.",
   "serviceRequests/requests:orderedLog, serviceRequests": "Picks one of two indexes, and both start from the workspace.",
   "sharing/teams:memberRow, teamMembers": "Starts from a team, which is in one workspace.",
