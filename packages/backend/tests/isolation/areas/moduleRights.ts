@@ -28,11 +28,16 @@ export const moduleRights = defineArea({
       enabled: false,
     })),
     on.query(api.modulePreferences.get, () => ({}), {
-      acmeGets: (answer) => JSON.stringify(answer) === JSON.stringify({ orders: true, requests: false }),
+      acmeGets: (answer) => JSON.stringify(answer) === JSON.stringify({ agents: true, orders: true, requests: false }),
     }),
     on.mutation(api.modulePreferences.save, (side) => ({
-      expectedWorkspaceId: side.workspaceId, orders: true, requests: true,
+      expectedWorkspaceId: side.workspaceId, agents: false, orders: true, requests: true,
     })),
+    on.mutation(
+      api.modulePreferences.save,
+      (side) => ({ expectedWorkspaceId: side.workspaceId, orders: true, requests: true }),
+      { when: "from an old tab" },
+    ),
     on.mutation(api.modulePreferences.change, (side) => ({
       expectedWorkspaceId: side.workspaceId,
       expectedUserId: side.me.userId,
