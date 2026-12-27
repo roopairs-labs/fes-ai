@@ -55,5 +55,7 @@ export const PERMISSIONS = {
     manageOwners: "owner",
     /** Turn Orders or Requests on or off for a member. */
     setModules: "admin",
+    /** Who changed what in the workspace. */
+    viewAuditLog: "admin",
   },
 } as const satisfies Record<string, Record<string, Role>>;

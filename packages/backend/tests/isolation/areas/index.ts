@@ -1,6 +1,7 @@
 import type { Area } from "../lib/cases";
 import { agents } from "./agents";
 import { attachments } from "./attachments";
+import { auditLog } from "./auditLog";
 import { chats } from "./chats";
 import { documents } from "./documents";
 import { freeMessages } from "./freeMessages";
@@ -17,6 +18,6 @@ import { summaries } from "./summaries";
 import { teams } from "./teams";
 
 export const AREAS: Area[] = [
-  agents, attachments, chats, documents, freeMessages, liveData, lockedChats, membership, messages,
+  agents, attachments, auditLog, chats, documents, freeMessages, liveData, lockedChats, membership, messages,
   moduleRights, orders, search, serviceRequests, storeSearch, summaries, teams,
 ];

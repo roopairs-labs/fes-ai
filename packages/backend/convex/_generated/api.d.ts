@@ -270,6 +270,7 @@ import type * as usageLedger from "../usageLedger.js";
 import type * as userContext from "../userContext.js";
 import type * as userMemory from "../userMemory.js";
 import type * as validators from "../validators.js";
+import type * as workspaceEvents_log from "../workspaceEvents/log.js";
 import type * as workspaceEvents_record from "../workspaceEvents/record.js";
 import type * as workspaceEvents_tables from "../workspaceEvents/tables.js";
 import type * as workspaceEvents_validators from "../workspaceEvents/validators.js";
@@ -547,6 +548,7 @@ declare const fullApi: ApiFromModules<{
   userContext: typeof userContext;
   userMemory: typeof userMemory;
   validators: typeof validators;
+  "workspaceEvents/log": typeof workspaceEvents_log;
   "workspaceEvents/record": typeof workspaceEvents_record;
   "workspaceEvents/tables": typeof workspaceEvents_tables;
   "workspaceEvents/validators": typeof workspaceEvents_validators;

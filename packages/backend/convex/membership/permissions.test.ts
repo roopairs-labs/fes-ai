@@ -107,7 +107,7 @@ const JOB = {
   contactPhone: "415-555-0199",
 };
 
-const { procurement, serviceRequests: { requests }, membership: { members, invites, workspaceSettings }, workspaceModules } = api;
+const { procurement, serviceRequests: { requests }, membership: { members, invites, workspaceSettings }, workspaceEvents, workspaceModules } = api;
 
 /** One way to do an action. Returning false means it was hidden from them. */
 type Way = (w: World) => Promise<unknown>;
@@ -299,6 +299,7 @@ const WAYS: Ways = {
           targetUserId: "sam", module: "requests", enabled: false,
         }),
     },
+    viewAuditLog: { list: ({ me }) => me.query(workspaceEvents.log.list, { paginationOpts: firstPage }) },
   },
 };
 
@@ -341,6 +342,7 @@ const FILES = [
   "membership/members",
   "membership/invites",
   "membership/workspaceSettings",
+  "workspaceEvents/log",
   "workspaceModules",
 ];
 

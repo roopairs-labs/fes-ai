@@ -128,7 +128,7 @@ export function lockedReason(actor: { userId: string; role: TeamRole }, target: 
   return null;
 }
 
-const AS_ROLE: Record<TeamRole, string> = { owner: "an owner", admin: "an admin", member: "a member" };
+export const AS_ROLE: Record<TeamRole, string> = { owner: "an owner", admin: "an admin", member: "a member" };
 
 /** Who asked and as what: "Dana Ortiz invited you to join as a member." */
 export function inviteLine(inviterName: string | null | undefined, role: TeamRole): string {

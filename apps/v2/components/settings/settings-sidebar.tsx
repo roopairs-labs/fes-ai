@@ -7,6 +7,7 @@ import {
   IconChartPieFilled,
   IconCoinFilled,
   IconCreditCardFilled,
+  IconListDetailsFilled,
   IconSettingsFilled,
   IconSparklesFilled,
   IconUserFilled,
@@ -32,6 +33,7 @@ const ICONS: Record<SettingsSection, Icon> = {
   "extra-usage": IconCoinFilled,
   workspace: IconSettingsFilled,
   members: IconUsersGroup,
+  "audit-log": IconListDetailsFilled,
   "access-requests": IconUserQuestion,
 };
 

@@ -18,7 +18,7 @@ export const SETTINGS_GROUPS = [
       "extra-usage",
     ],
   },
-  { label: "Workspace", sections: ["workspace", "members"] },
+  { label: "Workspace", sections: ["workspace", "members", "audit-log"] },
   { label: "FES AI staff", sections: ["access-requests"] },
 ] as const;
 
@@ -45,6 +45,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   "extra-usage": "Extra usage",
   workspace: "General",
   members: "Members",
+  "audit-log": "Audit log",
   "access-requests": "Access requests",
 };
 
@@ -62,6 +63,7 @@ export const SECTION_TITLES: Record<SettingsSection, string> = {
   "extra-usage": "Extra usage",
   workspace: "Workspace settings",
   members: "Members",
+  "audit-log": "Audit log",
   "access-requests": "Access requests",
 };
 

@@ -113,6 +113,7 @@ const RULES: readonly Rule[] = [
       removeSeat("victim"),
       "membership/workspaceSettings:rename",
       "serviceRequests/requests:cancel",
+      "workspaceEvents/log:list",
       "workspaceModules:member",
     ],
   },

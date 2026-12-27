@@ -13,7 +13,7 @@ const accountMenu = (page: Page) => page.getByRole("button", { name: /Sam Rivera
 test("an owner renames the workspace, and a teammate sees the new name", async ({ page, signIn }) => {
   const { workspaceId } = await signIn();
   await page.goto("/settings");
-  await expect(group(page, "Workspace")).toHaveText(["General", "Members"]);
+  await expect(group(page, "Workspace")).toHaveText(["General", "Members", "Audit log"]);
   await group(page, "Workspace").filter({ hasText: "General" }).click();
   await expect(title(page, "Workspace")).toBeVisible();
   const name = page.getByLabel("Name", { exact: true });

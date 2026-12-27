@@ -23,9 +23,9 @@ function someone(role: TeamRole | null, more: Partial<AccessMe> = {}): AccessMe 
 const pages = (access: AccessMe | undefined, services = OFF) =>
   Object.fromEntries(settingsMenu(access, services).map(({ label, sections }) => [label, sections]));
 
-test("owners and admins can name their workspace, and members only see who's in it", () => {
+test("owners and admins can name their workspace and read its audit log, and members only see who's in it", () => {
   for (const role of ["owner", "admin"] as const) {
-    expect(pages(someone(role))).toEqual({ Personal: PERSONAL, Workspace: ["workspace", "members"] });
+    expect(pages(someone(role))).toEqual({ Personal: PERSONAL, Workspace: ["workspace", "members", "audit-log"] });
   }
   expect(pages(someone("member"))).toEqual({ Personal: PERSONAL, Workspace: ["members"] });
 });
@@ -60,7 +60,7 @@ test("memory and billing show where they're switched on", () => {
 
 test("the address of a page someone doesn't have opens Preferences, apart from billing's", () => {
   const menu = settingsMenu(someone("member"), OFF);
-  for (const section of ["workspace", "access-requests", "memory"] as const) {
+  for (const section of ["workspace", "audit-log", "access-requests", "memory"] as const) {
     expect(sectionToOpen(section, menu)).toBe("preferences");
   }
   for (const section of ["members", "account", "billing", "extra-usage"] as const) {

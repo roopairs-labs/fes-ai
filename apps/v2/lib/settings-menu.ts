@@ -30,6 +30,7 @@ function inMenu(
     case "extra-usage":
       return services.billing;
     case "workspace":
+    case "audit-log":
       /* Our own staff can be here before they have a workspace to name. */
       return isTeamAdmin(member?.role) && member?.workspaceId != null;
     case "members":

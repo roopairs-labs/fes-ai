@@ -17,9 +17,6 @@ export const teams = defineArea({
       workspaceId, threadId: thread, adminUserId: userId, action: "open", at: NOW, expiresAt: NOW + 60_000,
     });
     await ctx.db.insert("adminReadNotices", { workspaceId, userId, acknowledgedAt: NOW });
-    await ctx.db.insert("workspaceEvents", {
-      workspaceId, at: NOW, actorUserId: userId, event: { kind: "member_joined", userId, role: "member" },
-    });
     if (me === owner) await ctx.db.insert("adminReadAnnouncements", { workspaceId, announcedAt: NOW, announcedBy: userId });
     return {};
   },

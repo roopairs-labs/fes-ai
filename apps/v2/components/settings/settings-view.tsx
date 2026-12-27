@@ -18,6 +18,7 @@ import { SectionStrip } from "./section-strip";
 import { SkillsSection } from "./skills/skills-section";
 import { UsageSection } from "./usage/usage-section";
 import { WorkspaceSection } from "./workspace-section";
+import { AuditLogSection } from "../audit-log/audit-log-section";
 import { SectionErrorBoundary } from "../errors/section-error-boundary";
 import { AccessRequestsSection } from "../team/access-requests-section";
 import { MembersSection } from "../team/members-section";
@@ -33,6 +34,7 @@ const SECTION_VIEWS = {
   "extra-usage": ExtraUsageSection,
   workspace: WorkspaceSection,
   members: MembersSection,
+  "audit-log": AuditLogSection,
   "access-requests": AccessRequestsSection,
 } as const;
 
