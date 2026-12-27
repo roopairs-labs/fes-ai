@@ -1,7 +1,7 @@
 import { v, type Infer } from "convex/values";
 
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { internalAction, internalMutation, type MutationCtx } from "../_generated/server";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
 import { activeMembershipFor, appError, isAccountDeleted } from "./guard";
@@ -15,12 +15,18 @@ import { endSeat, hasOwner } from "./members";
    their place either: the log says workspace_without_owner, and a person on
    our side picks the new owner with appointOwner. */
 
+/** Ends the seat, and the workspace's log says so without naming a member. */
+async function endDeletedSeat(ctx: MutationCtx, seat: Doc<"memberships">): Promise<void> {
+  const { workspaceId, userId, role } = seat;
+  await endSeat(ctx, seat, userId);
+  await recordWorkspaceEvent(ctx, { workspaceId }, { kind: "member_removed", userId, role });
+}
+
 /** Ends the seat of a deleted account, if it had one. */
 export async function onClerkAccountDeleted(ctx: MutationCtx, subject: string): Promise<void> {
   const seat = await activeMembershipFor(ctx, subject);
   if (!seat) return;
-  await endSeat(ctx, seat, subject);
-  await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId }, { kind: "member_removed", userId: subject, role: seat.role });
+  await endDeletedSeat(ctx, seat);
   if (seat.role === "owner" && !(await hasOwner(ctx, seat.workspaceId))) {
     console.error("workspace_without_owner", { workspaceId: seat.workspaceId });
   }
@@ -124,7 +130,7 @@ export const endDeletedSeatsBatch = internalMutation({
         withoutOwner.push(seat.workspaceId);
         continue;
       }
-      if (!dryRun) await endSeat(ctx, seat, account.subject);
+      if (!dryRun) await endDeletedSeat(ctx, seat);
       ended += 1;
     }
     return { ended, withoutOwner, next: accounts.isDone ? null : accounts.continueCursor };

@@ -294,6 +294,18 @@ describe("accounts deleted before their seat ended with them", () => {
     expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "removed", cat: "removed", ann_again: "admin" });
   });
 
+  test("each one that ends gets a line in its own workspace's log, once", async () => {
+    const t = setup();
+    const acme = await company(t, { ann: "owner", cat: "member" });
+    const diner = await company(t, { kim: "owner", lee: "admin" });
+    for (const who of ["cat", "kim", "lee"]) await deletedEarlier(t, who);
+    await cleanup(t);
+    await cleanup(t);
+    const ended = (userId: string, role: Role) => ({ by: "FES AI", kind: "member_removed", userId, name: "Pat Lee", role });
+    expect(await log(t, acme.workspaceId)).toEqual([ended("cat", "member")]);
+    expect(await log(t, diner.workspaceId)).toEqual([ended("kim", "owner"), ended("lee", "admin")]);
+  });
+
   test("a dry run gives the same answer and changes nothing", async () => {
     const t = setup();
     await company(t, { ann: "owner", olga: "owner", cat: "member" });
@@ -301,7 +313,11 @@ describe("accounts deleted before their seat ended with them", () => {
     for (const who of ["olga", "cat", "kim"]) await deletedEarlier(t, who);
     await invite(t, "ann", "cat@acme.test");
     const everything = () =>
-      t.run(async (ctx) => [await ctx.db.query("memberships").collect(), await ctx.db.query("invites").collect()]);
+      t.run(async (ctx) => [
+        await ctx.db.query("memberships").collect(),
+        await ctx.db.query("invites").collect(),
+        await ctx.db.query("workspaceEvents").collect(),
+      ]);
     const before = await everything();
     const answer = await cleanup(t, { dryRun: true });
     expect(await everything()).toEqual(before);
