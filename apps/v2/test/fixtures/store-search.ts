@@ -51,6 +51,7 @@ const searched = (...stores: StoreAnswer[]) =>
 
 export const STORE_SEARCH_FIXTURES: { id: string; label: string; phase: MessagePhase }[] = [
   { id: "stores-searching", label: "Stores: searching", phase: { kind: "fes_products", pending: true } },
+  { id: "stores-ended", label: "Stores: the reply ended before they answered", phase: searched() },
   { id: "stores-results", label: "Stores: products from all three", phase: searched(HOME_DEPOT, LOWES, AMAZON) },
   {
     id: "stores-one-failed",

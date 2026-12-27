@@ -139,7 +139,7 @@ test("a failed save says so, and keeps the text until Try again works", async ({
 
   await openSection(page, "Account");
   await expect(failureElsewhere(page)).toBeVisible();
-  await openSection(page, "General");
+  await openSection(page, "Preferences");
   await expect(box(page)).toHaveValue("I run three restaurants.");
   await expect(failure(page)).toBeVisible();
 

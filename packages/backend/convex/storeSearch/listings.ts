@@ -1,8 +1,11 @@
-import type { Product, Store } from "@whirl/backend/convex/procurement/catalog";
-import { PRODUCT_VENDOR_LABELS } from "@whirl/backend/convex/procurement/productUrl";
-import type { StoreAnswer } from "@whirl/backend/convex/storeSearch/types";
+import type { Product, Store } from "../procurement/catalog";
+import { PRODUCT_VENDOR_LABELS } from "../procurement/productUrl";
+import type { StoreAnswer } from "./types";
 
-/* What the stores answered, as the list and the sentences the card shows. */
+/* What the stores answered, as the list and the sentences the card shows.
+   The assistant reads the same list in the same order, so "the third one"
+   means the same product to both. Only types and labels are imported, so the
+   web app can read this without the backend behind it. */
 
 export type Listing = Product & { store: Store };
 
