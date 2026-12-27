@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 import type { StoreSearchResult } from "../storeSearch/types";
@@ -209,6 +209,47 @@ describe("pressing Search on a waiting card", () => {
     expect(sent).toHaveLength(3);
   });
 
+  test("two tabs pressing at once ask the stores once, and the card keeps the words they were sent", async () => {
+    const t = setup();
+    await seat(t);
+    const id = await waitingChat(t);
+    let second: Promise<unknown> | undefined;
+    const sent = stores(async (store) => {
+      second ??= press(t, id, "Pitco igniter").catch((error: Error) => error.message);
+      await second;
+      return answers(store);
+    });
+    await press(t, id);
+
+    expect(await second).toContain("This search is already running.");
+    expect(sent.map(({ query }) => query)).toEqual(Array(3).fill("Frymaster 8262 thermostat"));
+    expect((await card(t, id)).fes).toMatchObject({
+      input: { term: "Frymaster 8262 thermostat" },
+      output: { status: "searched" },
+    });
+  });
+
+  test("a search that was cut off can be run again after 20 seconds, and can't answer late", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await seat(t);
+    const sent = stores();
+    const output = { status: "waiting" as const, notTyped: ["Frymaster", "8262"], askedAt: Date.now() };
+    const id = await waitingChat(t, {}, { ...WAITING, output });
+    vi.setSystemTime(Date.now() + 19_000);
+    await expect(press(t, id)).rejects.toThrow("This search is already running.");
+    expect(sent).toEqual([]);
+
+    vi.setSystemTime(Date.now() + 1_000);
+    const late = { messageId: id, userId: "ann", waitingFor: WAITING.input.term, askedAt: output.askedAt, term: "late", stores: [] };
+    stores(async (store) => {
+      await expect(t.mutation(internal.storeSearch.card.fill, late)).rejects.toThrow("isn't waiting any more");
+      return answers(store);
+    });
+    await press(t, id);
+    expect((await card(t, id)).fes).toMatchObject({ input: { term: "Frymaster 8262 thermostat" }, output: { status: "searched" } });
+  });
+
   test.each<[string, (t: T, id: Id<"messages">) => Promise<void>]>([
     [
       "the chat is locked",
@@ -233,7 +274,7 @@ describe("pressing Search on a waiting card", () => {
       return answers(store);
     });
     await expect(press(t, id)).rejects.toThrow("This search isn't waiting any more.");
-    expect((await card(t, id)).fes).toEqual(WAITING);
+    expect((await card(t, id)).fes).toEqual({ ...WAITING, output: { ...WAITING.output, askedAt: expect.any(Number) } });
   });
 
   test("with two cards waiting in one reply, only the one pressed runs", async () => {
