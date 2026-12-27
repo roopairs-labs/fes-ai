@@ -29,7 +29,8 @@ function setup() {
 type T = ReturnType<typeof setup>;
 
 /** gus's chat: a first reply that makes two files, a second that makes two
- *  more, and a third that changes the first file. */
+ *  more, one that makes a file and then fails, and a last that changes the
+ *  first file. */
 async function firstChat(t: T): Promise<Id<"threads">> {
   return await t.run(async (ctx) => {
     let at = Date.now() - 60_000;
@@ -89,6 +90,9 @@ async function firstChat(t: T): Promise<Id<"threads">> {
     await say("user", "And a checklist?");
     const second = await say("assistant", "Here you go.");
     await ctx.db.patch(second, { phases: [await document(second, "Checklist"), await page(second, "Timer")] });
+    await say("user", "And a note to the customer?");
+    const failed = await say("assistant", "The model stopped responding.");
+    await ctx.db.patch(failed, { status: "error", phases: [await document(failed, "Half a note")] });
     await say("user", "Make the plan shorter.");
     const third = await say("assistant", "Done.");
     await ctx.db.patch(third, { phases: [{ ...plan, op: "edit", editCount: 1 } as Phase] });
@@ -130,6 +134,11 @@ describe.each(Object.entries(copies))("%s", (_name, copy) => {
   test("lists its files oldest first", async () => {
     const t = setup();
     expect(await filesMenu(t, await copy(t))).toEqual(["Plan", "Checklist", "Chart", "Timer"]);
+  });
+
+  test("leaves out a file that only a failed reply shows", async () => {
+    const t = setup();
+    expect(await filesMenu(t, await copy(t))).not.toContain("Half a note");
   });
 
   test("loses the files of a reply that is rolled back, and no others", async () => {

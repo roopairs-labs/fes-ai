@@ -87,6 +87,7 @@ export function PasswordField({
   minLength,
   autoComplete,
   required,
+  autoFocus,
 }: {
   label: string;
   value: string;
@@ -96,11 +97,12 @@ export function PasswordField({
   minLength?: number;
   autoComplete?: string;
   required?: boolean;
+  autoFocus?: boolean;
 }) {
   const id = useId();
   const ruleId = useId();
   const [show, setShow] = useState(false);
-  const [refused, setRefused] = useState(false);
+  const [refusals, setRefusals] = useState(0);
   const rule = minLength ? `Use at least ${minLength} characters.` : "";
   const tooShort = value !== "" && value.length < (minLength ?? 0);
   const Glyph = show ? IconEyeOff : IconEye;
@@ -121,19 +123,20 @@ export function PasswordField({
           type={show ? "text" : "password"}
           value={value}
           onChange={(e) => {
-            setRefused(false);
+            setRefusals(0);
             onChange(e.target.value);
           }}
           onInvalid={(e) => {
             if (!tooShort) return;
             e.preventDefault();
             e.currentTarget.focus();
-            setRefused(true);
+            setRefusals((count) => count + 1);
           }}
-          aria-invalid={refused}
+          aria-invalid={refusals > 0}
           aria-describedby={rule ? ruleId : undefined}
           autoComplete={autoComplete}
           required={required}
+          autoFocus={autoFocus}
           className={`${INPUT} pr-1`}
         />
         <button
@@ -148,9 +151,13 @@ export function PasswordField({
       {rule && (
         <div id={ruleId} className="text-xs">
           <p role="alert" className="text-destructive">
-            {refused && `Too short. ${rule}`}
+            {/* Every second refusal ends in a space nobody sees. Without a
+                change to the words, a screen reader stays silent. */}
+            {refusals > 0 && (
+              <span key={refusals}>{`Too short. ${rule}${refusals % 2 ? "" : "\u00A0"}`}</span>
+            )}
           </p>
-          {!refused && <p className="text-muted-foreground">{rule}</p>}
+          {refusals === 0 && <p className="text-muted-foreground">{rule}</p>}
         </div>
       )}
     </Labelled>
@@ -162,7 +169,7 @@ export function CodeField({
   value,
   onChange,
   describedBy,
-  placeholder,
+  backup,
   autoFocus,
   required,
 }: {
@@ -171,8 +178,9 @@ export function CodeField({
   onChange: (value: string) => void;
   /** Id of the text that says where the code comes from. */
   describedBy: string;
-  /** What a code looks like, never what the field is. */
-  placeholder?: string;
+  /** One of the person's saved backup codes. Those can hold letters, which a
+   *  phone's number pad can't type. */
+  backup?: boolean;
   autoFocus?: boolean;
   required?: boolean;
 }) {
@@ -182,12 +190,13 @@ export function CodeField({
       <input
         id={id}
         type="text"
-        inputMode="numeric"
+        inputMode={backup ? "text" : "numeric"}
+        autoCapitalize="none"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-describedby={describedBy}
-        placeholder={placeholder}
-        autoComplete="one-time-code"
+        placeholder={backup ? undefined : "123456"}
+        autoComplete={backup ? "off" : "one-time-code"}
         autoFocus={autoFocus}
         required={required}
         className="h-11 w-full rounded-lg text-center text-lg font-medium tracking-[0.4em] tabular-nums ring-1 ring-border transition-shadow outline-none placeholder:text-base placeholder:font-normal placeholder:tracking-[0.2em] placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"

@@ -27,7 +27,7 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 ## What a server has to support
 
 - Streamable HTTP: one address that takes a POST and answers with JSON or an event stream. The older transport, with a separate `/sse` address, is not supported.
-- Speed: listing tools or calling one, connecting included, has to finish within 8 seconds.
+- Speed: listing tools or calling one, connecting included, has to finish within 8 seconds. Connect looks for the server's sign-in for at most 8 seconds, and then has 8 more to register FES AI there.
 - Size: one answer can be up to 4 MiB.
 - Redirects are followed within the same site while connecting and listing, and never for a tool call.
 
