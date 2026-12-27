@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 
-import { useToasts } from "./toasts";
+import { dismissToast, useToasts, type Toast } from "./toasts";
 
 /* The tray's uploads from pick to send. The hook runs in a real React root,
    so leaving the page is a real unmount. Convex, the network and image
@@ -93,17 +93,17 @@ afterAll(() => {
 
 type Tray = ReturnType<typeof useAttachments>;
 let tray: Tray;
-let toasts: string[];
+let toasts: Toast[];
 let leave: () => void;
 /** Shows the composer with the files of one question. */
 let ask: (question: string) => void;
-function Composer({ owner, onRender }: { owner: string; onRender: (tray: Tray, toasts: string[]) => void }) {
-  onRender(useAttachments({ owner }), useToasts().map((toast) => toast.message));
+function Composer({ owner, onRender }: { owner: string; onRender: (tray: Tray, toasts: Toast[]) => void }) {
+  onRender(useAttachments({ owner }), useToasts());
   return null;
 }
 function openComposer() {
   const root = createRoot(inert(1, { ownerDocument: page, tagName: "DIV" }) as never);
-  const onRender = (nextTray: Tray, nextToasts: string[]) => {
+  const onRender = (nextTray: Tray, nextToasts: Toast[]) => {
     tray = nextTray;
     toasts = nextToasts;
   };
@@ -119,6 +119,7 @@ const attach = async (...files: File[]) => {
 };
 const chip = (name: string) => tray.drafts.find((draft) => draft.name === name);
 const inTray = () => tray.drafts.map((draft) => draft.name);
+const outcome = (send: Promise<unknown>) => send.then(() => "sent", () => "held");
 const ids = (files: { storageId: string }[]) => files.map((file) => file.storageId);
 const note = (name: string) => new File(["compressor log"], name, { type: "text/plain" });
 const pdf = new File(["%PDF"], "manual.pdf", { type: "application/pdf" });
@@ -132,7 +133,10 @@ beforeEach(() => {
   openImage = async () => ({ width: 1, height: 1, close() {} });
   openComposer();
 });
-afterEach(() => leave());
+afterEach(() => {
+  act(() => toasts.forEach(({ id }) => dismissToast(id)));
+  leave();
+});
 
 describe("taking a file out of the tray", () => {
   test("stops its upload and leaves the others alone", async () => {
@@ -168,14 +172,21 @@ describe("taking a file out of the tray", () => {
     expect(asked).toBe(0);
   });
 
-  test("while it is being read, lets a waiting send go without it", async () => {
-    readDocument = () => new Promise(() => {});
-    await attach(pdf);
+  test.each([
+    ["is still being read", () => new Promise(() => {})],
+    ["had landed", async () => ({ kind: "text", text: "# Manual" })],
+  ])("calls off a send at once when the file %s", async (_case: string, read: () => Promise<unknown>) => {
+    readDocument = read;
+    await attach(pdf, note("one.txt"));
     await act(async () => UploadRequest.sent["manual.pdf"].answer(200, { storageId: "s1" }));
-    expect(chip("manual.pdf")?.status).toBe("reading");
-    const sending = tray.resolve();
+    const sending = outcome(tray.resolve());
     act(() => tray.remove(chip("manual.pdf")!.id));
-    expect(await sending).toEqual([]);
+    expect(await sending).toBe("held");
+    expect(toasts).toEqual([]);
+
+    const again = tray.resolve();
+    UploadRequest.sent["one.txt"].answer(200, { storageId: "s2" });
+    expect(ids(await again)).toEqual(["s2"]);
   });
 });
 
@@ -199,14 +210,6 @@ describe("after Send", () => {
     expect(UploadRequest.sent["two.txt"].state).toBe("open");
   });
 
-  test("a file taken out meanwhile stays out, even one that had landed", async () => {
-    await attach(note("one.txt"), note("two.txt"));
-    await act(async () => UploadRequest.sent["one.txt"].answer(200, { storageId: "s1" }));
-    const sending = tray.resolve();
-    act(() => tray.remove(chip("one.txt")!.id));
-    UploadRequest.sent["two.txt"].answer(200, { storageId: "s2" });
-    expect(ids(await sending)).toEqual(["s2"]);
-  });
 });
 
 describe("leaving the page", () => {
@@ -280,16 +283,28 @@ describe("a file that doesn't upload", () => {
     expect(chip("plate.png")).toMatchObject({ status: "error", error: sentence });
   });
 
-  test("holds a send that was waiting for it, and says so", async () => {
+  test("holds a waiting send at once, and the send after it is replaced gets everything", async () => {
     await attach(note("one.txt"), note("two.txt"));
-    const sending = tray.resolve().then(() => "sent", () => "held");
-    await act(async () => {
-      UploadRequest.sent["one.txt"].answer(200, { storageId: "s1" });
-      UploadRequest.sent["two.txt"].answer(500);
-    });
+    const sending = outcome(tray.resolve());
+    await act(async () => UploadRequest.sent["two.txt"].answer(500));
     expect(await sending).toBe("held");
     await settle();
-    expect(tray.drafts.map((draft) => draft.status)).toEqual(["ready", "error"]);
-    expect(toasts).toContain("That didn't send. A file didn't upload.");
+    expect(toasts.map(({ message }) => message)).toEqual(["That didn't send. A file didn't upload."]);
+    expect(chip("two.txt")?.status).toBe("error");
+
+    act(() => tray.remove(chip("two.txt")!.id));
+    await attach(note("two.txt"));
+    const again = tray.resolve();
+    UploadRequest.sent["one.txt"].answer(200, { storageId: "s1" });
+    UploadRequest.sent["two.txt"].answer(200, { storageId: "s2" });
+    expect(ids(await again)).toEqual(["s1", "s2"]);
+  });
+
+  test("still holds every send until it is taken out", async () => {
+    await attach(note("one.txt"));
+    await act(async () => UploadRequest.sent["one.txt"].answer(500));
+    expect(await outcome(tray.resolve())).toBe("held");
+    act(() => tray.remove(chip("one.txt")!.id));
+    expect(await tray.resolve()).toEqual([]);
   });
 });

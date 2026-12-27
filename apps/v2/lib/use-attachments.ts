@@ -38,13 +38,16 @@ export type AttachmentDraft = {
   upload?: AttachmentUpload;
 };
 
-/** A tray file's way to storage: what it becomes, how to stop it, and whether
- *  a send is waiting on it. */
+/** A tray file's way to storage: what it becomes, how to stop it, and, while a
+ *  send is waiting on it, how to call that send off. */
 type Upload = {
   result: Promise<AttachmentUpload>;
   controller: AbortController;
-  sending: boolean;
+  holdSend?: (reason: unknown) => void;
 };
+
+/** Why a send was called off when its files changed under it. */
+const TAKEN_OUT = new Error("An attachment was taken out.");
 
 /** `work`, or a rejection the moment `signal` aborts. Some stages (reading a
  *  document) can't be cancelled, and nobody should wait for them. */
@@ -138,7 +141,7 @@ export function useAttachments({
               }),
           signal,
         );
-        uploadsRef.current.set(id, { result, controller, sending: false });
+        uploadsRef.current.set(id, { result, controller });
         result.then(
           /* Compression can shrink and rename an image — keep the chip
              honest about what will actually send. */
@@ -164,11 +167,14 @@ export function useAttachments({
     [commit, patch, direct, generateUploadUrl, convertDocument],
   );
 
-  /* Nothing can send a file that left the tray, so its upload stops too. */
+  /* Nothing can send a file that left the tray, so its upload stops too, and
+     a send that was waiting on it doesn't go. */
   const drop = useCallback(
     (leaves: (draft: AttachmentDraft) => boolean) => {
       for (const { id, previewUrl } of draftsRef.current.filter(leaves)) {
-        uploadsRef.current.get(id)?.controller.abort();
+        const upload = uploadsRef.current.get(id);
+        upload?.holdSend?.(TAKEN_OUT);
+        upload?.controller.abort();
         uploadsRef.current.delete(id);
         if (previewUrl) URL.revokeObjectURL(previewUrl);
       }
@@ -193,32 +199,31 @@ export function useAttachments({
   /* The composer, or what the files were for, is going away. Uploads a send
      is waiting on belong to that message now and carry on. */
   const leave = useCallback(() => {
-    for (const [id, { sending }] of uploadsRef.current) {
-      if (sending) uploadsRef.current.delete(id);
+    for (const [id, { holdSend }] of uploadsRef.current) {
+      if (holdSend) uploadsRef.current.delete(id);
     }
     drop(() => true);
   }, [drop]);
   useEffect(() => leave, [leave, owner]);
 
-  /** Waits for the files in the tray right now and hands them over in order.
-   * One that failed holds the send: it stays on screen with its reason, and
-   * no message leaves without it. One taken out meanwhile is left out. */
+  /** The files in the tray right now, in order, once every one has landed. A
+   * message goes with exactly these or not at all: one that fails, or is
+   * taken out, holds the send right away. */
   const resolve = useCallback(async (): Promise<AttachmentUpload[]> => {
-    const sending = [...uploadsRef.current.values()];
-    for (const upload of sending) upload.sending = true;
-    const settled = await Promise.allSettled(
-      sending.map(({ result }) => result),
-    );
-    const kept = settled.filter(
-      (_, index) => !sending[index].controller.signal.aborted,
-    );
-    if (kept.some(({ status }) => status === "rejected")) {
-      showToast("That didn't send. A file didn't upload.");
-      throw new Error("An attachment didn't upload.");
+    const uploads = [...uploadsRef.current.values()];
+    try {
+      return await new Promise<AttachmentUpload[]>((send, holdSend) => {
+        for (const upload of uploads) upload.holdSend = holdSend;
+        Promise.all(uploads.map(({ result }) => result)).then(send, holdSend);
+      });
+    } catch (reason) {
+      if (reason !== TAKEN_OUT) {
+        showToast("That didn't send. A file didn't upload.");
+      }
+      throw reason;
+    } finally {
+      for (const upload of uploads) upload.holdSend = undefined;
     }
-    return kept.flatMap((file) =>
-      file.status === "fulfilled" ? [file.value] : [],
-    );
   }, []);
 
   return { drafts, addFiles, remove, clear, resolve };
