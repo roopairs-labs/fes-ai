@@ -470,7 +470,10 @@ export const getRequestForStream = internalQuery({
           ...assistantHistoryEvents(message, { shareLinks, runNow: approvalContinuation ?? null }),
         );
         const prose = message.content.trim();
-        if (prose) modelMessages.push({ role: "assistant", content: prose });
+        // A failed reply's text is our error, not something the model said.
+        if (prose && message.status !== "error") {
+          modelMessages.push({ role: "assistant", content: prose });
+        }
         continue;
       }
       pushUserContent(
