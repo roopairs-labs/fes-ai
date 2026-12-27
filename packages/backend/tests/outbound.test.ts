@@ -104,16 +104,20 @@ describe("the time limit", () => {
   /* In Convex's runtime a second abort() is not the no-op it is everywhere
      else. It throws outside any try block and ends the whole action, so the
      person gets a server error in place of the timeout message. */
-  test("the signal is aborted once at the limit, and not at all before it", async () => {
+  test("the signal is aborted once, at the limit or when the call is over, and not before", async () => {
     const abort = spyOn(AbortController.prototype, "abort");
     try {
-      await finish(callOutbound("Vendor", async () => "answer", { timeoutMs: LIMIT }));
+      const end = await finish(
+        callOutbound("Vendor", (signal) => after(LIMIT - 10, () => signal.aborted), { timeoutMs: LIMIT }),
+      );
+      expect(end.value).toBe(false);
+      expect(abort).toHaveBeenCalledTimes(1);
       await finish(
         callOutbound("Vendor", () => Promise.reject(new Error("dropped")), { timeoutMs: LIMIT }),
       );
-      expect(abort).toHaveBeenCalledTimes(0);
+      expect(abort).toHaveBeenCalledTimes(2);
       await finish(callOutbound("Vendor", never, { timeoutMs: LIMIT, retryIf: () => true }));
-      expect(abort).toHaveBeenCalledTimes(1);
+      expect(abort).toHaveBeenCalledTimes(3);
     } finally {
       abort.mockRestore();
     }
@@ -328,7 +332,7 @@ describe("a stop from the caller", () => {
         callOutbound("Vendor", async () => "answer", { timeoutMs: LIMIT, signal: caller.signal }),
       );
       caller.abort();
-      expect(abort).toHaveBeenCalledTimes(1); // The caller's own.
+      expect(abort).toHaveBeenCalledTimes(2); // The end of the call, and the caller's own.
     } finally {
       abort.mockRestore();
     }
