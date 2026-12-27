@@ -58,18 +58,8 @@ import {
   UPLOAD_GATE,
   USAGE_GATE,
 } from "./billing";
-import {
-  captureAiGeneration,
-  captureServerEvent,
-} from "../posthog";
-// The chat's `streamText`/`generateText` come from the Braintrust wrapper rather
-// than straight from `ai`: same functions, plus trace + tool-span capture. With
-// no API key configured they *are* the plain AI SDK functions.
-import {
-  flushBraintrust,
-  openBraintrustSpan,
-  tracedStreamText,
-} from "../braintrust";
+import { flushBraintrust } from "../braintrust";
+import { turnTelemetry } from "./turnTelemetry";
 import { captureBackendPerformance } from "../performance";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
 import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
@@ -151,7 +141,12 @@ import { FES_TOOLS, isFesToolName } from "../fes/schemas";
 import { createFesTools } from "../fes/tools";
 import { withToolDeadline, withToolDeadlines } from "./toolDeadline";
 import { retryTransient } from "./transient";
-import { providerStreamError, turnErrorMessage } from "./turnErrors";
+import {
+  errorForLog,
+  providerStreamError,
+  turnErrorMessage,
+  turnFailure,
+} from "./turnErrors";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
@@ -172,8 +167,8 @@ import { searchSupermemoryConversations } from "../supermemorySearch";
 import type { ChatHistoryMatch } from "../historySearch";
 import {
   buildAnalyticsInput,
-  capForFinalize,
   estimatePromptContentTokens,
+  finalizeWords,
 } from "./finalize";
 
 // Replayed live 2026-08-09: a warm /v4/profile answers in ~1.4s and a cold
@@ -415,6 +410,14 @@ export async function runAssistantTurn(
   });
   const runMutation = createMutationQueue(ctx);
   timings.mark("requestInfo");
+  const {
+    captureAiGeneration,
+    captureServerEvent,
+    openBraintrustSpan,
+    streamText,
+  } = turnTelemetry(requestInfo.incognito);
+  // Keeps an incognito chat's words out of the server log too.
+  const privacy = { isPrivate: requestInfo.incognito };
 
   const customerId = userId;
   timings.mark("identity");
@@ -446,7 +449,9 @@ export async function runAssistantTurn(
       userId,
       key: openRouterKey,
     });
-    return problem ? modelKeySentinel(problem) : turnErrorMessage(error);
+    return problem
+      ? modelKeySentinel(problem)
+      : turnErrorMessage(error, privacy);
   };
   // Web search is optional: without an Exa key a search turn runs without
   // the web instead of failing over a toggle this deployment can't honor.
@@ -1928,9 +1933,12 @@ export async function runAssistantTurn(
               search: false,
               latencyMs: generationDurationMs,
               cost: billedCost,
-              text: "",
-              latestUserText: capForFinalize(requestInfo.latestUserText),
-              analyticsInput: [{ role: "user", content: prompt }],
+              ...finalizeWords({
+                incognito: requestInfo.incognito,
+                text: "",
+                latestUserText: requestInfo.latestUserText,
+                analyticsInput: [{ role: "user", content: prompt }],
+              }),
               performance: timings.snapshot(),
             },
           );
@@ -2024,7 +2032,7 @@ export async function runAssistantTurn(
             }),
           ]);
           timings.log("error", true);
-          throw error;
+          throw turnFailure(error, privacy);
         }
         return;
       }
@@ -2433,12 +2441,15 @@ export async function runAssistantTurn(
               // 1MB limit, and a long reply on top of a pasted document could
               // blow past it — taking the whole finalize, billing included,
               // down with it.
-              text: capForFinalize(text),
-              latestUserText: capForFinalize(requestInfo.latestUserText),
-              analyticsInput: buildAnalyticsInput(
-                systemPrompt,
-                requestInfo.messages,
-              ),
+              ...finalizeWords({
+                incognito: requestInfo.incognito,
+                text,
+                latestUserText: requestInfo.latestUserText,
+                analyticsInput: buildAnalyticsInput(
+                  systemPrompt,
+                  requestInfo.messages,
+                ),
+              }),
               performance: timings.snapshot(),
             },
           );
@@ -2538,7 +2549,7 @@ export async function runAssistantTurn(
       turn.enter();
 
       try {
-        const result = tracedStreamText({
+        const result = streamText({
           model,
           abortSignal: abortController.signal,
           // No indefinite Thinking: a model or tool that goes silent this
@@ -3394,7 +3405,8 @@ export async function runAssistantTurn(
                   ? part.error.message
                   : String(part.error);
               console.error(
-                `tool call failed (${part.toolName}): ${toolErrorMessage}`,
+                `tool call failed (${part.toolName})`,
+                errorForLog(part.error, privacy),
               );
               // A document/html create whose input broke mid-flight (usually a
               // truncated or malformed JSON body on a very large artifact) is
@@ -3547,6 +3559,7 @@ export async function runAssistantTurn(
               step.toolCalls.flatMap((call) => call?.toolName ?? []),
             ),
             trace: {
+              incognito: requestInfo.incognito,
               userId: customerId,
               assistantId: requestInfo.assistantId,
               threadId: requestInfo.threadId,
@@ -3684,7 +3697,10 @@ export async function runAssistantTurn(
           return;
         }
         if (terminalStatusWritten) {
-          console.error("Post-stream side effect failed", error);
+          console.error(
+            "Post-stream side effect failed",
+            errorForLog(error, privacy),
+          );
           timings.mark("postStreamError");
           const performanceSnapshot = timings.snapshot();
           await bestEffort(
@@ -3717,7 +3733,7 @@ export async function runAssistantTurn(
         timings.mark("error");
         await captureGeneration({ isError: true });
         timings.log("error", true);
-        throw error;
+        throw turnFailure(error, privacy);
       } finally {
         // Completed turn, user stop, provider error — the span closes on all
         // three. Finalize merges the settled cost and token counts into it

@@ -8,6 +8,7 @@ import { Spinner } from "~/components/spinner";
 import { VerifiedBadge } from "~/components/verified-badge";
 import { CONSOLE_EVENTS, useCapture } from "~/lib/analytics";
 import { api, type Skill } from "~/lib/backend";
+import { userErrorMessage } from "~/lib/errors";
 import { useIsAdmin } from "~/lib/use-admin";
 import {
   inputClass,
@@ -143,7 +144,7 @@ function SkillFormPage({ initial }: { initial?: Skill }) {
       }
       void navigate("/skills");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setError(userErrorMessage(e, "Something went wrong."));
       setBusy(false);
     }
   };
