@@ -2,7 +2,7 @@ import { PersistentTextStreaming, type StreamId } from "@convex-dev/persistent-t
 import { v } from "convex/values";
 
 import { components } from "./_generated/api";
-import { internalMutation } from "./_generated/server";
+import { internalMutation, type MutationCtx } from "./_generated/server";
 import { LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { clearCompactionSummary } from "./threadCompaction";
 
@@ -12,18 +12,28 @@ import { clearCompactionSummary } from "./threadCompaction";
 
 const streams = new PersistentTextStreaming(components.persistentTextStreaming);
 
+/** Whether a call can take one more id. Each reads two rows of up to 1 MiB,
+ *  and again when it changes them. A call may read 16 MiB. */
+async function hasRoom(ctx: MutationCtx) {
+  const { bytesRead } = await ctx.meta.getTransactionMetrics();
+  return bytesRead.used < 8 * 1024 * 1024;
+}
+
 /** Deletes the reply streams in `streamIds` that nothing reads any more. A
  *  reply is written through a stream and its row keeps the finished text, so a
  *  stream is only of use to a reply that names it, in a chat that isn't locked.
- *  Safe to repeat. Each delete schedules one function, so pass a few hundred at
- *  most. */
+ *  Safe to repeat. `done` is how many ids it got to. Each delete schedules one
+ *  function, so pass a few hundred at most. */
 export const clearStreams = internalMutation({
   args: { streamIds: v.array(v.string()) },
-  returns: v.object({ deleted: v.number(), kept: v.number() }),
+  returns: v.object({ done: v.number(), deleted: v.number(), kept: v.number() }),
   handler: async (ctx, { streamIds }) => {
+    let done = 0;
     let deleted = 0;
     let kept = 0;
     for (const streamId of streamIds) {
+      if (!(await hasRoom(ctx))) break;
+      done += 1;
       const reply = await ctx.db
         .query("messages")
         .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
@@ -42,18 +52,21 @@ export const clearStreams = internalMutation({
         // Already gone.
       }
     }
-    return { deleted, kept };
+    return { done, deleted, kept };
   },
 });
 
 /** Gives chats locked by older code the name and summary fields `lockThread`
- *  leaves today. Safe to repeat. Returns how many of `threadIds` are locked. */
+ *  leaves today. Safe to repeat. `done` is how many ids it got to. */
 export const resetLockedChats = internalMutation({
   args: { threadIds: v.array(v.id("threads")) },
-  returns: v.number(),
+  returns: v.object({ done: v.number(), reset: v.number() }),
   handler: async (ctx, { threadIds }) => {
+    let done = 0;
     let reset = 0;
     for (const threadId of threadIds) {
+      if (!(await hasRoom(ctx))) break;
+      done += 1;
       if (!(await ctx.db.get(threadId))?.lock) continue;
       await ctx.db.patch(threadId, {
         title: LOCKED_THREAD_TITLE,
@@ -66,6 +79,6 @@ export const resetLockedChats = internalMutation({
       await clearCompactionSummary(ctx, threadId);
       reset += 1;
     }
-    return reset;
+    return { done, reset };
   },
 });

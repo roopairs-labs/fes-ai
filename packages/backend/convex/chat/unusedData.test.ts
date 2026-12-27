@@ -25,7 +25,7 @@ const LOCK = {
 };
 
 function setup() {
-  const t = convexTest(schema, modules);
+  const t = convexTest({ schema, modules, transactionLimits: true });
   streaming.register(t);
   return t;
 }
@@ -38,7 +38,7 @@ const stream = (t: T, { final = true } = {}) =>
     return streamId;
   });
 
-const reply = (t: T, streamId: StreamId, { locked = false } = {}) =>
+const reply = (t: T, streamId: StreamId, { locked = false, content = "" } = {}) =>
   t.run(async (ctx) => {
     const threadId = await ctx.db.insert("threads", {
       userId: "ann",
@@ -51,7 +51,7 @@ const reply = (t: T, streamId: StreamId, { locked = false } = {}) =>
       threadId,
       userId: "ann",
       role: "assistant",
-      content: locked ? SEALED : REPLY,
+      content: content || (locked ? SEALED : REPLY),
       ...(locked ? { sealed: true } : {}),
       status: "complete",
       streamId,
@@ -83,7 +83,7 @@ describe("clearing old reply streams", () => {
     const messageId = await reply(t, streamId, { locked: true });
     const before = await t.run((ctx) => ctx.db.get(messageId));
 
-    expect(await clear(t, [streamId])).toEqual({ deleted: 1, kept: 0 });
+    expect(await clear(t, [streamId])).toEqual({ done: 1, deleted: 1, kept: 0 });
 
     await expect(read(t, streamId)).rejects.toThrow("Stream not found");
     const { streamId: _, ...rest } = before!;
@@ -94,7 +94,7 @@ describe("clearing old reply streams", () => {
     const t = setup();
     const streamId = await stream(t);
 
-    expect(await clear(t, [streamId])).toEqual({ deleted: 1, kept: 0 });
+    expect(await clear(t, [streamId])).toEqual({ done: 1, deleted: 1, kept: 0 });
 
     await expect(read(t, streamId)).rejects.toThrow("Stream not found");
   });
@@ -104,7 +104,7 @@ describe("clearing old reply streams", () => {
     const [open, old] = [await stream(t), await stream(t)];
     const messageId = await reply(t, open);
 
-    expect(await clear(t, [open, old])).toEqual({ deleted: 1, kept: 1 });
+    expect(await clear(t, [open, old])).toEqual({ done: 2, deleted: 1, kept: 1 });
 
     expect(await read(t, open)).toEqual({ text: REPLY, status: "done" });
     expect((await t.run((ctx) => ctx.db.get(messageId)))?.streamId).toBe(open);
@@ -114,7 +114,7 @@ describe("clearing old reply streams", () => {
     const t = setup();
     const streamId = await stream(t, { final: false });
 
-    expect(await clear(t, [streamId])).toEqual({ deleted: 0, kept: 1 });
+    expect(await clear(t, [streamId])).toEqual({ done: 1, deleted: 0, kept: 1 });
 
     expect(await read(t, streamId)).toEqual({ text: REPLY, status: "streaming" });
   });
@@ -125,7 +125,28 @@ describe("clearing old reply streams", () => {
     await reply(t, streamId, { locked: true });
     await clear(t, [streamId]);
 
-    expect(await clear(t, [streamId])).toEqual({ deleted: 0, kept: 0 });
+    expect(await clear(t, [streamId])).toEqual({ done: 1, deleted: 0, kept: 0 });
+  });
+
+  test("long replies take more than one call, and none is left", async () => {
+    const t = setup();
+    const streamIds: StreamId[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      const streamId = await stream(t);
+      await reply(t, streamId, { locked: true, content: "c".repeat(900_000) });
+      streamIds.push(streamId);
+    }
+
+    let deleted = 0;
+    let calls = 0;
+    for (let left = streamIds; left.length > 0; calls += 1) {
+      const result = await clear(t, left);
+      left = left.slice(result.done);
+      deleted += result.deleted;
+    }
+
+    expect(deleted).toBe(20);
+    expect(calls).toBeGreaterThan(1);
   });
 });
 
@@ -185,7 +206,7 @@ describe("resetting locked chats", () => {
     expect(locked).toMatchObject({ row: { title: LOCKED_THREAD_TITLE, lockedTitle: SEALED }, summaries: [] });
     await save(t, target, { onChatRow });
 
-    expect(await reset(t, target)).toBe(1);
+    expect(await reset(t, target)).toEqual({ done: 1, reset: 1 });
 
     expect(await stored(t, target)).toEqual(locked);
   });
@@ -196,7 +217,7 @@ describe("resetting locked chats", () => {
     await save(t, target);
     const before = await stored(t, target);
 
-    expect(await reset(t, target)).toBe(0);
+    expect(await reset(t, target)).toEqual({ done: 1, reset: 0 });
 
     expect(await stored(t, target)).toEqual(before);
   });

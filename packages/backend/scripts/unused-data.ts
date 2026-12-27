@@ -24,10 +24,8 @@ if (clear !== null && clear !== "locked" && clear !== "all") {
   process.exit(2);
 }
 
-/** Ids one call takes. It reads each reply's whole row, and may read 16 MiB. */
-const BATCH = 50;
-const batches = (ids: string[]) =>
-  Array.from({ length: Math.ceil(ids.length / BATCH) }, (_, n) => ids.slice(n * BATCH, (n + 1) * BATCH));
+/** Most ids one call is given. It says how many it got to. */
+const BATCH = 200;
 
 async function convexRun<T>(...args: string[]): Promise<T> {
   const run = Bun.spawn(["bunx", "convex", "run", ...flags, ...args], {
@@ -105,16 +103,27 @@ if (clear) {
 
   let deleted = 0;
   let kept = 0;
-  for (const streamIds of batches(clear === "all" ? [...inLockedChats, ...unnamed] : inLockedChats)) {
-    const result = await convexRun<{ deleted: number; kept: number }>("unusedData:clearStreams", JSON.stringify({ streamIds }));
+  let old = clear === "all" ? [...inLockedChats, ...unnamed] : inLockedChats;
+  while (old.length > 0) {
+    const result = await convexRun<{ done: number; deleted: number; kept: number }>(
+      "unusedData:clearStreams",
+      JSON.stringify({ streamIds: old.slice(0, BATCH) }),
+    );
+    old = old.slice(result.done);
     deleted += result.deleted;
     kept += result.kept;
   }
   console.log(`Deleted ${deleted} reply streams. Kept ${kept} that are in use or still being written.`);
 
   let reset = 0;
-  for (const threadIds of batches(lockedChats.filter((chat) => chat.name || chat.summary).map((chat) => chat.id))) {
-    reset += await convexRun<number>("unusedData:resetLockedChats", JSON.stringify({ threadIds }));
+  let chats = lockedChats.filter((chat) => chat.name || chat.summary).map((chat) => chat.id);
+  while (chats.length > 0) {
+    const result = await convexRun<{ done: number; reset: number }>(
+      "unusedData:resetLockedChats",
+      JSON.stringify({ threadIds: chats.slice(0, BATCH) }),
+    );
+    chats = chats.slice(result.done);
+    reset += result.reset;
   }
   console.log(`Reset the name and summary of ${reset} locked chats.`);
 }
