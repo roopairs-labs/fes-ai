@@ -278,15 +278,24 @@ export const applyHtmlEdits = internalMutation({
   args: {
     htmlId: v.id("htmlArtifacts"),
     userId: v.string(),
+    // The chat the turn runs in, from the turn itself, never from the model.
+    // Optional only for a reply that was already running when this shipped:
+    // its call names no chat, so it is refused rather than failing validation.
+    threadId: v.optional(v.id("threads")),
     edits: v.array(findReplaceEditValidator),
   },
-  handler: async (ctx, { htmlId, userId, edits }) => {
+  handler: async (ctx, { htmlId, userId, threadId, edits }) => {
     const row = await ctx.db.get(htmlId);
-    if (!row || row.userId !== userId || !(await liveParentThread(ctx, row.threadId, userId))) {
+    if (
+      !row ||
+      row.userId !== userId ||
+      row.threadId !== threadId ||
+      !(await liveParentThread(ctx, row.threadId, userId))
+    ) {
       return {
         ok: false as const,
         applied: 0,
-        failed: [{ find: "", reason: "artifact not found" }],
+        failed: [{ find: "", reason: "artifact not found in this chat" }],
         title: "",
         content: "",
         kind: "inline" as const,
