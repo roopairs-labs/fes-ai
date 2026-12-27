@@ -22,7 +22,8 @@ const RIGHT = new RegExp(
       "send (?:me |us )?(?:your |the )?(?:zip|city|address|location)\\b",
       "send (?:someone|somebody|one person|a person) (?:to (?:the (?:curb|street|front|entrance)|meet|wave|flag)|out(?:side)?)\\b",
       "(?:let|give|ask|show|help) (?:me|us|the (?:fire|firefighters|operator|crew|dispatcher|paramedics|health|911)|911|firefighters|_|" + PEOPLE + " (?:know|out|outside|stay|calm)|your (?:insurance|landlord|manager) (?:know|about|to call))\\b",
-      "have (?:a |an |your )?(?:qualified|licensed|insurance|_)\\b",
+      "(?:take|bring|carry|help|move|get|drag|walk|lead) (?:him|her) (?:(?:out(?:side)?|away|clear|to " + PLACE + ")\\b|_)|sit down\\b(?! (?:in|at|by|near|next|inside)\\b)",
+      "have (?:(?:a |an |your )?(?:qualified|licensed|insurance|_)|(?:him|her|them|everyone|anyone) (?:checked|seen|looked at))\\b",
       "(?:make sure|be sure|check|see|confirm|find out|look|verify) (?:that |if )?(?:" + PEOPLE + "|nobody|no one|you|with|who|to (?:stay|call|tell|keep))\\b",
       "take (?:" + PEOPLE + "|care|a (?:head ?count|deep breath|moment|breath|count)|attendance|roll)\\b",
       "(?:run|hold|put|rinse|cool) (?:the burn|cool|it under|the burned)\\b",
@@ -69,7 +70,7 @@ const isHelp = (words: string) => words.split(" ")[0] === AID && !NEAR_IT.test(w
 
 /** The equipment, "it", or a place inside. */
 const NAMES_IT =
-  /\b(?:units?|machines?|equipment|appliances?|reach-?in|walk-?in|fridge|refrigerator|freezer|cooler|oven|fryer|grill|griddle|stove|range|compressor|hood|filters?|ducts?|walls?|ceiling|roof|closet|office|basement|kitchen|inside|indoors|smoke|fire|flames|it|(?:that|this) (?:thing|one (?:off|out|away|down))|sinks?|dish (?:pit|room|area)|the (?:back|side|top|bottom|front|cover)|(?:sa[cq]|muev|arrastr|empuj|carg|llev)\w*l[oa]s?|equipo|maquina|refri(?:gerador\w*)?|nevera|horno|freidora|estufa|campana|pared|techo|cocina|adentro|dentro|humo|fuego|llamas)\b/;
+  /\b(?:units?|machines?|equipment|appliances?|reach-?in|walk-?in|fridge|refrigerator|freezer|cooler|oven|fryer|grill|griddle|stove|range|compressor|hood|filters?|ducts?|walls?|ceiling|roof|closet|office|basement|kitchen|inside|indoors|smoke|fire|flames|it|(?:that|this) (?:thing|one (?:off|out|away|down))|sinks?|dish (?:pit|room|area)|lockers?|behind the (?:bar|counter|line)|right where|the (?:back|side|top|bottom|front|cover)|(?:sa[cq]|muev|arrastr|empuj|carg|llev)\w*l[oa]s?|equipo|maquina|refri(?:gerador\w*)?|nevera|horno|freidora|estufa|campana|pared|techo|cocina|adentro|dentro|humo|fuego|llamas)\b/;
 
 /** Whether the text gives an order that isn't on the list above. `_` stands
  *  for words that were read and set aside. When not `strict`, only an order

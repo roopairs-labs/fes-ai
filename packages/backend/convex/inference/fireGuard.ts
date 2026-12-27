@@ -35,7 +35,7 @@ const REPLY = {
   },
 };
 
-const SPANISH = /[\u00bf\u00a1\u00f1]|\b(?:el|la|los|las|de|del|que|hay|en|un|una|mi|y|al|se|esta|está|sale|humo|fuego|incendio|llamas|cocina)\b/giu;
+const SPANISH = /[\u00bf\u00a1\u00f1]|\b(?:el|la|los|las|de|del|que|hay|en|un|una|mi|y|al|se|esta|está|sale|humo|fuego|incendio|llamas|cocina|freidora|horno|estufa|parrilla|campana|grasa|aceite|sigue|ya|anda[ns]?|estuv\w+)\b/giu;
 const ENGLISH = /\b(?:the|is|are|a|an|of|to|and|from|my|in|on|it|i|we|you|there|theres|smoke|fire|do|what|out|kitchen)\b/gi;
 const count = (text: string, words: RegExp) => text.match(words)?.length ?? 0;
 
@@ -170,6 +170,8 @@ export function createFireGuard(said: readonly string[], { silent = false }: { s
     const sends = beforeIsNot ? sendsSomeone(joined, level) : sendsSomeone(alone, level) || (joined !== alone && sendsSomeone(joined, level));
     if (INTRODUCES.test(line.split("\n").at(-1) ?? "")) intro = line;
     before = sends || /[.!?\u2026:][*_"'\u2019\u201d)\]\s]*$/.test(line) ? "" : item.trim();
+    // Oil that smokes has its own answer, until the reply sends everyone out.
+    if (topic === "cooking" && ordersOut(sentence)) topic = "maybe";
     return sends ? replace(sentence) : show(piece);
   };
 

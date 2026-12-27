@@ -239,11 +239,11 @@ describe("approval consumption", () => {
       tool: "create_work_order",
       arguments: ARGS,
     };
-    const approvalId = await t.mutation(internal.agentApprovals.requestApproval, {
+    const approvalId = (await t.mutation(internal.agentApprovals.requestApproval, {
       ...action,
       integration: "Work Orders",
       assistantId: ids.assistantId,
-    });
+    })) as Id<"agentApprovals">;
     await t.withIdentity(BOB).mutation(api.agentApprovals.decideApproval, {
       approvalId,
       decision: "approved",

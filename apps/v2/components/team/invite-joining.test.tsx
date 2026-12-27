@@ -47,13 +47,16 @@ mock.module("convex/react", () => ({
 }));
 const clerk = { ...(await import("@clerk/nextjs")) };
 const clerkInTests = {
-  signOut: (options: unknown) => {
-    asked.push(["signOut", options]);
-    return signOut();
+  signOut: async (leave: () => unknown) => {
+    asked.push(["signOut"]);
+    await signOut();
+    await leave();
   },
 };
 mock.module("@clerk/nextjs", () => ({
   ...clerk,
+  useAuth: () =>
+    active ? { isLoaded: user !== undefined, isSignedIn: !!user, userId: user && user.id } : clerk.useAuth(),
   useClerk: () => (active ? clerkInTests : clerk.useClerk()),
   useUser: () => (active ? { isLoaded: user !== undefined, isSignedIn: user === undefined ? undefined : !!user, user } : clerk.useUser()),
 }));
@@ -89,6 +92,7 @@ mock.module("@/components/ui/button", () => ({
 }));
 
 const { InviteAccept } = await import("./invite-accept");
+const { OnePersonPerPage } = await import("@/components/one-person-per-page");
 
 const invite = (viewer: InvitePreview["viewer"], over: Partial<InvitePreview> = {}): InvitePreview => ({
   workspaceName: "Acme Kitchens",
@@ -272,7 +276,9 @@ describe("waiting for the server to hear about their email", () => {
 
 describe("switching accounts", () => {
   test("a sign-out that fails says they're still signed in, and Retry tries it again", async () => {
-    await open({ user: DEE, preview: invite("other", { email: "sam@acme.test" }) });
+    const world = { user: DEE, preview: invite("other", { email: "sam@acme.test" }) };
+    page = await mountInTest(<OnePersonPerPage>{become(world)}</OnePersonPerPage>);
+    Object.assign(location, { replace: (to: string) => void asked.push(["open", to]) });
     /* Clerk takes the person off the page before it knows. */
     signOut = async () => {
       user = undefined;
@@ -285,8 +291,7 @@ describe("switching accounts", () => {
     signOut = async () => {};
     await press("Retry");
     expect(page.text()).not.toContain("Couldn't sign you out");
-    const back = ["signOut", { redirectUrl: "/invite/tok" }];
-    expect(asked).toEqual([back, back]);
+    expect(asked).toEqual([["signOut"], ["signOut"], ["open", "/invite/tok"]]);
   });
 
   test("what went wrong for one account isn't held against the next", async () => {

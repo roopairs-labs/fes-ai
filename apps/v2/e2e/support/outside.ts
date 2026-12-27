@@ -26,6 +26,9 @@ import { answerWeather } from "./weather";
 
 type Answer = (request: Request) => Response | Promise<Response>;
 
+/** Everyone a test has made, by address, for the sign-in form. */
+const people = new Map<string, Awaited<ReturnType<typeof createPerson>>>();
+
 const SITES: Record<string, Answer> = {
   [CLERK_HOST]: answerClerk,
   "api.open-meteo.com": answerWeather,
@@ -95,8 +98,15 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return new Response(clerkScript(), { headers: { "Content-Type": "text/javascript" } });
     case "GET /token":
       return new Response(sessionToken(url.searchParams.get("user") ?? ""));
-    case "POST /people":
-      return Response.json(await createPerson(await request.json()));
+    case "GET /people": {
+      const person = people.get(url.searchParams.get("email") ?? "");
+      return person ? Response.json(person) : new Response("Nobody has this address.", { status: 404 });
+    }
+    case "POST /people": {
+      const person = await createPerson(await request.json());
+      people.set(person.email, person);
+      return Response.json(person);
+    }
     case "DELETE /people":
       await deleteAccount(url.searchParams.get("id") ?? "");
       return new Response(null, { status: 204 });
