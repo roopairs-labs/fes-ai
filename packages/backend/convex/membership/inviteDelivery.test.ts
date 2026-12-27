@@ -16,6 +16,7 @@ import {
   linkIn,
   listed,
   mail,
+  me,
   mirror,
   oldInvite,
   pass,
@@ -146,6 +147,22 @@ describe("what the row says about its email", () => {
     expect(await deliveryOf(t, inviteId)).toEqual({ state: "sending" });
   });
 
+  test("one that waited out the minute still gets its two minutes", async () => {
+    const t = setup();
+    await seedAcme(t);
+    const { inviteId: cancelled } = await invite(t, "bob");
+    await pass(t);
+    await revoke(t, "bob", cancelled);
+    holdAnswer();
+    const { inviteId } = await invite(t, "bob");
+    await start(RESEND_WAIT_MS);
+    expect(mail.outbox).toHaveLength(2);
+    await start(90_000);
+    expect(await deliveryOf(t, inviteId)).toEqual({ state: "sending" });
+    await start(30_000);
+    expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "failed", reason: "unconfirmed" });
+  });
+
   test("a renewed invite no longer says sent when nothing went out this time", async () => {
     const t = setup();
     await seedAcme(t);
@@ -271,14 +288,17 @@ describe("whose name and address go into the email", () => {
     expect(JSON.stringify(mail.outbox)).not.toContain("david@roopairs.test");
   });
 
-  test("the seat's name when Clerk has none, with the address they use now", async () => {
+  test("the seat's name when Clerk has none, as on the invite page, with the address they use now", async () => {
     const t = setup();
     const { seats } = await seedAcme(t);
     await t.run((ctx) => ctx.db.patch(seats.bob!, { name: "Bob Seat" }));
     await mirror(t, "bob", "bob@new.test");
-    await invite(t, "bob");
+    await mirror(t, "dee", "dee@acme.test");
+    const { token } = await invite(t, "bob");
     await pass(t);
     expect(mail.outbox[0]!.text).toContain("Bob Seat (bob@new.test) invited you");
+    expect(await preview(t, token)).toMatchObject({ inviterName: "Bob Seat" });
+    expect(await me(t, "dee")).toMatchObject({ invites: [{ inviterName: "Bob Seat" }] });
   });
 
   test("long names are cut, and no field can add markup", () => {

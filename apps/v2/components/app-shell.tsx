@@ -270,7 +270,7 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
     const title = awayFace === "settings"
       ? SECTION_TITLES[section]
       : awayFace === "history"
-        ? "Chats"
+        ? "History"
         : awayFace
           ? AWAY_LABELS[awayFace]
           : activeThread

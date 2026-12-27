@@ -98,14 +98,37 @@ export function conflictForModel(check: Extract<PlaceCheck, { conflict: true }>)
   ].join("\n");
 }
 
-function parsePlace(place: string): { city: string; state: string | null } {
-  const [cityPart, statePart] = place.split(",").map((part) => part.trim());
-  const raw = (statePart ?? "").replace(/\s+\d{5}(-\d{4})?$/, "").trim();
-  const state = raw.length === 2 ? raw.toUpperCase() : abbreviation(raw);
-  return { city: cityPart ?? "", state: state && STATES[state] ? state : null };
+/** How close two "City, ST" names read without a map: 0 is the same city, 1 the
+ *  same state, 2 neither. */
+export function placeGap(from: string, to: string): 0 | 1 | 2 {
+  const [here, there] = [parsePlace(from), parsePlace(to)];
+  const sameState = here.state === there.state;
+  if (here.city.toLowerCase() === there.city.toLowerCase() && (sameState || !here.state)) return 0;
+  return here.state && sameState ? 1 : 2;
 }
 
-function abbreviation(name: string | undefined): string | null {
+/** The state a "City, ST" names, if it names one. */
+export function placeState(place: string): string | undefined {
+  return parsePlace(place).state ?? undefined;
+}
+
+export function stateName(state: string): string {
+  return STATES[state] ?? state;
+}
+
+/** The state is the last part that names one, and the city is the part before it:
+ *  "Georgetown, Washington, DC" is in DC, not Washington. */
+function parsePlace(place: string): { city: string; state: string | null } {
+  const parts = place.split(",").map((part) => part.trim());
+  for (let i = parts.length - 1; i > 0; i -= 1) {
+    const raw = (parts[i] ?? "").replace(/\s+\d{5}(-\d{4})?$/, "").replace(/\./g, "").trim();
+    const state = raw.length === 2 ? raw.toUpperCase() : abbreviation(raw);
+    if (state && STATES[state]) return { city: parts[i - 1] ?? "", state };
+  }
+  return { city: parts[0] ?? "", state: null };
+}
+
+export function abbreviation(name: string | undefined): string | null {
   return name ? (ABBREVIATIONS[name.toLowerCase()] ?? null) : null;
 }
 
