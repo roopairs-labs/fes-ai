@@ -20,6 +20,10 @@ const nextConfig: NextConfig = {
      back. Run `bun run clean` if .next ever needs resetting anyway. */
   experimental: {
     turbopackFileSystemCacheForDev: false,
+    /* Vercel puts the last build's cache back before every build, and
+       Turbopack can then ship that build's globals.css with this build's
+       pages, without an error (vercel/next.js#100292). */
+    turbopackFileSystemCacheForBuild: false,
   },
   env: {
     NEXT_PUBLIC_APP_VERSION:
