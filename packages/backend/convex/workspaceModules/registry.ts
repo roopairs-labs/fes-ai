@@ -17,14 +17,24 @@ export type ModuleKey = Infer<typeof moduleNameValidator>;
 /** One on or off value per module. */
 export type ModuleFlags = Record<ModuleKey, boolean>;
 
-export const MODULES: Record<ModuleKey, { label: string; description: string }> = {
+/* needsSeat: Orders and Service requests belong to a workspace, so only its
+   people have them. Agents works for everyone, and an admin can turn it off
+   for a member. */
+export const MODULES: Record<ModuleKey, { label: string; description: string; needsSeat: boolean }> = {
+  agents: {
+    label: "Agents",
+    description: "Chat with saved helpers that have their own goal, sources and permissions.",
+    needsSeat: false,
+  },
   orders: {
     label: "Orders",
     description: "Request parts and supplies for approval. Nothing is bought automatically.",
+    needsSeat: true,
   },
   requests: {
     label: "Service requests",
     description: "Record service requests for your team. This does not contact the Service Company.",
+    needsSeat: true,
   },
 };
 
@@ -38,6 +48,14 @@ export function perModule<T>(value: (module: ModuleKey) => T): Record<ModuleKey,
 
 export const ALL_MODULES: ModuleFlags = perModule(() => true);
 export const NO_MODULES: ModuleFlags = perModule(() => false);
+/** What people without a seat have, and what shows until the server answers. */
+export const SEATLESS_MODULES: ModuleFlags = perModule((module) => !MODULES[module].needsSeat);
+
+/** What a saved row says. One from before a module had a switch has no value
+ *  for it, and that means on. */
+export function savedModules(row: Partial<ModuleFlags>): ModuleFlags {
+  return perModule((module) => row[module] ?? true);
+}
 
 /** The names as a sentence reads them: "Orders and Service requests". */
 export function moduleLabels(modules: readonly ModuleKey[]): string {
