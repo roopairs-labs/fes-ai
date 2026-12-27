@@ -6,7 +6,7 @@ import { IconChecks } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { Field, TOUCH_BUTTON } from "./form-bits";
+import { Disclosure, Field, TOUCH_BUTTON } from "./form-bits";
 import { InlineError, Panel } from "./order-actions";
 import { orderErrorText } from "./order-errors";
 import {
@@ -161,17 +161,14 @@ export function ReconcilePanel({
 
   if (overLimit) {
     return (
-      <details className="group rounded-xl border border-border px-3.5 py-3 text-[13px]">
-        <summary className="cursor-pointer font-medium tracking-tight">Already paid over the limit?</summary>
-        <div className="mt-3 flex flex-col gap-3">
-          <p className="text-[12.5px]/5 text-muted-foreground">
-            The buyer still handles this checkout. Use this only to record a receipt that was already
-            paid above {formatCents(order.maxCents)}. It doesn&apos;t cancel the request or hand it to
-            someone else.
-          </p>
-          {form}
-        </div>
-      </details>
+      <Disclosure summary="Already paid over the limit?">
+        <p className="text-[12.5px]/5 text-muted-foreground">
+          The buyer still handles this checkout. Use this only to record a receipt that was already
+          paid above {formatCents(order.maxCents)}. It doesn&apos;t cancel the request or hand it to
+          someone else.
+        </p>
+        {form}
+      </Disclosure>
     );
   }
 

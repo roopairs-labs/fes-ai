@@ -54,6 +54,7 @@ import type * as deployment from "../deployment.js";
 import type * as documents from "../documents.js";
 import type * as email from "../email.js";
 import type * as emails_platinumInvite from "../emails/platinumInvite.js";
+import type * as emails_workspaceInvite from "../emails/workspaceInvite.js";
 import type * as features from "../features.js";
 import type * as fes_actions from "../fes/actions.js";
 import type * as fes_client from "../fes/client.js";
@@ -138,6 +139,7 @@ import type * as integrationRegistry_types from "../integrationRegistry/types.js
 import type * as integrationScan from "../integrationScan.js";
 import type * as integrationStore from "../integrationStore.js";
 import type * as integrations from "../integrations.js";
+import type * as jobWatch from "../jobWatch.js";
 import type * as listingText from "../listingText.js";
 import type * as lockedInference from "../lockedInference.js";
 import type * as lockedPolicy from "../lockedPolicy.js";
@@ -151,6 +153,7 @@ import type * as membership_admin from "../membership/admin.js";
 import type * as membership_clerkEvents from "../membership/clerkEvents.js";
 import type * as membership_emailVerification from "../membership/emailVerification.js";
 import type * as membership_guard from "../membership/guard.js";
+import type * as membership_inviteEmail from "../membership/inviteEmail.js";
 import type * as membership_invites from "../membership/invites.js";
 import type * as membership_members from "../membership/members.js";
 import type * as membership_publicAllowlist from "../membership/publicAllowlist.js";
@@ -305,6 +308,7 @@ declare const fullApi: ApiFromModules<{
   documents: typeof documents;
   email: typeof email;
   "emails/platinumInvite": typeof emails_platinumInvite;
+  "emails/workspaceInvite": typeof emails_workspaceInvite;
   features: typeof features;
   "fes/actions": typeof fes_actions;
   "fes/client": typeof fes_client;
@@ -389,6 +393,7 @@ declare const fullApi: ApiFromModules<{
   integrationScan: typeof integrationScan;
   integrationStore: typeof integrationStore;
   integrations: typeof integrations;
+  jobWatch: typeof jobWatch;
   listingText: typeof listingText;
   lockedInference: typeof lockedInference;
   lockedPolicy: typeof lockedPolicy;
@@ -402,6 +407,7 @@ declare const fullApi: ApiFromModules<{
   "membership/clerkEvents": typeof membership_clerkEvents;
   "membership/emailVerification": typeof membership_emailVerification;
   "membership/guard": typeof membership_guard;
+  "membership/inviteEmail": typeof membership_inviteEmail;
   "membership/invites": typeof membership_invites;
   "membership/members": typeof membership_members;
   "membership/publicAllowlist": typeof membership_publicAllowlist;
