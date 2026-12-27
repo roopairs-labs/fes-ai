@@ -291,8 +291,9 @@ describe("a brand answer says what it leaves out", () => {
   });
 
   test("a brand page for one state says which", () => {
-    expect(text(card(page))).toContain("Only companies in CA are shown.");
-    expect(text(card({ ...page, input: { slug: "hobart" } }))).not.toContain("Only companies in");
+    expect(text(card(page))).toContain("Showing results for CA only.");
+    expect(text(card({ ...page, input: { slug: "hobart", state: "ca" } }))).toContain("Showing results for CA only.");
+    expect(text(card({ ...page, input: { slug: "hobart" } }))).not.toContain("Showing results for");
   });
 
   test("brand tiles say when more match", () => {

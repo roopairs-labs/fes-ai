@@ -80,7 +80,8 @@ function BrandTiles({
 
 /** What the page leaves out: other states when one was asked for, then what the directory says. */
 function pageNotes({ input, output }: BrandPageResult): string[] {
-  const oneState = typeof input.state === "string" ? [`Only companies in ${input.state} are shown.`] : [];
+  const oneState =
+    typeof input.state === "string" ? [`Showing results for ${input.state.toUpperCase()} only.`] : [];
   return [...oneState, ...output.notes];
 }
 
