@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 
 import { ARTIFACT_IFRAME_SANDBOX, buildHtmlSrcDoc } from "@/lib/html-frame";
 import { useIsDark } from "@/lib/theme";
+import { BlockedSites } from "./blocked-sites";
 
 const INLINE_MIN_HEIGHT = 80;
 const INLINE_MAX_HEIGHT = 800;
@@ -138,26 +139,7 @@ export function HtmlFrameView({
 
   if (fill) {
     return (
-      <iframe
-        ref={frameRef}
-        title={title || "FES AI visualization"}
-        sandbox={ARTIFACT_IFRAME_SANDBOX}
-        srcDoc={srcDoc}
-        onPointerEnter={grabFocus}
-        onPointerLeave={releaseFocus}
-        className="h-full w-full border-0 bg-transparent"
-      />
-    );
-  }
-
-  return (
-    <motion.div
-      initial={false}
-      animate={{ height }}
-      transition={{ duration: 0.3, ease: [0.22, 0.61, 0.36, 1] }}
-      className="relative isolate w-full min-w-0 max-w-full overflow-hidden"
-    >
-      {mounted && (
+      <div className="flex h-full flex-col">
         <iframe
           ref={frameRef}
           title={title || "FES AI visualization"}
@@ -165,10 +147,35 @@ export function HtmlFrameView({
           srcDoc={srcDoc}
           onPointerEnter={grabFocus}
           onPointerLeave={releaseFocus}
-          className="block h-full w-full max-w-full border-0 bg-transparent"
-          style={ready ? undefined : { visibility: "hidden" }}
+          className="min-h-0 w-full flex-1 border-0 bg-transparent"
         />
-      )}
-    </motion.div>
+        <BlockedSites key={html} frameRef={frameRef} fill />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <motion.div
+        initial={false}
+        animate={{ height }}
+        transition={{ duration: 0.3, ease: [0.22, 0.61, 0.36, 1] }}
+        className="relative isolate w-full min-w-0 max-w-full overflow-hidden"
+      >
+        {mounted && (
+          <iframe
+            ref={frameRef}
+            title={title || "FES AI visualization"}
+            sandbox={ARTIFACT_IFRAME_SANDBOX}
+            srcDoc={srcDoc}
+            onPointerEnter={grabFocus}
+            onPointerLeave={releaseFocus}
+            className="block h-full w-full max-w-full border-0 bg-transparent"
+            style={ready ? undefined : { visibility: "hidden" }}
+          />
+        )}
+      </motion.div>
+      <BlockedSites key={html} frameRef={frameRef} fill={false} />
+    </>
   );
 }

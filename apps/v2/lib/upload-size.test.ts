@@ -66,7 +66,7 @@ describe("upload size limit (shared with the upload route)", () => {
 
   test("a 413 from the upload route reads the same as the client check", () => {
     expect(uploadFailureMessage(413, 23 * MB)).toBe("This file is 23 MB. The limit is 20 MB.");
-    expect(uploadFailureMessage(500, 23 * MB)).toBe("Upload failed (500)");
+    expect(uploadFailureMessage(500, 23 * MB)).toBe("Couldn't upload this file. Remove it and attach it again.");
   });
 });
 
