@@ -5,8 +5,8 @@ import { useAuth } from "@clerk/nextjs";
 
 import {
   ALL_MODULES,
-  MODULE_COPY,
   MODULE_KEYS,
+  MODULES,
   type ModuleKey,
   type ModulePrefs,
 } from "@/lib/module-preferences";
@@ -16,8 +16,8 @@ import { MODULE_ICONS } from "../module-setup/module-option";
 import { ToggleSwitch } from "../toggle-switch";
 import { SettingsCard, SettingsGroupHeader, SettingsRow } from "./settings-rows";
 
-/* The same choice the home chat offers, kept here for good: switch either
-   module on or off, or both off for chat only. Each flip updates just that
+/* The same choice the home chat offers, kept here for good: switch any
+   module on or off, or all of them off for chat only. Each flip updates just that
    switch, preserving changes from other devices. */
 
 export function SidebarModulesCardView({
@@ -38,9 +38,9 @@ export function SidebarModulesCardView({
   return (
     <div aria-busy={busy}>
       <SettingsGroupHeader
-        title="Sidebar"
+        title="Menu"
         description={
-          !allowed.orders || !allowed.requests
+          MODULE_KEYS.some((module) => !allowed[module])
             ? "Your workspace admin controls access. You can hide tools you have access to."
             : configured
               ? "Chat is always here and Team stays put. Hidden tools still open from links."
@@ -52,14 +52,14 @@ export function SidebarModulesCardView({
           <SettingsRow
             key={module}
             icon={MODULE_ICONS[module]}
-            title={MODULE_COPY[module].label}
-            description={allowed[module] ? MODULE_COPY[module].description : "Ask your workspace admin for access."}
+            title={MODULES[module].label}
+            description={allowed[module] ? MODULES[module].description : "Ask your workspace admin for access."}
             control={allowed[module] ? (
               <ToggleSwitch
                 checked={value[module]}
                 disabled={busy}
                 onCheckedChange={(on) => onChange(module, on)}
-                aria-label={`Show ${MODULE_COPY[module].label} in the sidebar`}
+                aria-label={`Show ${MODULES[module].label} in the menu`}
               />
             ) : (
               <span className="text-xs text-muted-foreground">Restricted</span>
@@ -84,7 +84,7 @@ export function SidebarModulesCard() {
   const allowed = useWorkspaceModules();
   if (!userId || state.kind === "ineligible" || allowed.kind === "ineligible") return null;
   if (allowed.kind === "unavailable") {
-    return <p role="status" className="px-1 text-sm text-muted-foreground">Couldn’t check your sidebar access. Refresh to try again.</p>;
+    return <p role="status" className="px-1 text-sm text-muted-foreground">Couldn’t check which tools you can use. Refresh to try again.</p>;
   }
   if (allowed.kind !== "ready" || state.kind === "loading") return null;
   return (

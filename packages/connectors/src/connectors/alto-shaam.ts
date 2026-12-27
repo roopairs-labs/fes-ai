@@ -69,7 +69,7 @@ async function loadAll(ctx: ConnectorContext): Promise<Listing[]> {
 export const altoShaam: Connector = {
   id: SOURCE,
   name: "Alto-Shaam How to Buy",
-  homepage: "https://www.alto-shaam.com/",
+  homepage: "https://www.alto-shaam.com/en/customer-support/request-service",
   terms: {
     status: "allowed",
     checkedOn: "2026-12-23",

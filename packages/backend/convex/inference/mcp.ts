@@ -15,10 +15,19 @@ import {
   withMcpOperation,
 } from "./mcpDiagnostics";
 import {
+  listingLines,
+  MAX_MCP_TOOLS,
+  MCP_CALL_TOOL_NAME,
+  MCP_LIST_TOOLS_NAME,
+  toolListing,
+} from "./mcpToolListing";
+import {
   assertSafeFetchUrl,
   readTextCapped,
   ResponseTooLargeError,
 } from "./urlSafety";
+
+export { MAX_MCP_TOOLS, MCP_CALL_TOOL_NAME, MCP_LIST_TOOLS_NAME };
 
 // A tiny MCP-over-HTTP client built on `fetch`. We deliberately avoid
 // `@modelcontextprotocol/sdk` (Node-only deps that won't load in Convex's HTTP
@@ -33,16 +42,11 @@ const PROTOCOL_VERSION = "2025-06-18";
 const REQUEST_TIMEOUT_MS = 8_000;
 /** Most tools/list pages read for one listing (MCP pagination). */
 const MAX_LIST_PAGES = 5;
-/** Hard cap on tools returned by one `mcp_list_tools` call. */
-export const MAX_MCP_TOOLS = 40;
 /** Per-call cap on how much tool output we hand back to the model. */
 const MAX_TOOL_RESULT_CHARS = 16_000;
 /** The most of one MCP answer (JSON or SSE) we will buffer: initialize,
  *  tools/list and tools/call alike. A bigger answer is refused unread. */
 export const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
-/** Tool descriptions are prompt context; keep them useful, not sprawling. */
-const MAX_TOOL_DESCRIPTION_CHARS = 480;
-const MAX_SCHEMA_DESCRIPTION_CHARS = 240;
 
 export type McpHeader = { key: string; value: string };
 
@@ -645,62 +649,9 @@ function slugify(name: string): string {
   );
 }
 
-function compactDescription(value: string, maxLength: number) {
-  const compact = value.replace(/\s+/g, " ").trim();
-  if (compact.length <= maxLength) return compact;
-  return `${compact.slice(0, Math.max(0, maxLength - 3)).trimEnd()}...`;
-}
-
-function compactSchemaDescriptions(node: unknown): void {
-  if (Array.isArray(node)) {
-    for (const item of node) compactSchemaDescriptions(item);
-    return;
-  }
-  if (!node || typeof node !== "object") return;
-
-  const obj = node as Record<string, unknown>;
-  if (typeof obj.description === "string") {
-    obj.description = compactDescription(
-      obj.description,
-      MAX_SCHEMA_DESCRIPTION_CHARS,
-    );
-  }
-  for (const value of Object.values(obj)) {
-    compactSchemaDescriptions(value);
-  }
-}
-
-/**
- * One tool as a compact JSON line — shared by mcp_list_tools results and the
- * prompt preload for @mentioned integrations, so the model sees the same shape
- * either way. Schemas are shown as text, but they're still prompt context —
- * keep their embedded descriptions compact. Mutating a cached listing is fine:
- * compaction is idempotent and per-turn.
- */
-function formatToolLine(def: McpToolDef): string {
-  if (def.inputSchema) compactSchemaDescriptions(def.inputSchema);
-  return JSON.stringify({
-    name: def.name,
-    ...(def.description
-      ? {
-          description: compactDescription(
-            def.description,
-            MAX_TOOL_DESCRIPTION_CHARS,
-          ),
-        }
-      : {}),
-    ...(def.inputSchema ? { inputSchema: def.inputSchema } : {}),
-  });
-}
-
 /** What the model reads when its integration request was cancelled. */
 export const MCP_CANCELLED_TOOL_RESULT =
   "Cancelled: this reply was stopped while the integration request was in flight. If the request had already been sent, the integration may have acted on it; check before trying again.";
-
-/** The gateway tool that lists what an integration offers. */
-export const MCP_LIST_TOOLS_NAME = "mcp_list_tools";
-/** The gateway tool that runs one of those tools. */
-export const MCP_CALL_TOOL_NAME = "mcp_call_tool";
 
 /** Whether a tool name belongs to the MCP gateway (both tools share the prefix). */
 export function isMcpToolName(name: string): boolean {
@@ -808,17 +759,32 @@ export function createMcpGatewayTools({
   const listTool = tool({
     description:
       "List a connected integration's tools and input schemas before calling one.",
-    inputSchema: jsonSchema<{ integration: string }>({
+    inputSchema: jsonSchema<{
+      integration: string;
+      tools?: string[];
+      search?: string;
+    }>({
       type: "object",
       properties: {
         integration: {
           type: "string",
           description: "Exact listed integration name.",
         },
+        tools: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Only these tools, by exact name. Omit to list everything.",
+        },
+        search: {
+          type: "string",
+          description:
+            'Words for what you need, such as "create invoice". Returns the closest tools with their inputs. Use it when the list is too long to show every tool.',
+        },
       },
       required: ["integration"],
     }),
-    execute: async ({ integration }) => {
+    execute: async ({ integration, tools, search }) => {
       let servers: McpServerConfig[];
       try {
         servers = await resolveServers();
@@ -882,15 +848,7 @@ export function createMcpGatewayTools({
         if (defs.length === 0) {
           return `${server.name} advertises no tools right now.`;
         }
-        const shown = defs.slice(0, MAX_MCP_TOOLS);
-        const lines = shown.map(formatToolLine);
-        const header = `${server.name} has ${defs.length} tool${defs.length === 1 ? "" : "s"}${
-          shown.length < defs.length ? ` (showing ${shown.length})` : ""
-        }. Run one with ${MCP_CALL_TOOL_NAME}.`;
-        const body = [header, ...lines].join("\n");
-        return body.length > MAX_TOOL_RESULT_CHARS
-          ? `${body.slice(0, MAX_TOOL_RESULT_CHARS)}\n[listing truncated]`
-          : body;
+        return toolListing(server.name, defs, { tools, search });
       } catch (error) {
         // Access ended mid-handshake: not a server fault, so no error row.
         if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
@@ -1199,7 +1157,7 @@ export function createMcpGatewayTools({
       if (defs.length === 0) return null;
       return {
         server: server.name,
-        toolLines: defs.slice(0, MAX_MCP_TOOLS).map(formatToolLine),
+        toolLines: listingLines(defs, Infinity),
       };
     } catch (error) {
       if (isAccessDenial(error) || error instanceof McpAbortedError) return null;

@@ -160,9 +160,12 @@ export function AssistantMessage({
 
   /* Keep both snapshots in play during the terminal handoff — the finished
      row and the stream body can lead each other by a render or two. */
+  const loaded = terminal || !message.streamId || persisted !== undefined;
   const sourceText = terminal
     ? message.content
-    : furthestAssistantText(persisted?.text, message.content);
+    : loaded
+      ? furthestAssistantText(persisted?.text, message.content)
+      : undefined;
   const stopped = message.status === "stopped";
   const { text, caughtUp } = useTypewriter(sourceText, sawLive, stopped);
 
@@ -170,9 +173,9 @@ export function AssistantMessage({
      of the exact committed typewriter frame so it can freeze here instead
      of persisting the network buffer that has not been shown yet. */
   useLayoutEffect(() => {
-    if (!message.streamId || terminal) return;
+    if (!message.streamId || terminal || !loaded) return;
     rememberDisplayedAssistantText(message.streamId, text);
-  }, [message.streamId, terminal, text]);
+  }, [message.streamId, terminal, loaded, text]);
 
   /* Release the stream record when this mount stops being the live view of
      it — settling, retrying onto a fresh stream, or unmounting entirely.

@@ -181,12 +181,12 @@ describe("the dialog body", () => {
   test("two labelled switches that say what they allow, and the permission note", () => {
     const markup = panel(ready);
     expect(markup).toContain('aria-label="Let Nia use Orders"');
-    expect(markup).toContain('aria-label="Let Nia use Requests"');
+    expect(markup).toContain('aria-label="Let Nia use Service requests"');
     expect(markup.match(/role="switch"/g)?.length).toBe(2);
     const out = text(markup);
     expect(out).toContain("Allowed");
     expect(out).toContain("Not allowed");
-    expect(out).toContain("What shows in their own sidebar is still their choice");
+    expect(out).toContain("What shows in their own menu is still their choice");
     expect(out).toContain("Making them an admin allows both");
     expect(markup).not.toContain("\u2014");
   });
