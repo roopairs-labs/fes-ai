@@ -182,6 +182,18 @@ describe("a sign-up counts once", () => {
     expect(resendCalls().length).toBeLessThan(10);
   });
 
+  test("and a waiting Resend retry is dropped once the product is no longer open to everyone", async () => {
+    const t = setup();
+    resendAnswers = [503];
+    await deliver(t, created, { id: "msg_1" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(resendCalls()).toHaveLength(1);
+
+    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    await settle(t);
+    expect(resendCalls()).toHaveLength(1);
+  });
+
   test("when Resend isn't set up", async () => {
     vi.stubEnv("RESEND_API_KEY", "");
     const t = setup();
