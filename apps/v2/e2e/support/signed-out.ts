@@ -6,12 +6,15 @@ import { CLERK_HOST } from "./server";
 
 /* Typed by the real query: a field added, renamed or removed there fails the
    typecheck here. */
-const ME: FunctionReturnType<typeof api.membership.access.me> = {
+export const SIGNED_OUT: FunctionReturnType<typeof api.membership.access.me> = {
   signedIn: false,
   mode: "invite_only",
   platformAdmin: false,
   member: null,
+  endedSeat: null,
   pendingRequest: null,
+  email: null,
+  invites: [],
 };
 
 /** Makes the visitor signed out on the invite-only site, with no Clerk and no
@@ -30,7 +33,7 @@ export async function visitSignedOut(
     }),
   );
   await answerQueries(page, {
-    [getFunctionName(api.membership.access.me)]: ME,
+    [getFunctionName(api.membership.access.me)]: SIGNED_OUT,
     ...answers,
   });
 }

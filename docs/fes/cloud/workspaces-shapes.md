@@ -1,6 +1,6 @@
 # Workspaces, modules and sharing: shared shapes
 
-Status: the shapes below are in the schema as of the first schema PR (section 9). Nothing reads or writes the new ones yet, so the app behaves as before. Checked against main at `79bf350` (Release 3) on Dec 27, 2026 (UTC). Owner: workspace-shapes (FESA-19).
+Status: the shapes below are in the schema as of the first schema PR (section 10). Nothing reads or writes the new ones yet, except the audit log (section 7), which is written and not read. Checked against the Release 7 build, `b321495`, on Dec 27, 2026 (UTC). Owner: workspace-shapes (FESA-19).
 
 Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing, email guests, admin read). The design they follow is `docs/fes/workspaces-sharing-onboarding.md` (Dec 24). Open questions in that doc stay open: each becomes an options doc under `docs/fes/cloud/decisions/`, and nothing is built on a guess.
 
@@ -9,7 +9,7 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 1. **One lookup for the caller's workspace.** Use `requireMember` or `activeMembershipFor` in `packages/backend/convex/membership/guard.ts`. A person holds one active seat today. Nothing stores a "current workspace". Every workspace-scoped row stores `workspaceId` itself, so allowing several seats later changes one lookup.
 2. **Schema changes are additive.** New tables, new optional fields, wider lists of allowed values. No required field without a default, no removed field or index, no destructive migration.
 3. **A new field or value ships before anything writes it.** Once a row holds one, Convex refuses to go back to a schema without it, so a rollback has to land on a version that already has it. Rows in a new table don't block a rollback. Both were tried on a local backend.
-4. **Schema files have one owner.** `schema.ts`, `validators.ts`, and every `tables.ts` and table `validators.ts` in the item folders change only through workspace-shapes. An item thread sends the exact field or a patch. One exception: the workspaces thread edits the invite tables (`invites` and the new `inviteLinks`) itself while it builds the email invite, and says what it adds.
+4. **Schema files have one owner.** `schema.ts`, `validators.ts`, and every `tables.ts` and table `validators.ts` in the item folders change only through workspace-shapes. An item thread sends the exact field or a patch. Two exceptions. The workspaces thread edits the invite tables (`invites` and the new `inviteLinks`) itself while it builds the email invite, and says what it adds. A validator that only describes what a function takes or returns changes with that function, by its owner: `moduleNameValidator`, `modulePreferencesValidator` and `placementValidator`.
 5. **New index names list every field:** `by_<field>_and_<field>` (Convex guideline). Existing names stay as they are.
 6. **An index on a table that can be large ships staged,** one release before anything reads it. A staged index can't be queried, in production or in convex-test.
 7. **Flags default off** and are on only when exactly `on`: `FES_THREAD_AUDIENCES`, and once guests are built `FES_THREAD_GUESTS` and `FES_GUEST_INVITE_EMAIL`. Admin read stays behind the code constant `ADMIN_READ_SHIPPED = false`.
@@ -45,7 +45,7 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 - `moduleNameValidator` still lists only `orders` and `requests`. It is what an admin can switch today, so a key joins it together with the server checks that enforce it, not before.
 - Storage is one row per member per workspace in two tables: `workspaceModules` (what an admin allows) and `modulePreferences` (what the member shows). `agents` and `integrations` are optional on both. Missing means the module's default, which is on, so rows from before the switch take nothing away.
 - Owners and admins always have every module.
-- The registry will be `workspaceModules/registry.ts` (modules thread, not built yet). It holds `key`, `label`, `surfaces` (`chat`, `screen` or both), `defaultAccess` and `defaultVisible`. Icons and routes stay in apps/v2 in a map typed by the key, so a missing module fails the typecheck.
+- The registry is `workspaceModules/registry.ts`, owned by the modules thread and arriving in fes-ai#38. Every key the server accepts needs an entry there, or the typecheck fails. Icons and routes stay in apps/v2.
 - Onboarding chat keeps its setup questions on its own side, in a table typed by the module key. It calls the same `modulePreferences` functions the Settings card uses.
 - The server gate is `requireModule` in `workspaceModules.ts`. Hiding a tab is never the only barrier.
 
@@ -55,11 +55,13 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 - Sharing shares the whole history, after a clear disclosure.
 - One model for every audience: one decision function (`decideThreadAccess` in `sharing/threadAccess.ts`) and one reader payload (`formatMessageForViewer` in `sharing/viewer.ts`). Guests and admin read will reuse the payload. Nobody forks a second decision or a second payload.
 - **Selected people: `threadParticipants`.** One row per chat and person, ever. Removing sets `active` false, adding again reactivates the row, like `teamMembers`. Only members of the chat's workspace.
-  - `by_threadId_and_userId`: may this person read this chat.
+  - `by_threadId_and_userId`: this person's row for a chat. To let them read it, check `active` and their current seat too: someone removed from the chat keeps a row with `active` false.
   - `by_threadId_and_active`: who the chat is shared with.
-  - `by_userId_and_workspaceId_and_active_and_addedAt`: "Shared with me", latest first, and the cleanup when a seat ends.
+  - `by_userId_and_workspaceId_and_active_and_addedAt`: "Shared with me", latest first, and the cleanup when a seat ends. Nothing caps how many chats a person is on, so that cleanup runs in batches.
 - **Guests: `threadGuests`.** One outside person, one chat, by email, verified through the Clerk mirror. No seat, and no `memberships` or `threadParticipants` row. Stored as pending, accepted or revoked. Expired is worked out from `expiresAt`, never stored.
-  - Only the chat's owner invites or removes. Access ends on removal, lock, delete, the inviter losing access, or a changed verified email.
+  - Access ends on removal, lock, delete, the inviter losing access, or a changed verified email.
+  - Still open, for the email-guests thread's options doc: who may invite (the plan is the chat's owner only), and whether an accepted guest's access also ends on a date (section 4, rule 8 of the design says it does).
+  - One address can have two accepted rows for a chat, for example when someone recreates their account. The check compares `acceptedSubject` and never assumes a single row.
   - The row logic will live in `guests/access.ts` as a helper. The chat-sharing thread will call it from `decideThreadAccess` (`via: "guest"`, read only).
 - Writing `threads.workspaceId` is what makes a chat admin readable. Nothing writes it until the admin read notice ships.
 
@@ -67,19 +69,29 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 
 - A separate function, never a branch of `decideThreadAccess`. Read only, own workspace only, never personal, locked or incognito chats, no platform admin exception.
 - `adminReadAudit` in `sharing/tables.ts` is unchanged. Queries can't write, so an open mutation writes one row with a short window, and the read queries require a live row for that admin and chat.
-- The notice: `adminReadAnnouncements` holds one date per workspace, `adminReadNotices` holds one row per person and workspace once they acknowledge it.
+- The notice: `adminReadAnnouncements` holds one date per workspace, `adminReadNotices` holds one row per person and workspace once they acknowledge it. The tables don't enforce "one", so the code that writes them looks for an existing row first.
 
-## 7. Usage pooled per workspace
+## 7. The audit log
+
+`workspaceEvents` records who changed what in a workspace, one row per change. It starts empty: changes made before it shipped were never recorded.
+
+- Write a line with `recordWorkspaceEvent` (`workspaceEvents/record.ts`), in the same mutation as the change, after the write, and only when something changed. The helper fills in names as they are at that moment.
+- The kinds are in `workspaceEvents/validators.ts`: joined, left, removed, role changed, module switched, workspace renamed, and an invite sent, cancelled or given another role. A new kind ships before anything writes it (rule 3). Ask workspace-shapes for one.
+- Written today: joining (`activateSeat`, which names the approver when someone was let in through an access request), leaving, removing, role changes, module switches and workspace renames. The invite lines come with that feature.
+- It never holds chat text. Admin reads of private chats stay in `adminReadAudit`, because those rows also grant the read.
+- Nothing reads it yet. The page for owners and admins needs a design first.
+
+## 8. Usage pooled per workspace
 
 Not built yet, and it needs no schema change. Today `freeUsageDaily` counts each person and everyone together. The metering thread will add one count per workspace, in a `workspace:<workspaceId>` row of the same table. The workspace is the sender's active seat at send time, never `thread.workspaceId`. Someone with no seat keeps their own count.
 
-## 8. Who owns which paths
+## 9. Who owns which paths
 
 Backend paths are under `packages/backend/convex/`. A folder that doesn't exist yet is created by its owner.
 
 | Slug | Thread | Owns |
 |---|---|---|
-| workspace-shapes | FESA-19 | `schema.ts`, `validators.ts`, every `tables.ts` and table `validators.ts` in `membership/`, `sharing/`, `workspaceModules/`, `modulePreferences/`, `guests/` and `adminRead/`, and this file |
+| workspace-shapes | FESA-19 | `schema.ts`, `validators.ts`, every `tables.ts` and table `validators.ts` in `membership/`, `sharing/`, `workspaceModules/`, `modulePreferences/`, `guests/` and `adminRead/`, all of `workspaceEvents/`, and this file |
 | workspaces | FESA-23 | the rest of `membership/` (others send it `publicAllowlist.ts` entries), `apps/v2/components/team/` except the member-access and invite files |
 | onboarding-chat | FESA-26 | `onboardingChat/`, `apps/v2/lib/onboarding-chat/`, `apps/v2/components/onboarding-chat/`; its own lines in `chat-view.tsx` (setup mount) and `composer.tsx` (question routing) |
 | modules | FESA-29 | `workspaceModules.ts`, `modulePreferences.ts`, the rest of both folders, the sidebar, tab bar, module setup, member-access and module page files |
@@ -89,7 +101,7 @@ Backend paths are under `packages/backend/convex/`. A folder that doesn't exist 
 
 Shared files with another owner: `packages/backend/vitest.config.ts` and every `package.json` (ci, FESA-22), `prompts.ts` (persona, FESA-35). In `_generated/api.d.ts` each thread adds only the lines for its own new modules.
 
-## 9. The first schema PR
+## 10. The first schema PR
 
 | Where | What it adds |
 |---|---|

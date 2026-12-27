@@ -168,6 +168,19 @@ async function seed(t: T) {
       }),
       "html:tokenless",
     );
+    // Each chat's reply has a card for what it made: the share page shows only those.
+    for (const thread of ["shared", "incognitoShared"] as const) {
+      const rows = (table: string, index = "by_thread"): Promise<any[]> =>
+        (ctx.db as any).query(table).withIndex(index, (q: any) => q.eq("threadId", threads[thread])).collect();
+      const reply = (await rows("messages", "by_thread_created_at")).find(({ role }) => role === "assistant");
+      const card = { op: "create" as const, ok: true };
+      await ctx.db.patch(reply._id, {
+        phases: [
+          ...(await rows("documents")).map(({ _id }) => ({ ...card, kind: "document" as const, documentId: _id })),
+          ...(await rows("htmlArtifacts")).map(({ _id }) => ({ ...card, kind: "html" as const, htmlId: _id })),
+        ],
+      });
+    }
     // A document and a visual whose chat was deleted afterwards (missing parent).
     const gone = await ctx.db.insert("threads", { userId: "ann", title: "Gone", createdAt: BASE, updatedAt: BASE });
     name(

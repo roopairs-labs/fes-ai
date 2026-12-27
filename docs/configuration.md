@@ -71,9 +71,9 @@ again.
 
 A request runs on the user's own key when OpenRouter accepted it, else on
 `OPENROUTER_API_KEY` when that's set, else the reply asks the user to add a
-key. Chat, locked chats, voice input, image painting, titles, compaction and
-home suggestions follow that rule. Store categorization (a global sweep) only
-ever uses `OPENROUTER_API_KEY`.
+key. Chat, locked chats, voice input, image painting, titles and compaction
+follow that rule. Store categorization (a global sweep) only ever uses
+`OPENROUTER_API_KEY`.
 
 ### Free tier
 
@@ -87,13 +87,19 @@ too. The picker shows the free model, what's left, and when the count resets
 on the reader's own clock. Past the cap the reply says the same, or to add a
 key in Settings > Models. Once the count has reset, it offers a retry.
 
+A reply that fails gives its message back: the provider refused it, it broke
+off partway, it came back empty, or the server died. Each user gets back at
+most `FES_FREE_DAILY_LIMIT` messages a day. A reply the user stops still
+counts.
+
 | Variable                      | Default | Meaning                                                    |
 | ----------------------------- | ------- | ---------------------------------------------------------- |
 | `FES_FREE_MODEL`              | `Fast`  | Chat tier for free turns: `Fast`, `Basic` or `Max`, or that tier's slug. `Fast` is `openai/gpt-5.4-nano`. Anything else falls back to `Fast` |
 | `FES_FREE_DAILY_LIMIT`        | `30`    | Messages per user per UTC day. `0` closes the free tier    |
 | `FES_FREE_GLOBAL_DAILY_LIMIT` | `2000`  | Messages per UTC day across all free users                 |
 
-Counts live in the `freeUsageDaily` table and older days are pruned daily.
+Counts live in the `freeUsageDaily` table, and `freeMessageClaims` records
+which reply took each message. Older days are pruned daily.
 
 ### Billing
 

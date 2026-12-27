@@ -22,6 +22,7 @@ import { FesPill, WELL } from "./fes-ui";
 import { CallAction, ICON_ACTION, ResultRow } from "./listing-row";
 import { MapToggle } from "./map/map-toggle";
 import { mapViewFromLocator, plainDashes, uniqueLocatorRows } from "./map/map-view";
+import { ResultNotes, whatToConfirm } from "./result-notes";
 import { useShortList } from "./use-short-list";
 
 const WIDE_SCREEN = "(min-width: 1024px)";
@@ -118,14 +119,11 @@ export function LocatorResults({
         </button>
       )}
 
-      <ul className="flex flex-col gap-0.5 text-[12px]/4 text-muted-foreground">
-        {sourceLines(output.sources).map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-        {output.notes.map((note) => (
-          <li key={note}>{note}</li>
-        ))}
-      </ul>
+      <ResultNotes
+        line={rows.length > 0 ? whatToConfirm({ hours: true, area: true }) : null}
+        details={sourceLines(output.sources)}
+        notes={output.notes}
+      />
     </motion.section>
   );
 }

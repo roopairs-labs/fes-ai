@@ -1,5 +1,5 @@
 import type { Transport } from "@axiomhq/logging";
-import type { CaptureResult } from "posthog-js";
+import type { CaptureLogOptions, CaptureResult } from "posthog-js";
 
 /* The one place app analytics (PostHog, Axiom) is scrubbed before anything
    leaves for a vendor. Three kinds of URL detail must never arrive there:
@@ -38,26 +38,28 @@ export function redactTelemetryString(value: string): string {
     .replace(ENCODED_FRAGMENT, "");
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+/** What JSON writes for a value. A URL, a date or a browser timing entry says
+ *  so itself, through `toJSON`, and shows no fields before that. */
+function asWritten(value: unknown): unknown {
+  const toJSON = (value as { toJSON?: unknown } | null | undefined)?.toJSON;
+  return typeof toJSON === "function" ? toJSON.call(value) : value;
 }
 
-/** Deep copy with every string value and object key scrubbed. */
+/** Deep copy, as JSON would write it, with every string value and object key
+ *  scrubbed. */
 export function redactTelemetry<T>(value: T): T {
-  if (typeof value === "string") return redactTelemetryString(value) as T;
-  if (value instanceof URL) return redactTelemetryString(value.href) as T;
-  if (Array.isArray(value)) return value.map(redactTelemetry) as T;
-  if (isPlainObject(value)) {
+  const written = asWritten(value);
+  if (typeof written === "string") return redactTelemetryString(written) as T;
+  if (Array.isArray(written)) return written.map(redactTelemetry) as T;
+  if (typeof written === "object" && written !== null) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, inner]) => [
+      Object.entries(written).map(([key, inner]) => [
         redactTelemetryString(key),
         redactTelemetry(inner),
       ]),
     ) as T;
   }
-  return value;
+  return written as T;
 }
 
 /** The request headers an error log keeps, the same ones the proxy logs. */
@@ -83,6 +85,19 @@ export function redactCaptureResult(event: CaptureResult | null): CaptureResult 
     $set: redactTelemetry(event.$set),
     $set_once: redactTelemetry(event.$set_once),
   };
+}
+
+/**
+ * PostHog `logs.beforeSend`. The PostHog project can switch on recording of
+ * the browser's console, and those records never pass `before_send`. PostHog
+ * adds the page's address afterwards to any record without one, so each gets
+ * a clean one here.
+ */
+export function redactLogRecord(record: CaptureLogOptions): CaptureLogOptions {
+  return redactTelemetry({
+    ...record,
+    attributes: { "url.full": location.href.split("#")[0], ...record.attributes },
+  });
 }
 
 /**

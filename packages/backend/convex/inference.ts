@@ -9,7 +9,7 @@ import {
   registerServerFiles,
   storeServerFile,
 } from "./uploads/ownership";
-import { hasFileOver } from "./uploads/storedSize";
+import { hasFileOver, leaveOutFilesOver } from "./uploads/storedSize";
 import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
 import { PAINT_CHECK_MS } from "./imageWorker";
@@ -27,6 +27,7 @@ import {
   historyEventsBlock,
   hydrateAttachmentUrls,
   messageContentForModel,
+  recentLookups,
   toContentParts,
   withHistoryEvents,
   type AttachmentStorage,
@@ -57,6 +58,7 @@ import { generateThreadTitleForPrompt } from "./inference/titles";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
 import { documentShareLink, visualShareLink } from "./shareLinks";
+import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import { isComposioReady } from "./connectors/state";
 import { reviewedListing } from "./integrationListing";
 import {
@@ -120,8 +122,11 @@ export const getRequestForStream = internalQuery({
     // the scheduled action calling in has no ctx.auth of its own.
     userId: v.string(),
     userName: v.optional(v.string()),
+    // For a free plan: files over its cap read as a note. The plan is only
+    // known after this first runs (inference/stream.ts).
+    freePlan: v.optional(v.boolean()),
   },
-  handler: async (ctx, { streamId, userId, userName }) => {
+  handler: async (ctx, { streamId, userId, userName, freePlan }) => {
     const assistant = await ctx.db
       .query("messages")
       .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
@@ -216,29 +221,50 @@ export const getRequestForStream = internalQuery({
     // turn with the owner check, so a deleted agent simply stops applying.
     // Its integration and skill grants narrow what the turn can reach.
     const agent = await resolveAgentForUser(ctx, userId, thread.agentId);
-    // A turn that continues an approved action only gets integrations while
-    // that approval is still bound to this chat's agent, or to the chat
-    // staying plain for a PLAIN_CHAT_APPROVAL_KEY approval (agentApprovals.ts).
-    // If the agent was removed, swapped or edited since, the turn runs with
-    // no integrations at all rather than as an ungated chat. The approval's
-    // id rides along so the gate can use it in this turn and no other, and
-    // only on the stream the continuation was started with: a retried or
-    // edited reply runs on a new stream and gets no integrations from it.
+    // A turn that continues an approved action (agentApprovals.ts) gets
+    // integrations in two cases:
+    // - Its approval is live: this is the stream it started, and the chat's
+    //   agent (or having none) and the integration are as they were. The id
+    //   rides along so the gate can use it in this turn and no other.
+    // - Its approval closed unused, and this is a redone reply, not the one
+    //   the approval started: nothing was sent. The same agent may ask again,
+    //   and with no id every action raises a fresh card.
+    // Otherwise the call may have run, or the chat changed under it, and the
+    // turn gets no integrations at all.
     const latestUserMessage = messages.findLast(
       (message) => message.role === "user",
     );
     let integrationsAllowed = true;
     let approvalContinuation: Id<"agentApprovals"> | undefined;
     if (latestUserMessage?.approvalContinuation) {
-      const approval = await ctx.db.get(latestUserMessage.approvalContinuation);
-      integrationsAllowed =
+      const approvalId = latestUserMessage.approvalContinuation;
+      const approval = await ctx.db.get(approvalId);
+      const sameAgent =
         approval !== null &&
         approval.threadId === thread._id &&
+        (agent?.key ?? PLAIN_CHAT_APPROVAL_KEY) === approval.agentKey;
+      if (
+        sameAgent &&
         approval.status === "approved" &&
         approval.continuationStreamId === streamId &&
-        (agent?.key ?? PLAIN_CHAT_APPROVAL_KEY) === approval.agentKey &&
-        (await approvalBindingProblem(ctx, approval)) === null;
-      if (integrationsAllowed) approvalContinuation = latestUserMessage.approvalContinuation;
+        (await approvalBindingProblem(ctx, approval)) === null
+      ) {
+        approvalContinuation = approvalId;
+      }
+      // Rows are deleted after a day; the card still says how it ended.
+      const closedUnused = approval
+        ? sameAgent &&
+          approval.status === "revoked" &&
+          approval.continuationStreamId !== streamId
+        : messages.some((message) =>
+            message.phases?.some(
+              (phase) =>
+                phase.kind === "approval" &&
+                phase.approvalId === approvalId &&
+                (phase.outcome === "cancelled" || phase.outcome === "expired"),
+            ),
+          );
+      integrationsAllowed = approvalContinuation !== undefined || closedUnused;
     }
     const agentSkillNames = new Set(
       (agent?.skills ?? []).map((name) => name.trim().toLowerCase()),
@@ -415,7 +441,9 @@ export const getRequestForStream = internalQuery({
       ...message,
       attachments: await hydrateAttachmentUrls(
         attachmentStorage,
-        message.attachments,
+        freePlan && message.role === "user"
+          ? await leaveOutFilesOver(ctx, message.attachments, FREE_MAX_FILE_BYTES)
+          : message.attachments,
       ),
     }));
 
@@ -457,10 +485,13 @@ export const getRequestForStream = internalQuery({
       modelMessages.push({ role: "user", content });
     };
 
+    const lookups = recentLookups(hydratedHistory);
     let pendingEvents: string[] = [];
-    for (const message of hydratedHistory) {
+    for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
       if (message.role === "assistant") {
-        pendingEvents.push(...assistantHistoryEvents(message, { shareLinks }));
+        pendingEvents.push(
+          ...assistantHistoryEvents(message, { shareLinks, lookups, runNow: approvalContinuation ?? null }),
+        );
         const prose = message.content.trim();
         // A failed reply's text is our error, not something the model said.
         if (prose && message.status !== "error") {
@@ -493,6 +524,13 @@ export const getRequestForStream = internalQuery({
     const hasOversizedAttachment = await hasFileOver(
       ctx,
       lastUserMessage?.attachments,
+      FREE_MAX_FILE_BYTES,
+    );
+    const hasOversizedHistory = await hasFileOver(
+      ctx,
+      hydratedHistory.flatMap((message) =>
+        message.role === "user" ? (message.attachments ?? []) : [],
+      ),
       FREE_MAX_FILE_BYTES,
     );
     const latestUserText = lastUserMessage
@@ -583,6 +621,7 @@ export const getRequestForStream = internalQuery({
       // The approval this turn continues, when it may still run (above).
       approvalContinuation,
       hasOversizedAttachment,
+      hasOversizedHistory,
       compactionSummary: await readCompactionSummary(ctx, thread),
       userPreferences: preferences?.text,
       userName,
@@ -599,7 +638,8 @@ export const getRequestForStream = internalQuery({
         userImages: latestUserImages,
         lastGeneratedImage,
       },
-      memoryEnabled: memorySettings?.enabled ?? true,
+      // Another person's question must not be saved as something the user said.
+      memoryEnabled: (memorySettings?.enabled ?? true) && !lastUserMessage?.fromSharedChat,
       agent,
       mcpServers,
       installedSkills,

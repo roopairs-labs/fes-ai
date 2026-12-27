@@ -19,6 +19,10 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { recordWorkspaceEvent } from "../workspaceEvents/record";
+import { roleAtLeast, type Role } from "./permissions";
+
+export { roleAtLeast, type Role };
 
 /* Team beta access control.
 
@@ -49,7 +53,6 @@ import {
    *Generic variants) wrap every public function outside this folder, so
    enforcement never depends on each handler remembering to call a helper. */
 
-export type Role = "owner" | "admin" | "member";
 export type AccessMode = "public" | "invite_only";
 export type MembershipErrorCode = "NOT_SIGNED_IN" | "NOT_A_MEMBER" | "FORBIDDEN";
 
@@ -70,12 +73,6 @@ type DbCtx = QueryCtx | MutationCtx;
 type AnyCtx = QueryCtx | MutationCtx | ActionCtx;
 
 export const PLATFORM_WORKSPACE_NAME = "Roopairs";
-
-const ROLE_RANK: Record<Role, number> = { member: 1, admin: 2, owner: 3 };
-
-export function roleAtLeast(role: Role, min: Role): boolean {
-  return ROLE_RANK[role] >= ROLE_RANK[min];
-}
 
 export function accessMode(): AccessMode {
   return process.env.FES_ACCESS_MODE === "public" ? "public" : "invite_only";
@@ -212,6 +209,8 @@ export async function activateSeat(
     email: string;
     name?: string;
     role: Role;
+    /** Who seated them, when they didn't join themselves. */
+    by?: string;
   },
 ): Promise<Doc<"memberships">> {
   const now = Date.now();
@@ -241,20 +240,23 @@ export async function activateSeat(
       );
     }
   }
-  const prior = sameEmail.find((row) => row.userId === seat.userId);
-  if (prior) {
-    await ctx.db.patch(prior._id, { role: seat.role, status: "active", updatedAt: now });
-    return (await ctx.db.get(prior._id))!;
+  let membershipId = sameEmail.find((row) => row.userId === seat.userId)?._id;
+  if (membershipId) {
+    await ctx.db.patch(membershipId, { role: seat.role, status: "active", updatedAt: now });
+  } else {
+    membershipId = await ctx.db.insert("memberships", {
+      workspaceId: seat.workspaceId,
+      userId: seat.userId,
+      email,
+      ...(seat.name ? { name: seat.name } : {}),
+      role: seat.role,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
   }
-  const membershipId = await ctx.db.insert("memberships", {
-    workspaceId: seat.workspaceId,
-    userId: seat.userId,
-    email,
-    ...(seat.name ? { name: seat.name } : {}),
-    role: seat.role,
-    status: "active",
-    createdAt: now,
-    updatedAt: now,
+  await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId, userId: seat.by ?? seat.userId }, {
+    kind: "member_joined", userId: seat.userId, role: seat.role,
   });
   return (await ctx.db.get(membershipId))!;
 }
@@ -293,6 +295,18 @@ export async function mirroredName(ctx: DbCtx, subject: string): Promise<string 
     .first();
   if (!row || row.deleted) return undefined;
   return row.name?.trim() || undefined;
+}
+
+/** Whether Clerk has told us this account was deleted. */
+export async function isAccountDeleted(
+  ctx: { db: QueryCtx["db"] },
+  subject: string,
+): Promise<boolean> {
+  const row = await ctx.db
+    .query("clerkUsers")
+    .withIndex("by_subject", (q) => q.eq("subject", subject))
+    .first();
+  return row?.deleted === true;
 }
 
 /**
@@ -394,6 +408,8 @@ export async function ensureOwnerSeat(
   if (!isPlatformAdminUserId(user.userId)) throw membershipError("FORBIDDEN");
   const existing = await activeMembershipFor(ctx, user.userId);
   if (existing) return existing;
+  // A session token outlives its account by up to a minute.
+  if (await isAccountDeleted(ctx, user.userId)) throw membershipError("FORBIDDEN");
   let workspace = await platformWorkspace(ctx);
   if (!workspace) {
     const workspaceId = await ctx.db.insert("workspaces", {
