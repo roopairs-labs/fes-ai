@@ -333,6 +333,8 @@ describe("in a locked chat", () => {
     const { end, reply, thinking } = await lockedReply(SAID, [...letters(thought, "reasoning"), ...letters(UNSAFE)]);
 
     expect(end).toBe("done");
+    // One line per piece, held back or not, so the tab doesn't take the turn for dead.
+    expect(thinking.length).toBeGreaterThanOrEqual(thought.length);
     expect(thinking.join("")).toBe("Smoke is serious.");
     expect(reply.join("").startsWith(SAFE)).toBe(true);
     expect(reply.join("")).not.toMatch(NEVER);
