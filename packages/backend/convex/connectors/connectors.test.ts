@@ -1461,7 +1461,7 @@ describe("callback identity verifier", () => {
     await finish();
     const connected = await t.run((ctx) => ctx.db.get(serverId));
 
-    await expect(finish()).rejects.toThrow("This sign-in already finished or was cancelled. Check the connection in Settings.");
+    await expect(finish()).rejects.toThrow("This sign-in already finished or was cancelled. Check the connection in Integrations.");
     expect(await t.run((ctx) => ctx.db.get(serverId))).toEqual(connected);
   });
 
