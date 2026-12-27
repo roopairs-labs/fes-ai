@@ -41,7 +41,7 @@ export type ChatApprovalTurn = {
  * chat runs it in ask-first mode under PLAIN_CHAT_APPROVAL_KEY, so nothing
  * unaudited auto-runs there either. An approval is used only by the
  * continuation turn it started: any other turn has no approvalContinuation,
- * consumes nothing and raises a fresh card instead.
+ * consumes nothing and asks for a card instead.
  */
 export function createChatApprovalGate(options: {
   runMutation: RunMutation;

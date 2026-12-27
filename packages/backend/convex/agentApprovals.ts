@@ -50,9 +50,9 @@ import { assertStillAllowed, isStillAllowed, mutation } from "./membership/guard
    whose agent was deleted counts as plain, exactly as inference does.
 
    An approval is used only by the continuation turn it started: the stream
-   passes that turn's approvalContinuation id to consumeApproval, and any
-   other turn gets a fresh card. If that turn's reply ends without making
-   the call, the approval closes: its card says nothing was sent, and a
+   passes that turn's approvalContinuation id to consumeApproval, and no
+   other turn can use it. If that turn's reply ends without making the
+   call, the approval closes: its card says nothing was sent and why, and a
    redone reply asks again. Switching the chat's agent (either way) voids
    every open approval in it.
 
