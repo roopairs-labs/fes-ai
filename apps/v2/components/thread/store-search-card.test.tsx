@@ -102,14 +102,14 @@ describe("the store search card", () => {
     expect(markup).toContain('value="Frymaster 8262 thermostat"');
     const out = text(markup);
     expect(out).toContain("not searched yet");
-    expect(out).toContain("You didn't type “Frymaster” or “8262” in this chat, so nothing has been sent.");
-    expect(out).toContain("Search");
+    expect(out).toContain("You didn't type “Frymaster” or “8262” in this chat, so check the search before it's sent.");
+    expect(out).toContain("Pressing Search sends only the words in the box");
     expect(out).not.toContain("were sent");
   });
 
   test("a long list of words the person didn't type isn't spelled out", () => {
     const phase = storeSearchPhase({ status: "waiting", notTyped: ["a1", "b2", "c3", "d4"] }, { term: "a1 b2 c3 d4" });
-    expect(text(html(phase))).toContain("You didn't type some of them in this chat");
+    expect(text(html(phase))).toContain("You didn't type some of these words in this chat");
   });
 
   test("the limit reads plainly", () => {

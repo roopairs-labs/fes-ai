@@ -112,7 +112,7 @@ function ProductRow({
       </div>
       {/* The store name and the button share a cell, so the request form opens
           below them at full width and neither one moves. */}
-      <div className="grid *:col-start-1 *:row-start-1">
+      <div className="grid *:col-start-1 *:row-start-1 [&_section]:max-w-none">
         <span className="z-[1] w-fit self-start text-[12.5px]/7 text-muted-foreground coarse:leading-9">
           {PRODUCT_VENDOR_LABELS[store]}
         </span>

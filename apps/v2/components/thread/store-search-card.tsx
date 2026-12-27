@@ -90,7 +90,7 @@ function WaitingSearch({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const strangers =
-    notTyped.length <= NAMED_WORDS ? joinWords(notTyped.map((word) => `“${word}”`), "or") : "some of them";
+    notTyped.length <= NAMED_WORDS ? joinWords(notTyped.map((word) => `“${word}”`), "or") : "some of these words";
 
   const run = async (words: string) => {
     onPress();
@@ -108,15 +108,17 @@ function WaitingSearch({
 
   return (
     <>
-      <p className="text-[12.5px]/4 text-muted-foreground">{storeNames(STORES)} · not searched yet</p>
+      <p className="text-[12.5px]/4 text-muted-foreground">
+        {storeNames(STORES)} · {error ? "search not completed" : "not searched yet"}
+      </p>
       <div className={cn(WELL, "flex flex-col gap-3 p-3.5")}>
         <p className="text-[13.5px]/5 [overflow-wrap:anywhere]">
-          Check these words, then press Search. You didn&apos;t type {strangers} in this chat, so nothing has been sent.
+          You didn&apos;t type {strangers} in this chat, so check the search before it&apos;s sent.
         </p>
         <StoreSearchBox initialTerm={term} busy={busy} error={error} onSearch={(words) => void run(words)} />
       </div>
       <p className="text-[12px]/4 text-muted-foreground">
-        Only the words in the box are sent, through Zinc, which searches the stores.
+        Pressing Search sends only the words in the box, through Zinc, which searches the stores.
       </p>
     </>
   );

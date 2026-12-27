@@ -209,19 +209,48 @@ describe("pressing Search on a waiting card", () => {
     expect(sent).toHaveLength(3);
   });
 
-  test("a chat locked while the stores answer never gets the results", async () => {
+  test.each<[string, (t: T, id: Id<"messages">) => Promise<void>]>([
+    [
+      "the chat is locked",
+      (t, id) =>
+        t.run(async (ctx) => {
+          await ctx.db.patch((await ctx.db.get(id))!.threadId, { lock: LOCK });
+        }),
+    ],
+    [
+      "the person loses their seat",
+      (t) =>
+        t.run(async (ctx) => {
+          for (const { _id } of await ctx.db.query("memberships").collect()) await ctx.db.patch(_id, { status: "removed" });
+        }),
+    ],
+  ])("if %s while the stores answer, the results are thrown away", async (_name, change) => {
     const t = setup();
     await seat(t);
     const id = await waitingChat(t);
     stores(async (store) => {
-      await t.run(async (ctx) => {
-        const { threadId } = (await ctx.db.get(id))!;
-        await ctx.db.patch(threadId, { lock: LOCK });
-      });
+      await change(t, id);
       return answers(store);
     });
     await expect(press(t, id)).rejects.toThrow("This search isn't waiting any more.");
     expect((await card(t, id)).fes).toEqual(WAITING);
+  });
+
+  test("with two cards waiting in one reply, only the one pressed runs", async () => {
+    const t = setup();
+    await seat(t);
+    const sent = stores();
+    const id = await waitingChat(t);
+    const other = { ...WAITING, input: { term: "Pitco igniter", quantity: 1 } };
+    await t.run(async (ctx) => {
+      const { phases } = (await ctx.db.get(id))!;
+      await ctx.db.patch(id, { phases: [{ kind: "fes_products", fes: other }, ...phases!] });
+    });
+    await press(t, id);
+    expect(sent.map(({ query }) => query)).toEqual(Array(3).fill("Frymaster 8262 thermostat"));
+    const [first, , second] = (await phases(t, id)) as { fes: StoreSearchResult }[];
+    expect(first.fes).toEqual(other);
+    expect(second.fes.output.status).toBe("searched");
   });
 
   test("takes three of the 12 searches a minute, one for each store", async () => {
