@@ -19,7 +19,7 @@ import {
 import { uniqueDocumentShortId } from "./documents";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { deleteQueuedForThread } from "./messageQueue";
-import { clearCompactionSummary } from "./threadCompaction";
+import { clearCompactionSummary, isCompacting } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
 import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
@@ -129,7 +129,11 @@ async function formatThread(ctx: any, thread: any) {
     updatedAt: thread.updatedAt,
     pinnedAt: thread.pinnedAt ?? null,
     model: thread.model ?? null,
-    compactionStatus: thread.compactionStatus ?? "idle",
+    // One that died reads as idle, or the composer would block Send for good.
+    compactionStatus:
+      thread.compactionStatus === "compacting" && !isCompacting(thread)
+        ? "idle"
+        : (thread.compactionStatus ?? "idle"),
     compactionBoundary: thread.compactionBoundary ?? null,
     compactionUpdatedAt: thread.compactionUpdatedAt ?? null,
     compactionMarkers: thread.compactionMarkers ?? [],
@@ -1078,10 +1082,11 @@ function branchArtifactPhases(
 /**
  * Branch the conversation into a brand-new thread at a checkpoint message: the
  * history up to and including that message is copied, everything after it stays
- * behind. The copy keeps what the owner already sees — attachments, mention
- * chips, phases (with document/HTML artifacts deep-copied and remapped) and
- * per-message model settings — but drops stream state and billing so nothing
- * double-counts. Returns the new thread id; the client navigates straight to it.
+ * behind. The copy keeps what the owner already sees — the chat's agent and its
+ * limits, attachments, mention chips, phases (with document/HTML artifacts
+ * deep-copied and remapped) and per-message model settings — but drops stream
+ * state and billing so nothing double-counts. Returns the new thread id; the
+ * client navigates straight to it.
  */
 export const branchThread = mutationGeneric({
   args: {
@@ -1120,6 +1125,7 @@ export const branchThread = mutationGeneric({
       createdAt: now,
       updatedAt: now,
       model: thread.model ?? "Auto",
+      ...(thread.agentId ? { agentId: thread.agentId } : {}),
       branchedFromThreadId: threadId,
     });
 
