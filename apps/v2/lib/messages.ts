@@ -898,6 +898,7 @@ export function useMessageActions() {
       return updateAssistantMessage({
         threadId: threadId as Id<"threads">,
         messageId: active.id as Id<"messages">,
+        streamId: active.streamId,
         content: frozenText,
         status: "stopped",
       });
