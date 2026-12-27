@@ -48,14 +48,12 @@ export const WORKSPACE_TABLES = TABLES.filter((table) => {
 type AppFunction = {
   file: string;
   name: string;
-  isPublic: boolean;
   args: string[];
   optional: string[];
   idTables: Table[];
 };
 
 type Registered = {
-  isPublic?: boolean;
   isQuery?: boolean;
   isMutation?: boolean;
   isAction?: boolean;
@@ -74,7 +72,6 @@ export async function appFunctions(): Promise<AppFunction[]> {
       found.push({
         file,
         name: `${file}:${exported}`,
-        isPublic: fn.isPublic === true,
         args: Object.keys(fields),
         optional: Object.keys(fields).filter((arg) => fields[arg]!.optional),
         idTables: [...validator.matchAll(/"tableName":"(\w+)"/g)].map((match) => match[1] as Table),

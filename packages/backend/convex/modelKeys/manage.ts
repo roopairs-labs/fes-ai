@@ -239,16 +239,18 @@ export const storeKey = internalMutation({
   },
 });
 
-/** Record a check result, unless the key was replaced or removed mid-check. */
+/** Record a check result, unless the key was replaced or removed mid-check.
+ *  No status means OpenRouter didn't answer: the row keeps the one it has. */
 export const recordCheck = internalMutation({
   args: {
     id: v.id("userModelKeys"),
     keyCipher: v.string(),
-    status: modelKeyStatus,
+    status: v.optional(modelKeyStatus),
   },
-  handler: async (ctx, { id, keyCipher, status }) => {
+  handler: async (ctx, { id, keyCipher, ...check }) => {
     const row = await ctx.db.get(id);
     if (!row || row.keyCipher !== keyCipher) return null;
+    const status = check.status ?? row.status;
     const verifiedAt = status === "unverified" ? row.verifiedAt : Date.now();
     await ctx.db.patch(id, { status, verifiedAt });
     return toView({ ...row, status, verifiedAt });
