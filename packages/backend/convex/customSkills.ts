@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import { mutation, query } from "./membership/guard";
 
-// Bring-your-own skills, written by hand in Settings → Integrations. A custom
+// Bring-your-own skills, written by hand in Settings → Skills. A custom
 // skill is the same thing a store skill is at runtime — a named block of
 // instructions the model pulls in via load_skill — minus the listing: no
 // approval queue, no branding, instructions right on the row. Store skills
