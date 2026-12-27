@@ -60,6 +60,20 @@ test("a toast is announced in a region that was there first, even behind an open
   await expect(undo(page, ICE)).toBeVisible();
 });
 
+/* Orca stays silent on a message that matches the last one it read. */
+test("the same message twice in a row looks the same and is not the same text", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/");
+  await messageBox(page).fill("😀".repeat(250_001));
+  await messageBox(page).press("Enter");
+  await messageBox(page).press("Enter");
+  const messages = toasts(page).getByRole("group");
+  await expect(messages).toHaveCount(2);
+  const [first, second] = await messages.evaluateAll((all) => all.map((one) => one.textContent ?? ""));
+  expect(second).not.toBe(first);
+  expect(second.trim()).toBe(first.trim());
+});
+
 /* In these three the clock runs as usual until the test moves it. From then on
    the browser's own animations are late by as much, so only look at what has
    none. */
