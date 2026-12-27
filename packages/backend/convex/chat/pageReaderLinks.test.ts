@@ -394,6 +394,23 @@ describe("which links a reply may open", () => {
     expect(open(other("site"))).toBeNull();
   });
 
+  const named = (title: string) => `Selection from the document "${title}" (document id: k17abc):`;
+
+  test.each([
+    ["a quoted line", `> More at ${other("quote")}`],
+    ["a quoted line with a line break of another kind", `> More at\u2028${other("quote")}`],
+    ["the name of a quoted document", `${named(`Guide ${other("quote")}`)}\n\n> Clean it weekly.`],
+    ["a document's name on three lines", `${named(`Guide\n${other("quote")}\nfor fryers`)}\n\n> Clean it weekly.`],
+    ["a quoted line that names a document", `${named("Guide")}\n\n> ${named("Another")} ${other("quote")}`],
+  ])("a link in %s doesn't count, and one typed under it does", async (_where, quote) => {
+    const t = setup();
+    const { replyId } = await chat(t, [{ role: "user", content: `${quote}\n\nCompare it with ${PERSON}.` }]);
+    const open = await opener(t, replyId);
+
+    expect(open(PERSON)).toBe(PERSON);
+    expect(open(other("quote"))).toBeNull();
+  });
+
   test("the line the app writes after an approval doesn't count", async () => {
     const t = setup();
     const { threadId, replyId } = await chat(t, [{ role: "user", content: `Send the summary of ${PERSON}.` }]);

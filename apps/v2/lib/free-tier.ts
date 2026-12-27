@@ -57,13 +57,19 @@ export function modelLabelFromSlug(slug: string): string {
   return slug.slice(slug.lastIndexOf("/") + 1) || slug;
 }
 
-/** "27 of 30 free messages left.", or the cap-hit version. */
+/** "27 of 30 free messages left.", or the cap-hit version. A workspace shares
+ *  its members' messages, so with company it names the team. */
 export function freeMessagesLeftLabel({
   remaining,
   dailyLimit,
-}: Pick<ActiveFreeTier, "remaining" | "dailyLimit">): string {
-  if (remaining <= 0) return "No free messages left.";
-  return `${remaining} of ${dailyLimit} free messages left.`;
+  members,
+}: Pick<ActiveFreeTier, "remaining" | "dailyLimit" | "members">): string {
+  const left =
+    remaining > 0
+      ? `${remaining} of ${dailyLimit} free messages left.`
+      : "no free messages left.";
+  if (members > 1) return `Your team has ${left}`;
+  return left.charAt(0).toUpperCase() + left.slice(1);
 }
 
 /** "30 free messages a day", for screens that say what anyone gets. */
@@ -75,26 +81,33 @@ export function freeDailyLabel(perDay: number): string {
 export const NO_PAID_PLANS =
   "FES AI is free right now. There are no paid plans.";
 
+const FREE_CAP_HEADLINES: Record<FreeCapReason, { out: string; reset: string }> = {
+  user: {
+    out: "You're out of free messages for now.",
+    reset: "Your free messages have reset.",
+  },
+  workspace: {
+    out: "Your team is out of free messages for now.",
+    reset: "Your team's free messages have reset.",
+  },
+  global: {
+    out: "Everyone's free messages are used up for now.",
+    reset: "Everyone's free messages have reset.",
+  },
+};
+
 /** What a reply refused at a daily cap says. `resets` is when the count
  *  resets (resetTimeLabel), or null once it has. */
 export function freeCapCopy(
   reason: FreeCapReason,
   resets: string | null,
 ): { headline: string; subline: string } {
-  const ownCap = reason === "user";
+  const { out, reset } = FREE_CAP_HEADLINES[reason];
   if (resets === null) {
-    return {
-      headline: ownCap
-        ? "Your free messages have reset."
-        : "The free tier has reset.",
-      subline: "Try again to get this reply.",
-    };
+    return { headline: reset, subline: "Try again to get this reply." };
   }
-  const comeBack = ownCap ? `${resets} for a fresh batch` : resets;
   return {
-    headline: ownCap
-      ? "You're out of free messages for now."
-      : "The free tier is all tapped out for now.",
-    subline: `Come back ${comeBack}, or add your own OpenRouter key in Settings > Models to keep going now.`,
+    headline: out,
+    subline: `Come back ${resets}, or add your own OpenRouter key in Settings > Models to keep going now.`,
   };
 }

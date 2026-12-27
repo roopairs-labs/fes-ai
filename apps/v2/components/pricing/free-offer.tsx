@@ -35,7 +35,9 @@ function freeFacts(perDay: PublicOffer["freeMessagesPerDay"]) {
       : [
           {
             icon: IconSparkles,
-            label: perDay ? freeDailyLabel(perDay) : "Free messages every day",
+            label: perDay
+              ? `${freeDailyLabel(perDay)} for each person, shared by your team`
+              : "Free messages every day",
           },
           { icon: IconFeather, label: "A fast AI model for every reply" },
         ];
@@ -43,7 +45,7 @@ function freeFacts(perDay: PublicOffer["freeMessagesPerDay"]) {
     ...facts,
     {
       icon: IconPaperclip,
-      label: `Files up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB each`,
+      label: `Photos and PDFs up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB each`,
     },
   ];
 }

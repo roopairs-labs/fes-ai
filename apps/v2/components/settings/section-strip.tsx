@@ -17,10 +17,9 @@ import { useView } from "@/lib/view";
 const LABELS: Record<(typeof SETTINGS_SECTIONS)[number], string> = {
   general: "General",
   personalization: "Personalization",
+  skills: "Skills",
   memory: "Memory",
   models: "Models",
-  connectors: "Connectors",
-  integrations: "Integrations",
   account: "Account",
   billing: "Billing",
   usage: "Usage",

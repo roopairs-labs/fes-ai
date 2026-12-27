@@ -91,7 +91,7 @@ const JOB = {
   contactPhone: "415-555-0199",
 };
 
-const { serviceRequests: { requests }, membership: { members, invites }, workspaceModules } = api;
+const { serviceRequests: { requests }, membership: { members, invites, workspaceSettings }, workspaceModules } = api;
 
 /** One way to do an action. Returning false means it was hidden from them. */
 type Way = (w: World) => Promise<unknown>;
@@ -134,6 +134,8 @@ const WAYS: Ways = {
     reopen: {
       "own completed": setStatus("submitted", { createdBy: "me", status: "completed" }),
       "own cancelled": setStatus("submitted", { createdBy: "me", status: "cancelled" }),
+      "own completed, cancelled": async ({ me, serviceRequest }) =>
+        me.mutation(requests.cancel, { id: await serviceRequest({ createdBy: "me", status: "completed" }), expectedRevision: 1 }),
     },
   },
   team: {
@@ -143,6 +145,10 @@ const WAYS: Ways = {
       "a member": ({ me }) => me.mutation(invites.create, { email: "new@example.com", role: "member" }),
       "an admin": ({ me }) => me.mutation(invites.create, { email: "new@example.com", role: "admin" }),
       list: ({ me }) => me.query(invites.list, {}),
+      resend: async ({ me, invite }) => me.mutation(invites.resend, { inviteId: await invite("admin") }),
+      "change its role": async ({ me, invite }) =>
+        me.mutation(invites.setRole, { inviteId: await invite("member"), role: "admin" }),
+      "copy its link": async ({ me, invite }) => me.mutation(invites.copyLink, { inviteId: await invite("admin") }),
       withdraw: async ({ me, invite }) => me.mutation(invites.revoke, { inviteId: await invite("admin") }),
     },
     changeRole: {
@@ -150,15 +156,29 @@ const WAYS: Ways = {
         me.mutation(members.setRole, { membershipId: seats.sam, role: "admin" }),
       "admin to member": ({ me, seats }) =>
         me.mutation(members.setRole, { membershipId: seats.ada, role: "member" }),
+      "your own": ({ me, seats }) => me.mutation(members.setRole, { membershipId: seats.me, role: "admin" }),
     },
     remove: {
       "a member": ({ me, seats }) => me.mutation(members.remove, { membershipId: seats.sam }),
       "an admin": ({ me, seats }) => me.mutation(members.remove, { membershipId: seats.ada }),
     },
+    renameWorkspace: {
+      rename: ({ me, workspaceId }) =>
+        me.mutation(workspaceSettings.rename, { expectedWorkspaceId: workspaceId, name: "Acme Cooling" }),
+    },
     manageOwners: {
       invite: ({ me }) => me.mutation(invites.create, { email: "new@example.com", role: "owner" }),
+      "resend an invite": async ({ me, invite }) => me.mutation(invites.resend, { inviteId: await invite("owner") }),
+      "raise an invite": async ({ me, invite }) =>
+        me.mutation(invites.setRole, { inviteId: await invite("admin"), role: "owner" }),
+      "lower an invite": async ({ me, invite }) =>
+        me.mutation(invites.setRole, { inviteId: await invite("owner"), role: "admin" }),
+      "copy an invite's link": async ({ me, invite }) =>
+        me.mutation(invites.copyLink, { inviteId: await invite("owner") }),
       withdraw: async ({ me, invite }) => me.mutation(invites.revoke, { inviteId: await invite("owner") }),
       promote: ({ me, seats }) => me.mutation(members.setRole, { membershipId: seats.sam, role: "owner" }),
+      "promote an admin": ({ me, seats }) => me.mutation(members.setRole, { membershipId: seats.ada, role: "owner" }),
+      "promote yourself": ({ me, seats }) => me.mutation(members.setRole, { membershipId: seats.me, role: "owner" }),
       demote: ({ me, seats }) => me.mutation(members.setRole, { membershipId: seats.olive, role: "admin" }),
       remove: ({ me, seats }) => me.mutation(members.remove, { membershipId: seats.olive }),
     },
@@ -168,6 +188,11 @@ const WAYS: Ways = {
         me.mutation(workspaceModules.setMember, {
           expectedWorkspaceId: workspaceId, expectedActorUserId: "me", targetMembershipId: seats.sam,
           targetUserId: "sam", module: "orders", enabled: false,
+        }),
+      "change Requests": ({ me, workspaceId, seats }) =>
+        me.mutation(workspaceModules.setMember, {
+          expectedWorkspaceId: workspaceId, expectedActorUserId: "me", targetMembershipId: seats.sam,
+          targetUserId: "sam", module: "requests", enabled: false,
         }),
     },
   },
@@ -203,7 +228,13 @@ test.each(cells)("$cell: $role is $expected", async ({ role, expected, ways }) =
   expect(answers).toEqual(Object.fromEntries(Object.keys(ways).map((name) => [name, expected])));
 });
 
-const FILES = ["serviceRequests/requests", "membership/members", "workspaceModules"];
+const FILES = [
+  "serviceRequests/requests",
+  "membership/members",
+  "membership/invites",
+  "membership/workspaceSettings",
+  "workspaceModules",
+];
 
 test("every public function in these files is tried above", async () => {
   for (const ways of Object.values(WAYS).flatMap((actions) => Object.values(actions))) {
@@ -215,6 +246,11 @@ test("every public function in these files is tried above", async () => {
       return exported.filter(([, fn]) => fn.isPublic).map(([name]) => `${file}:${name}`);
     }),
   );
-  // Anyone may read their own module switches, so that one has no row.
-  expect(names.flat().filter((name) => !called.has(name))).toEqual(["workspaceModules:mine"]);
+  // These have no row: whoever is invited may open and accept an invite, and
+  // anyone may read their own module switches.
+  expect(names.flat().filter((name) => !called.has(name)).sort()).toEqual([
+    "membership/invites:accept",
+    "membership/invites:preview",
+    "workspaceModules:mine",
+  ]);
 });

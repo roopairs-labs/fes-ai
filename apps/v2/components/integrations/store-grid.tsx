@@ -1,29 +1,15 @@
 "use client";
 
 import { IconChevronRight, IconCircleCheckFilled } from "@tabler/icons-react";
-import { AnimatePresence, motion, type Variants } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 
 import { IntegrationLogo } from "@/components/integration-logo";
+import { listExit, listItem, listStagger } from "@/lib/list-motion";
 import { VerifiedBadge } from "./verified-badge";
 
-/* The storefront grid: plain directory rows, two columns when there's
-   room — no wells, no rings, just a soft tint on hover. Listing-type-
-   agnostic — the browse tab feeds it integrations, the skills tab feeds
-   it skills; the trailing glyph tells the row's install story. */
-
-const listStagger: Variants = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.03 } },
-};
-
-const listItem: Variants = {
-  hidden: { opacity: 0, y: 4 },
-  show: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: 0.25, ease: [0.22, 0.61, 0.36, 1] },
-  },
-};
+/* Ready-made skills in Settings > Skills: plain directory rows, two columns
+   when there's room, just a soft tint on hover. A check marks the ones already
+   added. */
 
 const trailingPop = {
   initial: { opacity: 0, scale: 0.5 },
@@ -39,8 +25,7 @@ export type StoreListing = {
   logoUrl: string | null;
   iconSvg?: string;
   verified: boolean;
-  /** "installed" shows the check, "pending" the finish-setup pill. */
-  state: "none" | "pending" | "installed";
+  installed: boolean;
 };
 
 export function StoreGrid({
@@ -63,11 +48,7 @@ export function StoreGrid({
           <motion.li
             layout
             variants={listItem}
-            exit={{
-              opacity: 0,
-              scale: 0.96,
-              transition: { duration: 0.15, ease: [0.22, 0.61, 0.36, 1] },
-            }}
+            exit={listExit}
             key={item.id}
             /* min-w-0 or the row refuses to shrink below its own min-content
                — a long description would widen the cell right off the page
@@ -99,22 +80,14 @@ export function StoreGrid({
                 </span>
               </span>
               <AnimatePresence mode="wait" initial={false}>
-                {item.state === "installed" ? (
+                {item.installed ? (
                   <motion.span
                     key="installed"
                     {...trailingPop}
-                    title="Installed"
+                    title="Added"
                     className="shrink-0 text-emerald-500"
                   >
-                    <IconCircleCheckFilled size={18} aria-label="Installed" />
-                  </motion.span>
-                ) : item.state === "pending" ? (
-                  <motion.span
-                    key="pending"
-                    {...trailingPop}
-                    className="shrink-0 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:bg-amber-400/15 dark:text-amber-400"
-                  >
-                    Finish setup
+                    <IconCircleCheckFilled size={18} aria-label="Added" />
                   </motion.span>
                 ) : (
                   <motion.span key="open" {...trailingPop} className="shrink-0">
