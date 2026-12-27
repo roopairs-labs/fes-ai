@@ -2,6 +2,7 @@
    correction carries only the fields that really change, each with the value
    it replaces, so the server can refuse one that is out of date. */
 
+import { orderChanged } from "./order-errors";
 import { formatCents, ORDER_LIMITS, parseDollars, validateRecord, validateShip } from "./order-model";
 import type { PurchaseOrder } from "./use-orders";
 
@@ -48,8 +49,18 @@ export function typeOver(
   return { typed: { ...edits.typed, [field]: value }, seen };
 }
 
-function change<T>(from: T | undefined, to: T | undefined) {
-  return from === undefined || to === undefined || from === to ? undefined : { from, to };
+/** What the form holds after a refusal. "Someone changed these details" moves
+ *  it on to what the order says now, so saving again replaces that on purpose.
+ *  After any other refusal the next save still names the values that were on
+ *  screen, so it can't replace a newer fix nobody was told about. */
+export function afterRefusal(edits: CorrectionEdits, live: Recorded, error: unknown): CorrectionEdits {
+  if (!orderChanged(error)) return edits;
+  const typed = Object.entries(edits.typed) as [CorrectionField, string][];
+  return typed.reduce((next, [field, value]) => typeOver(next, live, field, value), NO_EDITS);
+}
+
+function change<T>(from: T | undefined, to: T | undefined, now: T | undefined) {
+  return from === undefined || to === undefined || to === now ? undefined : { from, to };
 }
 
 /** What to send for these edits, held to the rules the fields were recorded
@@ -75,10 +86,10 @@ export function validateCorrection(
   if (shipment && !shipment.ok) return shipment;
 
   const changes: Corrections = {
-    orderNumber: change(seen.orderNumber, receipt.orderNumber),
-    totalCents: change(seen.totalCents, receipt.totalCents),
-    carrier: change(seen.carrier, shipment?.carrier),
-    trackingNumber: change(seen.trackingNumber, shipment?.trackingNumber),
+    orderNumber: change(seen.orderNumber, receipt.orderNumber, live.orderNumber),
+    totalCents: change(seen.totalCents, receipt.totalCents, live.totalCents),
+    carrier: change(seen.carrier, shipment?.carrier, live.carrier),
+    trackingNumber: change(seen.trackingNumber, shipment?.trackingNumber, live.trackingNumber),
   };
   if (!Object.values(changes).some(Boolean))
     return { ok: false, error: "Nothing to save yet. Change what's wrong first." };

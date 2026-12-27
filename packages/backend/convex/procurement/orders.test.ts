@@ -535,6 +535,19 @@ describe("correcting a recorded receipt", () => {
     expect((await read()).history.filter((entry) => entry.corrected)).toHaveLength(1);
   });
 
+  test.each([
+    ["orderNumber", "WM-5582", "WM-1", "WM-2"],
+    ["totalCents", 2000, 1, 2],
+    ["carrier", "UPS", "FedEx", "DHL"],
+    ["trackingNumber", "1Z-OLD", "1Z-1", "1Z-2"],
+  ] as const)("a stale %s is refused, not saved over the newer one", async (field, from, first, second) => {
+    const { alice, devon, target, read } = await shipped();
+    await devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes: { [field]: { from, to: first } } });
+    await expect(alice.mutation(correct, { ...target, expectedActorUserId: "alice", changes: { [field]: { from, to: second } } }))
+      .rejects.toMatchObject({ data: { code: "ORDER_CHANGED" } });
+    expect((await read())[field]).toBe(first);
+  });
+
   test("only a current owner or admin of that workspace can correct an order", async () => {
     const { t, alice, bob, chris, devon, elsewhere, target, read } = await shipped();
     const changes = { orderNumber: { from: "WM-5582", to: "HACKED" } };
@@ -548,8 +561,11 @@ describe("correcting a recorded receipt", () => {
     ] as const) {
       await expect(client.mutation(correct, { ...target, workspaceId, expectedActorUserId, changes })).rejects.toThrow();
     }
-    const seat = (await alice.query(api.membership.members.list, {})).find((row) => row.userId === "devon")!;
-    await alice.mutation(api.membership.members.setRole, { membershipId: seat.membershipId, role: "member" });
+    const { membershipId } = (await alice.query(api.membership.members.list, {})).find((row) => row.userId === "devon")!;
+    await alice.mutation(api.membership.members.setRole, { membershipId, role: "member" });
+    await expect(devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes })).rejects.toThrow();
+    await alice.mutation(api.membership.members.setRole, { membershipId, role: "admin" });
+    await alice.mutation(api.membership.members.remove, { membershipId });
     await expect(devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes })).rejects.toThrow();
     expect(await read()).toEqual(before);
   });
@@ -602,6 +618,10 @@ describe("correcting a recorded receipt", () => {
     })).rejects.toThrow();
     await alice.mutation(correct, { ...target, expectedActorUserId: "alice", changes: over });
     expect(await read()).toMatchObject({ totalCents: 30001, maxCents: 30000 });
+    // An admin can still fix anything else on it.
+    const number = { orderNumber: { from: "WM-5582", to: "WM-55821" } };
+    await devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes: number });
+    expect(await read()).toMatchObject({ orderNumber: "WM-55821", totalCents: 30001 });
     // Bringing it back under the limit needs no exception.
     const back = { totalCents: { from: 30001, to: 30000 } };
     await devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes: back });

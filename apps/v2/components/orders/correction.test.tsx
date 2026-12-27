@@ -1,11 +1,20 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
+import { ConvexError } from "convex/values";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { NO_EDITS, recordedOn, typeOver, validateCorrection, type TypedCorrection } from "./correction";
+import {
+  afterRefusal,
+  NO_EDITS,
+  recordedOn,
+  typeOver,
+  validateCorrection,
+  type TypedCorrection,
+} from "./correction";
 import { OrderDetail } from "./order-detail";
 import type { OrderStatus, Viewer } from "./order-model";
+import { OrderRow } from "./order-row";
 import type { PurchaseOrder } from "./use-orders";
 
 /* What a correction promises: it sends only what was typed over, holds new
@@ -123,6 +132,30 @@ describe("a correction", () => {
     });
   });
 
+  test("only a refusal that says the order changed moves on to the newer value", () => {
+    const edits = typeOver(NO_EDITS, seen, "orderNumber", "WM-99999");
+    const live = { ...seen, orderNumber: "WM-55821" };
+    const send = (code: string) =>
+      validateCorrection(live, afterRefusal(edits, live, new ConvexError({ code, message: "No." })));
+    expect(send("OVER_LIMIT")).toEqual({
+      ok: true,
+      changes: { orderNumber: { from: "WM-5582", to: "WM-99999" } },
+    });
+    expect(send("ORDER_CHANGED")).toEqual({
+      ok: true,
+      changes: { orderNumber: { from: "WM-55821", to: "WM-99999" } },
+    });
+  });
+
+  test("the old value typed back over someone else's newer one still counts as a change", () => {
+    const edits = typeOver(typeOver(NO_EDITS, seen, "totalCents", "4"), seen, "totalCents", "41.25");
+    expect(validateCorrection(seen, edits).ok).toBe(false);
+    expect(validateCorrection({ ...seen, totalCents: 40_000 }, edits)).toEqual({
+      ok: true,
+      changes: { totalCents: { from: 4_125, to: 4_125 } },
+    });
+  });
+
   test("tracking that arrives while the form is open can be fixed in the same save", () => {
     let edits = typeOver(NO_EDITS, RECEIPT, "orderNumber", "WM-55821");
     edits = typeOver(edits, seen, "trackingNumber", "1Z999AA1");
@@ -191,6 +224,27 @@ describe("a corrected order's history", () => {
       expect(shown).not.toContain("Ordered by Olive Owner");
       expect(shown).not.toContain("user_olive");
     }
+  });
+
+  test("a correction doesn't make an old delivery look new in the list", () => {
+    const delivered = { at: 1_766_000_250_000, by: "Dana Boss", status: "delivered" as const };
+    const fixed = {
+      ...delivered,
+      at: 1_768_000_000_000,
+      corrected: { orderNumber: { from: "WM-5582", to: "WM-55821" } },
+    };
+    const row = (history: PurchaseOrder["history"]) =>
+      text(
+        renderToStaticMarkup(
+          <OrderRow
+            order={{ ...order("delivered", { ...RECEIPT, history }), abandoned: false }}
+            now={1_768_000_010_000}
+            onOpen={() => {}}
+          />,
+        ),
+      );
+    const before = [...order("ordered").history, delivered];
+    expect(row([...before, fixed])).toBe(row(before));
   });
 
   test("the copy has no em dashes", () => {
