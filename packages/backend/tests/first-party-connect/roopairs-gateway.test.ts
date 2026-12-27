@@ -86,6 +86,13 @@ describe("connecting the Roopairs gateway", () => {
       }),
     );
     expect(link.origin + link.pathname).toBe(signIn.authorization_endpoint);
+    expect(Object.fromEntries(link.searchParams)).toMatchObject({
+      response_type: "code",
+      client_id: "made-up-client",
+      redirect_uri: CALLBACK,
+      state: "state",
+      code_challenge: await codeChallengeS256("verifier"),
+    });
     expect(link.searchParams.get("resource")).toBe(resource.resource);
     expect(signIn.protected_resources).toContain(link.searchParams.get("resource")!);
     expect(signIn.code_challenge_methods_supported).toContain(

@@ -8,19 +8,19 @@ Checked on December 27, 2026, from public pages only. Nobody signed in, register
 - **Four have none that I could find:** ServiceChannel, Corrigo, UpKeep and Toast. Those need a server of our own.
 - **Start with [ServiceChannel, read only](#first-app-servicechannel-read-only).**
 - **Build it on the Field Service MCP, not on a new server.** That private build has 19 connectors, but I found no public address for it, so nobody can connect to it yet.
-- **The Roopairs gateway covers none of the seven.** It is worth connecting for its own records, and it is [one check away](#roopairs-gateway-one-check-away).
+- **The Roopairs gateway covers none of the seven.** It is worth connecting for its own records. [What is left](#roopairs-gateway).
 
 ## The seven apps
 
 | App | Where the connection comes from | What is missing before a person can use it |
 |---|---|---|
-| FMX | FMX's own server | A full test by someone with an FMX account. FMX accepted our registration and showed its sign-in page on December 23 |
+| FMX | FMX's own server, in early access | A full test by someone whose FMX account has it switched on. FMX accepted our registration and showed its sign-in page on December 23 |
 | Limble | [Limble's own server](https://help.limblecmms.com/en/articles/12902567-limble-mcp-user-setup-guide), with keys the customer creates | A full test by someone with a Limble account |
 | Ecotrak | [Ecotrak's own server](https://www.ecotrak.com/legal/mcp) | Ecotrak refused our callback address on December 23. It has to allow the address, or accept a [hosted client document](#after-connecting), which its server says it supports |
 | ServiceChannel | Our own server | The server, and an app that the customer [registers inside ServiceChannel](https://developer.servicechannel.com/basics/general/app-registration/) |
 | Corrigo | Our own server | The server, and [keys from the customer's Corrigo administrator](https://developer.corrigo.com/reference/authorization). Service Companies use a separate API, [CorrigoPro Direct](https://developer.corrigopro.com/docs/configuration), which some memberships don't include |
 | UpKeep | Our own server | The server, and a [token from the customer's UpKeep administrator](https://developers.onupkeep.com/#authentication). Only Enterprise accounts have the API |
-| Toast | Our own server, last | The server, and [keys that an employee of the restaurant creates](https://doc.toasttab.com/doc/devguide/devApiAccessRequirements.html). They only read, and they cover orders, menus and staff, not repairs |
+| Toast | Our own server, last | The server, and [keys that an employee of the restaurant creates](https://doc.toasttab.com/doc/devguide/devApiAccessRequirements.html). They [only read](https://doc.toasttab.com/doc/devguide/devApiAccessUserGuide.html), and they cover orders, menus and staff, not repairs |
 
 The UpKeep and Toast servers in the official MCP Registry belong to other companies. ServiceChannel and Corrigo have no entry there.
 
@@ -37,17 +37,17 @@ The UpKeep and Toast servers in the official MCP Registry belong to other compan
 - It is the only one of the four with a [public test environment](https://developer.servicechannel.com/basics/introduction/sandbox-mode/), so most of the work can be checked before a customer is involved.
 - It adds something new. FMX, Limble and MaintainX already cover the apps a restaurant uses for its own maintenance.
 
-**The catch.** Service Companies have to buy API access from ServiceChannel: [from $500 a month, plus $1,000 for setup, on a three-year contract](https://servicechannel.com/tools/integrate-your-systems-with-servicechannel/). The first customer should be one that already has it. The [API terms](https://servicechannel.com/wsi-terms-of-service/) also forbid using it for anyone else's benefit or to build a competing product, so someone with authority should read them first.
+**The catch.** Service Companies have to buy API access from ServiceChannel: [from $500 a month, plus $1,000 for setup, on a three-year contract](https://servicechannel.com/tools/integrate-your-systems-with-servicechannel/). The first customer should be one that already has it. The [API terms](https://servicechannel.com/wsi-terms-of-service/) limit who may use it and for what, so someone with authority should read them first.
 
 **What is missing, in order**
 
 1. An answer on whether the Field Service MCP already has ServiceChannel.
 2. Four tools that only read: find a location, list work orders, open one, read its notes. Test them on made-up data, then in the public test environment.
 3. A public address and a sign-in for the server, as listed below.
-4. A setup page on that server. The customer's administrator pastes the ID and secret of their ServiceChannel app once, then signs in to ServiceChannel.
+4. A setup page on that server. The customer's administrator pastes the ID and secret of their ServiceChannel app once. Then each person signs in to ServiceChannel with their own account, so they only see what ServiceChannel lets them see.
 5. A full test with the first customer. Only then does ServiceChannel get a Connect button.
 
-**One change from [our December 23 plan](../servicechannel-connector.md).** There, FES AI keeps the ServiceChannel sign-in and the server keeps nothing. That is less work, but only FES AI could use the server. For Claude and ChatGPT to use it too, the server has to keep the sign-in.
+**One change from [our December 23 plan](../servicechannel-connector.md).** There, FES AI keeps each person's ServiceChannel sign-in and the server keeps nothing. That is less work, but only FES AI could use the server. For Claude and ChatGPT to use it too, the server has to keep those sign-ins.
 
 **Start with UpKeep instead if a customer on its Enterprise plan asks first.** It is the smallest build: one token, pasted into the form Limble uses today, and nothing for our server to store.
 
@@ -59,19 +59,13 @@ The UpKeep and Toast servers in the official MCP Registry belong to other compan
 - **Vendor accounts linked on its own pages.** FES AI can't open a link or ask for a password in the middle of a tool call.
 - **One shared set of tools, not a set per vendor.** Nineteen sets would bury the model.
 - **Reads and changes in separate tools.** A tool that does both can never skip the approval card.
-- **Answers within 8 seconds and 16,000 characters.** FES AI stops waiting after 8 seconds and cuts longer answers.
+- **Answers within 8 seconds, opening the connection included, and within 16,000 characters.** FES AI stops waiting after 8 seconds and cuts longer answers.
 
-## Roopairs gateway: one check away
+## Roopairs gateway
 
-It is public at `https://mcp.roopairs.com/mcp`, and what it publishes fits our Connect button without new sign-in code. `packages/backend/tests/first-party-connect` runs our code on recorded copies.
+It is public at `https://mcp.roopairs.com/mcp`, and our connect code reads what it publishes correctly. `packages/backend/tests/first-party-connect` runs that code on recorded copies.
 
-1. **Try the registration once.** This creates one app record on the gateway, so it needs someone who is allowed to do that. An answer of 201 means our callback is accepted. `invalid_redirect_uri` means the gateway's owner has to allow it first.
-
-   ```bash
-   curl -si https://mcp.roopairs.com/oauth/register -H 'content-type: application/json' \
-     -d '{"client_name":"FES AI","redirect_uris":["https://aromatic-swordfish-453.convex.site/mcp/oauth/callback"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none","scope":"offline_access"}'
-   ```
-
+1. **Register FES AI once, with the gateway owner's agreement.** It creates an app record there. An answer of 201 means our callback address is accepted. `invalid_redirect_uri` means the owner has to allow the address first.
 2. **Add Roopairs to the list of integrations.** One entry, with the same one-click sign-in as FMX.
 3. **Connect a test account and ask one question.**
 
