@@ -6,8 +6,8 @@ import { argsFrom } from "./lib/cases";
 import { applySettings, openWorld, SETTINGS } from "./lib/world";
 
 /* What the suite has to answer for: every function in the files an area names,
-   every public function anywhere that takes a workspace row's id, and every
-   table whose rows belong to a workspace. Whatever a failing test lists here is
+   every function anywhere that takes a workspace row's id, and every table
+   whose rows belong to a workspace. Whatever a failing test lists here is
    missing from areas/. */
 
 applySettings("invite_only");
@@ -18,8 +18,7 @@ const files = AREAS.flatMap((area) => area.files);
 test("every function on workspace data has a case, or a reason not to", async () => {
   const answered = AREAS.flatMap((area) => [...area.cases.map(({ name }) => name), ...Object.keys(area.exempt)]);
   const due = (await appFunctions())
-    .filter(({ file, isPublic, idTables }) =>
-      files.includes(file) || (isPublic && idTables.some((table) => WORKSPACE_TABLES.includes(table))))
+    .filter(({ file, idTables }) => files.includes(file) || idTables.some((table) => WORKSPACE_TABLES.includes(table)))
     .map(({ name }) => name);
 
   expect(due.filter((name) => !answered.includes(name))).toEqual([]);
@@ -57,7 +56,7 @@ const ACROSS: Record<string, string> = {
 /* Any other lookup can read, count or be cut short by another company's rows,
    often only once that company has a lot of them. */
 test("every other lookup in a workspace table starts from one workspace", () => {
-  expect(lookupsAcrossWorkspaces().sort()).toEqual(Object.keys(ACROSS));
+  expect(lookupsAcrossWorkspaces().sort()).toEqual(Object.keys(ACROSS).sort());
 });
 
 /* An argument no case sends can lead to a query nobody checked. So can one that

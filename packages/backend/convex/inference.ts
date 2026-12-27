@@ -9,7 +9,7 @@ import {
   registerServerFiles,
   storeServerFile,
 } from "./uploads/ownership";
-import { hasFileOver } from "./uploads/storedSize";
+import { hasFileOver, leaveOutFilesOver } from "./uploads/storedSize";
 import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
 import { PAINT_CHECK_MS } from "./imageWorker";
@@ -122,8 +122,11 @@ export const getRequestForStream = internalQuery({
     // the scheduled action calling in has no ctx.auth of its own.
     userId: v.string(),
     userName: v.optional(v.string()),
+    // For a free plan: files over its cap read as a note. The plan is only
+    // known after this first runs (inference/stream.ts).
+    freePlan: v.optional(v.boolean()),
   },
-  handler: async (ctx, { streamId, userId, userName }) => {
+  handler: async (ctx, { streamId, userId, userName, freePlan }) => {
     const assistant = await ctx.db
       .query("messages")
       .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
@@ -438,7 +441,9 @@ export const getRequestForStream = internalQuery({
       ...message,
       attachments: await hydrateAttachmentUrls(
         attachmentStorage,
-        message.attachments,
+        freePlan && message.role === "user"
+          ? await leaveOutFilesOver(ctx, message.attachments, FREE_MAX_FILE_BYTES)
+          : message.attachments,
       ),
     }));
 
@@ -519,6 +524,13 @@ export const getRequestForStream = internalQuery({
     const hasOversizedAttachment = await hasFileOver(
       ctx,
       lastUserMessage?.attachments,
+      FREE_MAX_FILE_BYTES,
+    );
+    const hasOversizedHistory = await hasFileOver(
+      ctx,
+      hydratedHistory.flatMap((message) =>
+        message.role === "user" ? (message.attachments ?? []) : [],
+      ),
       FREE_MAX_FILE_BYTES,
     );
     const latestUserText = lastUserMessage
@@ -609,6 +621,7 @@ export const getRequestForStream = internalQuery({
       // The approval this turn continues, when it may still run (above).
       approvalContinuation,
       hasOversizedAttachment,
+      hasOversizedHistory,
       compactionSummary: await readCompactionSummary(ctx, thread),
       userPreferences: preferences?.text,
       userName,
