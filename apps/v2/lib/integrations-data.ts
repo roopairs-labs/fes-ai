@@ -161,27 +161,37 @@ export function useExpiredIntegrations(): McpServer[] {
 
 /**
  * Open a sign-in popup and point it at whatever URL `getUrl` resolves. The
- * blank popup opens synchronously (so the browser counts it as
- * user-initiated) and navigates once the URL arrives; a blocked popup falls
- * back to a full-page redirect. Both the MCP OAuth and Composio callbacks
- * post the same `mcp-oauth` message back, and the reactive queries flip
- * rows to "connected" on their own.
+ * popup opens synchronously (so the browser counts it as user-initiated) and
+ * navigates once the URL arrives; a blocked popup falls back to a full-page
+ * redirect. False means the person closed it before that, so nothing opened.
+ * Both the MCP OAuth and Composio callbacks post the same `mcp-oauth`
+ * message back, and the reactive queries flip rows to "connected" on their
+ * own.
  */
-export async function openAuthPopup(getUrl: () => Promise<string>) {
-  const popup =
-    typeof window !== "undefined"
-      ? window.open("", "mcp-oauth", "width=520,height=720")
-      : null;
+export async function openAuthPopup(getUrl: () => Promise<string>): Promise<boolean> {
+  const popup = window.open("", "mcp-oauth", "width=520,height=720");
+  if (popup) showOpening(popup);
   try {
     const url = await getUrl();
-    if (popup && !popup.closed) {
-      popup.location.href = url;
-    } else {
-      window.location.href = url;
-    }
+    if (popup?.closed) return false;
+    (popup ?? window).location.href = url;
+    return true;
   } catch (error) {
     popup?.close();
     throw error;
+  }
+}
+
+/** The URL can take a few seconds, and the popup is blank until then. */
+function showOpening(popup: Window) {
+  const text = "Opening the sign-in page…";
+  const { color, backgroundColor, fontFamily } = getComputedStyle(window.document.body);
+  try {
+    popup.document.title = text;
+    popup.document.body.textContent = text;
+    popup.document.body.style.cssText = `margin: 0; height: 100vh; display: grid; place-items: center; font: 14px ${fontFamily}; color: ${color}; background: ${backgroundColor}`;
+  } catch {
+    // Still on another site from an earlier try, which its URL replaces.
   }
 }
 
