@@ -1,6 +1,6 @@
 # Accounts audit: FES AI next to standard SaaS
 
-Checked Dec 27, 2026, on `fes/cloud-integration` at 1f2c304. Later that day the page was brought up to date with what had merged by 55804e4c.
+Checked Dec 27, 2026, on `fes/cloud-integration` at 1f2c304. Later that day the page was brought up to date with what had merged by 2031f33f.
 
 The rule from David: accounts, sign-in, invites, roles, permissions, settings and configuration work the way standard SaaS products do. If a design would surprise someone who uses Slack, Linear or Notion, we don't build it.
 
@@ -37,7 +37,7 @@ The settings menu gets two groups, **Personal** and **Workspace**, as in Linear.
 | | Account, /settings/account | Photo, name, email, sign-in and security, log out | Everyone | Moves up to second |
 | | Memory, /settings/memory | What FES AI remembers about you | Everyone, when memory is on | None |
 | | Models, /settings/models | The models in your quick picker, and your own key | Everyone | None |
-| | Usage, /settings/usage | Your own use | Everyone | None |
+| | Usage, /settings/usage | Your own use, and how many free messages your team has left | Everyone | None |
 | | Billing and Extra usage | Your plan | Everyone, when billing is on | None yet. A plan belongs to one person today. When it belongs to the workspace, both pages move there |
 | **Workspace** | General, /settings/workspace | The workspace's name, which can be edited | Owners and admins | New |
 | | Members, /settings/members | Today's Team page: people, roles, what each person can use, invites, leaving and handing over | Everyone in the workspace. Only owners and admins can change other people | Moves here. /team redirects |
@@ -57,7 +57,7 @@ The settings menu gets two groups, **Personal** and **Workspace**, as in Linear.
 
 - **Changing the workspace name.** The server can do it since fes-ai#50. Every screen reads the name live, so only the page is left to build.
 - **Words that stop being true:** "Team stays put" (`sidebar-modules-card.tsx`, `module-setup-offer.tsx`) and "Check Team" (`member-access-saves.ts`).
-- **Plan and usage for the whole workspace.** This arrives with the shared allowance. Until then Usage is personal.
+- **Plan and usage for the whole workspace.** Only the free messages are shared so far (fes-ai#196). The plan and the rest of Usage are still personal.
 - **Closing a workspace:** [decision](decisions/leaving-and-deletion.md).
 - **Notifications:** [decision](decisions/notifications.md). There is no page until there is something to switch off.
 
