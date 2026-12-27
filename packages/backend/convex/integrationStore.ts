@@ -15,7 +15,7 @@ import { composioStatus } from "./connectors/state";
 import { isPaidCustomer } from "./inference/billing";
 import { encryptSecret } from "./inference/crypto";
 import { MAX_MCP_SERVERS_PER_USER, SERVER_LIMIT_MESSAGE } from "./mcpServers";
-import { action, query } from "./membership/guard";
+import { action, assertStillAllowed, query } from "./membership/guard";
 
 // The user-facing side of the integration store: browsing approved
 // integrations, installing one, and managing the installs. Registration and
@@ -351,7 +351,8 @@ export const install = action({
   },
 });
 
-/** The install write, called from the paid-gated `install` action above. */
+/** The install write, called from the paid-gated `install` action above.
+ *  Checks the caller's seat again in its own transaction. */
 export const installInternal = internalMutation({
   args: {
     id: v.id("integrations"),
@@ -363,6 +364,7 @@ export const installInternal = internalMutation({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
     const userId = identity.subject;
+    await assertStillAllowed(ctx, userId);
 
     const row = await ctx.db.get(args.id);
     if (!row || !isListable(row)) {

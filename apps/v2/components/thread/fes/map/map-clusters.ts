@@ -10,11 +10,11 @@ export const PIN_SOURCE_ID = "fes-pins";
 export const PIN_LAYER_ID = "fes-pins-tiles";
 /** Pixels: pins closer than this on screen share a bubble. */
 export const CLUSTER_RADIUS = 44;
-/** The map's deepest zoom. Clustering runs to one level short of it, so pins
- *  at the same spot stay one bubble (which then lists them) instead of
- *  stacking into a pin nobody can click. */
+/** The map's deepest zoom. Clustering runs all the way to it, so companies at
+ *  one address stay one bubble (which then lists them) instead of coming
+ *  apart into a stack where only the top pin can be clicked. */
 export const MAP_MAX_ZOOM = 18;
-export const CLUSTER_MAX_ZOOM = MAP_MAX_ZOOM - 1;
+export const CLUSTER_MAX_ZOOM = MAP_MAX_ZOOM;
 
 export type PinFeatureCollection = {
   type: "FeatureCollection";
@@ -89,7 +89,7 @@ export function createClusterElement(count: number): HTMLButtonElement {
 
 export function updateClusterElement(element: HTMLElement, count: number): void {
   element.dataset.count = String(count);
-  const label = `${count} Service Companies close together. Zoom in to see them.`;
+  const label = `${count} Service Companies close together. Select to see them.`;
   element.setAttribute("aria-label", label);
   element.title = label;
   const dot = element.firstElementChild;
