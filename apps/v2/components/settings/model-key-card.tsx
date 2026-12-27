@@ -24,7 +24,6 @@ import { formatRelative } from "@/lib/relative-time";
 import { revealInPane } from "@/lib/reveal";
 import { SITE_NAME } from "@/lib/site";
 import { showToast } from "@/lib/toasts";
-import { useView } from "@/lib/view";
 import { ArmRemoveButton } from "./arm-remove-button";
 import { SettingsRow } from "./settings-rows";
 
@@ -204,19 +203,13 @@ function KeyForm({
   );
 }
 
-type ModelKeyCardProps = { inputRef: React.Ref<HTMLInputElement> };
-
 /* Settings > Models > Advanced: the user's own OpenRouter key. Every chat runs
-   on it when it works; the deployment's shared key (if any) covers the rest.
-
-   Settings stays on the page after it closes, so each visit gets a fresh card:
-   a key that was typed and never saved doesn't stay behind with it. */
-export function ModelKeyCard(props: ModelKeyCardProps) {
-  const { settingsOpen } = useView();
-  return <KeyCard key={String(settingsOpen)} {...props} />;
-}
-
-function KeyCard({ inputRef }: ModelKeyCardProps) {
+   on it when it works; the deployment's shared key (if any) covers the rest. */
+export function ModelKeyCard({
+  inputRef,
+}: {
+  inputRef: React.Ref<HTMLInputElement>;
+}) {
   const { settings, saveKey, recheckKey, removeKey } = useModelKey();
   const [checking, setChecking] = useState(false);
   const [replacing, setReplacing] = useState(false);
