@@ -72,10 +72,13 @@ export function AgentsView() {
 
 function AgentsPage() {
   const { isAuthenticated } = useConvexAuth();
-  const { openHome } = useView();
+  const { openHome, agentsOpen } = useView();
   const { starters, mine, createAgent, updateAgent, removeAgent } = useAgents();
   const { search: searchOn } = useDeploymentFeatures();
   const [editing, setEditing] = useState<Editing | null>(null);
+  /* The form with changes in it, and the one they were asked about losing. */
+  const [changed, setChanged] = useState<Editing | null>(null);
+  const [discarding, setDiscarding] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
 
   const start = (agent: Agent) => {
@@ -189,7 +192,9 @@ function AgentsPage() {
       <Dialog
         open={editing !== null}
         onOpenChange={(open) => {
-          if (!open) setEditing(null);
+          if (open) return;
+          if (changed === editing) setDiscarding(editing);
+          else setEditing(null);
         }}
       >
         <DialogContent className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto">
@@ -210,11 +215,24 @@ function AgentsPage() {
                   editing.kind === "edit" ? toAgentInput(editing.agent) : editing.initial
                 }
                 submitLabel={editing.kind === "edit" ? "Save" : "Create agent"}
+                onChanged={() => setChanged(editing)}
                 onSave={save}
                 onCancel={() => setEditing(null)}
               />
             </div>
           )}
+          {/* Inside the form's dialog, so Escape here answers only the question. */}
+          <ConfirmDialog
+            open={agentsOpen && discarding !== null && discarding === editing}
+            onOpenChange={(open) => {
+              if (!open) setDiscarding(null);
+            }}
+            title="Discard your changes?"
+            message="Your changes to this agent haven't been saved."
+            confirmLabel="Discard"
+            destructive
+            onConfirm={() => setEditing(null)}
+          />
         </DialogContent>
       </Dialog>
 

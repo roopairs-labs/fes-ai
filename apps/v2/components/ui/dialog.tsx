@@ -44,6 +44,8 @@ function DialogContent({
     <DialogPortal keepMounted={keepMounted}>
       {dim && (
         <DialogPrimitive.Backdrop
+          /* A dialog opened from another one dims it too. */
+          forceRender
           data-slot="dialog-backdrop"
           className={cn(
             "fixed inset-0 z-50 bg-black/40 duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",

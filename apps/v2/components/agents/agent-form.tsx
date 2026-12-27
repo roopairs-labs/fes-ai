@@ -91,13 +91,20 @@ export function AgentForm({
   submitLabel,
   onSave,
   onCancel,
+  onChanged,
 }: {
   initial: AgentInput;
   submitLabel: string;
   onSave: (input: AgentInput) => Promise<void>;
   onCancel: () => void;
+  /** Called on every edit, so the page knows closing would lose something. */
+  onChanged: () => void;
 }) {
-  const [draft, setDraft] = useState<AgentInput>(initial);
+  const [draft, storeDraft] = useState<AgentInput>(initial);
+  const setDraft = (next: AgentInput) => {
+    storeDraft(next);
+    onChanged();
+  };
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const { servers } = useMcpServers();
