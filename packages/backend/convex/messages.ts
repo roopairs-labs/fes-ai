@@ -9,6 +9,7 @@ import {
 import { components, internal } from "./_generated/api";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
+import { isApproved } from "./integrationListing";
 import { drainQueuedMessages } from "./messageQueue";
 import {
   editedRowProblem,
@@ -219,9 +220,10 @@ async function hydrateIntegrationMentions(
   return await Promise.all(
     mentions.map(async (mention) => {
       const server = await getCachedDocument(ctx, cache, mention.serverId);
-      const listing = server?.integrationId
+      const row = server?.integrationId
         ? await getCachedDocument(ctx, cache, server.integrationId)
         : null;
+      const listing = row && isApproved(row) ? row : null;
       return {
         ...mention,
         logoUrl: listing?.logoId

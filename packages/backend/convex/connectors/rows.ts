@@ -827,7 +827,8 @@ export const setLinkSession = internalMutation({
  * link was being minted) nothing is stored: the minted account and the link
  * session it came from are queued for deletion in this transaction and the
  * caller reports an error instead of a redirect. An ended seat throws; the
- * caller queues the minted account.
+ * caller queues the minted account. An attempt this replaces can't connect
+ * any more, so its account is queued for deletion too.
  */
 export const setAttempt = internalMutation({
   args: {
@@ -854,19 +855,23 @@ export const setAttempt = internalMutation({
     await assertStillAllowed(ctx, row.userId);
     // The baseline is read here, server-side, never taken from the caller.
     const { baselineAccountId: _ignored, ...attempt } = args.attempt;
-    await patchInstall(ctx, row, {
+    const replaced = install.attempt;
+    const next: ComposioInstall = {
       ...install,
       attempt: {
         ...attempt,
         ...(install.connectedAccountId ? { baselineAccountId: install.connectedAccountId } : {}),
       },
-    });
+    };
+    await patchInstall(ctx, row, next);
+    if (replaced) await queueOrphanCleanup(ctx, next, replaced.connectedAccountId, replaced.id, row.userId);
     return { status: "stored" };
   },
 });
 
 /**
- * Queue deletion of the provider account a denied sign-in made.
+ * Queue deletion of the provider account of a sign-in that was refused,
+ * failed, or was replaced by a newer one.
  *
  * Execution sessions are pinned to the committed account (flow.pinSession),
  * so a refused account can't be used by the row. It would still sit ACTIVE
@@ -1222,24 +1227,22 @@ export const markConnected = internalMutation({
   },
 });
 
-/** A failed attempt: keep the row, say why. Only the attempt that failed is
- * touched, so a late failure can't clear a newer connect the user started. */
+/** A failed attempt: keep the row, say why, and queue its provider account
+ * for deletion. Only the attempt that failed is touched, so a late failure
+ * can't clear a newer connect the user started. */
 export const markError = internalMutation({
   args: { serverId: v.id("mcpServers"), attemptId: v.string(), error: v.string() },
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
     if (!row || !install) return null;
-    if (install.attempt?.id !== args.attemptId) return null;
+    const { attempt: failed, ...kept } = install;
+    if (failed?.id !== args.attemptId) return null;
     // A working connection stays working: a failed reconnect attempt
     // doesn't take it down.
     if (install.status === "connected") return null;
-    await patchInstall(
-      ctx,
-      row,
-      { ...install, status: "error", error: args.error, attempt: undefined },
-      { lastError: args.error },
-    );
+    await patchInstall(ctx, row, { ...kept, status: "error", error: args.error }, { lastError: args.error });
+    await queueOrphanCleanup(ctx, kept, failed.connectedAccountId, failed.id, row.userId);
     return null;
   },
 });

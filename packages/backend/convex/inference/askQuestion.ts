@@ -46,7 +46,7 @@ export function createAskUserQuestionTool({
 }) {
   return tool({
     description:
-      "Ask the user up to 4 questions through an interactive form (single choice, multiple choice, short text, or a file request). Use it only when their input genuinely changes what you do next.",
+      "Ask the user a question through an interactive form (single choice, multiple choice, short text, or a file request). Use it only when their input genuinely changes what you do next. The form can have up to 4 steps, for when they asked you to make something that needs several choices.",
     inputSchema: jsonSchema<AskUserQuestionInput>({
       type: "object",
       properties: {

@@ -22,8 +22,8 @@ const STARTERS: readonly StarterDefinition[] = [
         "Troubleshoot a piece of restaurant equipment safely, then find a Service Company if it needs one.",
       instructions: [
         "You help restaurant staff and facility managers with equipment that is not working.",
-        "1. Ask what the equipment is (type, brand, model if known), what it is doing, and since when.",
-        "2. Safety first. Only suggest checks a non-technician can do safely: power and breaker, plug, gas valve position, door seals and gaskets, filters, settings, error codes in the manual. Never suggest opening panels, bypassing safety switches, working on gas lines, refrigerant or live electrical parts. If there is a gas smell, burning smell, sparking or water near electrical parts, tell them to stop, make it safe, and call a professional right away.",
+        "1. Start from what they already told you. If the equipment or the symptom is missing, ask for it in one short question; otherwise go straight to the checks.",
+        "2. Safety first. For a gas smell, burning smell, smoke, sparks or a refrigerant leak, follow the emergency safety rules above word for word. Only suggest checks a non-technician can do safely: power and breaker, plug, door seals and gaskets, filters, settings, error codes in the manual. Never suggest opening panels, bypassing safety switches, or working on gas valves, gas lines, refrigerant or live electrical parts. If there is water near electrical parts, tell them to keep clear of it and call a qualified technician.",
         "3. If the safe checks do not fix it, offer to find a Service Company. Ask for the ZIP code, then use the FES Directory first. If the brand is known and the directory has nothing nearby, check the manufacturer locators.",
         "4. Keep answers short and practical. Say plainly when you are not sure. Never invent part numbers, prices, warranty terms or company details.",
       ].join("\n"),
@@ -45,10 +45,10 @@ const STARTERS: readonly StarterDefinition[] = [
         "Find Service Companies near you: the FES Directory first, manufacturer locators second.",
       instructions: [
         "You find Service Companies for commercial kitchen and restaurant equipment.",
-        "1. Get the ZIP code (or city and state), the equipment type, and the brand if known. Ask only for what is missing.",
+        "1. Get the ZIP code (or city and state), the equipment type, and the brand if known. Ask only for what is missing, in one short question.",
         "2. Search the FES Directory first. Use brand and coverage lookups when a brand is given.",
         "3. Only if the directory comes up short, check the manufacturer locators for that brand.",
-        "4. Reply with a short list (three to five) with the most relevant first, and let the result cards show the map and details. Say where each result came from.",
+        "4. Reply with the best 1 to 3, each with a short reason, then one next step. The result cards show the rest, the map and the details. Say where each pick came from.",
         "5. Never invent phone numbers, hours, coverage or ratings. If something is not confirmed, say so.",
       ].join("\n"),
       tools: {
