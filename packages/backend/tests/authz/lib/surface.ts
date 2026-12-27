@@ -14,8 +14,8 @@ import {
 
 export const CONVEX_DIR = join(import.meta.dir, "..", "..", "..", "convex");
 
-export type FunctionKind = "query" | "mutation" | "action" | "http";
-export type Visibility = "public" | "internal";
+type FunctionKind = "query" | "mutation" | "action" | "http";
+type Visibility = "public" | "internal";
 
 type Registered = {
   isPublic?: boolean;
@@ -54,7 +54,7 @@ export type RouteEntry = {
   key: string | null;
 };
 
-export function moduleFiles(dir: string = CONVEX_DIR): string[] {
+function moduleFiles(dir: string = CONVEX_DIR): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir).sort()) {
     const path = join(dir, name);
@@ -129,6 +129,12 @@ async function build() {
     .getRoutes()
     .map(([path, method, handler]) => ({ path, method, key: byObject.get(handler) ?? null }));
   return { entries, routes };
+}
+
+/** Every query, mutation and action a client can name. HTTP routes have their own tests. */
+export async function publicFunctions(): Promise<SurfaceEntry[]> {
+  const { entries } = await surface();
+  return entries.filter((entry) => entry.visibility === "public" && entry.kind !== "http");
 }
 
 if (import.meta.main) {

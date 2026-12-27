@@ -17,7 +17,7 @@ import { emailOf, PEOPLE, type Backend, type PersonName } from "./backend";
    the optional ones too (a locked chat with a share link, a file with its
    extracted text), which reaches different code. */
 
-export const SENTINEL = "authz-sentinel:";
+const SENTINEL = "authz-sentinel:";
 export const INVITE_TOKEN = "authz-open-invite-token";
 
 /** String fields that name a person. The victim's subject goes in them. */
@@ -72,8 +72,9 @@ export type World = {
 const NOW = () => Date.now();
 const HOUR = 60 * 60 * 1000;
 
-export function tableJson(table: string): ValidatorJson {
-  const definition = (schema.tables as Record<string, { validator: { json: ValidatorJson } }>)[table];
+function tableJson(table: string): ValidatorJson {
+  const tables = schema.tables as unknown as Record<string, { validator: { json: ValidatorJson } }>;
+  const definition = tables[table];
   if (!definition) throw new Error(`authz world: no table "${table}" in the schema`);
   return definition.validator.json;
 }
@@ -310,14 +311,17 @@ function stable(value: unknown): string {
  * "table: changed" and "table: removed" for rows that existed before (every
  * one of them was seeded), "table: added" for new rows, and
  * "table: added (names the victim)" when a new row carries the victim's
- * subject or the id of a seeded row.
+ * subject or the id of one of their rows. The workspace's own id does not
+ * count: every coworker's rows carry it.
  */
 export function changes(
   before: Map<string, string>,
   after: Map<string, string>,
   world?: World,
 ): string[] {
-  const victimKeys = world ? [PEOPLE.victim.subject, ...Object.values(world.rows)] : [];
+  const victimKeys = world
+    ? [PEOPLE.victim.subject, ...Object.values(world.rows).filter((id) => id !== world.acme)]
+    : [];
   const out = new Set<string>();
   for (const [key, text] of after) {
     const table = key.split("/")[0]!;

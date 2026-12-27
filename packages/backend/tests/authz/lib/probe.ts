@@ -4,7 +4,6 @@ import {
   as,
   attempt,
   cancelScheduled,
-  describeError,
   egressAttempts,
   emailOf,
   newBackend,
@@ -13,7 +12,7 @@ import {
   type Backend,
   type Outcome,
 } from "./backend";
-import type { RouteEntry, SurfaceEntry } from "./surface";
+import type { SurfaceEntry } from "./surface";
 import {
   changes,
   markersIn,
@@ -28,7 +27,7 @@ import {
    validator and aimed at the victim: every id argument is the id of a row
    the victim (or Acme) owns. */
 
-export type ProbeResult = {
+type ProbeResult = {
   outcome: Outcome;
   /** Markers from seeded rows in the answer or the error, as "table.field". */
   markers: string[];
@@ -43,7 +42,7 @@ export type ProbeResult = {
 type FieldJson = { fieldType: ValidatorJson; optional: boolean };
 
 /** An id in convex-test's format that names no row. */
-export function missingId(table: string): string {
+function missingId(table: string): string {
   return `99999999${table}`;
 }
 
@@ -97,7 +96,7 @@ function objectFor(fields: Record<string, FieldJson>, world: World, all: boolean
  * Valid arguments for a function. `all` also fills every optional field,
  * which aims optional ids (a thread filter, a folder) at the victim too.
  */
-export function argsFor(entry: SurfaceEntry, world: World, all = false): Record<string, unknown> {
+function argsFor(entry: SurfaceEntry, world: World, all = false): Record<string, unknown> {
   const json = entry.args as ValidatorJson | null;
   if (!json || json.type === "any") return {};
   if (json.type !== "object") {
@@ -117,7 +116,7 @@ function call(t: Backend, entry: SurfaceEntry, actor: ActorName, args: Record<st
   if (entry.kind === "action") {
     return who.action(makeFunctionReference<"action">(entry.key), args);
   }
-  throw new Error(`authz probe: ${entry.key} is an HTTP action; probe its route instead`);
+  throw new Error(`authz probe: ${entry.key} is an HTTP action, which has no arguments to build`);
 }
 
 /**
@@ -181,50 +180,6 @@ export class Stage {
       ),
     );
   }
-}
-
-/** One call as one actor on a stage of its own. */
-export async function probe(
-  entry: SurfaceEntry,
-  actor: ActorName,
-  options: Parameters<Stage["probe"]>[2] & { full?: boolean } = {},
-): Promise<ProbeResult> {
-  return await (await Stage.open({ full: options.full })).probe(entry, actor, options);
-}
-
-/** Sends one request to an HTTP route as one actor against a fresh world. */
-export async function probeRoute(
-  route: Pick<RouteEntry, "path" | "method">,
-  actor: ActorName,
-  init: (world: World) => RequestInit & { query?: string } = () => ({}),
-): Promise<ProbeResult & { status: number | null }> {
-  let status: number | null = null;
-  const stage = await Stage.open();
-  const result = await stage.observe(async (t, world) => {
-    const { query, ...request } = init(world);
-    try {
-      const response = await as(t, actor).fetch(`${route.path}${query ?? ""}`, {
-        method: route.method,
-        ...request,
-      });
-      status = response.status;
-      const text = await response.text();
-      if (response.status === 401 || response.status === 403) {
-        let code = String(response.status);
-        try {
-          code = String((JSON.parse(text.trim().split("\n")[0]!) as { code?: unknown }).code ?? code);
-        } catch {
-          // Not JSON: the status is the refusal.
-        }
-        return { kind: "denied", code };
-      }
-      if (response.status >= 400) return { kind: "error", message: `${response.status} ${text}`.trim() };
-      return { kind: "ok", value: text, empty: text.trim() === "" };
-    } catch (error) {
-      return { kind: "error", message: describeError(error).message };
-    }
-  });
-  return { ...result, status };
 }
 
 /** One line per probe, for failure messages. */

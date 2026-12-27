@@ -43,9 +43,9 @@ export type AccessMode = "invite_only" | "public";
 
 // --- People ------------------------------------------------------------------
 
-export const ISSUER = "https://clerk.authz.test";
+const ISSUER = "https://clerk.authz.test";
 
-export type Identity = {
+type Identity = {
   subject: string;
   issuer: string;
   tokenIdentifier: string;
@@ -54,7 +54,7 @@ export type Identity = {
 };
 
 /** A plain Clerk session token: a subject and nothing else (no email or name claims). */
-export function identity(subject: string): Identity {
+function identity(subject: string): Identity {
   return { subject, issuer: ISSUER, tokenIdentifier: `${ISSUER}|${subject}` };
 }
 
@@ -134,8 +134,9 @@ const CONFIGURED: Record<string, string> = {
  * Call once at the top of a describe block (or file). Before each test it
  * sets the access mode, the platform admin list and every feature setting,
  * and replaces fetch with one that refuses and records, so no test reaches a
- * real provider. After each test it restores every variable it touched: all
- * bun test files share one process.
+ * real provider. Functions log those blocked requests as failures, so the
+ * console is quiet too. After each test everything it touched is restored:
+ * all bun test files share one process.
  */
 export function useAuthzEnv(mode: AccessMode, extra: Record<string, string | undefined> = {}) {
   const vars: Record<string, string | undefined> = {
@@ -148,6 +149,7 @@ export function useAuthzEnv(mode: AccessMode, extra: Record<string, string | und
   };
   let saved: Record<string, string | undefined> = {};
   let realFetch: typeof fetch;
+  const { warn, error } = console;
   beforeEach(() => {
     saved = {};
     for (const [key, value] of Object.entries(vars)) {
@@ -156,6 +158,7 @@ export function useAuthzEnv(mode: AccessMode, extra: Record<string, string | und
       else process.env[key] = value;
     }
     egress.length = 0;
+    console.warn = console.error = () => {};
     realFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = input instanceof Request ? input.url : String(input);
@@ -165,6 +168,7 @@ export function useAuthzEnv(mode: AccessMode, extra: Record<string, string | und
   });
   afterEach(() => {
     globalThis.fetch = realFetch;
+    Object.assign(console, { warn, error });
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -189,7 +193,7 @@ const GATE_CODES = new Set(["NOT_SIGNED_IN", "NOT_A_MEMBER", "FORBIDDEN"]);
 const REFUSAL_TEXT =
   /^(Not authenticated|Sign in\b|Sign-in\b|Admin access required|Only a workspace owner or admin)/;
 
-export function describeError(error: unknown): { code: string | null; message: string } {
+function describeError(error: unknown): { code: string | null; message: string } {
   const data = (error as { data?: unknown } | null)?.data;
   if (data && typeof data === "object" && "code" in data) {
     const message = "message" in data ? String((data as { message: unknown }).message) : "";
@@ -199,7 +203,7 @@ export function describeError(error: unknown): { code: string | null; message: s
   return { code: null, message: error instanceof Error ? error.message : String(error) };
 }
 
-export function isEmpty(value: unknown): boolean {
+function isEmpty(value: unknown): boolean {
   if (value === null || value === undefined) return true;
   if (Array.isArray(value)) return value.length === 0;
   if (typeof value === "object") {
@@ -220,17 +224,6 @@ export async function attempt(call: () => Promise<unknown>): Promise<Outcome> {
     if (code === null && REFUSAL_TEXT.test(message)) return { kind: "denied", code: message };
     return { kind: "error", message: code ?? message };
   }
-}
-
-/** The stable error code a call was refused with, its text if uncoded, or undefined if it returned. */
-export async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
-  try {
-    await promise;
-  } catch (error) {
-    const { code, message } = describeError(error);
-    return code ?? `UNCODED: ${message}`;
-  }
-  return undefined;
 }
 
 /** Stops everything a call scheduled, so no deferred turn runs after its test. */
