@@ -64,7 +64,7 @@ export function normalizeTrue(rows: TrueRow[], seenAt: string, sourceUrl: string
 export const trueMfg: Connector = {
   id: SOURCE,
   name: "True service locator",
-  homepage: "https://www.truemfg.com/",
+  homepage: "https://www.truemfg.com/support/service-locator/",
   terms: {
     status: "allowed",
     checkedOn: "2026-12-22",

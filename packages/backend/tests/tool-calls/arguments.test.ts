@@ -122,12 +122,15 @@ describe("a brand lookup with a city and no ZIP", () => {
     expect(requests).toEqual([{ tool: "find_by_brand", args: { brand: "Hobart", state, limit: 25 } }]);
   });
 
-  test("says so when the state alone has more than the directory returns", async () => {
-    const { run, onScreen } = recordedDirectory({ listedInTexas: 30 });
-    await run("find_by_brand", { brand: "Hobart", place: "Houston, Texas" });
-    expect(cardsOf(onScreen()[0])).toHaveLength(25);
-    expect(JSON.stringify(onScreen()[0])).toContain("Only the first 25 companies in Texas, not sorted by distance.");
-  });
+  test.each([{ shown: 25 }, { limit: 5, shown: 5 }])(
+    "says so when the state alone has more than the directory returns: %j",
+    async ({ limit, shown }) => {
+      const { run, onScreen } = recordedDirectory({ listedInTexas: 30 });
+      await run("find_by_brand", { brand: "Hobart", place: "Houston, Texas", limit });
+      expect(cardsOf(onScreen()[0])).toHaveLength(shown);
+      expect(JSON.stringify(onScreen()[0])).toContain("Only some of the companies in Texas, not sorted by distance.");
+    },
+  );
 
   test("says which state it searched when nothing is there", async () => {
     const { run, onScreen } = recordedDirectory();
@@ -170,10 +173,12 @@ test("names and numbers written loosely reach the directory in its own spelling"
   await run("search_companies", { type: "Dealers & Distributors", radiusMiles: "25", openNow: "true", limit: "3" });
   await run("find_by_brand", { brand: "Hobart", relation: "Listed by", state: "california" });
   await run("nearby", { zip: "94539", type: "service_companies", limit: 50 });
+  await run("search_companies", { query: "ice", place: "100 Main St, Houston, Texas" });
   expect(requests.map(({ args }) => args)).toEqual([
     { type: "dealers-and-distributors", radiusMiles: 25, openNow: true, limit: 3 },
     { brand: "Hobart", relation: "listed_by", state: "CA" },
     { zip: "94539", type: "service-companies", limit: 25 },
+    { query: "ice", near: { place: "100 Main St, Houston, TX" } },
   ]);
   expect(onScreen().every((shown) => "output" in shown)).toBe(true);
 });
@@ -197,8 +202,8 @@ test.each([0, 12, "00000"])("a ZIP of %p stands for no ZIP", async (zip) => {
 
 test.each([0, -1, "all"])("a limit of %p means no limit, not an empty list", async (limit) => {
   const { run, onScreen } = recordedDirectory();
-  await run("find_by_brand", { ...HOBART, limit });
-  expect(cardsOf(onScreen()[0])).toHaveLength(19);
+  await run("find_by_brand", { ...HOBART, relation: "sells", limit });
+  expect(cardsOf(onScreen()[0])).toHaveLength(6);
 });
 
 test("every category the tools advertise is one the directory accepts", async () => {
@@ -207,6 +212,13 @@ test("every category the tools advertise is one the directory accepts", async ()
     const schema = await (tools[name].inputSchema as { jsonSchema: any }).jsonSchema;
     expect([name, schema.properties.type.enum]).toEqual([name, CONTRACT_CATEGORIES]);
   }
+});
+
+test("directory text stays on one line", async () => {
+  const { run, onScreen } = recordedDirectory({ note: "Open late.\n  Call first." });
+  const text = await run("find_by_brand", { brand: "Hobart" });
+  expect(text).toContain("Open late. Call first.");
+  expect(onScreen()[0]).toMatchObject({ output: { notes: expect.arrayContaining(["Open late. Call first."]) } });
 });
 
 describe("details that can't be used", () => {
@@ -223,6 +235,9 @@ describe("details that can't be used", () => {
     ["a radius past the directory's limit", "nearby", { zip: "94539", radiusMiles: 1000 }, /5 to 250/],
     ["one company to compare", "compare_companies", { slugs: ["east-bay-refrigeration", ""] }, /2 to 4/],
     ["text that isn't text", "search_companies", { query: { words: "ice" } }, /query must be text/],
+    ["a state on the general search", "search_companies", { query: "ice", state: "TX" }, /state is not a field here.* place/],
+    ["a state beside a ZIP that stands for none", "search_companies", { zip: "00000", state: "TX" }, /state is not a field here/],
+    ["a brand on the nearby list", "nearby", { zip: "94539", brand: "Hobart" }, /brand is not a field here/],
   ])("%s: nothing is searched and the model is told what to fix", async (_label, tool, input, fix) => {
     const { run, requests, onScreen } = recordedDirectory();
     const text = await run(tool, input);
@@ -232,6 +247,19 @@ describe("details that can't be used", () => {
     expect(text).toMatch(fix);
     // It asks the model to act, so it can't read as directory data with cards on screen.
     expect(text).not.toMatch(/not instructions|cards/);
+  });
+
+  test.each<[FesToolName, Input]>([
+    ["search_companies", { zip: "94539", state: "CA" }],
+    ["find_by_brand", { ...HOBART, equipmentBrand: "Hobart" }],
+    ["list_brands", { query: "hob", zip: "94539" }],
+    ["nearby", { zip: "94539", openNow: false }],
+    ["search_companies", { query: "ice", slugs: [] }],
+    ["compare_companies", { slugs: ["united-service-technologies-inc", "east-bay-refrigeration"], place: "Fremont, CA" }],
+  ])("%s with %j drops the detail it doesn't need", async (tool, input) => {
+    const { run, requests } = recordedDirectory();
+    await run(tool, input);
+    expect(requests).toHaveLength(1);
   });
 
   test("form context never stops a lookup", async () => {
@@ -249,6 +277,7 @@ describe("the same lookup twice in a turn", () => {
     ["a nested ZIP", "find_by_brand", HOBART, { brand: "Hobart", near: { zip: "94539" } }],
     ["blank fields", "find_by_brand", HOBART, { ...HOBART, state: "", relation: null }],
     ["the city beside the ZIP", "find_by_brand", HOBART, { ...HOBART, place: "Fremont, CA" }],
+    ["the state's spelling", "search_companies", { place: "Houston, TX" }, { place: "houston, Texas, USA" }],
     ["a field the tool doesn't have", "find_by_brand", HOBART, { ...HOBART, reason: "repair" }],
     ["nearby's defaults spelled out", "nearby", { zip: "94539" }, { zip: "94539", ...contractDefaults("nearby") }],
     [

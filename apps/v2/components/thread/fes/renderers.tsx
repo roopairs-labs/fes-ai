@@ -4,6 +4,7 @@ import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
 import type { PhaseRenderer } from "../phase-renderer";
+import { renderStoreSearchPhase } from "../store-search-card";
 import { BrandResults } from "./brand-results";
 import { CompanySummaryCard } from "./company-summary-card";
 import { CompareTable } from "./compare-table";
@@ -77,4 +78,5 @@ export const FES_RENDERERS = {
   fes_brands: fesRenderer("fes_brands", BrandResults, { rows: 2, label: "Looking up brands" }),
   fes_compare: fesRenderer("fes_compare", CompareTable, { rows: 2, label: "Comparing companies" }),
   fes_locator: renderLocatorPhase,
+  fes_products: renderStoreSearchPhase,
 } satisfies Record<FesPhaseKind, PhaseRenderer>;

@@ -6,7 +6,7 @@ const EMAIL = "dana@example.com";
 const PASSWORD = "correct horse battery";
 const OFFLINE = "You're offline. Check your connection and try again.";
 
-type SignUp = { created: unknown[] };
+type SignUp = { created: unknown[]; codesSent: number };
 type ClerkWindow = {
   Clerk: {
     __internal_environment?: unknown;
@@ -15,8 +15,8 @@ type ClerkWindow = {
 };
 
 /** Opens sign-up from the home page and fills in all but the name. Clerk
- *  accepts everything, keeps what each new account was created with, and
- *  reports no error when offline, which is what the real one does. */
+ *  accepts everything and keeps what it was asked for. Offline it reports no
+ *  error either, which is what the real one does. */
 async function openSignUp(page: Page) {
   await visitSignedOut(page);
   await page.goto("/");
@@ -27,15 +27,22 @@ async function openSignUp(page: Page) {
     Clerk.__internal_environment = {
       userSettings: { attributes: { first_name: { enabled: true } } },
     };
+    const { signUp } = Clerk.__internal_state.signUpSignal();
     const accept = async () => ({ error: null });
-    const created: unknown[] = [];
-    Object.assign(Clerk.__internal_state.signUpSignal().signUp, {
-      created,
+    Object.assign(signUp, {
+      created: [],
+      codesSent: 0,
       create(account: unknown) {
-        created.push(account);
+        signUp.created.push(account);
         return accept();
       },
-      verifications: { sendEmailCode: accept, verifyEmailCode: accept },
+      verifications: {
+        sendEmailCode() {
+          signUp.codesSent += 1;
+          return accept();
+        },
+        verifyEmailCode: accept,
+      },
     });
   });
   await opener.click();
@@ -48,36 +55,38 @@ async function openSignUp(page: Page) {
     name: dialog.getByLabel("Name", { exact: true }),
     submit: dialog.getByRole("button", { name: "Create account" }),
     title: dialog.getByRole("heading"),
-    created: () =>
-      page.evaluate(
-        () => (window as unknown as ClerkWindow).Clerk.__internal_state.signUpSignal().signUp.created,
-      ),
+    asked: () =>
+      page.evaluate(() => {
+        const { Clerk } = window as unknown as ClerkWindow;
+        const { created, codesSent } = Clerk.__internal_state.signUpSignal().signUp;
+        return { created, codesSent };
+      }),
   };
 }
 
 test("the account gets the name as it was last typed", async ({ page }) => {
-  const { dialog, name, submit, title, created } = await openSignUp(page);
+  const { dialog, name, submit, title, asked } = await openSignUp(page);
 
   await name.fill("   ");
   await submit.click();
   await expect(name).toBeFocused();
-  expect(await created()).toEqual([]);
+  expect((await asked()).created).toEqual([]);
 
   await name.fill("Dana Ortiz");
   await submit.click();
   await expect(title).toHaveText("Verify your email");
   const account = { emailAddress: EMAIL, password: PASSWORD, firstName: "Dana" };
-  expect(await created()).toEqual([{ ...account, lastName: "Ortiz" }]);
+  expect((await asked()).created).toEqual([{ ...account, lastName: "Ortiz" }]);
 
   await dialog.getByRole("button", { name: "Back" }).click();
   await name.fill("Dana");
   await submit.click();
   await expect(title).toHaveText("Verify your email");
-  expect(await created()).toEqual([{ ...account, lastName: "Ortiz" }, account]);
+  expect((await asked()).created).toEqual([{ ...account, lastName: "Ortiz" }, account]);
 });
 
 test("with no connection it says so, and never that a code was sent", async ({ page, context }) => {
-  const { dialog, name, submit, title } = await openSignUp(page);
+  const { dialog, name, submit, title, asked } = await openSignUp(page);
   const error = dialog.getByRole("alert").last();
   await name.fill("Dana Ortiz");
 
@@ -85,6 +94,7 @@ test("with no connection it says so, and never that a code was sent", async ({ p
   await submit.click();
   await expect(error).toHaveText(OFFLINE);
   await expect(title).toHaveText("Create your account");
+  expect((await asked()).codesSent).toBe(0);
 
   await context.setOffline(false);
   await submit.click();

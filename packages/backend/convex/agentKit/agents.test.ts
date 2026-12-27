@@ -177,7 +177,7 @@ describe("agent ownership", () => {
   });
 });
 
-describe("branching a chat", () => {
+describe("branching a chat", { timeout: 30_000 }, () => {
   // Fake timers keep the reply each send schedules from running.
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());

@@ -34,6 +34,8 @@ export type ConnectorCacheStore = {
    * holds a short lease), false when another caller already is. Losers wait for the value.
    */
   claim?(key: string): Promise<boolean>;
+  /** Gives a claim back when its load stored nothing, so no one waits out the lease. */
+  release?(key: string): Promise<void>;
 };
 
 /** How long a caller that lost the claim waits for the winner's value before loading itself. */
@@ -136,32 +138,41 @@ export function createConnectorClient(options: ConnectorClientOptions = {}): Con
   };
 }
 
-/** Read the shared store first; a store failure never fails the search, it only costs a fetch. */
+/**
+ * Read the shared store first; a store failure never fails the search, it only costs a fetch.
+ * Only values `reusable` accepts are stored or read back.
+ */
 export async function throughStore<T>(
   store: ConnectorCacheStore,
   key: string,
   load: () => Promise<T>,
   wait: { sleep: (ms: number) => Promise<void>; now: () => number; signal?: AbortSignal | undefined },
+  reusable: (value: T) => boolean = () => true,
 ): Promise<T> {
   const read = async () => {
     const hit = await store.get(key).catch(() => undefined);
-    return hit !== undefined && hit !== null ? (hit as T) : undefined;
+    return hit !== undefined && hit !== null && reusable(hit as T) ? (hit as T) : undefined;
   };
+  const claim = async () => (store.claim ? store.claim(key).catch(() => true) : true);
   const first = await read();
   if (first !== undefined) return first;
-  const mine = store.claim ? await store.claim(key).catch(() => true) : true;
-  if (!mine) {
-    const until = wait.now() + SINGLE_FLIGHT_WAIT_MS;
-    while (wait.now() < until) {
-      wait.signal?.throwIfAborted();
-      await wait.sleep(SINGLE_FLIGHT_POLL_MS);
-      const value = await read();
-      if (value !== undefined) return value;
-    }
+  const until = wait.now() + SINGLE_FLIGHT_WAIT_MS;
+  let mine = await claim();
+  while (!mine && wait.now() < until) {
+    wait.signal?.throwIfAborted();
+    await wait.sleep(SINGLE_FLIGHT_POLL_MS);
+    const value = await read();
+    if (value !== undefined) return value;
+    mine = await claim();
   }
-  const value = await load();
-  await store.set(key, value).catch(() => undefined);
-  return value;
+  let stored = false;
+  try {
+    const value = await load();
+    if (reusable(value)) stored = await store.set(key, value).then(() => true, () => false);
+    return value;
+  } finally {
+    if (mine && !stored) await store.release?.(key).catch(() => undefined);
+  }
 }
 
 export function sameBrand(a: string, b: string): boolean {

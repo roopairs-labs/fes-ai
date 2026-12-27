@@ -7,7 +7,7 @@ import {
   type Icon,
 } from "@tabler/icons-react";
 
-import { MODULE_COPY, type ModuleKey } from "@/lib/module-preferences";
+import { MODULES, type ModuleKey } from "@/lib/module-preferences";
 import { cn } from "@/lib/utils";
 
 export const MODULE_ICONS: Record<ModuleKey, Icon> = {
@@ -30,7 +30,7 @@ export function ModuleOption({
   disabled?: boolean;
   onToggle: () => void;
 }) {
-  const { label, description } = MODULE_COPY[module];
+  const { label, description } = MODULES[module];
   const ModuleIcon = MODULE_ICONS[module];
   return (
     <button
