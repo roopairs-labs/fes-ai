@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import {
   PAID_PLAN_IDS,
@@ -18,10 +18,19 @@ export type PlanSummary = { planId: PlanId | null; planName: string };
 
 const cacheKey = (userId: string) => `plan-summary:${userId}`;
 
-function readPlanCache(userId: string): PlanSummary | null {
+const neverChanges = () => () => {};
+
+function readStored(userId: string): string | null {
   try {
-    const raw = localStorage.getItem(cacheKey(userId));
-    if (!raw) return null;
+    return localStorage.getItem(cacheKey(userId));
+  } catch {
+    return null; // private mode etc.
+  }
+}
+
+function parsePlan(raw: string | null): PlanSummary | null {
+  if (!raw) return null;
+  try {
     const parsed = JSON.parse(raw) as Partial<PlanSummary>;
     const planId =
       parsed.planId != null &&
@@ -49,12 +58,14 @@ export function useCachedPlan(
   customer: CustomerLike,
   customerUnsettled: boolean,
 ): PlanSummary | null {
-  const [cached, setCached] = useState<PlanSummary | null>(null);
-
-  /* In an effect (not lazy state) so SSR/hydration never touch storage. */
-  useEffect(() => {
-    setCached(userId ? readPlanCache(userId) : null);
-  }, [userId]);
+  /* SSR and hydration never touch storage, and a remembered plan is there in
+     the first paint after them. The raw string, so React compares by value. */
+  const stored = useSyncExternalStore(
+    neverChanges,
+    () => (userId ? readStored(userId) : null),
+    () => null,
+  );
+  const cached = useMemo(() => parsePlan(stored), [stored]);
 
   useEffect(() => {
     if (!userId || !customer) return;
