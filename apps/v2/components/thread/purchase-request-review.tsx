@@ -2,7 +2,6 @@
 
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -152,8 +151,7 @@ export function PurchaseReview({
   children: ReactNode | ((open: boolean) => ReactNode);
 }) {
   const [open, setOpen] = useState(false);
-  /** Kept here, so closing the panel doesn't lose what was typed. Cancel does. */
-  const [typed, setTyped] = useState<RequestDraft | null>(null);
+  const [typed, setTyped] = useState<Typed | null>(null);
   return (
     <div className={`flex w-full min-w-0 flex-col gap-2 ${alignEnd ? "items-end" : "items-start"}`}>
       <button
@@ -170,10 +168,14 @@ export function PurchaseReview({
   );
 }
 
+/** What was typed and not sent, and who typed it for what (reviewScope). Closing
+ *  the panel keeps it. Cancel doesn't, and nobody else's form gets it. */
+type Typed = { scope: string; draft: RequestDraft };
+
 type ReviewProps = {
   item: { url: string; title?: string; qty: number };
-  typed: RequestDraft | null;
-  onType: (draft: RequestDraft | null) => void;
+  typed: Typed | null;
+  onType: (typed: Typed | null) => void;
   onClose: () => void;
 };
 
@@ -244,9 +246,9 @@ function LiveReview({ item, typed, onType, onClose }: ReviewProps) {
   const turn = useContext(PurchaseTurn);
   const scope = bound && turn ? reviewScope(bound, opened.pathname, opened.draft.url || item.url, turn) : "";
   const submission = useSyncExternalStore(subscribeToReviews, () => submissionFor(scope), () => undefined);
-  const [sending, setSending] = useState(false);
-  /** The closed request this form asks for again. */
-  const [again, setAgain] = useState<Asked | null>(null);
+  /** Set while the form is up, with the closed request it asks for again. What
+   *  another tab sends meanwhile never swaps it out from under someone typing. */
+  const [form, setForm] = useState<{ again?: Asked } | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
 
   const member: Member | null = overview ? { workspaceId: overview.workspaceId, userId: overview.userId } : null;
@@ -260,38 +262,44 @@ function LiveReview({ item, typed, onType, onClose }: ReviewProps) {
       : "skip",
   );
 
-  const discard = useCallback(() => {
-    onType(null);
-    onClose();
-  }, [onType, onClose]);
+  /* A send this panel didn't make: it was closed and opened again meanwhile. */
+  const stillSending = !form && submission !== undefined && !submission.id;
+  if (asked === null && !form && !stillSending) setForm({});
+
   useEffect(() => {
-    if (stale) discard();
-  }, [stale, discard]);
+    if (stale) onClose();
+  }, [stale, onClose]);
   /* Ask again goes away with the receipt, so the keyboard carries on here. */
+  const again = form?.again;
   useEffect(() => {
     if (again) formRef.current?.focus();
   }, [again]);
 
   if (stale || !turn) return null;
-  if (submission && !submission.id && !sending) return <p role="status">Sending your request for approval…</p>;
-  if (!overview || !bound || asked === undefined) {
+  if (stillSending) return <p role="status">Sending your request for approval…</p>;
+  if (!overview || !bound || (!form && !asked)) {
     return (
       <div className="flex justify-center py-6 text-muted-foreground">
         <Spinner />
       </div>
     );
   }
-  if (asked && asked.id !== again?.id) {
-    if (asked.status === "requested") return <SentReceipt orderId={asked.id} onDone={onClose} />;
+  if (!form && asked) {
+    const done = () => {
+      dismissReceipt(scope);
+      onClose();
+    };
+    if (asked.status === "requested" && asked.id === submission?.id)
+      return <SentReceipt orderId={asked.id} onDone={done} />;
     return (
       <AskedBefore
         orderId={asked.id}
         status={asked.status}
         onAgain={() => {
           dismissReceipt(scope);
-          setAgain(asked);
+          setForm({ again: asked });
         }}
-        onDone={onClose}
+        onDone={done}
       />
     );
   }
@@ -300,21 +308,18 @@ function LiveReview({ item, typed, onType, onClose }: ReviewProps) {
     if (!sameMember(bound, { workspaceId: overview.workspaceId, userId: overview.userId })) {
       throw new Error("Your workspace changed. Close this and start again.");
     }
-    setSending(true);
-    try {
-      await sendOnce(scope, (firstKey) =>
-        request({
-          workspaceId: overview.workspaceId,
-          expectedActorUserId: overview.userId,
-          requestKey: again?.askAgainKey ?? firstKey,
-          ...input,
-        }),
-      );
-      onType(null);
-    } finally {
-      setSending(false);
-    }
+    await sendOnce(scope, (firstKey) =>
+      request({
+        workspaceId: overview.workspaceId,
+        expectedActorUserId: overview.userId,
+        requestKey: again?.askAgainKey ?? firstKey,
+        ...input,
+      }),
+    );
+    onType(null);
+    setForm(null);
   };
+  const kept = typed?.scope === scope ? typed.draft : null;
 
   return (
     <div ref={formRef} tabIndex={-1} className="flex flex-col gap-4 outline-none">
@@ -323,17 +328,21 @@ function LiveReview({ item, typed, onType, onClose }: ReviewProps) {
       </p>
       <RequestForm
         key={again?.id ?? scope}
-        initial={typed ?? (again ? draftFrom(again) : opened.draft)}
-        droppedUrl={!typed && !again && opened.droppedUrl}
+        initial={kept ?? (again ? draftFrom(again) : opened.draft)}
+        droppedUrl={!kept && !again && opened.droppedUrl}
         onSubmit={submit}
-        onCancel={discard}
-        onDraftChange={onType}
+        onCancel={() => {
+          onType(null);
+          onClose();
+        }}
+        onDraftChange={(draft) => onType({ scope, draft })}
       />
     </div>
   );
 }
 
-const ASKED_BEFORE: Record<Exclude<OrderStatus, "requested">, string> = {
+const ASKED_BEFORE: Record<OrderStatus, string> = {
+  requested: "You already asked for this. It's waiting for approval.",
   approved: "You already asked for this. It's approved and waiting to be bought.",
   declined: "You already asked for this, and it was declined.",
   cancelled: "You already asked for this, and it was cancelled.",
@@ -353,7 +362,7 @@ export function AskedBefore({
   onDone,
 }: {
   orderId: string;
-  status: Exclude<OrderStatus, "requested">;
+  status: OrderStatus;
   onAgain: () => void;
   onDone: () => void;
 }) {

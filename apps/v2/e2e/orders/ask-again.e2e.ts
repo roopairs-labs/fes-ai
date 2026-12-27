@@ -1,61 +1,104 @@
+import type { Page } from "@playwright/test";
 import { api } from "@whirl/backend/convex/_generated/api";
 
-import { expect, test } from "../support/fixtures";
+import { expect, test as base } from "../support/fixtures";
+import type { Person } from "../support/people";
 import { actAs, teamOf } from "./team";
 
-test("a card in a chat says its request was declined, and Ask again sends a new one", async ({
-  page,
-  setReply,
-  signIn,
-}, { project }) => {
-  const owner = await signIn({ firstName: "Mia", lastName: "Torres" });
-  const workspaceId = teamOf(owner);
-  await signIn({ seat: "member", workspaceId, firstName: "Luis", lastName: "Reyes" });
-  const question = `Buy two of these for ${project.name}: https://www.homedepot.com/p/Hammer-Drill/317191212`;
-  await setReply({ to: question, title: "Hammer drills", steps: [{ text: "Send the request when you're ready." }] });
-  await page.goto("/");
-  await page.getByPlaceholder("Ask anything").fill(question);
-  await page.getByPlaceholder("Ask anything").press("Enter");
-  await expect(page.getByText("Send the request when you're ready.")).toBeVisible();
+const ADDRESS = "Harbor Street, 100 Main St";
 
-  const card = page.getByRole("button", { name: /^Review request for 2 from Home Depot/ });
+/** A chat with a card that asks for two drills, and its owner, who approves. */
+const test = base.extend<{ chat: { owner: Person } }>({
+  chat: async ({ page, setReply, signIn }, provide, { project, title }) => {
+    const owner = await signIn({ firstName: "Mia", lastName: "Torres" });
+    await signIn({ seat: "member", workspaceId: teamOf(owner), firstName: "Luis", lastName: "Reyes" });
+    const answer = "Send the request when you're ready.";
+    const question = `Buy two of these for ${title}, ${project.name}: https://www.homedepot.com/p/Hammer-Drill/317191212`;
+    await setReply({ to: question, title: "Hammer drills", steps: [{ text: answer }] });
+    await page.goto("/");
+    await page.getByPlaceholder("Ask anything").fill(question);
+    await page.getByPlaceholder("Ask anything").press("Enter");
+    await expect(page.getByText(answer)).toBeVisible();
+    await provide({ owner });
+  },
+});
+
+function cardOn(page: Page) {
   const review = page.getByRole("region", { name: "Review purchase request" });
-  const send = review.getByRole("button", { name: "Send for approval" });
-  await card.click();
-  await review.getByLabel("Spend up to").fill("450");
-  await review.getByLabel("Ship to").fill("Harbor Street, 100 Main St");
-  await review.getByRole("button", { name: "Close review" }).click();
-  await card.click();
-  await expect(review.getByLabel("Ship to")).toHaveValue("Harbor Street, 100 Main St");
-  await review.getByRole("button", { name: "Cancel" }).click();
-  await card.click();
-  await expect(review.getByLabel("Ship to")).toHaveValue("");
-  await review.getByLabel("Spend up to").fill("450");
-  await review.getByLabel("Ship to").fill("Harbor Street, 100 Main St");
-  await send.click();
-  await expect(review.getByText("Sent for approval.")).toBeVisible();
-
-  const mia = await actAs(owner);
-  const orders = async () => {
-    const paginationOpts = { numItems: 10, cursor: null };
-    return (await mia.query(api.procurement.listOrders, { workspaceId, paginationOpts })).page;
+  return {
+    open: page.getByRole("button", { name: /^Review request for 2 from Home Depot/ }),
+    review,
+    limit: review.getByLabel("Spend up to"),
+    address: review.getByLabel("Ship to"),
+    send: review.getByRole("button", { name: "Send for approval" }),
+    sent: review.getByText("Sent for approval."),
   };
-  const [{ _id: id }] = await orders();
-  await mia.mutation(api.procurement.transition, { workspaceId, id, event: "decline" });
+}
+
+async function ordersOf(owner: Person) {
+  const paginationOpts = { numItems: 10, cursor: null };
+  const { page } = await (await actAs(owner)).query(api.procurement.listOrders, { workspaceId: teamOf(owner), paginationOpts });
+  return page;
+}
+
+test("a card says its request was declined, and Ask again sends a new one", async ({ page, chat: { owner } }) => {
+  const { open, review, limit, address, send, sent } = cardOn(page);
+  await open.click();
+  await limit.fill("450");
+  await address.fill(ADDRESS);
+  await review.getByRole("button", { name: "Close review" }).click();
+  await open.click();
+  await expect(address).toHaveValue(ADDRESS);
+  await review.getByRole("button", { name: "Cancel" }).click();
+  await open.click();
+  await expect(address).toHaveValue("");
+  await limit.fill("450");
+  await address.fill(ADDRESS);
+  await send.click();
+  await expect(sent).toBeVisible();
+
+  const [{ _id: id }] = await ordersOf(owner);
+  await (await actAs(owner)).mutation(api.procurement.transition, { workspaceId: teamOf(owner), id, event: "decline" });
   const declined = review.getByText("You already asked for this, and it was declined.");
   await expect(declined).toBeVisible();
 
   await page.reload();
-  await card.click();
+  await open.click();
   await expect(declined).toBeVisible();
   await review.getByRole("button", { name: "Ask again" }).click();
-  await expect(review.getByLabel("Ship to")).toHaveValue("Harbor Street, 100 Main St");
-  await expect(review.getByLabel("Spend up to")).toHaveValue("450.00");
+  await expect(address).toHaveValue(ADDRESS);
+  await expect(limit).toHaveValue("450.00");
   await review.getByLabel("Quantity").fill("1");
   await send.click();
-  await expect(review.getByText("Sent for approval.")).toBeVisible();
-  expect((await orders()).map(({ status, quantity }) => ({ status, quantity }))).toEqual([
+  await expect(sent).toBeVisible();
+  expect((await ordersOf(owner)).map(({ status, quantity }) => ({ status, quantity }))).toEqual([
     { status: "requested", quantity: 1 },
     { status: "declined", quantity: 2 },
   ]);
+});
+
+test("a form open in another tab keeps its text, and says its details weren't the ones sent", async ({
+  page,
+  chat: { owner },
+}) => {
+  const first = cardOn(page);
+  const otherTab = await page.context().newPage();
+  const second = cardOn(otherTab);
+  await otherTab.goto(page.url());
+  for (const { open, limit, address } of [first, second]) {
+    await open.click();
+    await limit.fill("450");
+    await address.fill(ADDRESS);
+  }
+  await second.limit.fill("900");
+  await first.send.click();
+  await expect(first.sent).toBeVisible();
+
+  await expect(second.limit).toHaveValue("900");
+  await second.send.click();
+  await expect(second.review.getByRole("alert")).toContainText("This request already exists with different details.");
+  await second.review.getByRole("button", { name: "Close review" }).click();
+  await second.open.click();
+  await expect(second.review.getByText("You already asked for this. It's waiting for approval.")).toBeVisible();
+  expect((await ordersOf(owner)).map(({ maxCents }) => maxCents)).toEqual([45_000]);
 });

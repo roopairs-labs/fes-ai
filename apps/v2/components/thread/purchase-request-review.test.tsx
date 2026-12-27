@@ -116,12 +116,7 @@ describe("after sending", () => {
 });
 
 describe("opening a card that was already sent", () => {
-  type Known = Parameters<typeof AskedBefore>[0]["status"];
-  const statuses = (Object.keys(STATUS_META) as (keyof typeof STATUS_META)[]).filter(
-    (status): status is Known => status !== "requested",
-  );
-
-  for (const status of statuses) {
+  for (const status of Object.keys(STATUS_META) as (keyof typeof STATUS_META)[]) {
     test(`says what became of it when it's ${status}, and asks again only once it's closed`, () => {
       const html = renderToStaticMarkup(
         <AskedBefore orderId="k57abc" status={status} onAgain={() => {}} onDone={() => {}} />,
