@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import {
+  IconCircleOff,
   IconNotes,
   IconPencil,
   IconPlus,
@@ -23,6 +24,7 @@ import {
   InstalledRowsList,
   RowSkeletons,
   enabledStatus,
+  type RowStatus,
 } from "../integrations/installed-row";
 
 /* Every skill the user has — store installs and hand-written ones — in one
@@ -40,6 +42,17 @@ function CustomSkillGlyph() {
       <IconNotes size={19} stroke={1.75} />
     </span>
   );
+}
+
+/** A store skill's status line. While chats can't load the skill, that matters
+ *  more than whether it's paused. */
+function installStatus({ enabled, available }: InstalledSkill): RowStatus {
+  if (available !== false) return enabledStatus(enabled);
+  return {
+    icon: IconCircleOff,
+    text: "Not available right now",
+    className: "text-muted-foreground",
+  };
 }
 
 export function SkillsCard() {
@@ -134,7 +147,7 @@ export function SkillsCard() {
                   verified={item.verified}
                   logoUrl={item.logoUrl}
                   iconSvg={item.iconSvg}
-                  status={enabledStatus(item.enabled)}
+                  status={installStatus(item)}
                   enabled={item.enabled}
                   onToggle={(enabled) => toggleInstall(item, enabled)}
                   action={
