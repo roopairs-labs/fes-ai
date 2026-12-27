@@ -139,7 +139,8 @@ function InviteForAccount({
   return (
     <>
       <InviteCard
-        state={state}
+        /* The invite can turn up as used before the answer to Accept does. */
+        state={accepting ? "accepted" : state}
         preview={preview}
         signedIn={isSignedIn}
         accountEmail={user?.primaryEmailAddress?.emailAddress}

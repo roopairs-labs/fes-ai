@@ -59,6 +59,8 @@ export function InviteCard({
     state === "accepted"
       ? null
       : inviteFace(state, { signedIn, accountEmail, invitedEmail: preview?.email });
+  const named = !!preview && state !== "missing";
+  const FaceTitle = named ? "h2" : "h1";
   const waitsForConnection = offline && (joining || state === "confirming");
   const actions: Record<InviteAction, { label: string; onPress?: () => void }> = {
     open: { label: "Open FES AI", onPress: onContinue },
@@ -68,14 +70,14 @@ export function InviteCard({
     retry: { label: "Retry", onPress: onRetry },
   };
   return (
-    <div className="flex min-h-dvh w-full items-center justify-center bg-background px-5 py-10">
+    <main className="flex min-h-dvh w-full items-center justify-center bg-background px-5 py-10">
       <div className="flex w-full max-w-sm flex-col items-center text-center">
         <FesLogo size={36} />
         {state === "loading" ? (
           <IconLoader2 size={20} className="mt-6 animate-spin text-muted-foreground" aria-label="Loading" />
         ) : (
           <>
-            {preview && state !== "missing" && (
+            {named && (
               <>
                 <h1 className="mt-4 text-xl font-semibold tracking-tight">Join {preview.workspaceName}</h1>
                 <p className="mt-1 text-sm text-balance text-muted-foreground">{inviteLine(preview)}</p>
@@ -110,7 +112,7 @@ export function InviteCard({
             {face && (
               <>
                 <div className="mt-4 w-full" role="alert">
-                  <h2 className="text-base font-semibold">{face.title}</h2>
+                  <FaceTitle className="text-base font-semibold">{face.title}</FaceTitle>
                   <p className="mt-1 text-sm text-balance break-words text-muted-foreground">{face.body}</p>
                 </div>
                 {actions[face.action].onPress && (
@@ -133,6 +135,6 @@ export function InviteCard({
           </>
         )}
       </div>
-    </div>
+    </main>
   );
 }

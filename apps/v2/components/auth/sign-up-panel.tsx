@@ -18,6 +18,7 @@ import {
   failureOf,
   GoogleButton,
   isEmailTaken,
+  isSignedInAlready,
   StepTitle,
   stepMotion,
   SubmitButton,
@@ -94,6 +95,10 @@ export function SignUpPanel({
     /* Not signUp.password: that updates an attempt left at the code step, and
        keeps whatever this one doesn't mention, like the last name. */
     const created = await signUp.create({ emailAddress: email, password, ...nameParts(name) });
+    if (isSignedInAlready(created.error)) {
+      window.location.reload();
+      return;
+    }
     /* "Try another email" is no help when the email is locked. */
     const refused =
       invitedEmail && isEmailTaken(created.error)
@@ -125,7 +130,10 @@ export function SignUpPanel({
     setError(null);
     setBusy(true);
 
-    const { error } = await signUp.verifications.verifyEmailCode({ code });
+    /* The code works once. If only signing in failed after it, a second try
+       starts from there. */
+    const { error } =
+      signUp.status === "complete" ? { error: null } : await signUp.verifications.verifyEmailCode({ code });
     const unverified = failureOf(error);
     if (unverified) {
       setError(unverified);

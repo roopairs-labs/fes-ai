@@ -9,8 +9,8 @@ import { mountInTest } from "./mount-in-test";
 
 /* What /invite/<token> does once it is open: joining, waiting, losing the
    connection and switching accounts. The page and its card run for real, with
-   effects and timers. The two forms, Clerk, Convex and the router are stood in
-   for, and only while this file's tests run. */
+   effects and timers. The forms and their dialog, Clerk, Convex and the router
+   are stood in for, and only while this file's tests run. */
 
 const DEE = { id: "user_dee", primaryEmailAddress: { emailAddress: "dee@acme.test" } };
 const ONLINE = { isWebSocketConnected: true, hasEverConnected: true, connectionCount: 1 };
@@ -69,6 +69,14 @@ mock.module("@/components/auth/auth-panels", () => ({
     if (!active) return <panels.AuthPanels {...props} />;
     form = props;
     return "THE FORM";
+  },
+}));
+const modal = { ...(await import("@/components/auth/auth-modal")) };
+mock.module("@/components/auth/auth-modal", () => ({
+  ...modal,
+  AuthModal: (props: ComponentProps<typeof modal.AuthModal>) => {
+    if (!active) return <modal.AuthModal {...props} />;
+    return props.open ? "THE DIALOG" : null;
   },
 }));
 const ui = { ...(await import("@/components/ui/button")) };
@@ -150,6 +158,19 @@ describe("joining", () => {
     expect(asked).toEqual([]);
     await press("Accept invite");
     expect(asked).toEqual([["accept", { token: "tok" }], ["replace", "/"]]);
+    expect(page.text()).toContain("Joining Acme Kitchens");
+  });
+
+  test("the invite turning up as used before the answer does changes nothing", async () => {
+    await open({ user: DEE, preview: invite("invited") });
+    let arrive = () => {};
+    answer = () => new Promise((resolve) => (arrive = resolve));
+    await press("Accept invite");
+    await now({ preview: invite("invited", { status: "used" }) });
+    expect(page.text()).toContain("Joining Acme Kitchens");
+    expect(page.text()).not.toContain("already used");
+    await act(async () => arrive());
+    expect(asked).toEqual([["accept", { token: "tok" }], ["replace", "/"]]);
   });
 
   test("a refusal is explained, and nobody is sent on", async () => {
@@ -192,6 +213,7 @@ describe("waiting for the server to hear about their email", () => {
     await open({ preview: invite("signed_out") });
     await act(async () => form?.onCreated?.(DEE.id));
     await now({ user: DEE, preview: invite("confirming"), connection: OFFLINE });
+    await pass(2_000);
     await pass(60_000);
     expect(page.text()).toContain("You're offline. You'll join as soon as you're back online.");
     expect(page.text()).not.toContain("Still confirming your email");
@@ -203,10 +225,14 @@ describe("waiting for the server to hear about their email", () => {
     expect(asked).toEqual([["accept", { token: "tok" }], ["replace", "/"]]);
   });
 
-  test("someone who signed in is told Accept has to wait for the connection", async () => {
-    await open({ user: DEE, preview: invite("confirming"), connection: OFFLINE });
+  test("someone who signed in is told Accept waits for the connection, slow or not", async () => {
+    await open({ user: DEE, preview: invite("confirming") });
+    await pass(8_000);
+    expect(page.text()).toContain("Still confirming your email");
+    await now({ connection: OFFLINE });
     await pass(2_000);
     expect(page.text()).toContain("You're offline. You can accept once you're back online.");
+    expect(page.text()).not.toContain("Still confirming your email");
   });
 
   test("an invite that can't load because the connection is gone says so", async () => {
@@ -234,10 +260,25 @@ describe("switching accounts", () => {
     const back = ["signOut", { redirectUrl: "/invite/tok" }];
     expect(asked).toEqual([back, back]);
   });
+
+  test("what went wrong for one account isn't held against the next", async () => {
+    await open({ user: DEE, preview: invite("invited") });
+    answer = refuseWith({ data: { code: "ALREADY_IN_WORKSPACE" } });
+    await press("Accept invite");
+    expect(page.text()).toContain("You're already in another workspace");
+    await now({ user: { ...DEE, id: "user_sam" } });
+    expect(page.text()).toContain("Accept invite");
+    expect(page.text()).not.toContain("You're already in another workspace");
+  });
 });
 
-test("the way into the app leads to the front page", async () => {
-  await open({ user: DEE, preview: invite("invited", { status: "used" }) });
+test("a used invite opens the sign-in dialog, and after that the app", async () => {
+  await open({ preview: invite("signed_out", { status: "used" }) });
+  expect(page.text()).not.toContain("THE DIALOG");
+  await press("Sign in");
+  expect(page.text()).toContain("THE DIALOG");
+
+  await now({ user: DEE });
   await press("Open FES AI");
   expect(asked).toEqual([["push", "/"]]);
 });
