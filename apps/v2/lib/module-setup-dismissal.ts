@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-/* "Not now" on the home chat's sidebar setup, remembered per signed-in user
+/* "Not now" on the home chat's menu setup, remembered per signed-in user
    and workspace on this device, so the offer doesn't come back every visit
    and two teammates sharing a computer never dismiss it for each other. It
    only hides the offer: nothing is saved to the server and navigation stays

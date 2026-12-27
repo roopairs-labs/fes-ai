@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
-import { internalMutation, internalQuery, type ActionCtx } from "../_generated/server";
+import { internalMutation, internalQuery, type ActionCtx, type MutationCtx } from "../_generated/server";
 import type { LocatorDeps } from "./locator";
 import {
   LOCATOR_CACHE_MAX_BYTES,
@@ -11,9 +11,9 @@ import {
 } from "./locatorConfig";
 
 /* Storage for manufacturer_locator: a 24 h cache of locator answers, full
-   source lists and geocodes, plus one request slot per host so every action
-   together stays at one request per 2 s per host. Only these two tables are
-   written. FES Directory data is never touched. */
+   source lists, geocodes and hosts that turned us away, plus one request slot
+   per host so every action together stays at one request per 2 s per host.
+   Only these two tables are written. FES Directory data is never touched. */
 
 export const getCache = internalQuery({
   args: { key: v.string(), now: v.number() },
@@ -74,20 +74,35 @@ export const claimHostSend = internalMutation({
 export const claimCacheLease = internalMutation({
   args: { key: v.string(), now: v.number() },
   handler: async (ctx, { key, now }): Promise<boolean> => {
-    const leaseKey = `lease:${key}`;
-    const row = await ctx.db
-      .query("connectorCache")
-      .withIndex("by_key", (q) => q.eq("key", leaseKey))
-      .first();
+    const row = await leaseRow(ctx, key);
     if (row && row.expiresAt > now) return false;
     const expiresAt = now + LEASE_MS;
     if (row) await ctx.db.patch(row._id, { value: "1", fetchedAt: now, expiresAt });
-    else await ctx.db.insert("connectorCache", { key: leaseKey, value: "1", fetchedAt: now, expiresAt });
+    else await ctx.db.insert("connectorCache", { key: leaseKey(key), value: "1", fetchedAt: now, expiresAt });
     return true;
   },
 });
 
+/** Gives a lease back when its load failed or was stopped, so the next caller loads at once
+ *  instead of waiting for a value that never comes. */
+export const releaseCacheLease = internalMutation({
+  args: { key: v.string() },
+  handler: async (ctx, { key }) => {
+    const row = await leaseRow(ctx, key);
+    if (row) await ctx.db.delete(row._id);
+  },
+});
+
 const LEASE_MS = 60_000;
+
+const leaseKey = (key: string) => `lease:${key}`;
+
+function leaseRow(ctx: MutationCtx, key: string) {
+  return ctx.db
+    .query("connectorCache")
+    .withIndex("by_key", (q) => q.eq("key", leaseKey(key)))
+    .first();
+}
 
 /** Daily cleanup of expired cache rows, in batches. */
 export const sweepCache = internalMutation({
@@ -124,6 +139,9 @@ export function convexLocatorDeps(ctx: Pick<ActionCtx, "runQuery" | "runMutation
       },
       async claim(key) {
         return ctx.runMutation(internal.fes.locatorStore.claimCacheLease, { key, now: Date.now() });
+      },
+      async release(key) {
+        await ctx.runMutation(internal.fes.locatorStore.releaseCacheLease, { key });
       },
     },
     claimHostSend: (host, intervalMs) =>

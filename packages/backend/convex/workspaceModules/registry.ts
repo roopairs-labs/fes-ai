@@ -1,0 +1,47 @@
+import type { Infer } from "convex/values";
+
+import type { moduleNameValidator } from "./tables";
+
+/* The one list of workspace modules. The server's access check, the Team
+   page's Access dialog, Settings, the home chat's setup and the sidebar all
+   read it, so a module is named and described in one place. The keys are the
+   ones the server stores and accepts (tables.ts): a key with no entry here
+   fails the typecheck, and so does an entry with no key. The phone tab bar
+   (mobile/tab-sections.ts) places modules by hand, and a test in
+   module-setup.test.tsx fails if one has no place there.
+
+   Plain data with type-only imports, so the web app can import it too. */
+
+export type ModuleKey = Infer<typeof moduleNameValidator>;
+
+/** One on or off value per module. */
+export type ModuleFlags = Record<ModuleKey, boolean>;
+
+export const MODULES: Record<ModuleKey, { label: string; description: string }> = {
+  orders: {
+    label: "Orders",
+    description: "Request parts and supplies for approval. Nothing is bought automatically.",
+  },
+  requests: {
+    label: "Service requests",
+    description: "Record service requests for your team. This does not contact the Service Company.",
+  },
+};
+
+/** In the order people see them. */
+export const MODULE_KEYS = Object.keys(MODULES) as readonly ModuleKey[];
+
+/** One value per module, so no caller can leave a module out. */
+export function perModule<T>(value: (module: ModuleKey) => T): Record<ModuleKey, T> {
+  return Object.fromEntries(MODULE_KEYS.map((module) => [module, value(module)])) as Record<ModuleKey, T>;
+}
+
+export const ALL_MODULES: ModuleFlags = perModule(() => true);
+export const NO_MODULES: ModuleFlags = perModule(() => false);
+
+/** The names as a sentence reads them: "Orders and Service requests". */
+export function moduleLabels(modules: readonly ModuleKey[]): string {
+  const labels = modules.map((module) => MODULES[module].label);
+  const last = labels.pop() ?? "";
+  return labels.length > 0 ? `${labels.join(", ")} and ${last}` : last;
+}
