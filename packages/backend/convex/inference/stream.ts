@@ -189,22 +189,6 @@ const LOCATOR_TOOL_DEADLINE_MS = 45_000;
 // Longest silence allowed between stream parts, tool time included.
 const MODEL_STALL_MS = 120_000;
 
-const STREAM_CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Cache-Control": "no-cache, no-transform",
-  "Content-Type": "text/plain; charset=utf-8",
-  Vary: "Origin",
-} as const;
-
-function addStreamCorsHeaders(response: Response) {
-  for (const [key, value] of Object.entries(STREAM_CORS_HEADERS)) {
-    response.headers.set(key, value);
-  }
-  return response;
-}
-
 // --- Server-driven stream plumbing -----------------------------------------
 // The component's stream() helper needs a live HTTP Response to pump; these
 // replicate its database half (the status state machine + batched chunk
@@ -343,18 +327,6 @@ async function rejectOverloadedRequest({
     status: "error",
     content: OVERLOAD_SENTINEL,
   });
-}
-
-// Legacy HTTP entry. Generation is server-driven now — the send/retry
-// mutations schedule runAssistantTurn directly, so a POST landing here is a
-// stale tab from before the switch. 205 is the "someone else is driving"
-// signal those clients have always answered by falling back to the reactive
-// stream query, which is what carries every turn these days.
-export async function handleStreamAssistant(
-  _ctx: ActionCtx,
-  _request: Request,
-) {
-  return addStreamCorsHeaders(new Response("", { status: 205 }));
 }
 
 // Run one assistant turn to completion, writing chunks into the streaming
@@ -1931,7 +1903,7 @@ export async function runAssistantTurn(
           }
           await ctx.scheduler.runAfter(
             0,
-            internal.inference.finalizeAssistantTurn,
+            internal.replyJobs.finalizeAssistantTurn,
             {
               assistantId: requestInfo.assistantId,
               threadId: requestInfo.threadId,
@@ -2433,7 +2405,7 @@ export async function runAssistantTurn(
         try {
           await ctx.scheduler.runAfter(
             0,
-            internal.inference.finalizeAssistantTurn,
+            internal.replyJobs.finalizeAssistantTurn,
             {
               assistantId: requestInfo.assistantId,
               threadId: requestInfo.threadId,
@@ -3794,13 +3766,6 @@ export async function runAssistantTurn(
     // error.
     await flushBraintrust();
   }
-}
-
-export function streamAssistantOptionsResponse() {
-  return new Response(null, {
-    status: 204,
-    headers: STREAM_CORS_HEADERS,
-  });
 }
 
 /**

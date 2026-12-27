@@ -15,14 +15,11 @@ import {
   modelKeyProblemMessage,
   resolveOpenRouterKey,
 } from "./modelKeys/resolve";
-import type { MessagePhase } from "./validators";
+import { isWaitingCard, PAINT_CHECK_MS, type CardKey } from "./paintCard";
 
 /** Time limit on the provider request. OpenAI's image guide says a complex
  *  prompt can take up to 2 minutes. */
 const PAINT_TIMEOUT_MS = 5 * 60 * 1000;
-
-/** How often checkPaint looks at a paint that is still running. */
-export const PAINT_CHECK_MS = 60 * 1000;
 
 const paintArgs = {
   assistantId: v.id("messages"),
@@ -36,20 +33,7 @@ const paintArgs = {
 };
 type PaintArgs = ObjectType<typeof paintArgs>;
 
-/** What a paint finds its card by: its number, or its prompt if it was queued
- *  before cards had numbers. A call that failed before its paint has neither. */
-export const cardKeyArgs = {
-  callIdx: v.optional(v.number()),
-  prompt: v.optional(v.string()),
-};
-type CardKey = ObjectType<typeof cardKeyArgs>;
-
 const cardKey = ({ callIdx, prompt }: PaintArgs): CardKey => (prompt === undefined ? { callIdx } : { prompt });
-
-export function isWaitingCard(phase: MessagePhase, { callIdx, prompt }: CardKey): boolean {
-  if (phase.kind !== "image" || !phase.pending || phase.callIdx !== callIdx) return false;
-  return callIdx !== undefined || phase.prompt === prompt;
-}
 
 /** What to paint, off the card that waits for it. Null once the reply has moved
  *  on: it was stopped, retried or deleted, or the chat was locked. */

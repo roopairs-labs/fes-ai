@@ -7,7 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
-import { MODEL_IDS } from "../inference/billing";
+import { MODEL_IDS } from "../inference/modelTiers";
 import { readTierOverride } from "../models";
 import {
   decideFreeCap,

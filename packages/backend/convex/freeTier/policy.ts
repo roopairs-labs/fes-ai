@@ -2,7 +2,7 @@ import {
   effectiveModelKeyFor,
   MODEL_IDS,
   type ModelKey,
-} from "../inference/billing";
+} from "../inference/modelTiers";
 import type { ResolvedModelKey } from "../modelKeys/resolve";
 
 /* The free tier: what a user gets on the deployment's shared OpenRouter key
