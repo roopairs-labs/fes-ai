@@ -700,7 +700,7 @@ export const create = mutation({
 
 /** Everyone invited who hasn't joined: every open invite, then expired ones.
  *  "revoked" here means its sender can no longer invite, so it needs a resend.
- *  An address that someone here uses is left out for as long as they use it. */
+ *  One to a member is left out, unless it would still raise their role. */
 export const list = query({
   args: {},
   returns: v.array(v.object(inviteRowFields)),
@@ -716,12 +716,16 @@ export const list = query({
       )
       .order("desc")
       .take(MAX_LISTED);
-    const seats = await Promise.all(
-      rows.map((row) => seatWithEmail(ctx, row.workspaceId, row.email)),
-    );
-    const waiting = rows.filter((_, index) => !seats[index]);
     const now = Date.now();
-    return await Promise.all(waiting.map((row) => inviteRow(ctx, row, now)));
+    const listed = await Promise.all(
+      rows.map(async (invite) => {
+        const row = await inviteRow(ctx, invite, now);
+        const seat = await seatWithEmail(ctx, invite.workspaceId, invite.email);
+        if (seat && (row.status !== "valid" || roleAtLeast(seat.role, row.role))) return null;
+        return row;
+      }),
+    );
+    return listed.filter((row) => row !== null);
   },
 });
 
