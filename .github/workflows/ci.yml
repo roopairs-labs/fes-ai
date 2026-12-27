@@ -32,38 +32,36 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
 
-      # Side by side: most of these use one of the runner's four cores.
-      - parallel:
-          # next-env.d.ts and the route types are generated, not committed.
-          - name: Typecheck web app
-            working-directory: apps/v2
-            run: |
-              bunx next typegen
-              bunx tsc --noEmit
+      # next-env.d.ts and the route types are generated, not committed.
+      - name: Typecheck web app
+        working-directory: apps/v2
+        run: |
+          bunx next typegen
+          bunx tsc --noEmit
 
-          - name: Typecheck backend
-            working-directory: packages/backend
-            run: bunx tsc -p convex --noEmit
+      - name: Typecheck backend
+        working-directory: packages/backend
+        run: bunx tsc -p convex --noEmit
 
-          - name: Typecheck connectors
-            working-directory: packages/connectors
-            run: bunx tsc -p . --noEmit
+      - name: Typecheck connectors
+        working-directory: packages/connectors
+        run: bunx tsc -p . --noEmit
 
-          # The console typechecks the backend source it imports, so a backend
-          # change can break its build.
-          - name: Build console
-            working-directory: apps/console
-            run: bun run build
+      # The console typechecks the backend source it imports, so a backend
+      # change can break its build.
+      - name: Build console
+        working-directory: apps/console
+        run: bun run build
 
-          # --parallel also gives every test file its own globals. In one shared
-          # process, a stand-in `window` from one file broke tests in others.
-          - name: Test web app
-            working-directory: apps/v2
-            run: bun test --parallel
+      # --parallel also gives every test file its own globals. In one shared
+      # process, a stand-in `window` from one file broke tests in others.
+      - name: Test web app
+        working-directory: apps/v2
+        run: bun test --parallel
 
-          - name: Test connectors
-            working-directory: packages/connectors
-            run: bun test
+      - name: Test connectors
+        working-directory: packages/connectors
+        run: bun test
 
   backend:
     runs-on: ubuntu-latest
@@ -75,20 +73,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
 
-      - parallel:
-          - name: Test backend rules
-            working-directory: packages/backend
-            run: bun test --parallel tests convex/lockedPolicy.test.ts
+      - name: Test backend
+        working-directory: packages/backend
+        run: |
+          bun test tests convex/lockedPolicy.test.ts
+          bunx vitest run $VITEST_FLAGS
 
-          - name: Test backend
-            working-directory: packages/backend
-            run: bunx vitest run $VITEST_FLAGS
-
-          - name: Test private workspace flows
-            working-directory: packages/backend
-            env:
-              FES_ACCESS_MODE: invite_only
-            run: bunx vitest run $VITEST_FLAGS convex/membership convex/procurement convex/serviceRequests
+      - name: Test private workspace flows
+        working-directory: packages/backend
+        env:
+          FES_ACCESS_MODE: invite_only
+        run: bunx vitest run $VITEST_FLAGS convex/membership convex/procurement convex/serviceRequests
 
   # Each browser runs every test, split over several runners. When a part takes
   # longer than about five minutes, add one: a line here, and the new total
@@ -111,7 +106,8 @@ jobs:
 
       # LIBRARIES is what WebKit needs and the runner image lacks: 40 packages
       # with their dependencies. Playwright's own list brings in 187, so it is
-      # only used below, when WebKit does not start with these.
+      # only used below, when WebKit does not start with these. They install
+      # while the steps after this one run.
       - name: Install WebKit's libraries
         id: libraries
         if: matrix.engine == 'webkit'
