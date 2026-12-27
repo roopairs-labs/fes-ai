@@ -1,3 +1,4 @@
+import { callOutbound, isTransientStatus, OutboundTimeoutError } from "../outbound/call";
 import { FES_TOOLS, type FesToolName, type FesToolOutput } from "./schemas";
 
 /* A small typed client for FES Directory's read-only MCP endpoint
@@ -6,9 +7,12 @@ import { FES_TOOLS, type FesToolName, type FesToolOutput } from "./schemas";
    zod schema here, at the boundary; everything past this file trusts the type.
    Every failure becomes a FesDirectoryError with a fixed message a person can
    read. Upstream wording never reaches that message: it goes to the model and
-   into the saved phase, so raw diagnostics stay in the server log instead. */
+   into the saved phase, so raw diagnostics stay in the server log instead.
+   Every tool only reads, so a lookup that hits a passing fault is asked once
+   more, inside the same time limit. */
 
 const PROTOCOL_VERSION = "2025-06-18";
+/** For the whole lookup: the handshake, the answer and any second try. */
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 export type FesErrorCode =
@@ -25,6 +29,8 @@ export class FesDirectoryError extends Error {
   constructor(
     readonly code: FesErrorCode,
     message: string,
+    /** A passing fault: the same lookup may well work a moment later. */
+    readonly transient = false,
   ) {
     super(message);
     this.name = "FesDirectoryError";
@@ -92,61 +98,77 @@ export function createFesClient(config: FesClientConfig): FesClient {
     return response;
   };
 
+  const exchange = async <T extends FesToolName>(
+    tool: T,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<FesToolOutput<T>> => {
+    try {
+      const init = await post(
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: PROTOCOL_VERSION,
+            capabilities: {},
+            clientInfo: { name: "fes-ai", version: "1.0.0" },
+          },
+        },
+        signal,
+      );
+      const sessionId = init.headers.get("mcp-session-id") ?? undefined;
+      const initMessage = await readRpcMessage(init, 1);
+      if (initMessage?.error) throw rpcError(initMessage.error);
+
+      /* Stateless servers ignore the ack; stateful ones need it. */
+      await post(
+        { jsonrpc: "2.0", method: "notifications/initialized" },
+        signal,
+        sessionId,
+      ).catch(() => {});
+
+      const response = await post(
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: tool, arguments: args },
+        },
+        signal,
+        sessionId,
+      );
+      const message = await readRpcMessage(response, 2);
+      if (!message) {
+        throw new FesDirectoryError(
+          "bad_response",
+          "FES Directory sent an empty answer.",
+        );
+      }
+      if (message.error) throw rpcError(message.error);
+      return parseToolResult(tool, message.result);
+    } catch (error) {
+      /* Reading a body can stall or drop after the headers arrived, and the
+         deadline aborts it too, so it fails the same way a fetch does. */
+      if (error instanceof FesDirectoryError) throw error;
+      throw transportError(error, signal);
+    }
+  };
+
   return {
     async call(tool, args) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const init = await post(
+        return await callOutbound(
+          "FES Directory",
+          (signal) => exchange(tool, args, signal),
           {
-            jsonrpc: "2.0",
-            id: 1,
-            method: "initialize",
-            params: {
-              protocolVersion: PROTOCOL_VERSION,
-              capabilities: {},
-              clientInfo: { name: "fes-ai", version: "1.0.0" },
-            },
+            timeoutMs,
+            retryIf: (error) => error instanceof FesDirectoryError && error.transient,
           },
-          controller.signal,
         );
-        const sessionId = init.headers.get("mcp-session-id") ?? undefined;
-        const initMessage = await readRpcMessage(init, 1);
-        if (initMessage?.error) throw rpcError(initMessage.error);
-
-        /* Stateless servers ignore the ack; stateful ones need it. */
-        await post(
-          { jsonrpc: "2.0", method: "notifications/initialized" },
-          controller.signal,
-          sessionId,
-        ).catch(() => {});
-
-        const response = await post(
-          {
-            jsonrpc: "2.0",
-            id: 2,
-            method: "tools/call",
-            params: { name: tool, arguments: args },
-          },
-          controller.signal,
-          sessionId,
-        );
-        const message = await readRpcMessage(response, 2);
-        if (!message) {
-          throw new FesDirectoryError(
-            "bad_response",
-            "FES Directory sent an empty answer.",
-          );
-        }
-        if (message.error) throw rpcError(message.error);
-        return parseToolResult(tool, message.result);
       } catch (error) {
-        /* Reading a body can stall or drop after the headers arrived, and the
-           deadline aborts it too, so it fails the same way a fetch does. */
-        if (error instanceof FesDirectoryError) throw error;
-        throw transportError(error, controller.signal);
-      } finally {
-        clearTimeout(timer);
+        if (error instanceof OutboundTimeoutError) throw timeoutError();
+        throw error;
       }
     },
   };
@@ -241,18 +263,21 @@ async function readRpcMessage(
   return null;
 }
 
+function timeoutError(): FesDirectoryError {
+  return new FesDirectoryError(
+    "timeout",
+    "FES Directory took too long to answer. Try again in a moment.",
+  );
+}
+
 /** A failed fetch or body read: the deadline, or a dropped connection. */
 function transportError(error: unknown, signal: AbortSignal): FesDirectoryError {
-  if (signal.aborted) {
-    return new FesDirectoryError(
-      "timeout",
-      "FES Directory took too long to answer. Try again in a moment.",
-    );
-  }
+  if (signal.aborted) return timeoutError();
   logDetail("connection failed", errorText(error));
   return new FesDirectoryError(
     "unreachable",
     "Couldn't reach FES Directory. Try again in a moment.",
+    true,
   );
 }
 
@@ -278,6 +303,7 @@ function httpError(status: number): FesDirectoryError {
   return new FesDirectoryError(
     "server",
     `FES Directory had a problem (HTTP ${status}). Try again shortly.`,
+    isTransientStatus(status),
   );
 }
 
