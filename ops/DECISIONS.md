@@ -299,3 +299,11 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-30 (fes-ai#153): The list of settings pages comes from the app, so a new settings page is tested without anyone adding it here.
 - 2026-12-27 FESA-29 (fes-ai#170): "Set up your menu" keeps the sentences that were there and changes one word. The page walk suggested "Choose your tools".
 - 2026-12-27 FESA-29 (fes-ai#170): Someone with no workspace gets More too, with Agents and Settings. They had a Settings tab, so Settings is one tap further for them. While the beta is invite only, nobody without a workspace gets past the request screen, except platform admins, who already had More.
+- 2026-12-27 FESA-40 (fes-ai#124): A reply the person stops still counts. The model was already working on it.
+- 2026-12-27 FESA-40 (fes-ai#124): Each person gets back at most 30 messages a day. A reply can fail after steps the shared key has already paid for, so failing forever still has an end.
+- 2026-12-27 FESA-54 (fes-ai#177): If one of the two has no timestamp of its own, the one that arrives last wins, as it does today.
+- 2026-12-27 FESA-19 (fes-ai#81): Each line keeps the names as they were. It still reads after someone renames themselves or leaves. The user ids are stored too.
+- 2026-12-27 FESA-19 (fes-ai#81): Someone without a name goes by their email address, the same one the Team page shows. If they left and came back, it's the address of the seat they have now.
+- 2026-12-27 FESA-19 (fes-ai#81): The log starts empty. Changes made before this were never recorded, so there is nothing to fill it with.
+- 2026-12-27 FESA-18 (fes-ai#80): 16.5.3 rather than the lowest version that clears the audit list, because 16.5.2 is a security release and 16.5.3 the fix release after it.
+- 2026-12-27 FESA-18 (fes-ai#80): The slower screen moves are accepted for now. I tried letting them go ahead of the typing effect in replies. That won back part of the time for ordinary replies and almost none for locked ones, and opening another chat looked slower.
