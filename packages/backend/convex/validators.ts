@@ -390,8 +390,6 @@ export const phaseValidator = v.union(
   v.object({
     kind: v.literal("image"),
     prompt: v.optional(v.string()),
-    // Which of the reply's pictures this card waits for (beginImageGeneration).
-    callIdx: v.optional(v.number()),
     count: v.optional(v.number()),
     images: v.optional(v.array(v.string())),
     // The stored files behind `images` (background paints), so a lock or

@@ -35,7 +35,7 @@ test("Escape doesn't close Settings over a half-written skill", async ({ page, s
   await signIn();
   await page.goto("/settings/skills");
   await page.getByRole("button", { name: "New skill" }).click();
-  const instructions = page.getByLabel("Instructions", { exact: true });
+  const instructions = page.getByPlaceholder(/When I ask for a weekly report/);
   await instructions.fill("Write it in three lines.");
 
   await page.keyboard.press("Escape");
