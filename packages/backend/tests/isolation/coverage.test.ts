@@ -1,24 +1,29 @@
 import { expect, test } from "bun:test";
 
 import { AREAS } from "./areas";
-import { appFunctions, lookupsAcrossWorkspaces, sourceOf, WORKSPACE_TABLES } from "./lib/backend";
+import { appFunctions, CHAT_TABLES, lookupsAcrossWorkspaces, sourceOf, WORKSPACE_TABLES } from "./lib/backend";
 import { argsFrom } from "./lib/cases";
 import { applySettings, openWorld, SETTINGS } from "./lib/world";
 
-/* What the suite has to answer for: every function in the files an area names,
-   every function anywhere that takes a workspace row's id, and every table
-   whose rows belong to a workspace. Whatever a failing test lists here is
-   missing from areas/. */
+/* What the suite has to answer for: every function and web route in the files
+   an area names, every function anywhere that takes a workspace row's id, every
+   public one that takes the id of a chat or something in it, and every table
+   whose rows belong to a workspace or a chat. Whatever a failing test lists
+   here is missing from areas/. */
 
 applySettings("invite_only");
 
 const setup = { areas: AREAS };
 const files = AREAS.flatMap((area) => area.files);
 
-test("every function on workspace data has a case, or a reason not to", async () => {
+test("every function on workspace or chat data has a case, or a reason not to", async () => {
   const answered = AREAS.flatMap((area) => [...area.cases.map(({ name }) => name), ...Object.keys(area.exempt)]);
   const due = (await appFunctions())
-    .filter(({ file, idTables }) => files.includes(file) || idTables.some((table) => WORKSPACE_TABLES.includes(table)))
+    .filter(
+      ({ file, isPublic, idTables }) =>
+        files.includes(file) ||
+        idTables.some((table) => WORKSPACE_TABLES.includes(table) || (isPublic && CHAT_TABLES.includes(table))),
+    )
     .map(({ name }) => name);
 
   expect(due.filter((name) => !answered.includes(name))).toEqual([]);
@@ -88,10 +93,10 @@ test("the settings turn on every switch the covered files read", () => {
   expect(read.filter((name) => !(name in SETTINGS))).toEqual([]);
 });
 
-test("every workspace table holds rows of both companies", async () => {
+test("every workspace and chat table holds rows of both companies", async () => {
   const { baseline, acmeIds } = await openWorld(setup);
   const rows = [...baseline.values()];
-  const missing = WORKSPACE_TABLES.filter((table) => {
+  const missing = [...WORKSPACE_TABLES, ...CHAT_TABLES].filter((table) => {
     const owners = rows.filter((row) => row.table === table).map((row) => acmeIds.has(row._id));
     return !owners.includes(true) || !owners.includes(false);
   });

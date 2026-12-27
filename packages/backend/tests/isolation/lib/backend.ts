@@ -1,5 +1,5 @@
 import { convexTest, type TestConvex } from "convex-test";
-import type { GenericDataModel, GenericMutationCtx } from "convex/server";
+import type { GenericDataModel, GenericMutationCtx, HttpRouter } from "convex/server";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
@@ -88,9 +88,14 @@ export const WORKSPACE_TABLES = TABLES.filter(
   (table) => table === "workspaces" || ("workspaceId" in fieldsOf(table) && !PERSONAL_TABLES.includes(table)),
 );
 
+/** Chats, the folders they are kept in, and tables whose rows belong to a chat. */
+export const CHAT_TABLES = TABLES.filter((table) => ["threads", "folders"].includes(table) || "threadId" in fieldsOf(table));
+
 type AppFunction = {
   file: string;
+  /** For a web route, how it is asked and where it is. */
   name: string;
+  isPublic: boolean;
   args: string[];
   optional: string[];
   idTables: Table[];
@@ -100,14 +105,21 @@ type Registered = {
   isQuery?: boolean;
   isMutation?: boolean;
   isAction?: boolean;
+  isPublic?: boolean;
   exportArgs?: () => string;
 };
 
-/** Every query, mutation and action, public or internal, with its arguments and the tables they name. */
+/** Every query, mutation and action, public or internal, with its arguments and the tables they name. And every web route. */
 export async function appFunctions(): Promise<AppFunction[]> {
+  const routes = (await import(sources.get("http")!)).default.getRoutes() as ReturnType<HttpRouter["getRoutes"]>;
   const found: AppFunction[] = [];
   for (const [file, path] of sources) {
     for (const [exported, value] of Object.entries((await import(path)) as Record<string, unknown>)) {
+      for (const [address, method, handler] of routes) {
+        // A browser asks OPTIONS by itself, before the call it is about to make.
+        if (handler !== value || method === "OPTIONS") continue;
+        found.push({ file, name: `${method} ${address}`, isPublic: true, args: [], optional: [], idTables: [] });
+      }
       const fn = value as Registered | null;
       if (!(fn?.isQuery || fn?.isMutation || fn?.isAction)) continue;
       const validator = fn.exportArgs?.() ?? "{}";
@@ -115,6 +127,7 @@ export async function appFunctions(): Promise<AppFunction[]> {
       found.push({
         file,
         name: `${file}:${exported}`,
+        isPublic: fn.isPublic === true,
         args: Object.keys(fields),
         optional: Object.keys(fields).filter((arg) => fields[arg]!.optional),
         idTables: [...validator.matchAll(/"tableName":"(\w+)"/g)].map((match) => match[1] as Table),
