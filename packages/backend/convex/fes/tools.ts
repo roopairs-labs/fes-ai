@@ -149,7 +149,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   get_company: {
     description:
-      "Open one company's full profile: locations, hours, contacts, brands, memberships, service areas and sources. Use when the user asks about a specific company. Opens the profile panel.",
+      "Open one company's full profile: locations, hours, contacts, brands, memberships, service areas and sources. Use when the user asks about a specific company.",
     input: {
       type: "object",
       properties: { slug: SLUG },
@@ -254,12 +254,12 @@ export function createFesTools({
         await onPhase({ kind, toolCallId: callId, result });
         return { callId, text: summarizeForModel(result), ok: true };
       } catch (error) {
-        const message =
+        const failure =
           error instanceof FesDirectoryError
-            ? error.message
-            : "Something went wrong reading FES Directory.";
-        await onPhase({ kind, toolCallId: callId, error: message });
-        return { callId, text: errorForModel(name, message), ok: false };
+            ? error
+            : new FesDirectoryError("server", "Something went wrong reading FES Directory.");
+        await onPhase({ kind, toolCallId: callId, error: failure.message });
+        return { callId, text: errorForModel(name, failure), ok: false };
       }
     };
 
