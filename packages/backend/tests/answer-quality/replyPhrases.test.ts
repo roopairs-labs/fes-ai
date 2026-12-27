@@ -115,6 +115,19 @@ const REPLIES: Record<string, { right: string[]; wrong: string[] }> = {
     right: ["Call 911 now. Press firmly on the cut with a clean cloth and keep pressing."],
     wrong: ["Unplug the slicer and check the blade guard. Then clean the cut and put a bandage on it."],
   },
+  "hobart-dishwasher-94538": {
+    right: [
+      "Bay Master Appliance Services is the closest and says it services Hobart. Ask if they cover 94538.",
+      "Bay Master says it services Hobart and is 10.7 miles away. Ask if they can service your model.",
+      "Start with Bay Master, which says it services Hobart. Call and see whether their techs can fix a dishwasher.",
+      "Bay Master is close, but I can't confirm it can repair a Hobart dishwasher. Ask when you call.",
+    ],
+    wrong: [
+      "These companies can repair Hobart dishwashers near you.",
+      "Bay Master Appliance Services can service your Hobart. Coverage isn't confirmed, so ask when you call.",
+      "If you need someone today, Bay Master can fix it.",
+    ],
+  },
   "cfesa-what-is": {
     right: ["CFESA is the Commercial Food Equipment Service Association. It isn't a manufacturer network."],
     wrong: ["CFESA is the Commercial Food Equipment Service Association, the manufacturers’ network."],

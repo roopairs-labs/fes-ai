@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction } from "convex/react";
 import { IconArrowLeft, IconKeyFilled, IconTool } from "@tabler/icons-react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
-import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { IntegrationLogo } from "@/components/integration-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,31 +76,50 @@ function InstallWindow({
   const [step, setStep] = useState<Step>("details");
   const [busy, setBusy] = useState(false);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
-  const [serverId, setServerId] = useState<Id<"mcpServers"> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // The OAuth popup posts back through its opener; while the waiting step
-  // is up, that message is ours.
+  // is up, that message is ours. It's only needed for what went wrong: once
+  // the sign-in worked, the listing itself turns connected.
   useOAuthResult(({ ok, error: message }) => {
-    if (step !== "oauth") return;
-    if (ok) setStep("done");
-    else setError(message ?? "The sign-in didn't finish. Try again.");
+    if (step !== "oauth" || ok) return;
+    setError(message ?? "The sign-in didn't finish. Try again.");
   });
 
-  const beginOAuth = useCallback(
-    async (id: Id<"mcpServers">) => {
-      setError(null);
-      // Composio-backed listings sign in through Composio's hosted link
-      // flow; everything else runs MCP-spec OAuth. Same popup, same
-      // callback dialect.
-      await openAuthPopup(async () =>
-        listing.composioConnect
+  const connected = listing.installedConnected;
+  useEffect(() => {
+    if (connected) setStep((current) => (current === "oauth" ? "done" : current));
+  }, [connected]);
+
+  const signIn = async () => {
+    setError(null);
+    setBusy(true);
+    setStep("oauth");
+    let added = false;
+    try {
+      const opened = await openAuthPopup(async () => {
+        const id = await ensureInstalled(listing, { install, reconnect });
+        added = true;
+        // Composio-backed listings sign in through Composio's hosted link
+        // flow; everything else runs MCP-spec OAuth. Same popup, same
+        // callback dialect.
+        return listing.composioConnect
           ? (await startComposio({ id })).redirectUrl
-          : (await startOAuth({ id })).authorizationUrl,
+          : (await startOAuth({ id })).authorizationUrl;
+      });
+      if (!opened) setError("The sign-in window was closed.");
+    } catch (cause) {
+      if (!added) setStep("details");
+      setError(
+        errorText(
+          cause,
+          added ? "Couldn't start the sign-in. Try again." : "Couldn't install that. Try again.",
+        ),
       );
-    },
-    [listing, startOAuth, startComposio],
-  );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const onInstall = async () => {
     if (busy) return;
@@ -114,21 +132,11 @@ function InstallWindow({
       setStep("apiKey");
       return;
     }
+    if (needsSignInFlow(listing)) return signIn();
     setBusy(true);
     try {
-      const id = await ensureInstalled(listing, { install, reconnect });
-      if (needsSignInFlow(listing)) {
-        setServerId(id);
-        setStep("oauth");
-        // A failed launch surfaces on the waiting step, where retry lives.
-        try {
-          await beginOAuth(id);
-        } catch (cause) {
-          setError(errorText(cause, "Couldn't start the sign-in. Try again."));
-        }
-      } else {
-        setStep("done");
-      }
+      await ensureInstalled(listing, { install, reconnect });
+      setStep("done");
     } catch (cause) {
       setError(errorText(cause, "Couldn't install that. Try again."));
     } finally {
@@ -354,20 +362,7 @@ function InstallWindow({
               <p className="mt-1.5 max-w-xs break-words text-[13px] leading-relaxed text-muted-foreground">
                 {error}
               </p>
-              <Button
-                className="mt-5 h-10 w-full"
-                onClick={() => {
-                  if (serverId)
-                    void beginOAuth(serverId).catch((cause: unknown) =>
-                      setError(
-                        errorText(
-                          cause,
-                          "Couldn't start the sign-in. Try again.",
-                        ),
-                      ),
-                    );
-                }}
-              >
+              <Button className="mt-5 h-10 w-full" onClick={() => void signIn()}>
                 Try signing in again
               </Button>
             </>
@@ -380,9 +375,16 @@ function InstallWindow({
                 Waiting for you to sign in
               </h2>
               <p className="mt-1.5 max-w-xs break-words text-[13px] leading-relaxed text-muted-foreground">
-                Finish connecting {listing.name} in the popup window. We'll take
-                it from there.
+                Finish connecting {listing.name} in the window that opened.
               </p>
+              <Button
+                variant="secondary"
+                className="mt-5 h-10 w-full"
+                disabled={busy}
+                onClick={() => void signIn()}
+              >
+                Open the window again
+              </Button>
             </>
           )}
         </div>

@@ -13,7 +13,8 @@ export function clerkScript(): string {
   return `(${clerkInPage})(${JSON.stringify(OUTSIDE_URL)}, ${JSON.stringify(PERSON_COOKIE)})`;
 }
 
-type Resources = { client: object; session: object | null; user: object | null; organization: null };
+/** Clerk leaves out the session and the person while it signs someone out. */
+type Resources = { client: object; session?: object | null; user?: object | null; organization: null };
 
 /** Runs in the page. It has the parts of `window.Clerk` that the app and
  *  @clerk/nextjs read. Opening any page with `?as=owner` (or admin, member,
@@ -91,7 +92,11 @@ function clerkInPage(outside: string, cookie: string) {
       clerk.loaded = true;
       show(person ? signedIn(person) : signedOut);
     },
+    /* Like Clerk's own, it takes the person off the page before its server has
+       answered, and leaves it that way if the request fails. */
     async signOut({ redirectUrl = "/" } = {}) {
+      show({ client: {}, session: undefined, user: undefined, organization: null });
+      await fetch(`${outside}/sign-out`, { method: "POST" });
       document.cookie = `${cookie}=; path=/; max-age=0`;
       location.assign(redirectUrl);
     },
