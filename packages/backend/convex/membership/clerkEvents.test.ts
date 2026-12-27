@@ -2,20 +2,48 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { internal } from "../_generated/api";
 import schema from "../schema";
-import { deliver, svixSignature, userDeleted, userEvent, WEBHOOK_SECRET } from "./clerkWebhook.fixtures";
+import {
+  deliver,
+  signedRequest,
+  svixSignature,
+  userDeleted,
+  userEvent,
+  WEBHOOK_PATH,
+  WEBHOOK_SECRET,
+} from "./clerkWebhook.fixtures";
 
 /* Clerk delivers at least once, in any order, and lets an operator replay a
    message for 30 days
    (https://clerk.com/docs/guides/development/webhooks/overview). Each
    delivery has to land exactly once, whatever happens around it. */
 
+// Lets a test make the next write to the mirror fail.
+const mirror = vi.hoisted(() => ({ failNext: false }));
+vi.mock(import("./emailVerification"), async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    mirrorClerkUser: async (...args: Parameters<typeof real.mirrorClerkUser>) => {
+      if (mirror.failNext) {
+        mirror.failNext = false;
+        throw new Error("the write failed");
+      }
+      return await real.mirrorClerkUser(...args);
+    },
+  };
+});
+
 const modules = import.meta.glob("/convex/**/*.ts");
 const setup = () => convexTest(schema, modules);
 type T = ReturnType<typeof setup>;
 
+/** An HTTP status, or a server that never answers. */
+type Answer = number | "none";
 let outbound: Array<{ url: string; body: Record<string, unknown> }> = [];
-let resendAnswers: number[] = [];
+let resendAnswers: Answer[] = [];
+let posthogAnswer: Answer = 200;
 
 const mirrorRow = (t: T, subject: string) =>
   t.run(async (ctx) =>
@@ -27,10 +55,35 @@ const settle = (t: T) => t.finishAllScheduledFunctions(vi.runAllTimers);
 
 const signupsCounted = () => outbound.filter((call) => call.body.event === "signup_completed");
 const resendCalls = () => outbound.filter((call) => call.url.startsWith("https://api.resend.com/"));
+const resendReports = () =>
+  outbound.filter((call) => call.body.event === "resend_contact_synced").map((call) => call.body.properties);
+
+/** Sends copies of one message, all of them past the signature check before
+ *  any goes on. Under Promise.all alone, convex-test never overlaps them. */
+async function deliverTogether(t: T, event: unknown, id: string, copies: number): Promise<Response[]> {
+  const request = await signedRequest(event, { id });
+  const sign = crypto.subtle.sign.bind(crypto.subtle);
+  let checked = 0;
+  let release = () => {};
+  const allChecked = new Promise<void>((resolve) => (release = resolve));
+  vi.spyOn(crypto.subtle, "sign").mockImplementation(async (...args: Parameters<typeof sign>) => {
+    const mac = await sign(...args);
+    if (++checked === copies) release();
+    await allChecked;
+    return mac;
+  });
+  try {
+    return await Promise.all(Array.from({ length: copies }, () => t.fetch(WEBHOOK_PATH, request)));
+  } finally {
+    vi.restoreAllMocks();
+  }
+}
 
 beforeEach(() => {
   outbound = [];
   resendAnswers = [];
+  posthogAnswer = 200;
+  mirror.failNext = false;
   vi.useFakeTimers();
   vi.stubEnv("CLERK_WEBHOOK_SECRET", WEBHOOK_SECRET);
   vi.stubEnv("FES_ACCESS_MODE", "public");
@@ -40,10 +93,15 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: unknown, init?: RequestInit) => {
     outbound.push({ url: String(url), body: JSON.parse(String(init?.body ?? "{}")) });
     const resend = String(url).startsWith("https://api.resend.com/");
-    return new Response("{}", { status: (resend ? resendAnswers.shift() : undefined) ?? 200 });
+    const answer = resend ? (resendAnswers.shift() ?? 200) : posthogAnswer;
+    if (answer !== "none") return new Response("{}", { status: answer });
+    // Without a timeout of its own, the caller waits forever.
+    if (!init?.signal) return await new Promise<Response>(() => {});
+    throw new DOMException("The operation timed out.", "TimeoutError");
   });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -54,13 +112,12 @@ describe("a sign-up counts once", () => {
 
   test("however many copies of the message arrive, together or later", async () => {
     const t = setup();
-    const together = await Promise.all(
-      Array.from({ length: 5 }, () => deliver(t, created, { id: "msg_1" })),
-    );
+    const together = await deliverTogether(t, created, "msg_1", 5);
     const later = await deliver(t, created, { id: "msg_1" });
     await settle(t);
 
-    expect([...together, later].map((res) => res.status)).toEqual([200, 200, 200, 200, 200, 200]);
+    const answers = await Promise.all([...together, later].map((res) => res.text()));
+    expect(answers.sort()).toEqual(["applied", ...Array.from({ length: 5 }, () => "duplicate")]);
     expect(await recordedIds(t)).toEqual(["msg_1"]);
     expect(await mirrorRow(t, "user_1")).toMatchObject({ primaryEmail: "pat@acme.test", primaryEmailVerified: true });
     expect(signupsCounted()).toHaveLength(1);
@@ -68,15 +125,44 @@ describe("a sign-up counts once", () => {
     expect(resendCalls()[0]!.body).toMatchObject({ email: "pat@acme.test", first_name: "Pat", last_name: "Lee" });
   }, 30_000);
 
+  test("when a delivery fails halfway: nothing is kept, so Clerk's next try is applied", async () => {
+    const t = setup();
+    mirror.failNext = true;
+    await expect(deliver(t, created, { id: "msg_1" })).rejects.toThrow("the write failed");
+    expect(await recordedIds(t)).toEqual([]);
+
+    const retried = await deliver(t, created, { id: "msg_1" });
+    await settle(t);
+    expect(await retried.text()).toBe("applied");
+    expect(await mirrorRow(t, "user_1")).toMatchObject({ primaryEmail: "pat@acme.test" });
+    expect(signupsCounted()).toHaveLength(1);
+  });
+
   test("when Resend is down: Clerk still gets a 200, and only the Resend call is retried", async () => {
     const t = setup();
-    resendAnswers = [500, 429];
+    resendAnswers = [500, "none", 429];
     const res = await deliver(t, created, { id: "msg_1" });
     expect(res.status).toBe(200);
     await settle(t);
 
-    expect(resendCalls()).toHaveLength(3);
     expect(signupsCounted()).toHaveLength(1);
+    expect(resendReports()).toMatchObject([
+      { resend_status: 500, success: false },
+      { resend_status: null, success: false },
+      { resend_status: 429, success: false },
+      { resend_status: 200, success: true },
+    ]);
+    expect(resendCalls()).toHaveLength(4);
+    expect(resendCalls()[3]!.body).toMatchObject({ email: "pat@acme.test", first_name: "Pat", last_name: "Lee" });
+  });
+
+  test("when Resend is down and PostHog never answers: the Resend call is still retried", async () => {
+    const t = setup();
+    resendAnswers = [503];
+    posthogAnswer = "none";
+    await deliver(t, created, { id: "msg_1" });
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(resendCalls()).toHaveLength(2);
   });
 
   test("a call Resend refuses outright isn't repeated, and a long outage ends", async () => {
@@ -134,18 +220,23 @@ describe("a sign-up counts once", () => {
     expect(resendCalls()).toHaveLength(0);
   });
 
-  test("and not at all while the product is invite only", async () => {
-    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
-    const t = setup();
-    await deliver(t, created, { id: "msg_1" });
-    await settle(t);
-    expect(outbound).toEqual([]);
-    expect(await mirrorRow(t, "user_1")).toMatchObject({ primaryEmail: "pat@acme.test" });
-  });
+  test.each(["invite_only", "Public", "", undefined])(
+    "and not at all unless the product is open to everyone (FES_ACCESS_MODE is %j)",
+    async (mode) => {
+      vi.stubEnv("FES_ACCESS_MODE", mode);
+      const t = setup();
+      await deliver(t, created, { id: "msg_1" });
+      await settle(t);
+      expect(outbound).toEqual([]);
+      expect(await mirrorRow(t, "user_1")).toMatchObject({ primaryEmail: "pat@acme.test" });
+    },
+  );
 });
 
-describe("what gets recorded as handled", () => {
+describe("what a delivery may contain", () => {
   beforeEach(() => vi.stubEnv("FES_ACCESS_MODE", "invite_only"));
+  const known = userEvent("user.updated", { id: "user_1", email: "pat@acme.test", updatedAt: 1000 });
+  const later = userEvent("user.updated", { id: "user_1", email: "pat@acme.test", updatedAt: 2000 });
 
   test("an event type without a handler is acknowledged but not recorded, so it can be replayed once there is one", async () => {
     const t = setup();
@@ -158,20 +249,39 @@ describe("what gets recorded as handled", () => {
     expect(await recordedIds(t)).toEqual([]);
   });
 
-  const known = userEvent("user.updated", { id: "user_1", email: "pat@acme.test", updatedAt: 1000 });
-  const later = userEvent("user.updated", { id: "user_1", email: "pat@acme.test", updatedAt: 2000 });
+  const pat = { primaryEmail: "pat@acme.test", primaryEmailVerified: true, name: "Pat Lee" };
+  const noEmail = { primaryEmail: undefined, primaryEmailVerified: false };
+  test.each<[string, object, object]>([
+    [
+      "an address nobody has verified",
+      { email_addresses: [{ id: "idn_primary", email_address: "pat@acme.test", verification: null }] },
+      { ...pat, primaryEmailVerified: false },
+    ],
+    ["no address at all", { primary_email_address_id: null, email_addresses: [] }, { ...pat, ...noEmail }],
+    ["addresses but no primary one", { primary_email_address_id: null }, { ...pat, ...noEmail }],
+    ["no last name", { last_name: null }, { ...pat, name: "Pat" }],
+    ["blank names", { first_name: " ", last_name: "" }, { ...pat, name: undefined }],
+    ["stray spaces in their name", { first_name: " Pat ", last_name: " Lee " }, pat],
+  ])("a user with %s", async (_label, data, expected) => {
+    const t = setup();
+    const res = await deliver(t, { ...known, data: { ...known.data, ...data } }, { id: "msg_1" });
+    expect(res.status).toBe(200);
+    const { primaryEmail, primaryEmailVerified, name } = (await mirrorRow(t, "user_1"))!;
+    expect({ primaryEmail, primaryEmailVerified, name }).toEqual(expected);
+  });
+
   test.each<[string, unknown]>([
     ["a body that isn't JSON", "{"],
     ["null", null],
     ["a list", []],
-    ["no type", { timestamp: 2000, data: later.data }],
-    ["no data", { type: "user.updated", timestamp: 2000 }],
+    ["an event without a type", { timestamp: 2000, data: later.data }],
+    ["an event without data", { type: "user.updated", timestamp: 2000 }],
     ["a user without an id", { ...later, data: { ...later.data, id: undefined } }],
     ["a user without an address list", { ...later, data: { ...later.data, email_addresses: undefined } }],
     ["an address without its text", { ...later, data: { ...later.data, email_addresses: [{ id: "idn_primary" }] } }],
     ["a user with nothing to order it by", { ...later, timestamp: undefined, data: { ...later.data, updated_at: undefined } }],
     ["a deletion without an id", { type: "user.deleted", timestamp: 2000, data: { deleted: true } }],
-  ])("refuses %s, so Clerk shows the failure and nothing changes", async (_label, event) => {
+  ])("%s is refused, so Clerk shows the failure and nothing changes", async (_label, event) => {
     const t = setup();
     await deliver(t, known, { id: "msg_known" });
     const before = await mirrorRow(t, "user_1");
@@ -207,6 +317,17 @@ describe("the signature", () => {
     expect(await mirrorRow(t, "user_1")).toBeNull();
   });
 
+  test.each([
+    ["6 minutes old", -6, 401],
+    ["4 minutes old", -4, 200],
+    ["4 minutes ahead", 4, 200],
+    ["6 minutes ahead", 6, 401],
+  ])("counts for 5 minutes either way: %s", async (_label, minutes, status) => {
+    const t = setup();
+    const res = await deliver(t, event, { id: "msg_1", offsetMs: minutes * 60_000 });
+    expect(res.status).toBe(status);
+  });
+
   test.each([undefined, "", "whsec_", "whsec_not base64!"])(
     "can't be checked with the secret %j, and the route says so",
     async (secret) => {
@@ -221,20 +342,64 @@ describe("the signature", () => {
 });
 
 describe("order and repetition don't matter", () => {
+  beforeEach(() => vi.stubEnv("FES_ACCESS_MODE", "invite_only"));
+  const change = (email: string, updatedAt: number, sentAt?: number) =>
+    userEvent("user.updated", { id: "user_1", email, updatedAt, sentAt });
+
+  test("what counts is when the account changed, not when the event was made", async () => {
+    const t = setup();
+    await deliver(t, change("new@acme.test", 2000), { id: "msg_1" });
+    const late = await deliver(t, change("old@acme.test", 1000, 3000), { id: "msg_2" });
+    expect(await late.text()).toBe("stale");
+    expect((await mirrorRow(t, "user_1"))?.primaryEmail).toBe("new@acme.test");
+  });
+
   /* Clerk doesn't bump updated_at on every change, and says to break a tie with
      the event's own timestamp. */
   test("of two changes with the same updated_at, the later event wins whichever lands first", async () => {
-    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
-    const change = (email: string, sentAt: number) =>
-      userEvent("user.updated", { id: "user_1", email, updatedAt: 1000, sentAt });
-    const earlier = { event: change("old@acme.test", 1001), id: "msg_1" };
-    const later = { event: change("new@acme.test", 1002), id: "msg_2" };
-
+    const earlier = { event: change("old@acme.test", 1000, 1001), id: "msg_1" };
+    const later = { event: change("new@acme.test", 1000, 1002), id: "msg_2" };
     for (const order of [[earlier, later], [later, earlier]]) {
       const t = setup();
       for (const { event, id } of order) expect((await deliver(t, event, { id })).status).toBe(200);
       expect((await mirrorRow(t, "user_1"))?.primaryEmail).toBe("new@acme.test");
     }
+  });
+
+  test("a row saved before we kept event timestamps takes a change with the same updated_at", async () => {
+    const t = setup();
+    await t.mutation(internal.membership.emailVerification.recordClerkUser, {
+      subject: "user_1",
+      primaryEmail: "old@acme.test",
+      primaryEmailVerified: true,
+      deleted: false,
+      eventAt: 1000,
+    });
+    await deliver(t, change("new@acme.test", 1000, 1001), { id: "msg_1" });
+    expect(await mirrorRow(t, "user_1")).toMatchObject({ primaryEmail: "new@acme.test", eventTimestamp: 1001 });
+  });
+
+  test("an event that doesn't say when the account changed goes by its own time", async () => {
+    const t = setup();
+    const undated = change("undated@acme.test", 2000);
+    const event = { ...undated, data: { ...undated.data, updated_at: undefined } };
+    await deliver(t, change("old@acme.test", 1000), { id: "msg_1" });
+    expect(await (await deliver(t, event, { id: "msg_2" })).text()).toBe("applied");
+    expect(await mirrorRow(t, "user_1")).toMatchObject({ primaryEmail: "undated@acme.test", eventAt: 2000 });
+  });
+
+  test("a deletion is final, even when it is stamped before the last change", async () => {
+    const t = setup();
+    await deliver(t, change("pat@acme.test", 2000), { id: "msg_1" });
+    await deliver(t, userDeleted("user_1", 1000), { id: "msg_2" });
+    await deliver(t, change("back@acme.test", 3000), { id: "msg_3" });
+    // The last address and name stay on record. Nothing reads them after a deletion.
+    expect(await mirrorRow(t, "user_1")).toMatchObject({
+      deleted: true,
+      primaryEmailVerified: false,
+      primaryEmail: "pat@acme.test",
+      name: "Pat Lee",
+    });
   });
 
   /** Deterministic shuffle, so a failure can be replayed from its seed. */
@@ -251,7 +416,6 @@ describe("order and repetition don't matter", () => {
     ["an account that is still there", false],
     ["an account that was deleted", true],
   ])("%s ends up the same after any mix of late and repeated deliveries", async (_label, deleted) => {
-    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
     const history = [
       userEvent("user.created", { id: "user_1", email: "first@acme.test", updatedAt: 1000, verified: false }),
       userEvent("user.updated", { id: "user_1", email: "first@acme.test", updatedAt: 2000 }),
