@@ -132,7 +132,7 @@ export function ToolScanSection({
     }
   };
 
-  // The popup finished signing in (the flow row flipped via the callback) —
+  // The popup finished signing in (the flow row flipped on the app's page) —
   // kick off the scan without another click.
   useEffect(() => {
     if (connected && flowId && !autoScannedRef.current) {
@@ -250,10 +250,21 @@ export function ToolScanSection({
           useOAuth &&
           !connected && (
             <span className="text-[12px] text-neutral-400 dark:text-neutral-500">
-              Signs into the server to read its tools — used for this scan
-              only, never stored on the integration.
+              {waitingForSignIn
+                ? "Finish in the window that opened."
+                : "Signs into the server to read its tools — used for this scan only, never stored on the integration."}
             </span>
           )
+        )}
+        {waitingForSignIn && (
+          <button
+            type="button"
+            disabled={starting}
+            onClick={() => void connectAndScan()}
+            className={linkButtonClass}
+          >
+            Start over
+          </button>
         )}
       </div>
 
