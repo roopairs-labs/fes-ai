@@ -4,13 +4,14 @@ import { z } from "zod";
 import { internal } from "../_generated/api";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { FUNNEL_EVENTS } from "../funnel";
+import { onClerkAccountDeleted } from "./accountEvents";
 import { mirrorClerkUser, primaryEmailState } from "./emailVerification";
 import { accessMode } from "./guard";
 
 /* What a verified Clerk webhook delivery does (the route is convex/clerk.ts).
 
    Clerk delivers at least once and in any order, and an operator can replay a
-   message for 30 days
+   message for 30 days, or 7 for a deletion
    (https://clerk.com/docs/guides/development/webhooks/overview). So one
    transaction checks the message id, applies the event and records the id:
    either all of it happened, or Clerk sends the message again. */
@@ -23,10 +24,16 @@ const userEventValidator = v.object({
   firstName: v.optional(v.string()),
   lastName: v.optional(v.string()),
   eventAt: v.number(),
+  eventTimestamp: v.optional(v.number()),
 });
 const clerkEventValidator = v.union(
   userEventValidator,
-  v.object({ type: v.literal("user.deleted"), subject: v.string(), eventAt: v.number() }),
+  v.object({
+    type: v.literal("user.deleted"),
+    subject: v.string(),
+    eventAt: v.number(),
+    eventTimestamp: v.optional(v.number()),
+  }),
 );
 
 export type ClerkEvent = Infer<typeof clerkEventValidator>;
@@ -64,11 +71,12 @@ export function readClerkEvent(rawBody: string): ClerkEvent | "ignored" | "unrea
   const envelope = envelopeSchema.safeParse(body);
   if (!envelope.success) return "unreadable";
   const { type, timestamp, data } = envelope.data;
+  const eventTimestamp = timestamp ?? undefined;
 
   if (type === "user.deleted") {
     const user = deletedUserSchema.safeParse(data);
     if (!user.success) return "unreadable";
-    return { type, subject: user.data.id, eventAt: timestamp ?? Date.now() };
+    return { type, subject: user.data.id, eventAt: timestamp ?? Date.now(), eventTimestamp };
   }
   if (type === "user.created" || type === "user.updated") {
     const user = userSchema.safeParse(data);
@@ -81,13 +89,15 @@ export function readClerkEvent(rawBody: string): ClerkEvent | "ignored" | "unrea
       firstName: user.data.first_name?.trim() || undefined,
       lastName: user.data.last_name?.trim() || undefined,
       eventAt,
+      eventTimestamp,
     };
   }
   return "ignored";
 }
 
 /** Internal: applies one verified delivery, once. "stale" means the mirror
- *  already had something newer for this person and kept it. */
+ *  already had something newer for this person and kept it. A deletion we had
+ *  already recorded is stale too, but still ends a seat that was left over. */
 export const apply = internalMutation({
   args: { messageId: v.string(), event: clerkEventValidator },
   returns: v.union(v.literal("applied"), v.literal("stale"), v.literal("duplicate")),
@@ -99,20 +109,22 @@ export const apply = internalMutation({
     if (seen) return "duplicate";
     await ctx.db.insert("clerkWebhookEvents", { svixId: messageId, receivedAt: Date.now() });
 
-    const { subject, eventAt } = event;
+    const { subject, eventAt, eventTimestamp } = event;
     const outcome = await mirrorClerkUser(
       ctx,
       event.type === "user.deleted"
-        ? { subject, eventAt, deleted: true, primaryEmail: null, primaryEmailVerified: false }
+        ? { subject, eventAt, eventTimestamp, deleted: true, primaryEmail: null, primaryEmailVerified: false }
         : {
             subject,
             eventAt,
+            eventTimestamp,
             deleted: false,
             primaryEmail: event.primaryEmail,
             primaryEmailVerified: event.primaryEmailVerified,
             name: [event.firstName, event.lastName].filter(Boolean).join(" "),
           },
     );
+    if (event.type === "user.deleted") await onClerkAccountDeleted(ctx, subject);
     if (event.type === "user.created" && accessMode() === "public") await queueSignupSteps(ctx, event);
     return outcome === "stored" ? "applied" : "stale";
   },

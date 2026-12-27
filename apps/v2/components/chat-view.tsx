@@ -67,6 +67,7 @@ import { runMutation as run, showToast } from "@/lib/toasts";
 import { uploadErrorMessage } from "@/lib/upload-errors";
 import { cn } from "@/lib/utils";
 import { useView } from "@/lib/view";
+import { TopicEvents } from "@/lib/topic-events";
 import { useThreadActions, useThreadExists, type ThreadSummary } from "@/lib/threads";
 import { ChatComposer } from "./chat-composer";
 import type {
@@ -900,7 +901,7 @@ export function ChatView({
                   {...TRIM_FADE}
                   className="pointer-events-auto"
                 >
-                  {/* Signed-in members who never picked their sidebar get
+                  {/* Signed-in members who never picked their menu get
                       one quiet chip here; it never stands in the composer's
                       way and is gone for good once they choose. */}
                   {chatFaceOffersSetup({
@@ -908,7 +909,7 @@ export function ChatView({
                     incognito: incognito.enabled,
                     signedIn: isAuthenticated,
                   }) && (
-                    <SectionErrorBoundary label="Sidebar setup" variant="compact">
+                    <SectionErrorBoundary label="Menu setup" variant="compact">
                       <ModuleSetupOffer />
                     </SectionErrorBoundary>
                   )}
@@ -1030,18 +1031,20 @@ const LiveThread = memo(function LiveThread({
   }
 
   return (
-    <ThreadView
-      messages={messages}
-      /* The strip above already clears the pills; this only keeps the
-         first message out of its fade. */
-      contentClassName="pt-3"
-      onRetryMessage={handleRetry}
-      onEditMessage={handleEdit}
-      /* No branching an incognito chat — the copy would outlive the
-         original, which defeats the whole disappearing act. */
-      onBranchMessage={ephemeral ? undefined : handleBranch}
-      onRollbackMessage={handleRollback}
-      older={older}
-    />
+    <TopicEvents.Provider value={!ephemeral}>
+      <ThreadView
+        messages={messages}
+        /* The strip above already clears the pills; this only keeps the
+           first message out of its fade. */
+        contentClassName="pt-3"
+        onRetryMessage={handleRetry}
+        onEditMessage={handleEdit}
+        /* No branching an incognito chat — the copy would outlive the
+           original, which defeats the whole disappearing act. */
+        onBranchMessage={ephemeral ? undefined : handleBranch}
+        onRollbackMessage={handleRollback}
+        older={older}
+      />
+    </TopicEvents.Provider>
   );
 });

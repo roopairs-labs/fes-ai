@@ -2,6 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { internal } from "../_generated/api";
 import schema from "../schema";
 import {
   deliver,
@@ -139,7 +140,7 @@ describe("a sign-up counts once", () => {
 
   test("when Resend is down: Clerk still gets a 200, and only the Resend call is retried", async () => {
     const t = setup();
-    resendAnswers = [500, "none", 429];
+    resendAnswers = [500, "none", 429, 201];
     const res = await deliver(t, created, { id: "msg_1" });
     expect(res.status).toBe(200);
     await settle(t);
@@ -149,7 +150,7 @@ describe("a sign-up counts once", () => {
       { resend_status: 500, success: false },
       { resend_status: null, success: false },
       { resend_status: 429, success: false },
-      { resend_status: 200, success: true },
+      { resend_status: 201, success: true },
     ]);
     expect(resendCalls()).toHaveLength(4);
     expect(resendCalls()[3]!.body).toMatchObject({ email: "pat@acme.test", first_name: "Pat", last_name: "Lee" });
@@ -179,6 +180,18 @@ describe("a sign-up counts once", () => {
     await settle(t);
     expect(resendCalls().length).toBeGreaterThan(1);
     expect(resendCalls().length).toBeLessThan(10);
+  });
+
+  test("and a waiting Resend retry is dropped once the product is no longer open to everyone", async () => {
+    const t = setup();
+    resendAnswers = [503];
+    await deliver(t, created, { id: "msg_1" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(resendCalls()).toHaveLength(1);
+
+    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    await settle(t);
+    expect(resendCalls()).toHaveLength(1);
   });
 
   test("when Resend isn't set up", async () => {
@@ -307,6 +320,7 @@ describe("the signature", () => {
     ["another version", (valid) => `v2,${valid}`],
     ["no version", (valid) => valid],
     ["a cut-off signature", (valid) => `v1,${valid.slice(0, -4)}`],
+    ["a last letter that is wrong", (valid) => `v1,${valid.slice(0, -2)}${valid.at(-2) === "A" ? "E" : "A"}=`],
     ["an empty signature", () => "v1,"],
     ["an empty header", () => ""],
   ])("is refused with %s", async (_label, signatures) => {
@@ -325,6 +339,16 @@ describe("the signature", () => {
     const t = setup();
     const res = await deliver(t, event, { id: "msg_1", offsetMs: minutes * 60_000 });
     expect(res.status).toBe(status);
+  });
+
+  test("is refused with a timestamp that isn't a number", async () => {
+    const t = setup();
+    const body = JSON.stringify(event);
+    const signature = await svixSignature({ id: "msg_1", timestamp: Number.NaN, body });
+    const headers = { "svix-id": "msg_1", "svix-timestamp": "NaN", "svix-signature": `v1,${signature}` };
+    const res = await t.fetch(WEBHOOK_PATH, { method: "POST", headers, body });
+    expect(res.status).toBe(401);
+    expect(await mirrorRow(t, "user_1")).toBeNull();
   });
 
   test.each([undefined, "", "whsec_", "whsec_not base64!"])(
@@ -348,9 +372,35 @@ describe("order and repetition don't matter", () => {
   test("what counts is when the account changed, not when the event was made", async () => {
     const t = setup();
     await deliver(t, change("new@acme.test", 2000), { id: "msg_1" });
-    const late = await deliver(t, change("old@acme.test", 1000, 3000), { id: "msg_2" });
-    expect(await late.text()).toBe("stale");
+    const late = () => deliver(t, change("old@acme.test", 1000, 3000), { id: "msg_2" });
+    expect(await (await late()).text()).toBe("stale");
+    expect(await (await late()).text()).toBe("duplicate");
     expect((await mirrorRow(t, "user_1"))?.primaryEmail).toBe("new@acme.test");
+  });
+
+  /* Clerk doesn't bump updated_at on every change, and says to break a tie with
+     the event's own timestamp. */
+  test("of two changes with the same updated_at, the later event wins whichever lands first", async () => {
+    const earlier = { event: change("old@acme.test", 1000, 1001), id: "msg_1" };
+    const later = { event: change("new@acme.test", 1000, 1002), id: "msg_2" };
+    for (const order of [[earlier, later], [later, earlier]]) {
+      const t = setup();
+      for (const { event, id } of order) expect((await deliver(t, event, { id })).status).toBe(200);
+      expect((await mirrorRow(t, "user_1"))?.primaryEmail).toBe("new@acme.test");
+    }
+  });
+
+  test("a row saved before we kept event timestamps takes a change with the same updated_at", async () => {
+    const t = setup();
+    await t.mutation(internal.membership.emailVerification.recordClerkUser, {
+      subject: "user_1",
+      primaryEmail: "old@acme.test",
+      primaryEmailVerified: true,
+      deleted: false,
+      eventAt: 1000,
+    });
+    await deliver(t, change("new@acme.test", 1000, 1001), { id: "msg_1" });
+    expect(await mirrorRow(t, "user_1")).toMatchObject({ primaryEmail: "new@acme.test", eventTimestamp: 1001 });
   });
 
   test("an event that doesn't say when the account changed goes by its own time", async () => {
@@ -394,7 +444,8 @@ describe("order and repetition don't matter", () => {
       userEvent("user.created", { id: "user_1", email: "first@acme.test", updatedAt: 1000, verified: false }),
       userEvent("user.updated", { id: "user_1", email: "first@acme.test", updatedAt: 2000 }),
       userEvent("user.updated", { id: "user_1", email: "second@acme.test", updatedAt: 3000, lastName: "Lee-Ray" }),
-      userEvent("user.updated", { id: "user_1", email: "third@acme.test", updatedAt: 4000, firstName: null }),
+      userEvent("user.updated", { id: "user_1", email: "third@acme.test", updatedAt: 4000 }),
+      userEvent("user.updated", { id: "user_1", email: "third@acme.test", updatedAt: 4000, sentAt: 4001, firstName: null }),
       ...(deleted ? [userDeleted("user_1", 5000)] : []),
     ].map((event, index) => ({ event, id: `msg_${index}` }));
 

@@ -38,7 +38,7 @@ export function SidebarModulesCardView({
   return (
     <div aria-busy={busy}>
       <SettingsGroupHeader
-        title="Sidebar"
+        title="Menu"
         description={
           MODULE_KEYS.some((module) => !allowed[module])
             ? "Your workspace admin controls access. You can hide tools you have access to."
@@ -59,7 +59,7 @@ export function SidebarModulesCardView({
                 checked={value[module]}
                 disabled={busy}
                 onCheckedChange={(on) => onChange(module, on)}
-                aria-label={`Show ${MODULES[module].label} in the sidebar`}
+                aria-label={`Show ${MODULES[module].label} in the menu`}
               />
             ) : (
               <span className="text-xs text-muted-foreground">Restricted</span>
@@ -84,7 +84,7 @@ export function SidebarModulesCard() {
   const allowed = useWorkspaceModules();
   if (!userId || state.kind === "ineligible" || allowed.kind === "ineligible") return null;
   if (allowed.kind === "unavailable") {
-    return <p role="status" className="px-1 text-sm text-muted-foreground">Couldn’t check your sidebar access. Refresh to try again.</p>;
+    return <p role="status" className="px-1 text-sm text-muted-foreground">Couldn’t check which tools you can use. Refresh to try again.</p>;
   }
   if (allowed.kind !== "ready" || state.kind === "loading") return null;
   return (

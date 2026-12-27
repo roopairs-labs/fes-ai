@@ -11,7 +11,9 @@ import {
   roleAtLeast,
   type Role,
 } from "./membership/guard";
+import { PERMISSIONS } from "./membership/permissions";
 import { roleValidator } from "./membership/validators";
+import { recordWorkspaceEvent } from "./workspaceEvents/record";
 import {
   ALL_MODULES,
   MODULE_KEYS,
@@ -73,7 +75,7 @@ export async function requireModule(
   throw new ConvexError({
     code: "MODULE_DISABLED",
     module,
-    message: `${MODULES[module].label} is turned off for you in this workspace. Ask a workspace admin to turn it on.`,
+    message: `Your access to ${MODULES[module].label} is turned off in this workspace. Ask a workspace admin to turn it on.`,
   });
 }
 
@@ -125,7 +127,7 @@ export const member = query({
   handler: async (ctx, { membershipId }) => {
     const { userId, seat } = await callerSeat(ctx);
     if (!seat) throw membershipError("NOT_A_MEMBER");
-    if (!roleAtLeast(seat.role, "admin")) throw membershipError("FORBIDDEN");
+    if (!roleAtLeast(seat.role, PERMISSIONS.team.setModules)) throw membershipError("FORBIDDEN");
     const target = await ctx.db.get(membershipId);
     if (!target || target.status !== "active" || target.workspaceId !== seat.workspaceId) {
       return null;
@@ -171,7 +173,7 @@ export const setMember = existingSeatMutation({
     if (seat.workspaceId !== args.expectedWorkspaceId) {
       throw appError("WORKSPACE_CHANGED", "Your workspace changed. Reload and try again.");
     }
-    if (!roleAtLeast(seat.role, "admin")) throw membershipError("FORBIDDEN");
+    if (!roleAtLeast(seat.role, PERMISSIONS.team.setModules)) throw membershipError("FORBIDDEN");
     const target = await activeMembershipFor(ctx, args.targetUserId);
     if (!target || target.workspaceId !== seat.workspaceId) {
       throw appError("NOT_FOUND", "That person is not in your workspace.");
@@ -194,6 +196,9 @@ export const setMember = existingSeatMutation({
         ...next,
         updatedBy: userId,
         updatedAt: change.updatedAt,
+      });
+      await recordWorkspaceEvent(ctx, seat, {
+        kind: "module_switched", userId: target.userId, module: args.module, on: args.enabled,
       });
     }
     return { workspaceId: seat.workspaceId, userId: target.userId, ...next };

@@ -9,6 +9,8 @@ export const orderStatus = v.union(
   v.literal("ordered"),
   v.literal("shipped"),
   v.literal("delivered"),
+  v.literal("lost"),
+  v.literal("refunded"),
 );
 
 export const requestFields = {
@@ -27,6 +29,14 @@ export const receiptFields = {
   carrier: v.optional(v.string()),
   trackingNumber: v.optional(v.string()),
 };
+const correctedText = v.optional(v.object({ from: v.string(), to: v.string() }));
+/** What a correction changes, each value next to the one it replaces. */
+export const corrections = v.object({
+  orderNumber: correctedText,
+  totalCents: v.optional(v.object({ from: v.number(), to: v.number() })),
+  carrier: correctedText,
+  trackingNumber: correctedText,
+});
 export const transitionEvent = v.union(
   v.literal("approve"),
   v.literal("decline"),
@@ -50,11 +60,15 @@ export const procurementTables = {
     status: orderStatus,
     history: v.array(v.object({
       at: v.number(), by: v.string(), status: orderStatus,
+      // Missing on entries saved before Dec 27, 2026.
+      byUserId: v.optional(v.string()),
       reconciled: v.optional(v.boolean()),
       reconciledBy: v.optional(v.string()),
+      corrected: v.optional(corrections),
     })),
   })
     .index("by_workspaceId", ["workspaceId"])
+    .index("by_workspaceId_and_status", ["workspaceId", "status"])
     .index("by_workspaceId_and_requestedBy_and_requestKey", [
       "workspaceId",
       "requestedBy",

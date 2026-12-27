@@ -194,7 +194,7 @@ describe("the provider's redirect back", () => {
   });
 
   test.each([
-    ["the code", { state: STATE }, "Missing authorization code."],
+    ["the code", { state: STATE }, "Try connecting again. The server didn't finish this sign-in."],
     ["the state", { code: "code-1" }, EXPIRED],
   ])("goes nowhere without %s", async (_label, query, message) => {
     const t = setup();

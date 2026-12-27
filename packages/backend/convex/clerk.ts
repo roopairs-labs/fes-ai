@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { httpAction as publicHttpAction, internalAction, internalQuery } from "./_generated/server";
 import { readClerkEvent } from "./membership/clerkEvents";
-import { mirroredPrimaryEmail } from "./membership/guard";
+import { accessMode, mirroredPrimaryEmail } from "./membership/guard";
 import { captureServerEvent } from "./posthog";
 import { checkSvixRequest, svixKey } from "./svix";
 
@@ -13,7 +13,8 @@ import { checkSvixRequest, svixKey } from "./svix";
  *
  * Checks the Svix signature and its 5-minute window, then hands the event to
  * membership/clerkEvents, which mirrors the person's primary email, whether it
- * is verified, and their name into `clerkUsers`.
+ * is verified, and their name into `clerkUsers`, and ends the seat of a deleted
+ * account.
  *
  * Any answer other than a 2xx makes Clerk send the message again and shows it
  * as failed in its dashboard. So event types we have no use for get a 200, and
@@ -42,11 +43,13 @@ export const clerkWebhook = publicHttpAction(async (ctx, req) => {
 const RESEND_RETRY_DELAYS_MS = [60_000, 10 * 60_000, 60 * 60_000];
 const RESEND_TIMEOUT_MS = 15_000;
 
-/** Internal: the address addResendContact may use: verified, and the account still there. */
+/** Internal: the address addResendContact may use: verified, the account still
+ *  there, and the product still open to everyone. */
 export const contactEmail = internalQuery({
   args: { subject: v.string() },
   returns: v.union(v.string(), v.null()),
-  handler: (ctx, { subject }) => mirroredPrimaryEmail(ctx, subject),
+  handler: async (ctx, { subject }) =>
+    accessMode() === "public" ? await mirroredPrimaryEmail(ctx, subject) : null,
 });
 
 /**

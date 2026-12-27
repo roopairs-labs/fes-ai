@@ -36,7 +36,7 @@ function ToastCard({ toast }: { toast: Toast }) {
       {toast.kind === "update" && (
         <IconRefresh size={15} className="shrink-0 text-muted-foreground" />
       )}
-      <span className="min-w-0 flex-1 truncate text-sm">{toast.message}</span>
+      <span className="min-w-0 flex-1 text-sm break-words">{toast.message}</span>
       {toast.action && (
         <Button
           variant="ghost"

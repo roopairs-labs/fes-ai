@@ -19,7 +19,9 @@ export function OrderRow({
   now: number;
   onOpen: () => void;
 }) {
-  const updated = order.history.at(-1)?.at ?? order._creationTime;
+  /* When it reached its status. A later correction doesn't make an old
+     delivery look new. */
+  const updated = order.history.findLast((entry) => !entry.corrected)?.at ?? order._creationTime;
   const abandoned = order.status === "approved" && order.abandoned;
   const buyer = order.status === "approved" && !abandoned ? approverName(order.history) : null;
   return (

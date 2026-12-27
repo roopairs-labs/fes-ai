@@ -181,8 +181,8 @@ const MEMORY_LOOKUP_TIMEOUT_MS = 5_000;
 const SERVER_LOAD_REFRESH_AFTER_MS = 60_000;
 const SLOW_STREAM_LOG_THRESHOLD_MS = 2_000;
 // Per-call bounds for directory and locator lookups (toolDeadline.ts). The FES
-// client gives each request 10 s and a call can take two (session + call);
-// a locator may queue up to 30 s behind its host gate before fetching.
+// client ends a whole lookup after 10 s, its second try included; a locator
+// may queue up to 30 s behind its host gate before fetching.
 const FES_TOOL_DEADLINE_MS = 30_000;
 const LOCATOR_TOOL_DEADLINE_MS = 45_000;
 // Longest silence allowed between stream parts, tool time included.
@@ -206,9 +206,9 @@ function addStreamCorsHeaders(response: Response) {
 
 // --- Server-driven stream plumbing -----------------------------------------
 // The component's stream() helper needs a live HTTP Response to pump; these
-// replicate its database half (the status state machine + sentence-batched
-// chunk writes) for the scheduled-action path, where nobody holds a
-// connection open.
+// replicate its database half (the status state machine + batched chunk
+// writes) for the scheduled-action path, where nobody holds a connection
+// open.
 
 // Claim the stream before generating. Flipping pending → streaming up front
 // (rather than on the first token) closes the window where a stale legacy
@@ -235,16 +235,16 @@ function createChunkAppender(ctx: ActionCtx, streamId: string) {
       final,
     });
   return {
-    // Buffer deltas and land them at sentence boundaries — the same cadence
-    // the component's own HTTP wrapper used, so reactive readers see the
-    // rhythm they always have.
+    // Buffer deltas and land them as each sentence or line ends. Lines count
+    // too because a list or a table can have no full stop in it, and readers
+    // see nothing until it lands.
     append: async (text: string) => {
       pending += text;
-      if (text.includes(".") || text.includes("!") || text.includes("?")) {
-        const chunk = pending;
-        pending = "";
-        await write(chunk, false);
-      }
+      const end = /[.!?]/.test(text) ? pending.length : pending.lastIndexOf("\n") + 1;
+      const chunk = pending.slice(0, end);
+      if (!chunk.trim()) return;
+      pending = pending.slice(end);
+      await write(chunk, false);
     },
     // Flush the tail and mark the stream done.
     finish: async () => {
@@ -706,6 +706,7 @@ export async function runAssistantTurn(
       internal.freeTier.usage.claimFreeMessage,
       {
         userId: customerId,
+        streamId,
         now: Date.now(),
         dailyLimit: freeTier.dailyLimit,
         globalDailyLimit: freeTier.globalDailyLimit,
@@ -3359,7 +3360,10 @@ export async function runAssistantTurn(
                 const input = part.input as
                   | { integration?: string; tool?: string }
                   | undefined;
-                if (!described && input?.integration) {
+                // A call with the wrong input is refused, so it names no app.
+                const refused =
+                  part.invalid || typeof input?.integration !== "string";
+                if (!described && !refused && input?.integration) {
                   const toolName =
                     part.toolName === MCP_CALL_TOOL_NAME
                       ? input.tool
@@ -3410,7 +3414,9 @@ export async function runAssistantTurn(
                   ? part.error.message
                   : String(part.error);
               console.error(
-                `tool call failed (${part.toolName})`,
+                privacy.isPrivate
+                  ? "tool call failed"
+                  : `tool call failed (${part.toolName})`,
                 errorForLog(part.error, privacy),
               );
               // A document/html create whose input broke mid-flight (usually a
@@ -3427,7 +3433,8 @@ export async function runAssistantTurn(
               }
               if (
                 part.toolName === "createInlineHtml" ||
-                part.toolName === "createHtmlPage"
+                part.toolName === "createHtmlPage" ||
+                part.toolName === "createReactArtifact"
               ) {
                 await settleOpenHtmlStream(part.toolCallId);
                 break;
@@ -3614,6 +3621,16 @@ export async function runAssistantTurn(
               finishReason,
               attempts: repair.attempts,
             });
+            // The reply settles as complete, with a line saying it came back
+            // empty, so failTurnForStream never gives the message back.
+            if (freeTier) {
+              await bestEffort(
+                "free message return",
+                runMutation(internal.freeTier.usage.returnForStream, {
+                  streamId,
+                }),
+              );
+            }
           }
           await bestEffort(
             "empty reply analytics",

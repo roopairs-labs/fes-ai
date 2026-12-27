@@ -10,6 +10,7 @@ import { membershipTables } from "./membership/tables";
 import { sharingTables } from "./sharing/tables";
 import { guestTables } from "./guests/tables";
 import { adminReadTables } from "./adminRead/tables";
+import { workspaceEventTables } from "./workspaceEvents/tables";
 import { uploadTables } from "./uploads/tables";
 import { threadAudienceValidator } from "./sharing/validators";
 import { serviceRequestTables } from "./serviceRequests/tables";
@@ -49,6 +50,7 @@ export default defineSchema({
   ...sharingTables,
   ...guestTables,
   ...adminReadTables,
+  ...workspaceEventTables,
   ...uploadTables,
   ...serviceRequestTables,
   ...modulePreferenceTables,
@@ -273,6 +275,13 @@ export default defineSchema({
     // Powers the stuck-turn watchdog: only the (tiny) in-flight statuses are
     // ever queried through this.
     .index("by_status", ["status"])
+    // Will let the watchdog read only the replies that have gone quiet. Staged:
+    // messages is large, so the index backfills without blocking the push and
+    // is enabled in a later deploy. Nothing queries it yet.
+    .index("by_status_and_heartbeatAt", {
+      fields: ["status", "heartbeatAt"],
+      staged: true,
+    })
     .index("by_user_created_at", ["userId", "createdAt"])
     .index("by_user_role_created_at", ["userId", "role", "createdAt"])
     // Powers the searchChatHistory tool: BM25 over message bodies, scoped to
@@ -328,6 +337,8 @@ export default defineSchema({
     fileName: v.optional(v.string()),
     language: v.optional(v.string()),
     createdByMessageId: v.optional(v.id("messages")),
+    // Copied from a chat another person shared, like messages.fromSharedChat.
+    fromSharedChat: v.optional(v.boolean()),
     // "streaming" while whirl is still writing the body (the panel renders it
     // live + read-only); "complete" once the tool call finishes. Optional so
     // any row written before this field existed still validates.
@@ -358,6 +369,8 @@ export default defineSchema({
     threadId: v.id("threads"),
     userId: v.string(),
     createdByMessageId: v.optional(v.id("messages")),
+    // Copied from a chat another person shared, like messages.fromSharedChat.
+    fromSharedChat: v.optional(v.boolean()),
     kind: v.union(v.literal("inline"), v.literal("full")),
     // How the body is rendered. Absent means "html" — the original runtime,
     // where the body IS the markup. "react" bodies are a JSX module compiled
@@ -612,9 +625,9 @@ export default defineSchema({
   // Auto-captured device context (IANA timezone + locale), one row per user.
   // Reported silently by the client on load — the user is never asked — and
   // used to tell the model the user's local time and approximate whereabouts.
-  // Precise coordinates are only ever filled in when the browser geolocation
-  // permission is already granted (read silently) or the user explicitly opts
-  // in via the weather widget; otherwise location stays timezone-coarse.
+  // Precise coordinates are only ever filled in when the user presses the
+  // location button on a weather card; otherwise location stays
+  // timezone-coarse. They are dropped when the device changes timezone.
   userContext: defineTable({
     userId: v.string(),
     timeZone: v.string(),
@@ -1001,6 +1014,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_user", ["userId"])
+    // Counts one person's skills waiting for review.
+    .index("by_userId_and_status", ["userId", "status"])
     // Lets the admin approvals queue list pending requests across all users.
     .index("by_status", ["status"]),
 

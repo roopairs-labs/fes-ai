@@ -2,6 +2,7 @@ import { jsonSchema, tool, type Tool } from "ai";
 
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
+import { checkedSchema } from "./checkedSchema";
 import {
   createMcpFailureDiagnostic,
   diagnosticFromHttpResponse,
@@ -15,10 +16,19 @@ import {
   withMcpOperation,
 } from "./mcpDiagnostics";
 import {
+  listingLines,
+  MAX_MCP_TOOLS,
+  MCP_CALL_TOOL_NAME,
+  MCP_LIST_TOOLS_NAME,
+  toolListing,
+} from "./mcpToolListing";
+import {
   assertSafeFetchUrl,
   readTextCapped,
   ResponseTooLargeError,
 } from "./urlSafety";
+
+export { MAX_MCP_TOOLS, MCP_CALL_TOOL_NAME, MCP_LIST_TOOLS_NAME };
 
 // A tiny MCP-over-HTTP client built on `fetch`. We deliberately avoid
 // `@modelcontextprotocol/sdk` (Node-only deps that won't load in Convex's HTTP
@@ -33,20 +43,11 @@ const PROTOCOL_VERSION = "2025-06-18";
 const REQUEST_TIMEOUT_MS = 8_000;
 /** Most tools/list pages read for one listing (MCP pagination). */
 const MAX_LIST_PAGES = 5;
-/** Most tools one listing shows with their inputs. The rest go by name. */
-export const MAX_MCP_TOOLS = 40;
 /** Per-call cap on how much tool output we hand back to the model. */
 const MAX_TOOL_RESULT_CHARS = 16_000;
 /** The most of one MCP answer (JSON or SSE) we will buffer: initialize,
  *  tools/list and tools/call alike. A bigger answer is refused unread. */
 export const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
-/** Tool descriptions are prompt context; keep them useful, not sprawling. */
-const MAX_TOOL_DESCRIPTION_CHARS = 480;
-/** The same, for a tool a long listing only names. */
-const MAX_NAMED_TOOL_DESCRIPTION_CHARS = 80;
-/** Past this, tools that are only named lose their descriptions too. */
-const MAX_NAMED_TOOLS_CHARS = MAX_TOOL_RESULT_CHARS / 2;
-const MAX_SCHEMA_DESCRIPTION_CHARS = 240;
 
 export type McpHeader = { key: string; value: string };
 
@@ -649,106 +650,9 @@ function slugify(name: string): string {
   );
 }
 
-function compactDescription(value: string, maxLength: number) {
-  const compact = value.replace(/\s+/g, " ").trim();
-  if (compact.length <= maxLength) return compact;
-  return `${compact.slice(0, Math.max(0, maxLength - 3)).trimEnd()}...`;
-}
-
-function compactSchemaDescriptions(node: unknown): void {
-  if (Array.isArray(node)) {
-    for (const item of node) compactSchemaDescriptions(item);
-    return;
-  }
-  if (!node || typeof node !== "object") return;
-
-  const obj = node as Record<string, unknown>;
-  if (typeof obj.description === "string") {
-    obj.description = compactDescription(
-      obj.description,
-      MAX_SCHEMA_DESCRIPTION_CHARS,
-    );
-  }
-  for (const value of Object.values(obj)) {
-    compactSchemaDescriptions(value);
-  }
-}
-
-/**
- * One tool as a compact JSON line — shared by mcp_list_tools results and the
- * prompt preload for @mentioned integrations, so the model sees the same shape
- * either way. Schemas are shown as text, but they're still prompt context —
- * keep their embedded descriptions compact. Mutating a cached listing is fine:
- * compaction is idempotent and per-turn.
- */
-function formatToolLine(def: McpToolDef): string {
-  if (def.inputSchema) compactSchemaDescriptions(def.inputSchema);
-  return JSON.stringify({
-    name: def.name,
-    ...(def.description
-      ? {
-          description: compactDescription(
-            def.description,
-            MAX_TOOL_DESCRIPTION_CHARS,
-          ),
-        }
-      : {}),
-    ...(def.inputSchema ? { inputSchema: def.inputSchema } : {}),
-  });
-}
-
-const textLength = (lines: string[]) =>
-  lines.reduce((total, line) => total + line.length + 1, 0);
-
-/** Tools without their inputs, for the part of a listing that has no room. */
-function nameToolLines(defs: McpToolDef[]): string[] {
-  const described = defs.map(({ name, description }) =>
-    JSON.stringify({
-      name,
-      ...(description
-        ? { description: compactDescription(description, MAX_NAMED_TOOL_DESCRIPTION_CHARS) }
-        : {}),
-    }),
-  );
-  return textLength(described) <= MAX_NAMED_TOOLS_CHARS
-    ? described
-    : defs.map(({ name }) => JSON.stringify({ name }));
-}
-
-/**
- * A server's tools within `maxChars`. In the server's own order, the first
- * ones come with their inputs, for as long as they fit. Every other tool is
- * still named, and the model can ask for its inputs with `tools`. Tools it
- * asked for show at least one in full, so a huge one can't send it in circles.
- */
-function listingLines(
-  defs: McpToolDef[],
-  maxChars: number,
-  fewestInFull = 0,
-): string[] {
-  const full = defs.slice(0, MAX_MCP_TOOLS).map(formatToolLine);
-  const named = nameToolLines(defs);
-  const withRestByName = (shown: number) =>
-    shown === defs.length
-      ? full
-      : [
-          ...full.slice(0, shown),
-          `${defs.length - shown} ${shown > 0 ? "more " : ""}by name only. Before running one, call ${MCP_LIST_TOOLS_NAME} with its name in \`tools\` to see its inputs:`,
-          ...named.slice(shown),
-        ];
-  let shown = full.length;
-  while (shown > fewestInFull && textLength(withRestByName(shown)) > maxChars) shown -= 1;
-  return withRestByName(shown);
-}
-
 /** What the model reads when its integration request was cancelled. */
 export const MCP_CANCELLED_TOOL_RESULT =
   "Cancelled: this reply was stopped while the integration request was in flight. If the request had already been sent, the integration may have acted on it; check before trying again.";
-
-/** The gateway tool that lists what an integration offers. */
-export const MCP_LIST_TOOLS_NAME = "mcp_list_tools";
-/** The gateway tool that runs one of those tools. */
-export const MCP_CALL_TOOL_NAME = "mcp_call_tool";
 
 /** Whether a tool name belongs to the MCP gateway (both tools share the prefix). */
 export function isMcpToolName(name: string): boolean {
@@ -856,7 +760,11 @@ export function createMcpGatewayTools({
   const listTool = tool({
     description:
       "List a connected integration's tools and input schemas before calling one.",
-    inputSchema: jsonSchema<{ integration: string; tools?: string[] }>({
+    inputSchema: jsonSchema<{
+      integration: string;
+      tools?: string[];
+      search?: string;
+    }>({
       type: "object",
       properties: {
         integration: {
@@ -869,10 +777,15 @@ export function createMcpGatewayTools({
           description:
             "Only these tools, by exact name. Omit to list everything.",
         },
+        search: {
+          type: "string",
+          description:
+            'Words for what you need, such as "create invoice". Returns the closest tools with their inputs. Use it when the list is too long to show every tool.',
+        },
       },
       required: ["integration"],
     }),
-    execute: async ({ integration, tools }) => {
+    execute: async ({ integration, tools, search }) => {
       let servers: McpServerConfig[];
       try {
         servers = await resolveServers();
@@ -936,28 +849,7 @@ export function createMcpGatewayTools({
         if (defs.length === 0) {
           return `${server.name} advertises no tools right now.`;
         }
-        const wanted = [tools]
-          .flat()
-          .filter((name): name is string => typeof name === "string" && name !== "");
-        const unknown = wanted.filter((name) => !defs.some((def) => def.name === name));
-        const header = [
-          `${server.name} has ${defs.length} tool${defs.length === 1 ? "" : "s"}. Run one with ${MCP_CALL_TOOL_NAME}.`,
-          ...unknown.map((name) => `${server.name} doesn't offer "${name}".`),
-        ].join("\n");
-        const listed = wanted.length
-          ? defs.filter((def) => wanted.includes(def.name))
-          : defs;
-        const body = [
-          header,
-          ...listingLines(
-            listed,
-            MAX_TOOL_RESULT_CHARS - header.length - 1,
-            wanted.length ? 1 : 0,
-          ),
-        ].join("\n");
-        return body.length > MAX_TOOL_RESULT_CHARS
-          ? `${body.slice(0, MAX_TOOL_RESULT_CHARS)}\n[listing truncated]`
-          : body;
+        return toolListing(server.name, defs, { tools, search });
       } catch (error) {
         // Access ended mid-handshake: not a server fault, so no error row.
         if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
@@ -986,7 +878,7 @@ export function createMcpGatewayTools({
 
   const callTool = tool({
     description: "Run a listed tool from a connected integration.",
-    inputSchema: jsonSchema<{
+    inputSchema: checkedSchema<{
       integration: string;
       tool: string;
       arguments?: string;

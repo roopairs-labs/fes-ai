@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import schema from "../schema";
 
 /* Installing an integration from the store is an action: the guarded builder
@@ -113,6 +113,19 @@ describe("integrationStore install", () => {
     expect(denied).toBe("NOT_A_MEMBER");
     expect(await installedListings(t, "bob")).toEqual([]);
     expect(await memberships(t)).toEqual([{ ...before, status: "removed", updatedAt: expect.any(Number) }]);
+  });
+
+  test("the write itself refuses a removed member", async () => {
+    const t = setup();
+    const { seat, listing } = await seed(t);
+    await t.run(async (ctx) => await ctx.db.patch(seat, { status: "removed" }));
+
+    const denied = await code(
+      t.withIdentity({ subject: "bob" }).mutation(internal.integrationStore.installInternal, { id: listing }),
+    );
+
+    expect(denied).toBe("NOT_A_MEMBER");
+    expect(await installedListings(t, "bob")).toEqual([]);
   });
 
   test("an active member installs, and no seat is written", async () => {
