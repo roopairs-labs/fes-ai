@@ -1,3 +1,4 @@
+import type { Doc } from "../_generated/dataModel";
 import {
   assistantHistoryEvents,
   type AttachmentForPrompt,
@@ -12,6 +13,7 @@ import {
 type HistoryMessage = {
   role: "user" | "assistant";
   content: string;
+  status?: Doc<"messages">["status"];
   fromSharedChat?: boolean;
   attachments?: AttachmentForPrompt[];
   phases?: AssistantHistoryPhase[];
