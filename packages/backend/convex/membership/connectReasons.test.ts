@@ -46,6 +46,12 @@ const givenUp = (init?: RequestInit) =>
     init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))),
   );
 const silent: Answer = (init) => givenUp(init);
+/** Sends people on, but holds on to its own page until time is up. */
+const slowMove = (location: string): Answer => (init) =>
+  new Response(new ReadableStream({ cancel: () => givenUp(init).catch(() => {}) }), {
+    status: 307,
+    headers: { location },
+  });
 const stalled: Answer = (init) =>
   new Response(
     new ReadableStream({
@@ -68,12 +74,13 @@ const WORKING: Network = {
   [REGISTER]: json({ client_id: "client-1" }, 201),
 };
 
+/** Like Convex's own fetch, this one only gives up on a signal that is set
+ *  while it waits. One that was set before the call is ignored. */
 function serve(changed: Network) {
   const network = { ...WORKING, ...changed };
   const starts = Object.keys(network).sort((a, b) => b.length - a.length);
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (init?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     return await network[starts.find((start) => url.startsWith(start))!](init);
   });
 }
@@ -217,6 +224,11 @@ describe("pressing Connect", () => {
     ["the sign-in server never answers", { [documents]: silent, [AUTH]: silent }, AUTH_DOWN],
     ["the last page it tries stops halfway", { [documents]: page(404), [openid]: stalled }, AUTH_DOWN],
     ["registering never answers", { [REGISTER]: silent }, AUTH_DOWN],
+    [
+      "registering moves, and nobody answers there",
+      { [REGISTER]: slowMove(`${REGISTER}/`), [`${REGISTER}/`]: silent },
+      AUTH_DOWN,
+    ],
     ["the registration stops halfway", { [REGISTER]: stalled }, AUTH_DOWN],
   ])("gives up and says why when %s", async (_label, network, message) => {
     const t = setup();
