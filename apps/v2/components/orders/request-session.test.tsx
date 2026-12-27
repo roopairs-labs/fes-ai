@@ -15,6 +15,7 @@ import {
   openRequest,
   pickUp,
   retryInterrupted,
+  showingForm,
   trackSend,
 } from "./request-session";
 
@@ -178,13 +179,37 @@ describe("a request that isn't filed yet", () => {
     forgetSends(ANN);
   });
 
-  test("a refusal that arrives after signing out is not remembered", async () => {
+  test("a refusal that arrives after signing out is neither remembered nor told", async () => {
     const send = deferred();
-    trackSend(ANN, "po_signedout01", DRILL, send.promise);
+    const told: string[] = [];
+    trackSend(ANN, "po_signedout01", DRILL, send.promise, (outcome) => told.push(outcome));
     forgetSends(ANN);
     send.reject(new Error("Not signed in"));
     await settle();
     expect(openRequest(ANN).draft).toEqual(EMPTY_DRAFT);
+    expect(told).toEqual([]);
+  });
+
+  test("how it went is told once, unless its own form is there to show it", async () => {
+    const told: string[] = [];
+    const send = async (key: string, settleIt: (sent: ReturnType<typeof deferred>) => void) => {
+      const sent = deferred();
+      trackSend(ANN, key, DRILL, sent.promise, (outcome) => told.push(`${key} ${outcome}`));
+      settleIt(sent);
+      await settle();
+    };
+    await send("po_away000001", (sent) => sent.resolve("order_1"));
+    await send("po_away000002", (sent) => sent.reject(new Error("Server Error")));
+    expect(told).toEqual(["po_away000001 sent", "po_away000002 refused"]);
+
+    const closed = showingForm("po_away000002");
+    await send("po_away000002", (sent) => sent.reject(new Error("Server Error")));
+    expect(told).toHaveLength(2);
+    await send("po_away000003", (sent) => sent.resolve("order_3"));
+    expect(told.at(-1)).toBe("po_away000003 sent");
+    closed();
+    await send("po_away000002", (sent) => sent.resolve("order_2"));
+    expect(told.at(-1)).toBe("po_away000002 sent");
   });
 
   test("a retry keeps its key, and what was typed into it", () => {

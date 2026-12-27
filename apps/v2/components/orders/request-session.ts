@@ -126,9 +126,27 @@ export function dropTyped(owner: string, requestKey: string): void {
   if (typed && !typed.pending) forget(owner, typed);
 }
 
+let onScreen: string | null = null;
+
+/** Marks this request's form as on screen until the returned function runs. */
+export function showingForm(requestKey: string): () => void {
+  onScreen = requestKey;
+  return () => {
+    if (onScreen === requestKey) onScreen = null;
+  };
+}
+
 /** Remembers a send until the server has filed it. A refused one stays, with
- *  the reason, ready to be sent again. */
-export function trackSend(owner: string, requestKey: string, draft: RequestDraft, send: Promise<unknown>): void {
+ *  the reason, ready to be sent again. The form shows how it went. `away` is
+ *  told instead when that form isn't on screen anymore, also after Orders was
+ *  left, which takes its whole page down. */
+export function trackSend(
+  owner: string,
+  requestKey: string,
+  draft: RequestDraft,
+  send: Promise<unknown>,
+  away: (outcome: "sent" | "refused") => void = () => {},
+): void {
   const pending = send.then(() => undefined);
   // Whoever reopens the form reports the failure; nobody waiting is fine.
   pending.catch(() => undefined);
@@ -141,11 +159,15 @@ export function trackSend(owner: string, requestKey: string, draft: RequestDraft
     pending,
   };
   remember(owner, sent);
+  const end = (outcome: "sent" | "refused", settle: () => void) => {
+    // Sent again since, or its owner signed out.
+    if (!unfiledBy(owner).includes(sent)) return;
+    settle();
+    if (onScreen !== requestKey) away(outcome);
+  };
   send.then(
-    () => forget(owner, sent),
-    (refused: unknown) => {
-      if (unfiledBy(owner).includes(sent)) remember(owner, { ...sent, pending: undefined, refused });
-    },
+    () => end("sent", () => forget(owner, sent)),
+    (refused: unknown) => end("refused", () => remember(owner, { ...sent, pending: undefined, refused })),
   );
 }
 

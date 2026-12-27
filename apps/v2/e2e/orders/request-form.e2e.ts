@@ -25,6 +25,7 @@ async function requestsOn(page: Page) {
     field,
     button: (name: string) => form.getByRole("button", { name, exact: true }),
     openNew: () => page.getByRole("button", { name: "New purchase request" }).first().click(),
+    goTo: (name: string) => page.getByRole("button", { name, exact: true }).click(),
     async fillIn(details: Record<string, string>) {
       for (const [name, value] of Object.entries(details)) await field(name).fill(value);
     },
@@ -98,8 +99,8 @@ test.describe("when a send gets no answer", () => {
     await shows({ "What is it?": "", Quantity: "1" });
   });
 
-  test("closed before the answer, a message says it was sent", async ({ page, requests }) => {
-    const { convex, form, button, openNew, fillIn, listed } = requests;
+  test("closed before the answer, a message says it was sent, also in a chat", async ({ page, requests }) => {
+    const { convex, form, button, openNew, goTo, fillIn, listed } = requests;
     await page.setViewportSize({ width: 390, height: 664 });
     await openNew();
     await fillIn(DRILL);
@@ -109,22 +110,31 @@ test.describe("when a send gets no answer", () => {
     await expect(form.getByText("Your request is still sending.")).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Escape");
     await expect(form).toBeHidden();
+    await goTo("Chat");
+    await expect(page.getByPlaceholder("Ask anything")).toBeVisible();
     convex.release(SEND);
-    await expect(page.getByText("Your purchase request was sent for approval.")).toBeVisible();
+    await expect(page.getByText("Your purchase request was sent for approval.")).toHaveCount(1);
+    await goTo("Orders");
     await expect(listed).toHaveCount(1);
+    await openNew();
+    await expect(button("Send for approval")).toBeVisible();
+    await expect(form.getByLabel("What is it?")).toHaveValue("");
   });
 
   test("closed before a no, a message says so and the details are still there", async ({ page, requests }) => {
-    const { convex, form, button, openNew, fillIn, shows, listed } = requests;
+    const { convex, form, button, openNew, goTo, fillIn, shows, listed } = requests;
     await openNew();
     await fillIn(DRILL);
     convex.hold(SEND);
     await button("Send for approval").click();
     await button("Close").click();
+    await goTo("New");
+    await expect(page.getByPlaceholder("Ask anything")).toBeVisible();
     convex.fail(SEND);
     convex.release(SEND);
-    await expect(page.getByText("Your purchase request wasn't sent.")).toBeVisible();
+    await expect(page.getByText("Your purchase request wasn't sent.")).toHaveCount(1);
 
+    await goTo("Orders");
     await openNew();
     await shows(DRILL);
     await expect(form.getByRole("alert")).toHaveText("Couldn't send that request. Try again.");

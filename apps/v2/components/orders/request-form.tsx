@@ -63,7 +63,7 @@ export function RequestForm({
   onCancel: () => void;
   /** The send is taking a while, and the form says that it can be closed. */
   onSlow?: () => void;
-  /** The reopened send landed. */
+  /** The request was filed and this form is still open. */
   onSent?: () => void;
   onPendingFailed?: (pending: Promise<void>) => void;
   /** Leaves the waiting send alone and opens a fresh form with a new key. */
@@ -93,6 +93,15 @@ export function RequestForm({
   useEffect(() => {
     if (waiting || failure) footer.current?.scrollIntoView({ block: "nearest" });
   }, [waiting, failure]);
+
+  /* A send can outlast its form, which then has nothing left to close. */
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   /* A reopened send stays locked until it settles. Success closes the form;
      a failure filed nothing, so the fields open up again. */
@@ -148,7 +157,9 @@ export function RequestForm({
       await onSubmit(result.input, draft);
     } catch (error) {
       unlock(error);
+      return;
     }
+    if (mounted.current) callbacks.current.onSent?.();
   };
 
   return (
