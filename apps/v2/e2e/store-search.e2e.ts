@@ -1,0 +1,101 @@
+import type { Page } from "@playwright/test";
+
+import { expect, test } from "./support/fixtures";
+
+/* Searching the stores from chat. support/stores.ts answers for them, with one
+   made-up product each. */
+
+const CHECK = "Check the words, then press Search.";
+
+const found = (words: string) => `“${words}” at Home Depot, Lowe's and Amazon · 3 products`;
+
+async function ask(page: Page, question: string) {
+  await page.getByPlaceholder(/^Ask (anything|incognito)$/).fill(question);
+  await page.getByRole("button", { name: "Send" }).click();
+}
+
+test("a search in the person's own words shows products, and one fills in a purchase request", async ({ page, setReply, signIn }) => {
+  const question = "Find 2 Vulcan fryer thermostats";
+  await setReply({
+    to: question,
+    steps: [
+      { tool: "search_stores", input: { product: "Vulcan fryer thermostat", quantity: 2 } },
+      { text: "Match the model number before you request one." },
+    ],
+  });
+  await signIn();
+  await page.goto("/");
+
+  await ask(page, question);
+  await expect(page.getByText(found("Vulcan fryer thermostats"))).toBeVisible();
+  await page.getByRole("button", { name: "Request purchase: Sample Commercial Fryer Thermostat" }).click();
+  await expect(page.getByLabel("Product link")).toHaveValue(
+    "https://www.lowes.com/pd/Sample-Fryer-Thermostat/1000000001",
+  );
+  await expect(page.getByLabel("Quantity")).toHaveValue("2");
+});
+
+test("words the person didn't type wait for Search, and can go again after it", async ({ page, setReply, signIn }) => {
+  const question = "Find a thermostat for the fryer in the photo";
+  const next = "And a gasket for the same fryer";
+  await setReply({ to: question, steps: [{ tool: "search_stores", input: { product: "Zephyr 7731 thermostat" } }, { text: CHECK }] });
+  await setReply({ to: next, steps: [{ tool: "search_stores", input: { product: "Zephyr 7731 gasket" } }, { text: "Here they are." }] });
+  await signIn();
+  await page.goto("/");
+
+  await ask(page, question);
+  await expect(
+    page.getByText("You didn't type “Zephyr” or “7731” in this chat, so check the search before it's sent."),
+  ).toBeVisible();
+  await expect(page.getByText(CHECK)).toBeVisible();
+  await page.getByRole("search", { name: "Store search" }).getByRole("button", { name: "Search" }).click();
+  await expect(page.getByText(found("Zephyr 7731 thermostat"))).toBeVisible();
+
+  await ask(page, next);
+  await expect(page.getByText(found("Zephyr 7731 gasket"))).toBeVisible();
+});
+
+test("words wait for Search until the person types them", async ({ page, setReply, signIn }) => {
+  const question = "Find a gasket for one of our fryers";
+  const typed = "The Quimby is a 4821. Find it a valve";
+  /* Set first: the model also sees the earlier search with this message, and
+     the first reply that fits is the one it gives. */
+  await setReply({ to: typed, steps: [{ tool: "search_stores", input: { product: "Quimby 4821 valve" } }, { text: "Here they are." }] });
+  await setReply({
+    to: question,
+    steps: [
+      {
+        tool: "askUserQuestion",
+        input: {
+          questions: [{ question: "Which fryer?", type: "single", options: [{ label: "Quimby 4821" }, { label: "Zanzibar 9907" }] }],
+        },
+      },
+      { text: "Pick one." },
+    ],
+  });
+  await setReply({ to: "Quimby 4821", steps: [{ tool: "search_stores", input: { product: "Quimby 4821 gasket" } }, { text: CHECK }] });
+  await signIn();
+  await page.goto("/");
+
+  await ask(page, question);
+  await page.getByRole("radio", { name: "Quimby 4821" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("Check the search before it's sent.", { exact: true })).toBeVisible();
+  await expect(page.getByText(CHECK)).toBeVisible();
+
+  await ask(page, typed);
+  await expect(page.getByText(found("Quimby 4821 valve"))).toBeVisible();
+});
+
+test("an incognito chat never searches, even when the assistant tries", async ({ page, setReply, signIn }) => {
+  const question = "Find a Quimby knob";
+  const answer = "I can't search the stores in this chat.";
+  await setReply({ to: question, steps: [{ tool: "search_stores", input: { product: "Quimby knob" } }, { text: answer }] });
+  await signIn();
+  await page.goto("/");
+
+  await page.getByRole("button", { name: /incognito/i }).first().click();
+  await ask(page, question);
+  await expect(page.getByText(answer)).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Store search/ })).toHaveCount(0);
+});

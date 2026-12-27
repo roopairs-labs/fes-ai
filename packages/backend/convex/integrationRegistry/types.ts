@@ -68,7 +68,9 @@ export type LiveIntegration = IntegrationDetails & {
   note?: string;
 };
 
-/** Listed, but not connectable: it carries no address, so nothing can link to it. */
+/** Listed, but not connectable: it carries no address, so nothing can link to it.
+ *  "Show more apps" leaves it out too, so listing an app that people can connect
+ *  there today takes that away. */
 export type ComingSoonIntegration = IntegrationDetails & { status: "coming-soon" };
 
 export type IntegrationEntry = LiveIntegration | ComingSoonIntegration;

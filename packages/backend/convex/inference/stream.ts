@@ -17,6 +17,7 @@ import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
 import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
 import { createTurnUsageMeter } from "./turnUsage";
+import { OutboundTimeoutError } from "../outbound/call";
 import { chargeUsage } from "../usageLedger";
 import { buildSystemPrompt } from "../prompts";
 import {
@@ -152,6 +153,8 @@ import { wholeText } from "./wholeText";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
+import { chatStoreSearch } from "../storeSearch/tool";
+import { STORE_SEARCH_TOOL_NAME } from "../storeSearch/types";
 import {
   ASK_QUESTION_WRAPUP_INSTRUCTION,
   buildRepeatedCallsInstruction,
@@ -1014,6 +1017,9 @@ export async function runAssistantTurn(
         ? withToolDeadlines(createFesTools({
             client: createFesClient(fesConfig),
             onPhase: async (write) => {
+              // A reply that has ended clears its own pending cards. A lookup
+              // that was cut short with it is not the directory's failure.
+              if (stopped) return;
               if ("duplicateOf" in write || "skipped" in write) {
                 await runMutation(internal.fes.phases.drop, {
                   ...attempt,
@@ -1058,6 +1064,16 @@ export async function runAssistantTurn(
           });
         },
       }), { ms: LOCATOR_TOOL_DEADLINE_MS });
+
+      // Store search (convex/storeSearch): never in an incognito chat, and
+      // storeSearch/claim.ts decides which words may leave.
+      const storeSearchTool = chatStoreSearch({
+        incognito: requestInfo.incognito,
+        attempt,
+        userId: customerId,
+        runMutation,
+        contentOffset: () => text.length,
+      });
 
       // Write a validated chart spec onto the message's chart phase, filling
       // the pending one opened on tool-input-start so the card draws. Specs
@@ -1839,6 +1855,7 @@ export async function runAssistantTurn(
           const inputReferences = await resolveImageReferences({
             storage: ctx.storage,
             references: referenceSources,
+            abortSignal: abortController.signal,
           });
           timings.mark("imageReferences");
           if (!(await access.allowed())) throw new AccessEndedError();
@@ -2023,7 +2040,9 @@ export async function runAssistantTurn(
               // provider's fault — say what actually went wrong.
               error instanceof ImageReferenceError
                 ? `Image generation failed: ${error.message}.`
-                : await failureReply(error),
+                : error instanceof OutboundTimeoutError
+                  ? "This image took too long, so I stopped waiting for it. Try again."
+                  : await failureReply(error),
           });
           // Finalize never runs on the error path, so capture the failed
           // generation here — mirroring the chat pipeline's error capture.
@@ -2617,6 +2636,7 @@ export async function runAssistantTurn(
             }),
             ...fesTools,
             [LOCATOR_TOOL_NAME]: locatorTool,
+            ...storeSearchTool,
             // Charts. Always on: the model writes a spec, the client draws
             // it, so a chart costs a few hundred tokens instead of a
             // hand-authored SVG — and comes out in the app's own palette,
@@ -3138,6 +3158,13 @@ export async function runAssistantTurn(
                         : part.toolName === LOCATOR_TOOL_NAME
                           ? ({
                               kind: "fes_locator" as const,
+                              contentOffset: text.length,
+                              pending: true,
+                              toolCallId: part.id,
+                            })
+                        : part.toolName === STORE_SEARCH_TOOL_NAME
+                          ? ({
+                              kind: "fes_products" as const,
                               contentOffset: text.length,
                               pending: true,
                               toolCallId: part.id,

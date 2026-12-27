@@ -9,7 +9,7 @@ const KEY = api.modelKeys.manage.settings;
 
 const tryAgain = (page: Page) => page.getByRole("main").getByRole("button", { name: "Try again" }).click();
 
-test("instructions that can't load leave the rest of General alone", async ({ page, signIn }) => {
+test("instructions that can't load leave the rest of Preferences alone", async ({ page, signIn }) => {
   const convex = await interceptConvex(page);
   await signIn();
   convex.fail(INSTRUCTIONS);
