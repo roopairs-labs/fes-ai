@@ -1,6 +1,6 @@
 "use client";
 
-import { ClerkProvider, useAuth } from "@clerk/nextjs";
+import { ClerkProvider } from "@clerk/nextjs";
 import { dark } from "@clerk/themes";
 import { api } from "@whirl/backend/convex/_generated/api";
 import { AutumnProvider } from "autumn-js/react";
@@ -11,6 +11,7 @@ import { mutate } from "swr";
 
 import { FunnelTracker } from "@/components/analytics/funnel-tracker";
 import { PostHogIdentity } from "@/components/posthog-identity";
+import { useAuthForConvex } from "@/lib/convex-auth";
 import { useIsDark } from "@/lib/theme";
 
 /* Hoisted: useQueries needs a stable object or it re-subscribes every render. */
@@ -96,7 +97,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         variables: { borderRadius: "0.75rem" },
       }}
     >
-      <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
+      <ConvexProviderWithClerk client={convex} useAuth={useAuthForConvex}>
         <PostHogIdentity />
         <AutumnBridge>{children}</AutumnBridge>
       </ConvexProviderWithClerk>
