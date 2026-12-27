@@ -11,7 +11,8 @@
 // goes wrong; the sweeper cron retries pending rows with backoff until Autumn
 // confirms. Idempotency keys make every replay a no-op, so retrying costs the
 // customer nothing and losing a charge takes a sustained outage rather than one
-// unlucky request.
+// unlucky request. A caller with something to do between the two steps takes
+// them itself: `recordCharge`, then `sendCharge`.
 
 import { Autumn } from "autumn-js";
 import { v } from "convex/values";
@@ -79,6 +80,10 @@ function autumnClient(): Autumn | null {
  * `messageCost` is the raw provider cost to show on the assistant message,
  * before any usage multiplier; it lands here rather than on settle so the usage
  * tab updates with the reply instead of trailing the Autumn round trip.
+ *
+ * Neither this nor the settle moves the message's `updatedAt`. Both can land
+ * after the reply is over, and a locked chat takes a new time to mean that
+ * another tab changed it.
  */
 export const openCharge = internalMutation({
   args: {
@@ -108,14 +113,15 @@ export const openCharge = internalMutation({
       if (assistant) {
         await ctx.db.patch(args.assistantId, {
           usageCost: (assistant.usageCost ?? 0) + args.messageCost,
-          updatedAt: Date.now(),
         });
       }
     }
 
     // Nothing to report to Autumn (a $0 charge that existed only to write the
     // cost onto the message, or a 0× multiplier event) is born settled — the
-    // sweeper should never pick up a row it can't do anything with.
+    // sweeper should never pick up a row it can't do anything with. Any other
+    // row falls due once its caller's own send has had its full time, so the
+    // sweeper leaves a charge that is still on its way alone.
     const now = Date.now();
     const nothingToSend = !(args.amount > 0);
     return await ctx.db.insert("usageCharges", {
@@ -126,7 +132,7 @@ export const openCharge = internalMutation({
       status: nothingToSend ? "settled" : "pending",
       ...(nothingToSend ? { settledAt: now } : {}),
       attempts: 0,
-      nextAttemptAt: now,
+      nextAttemptAt: now + SETTLE_TIMEOUT_MS,
       ...(args.assistantId ? { assistantId: args.assistantId } : {}),
       source: args.source,
       createdAt: now,
@@ -155,7 +161,6 @@ export const markChargeSettled = internalMutation({
       if (assistant) {
         await ctx.db.patch(charge.assistantId, {
           extraUsageCost: (assistant.extraUsageCost ?? 0) + extraPortion,
-          updatedAt: Date.now(),
         });
       }
     }
@@ -306,33 +311,34 @@ async function settleCharge(
   }
 }
 
+type UsageCharge = {
+  customerId: string;
+  /** Stable per logical charge — this is what Autumn dedupes on. */
+  idempotencyKey: string;
+  feature: UsageChargeFeature;
+  /** USD to deduct (multiplier already applied), or messages to count. */
+  amount: number;
+  /** Where the charge came from, for reading the ledger back later. */
+  source: string;
+  assistantId?: Id<"messages">;
+  /** Raw provider cost to show on that message, before any multiplier. */
+  messageCost?: number;
+};
+
 /**
- * Bill a customer, durably. Call this instead of touching Autumn directly:
- * whatever happens to the request, the charge is on the books and will be
- * retried until it lands. Never throws — a billing problem must never be the
- * reason a user's reply fails.
+ * Put a charge on the books without sending it. From here on it can only be
+ * late: the sweeper sends it if its caller never does. Returns the charge to
+ * hand to `sendCharge`, or null when there is nothing to send. Never throws.
  */
-export async function chargeUsage(
+export async function recordCharge(
   ctx: ActionCtx,
-  args: {
-    customerId: string;
-    /** Stable per logical charge — this is what Autumn dedupes on. */
-    idempotencyKey: string;
-    feature: UsageChargeFeature;
-    /** USD to deduct (multiplier already applied), or messages to count. */
-    amount: number;
-    /** Where the charge came from, for reading the ledger back later. */
-    source: string;
-    assistantId?: Id<"messages">;
-    /** Raw provider cost to show on that message, before any multiplier. */
-    messageCost?: number;
-  },
-): Promise<void> {
+  args: UsageCharge,
+): Promise<PendingCharge | null> {
   // Without billing there's no one to send a deduction to, so the charge
   // opens at zero: born settled, it still writes the turn's cost onto the
   // message and never leaves the sweeper a row it can't do anything with.
   const amount = process.env.AUTUMN_SECRET_KEY ? args.amount : 0;
-  if (!(amount > 0) && !(args.messageCost && args.messageCost > 0)) return;
+  if (!(amount > 0) && !(args.messageCost && args.messageCost > 0)) return null;
 
   try {
     const chargeId = await ctx.runMutation(internal.usageLedger.openCharge, {
@@ -346,19 +352,16 @@ export async function chargeUsage(
     });
     // Already settled, or nothing to report to Autumn (a $0 charge that only
     // existed to write the cost onto the message).
-    if (!chargeId || !(amount > 0)) return;
+    if (!chargeId || !(amount > 0)) return null;
 
-    const autumn = autumnClient();
-    if (!autumn) return;
-
-    await settleCharge(ctx, autumn, {
+    return {
       _id: chargeId,
       customerId: args.customerId,
       idempotencyKey: args.idempotencyKey,
       feature: args.feature,
-      amount: args.amount,
+      amount,
       source: args.source,
-    });
+    };
   } catch (error) {
     // Opening the row is the one step with nothing behind it, so say so loudly
     // rather than swallowing a charge that was never written down.
@@ -369,7 +372,46 @@ export async function chargeUsage(
       source: args.source,
       error: error instanceof Error ? error.message : String(error),
     });
+    return null;
   }
+}
+
+/**
+ * Send a charge that is on the books to Autumn. Refused or cut off, it stays
+ * there and the sweeper sends it again under the same key. Never throws.
+ */
+export async function sendCharge(
+  ctx: ActionCtx,
+  charge: PendingCharge,
+): Promise<void> {
+  const autumn = autumnClient();
+  if (!autumn) return;
+
+  try {
+    await settleCharge(ctx, autumn, charge);
+  } catch (error) {
+    // Autumn was asked, but the row couldn't be marked. It is still pending.
+    console.error("usage_charge_not_marked", {
+      chargeId: charge._id,
+      customerId: charge.customerId,
+      source: charge.source,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * Bill a customer, durably. Call this instead of touching Autumn directly:
+ * whatever happens to the request, the charge is on the books and will be
+ * retried until it lands. Never throws — a billing problem must never be the
+ * reason a user's reply fails.
+ */
+export async function chargeUsage(
+  ctx: ActionCtx,
+  args: UsageCharge,
+): Promise<void> {
+  const charge = await recordCharge(ctx, args);
+  if (charge) await sendCharge(ctx, charge);
 }
 
 /**

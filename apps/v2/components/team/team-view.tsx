@@ -19,6 +19,7 @@ import { memberDisplayName } from "./member-access-model";
 import { MembersList } from "./members-list";
 import { PeopleSkeleton } from "./person-row";
 import { AccessRequestsPanel, OWNER_RULES, TeamPageFrame } from "./team-parts";
+import { WorkspacesWithoutOwner } from "./workspaces-without-owner";
 import { YourSeat } from "./your-seat";
 
 /* Matches the server's per-page cap (membership/admin.ts). */
@@ -76,6 +77,7 @@ export function TeamView() {
           <Seat role={member.role} workspaceName={member.workspaceName} mode={access?.mode ?? "invite_only"} />
         </SectionErrorBoundary>
       )}
+      {platformAdmin && <WorkspacesWithoutOwner />}
       {platformAdmin && <AccessRequests />}
     </TeamPageFrame>
   );

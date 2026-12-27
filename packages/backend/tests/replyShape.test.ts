@@ -166,6 +166,11 @@ test("without web search on this deployment, nothing points to a switch or a pag
   expect(prompt).not.toMatch(/fetchUrl|answerQuestion|enabling search/);
 });
 
+test("without it, a link into a connected app is opened there before anyone is asked to paste", () => {
+  const prompt = buildSystemPrompt({ ...signedIn, search: false, mcpIntegrations: [{ name: "Notion" }] });
+  expect(prompt).toMatch(/share a link, open it with a connected integration when one can, and otherwise ask them to paste/);
+});
+
 test("with it, someone who turned search off can turn it back on, and links still open", () => {
   const prompt = buildSystemPrompt({ ...signedIn, search: false, webEnabled: true });
   expect(prompt).toContain("suggest enabling search");
