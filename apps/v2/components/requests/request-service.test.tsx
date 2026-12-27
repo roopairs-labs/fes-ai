@@ -12,6 +12,7 @@ import { LOCATOR_FIXTURES } from "@/test/fixtures/fes-locator";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { TeamAccessContext } from "@/lib/team-context";
+import { ALL_MODULES } from "@/lib/module-preferences";
 import { WorkspaceModulesContext } from "@/lib/workspace-modules";
 import type { AccessMe } from "@/lib/team-access";
 import { NOT_SENT_LINE } from "./request-copy";
@@ -53,7 +54,7 @@ describe("request service button", () => {
   test("membership alone does not grant access to Requests", () => {
     const html = renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: true, requests: false }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", ...ALL_MODULES, requests: false }}>
           <RequestServiceButton company={company} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
@@ -64,7 +65,7 @@ describe("request service button", () => {
   test("visible with a Requests grant, and opening it is a click, not a render", () => {
     const markup = renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: false, requests: true }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", ...ALL_MODULES, orders: false }}>
           <RequestServiceButton company={company} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
@@ -133,7 +134,7 @@ describe("the card for one company", () => {
   const card = (types: string[]) =>
     renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: false, requests: true }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", ...ALL_MODULES, orders: false }}>
           <CompanySummaryCard result={{ ...result, output: listedAs(types) }} animate={false} savedPhase="saved" />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
@@ -150,7 +151,7 @@ describe("the card for one company", () => {
     const profile = (types: string[]) =>
       renderToStaticMarkup(
         <TeamAccessContext.Provider value={member}>
-          <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: false, requests: true }}>
+          <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", ...ALL_MODULES, orders: false }}>
             <CompanyProfileView profile={listedAs(types)} />
           </WorkspaceModulesContext.Provider>
         </TeamAccessContext.Provider>,

@@ -2466,6 +2466,7 @@ export async function runAssistantTurn(
         hasLocation:
           ctxLatitude !== undefined || Boolean(ctxTimeZone),
         memoryContext,
+        integrationsOff: requestInfo.integrationsOff,
         mcpIntegrations:
           mcpIntegrations.length > 0 ? mcpIntegrations : undefined,
         mcpMentionedIntegrations:
@@ -2725,19 +2726,24 @@ export async function runAssistantTurn(
               // mismatch back for a retry instead of shipping an empty chart.
               readBinding: readIntegrationSource,
             }),
-            // The integration store's shop window. Always on: the model
+            // The integration store's shop window. On unless a workspace
+            // admin turned Integrations off: the model
             // searches listings when the user needs an app that isn't
             // connected, and matches render as inline install cards. The
             // install flow itself carries the auth + paid gates, so free
             // users still get the discovery (and the upgrade path).
-            suggestIntegrations: createSuggestIntegrationsTool({
-              search: (query) =>
-                ctx.runQuery(internal.integrationStore.searchForSuggestion, {
-                  userId: customerId,
-                  query,
+            ...(requestInfo.integrationsOff
+              ? {}
+              : {
+                  suggestIntegrations: createSuggestIntegrationsTool({
+                    search: (query) =>
+                      ctx.runQuery(internal.integrationStore.searchForSuggestion, {
+                        userId: customerId,
+                        query,
+                      }),
+                    onResult: persistIntegrationSuggestion,
+                  }),
                 }),
-              onResult: persistIntegrationSuggestion,
-            }),
             // The clarifying-question form. Always on: when a decision
             // genuinely needs the user's call, the model raises an
             // interactive form (choices, short text, or a file request)

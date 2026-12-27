@@ -108,7 +108,16 @@ export function Sidebar() {
      also follow the member's choice; until they make one, every module they
      may use shows. */
   const nav = useNavModules();
-  const moduleRows: Record<ModuleKey, { icon: Icon; active: boolean; onClick: () => void }> = {
+  const expiredIntegrations = useExpiredIntegrations();
+  const moduleRows: Record<ModuleKey, { icon: Icon; active: boolean; alert?: boolean; onClick: () => void }> = {
+    integrations: {
+      icon: IconPuzzleFilled,
+      active: integrationsOpen,
+      /* The only place an expired sign-in shows on the chats face. It costs
+         the user working tools, so it earns the dot. */
+      alert: expiredIntegrations.length > 0,
+      onClick: openIntegrations,
+    },
     agents: { icon: IconRobotFace, active: agentsOpen, onClick: openAgents },
     orders: { icon: IconPackage, active: ordersOpen, onClick: openOrders },
     requests: { icon: IconClipboardList, active: requestsOpen, onClick: openRequests },
@@ -118,7 +127,6 @@ export function Sidebar() {
      `invisible` lands at the curve's end to drop it from the tab order.
      Nothing here unmounts — leaving glides it right back. */
   const { enabled: incognito } = useIncognitoState();
-  const expiredIntegrations = useExpiredIntegrations();
 
   return (
     /* An even 8px beat between blocks; New and the nav rows tighten onto
@@ -201,16 +209,6 @@ export function Sidebar() {
                 New exactly like the rows stack under each other. */}
             <nav className="-mt-1.5 flex flex-col gap-0.5">
               <SearchRow />
-              <SidebarRow
-                icon={IconPuzzleFilled}
-                label="Integrations"
-                active={integrationsOpen}
-                /* The only place an expired sign-in shows on the chats face.
-                   It costs the user working tools, so it earns the dot. */
-                alert={expiredIntegrations.length > 0}
-                onClick={openIntegrations}
-                className={NAV_ROW}
-              />
               {MODULE_KEYS.filter((module) => nav[module]).map((module) => (
                 <SidebarRow
                   key={module}

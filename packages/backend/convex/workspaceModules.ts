@@ -1,7 +1,8 @@
 import { ConvexError, v } from "convex/values";
 
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
   activeMembershipFor,
   appError,
@@ -79,6 +80,36 @@ export async function requireModule(
   }
   if ((await rightsFor(ctx, seat))[module]) return;
   throw new ConvexError({ code: "MODULE_DISABLED", module, message: turnedOffText(module) });
+}
+
+/** Whether an admin turned this module off for them. False for anyone
+ *  without a seat: no admin decides for them. */
+export async function isTurnedOff(
+  ctx: QueryCtx | MutationCtx | ActionCtx,
+  userId: string,
+  module: ModuleKey,
+): Promise<boolean> {
+  if (!("db" in ctx)) return await ctx.runQuery(internal.workspaceModules.turnedOff, { userId, module });
+  const seat = await activeMembershipFor(ctx, userId);
+  return seat !== null && !(await rightsFor(ctx, seat))[module];
+}
+
+/** isTurnedOff for an action, which can't read the database itself. */
+export const turnedOff = internalQuery({
+  args: { userId: v.string(), module: moduleNameValidator },
+  returns: v.boolean(),
+  handler: async (ctx, { userId, module }): Promise<boolean> => await isTurnedOff(ctx, userId, module),
+});
+
+/** For a module people without a seat have too. Plain text, unlike
+ *  requireModule: the chat and those pages show the words of an error only
+ *  when they are all it holds. */
+export async function refuseWhenTurnedOff(
+  ctx: QueryCtx | MutationCtx | ActionCtx,
+  userId: string,
+  module: ModuleKey,
+): Promise<void> {
+  if (await isTurnedOff(ctx, userId, module)) throw new ConvexError(turnedOffText(module));
 }
 
 async function callerSeat(ctx: QueryCtx) {

@@ -32,6 +32,7 @@ import {
 import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, isStillAllowed } from "./membership/guard";
 import type { ArtifactBinding } from "./validators";
+import { isTurnedOff, turnedOffText } from "./workspaceModules";
 
 /**
  * Running declared data bindings — for a react artifact, and for a live chart.
@@ -143,7 +144,8 @@ export const chartBinding = internalQuery({
 });
 
 /** The connector row a binding read went to is still that row: same owner,
- *  same config revision, still enabled and ready to use. */
+ *  same config revision, still enabled and ready to use, and Integrations
+ *  still on for its owner. */
 async function connectorStillCurrent(
   ctx: QueryCtx,
   userId: string,
@@ -156,7 +158,8 @@ async function connectorStillCurrent(
     server.userId === userId &&
     server.enabled &&
     isComposioReady(server) &&
-    (await mcpServerRevision(server)) === revision
+    (await mcpServerRevision(server)) === revision &&
+    !(await isTurnedOff(ctx, userId, "integrations"))
   );
 }
 
@@ -451,6 +454,9 @@ async function runDeclaredBinding(
   const accessEnded = { ok: false as const, error: BINDING_ACCESS_ENDED_ERROR };
   const access = accessGateFor(ctx, userId);
   if (!(await access.allowed())) return accessEnded;
+  if (await isTurnedOff(ctx, userId, "integrations")) {
+    return { ok: false, error: turnedOffText("integrations") };
+  }
 
   const stored: (StoredMcpServer & { revision: string })[] = await ctx.runQuery(
     internal.artifactData.userServers,
