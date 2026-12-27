@@ -1,4 +1,4 @@
-import { RobotsDisallowedError, SourceHttpError, SourceNetworkError } from "./errors";
+import { RobotsDisallowedError, SourceFormatError, SourceHttpError, SourceNetworkError } from "./errors";
 import { ALLOW_ALL, DISALLOW_ALL, parseRobots, type RobotsRules } from "./robots";
 
 export const USER_AGENT_TOKEN = "FES-AI-Connectors";
@@ -50,6 +50,8 @@ type RobotsEntry = { rules: Promise<RobotsRules>; expiresAt: number };
 /** A host we leave alone until `until`, and the HTTP status that said so. */
 type Quiet = { until: number; status: number };
 
+/** The most of one answer we read. The largest real one is Rational's list, 1.3 MB on 2026-12-27. */
+const MAX_ANSWER_MIB = 4;
 const MAX_REDIRECTS = 3;
 const MAX_ROBOTS_REDIRECTS = 5;
 /** How long an answer that turns us away keeps us off the host when it names no Retry-After. */
@@ -120,7 +122,7 @@ export class PoliteHttp {
         await this.leaveAlone(target.host, response);
         throw new SourceHttpError(current, response.status);
       }
-      return response.text();
+      return bodyText(response, target.host);
     }
   }
 
@@ -192,7 +194,7 @@ export class PoliteHttp {
           url = new URL(location, url);
           continue;
         }
-        if (response.ok) return parseRobots(await response.text(), USER_AGENT_TOKEN);
+        if (response.ok) return parseRobots(await bodyText(response, url.host), USER_AGENT_TOKEN);
         if (response.status >= 400 && response.status < 500 && response.status !== 429) return ALLOW_ALL;
         const retry = await this.leaveAlone(url.host, response);
         entry.expiresAt = this.now() + (retry ?? ROBOTS_UNAVAILABLE_TTL_MS);
@@ -253,6 +255,25 @@ function memoryStore(): HostStore {
 
 function quietKey(host: string): string {
   return `quiet:${host}`;
+}
+
+/** `response.text()` that gives up on an answer once it passes MAX_ANSWER_MIB. */
+async function bodyText(response: Response, host: string): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > MAX_ANSWER_MIB * 1024 * 1024) {
+      await reader.cancel().catch(() => undefined);
+      throw new SourceFormatError(host, `more than ${MAX_ANSWER_MIB} MiB`);
+    }
+    text += decoder.decode(value, { stream: true });
+  }
 }
 
 function isRedirect(status: number): boolean {
