@@ -1,5 +1,5 @@
 import type { Id } from "../_generated/dataModel";
-import { callOutbound } from "../outbound/call";
+import { callOutbound, OutboundTimeoutError } from "../outbound/call";
 import { dataUrlBytes } from "../uploads/limits";
 import { MODEL_IDS } from "./billing";
 import { errorForLog } from "./turnErrors";
@@ -92,9 +92,11 @@ export function bytesToBase64(bytes: Uint8Array): string {
 export async function resolveImageReferences({
   storage,
   references,
+  abortSignal,
 }: {
   storage: ImageReferenceStorage;
   references: readonly ImageReferenceSource[];
+  abortSignal?: AbortSignal;
 }): Promise<ImageInputReference[]> {
   const resolved: ImageInputReference[] = [];
   let totalBytes = 0;
@@ -115,7 +117,7 @@ export async function resolveImageReferences({
       continue;
     }
 
-    const blob = await readReferenceBlob(storage, reference);
+    const blob = await readReferenceBlob(storage, reference, abortSignal);
     checkReferenceSize(reference.name, blob.size);
     totalBytes += blob.size;
     if (totalBytes > MAX_TOTAL_REFERENCE_BYTES) {
@@ -146,6 +148,7 @@ function checkReferenceSize(name: string, bytes: number): void {
 async function readReferenceBlob(
   storage: ImageReferenceStorage,
   reference: ImageReferenceSource,
+  abortSignal: AbortSignal | undefined,
 ): Promise<Blob> {
   if (reference.storageId) {
     const blob = await storage.get(reference.storageId);
@@ -174,33 +177,38 @@ async function readReferenceBlob(
       console.warn("image_reference_url_refused");
       throw unavailable;
     }
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(REFERENCE_TIMEOUT_MS),
-      });
-    } catch {
-      console.warn("image_reference_fetch_failed", { host: url.hostname });
-      throw unavailable;
-    }
-    if (!response.ok) {
-      console.warn("image_reference_fetch_status", { host: url.hostname, status: response.status });
-      await response.body?.cancel().catch(() => {});
-      throw unavailable;
-    }
-    let bytes: Uint8Array;
-    try {
-      bytes = await readBytesCapped(response, MAX_REFERENCE_BYTES);
-    } catch (error) {
-      if (error instanceof ResponseTooLargeError) {
-        throw new ImageReferenceError(`reference image "${reference.name}" is too large to send`);
-      }
-      throw unavailable;
-    }
-    const declared = response.headers.get("content-type") ?? "";
-    const type = declared.startsWith("image/") ? declared : (reference.type ?? "");
-    return new Blob([bytes as BlobPart], { type });
+    return await callOutbound(
+      "Reference image",
+      async (signal) => {
+        let response: Response;
+        try {
+          response = await fetch(url, { redirect: "manual", signal });
+        } catch {
+          console.warn("image_reference_fetch_failed", { host: url.hostname });
+          throw unavailable;
+        }
+        if (!response.ok) {
+          console.warn("image_reference_fetch_status", { host: url.hostname, status: response.status });
+          await response.body?.cancel().catch(() => {});
+          throw unavailable;
+        }
+        let bytes: Uint8Array;
+        try {
+          bytes = await readBytesCapped(response, MAX_REFERENCE_BYTES);
+        } catch (error) {
+          if (error instanceof ResponseTooLargeError) {
+            throw new ImageReferenceError(`reference image "${reference.name}" is too large to send`);
+          }
+          throw unavailable;
+        }
+        const declared = response.headers.get("content-type") ?? "";
+        const type = declared.startsWith("image/") ? declared : (reference.type ?? "");
+        return new Blob([bytes as BlobPart], { type });
+      },
+      { timeoutMs: REFERENCE_TIMEOUT_MS, signal: abortSignal },
+    ).catch((error: unknown) => {
+      throw error instanceof OutboundTimeoutError ? unavailable : error;
+    });
   }
 
   throw new ImageReferenceError(
