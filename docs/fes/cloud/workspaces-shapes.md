@@ -92,7 +92,7 @@ Shared files with another owner: `packages/backend/vitest.config.ts` and every `
 | Where | What it adds |
 |---|---|
 | `membership/validators.ts` | `brand` and `personal` in `workspaceKindValidator`; `requestableWorkspaceKindValidator` |
-| `membership/tables.ts` | optional `workspaces.updatedAt` and `accessRequests.workspaceKind` |
+| `membership/tables.ts` | optional `workspaces.updatedAt` and `accessRequests.workspaceKind`; optional `clerkUsers.eventTimestamp`, asked for by clerk-sessions (FESA-54) to order two Clerk events that carry the same `updated_at` |
 | `workspaceModules/tables.ts` | `moduleKeyValidator`; optional `agents` and `integrations` |
 | `modulePreferences/tables.ts` | the same two optional fields |
 | `guests/tables.ts`, `guests/validators.ts` | `threadGuests`, as email-guests wrote it |

@@ -90,6 +90,10 @@ export const membershipTables = {
     name: v.optional(v.string()),
     deleted: v.optional(v.boolean()),
     eventAt: v.number(),
+    // The Clerk event's own top-level `timestamp`. Breaks ties between two
+    // events with the same `updated_at`, which Clerk doesn't bump on every
+    // change.
+    eventTimestamp: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_subject", ["subject"]),
 
