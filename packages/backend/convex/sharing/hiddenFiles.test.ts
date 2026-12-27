@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { sharedWords } from "./hiddenFiles";
 
 /* Photos and files sent with a question stay private when a chat is shared. The
    share page, a continued chat and the model are only told that each was there. */
@@ -24,7 +25,7 @@ function setup() {
 }
 type T = ReturnType<typeof setup>;
 
-/** Gus sends only a photo, then a question with a file, and shares the chat. */
+/** Gus sends only a photo, a question with a file, and a form with both. Then he shares the chat. */
 async function sharedChat(t: T) {
   const { threadId, storageId } = await t.run(async (ctx) => {
     const threadId = await ctx.db.insert("threads", { userId: "gus", title: "Nameplate", createdAt: 1, updatedAt: 1 });
@@ -43,10 +44,28 @@ async function sharedChat(t: T) {
       attachments: [{ id: "att_2", name: "invoice-4471.pdf", size: 7702, type: "application/pdf", text: "Paid by Gus Hale" }],
     });
     await say(4, { role: "assistant", content: "Yes, until June.", status: "complete" });
+    await say(5, {
+      role: "user",
+      content: "Where is it: On the roof (north side)\nRating plate: (attached: plate (2).png, receipt-88.csv)",
+      attachments: [
+        { id: "att_3", name: "plate (2).png", size: 5120, type: "image/png", storageId },
+        { id: "att_4", name: "receipt-88.csv", size: 640, type: "text/csv", text: "Gasket, 45.00" },
+      ],
+    });
+    await say(6, {
+      role: "assistant",
+      content: "Here is a sketch of it.",
+      attachments: [{ id: "att_5", name: "sketch.webp", size: 90, type: "image/webp", url: "https://files.example/sketch" }],
+      status: "complete",
+    });
     return { threadId, storageId };
   });
   const { shareId } = await t.withIdentity(as("gus")).mutation(api.threads.shareThread, { threadId });
-  const details = [storageId, "att_1", "nameplate.jpg", "jpeg", "48213", "att_2", "invoice", "pdf", "7702", "Paid by"];
+  // No sizes here: a row's timestamp can hold the same digits. SHOWN covers them.
+  const details = [
+    ...[storageId, "att_1", "nameplate.jpg", "jpeg", "att_2", "invoice", "pdf", "Paid by"],
+    ...["att_3", "plate (2)", "png", "att_4", "receipt", "csv", "Gasket", "att_5"],
+  ];
   return { shareId, details };
 }
 
@@ -69,6 +88,14 @@ const SHOWN = [
   { content: "That is a Model 5.", attachments: [] },
   { content: "Is it still under warranty?", attachments: [{ id: "hidden-1", name: "File", type: "", ...HIDDEN }] },
   { content: "Yes, until June.", attachments: [] },
+  {
+    content: "Where is it: On the roof (north side)\nRating plate: (attached)",
+    attachments: [
+      { id: "hidden-1", name: "Photo", type: "image/*", ...HIDDEN },
+      { id: "hidden-2", name: "File", type: "", ...HIDDEN },
+    ],
+  },
+  { content: "Here is a sketch of it.", attachments: [] },
 ];
 const said = (messages: Pick<Doc<"messages">, "content" | "attachments">[]) =>
   messages.map(({ content, attachments = [] }) => ({ content, attachments }));
@@ -117,6 +144,13 @@ test("a continued chat says the same, and so does one continued from that", asyn
   for (const detail of details) expect(JSON.stringify(copies)).not.toContain(detail);
 });
 
+test("a file's name is left out of an older copy too, and other words in brackets stay", () => {
+  const words = "Rating plate: (attached: plate.jpg)";
+  expect(sharedWords({ role: "user", content: words, fromSharedChat: true })).toBe("Rating plate: (attached)");
+  expect(sharedWords({ role: "user", content: words })).toBe(words);
+  expect(sharedWords({ role: "assistant", content: words, fromSharedChat: true })).toBe(words);
+});
+
 test("the model is told a photo or file was there", async () => {
   const t = setup();
   const { shareId } = await sharedChat(t);
@@ -131,6 +165,9 @@ test("the model is told a photo or file was there", async () => {
     "They wrote:\n[Attachment omitted: Photo. Hidden in shared chats]\n\nFES AI answered them:\nThat is a Model 5.",
   );
   expect(turn).toContain("They wrote:\nIs it still under warranty?\n[Attachment omitted: File. Hidden in shared chats]");
+  expect(turn).toContain(
+    "Rating plate: (attached)\n[Attachment omitted: Photo. Hidden in shared chats]\n[Attachment omitted: File. Hidden in shared chats]",
+  );
 });
 
 test("asking for a copied reply again sends its question, with what was there", async () => {

@@ -16,3 +16,25 @@ export function hiddenFiles({ role, attachments = [] }: Pick<Doc<"messages">, "r
     skippedReason: "Hidden in shared chats",
   }));
 }
+
+/**
+ * What a shared chat shows of a message's words. A form's answer names the
+ * files sent with it, such as "Plate: (attached: plate.jpg)" (serializeAnswers
+ * in apps/v2/lib/questions.ts), and those names are left out. A copy made
+ * before files had a label still has the names, but no attachments.
+ */
+export function sharedWords({
+  role,
+  content,
+  attachments,
+  fromSharedChat,
+}: Pick<Doc<"messages">, "role" | "content" | "attachments" | "fromSharedChat">): string {
+  if (role !== "user" || !(attachments?.length || fromSharedChat)) return content;
+  return content
+    .split("\n")
+    .map((line) => {
+      const names = line.endsWith(")") ? line.indexOf("(attached: ") : -1;
+      return names < 0 ? line : `${line.slice(0, names)}(attached)`;
+    })
+    .join("\n");
+}
