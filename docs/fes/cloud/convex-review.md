@@ -223,7 +223,7 @@ Fix for all five: paginate, or show that the list was cut.
 Memory and billing are off, so nobody hits these yet. They should be fixed before either is turned on.
 
 - **Memory sync covers only the newest 300 chats** (medium, read). `memoryIndex.ts` `collectThreadIdsSince` then moves its starting point past the older ones for good. A failed upload is skipped the same way. fes-ai#45 fixes two other memory problems, not these.
-- **Supermemory's old API shuts down on December 31, 2026.** About nine calls still use it. Memory can't be turned on after that until they move to v5.
+- **Supermemory's old API shuts down on December 31, 2026.** Eleven calls still use it, ten once fes-ai#45 merges. Memory can't be turned on after that until they move to v5.
 - **A retried charge can take more than the reply cost** (medium, read, `metering` holds the file). `inference/billing.ts` `deductUsageWithOverflow` splits the charge again on each try. Save the split before the first try.
 - **Charges are given up after about 4 h 40 min of failures** (low, read, `metering`), and nothing shows it.
 
