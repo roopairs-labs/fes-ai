@@ -2,6 +2,8 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { CaptureResult, PostHogConfig } from "posthog-js";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 /* What PostHog would receive. posthog-js needs a browser, so a stand-in
    records the config `init` was given and every explicit capture. Its
@@ -58,6 +60,7 @@ const posthogModule: string = "./posthog?with-token";
 const funnelModule: string = "./funnel?with-token";
 const { initializePostHog } = (await import(posthogModule)) as typeof import("./posthog");
 const { captureVisitorLanded } = (await import(funnelModule)) as typeof import("./funnel");
+const { TopicEvents, useTopicEvent } = await import("./topic-events");
 
 initializePostHog();
 const beforeSend = config?.before_send as (e: CaptureResult | null) => CaptureResult | null;
@@ -80,6 +83,11 @@ describe("PostHog setup", () => {
 
   test("asks for no feature flags, because that request skips the scrubber", () => {
     expect(config?.advanced_disable_feature_flags).toBe(true);
+  });
+
+  test("sends the events the app names, and nothing about what was clicked", () => {
+    expect(config?.autocapture).toBe(false);
+    expect(config?.capture_dead_clicks).toBe(false);
   });
 });
 
@@ -177,5 +185,30 @@ describe("the explicit landing event", () => {
         },
       },
     ]);
+  });
+});
+
+describe("which integration came up in a chat", () => {
+  function Card() {
+    const captureTopic = useTopicEvent();
+    captureTopic("integration_suggestion_shown", { integrations: ["QuickBooks"], query: "compressor invoices" });
+    captureTopic("integration_suggestion_clicked", { integration: "QuickBooks" });
+    return null;
+  }
+  const card = createElement(Card);
+  const inChat = (ordinary: boolean) => createElement(TopicEvents.Provider, { value: ordinary }, card);
+  function reported(page: ReturnType<typeof createElement>) {
+    captured.length = 0;
+    renderToStaticMarkup(page);
+    return captured.map(({ event }) => event);
+  }
+
+  test("is reported from an ordinary chat", () => {
+    expect(reported(inChat(true))).toEqual(["integration_suggestion_shown", "integration_suggestion_clicked"]);
+  });
+
+  test("isn't reported from an incognito chat, or from one that doesn't say what it is", () => {
+    expect(reported(inChat(false))).toEqual([]);
+    expect(reported(card)).toEqual([]);
   });
 });

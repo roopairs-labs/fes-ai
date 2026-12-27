@@ -618,9 +618,9 @@ export default defineSchema({
   // Auto-captured device context (IANA timezone + locale), one row per user.
   // Reported silently by the client on load — the user is never asked — and
   // used to tell the model the user's local time and approximate whereabouts.
-  // Precise coordinates are only ever filled in when the browser geolocation
-  // permission is already granted (read silently) or the user explicitly opts
-  // in via the weather widget; otherwise location stays timezone-coarse.
+  // Precise coordinates are only ever filled in when the user presses the
+  // location button on a weather card; otherwise location stays
+  // timezone-coarse. They are dropped when the device changes timezone.
   userContext: defineTable({
     userId: v.string(),
     timeZone: v.string(),
