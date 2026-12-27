@@ -38,6 +38,7 @@ import {
   skillMentionValidator,
 } from "./validators";
 import { mutationGeneric, queryGeneric } from "./membership/guard";
+import { deleteOnceReplaced } from "./replacedStreams";
 import {
   canUseThread,
   decideThreadAccess,
@@ -992,6 +993,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         heartbeatAt: now,
         updatedAt: now,
       });
+      await deleteOnceReplaced(ctx, existingAssistant);
 
       await scheduleAssistantTurn(ctx, {
         streamId,
@@ -1073,6 +1075,7 @@ export const resetAssistantMessage = mutationGeneric({
       heartbeatAt: now,
       updatedAt: now,
     });
+    await deleteOnceReplaced(ctx, message);
 
     await ctx.db.patch(threadId, {
       updatedAt: now,
