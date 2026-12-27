@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { teamErrorText, type AccessMe, type GateState } from "@/lib/team-access";
 import { cn } from "@/lib/utils";
+import { InviteEnded } from "./invite-ended";
 import { OfflineNote } from "./offline-note";
 
 /* The private beta's front door. Signed-out visitors get a landing page
@@ -268,16 +269,19 @@ export function RequestAccessForm({
   );
 }
 
-/** The request-access face: the form, the pending note once sent, or the
- *  answer when it was no. */
+/** The request-access face: the form, the pending note once sent, the answer
+ *  when it was no, or word that the invite they got no longer works. */
 export function RequestAccessScreen({
   me,
   onSubmit,
+  onAskAgain,
   defaultName,
   offline,
 }: {
   me: AccessMe;
   onSubmit: (args: ReturnType<typeof accessRequestArgs>) => Promise<void>;
+  /** Asks for another invite, with what they told us before. */
+  onAskAgain: () => Promise<unknown>;
   defaultName?: string;
   offline?: boolean;
 }) {
@@ -291,6 +295,17 @@ export function RequestAccessScreen({
     return <RequestRefused onAskAgain={() => setAskingAgain(request.createdAt)} />;
   }
   if (request?.status === "pending") return <RequestAccessPending takesFocus={sent} />;
+  if (request?.status === "invite_ended") {
+    return (
+      <InviteEnded
+        offline={offline}
+        onAskAgain={() => {
+          setSent(true);
+          return onAskAgain();
+        }}
+      />
+    );
+  }
   return (
     <RequestAccessForm
       onSubmit={(args) => {

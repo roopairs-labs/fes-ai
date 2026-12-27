@@ -1,3 +1,5 @@
+import { readTextCapped } from "../inference/urlSafety";
+
 // A small typed client for Composio's REST v3.1 (https://docs.composio.dev/reference.md).
 // Plain fetch instead of @composio/core: it runs in Convex's default runtime,
 // keeps the bundle small, and tests swap `fetch` for a fake. Every response is
@@ -262,9 +264,11 @@ export function createComposioClient(
             : {}),
         },
         body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+        // Our key goes to Composio only.
+        redirect: "manual",
         signal,
       });
-      text = await res.text();
+      text = await readTextCapped(res);
     } catch (error) {
       throw signal.aborted ? new Error("Composio didn't answer in time.") : error;
     }

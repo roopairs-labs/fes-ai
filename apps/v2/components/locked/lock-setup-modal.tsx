@@ -204,8 +204,9 @@ export function LockSetupModal({
 
           <div className="mt-5 rounded-xl bg-well px-3.5 py-3 text-left shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]">
             <p className="text-[12px]/[1.5] text-muted-foreground">
-              A locked chat has no search, tools, documents, images, or memory.
-              You cannot share it. Replies stop if you close this tab.
+              A locked chat has no search, tools, documents, images, voice
+              input, or memory. You cannot share it. Replies stop if you close
+              this tab.
             </p>
           </div>
 

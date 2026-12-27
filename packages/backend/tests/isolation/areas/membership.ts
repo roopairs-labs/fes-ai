@@ -11,7 +11,7 @@ const DAY = 24 * 60 * 60 * 1000;
 /** Seats, invites and access requests. */
 export const membership = defineArea({
   files: [
-    "membership/access", "membership/admin", "membership/guard", "membership/inviteEmail", "membership/invites",
+    "membership/access", "membership/admin", "membership/approvals", "membership/guard", "membership/inviteEmail", "membership/invites",
     "membership/members", "membership/workspaceSettings", "membership/accountEvents",
   ],
 
@@ -41,7 +41,12 @@ export const membership = defineArea({
       workspaceId: ownerless, userId: `night-cook-at-${tag}`, email: `night-cook@${tag}.test`, role: "member",
       status: "active", createdAt: NOW, updatedAt: NOW,
     });
-    return { invite, ownerInvite, usedInvite, waitingEmail, waitingInvite, accessRequest };
+    const approvedEmail = `approved@${tag}.test`;
+    const approvedRequest = await ctx.db.insert("accessRequests", {
+      email: approvedEmail, name: `${tag} approved`, company, status: "invited", createdAt: NOW, decidedAt: NOW,
+    });
+    await add("approval", { email: approvedEmail, accessRequestId: approvedRequest });
+    return { invite, ownerInvite, usedInvite, waitingEmail, waitingInvite, accessRequest, approvedRequest };
   },
 
   cases: (on) => [
@@ -67,6 +72,22 @@ export const membership = defineArea({
       api.membership.access.decideRequest,
       (side) => ({ requestId: side.accessRequest, decision: "approve" }),
       { when: "into a new workspace", as: "platformAdmin", platformAdminMay: CONSOLE },
+    ),
+    on.query(api.membership.approvals.list, () => ({}), { as: "platformAdmin", platformAdminMay: CONSOLE }),
+    on.mutation(
+      api.membership.approvals.resend,
+      (side) => ({ requestId: side.approvedRequest }),
+      { as: "platformAdmin", platformAdminMay: CONSOLE },
+    ),
+    on.mutation(
+      api.membership.approvals.copyLink,
+      (side) => ({ requestId: side.approvedRequest }),
+      { as: "platformAdmin", platformAdminMay: CONSOLE },
+    ),
+    on.mutation(
+      api.membership.approvals.cancel,
+      (side) => ({ requestId: side.approvedRequest }),
+      { as: "platformAdmin", platformAdminMay: CONSOLE },
     ),
     on.query(api.membership.admin.listWorkspaces, () => ({}), { as: "platformAdmin", platformAdminMay: CONSOLE }),
     on.query(
@@ -122,6 +143,7 @@ export const membership = defineArea({
     "membership/members:bootstrapOwner": "Internal. It seats people on the platform admin list, in the platform workspace only.",
     "membership/accountEvents:appointOwner": "Internal. An operator runs it by hand, and it refuses while the workspace has an owner.",
     "membership/access:requestAccess": "Names no workspace. It files a request under the caller's own verified email.",
+    "membership/access:askAgain": "Names no workspace. It reopens the caller's own request.",
     "membership/invites:preview": "Made for people outside the workspace: whoever holds the link sees what it is for.",
     "membership/invites:accept": "Made for people outside the workspace. inviteLinks.test.ts shows it never moves anyone between two.",
   },

@@ -36,10 +36,13 @@ function LandingWithAuth() {
   );
 }
 
-/** The quiet way to the request they sent, or to the form. */
-function wayToRequest(request: AccessMe["pendingRequest"]): string {
-  const sent = request?.status === "pending" || request?.status === "denied";
-  return sent ? "See your access request" : "Request access instead";
+const SENT = ["pending", "denied", "invite_ended"];
+
+/** The quiet way to the request they sent, or to the form. There is none once
+ *  we answered with an invite: that's one of the invites they see. */
+function wayToRequest(request: AccessMe["pendingRequest"]): string | null {
+  if (request?.status === "invited") return null;
+  return request && SENT.includes(request.status) ? "See your access request" : "Request access instead";
 }
 
 /** The way back from there, if there is something to go back to. */
@@ -53,6 +56,7 @@ function wayBack(invites: number, endedSeat: AccessMe["endedSeat"]): string | nu
  *  so the button to the form and back stays where it is and keeps the focus. */
 function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
   const requestAccess = useMutation(teamApi.requestAccess);
+  const askAgain = useMutation(teamApi.askAgain);
   const accept = useMutation(teamApi.acceptInvite);
   const { user } = useUser();
   const offline = useOfflineHint();
@@ -64,9 +68,11 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
   const [passed, setPassed] = useState<{ on: "invites" | "ended"; from: string } | null>(null);
   const invites = me.invites ?? [];
   const { endedSeat } = me;
-  const face = invites.length > 0 && passed?.on !== "invites" ? "invites" : endedSeat && !passed ? "ended" : "request";
   /* A request decided before they had that seat is an old story. */
   const request = endedSeat && me.pendingRequest?.status !== "pending" ? null : me.pendingRequest;
+  /* Our yes comes as an invite, so it shows even to someone who passed on another. */
+  const passing = passed?.on === "invites" && request?.status !== "invited";
+  const face = invites.length > 0 && !passing ? "invites" : endedSeat && !passed ? "ended" : "request";
   const otherWay = face === "request" ? wayBack(invites.length, endedSeat) : wayToRequest(request);
 
   const switchFace = () => {
@@ -102,6 +108,7 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
           onSubmit={async (args) => {
             await requestAccess(args);
           }}
+          onAskAgain={() => askAgain({})}
           offline={offline}
         />
       )}

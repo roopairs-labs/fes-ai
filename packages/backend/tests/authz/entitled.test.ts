@@ -57,6 +57,7 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
     "connectors/overview:overview",
   ],
   "reached in convex/connectors/pastedKey.test.ts": ["connectors/finish:finishConnection"],
+  "reached in convex/membership/approvals.test.ts": ["membership/access:askAgain"],
   "reached in convex/membership/customServerSignIn.test.ts": ["mcpOAuthFlow:finishOAuth"],
   "reached in convex/membership/integrationInstall.test.ts": ["integrationStore:install"],
   "reached in convex/membership/membership.test.ts": ["membership/invites:accept", "membership/invites:preview"],

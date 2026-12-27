@@ -726,3 +726,27 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-44 (fes-ai#436): When a session runs out, the address stays. Someone else who signs in on a page with a chat's address sees "Chat not found" and "Start a new chat".
 - 2026-12-27 FESA-44 (fes-ai#436): When our server can't be reached, a log-out ends on the loading screen, and some seconds later on "Couldn't check your access". The front page comes by itself once our server is back. The old page still had our server's last answer in memory, and a new page has to ask first, like any page load.
 - 2026-12-27 FESA-44 (fes-ai#436): What stays is a list, in lib/last-person.ts. A new setting that should survive a log-out needs a line there.
+- 2026-12-27 FESA-35 (fes-ai#446): A hyphen, as in replies. It never changes what a sentence says, and "8 AM - 5 PM" is still a range.
+- 2026-12-27 FESA-35 (fes-ai#446): A document someone asks to have copied word for word loses its em dashes too, as a reply already does. Telling the two apart would need a guess.
+- 2026-12-27 FESA-35 (fes-ai#455): Only lines that disagree or promise too much. I didn't reword anything for style.
+- 2026-12-27 FESA-35 (fes-ai#455): "Hours when they're on file" and not "no hours". The side by side comparison can have them, and the cards will too once the directory sends them.
+- 2026-12-27 FESA-35 (fes-ai#455): The tool texts stay as they are, except the line that comes with a list of companies (`fes/summary.ts`), which made the same promise about hours.
+- 2026-12-27 FESA-35 (fes-ai#454): The plug is named too. It sits behind or beside the machine, like the disconnect.
+- 2026-12-27 FESA-35 (fes-ai#454): Into integration, not straight to main. It's a wording fix, so it can go with the next release.
+- 2026-12-27 FESA-39 (fes-ai#453): Only on touch screens. The same measurement also changes when someone zooms in with two fingers on a laptop, and nothing on a computer uses it today.
+- 2026-12-27 FESA-44 (fes-ai#452): After 5 seconds the log-out goes on, even if our server hasn't answered. People see the loading screen until then. Being signed out matters more than a message our server can't take, so one that hasn't arrived by then is lost.
+- 2026-12-27 FESA-44 (fes-ai#452): `lib/convex-answers.ts` is new and used twice. components/convex-connection.tsx already waited like this before it closes an old connection.
+- 2026-12-27 FESA-28 (fes-ai#451): The lock screen says so too, because that's where people decide whether to lock a chat.
+- 2026-12-27 FESA-28 (fes-ai#451): People who want to talk can use an ordinary or an incognito chat.
+- 2026-12-27 FESA-20 (fes-ai#450): The limits sit a little under what a job can hold. Right at the edge it's down to luck: 19 MiB of web pages with curly quotes got through 2 times out of 5.
+- 2026-12-27 FESA-20 (fes-ai#450): An email the service accepted still counts as sent, and a key it accepted still counts as valid, even when the rest of the answer is too long.
+- 2026-12-27 FESA-20 (fes-ai#450): Weather isn't asked a second time after an answer that is too long.
+- 2026-12-27 FESA-20 (fes-ai#450): `readJsonCapped` now throws on text that isn't JSON, like `response.json()`. Nothing used it before.
+- 2026-12-27 FESA-39 (fes-ai#449): Not Base UI's `focusableWhenDisabled`. While a button is off, it stops every key except Tab. Escape then no longer leaves Settings from a button that has just turned off. One of the new tests covers that.
+- 2026-12-27 FESA-39 (fes-ai#449): A button that has been on stays reachable with Tab while it's off. Making it unreachable is what takes the focus away.
+- 2026-12-27 FESA-36 (fes-ai#443): A half-written request belongs to one company and one search. With one per company, an old draft would win over a new search, and the form would show the wrong brand and ZIP.
+- 2026-12-27 FESA-55 (fes-ai#432): Cancelling puts the request back in line, so our staff can approve or deny it again. FESA-19 suggested leaving it as approved with a note that the invite is over. Then the person would wait for an answer that nobody is asked to give.
+- 2026-12-27 FESA-55 (fes-ai#432): When a workspace's own admin cancels the invite or sends it again as theirs, it leaves our staff's list. If it was cancelled, the person can ask again.
+- 2026-12-27 FESA-55 (fes-ai#432): Approving someone again reuses the company the first approval made, as long as nobody has joined it. Once someone else is invited there, another name means another company, with a workspace of its own.
+- 2026-12-27 FESA-55 (fes-ai#432): Only our own staff approve, as today.
+- 2026-12-27 FESA-55 (fes-ai#432): Once this has been used, production can't go back past release 38, which is the first that knows these invites.

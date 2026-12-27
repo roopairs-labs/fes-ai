@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { buildSystemPrompt, PERSONALITY_SYSTEM_INSTRUCTION } from "../convex/prompts";
+import { buildLockedSystemPrompt, buildSystemPrompt, PERSONALITY_SYSTEM_INSTRUCTION } from "../convex/prompts";
 
 const EM_DASH = "\u2014";
 
@@ -43,6 +43,49 @@ test("after FES cards, the prompt asks for a short pick instead of a recap", () 
   expect(prompt).toMatch(/cards already show[^.]*phone[^.]*hours/i);
   expect(prompt).toMatch(/pick the best 1 to 3/i);
   expect(prompt).toMatch(/next step/i);
+});
+
+/* Two lines that disagree leave a small model to pick one. These pairs did. */
+test("no line in the prompt argues with another one, or with the tool it names", () => {
+  const prompt = buildSystemPrompt({
+    search: false,
+    webEnabled: true,
+    now: 0,
+    mcpIntegrations: [{ name: "Notes" }],
+    skills: [{ name: "Fryer not heating" }],
+    threadDocuments: [{ id: "d1", title: "Plan", content: "Wipe the hood." }],
+  });
+
+  // The app store is searched first and shows a card only on the second call.
+  expect(prompt).not.toMatch(/`suggestIntegrations` once/);
+  expect(prompt).toMatch(/`suggestIntegrations`[^.]*, then call it again with the `integrationId`/);
+
+  // A live chart still gets the numbers, as the chart rules say.
+  expect(prompt).toContain("still write the numbers you already have into the chart");
+  expect(prompt).toMatch(/A live chart still gets the numbers you fetched/);
+  expect(prompt).not.toMatch(/instead of pasting values/);
+
+  // Documents, playbooks and searches have links to give that the record of past tools doesn't.
+  expect(prompt).toContain("share public links when asked");
+  expect(prompt).toMatch(/Never give the user a link, id, or file URL that is not written verbatim in this chat, a tool's result or these instructions\./);
+
+  // Someone who smells gas doesn't wait for a playbook. A warm walk-in gets its checks, so it still does.
+  expect(prompt).toMatch(
+    /load the matching playbook first\. When an emergency safety rule applies, other than warm refrigeration, write that reply right away and load nothing first\./,
+  );
+  expect(prompt).toContain("The one exception is refrigeration running warm, once the food is taken care of.");
+
+  // With web search off, the directory, the stores and a shared link still work.
+  expect(prompt).toMatch(/Web search is off\.[^.]*\. Your other tools still work, so use them first\. If none of them has the current or sourced information that's needed, suggest enabling search/);
+
+  // Cards say "Hours not confirmed" when the directory has none, which is often.
+  expect(prompt).toMatch(/cards already show[^.]*phone, Listed by and coverage, and its hours when they're on file\./);
+});
+
+test("a locked chat says who can look things up, and doesn't ask for a ZIP it can't use", () => {
+  expect(buildLockedSystemPrompt()).toMatch(
+    /Finding a Service Company, a part or a price takes a lookup: say that a chat that isn't locked can do it, and don't ask for a ZIP first\./,
+  );
 });
 
 test("the persona is an AI FM for restaurant operators: short, safe, honest", () => {

@@ -1,3 +1,4 @@
+import { readTextCapped } from "./inference/urlSafety";
 import { AccessEndedError } from "./membership/accessGate";
 
 const SUPERMEMORY_API_BASE = "https://api.supermemory.ai";
@@ -143,7 +144,7 @@ export async function supermemoryRequest<T>({
   });
 
   if (!response.ok) {
-    const detail = await response.text().catch(() => "");
+    const detail = await readTextCapped(response).catch(() => "");
     throw new Error(
       `Supermemory ${path} failed with ${response.status}${
         detail ? `: ${detail.slice(0, 240)}` : ""
@@ -154,7 +155,7 @@ export async function supermemoryRequest<T>({
   if (response.status === 204) {
     return null as T;
   }
-  const text = await response.text();
+  const text = await readTextCapped(response);
   return (text ? JSON.parse(text) : null) as T;
 }
 

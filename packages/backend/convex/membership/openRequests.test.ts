@@ -6,6 +6,7 @@ import { api, internal } from "../_generated/api";
 import schema from "../schema";
 import { activateSeat } from "./guard";
 import { hashInviteToken, newInviteToken } from "./invites";
+import { takeOffer } from "./invites.fixtures";
 
 /* Someone who has asked for beta access and then joins by invite isn't waiting
    any more, so their request closes when they get the seat. */
@@ -155,6 +156,7 @@ test("letting them in through one request closes the other one they had open", a
     ];
   });
   await staff.mutation(decideRequest, { requestId: newer, decision: "approve" });
+  await takeOffer(t, "sam");
 
   expect(await t.run((ctx) => Promise.all([ctx.db.get(older), ctx.db.get(newer)]))).toMatchObject([
     { status: "approved", decidedAt: expect.any(Number) },

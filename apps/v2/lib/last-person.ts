@@ -48,11 +48,12 @@ export function forgetSaved(): void {
 
 /** Clerk has said who is signed in, if anyone. Empties what somebody else saved
  *  here and remembers this person instead. What a visitor saved stays: before
- *  them there was nobody. */
-export function forgetLastPerson(userId: string | null): void {
+ *  them there was nobody. A page that hears late that `left` is gone leaves the
+ *  name of whoever came next. */
+export function forgetLastPerson(userId: string | null, left: string | null = null): void {
   try {
     const last = localStorage.getItem(LAST_PERSON);
-    if (last === userId) return;
+    if (last === userId || (left && last !== left)) return;
     if (last) forgetSaved();
     if (userId) localStorage.setItem(LAST_PERSON, userId);
     else localStorage.removeItem(LAST_PERSON);
