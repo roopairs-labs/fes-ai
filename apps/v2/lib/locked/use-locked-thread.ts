@@ -214,6 +214,7 @@ function toWireMessages(messages: ChatMessage[], keepLast: boolean): LockedTurnR
     .map((message) => ({
       role: message.role,
       content: message.content,
+      ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
     }));
 }
 
