@@ -58,6 +58,7 @@ import {
 } from "@/lib/questions";
 import { useMentionableSkills } from "@/lib/skills-data";
 import { useAttachments } from "@/lib/use-attachments";
+import { useFreeTier } from "@/lib/use-free-tier";
 import { useVoiceInput, useVoiceInputSupported } from "@/lib/use-voice-input";
 import { useView } from "@/lib/view";
 import { AttachMenu } from "./attach-menu";
@@ -412,6 +413,7 @@ export function Composer({
     owner: question?.key,
   });
   const { isPaid, locked } = useModelAccess();
+  const freeTier = useFreeTier(isPaid);
   const allModels = useComposerModels();
   /* A locked chat can only be served by a model that keeps nothing, and
      which those are is the server's answer, not a list held here. Those are
@@ -710,7 +712,7 @@ export function Composer({
   const commandContext = useMemo<CommandMenuContext>(
     () => ({
       // The palette shows (and checks) the model that will actually run.
-      model: sendModel ?? model,
+      model: freeTier?.modelKey ?? sendModel ?? model,
       setModel: onModelChange,
       searchAvailable,
       searchOn,
@@ -721,6 +723,7 @@ export function Composer({
       favorites,
       isPaid,
       locked,
+      onFreeTier: freeTier !== null,
       integrations,
       skills: mentionableSkills,
       images: imageTags,
@@ -732,6 +735,7 @@ export function Composer({
       onRelock,
     }),
     [
+      freeTier,
       sendModel,
       onModelChange,
       searchAvailable,
