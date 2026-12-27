@@ -439,6 +439,21 @@ describe("completeOAuth (sign-in callback)", () => {
     expect(await t.run((ctx) => ctx.db.get(flowId))).toBeNull();
   });
 
+  test("a flow that belongs to another server stores nothing", async () => {
+    const t = setup();
+    const { serverId } = await seed(t, await encryptSecret("refresh-1"));
+    const other = await seed(t, await encryptSecret("refresh-2"));
+    const flowId = await openFlow(t, other.serverId);
+    const before = await t.run((ctx) => ctx.db.get(serverId));
+    const result = await t.mutation(internal.mcpOAuthFlow.completeOAuth, {
+      flowId,
+      serverId,
+      accessTokenCipher: "access-new",
+    });
+    expect(result).toBe("stale");
+    expect(await t.run((ctx) => ctx.db.get(serverId))).toEqual(before);
+  });
+
   test("a callback whose flow a newer Connect replaced stores nothing", async () => {
     const t = setup();
     const { serverId } = await seed(t, await encryptSecret("refresh-1"));
