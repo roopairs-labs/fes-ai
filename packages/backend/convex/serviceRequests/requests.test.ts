@@ -206,6 +206,18 @@ for (const mode of ["public", "invite_only"] as const) {
       ).rejects.toThrow(/at most 120/);
     });
 
+    test("a company listed by many manufacturers is recorded, and a retried Submit finds the same row", async () => {
+      const t = convexTest(schema, modules);
+      const { acme } = await seed(t);
+      const alice = t.withIdentity(who("alice"));
+      const sent = form(acme);
+      const company = { ...sent.company, sourceLabel: `Listed by ${"Hobart, ".repeat(80)}True` };
+      const id = await alice.mutation(api.serviceRequests.requests.create, { ...sent, company });
+      expect(await alice.mutation(api.serviceRequests.requests.create, { ...sent, company })).toBe(id);
+      const row = await alice.query(api.serviceRequests.requests.get, { id });
+      expect(row?.company.sourceLabel).toMatch(/^Listed by Hobart, .*Hobart…$/);
+    });
+
     test("another workspace can't read, list or change it", async () => {
       const t = convexTest(schema, modules);
       const { acme } = await seed(t);

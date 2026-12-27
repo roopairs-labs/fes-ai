@@ -56,6 +56,7 @@ describe("fetchUrl", () => {
     const reported: unknown[] = [];
     const tool = createWebFetchTool({
       apiKey: "test-key",
+      links: async () => ["https://example.com/a", "https://example.com/b"],
       onFetch: async (result) => {
         reported.push(result);
       },

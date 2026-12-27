@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import { CHAT_MODELS, isCustomModelKey } from "@/lib/models";
 import { showToast } from "@/lib/toasts";
+import { useHasSeat, useMemberQueryResult } from "@/lib/use-member-query";
 
 /* Which models the user pinned into the compact picker. The preset tiers
    start favorited; admin catalog models start unpinned (they live in the
@@ -22,6 +23,9 @@ const CHANGE_EVENT = "whirl:model-favorites";
 
 const DEFAULT_KEYS = CHAT_MODELS.map((model) => model.key as string);
 const DEFAULT_SET: ReadonlySet<string> = new Set(DEFAULT_KEYS);
+
+const NOT_SYNCED =
+  "Couldn't sync that favorite. It'll stay on this device for now.";
 
 /* Tier keys are pruned against the static lineup; catalog keys (slugs,
    always with a "/") are kept as-is — the catalog arrives async, so pruning
@@ -89,10 +93,11 @@ let migrationPushed = false;
 export function useModelFavorites() {
   const favorites = useSyncExternalStore(subscribe, snapshot, () => DEFAULT_SET);
 
-  const { isAuthenticated } = useConvexAuth();
-  const server = useQuery(
+  const hasSeat = useHasSeat();
+  const { data: server, failed } = useMemberQueryResult(
     api.modelFavorites.get,
-    isAuthenticated ? {} : "skip",
+    {},
+    "favorite models",
   );
   const save = useMutation(api.modelFavorites.save);
   // Saves in flight — the server echoing an older list mid-toggle must not
@@ -122,14 +127,16 @@ export function useModelFavorites() {
     if (next.has(key)) next.delete(key);
     else next.add(key);
     setLocal(next);
-    if (!isAuthenticated) return;
+    if (!hasSeat) return;
+    /* The saved stars never loaded, so this device may be showing the
+       defaults: saving would replace the real list with them. */
+    if (failed) {
+      showToast(NOT_SYNCED);
+      return;
+    }
     inFlight.current++;
     save({ keys: [...next] })
-      .catch(() =>
-        showToast(
-          "Couldn't sync that favorite. It'll stay on this device for now.",
-        ),
-      )
+      .catch(() => showToast(NOT_SYNCED))
       .finally(() => {
         inFlight.current--;
       });

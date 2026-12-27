@@ -324,3 +324,212 @@ describe("a summary only lands on the chat it was written from", () => {
     expect(thread?.compactionStatus).toBe("idle");
   });
 });
+
+describe("a summary covers only the turns it was written from", () => {
+  type Turn = { prompt: Id<"messages">; reply: Id<"messages"> };
+
+  /** A chat of short turns. The summary covers the first `covered` of them. */
+  async function summarizedChat(t: T, { turns, covered }: { turns: number; covered: number }) {
+    return await t.run(async (ctx) => {
+      const base = Date.now() - 60_000;
+      const threadId = await ctx.db.insert("threads", {
+        userId: "bob",
+        title: "Walk-in cooler",
+        titleStatus: "ready",
+        createdAt: base,
+        updatedAt: base,
+      });
+      const chat: Turn[] = [];
+      for (let turn = 1; turn <= turns; turn += 1) {
+        const at = base + turn * 1_000;
+        const row = { threadId, userId: "bob", createdAt: at, updatedAt: at };
+        chat.push({
+          prompt: await ctx.db.insert("messages", { ...row, role: "user", content: `prompt ${turn}` }),
+          reply: await ctx.db.insert("messages", {
+            ...row,
+            role: "assistant",
+            content: `reply ${turn}`,
+            status: "complete",
+            createdAt: at + 1,
+          }),
+        });
+      }
+      if (covered > 0) {
+        await ctx.db.insert("threadCompaction", { threadId, summary: `turns 1 to ${covered}` });
+        await ctx.db.patch(threadId, {
+          compactionBoundary: chat[covered - 1].reply,
+          compactionMarkers: [{ messageId: chat[covered - 1].reply, createdAt: base + 50_000 }],
+          compactionStatus: "ready",
+          compactionUpdatedAt: base + 50_000,
+        });
+      }
+      return { threadId, turns: chat };
+    });
+  }
+
+  /** What the model is sent for a turn. */
+  async function sentFor(t: T, streamId: string) {
+    const request = await t.query(internal.inference.getRequestForStream, { streamId, userId: "bob" });
+    return {
+      summary: request.compactionSummary,
+      messages: request.messages.map(({ role, content }) => `${role}: ${JSON.stringify(content)}`),
+    };
+  }
+
+  const retry = async (t: T, threadId: Id<"threads">, messageId: Id<"messages">) =>
+    (await t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, { threadId, messageId })).streamId!;
+
+  async function edit(t: T, threadId: Id<"threads">, messageId: Id<"messages">, content: string) {
+    const bob = t.withIdentity(BOB);
+    await bob.mutation(api.messages.updateUserMessage, { threadId, messageId, content });
+    return (await bob.mutation(api.messages.prepareAssistantRetryFromUser, { threadId, userMessageId: messageId })).streamId;
+  }
+
+  const finishReply = (t: T, reply: Id<"messages">, content: string) =>
+    t.run((ctx) => ctx.db.patch(reply, { content, status: "complete" }));
+
+  /** What the model is sent for a new message. */
+  async function sentNext(t: T, threadId: Id<"threads">) {
+    const { streamId } = await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { threadId, content: "and now?" });
+    return await sentFor(t, streamId);
+  }
+
+  test("a retried reply gets its question, and later turns get the new reply", async () => {
+    const t = setup();
+    const { threadId, turns } = await summarizedChat(t, { turns: 3, covered: 3 });
+    const streamId = await retry(t, threadId, turns[2].reply);
+    expect(await sentFor(t, streamId)).toEqual({ summary: "turns 1 to 3", messages: ['user: "prompt 3"'] });
+
+    await finishReply(t, turns[2].reply, "better reply 3");
+    expect((await sentNext(t, threadId)).messages).toEqual([
+      'user: "prompt 3"',
+      'assistant: "better reply 3"',
+      'user: "and now?"',
+    ]);
+  });
+
+  test("an edited prompt reaches the model, now and in later turns", async () => {
+    const t = setup();
+    const { threadId, turns } = await summarizedChat(t, { turns: 3, covered: 3 });
+    const streamId = await edit(t, threadId, turns[2].prompt, "edited prompt 3");
+    expect((await sentFor(t, streamId)).messages).toEqual(['user: "edited prompt 3"']);
+
+    await finishReply(t, turns[2].reply, "reply to the edit");
+    expect((await sentNext(t, threadId)).messages).toEqual([
+      'user: "edited prompt 3"',
+      'assistant: "reply to the edit"',
+      'user: "and now?"',
+    ]);
+  });
+
+  test("editing the first prompt leaves nothing of the summary", async () => {
+    const t = setup();
+    const { threadId, turns } = await summarizedChat(t, { turns: 2, covered: 2 });
+    const streamId = await edit(t, threadId, turns[0].prompt, "edited prompt 1");
+    expect(await sentFor(t, streamId)).toEqual({ summary: undefined, messages: ['user: "edited prompt 1"'] });
+    expect(await summaries(t)).toEqual([]);
+    expect(await shownStatus(t, threadId)).toBe("idle");
+  });
+
+  test('the "Earlier context compacted" line stays right below what the summary covers', async () => {
+    const t = setup();
+    const lines = async (threadId: Id<"threads">) =>
+      (await threadRow(t, threadId))?.compactionMarkers?.map((marker) => marker.messageId);
+    const long = await summarizedChat(t, { turns: 3, covered: 3 });
+    await retry(t, long.threadId, long.turns[2].reply);
+    expect(await lines(long.threadId)).toEqual([long.turns[1].reply]);
+
+    const short = await summarizedChat(t, { turns: 1, covered: 1 });
+    await retry(t, short.threadId, short.turns[0].reply);
+    expect(await lines(short.threadId)).toEqual([]);
+  });
+
+  test("a retry after the summarized part keeps the summary as it is", async () => {
+    const t = setup();
+    const { threadId, turns } = await summarizedChat(t, { turns: 3, covered: 2 });
+    const streamId = await retry(t, threadId, turns[2].reply);
+    expect(await sentFor(t, streamId)).toEqual({ summary: "turns 1 to 2", messages: ['user: "prompt 3"'] });
+    expect((await threadRow(t, threadId))?.compactionBoundary).toBe(turns[1].reply);
+  });
+
+  test("a retry while the summary is written keeps the old reply out", async () => {
+    const t = setup();
+    const threadId = await longChat(t);
+    const [, reply] = await messageRows(t, threadId);
+    const old = heldSummary();
+    const fetch = stubModel(old.answer);
+    await start(t, threadId);
+    await eventually(() => expect(fetch).toHaveBeenCalled());
+
+    await retry(t, threadId, reply._id);
+    old.release();
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionCost).toBeGreaterThan(0));
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await summaries(t)).toEqual([]);
+
+    await finishReply(t, reply._id, "The cooler is at 35F.");
+    expect((await sentNext(t, threadId)).messages).toContain('assistant: "The cooler is at 35F."');
+  });
+
+  test("a reply still being written stays out of the summary and reaches later turns", async () => {
+    const t = setup();
+    const threadId = await longChat(t);
+    const [, firstReply] = await messageRows(t, threadId);
+    const live = await t.run(async (ctx) => {
+      const now = Date.now();
+      const row = { threadId, userId: "bob", createdAt: now, updatedAt: now };
+      await ctx.db.insert("messages", { ...row, role: "user", content: "And the freezer?" });
+      return await ctx.db.insert("messages", {
+        ...row,
+        role: "assistant",
+        content: "",
+        status: "streaming",
+        createdAt: now + 1,
+      });
+    });
+    let request = "";
+    stubModel(async (init) => {
+      request ||= String(init?.body);
+      return summaryReply();
+    });
+    await start(t, threadId);
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready"));
+    expect(request).not.toContain("And the freezer?");
+    expect((await threadRow(t, threadId))?.compactionBoundary).toBe(firstReply._id);
+
+    await finishReply(t, live, "The freezer is at 0F.");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await sentNext(t, threadId)).messages).toEqual([
+      'user: "And the freezer?"',
+      'assistant: "The freezer is at 0F."',
+      'user: "and now?"',
+    ]);
+  });
+
+  test("what a failed reply says went wrong stays out of the summary", async () => {
+    const t = setup();
+    const threadId = await longChat(t);
+    const [, reply] = await messageRows(t, threadId);
+    await t.run((ctx) => ctx.db.patch(reply._id, { content: "The provider is overloaded.", status: "error" }));
+    let request = "";
+    stubModel(async (init) => {
+      request ||= String(init?.body);
+      return summaryReply();
+    });
+    await start(t, threadId);
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready"));
+    expect(request).toContain("walk-in cooler readings");
+    expect(request).not.toContain("The provider is overloaded.");
+  });
+
+  test("a chat whose only reply is still being written isn't summarized", async () => {
+    const t = setup();
+    const threadId = await longChat(t);
+    const [, reply] = await messageRows(t, threadId);
+    await t.run((ctx) => ctx.db.patch(reply._id, { content: "", status: "streaming" }));
+    const fetch = stubModel(async () => summaryReply());
+    await start(t, threadId);
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("idle"));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
