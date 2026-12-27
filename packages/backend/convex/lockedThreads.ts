@@ -365,8 +365,10 @@ export const lockThread = mutationGeneric({
       // The row still has to be drawable without the key.
       title: LOCKED_THREAD_TITLE,
       titleStatus: "ready",
-      // A public link would outlive the lock entirely.
+      // A public link or an audience would outlive the lock entirely.
       shareId: undefined,
+      audience: undefined,
+      teamId: undefined,
       // The summary is a plaintext retelling of the conversation.
       compactionBoundary: undefined,
       compactionMarkers: undefined,
