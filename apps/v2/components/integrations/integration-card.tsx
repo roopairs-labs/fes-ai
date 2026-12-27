@@ -107,6 +107,36 @@ function StatusText({ kind, text }: { kind: ConnectorStatusKind; text: string })
   );
 }
 
+/** One line of text that fades out and in as it changes, comes or goes. */
+function Fade({
+  show,
+  text,
+  className,
+  children,
+}: {
+  show: boolean;
+  text: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {show && (
+        <motion.div
+          key={text}
+          initial={{ opacity: 0, y: 2 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -2 }}
+          transition={{ duration: 0.13, ease: EASE_OUT }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
 export type CardActions = {
   connect: (item: IntegrationItem) => void;
   /** Sign in again, finish a sign-in, or replace keys. */
@@ -135,24 +165,8 @@ export function IntegrationCard({
   // A status that needs the person to do something brings its own button.
   const owed =
     line.kind === "pending" || line.kind === "needs_reconnect" || line.kind === "error";
+  const idle = line.kind === "idle";
   const wide = isWideStatus(line.kind);
-  const status = (
-    <AnimatePresence mode="wait" initial={false}>
-      <motion.div
-        key={line.text}
-        initial={{ opacity: 0, y: 2 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -2 }}
-        transition={{ duration: 0.13, ease: EASE_OUT }}
-      >
-        {line.kind === "idle" ? (
-          <p className="text-[12.5px]/[17px] text-muted-foreground">{line.text}</p>
-        ) : (
-          <StatusText {...line} />
-        )}
-      </motion.div>
-    </AnimatePresence>
-  );
 
   return (
     <article className="flex h-full flex-wrap content-start items-start gap-x-3 gap-y-2.5 rounded-xl border border-border bg-surface p-3.5">
@@ -162,12 +176,12 @@ export function IntegrationCard({
           <span className="min-w-0 text-[13.5px]/5 font-medium [overflow-wrap:anywhere]">{name}</span>
           {item.verified && <VerifiedBadge size={13} />}
         </h3>
-        {wide ? <div className="hidden sm:block">{status}</div> : status}
+        <Fade show={!idle} text={line.text} className={wide ? "hidden sm:block" : undefined}>
+          <StatusText {...line} />
+        </Fade>
       </div>
 
-      {/* As tall as the logo, so buttons line up across a row of cards however
-          long each description runs. */}
-      <div className="flex h-10 shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1 self-center">
         {connection === undefined && <Skeleton className="h-7 w-[84px] rounded-full" />}
         {connection === null && (
           <Button
@@ -202,11 +216,19 @@ export function IntegrationCard({
         )}
       </div>
 
-      {wide && (
-        // Phones: the warning gets the card's full width, under the name and
-        // buttons, so the actions can't squeeze it.
-        <div className="basis-full sm:hidden">{status}</div>
-      )}
+      {/* What the app does gets the card's full width, under the name and the
+          button, so neither can squeeze it. So does a warning on a phone. */}
+      <Fade
+        show={wide || (idle && line.text !== "")}
+        text={line.text}
+        className={wide ? "basis-full sm:hidden" : "basis-full"}
+      >
+        {idle ? (
+          <p className="text-[12.5px]/[17px] text-muted-foreground">{line.text}</p>
+        ) : (
+          <StatusText {...line} />
+        )}
+      </Fade>
       {item.note && !connection && (
         <p className="basis-full text-[12px]/4 text-muted-foreground/80">{item.note}</p>
       )}
