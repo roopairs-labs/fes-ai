@@ -45,6 +45,23 @@ describe("connector status line", () => {
     expect(line(Date.now()).kind).toBe("connected");
   });
 
+  test("one failed call is said in plain words, without calling the connection broken", () => {
+    const line = (connection: { connectedAt: number | null; signIn: string }) =>
+      connectorStatusLine({
+        ...base,
+        connection: { status: "connected", error: '{"code":"CONNECTION_ERROR"}', ...connection },
+      });
+    const connected = {
+      kind: "last_failed" as const,
+      text: "Connected, but the last chat couldn't use it",
+    };
+    expect(line({ connectedAt: 1, signIn: "composio" })).toEqual(connected);
+    expect(line({ connectedAt: 1, signIn: "keys" })).toEqual(connected);
+    expect(line({ connectedAt: null, signIn: "keys" }).text).toBe(
+      "Keys saved, but the last chat couldn't use them",
+    );
+  });
+
   test("a revoke reads as still removing until confirmed, then removed", () => {
     expect(reminderLine("Gmail", "removing", false)).toEqual({
       kind: "removing",

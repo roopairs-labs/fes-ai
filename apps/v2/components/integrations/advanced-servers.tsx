@@ -4,30 +4,27 @@ import { useState } from "react";
 
 import { ServersCard } from "@/components/settings/integrations/servers-card";
 import { Disclosure } from "@/components/ui/disclosure";
-import type { IntegrationItem } from "@/lib/integration-list";
-import { useMcpServers, type McpServer } from "@/lib/mcp-servers";
+import type { McpServer } from "@/lib/mcp-servers";
 
 /** A person's own MCP servers, folded under Advanced. The "Connected" view
  *  lists them outright, when there are any. A server that has a card above
  *  isn't repeated here. */
 export function AdvancedServers({
-  apps,
+  own,
   filter,
 }: {
-  apps: readonly IntegrationItem[];
+  own: readonly McpServer[];
   filter: "all" | "connected";
 }) {
-  const { servers } = useMcpServers();
   const [open, setOpen] = useState(false);
   const [wasBroken, setWasBroken] = useState(false);
 
-  const onCards = new Set(apps.map((app) => app.connection?.serverId));
-  const hide = (server: McpServer) => onCards.has(server.id);
-  const own = (servers ?? []).filter((server) => !server.fromStore && !hide(server));
+  const shown = new Set(own.map((server) => server.id));
+  const hide = (server: McpServer) => !shown.has(server.id);
 
-  /* Folded away, a server that stopped working would go unnoticed, so that
-     opens the section. Fixing it doesn't close it again. */
-  const broken = own.some((server) => server.needsReauth || server.lastError !== undefined);
+  /* Folded away, a server that refuses its sign-in or key would go unnoticed,
+     so that opens the section. Fixing it doesn't close it again. */
+  const broken = own.some((server) => server.needsReauth);
   if (broken !== wasBroken) {
     setWasBroken(broken);
     if (broken) setOpen(true);

@@ -11,6 +11,7 @@ import { formatRelative } from "./relative-time";
 
 export type ConnectorStatusKind =
   | "connected"
+  | "last_failed"
   | "unchecked"
   | "paused"
   | "finishing"
@@ -43,17 +44,26 @@ export function connectorStatusLine({
 }: StatusLineInput): { kind: ConnectorStatusKind; text: string } {
   const keys = connection?.signIn === "keys";
   switch (connection?.status) {
-    case "connected":
-      if (connection.connectedAt) {
+    case "connected": {
+      // Saved keys prove nothing until the app has accepted them once.
+      const unproven = keys && !connection.connectedAt;
+      // The sign-in is fine, so there is nothing to fix: the next chat may work.
+      if (connection.error) {
         return {
-          kind: "connected",
-          text: `Connected ${formatRelative(connection.connectedAt)}`,
+          kind: "last_failed",
+          text: unproven
+            ? "Keys saved, but the last chat couldn't use them"
+            : "Connected, but the last chat couldn't use it",
         };
       }
-      // Saved keys prove nothing until the app has accepted them once.
-      return keys
-        ? { kind: "unchecked", text: "Keys saved, not checked yet" }
-        : { kind: "connected", text: "Connected" };
+      if (unproven) return { kind: "unchecked", text: "Keys saved, not checked yet" };
+      return {
+        kind: "connected",
+        text: connection.connectedAt
+          ? `Connected ${formatRelative(connection.connectedAt)}`
+          : "Connected",
+      };
+    }
     case "paused":
       return { kind: "paused", text: "Paused" };
     case "finishing":
@@ -158,6 +168,7 @@ export function isWideStatus(kind: ConnectorStatusKind): boolean {
     kind === "removed" ||
     kind === "revoke_partial" ||
     kind === "revoke_failed" ||
+    kind === "last_failed" ||
     kind === "error"
   );
 }

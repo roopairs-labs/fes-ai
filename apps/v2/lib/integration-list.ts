@@ -99,6 +99,14 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 const withPause = (status: ConnectionStatus, enabled: boolean | undefined): ConnectionStatus =>
   status === "connected" && enabled === false ? "paused" : status;
 
+/** Only a refused sign-in or key breaks a connection to an app's own server.
+ *  Any other failure is one call that went wrong, and the next may work. */
+const serverStatus = (
+  { needsReauth, enabled }: Pick<McpServer, "needsReauth" | "enabled">,
+  signedIn: boolean,
+): ConnectionStatus =>
+  withPause(needsReauth ? "needs_reconnect" : signedIn ? "connected" : "pending", enabled);
+
 /** The person's own server for a vendor, matched on its saved address and how
  *  it signs in. A renamed row still matches; one that points somewhere else is
  *  no longer that vendor. */
@@ -121,16 +129,9 @@ function vendorConnection(server: McpServer, connect: LiveIntegration["connect"]
           server.headers.some((header) => header.hasValue && sameName(header.key, key)),
         )
       : server.oauthConnected;
-  const status: ConnectionStatus = server.needsReauth
-    ? "needs_reconnect"
-    : server.lastError
-      ? "error"
-      : signedIn
-        ? "connected"
-        : "pending";
   return {
     serverId: server.id,
-    status: withPause(status, server.enabled),
+    status: serverStatus(server, signedIn),
     error: server.lastError ?? null,
     connectedAt: server.lastConnectedAt ?? null,
     signIn: server.authMode === "oauth" ? "oauth" : "keys",
@@ -142,16 +143,9 @@ function installConnection(item: InstalledIntegration, server: McpServer | undef
   const signedIn =
     (item.authMode !== "oauth" || item.oauthConnected) &&
     (!item.composioConnect || item.composioConnected);
-  const status: ConnectionStatus = item.needsReauth
-    ? "needs_reconnect"
-    : item.lastError
-      ? "error"
-      : signedIn
-        ? "connected"
-        : "pending";
   return {
     serverId: item.serverId,
-    status: withPause(status, item.enabled),
+    status: serverStatus(item, signedIn),
     error: item.lastError ?? null,
     connectedAt: server?.lastConnectedAt ?? null,
     signIn: item.composioConnect
@@ -362,6 +356,26 @@ export function matchesSearch(
  *  listings are filed under. */
 export const groupApps = (apps: readonly IntegrationItem[]) =>
   groupByCategory(apps, [...INTEGRATION_CATEGORIES, ...STORE_CATEGORY_ORDER]);
+
+/** The Connected view: what the person has connected, then what they
+ *  disconnected and FES AI is still following up. */
+export const groupConnected = (apps: readonly IntegrationItem[]) =>
+  [
+    { title: "Connected", items: apps.filter((app) => app.connection) },
+    {
+      title: "Recently disconnected",
+      items: apps.filter((app) => !app.connection && app.reminders.length > 0),
+    },
+  ].filter((group) => group.items.length > 0);
+
+/** The person's own MCP servers: the ones that have no card. */
+export function ownServers(
+  servers: readonly McpServer[] | undefined,
+  apps: readonly IntegrationItem[],
+): McpServer[] {
+  const onCards = new Set(apps.map((app) => app.connection?.serverId));
+  return (servers ?? []).filter((server) => !server.fromStore && !onCards.has(server.id));
+}
 
 /** Connections that worked once and don't now. */
 export function needsAttention({ connection }: Pick<IntegrationItem, "connection">): boolean {
