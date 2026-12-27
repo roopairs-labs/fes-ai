@@ -127,14 +127,23 @@ export async function reopenTurn(
     )
     .order("desc")
     .first();
+  // The "Earlier context compacted" line in the chat moves with the boundary.
+  const markers = thread.compactionMarkers?.flatMap((marker) => {
+    if (marker.messageId !== boundary._id) return [marker];
+    return previous ? [{ ...marker, messageId: previous._id }] : [];
+  });
   if (previous) {
-    await ctx.db.patch(thread._id, { compactionBoundary: previous._id });
+    await ctx.db.patch(thread._id, {
+      compactionBoundary: previous._id,
+      compactionMarkers: markers,
+    });
     return;
   }
   // Nothing is left before this turn for a summary to cover.
   await clearCompactionSummary(ctx, thread._id);
   await ctx.db.patch(thread._id, {
     compactionBoundary: undefined,
+    compactionMarkers: markers,
     compactionSummary: undefined,
     compactionStatus: "idle",
   });

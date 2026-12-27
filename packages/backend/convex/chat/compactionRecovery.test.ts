@@ -358,6 +358,7 @@ describe("a summary covers only the turns it was written from", () => {
         await ctx.db.insert("threadCompaction", { threadId, summary: `turns 1 to ${covered}` });
         await ctx.db.patch(threadId, {
           compactionBoundary: chat[covered - 1].reply,
+          compactionMarkers: [{ messageId: chat[covered - 1].reply, createdAt: base + 50_000 }],
           compactionStatus: "ready",
           compactionUpdatedAt: base + 50_000,
         });
@@ -428,6 +429,19 @@ describe("a summary covers only the turns it was written from", () => {
     expect(await sentFor(t, streamId)).toEqual({ summary: undefined, messages: ['user: "edited prompt 1"'] });
     expect(await summaries(t)).toEqual([]);
     expect(await shownStatus(t, threadId)).toBe("idle");
+  });
+
+  test('the "Earlier context compacted" line stays right below what the summary covers', async () => {
+    const t = setup();
+    const lines = async (threadId: Id<"threads">) =>
+      (await threadRow(t, threadId))?.compactionMarkers?.map((marker) => marker.messageId);
+    const long = await summarizedChat(t, { turns: 3, covered: 3 });
+    await retry(t, long.threadId, long.turns[2].reply);
+    expect(await lines(long.threadId)).toEqual([long.turns[1].reply]);
+
+    const short = await summarizedChat(t, { turns: 1, covered: 1 });
+    await retry(t, short.threadId, short.turns[0].reply);
+    expect(await lines(short.threadId)).toEqual([]);
   });
 
   test("a retry after the summarized part keeps the summary as it is", async () => {
