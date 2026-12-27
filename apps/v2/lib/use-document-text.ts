@@ -33,7 +33,7 @@ export function useDocumentText({
     },
     [save],
   );
-  const { change, hasUnsaved, settled, failed, outdated, retry, discard } =
+  const { change, hasUnsaved, settled, failed, outdated, saving, retry, discard } =
     useAutosave(saveText, onLost, content);
   const [text, setText] = useState<string | null>(null);
   /* Goes up with each FES AI revision. One that undoes what the person typed
@@ -90,6 +90,7 @@ export function useDocumentText({
     edit,
     failed,
     outdated,
+    saving,
     retry,
     showNewer: discard,
   };

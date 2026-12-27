@@ -179,3 +179,43 @@ test("the person's own earlier save is not a newer version", async () => {
   leave();
   expect(sent).toEqual(["comp", "compressor", "compressor"]);
 });
+
+test("typing on while a retry is on its way never replaces a newer version", async () => {
+  server("Freezer");
+  type("Freezer, old note");
+  pause();
+  await refused(0);
+  leave();
+  server("Freezer, an hour of newer work");
+  type("Freezer, old note and more");
+  pause();
+  expect(sent).toEqual(["Freezer, old note", "Freezer, old note"]);
+  await refused(1);
+  expect(seen).toMatchObject({ failed: true, outdated: true });
+});
+
+test("the newer version can be chosen once no save is on its way", async () => {
+  server("Freezer");
+  type("Freezer, old note");
+  pause();
+  await refused(0);
+  leave();
+  server("Freezer, an hour of newer work");
+  expect(seen).toMatchObject({ outdated: true, saving: true });
+  await refused(1);
+  expect(seen).toMatchObject({ outdated: true, saving: false });
+});
+
+test("a failed edit still shows when the save before it is answered later", async () => {
+  server("");
+  type("comp");
+  pause();
+  type("compressor");
+  pause();
+  await refused(1);
+  server("comp");
+  await saved(0);
+  expect(seen).toMatchObject({ failed: true, outdated: false });
+  server("comp, checked by FES AI");
+  expect(seen).toMatchObject({ failed: true, outdated: true });
+});

@@ -26,6 +26,8 @@ export function useAutosave(
 ) {
   /** After a failed save, the server's copy that edit was made to. */
   const [failedOn, setFailedOn] = useState<string | null>(null);
+  /** An edit is on its way. It can't be called back, so `discard` has to wait. */
+  const [saving, setSaving] = useState(false);
   /** Goes up when nothing is unsaved any more. */
   const [settled, setSettled] = useState(0);
   /* Typed, and not yet confirmed by the server. */
@@ -52,14 +54,20 @@ export function useAutosave(
     const edit = edits.current;
     if (text === null || sending.current === edit) return;
     sending.current = edit;
+    setSaving(true);
     const settle = (didFail: boolean) => {
-      if (sending.current === edit) sending.current = 0;
+      if (sending.current === edit) {
+        sending.current = 0;
+        setSaving(false);
+      }
+      const newest = edits.current === edit;
       if (!didFail) {
         base.current = text;
-        setFailedOn(null);
+        /* A failed edit typed since then was made to this text. */
+        setFailedOn((on) => (newest || on === null ? null : text));
       }
       /* A newer edit has taken over, and its own save will answer for it. */
-      if (edits.current !== edit) return;
+      if (!newest) return;
       if (!didFail) unsaved.current = null;
       if (!open.current) {
         if (didFail) onLost();
@@ -74,7 +82,10 @@ export function useAutosave(
     );
   }, [save, onLost]);
 
-  const mustAsk = useCallback(() => isOutdated.current && sending.current === 0, []);
+  const mustAsk = useCallback(
+    () => isOutdated.current && sending.current !== edits.current,
+    [],
+  );
   const autosave = useCallback(() => {
     if (!mustAsk()) send();
   }, [mustAsk, send]);
@@ -122,5 +133,5 @@ export function useAutosave(
     setSettled((count) => count + 1);
   }, []);
 
-  return { change, hasUnsaved, settled, failed, outdated, retry, discard };
+  return { change, hasUnsaved, settled, failed, outdated, saving, retry, discard };
 }

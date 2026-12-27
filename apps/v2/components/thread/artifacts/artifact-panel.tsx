@@ -202,6 +202,7 @@ function DocumentPanelBody({
     edit,
     failed,
     outdated,
+    saving,
     retry,
     showNewer,
   } = useDocumentText({
@@ -320,7 +321,7 @@ function DocumentPanelBody({
           </span>
           <span className="flex">
             {outdated ? (
-              <Button variant="ghost" size="sm" onClick={showNewer}>
+              <Button variant="ghost" size="sm" disabled={saving} onClick={showNewer}>
                 Use newer version
               </Button>
             ) : null}

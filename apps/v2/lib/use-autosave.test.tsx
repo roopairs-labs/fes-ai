@@ -73,8 +73,8 @@ test("closing right after typing still saves", () => {
 
 test.each(["focusout", "beforeunload", "pagehide"])("leaving right after typing still saves, once (%s)", (leaving: string) => {
   type("last words");
-  browser.dispatchEvent(new Event(leaving));
-  browser.dispatchEvent(new Event("pagehide"));
+  act(() => browser.dispatchEvent(new Event(leaving)));
+  act(() => browser.dispatchEvent(new Event("pagehide")));
   expect(sent).toEqual(["last words"]);
 });
 
