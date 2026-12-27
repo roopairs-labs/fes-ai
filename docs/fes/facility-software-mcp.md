@@ -50,8 +50,8 @@ same `resource` value, so no code change was needed.
   If the Convex site host ever changes (custom domain), the allowlist entries
   must change too.
 - **Needs keys from the customer, no vendor step:** Limble.
-- **No official MCP:** ServiceChannel, UpKeep, Toast. Composio's catalog doesn't
-  have them either (checked December 27, 2026).
+- **No official MCP:** ServiceChannel, Corrigo, UpKeep, Toast. Composio's
+  catalog doesn't have them either (checked December 27, 2026).
 
 ## Limits worth knowing
 

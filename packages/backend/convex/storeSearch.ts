@@ -49,12 +49,12 @@ export const fromCard = action({
     const check = checkTerm(args.term);
     if (!check.ok) throw new ConvexError(check.message);
     const card = { messageId: args.messageId, waitingFor: args.waitingFor, userId };
-    await ctx.runMutation(internal.storeSearch.card.start, card);
+    const askedAt: number = await ctx.runMutation(internal.storeSearch.card.start, card);
     const stores = await askStores(check.term);
+    await ctx.runMutation(internal.storeSearch.card.fill, { ...card, askedAt, term: check.term, stores });
     if (stores.every(({ status }) => status === "failed")) {
       throw new ConvexError("None of the stores answered. Try again in a minute.");
     }
-    await ctx.runMutation(internal.storeSearch.card.fill, { ...card, term: check.term, stores });
     return null;
   },
 });

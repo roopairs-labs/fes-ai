@@ -1,5 +1,5 @@
 /* Accent themes: opt-in splashes of color, picked in Settings →
-   Personalization. The chosen accent rides <html data-accent="…"> (set
+   Preferences. The chosen accent rides <html data-accent="…"> (set
    pre-paint by the root layout script, switched by lib/accent.ts) and
    re-inks the --primary family plus the focus ring — anything painted
    with bg-primary / text-primary-foreground follows along. No attribute

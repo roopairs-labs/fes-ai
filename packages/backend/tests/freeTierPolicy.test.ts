@@ -8,6 +8,7 @@ import {
   decideFreeCap,
   freeCapSentinel,
   isFreeTierTurn,
+  nextShare,
   parseFreeModel,
   readFreeTierConfig,
   utcDay,
@@ -207,6 +208,25 @@ describe("decideFreeCap", () => {
       ok: false,
       reason: "user",
     });
+  });
+});
+
+describe("nextShare", () => {
+  const share = (userId: string, used: number) => ({ userId, used });
+  const next = (own: number, bob: number, carol: number) =>
+    nextShare(share("alice", own), [share("bob", bob), share("carol", carol)], 3).userId;
+
+  test("the sender's own messages go first, even when a teammate has more left", () => {
+    expect(next(2, 0, 0)).toBe("alice");
+  });
+
+  test("then the teammate's with the most left", () => {
+    expect(next(3, 2, 1)).toBe("carol");
+    expect(next(3, 1, 2)).toBe("bob");
+  });
+
+  test("on your own, they are always yours", () => {
+    expect(nextShare(share("alice", 0), [], 3).userId).toBe("alice");
   });
 });
 
