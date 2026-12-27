@@ -39,11 +39,14 @@ afterEach(() => {
 
 /** Asks for the weather in Fremont, or `here`. Each step gives its answers in
  *  turn, then repeats the last one. The person presses Stop after `stopAfter`
- *  seconds. Reports how it ended, when, and what was asked. */
+ *  seconds. Reports how it ended, when, what was asked, and whether the last
+ *  request was cut off. */
 async function ask(answers: Partial<Record<Step, Answer[]>>, { stopAfter = 60, here = false } = {}) {
   const plan = { place: [gives(PLACE)], forecast: [gives(FORECAST)], ...answers };
   const asked: Step[] = [];
-  globalThis.fetch = (async (input: string | URL | Request) => {
+  let last: AbortSignal | null | undefined;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    last = init?.signal;
     const step: Step = String(input).includes("geocoding") ? "place" : "forecast";
     const turn = asked.filter((one) => one === step).length;
     asked.push(step);
@@ -68,7 +71,7 @@ async function ask(answers: Partial<Record<Step, Answer[]>>, { stopAfter = 60, h
     for (let i = 0; i < 20; i += 1) await Promise.resolve();
     if (!end) jest.advanceTimersByTime(50);
   }
-  return { ...end, seconds: (Date.now() - started) / 1000, asked, cards };
+  return { ...end, seconds: (Date.now() - started) / 1000, asked, cards, cutOff: last?.aborted ?? false };
 }
 
 const SORRY = "The weather service isn't working right now.";
@@ -78,10 +81,11 @@ describe("when the weather service fails", () => {
     ["place", ["place"]],
     ["forecast", ["place", "forecast"]],
   ] as const)("a silent %s request is given up on after 8 seconds", async (step, asks) => {
-    const { error, seconds, asked, cards } = await ask({ [step]: [silent] });
+    const { error, seconds, asked, cards, cutOff } = await ask({ [step]: [silent] });
 
     expect(error?.message).toStartWith(SORRY);
     expect(seconds).toBeWithin(8, 8.5);
+    expect(cutOff).toBe(true);
     expect(asked).toEqual([...asks]);
     expect(cards).toEqual([]);
   });
@@ -123,10 +127,11 @@ describe("when the weather service fails", () => {
     ["the person's own city", { place: [silent] }, true],
     ["the forecast", { forecast: [silent] }, false],
   ])("Stop ends a silent request for %s at once", async (_case, answers, here) => {
-    const { error, seconds, cards } = await ask(answers, { stopAfter: 2, here });
+    const { error, seconds, cards, cutOff } = await ask(answers, { stopAfter: 2, here });
 
     expect(error?.name).toBe("AbortError");
     expect(seconds).toBeWithin(2, 2.5);
+    expect(cutOff).toBe(true);
     expect(cards).toEqual([]);
   });
 

@@ -379,9 +379,10 @@ export const consumeApproval = internalMutation({
 });
 
 /** Right before an approved call is sent: why its approval no longer fits
- *  the chat (agent switched, chat locked or gone, integration changed), or
- *  null when it still does. The row is already used by then, so this reads
- *  the live binding directly instead of looking for an open approval. */
+ *  the chat (agent switched, chat locked or gone, card gone, integration
+ *  changed), or null when it still does. The row is already used by then, so
+ *  this reads the live binding directly instead of looking for an open
+ *  approval. */
 export const approvalStillBound = internalMutation({
   args: { approvalId: v.id("agentApprovals"), userId: v.string() },
   handler: async (
@@ -406,6 +407,10 @@ export const approvalStillBound = internalMutation({
           .first()
       : null;
     if (!streamId || !reply || !isOpenAttempt(reply, streamId)) return "The reply was stopped.";
+    // Its card is gone: the reply that asked was retried, or its message edited.
+    if (!hasCard(await ctx.db.get(row.assistantId), row._id)) {
+      return "The reply that asked for it was started over.";
+    }
     return await approvalBindingProblem(ctx, row);
   },
 });

@@ -127,6 +127,22 @@ export function poolLimit(dailyLimit: number, members: number): number {
   return dailyLimit * members;
 }
 
+/** The messages one member brings to the pool, and how many of those are used. */
+export type FreeShare = { userId: string; used: number };
+
+/** Whose share the next message comes out of: the sender's own, and once that
+ *  is gone, that of the teammate with the most left. So nobody's share goes
+ *  past a day's worth, and when someone leaves, or a team breaks up, what was
+ *  used stays used. Call it only while the pool has a message left. */
+export function nextShare(
+  own: FreeShare,
+  teammates: FreeShare[],
+  dailyLimit: number,
+): FreeShare {
+  if (own.used < dailyLimit) return own;
+  return teammates.reduce((most, share) => (share.used < most.used ? share : most), own);
+}
+
 /** Whose messages ran out: this person's own, the ones they share with their
  *  workspace, or the whole deployment's. */
 export type FreeCapReason = "user" | "workspace" | "global";
