@@ -1,9 +1,9 @@
 "use client";
 
-import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { useUser } from "@clerk/nextjs";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
-import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useConvex, useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
@@ -118,6 +118,8 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
   );
 }
 
+const askMe = (): RequestForQueries => ({ me: { query: teamApi.me, args: {} } });
+
 /** Wraps the shell: reads `me` once, shares it, and swaps the app for the
  *  landing page, an invite or the request form when the deployment is invite
  *  only. The server still refuses non-members on every call; this is the face. */
@@ -137,10 +139,14 @@ export function AccessGate({
   const refused = leaving === "refused";
   /* From the moment they press Log out there is nothing left to show them. */
   const authLoading = isLoading || leaving === "asking";
-  /* useQueries hands a failure back instead of throwing it into the render,
-     so the gate can display a retry screen rather than mounting the app. */
-  const requests = useMemo<RequestForQueries>(() => ({ me: { query: teamApi.me, args: {} } }), []);
-  const result = useQueries(requests).me as AccessMe | Error | undefined;
+  /* useQueries keeps its last answer for as long as it gets the same object, so
+     each connection has its own. */
+  const client = useConvex();
+  const [asking, setAsking] = useState(() => ({ client, requests: askMe() }));
+  if (asking.client !== client) setAsking({ client, requests: askMe() });
+  /* It hands a failure back instead of throwing it into the render, so the gate
+     can display a retry screen rather than mounting the app. */
+  const result = useQueries(asking.requests).me as AccessMe | Error | undefined;
   const failed = result instanceof Error;
   const answer = failed ? undefined : result;
   /* Signing out counts at once. Our server may not have heard of it yet, and

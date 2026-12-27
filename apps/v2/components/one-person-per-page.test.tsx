@@ -36,6 +36,7 @@ const answer = (query: unknown, args: unknown) => {
   return here === "dana" ? ["auto", "acme/danas-model"] : null;
 };
 
+const connection = {};
 const convex = { ...(await import("convex/react")) };
 mock.module("convex/react", () => ({
   ...convex,
@@ -49,7 +50,7 @@ mock.module("convex/react", () => ({
   useQuery: (query: never, args: never) => (active ? answer(query, args) : convex.useQuery(query, args)),
   useMutation: (ref: never) =>
     active ? async () => void sent.push({ by: here, name: getFunctionName(ref) }) : convex.useMutation(ref),
-  useConvex: () => (active ? {} : convex.useConvex()),
+  useConvex: () => (active ? connection : convex.useConvex()),
   useConvexConnectionState: () =>
     active
       ? { isWebSocketConnected: true, hasEverConnected: true, connectionCount: 1 }
