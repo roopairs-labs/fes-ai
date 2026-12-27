@@ -12,6 +12,7 @@ import {
   describeError,
   Divider,
   ErrorNote,
+  failureOf,
   GoogleButton,
   ResendCode,
   StepTitle,
@@ -82,12 +83,13 @@ export function SignInPanel({
     setBusy(true);
 
     const { error } = await signIn.password({ identifier: email, password });
-    if (error) {
-      if (isClerkAPIResponseError(error) && error.errors[0]?.code === "form_password_pwned") {
+    const failure = failureOf(error);
+    if (failure) {
+      if (error && isClerkAPIResponseError(error) && error.errors[0]?.code === "form_password_pwned") {
         setLeaked(true);
         setStep("forgot-email");
       } else {
-        setError(describeError(error));
+        setError(failure);
       }
       setBusy(false);
       return;
@@ -108,7 +110,7 @@ export function SignInPanel({
       setTrust(next.trust);
       setCode("");
       setStep("verify-2fa");
-      if (next.error) setError(describeError(next.error as Parameters<typeof describeError>[0]));
+      setError(failureOf(next.error as Parameters<typeof describeError>[0]));
     } else {
       setError(fallback);
     }
@@ -119,9 +121,10 @@ export function SignInPanel({
     setError(null);
     setBusy(true);
     const { error } = await send();
-    if (error) setError(describeError(error as Parameters<typeof describeError>[0]));
+    const failure = failureOf(error as Parameters<typeof describeError>[0]);
+    setError(failure);
     setBusy(false);
-    return !error;
+    return !failure;
   };
 
   const handleSecondFactor = async (e: React.FormEvent) => {
@@ -131,9 +134,9 @@ export function SignInPanel({
     setBusy(true);
 
     const { error } = await verifyCode(signIn, factor, code);
-
-    if (error) {
-      setError(describeError(error as Parameters<typeof describeError>[0]));
+    const failure = failureOf(error as Parameters<typeof describeError>[0]);
+    if (failure) {
+      setError(failure);
     } else if (signIn.status === "complete") {
       await finalize();
     } else {
@@ -152,8 +155,9 @@ export function SignInPanel({
     const { error } = created.error
       ? created
       : await signIn.resetPasswordEmailCode.sendCode();
-    if (error) {
-      setError(describeError(error));
+    const failure = failureOf(error);
+    if (failure) {
+      setError(failure);
     } else {
       setResetCode("");
       setCodeAccepted(false);
@@ -170,19 +174,24 @@ export function SignInPanel({
 
     /* Clerk takes a code once. After it refuses a password, only the next
        password goes to it. */
-    const verified = codeAccepted
-      ? { error: null }
-      : await signIn.resetPasswordEmailCode.verifyCode({ code: resetCode });
-    const { error } = verified.error
-      ? verified
-      : await signIn.resetPasswordEmailCode.submitPassword({
-          password: newPassword,
-          signOutOfOtherSessions: true,
-        });
+    if (signIn.status !== "needs_new_password") {
+      const { error } = await signIn.resetPasswordEmailCode.verifyCode({ code: resetCode });
+      const failure = failureOf(error);
+      if (failure) {
+        setError(failure);
+        setBusy(false);
+        return;
+      }
+    }
 
-    if (error) {
-      setError(describeError(error));
-      setCodeAccepted(!verified.error);
+    const { error } = await signIn.resetPasswordEmailCode.submitPassword({
+      password: newPassword,
+      signOutOfOtherSessions: true,
+    });
+    const failure = failureOf(error);
+    if (failure) {
+      setError(failure);
+      setCodeAccepted(signIn.status === "needs_new_password");
     } else {
       await continueAfter("Couldn't reset the password. Try again.");
     }

@@ -32,6 +32,11 @@ export const stepMotion = {
 export function describeError(
   error: { longMessage?: string; message?: string } | null | undefined,
 ): string {
+  /* On Wi-Fi with no internet the browser counts as online, and Clerk's own
+     words are an address and "Failed to fetch". */
+  if (error?.message?.startsWith("ClerkJS: Network error")) {
+    return "Couldn't connect. Check your connection and try again.";
+  }
   return (
     error?.longMessage || error?.message || "Something went wrong. Try again."
   );

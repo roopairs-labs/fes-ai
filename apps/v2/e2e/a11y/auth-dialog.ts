@@ -17,6 +17,9 @@ export const REFUSED = {
   tooMany: "Too many requests. Please try again in a bit.",
 };
 
+/** What the app says when there's no connection. */
+export const OFFLINE = "You're offline. Check your connection and try again.";
+
 /** Opens the dialog from the home page with the keyboard, with a stand-in for
  *  Clerk. Signing in with the password "right" moves on to an emailed code. It
  *  sends three codes, then no more. */
@@ -99,21 +102,26 @@ function standInForClerk({
   }
   const answer = (error: Refusal | null = null) =>
     new Promise((resolve) => setTimeout(resolve, 300, { error }));
+  /* With no connection Clerk does nothing, and reports no error either. */
+  const online =
+    <Args extends unknown[]>(call: (...args: Args) => unknown) =>
+    (...args: Args) =>
+      navigator.onLine ? call(...args) : answer();
   const leaked = () => answer(new Refusal(refused.leaked, "form_password_pwned"));
-  const sendCode = () => {
+  const sendCode = online(() => {
     asked.codes += 1;
     return answer(asked.codes > 3 ? new Refusal(refused.tooMany) : null);
-  };
+  });
 
   const { signIn } = Clerk.__internal_state.signInSignal();
   Object.assign(signIn, {
     supportedSecondFactors: [{ strategy: "email_code" }],
-    password({ password }: { password: string }) {
+    password: online(({ password }: { password: string }) => {
       if (password === leakedPassword) return leaked();
       if (password !== "right") return answer(new Refusal(refused.password));
       signIn.status = "needs_second_factor";
       return answer();
-    },
+    }),
     mfa: {
       sendEmailCode: sendCode,
       verifyEmailCode: () => answer(new Refusal(refused.code)),
@@ -124,19 +132,19 @@ function standInForClerk({
     },
     resetPasswordEmailCode: {
       sendCode,
-      verifyCode({ code }: { code: string }) {
+      verifyCode: online(({ code }: { code: string }) => {
         if (code !== goodCode || signIn.status === "needs_new_password") {
           return answer(new Refusal(refused.code));
         }
         signIn.status = "needs_new_password";
         return answer();
-      },
-      submitPassword({ password, ...options }: { password: string }) {
+      }),
+      submitPassword: online(({ password, ...options }: { password: string }) => {
         if (password === leakedPassword) return leaked();
         signIn.status = "complete";
         asked.reset = options;
         return answer();
-      },
+      }),
     },
     finalize: () => answer(),
   });

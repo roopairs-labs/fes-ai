@@ -5,6 +5,7 @@ import {
   CODE,
   LEAKED_PASSWORD,
   listenTo,
+  OFFLINE,
   openDialog,
   REFUSED,
 } from "./auth-dialog";
@@ -49,6 +50,54 @@ test("a refused code stays on screen to be corrected", async ({ page }) => {
   await code.fill(CODE);
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
+});
+
+test("a reset with no connection says so, and carries on where it was", async ({ page, context }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  await askForReset(page, dialog);
+  const code = dialog.getByLabel("Code", { exact: true });
+  const password = dialog.getByLabel("New password", { exact: true });
+  const error = dialog.getByRole("alert").last();
+  await code.fill(CODE);
+
+  await context.setOffline(true);
+  await dialog.getByRole("button", { name: "Send a new code" }).click();
+  await expect(error).toHaveText(OFFLINE);
+  await expect(dialog.getByRole("status")).toBeEmpty();
+  await password.fill(LEAKED_PASSWORD);
+  await page.keyboard.press("Enter");
+  await expect(error).toBeEmpty();
+  await expect(error).toHaveText(OFFLINE);
+  await expect(code).toHaveValue(CODE);
+
+  await context.setOffline(false);
+  await page.keyboard.press("Enter");
+  await expect(error).toHaveText(REFUSED.leaked);
+  await expect(code).toBeHidden();
+
+  await context.setOffline(true);
+  await password.fill("a password nobody leaked");
+  await page.keyboard.press("Enter");
+  await expect(error).toHaveText(OFFLINE);
+  await expect(code).toBeHidden();
+
+  await context.setOffline(false);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  expect(await askedOfClerk(page)).toEqual({ codes: 1, reset: { signOutOfOtherSessions: true } });
+});
+
+test("signing in with no connection says so", async ({ page, context }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+  await dialog.getByLabel("Password", { exact: true }).fill("right");
+  await context.setOffline(true);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert").last()).toHaveText(OFFLINE);
+
+  await context.setOffline(false);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("heading")).toHaveText("Two-factor authentication");
 });
 
 test("a long email address wraps instead of being cut off", async ({ page }) => {
