@@ -143,8 +143,8 @@ export function buildThreadTranscript(
   options?: { origin?: string },
 ): string {
   /* Links come out absolute: the browser pages pass nothing and ride
-     their own origin, the raw.md route (fetched by terminal agents with
-     no base URL to resolve against) passes the request's. */
+     their own origin, the raw.md route (read by programs, which have no
+     page to resolve them against) passes the request's. */
   const origin =
     options?.origin ??
     (typeof window !== "undefined" ? window.location.origin : "");

@@ -85,14 +85,22 @@ jobs:
           FES_ACCESS_MODE: invite_only
         run: bunx vitest run $VITEST_FLAGS convex/membership convex/procurement convex/serviceRequests
 
+  # Each browser runs every test, split over several runners. When a part takes
+  # longer than about five minutes, add one: a line here, and the new total
+  # after every slash for that browser.
   browser:
-    name: browser (${{ matrix.engine }})
+    name: browser (${{ matrix.engine }}, ${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        engine: [chromium, webkit]
+        include:
+          - { engine: chromium, part: 1/2 }
+          - { engine: chromium, part: 2/2 }
+          - { engine: webkit, part: 1/3 }
+          - { engine: webkit, part: 2/3 }
+          - { engine: webkit, part: 3/3 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
@@ -125,7 +133,7 @@ jobs:
         env:
           # `check` typechecks the same commit.
           E2E_SKIP_TYPECHECK: 1
-        run: bun run test:e2e --project=${{ matrix.engine }}
+        run: bun run test:e2e --project=${{ matrix.engine }} --shard=${{ matrix.part }}
 
   secrets-scan:
     runs-on: ubuntu-latest

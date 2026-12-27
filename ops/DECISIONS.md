@@ -537,3 +537,18 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-63 (fes-ai#162): Someone whose admin turned Orders off can still search. They see products and prices without Request purchase. The search only reads public listings.
 - 2026-12-27 FESA-63 (fes-ai#162): Chats running as an agent don't get the tool yet. An agent only gets tools it was granted, and there is no such grant for this one. If a chat is switched to an agent while a reply is being written, that reply can still search, with typed words only.
 - 2026-12-27 FESA-63 (fes-ai#162): A store that refuses isn't asked again in the same search. Each chat search uses 3 of a person's 12 a minute.
+- 2026-12-27 FESA-44 (fes-ai#342): One screen for everyone. It can't tell whether they left or were removed, or whether anyone is still there, so the words fit all of those. Someone who was the last person in a workspace, which fes-ai#310 makes possible, needs the request form, and it's one press away.
+- 2026-12-27 FESA-34 (fes-ai#341): Nothing here is about someone from another company. fes-ai#300 tests that.
+- 2026-12-27 FESA-34 (fes-ai#341): Two parts of `threads.ts` stay untested. Nothing calls `setModel`, and the code that makes up a name for an unnamed chat never runs for new chats.
+- 2026-12-27 FESA-44 (fes-ai#330): Someone who was turned down can ask again by themselves. The limit of three requests a day was already there.
+- 2026-12-27 FESA-44 (fes-ai#330): A failed sign-out takes the whole screen, because Clerk has already taken the app away by then.
+- 2026-12-27 FESA-44 (fes-ai#291): The form is on the page itself instead of behind two buttons. The invite already says which email to use, so there's nothing to choose first.
+- 2026-12-27 FESA-44 (fes-ai#291): Someone new isn't asked to accept. Making the account from the invite is their yes.
+- 2026-12-27 FESA-44 (fes-ai#291): New people land straight in the workspace, because there's no onboarding yet.
+- 2026-12-27 FESA-57 (fes-ai#290): `by_status` stays for one more release, so this one can be rolled back without building it again. Nothing reads it any more.
+- 2026-12-27 FESA-57 (fes-ai#290): One rare case still starts without a heartbeat: asking for an answer again when the message has no reply at all (`prepareAssistantRetryFromUser`). That function is being reworked separately, so the line goes in there. Until then the check for when it was last written to covers it.
+- 2026-12-27 FESA-17 (fes-ai#286): It says no instead of waiting by itself. People can wait or press Stop, and a chat never locks later on its own.
+- 2026-12-27 FESA-17 (fes-ai#286): Queued messages are never removed for you, because they are words someone typed.
+- 2026-12-27 FESA-33 (fes-ai#280): A copied file keeps the mark after it's edited. Most of its text is still the other person's.
+- 2026-12-27 FESA-33 (fes-ai#280): Files copied before this have no mark. Adding one would mean rewriting stored data.
+- 2026-12-27 FESA-24 (fes-ai#227): Look for the card at the last check, and don't cancel the approval in Retry and edit: the check then holds for every way a card can go away, including ones added later.
