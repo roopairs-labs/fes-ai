@@ -62,7 +62,7 @@ export function HomeGreeting() {
             />
             Incognito chat.{" "}
             <span className="text-muted-foreground md:block">
-              Not in your history. Deleted when you leave.
+              Not in your history. Deleted when you leave incognito.
             </span>
           </motion.h1>
         ) : (

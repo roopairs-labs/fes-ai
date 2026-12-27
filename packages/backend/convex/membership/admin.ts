@@ -2,6 +2,7 @@ import { paginationOptsValidator } from "convex/server";
 
 import type { Doc } from "../_generated/dataModel";
 import { query, type QueryCtx } from "../_generated/server";
+import { plainLine } from "../listingText";
 import { displayEmailFor, requirePlatformAdmin } from "./guard";
 
 /* Platform admin tools across every Service Company workspace. */
@@ -55,7 +56,7 @@ async function summarizeWorkspace(ctx: QueryCtx, workspace: Doc<"workspaces">) {
       .first());
   return {
     workspaceId: workspace._id,
-    name: workspace.name,
+    name: plainLine(workspace.name),
     kind: workspace.kind ?? "company",
     ownerEmail: owner && (await displayEmailFor(ctx, owner.userId, owner.email)),
     memberCount: Math.min(active.length, MEMBER_COUNT_CAP),
