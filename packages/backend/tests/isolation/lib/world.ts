@@ -90,6 +90,7 @@ export function applySettings(accessMode: "invite_only" | "public") {
   const settings = { ...SETTINGS, FES_ACCESS_MODE: accessMode };
   let before: [string, string | undefined][] = [];
   let spies: { mockRestore: () => void }[] = [];
+  let realFetch: typeof fetch;
   beforeEach(() => {
     before = Object.keys(settings).map((name) => [name, process.env[name]]);
     Object.assign(process.env, settings);
@@ -98,8 +99,11 @@ export function applySettings(accessMode: "invite_only" | "public") {
       spyOn(crypto, "getRandomValues").mockImplementation(<T,>(bytes: T) => (bytes as Uint8Array).fill(7) as T),
       spyOn(crypto, "randomUUID").mockReturnValue("00000000-0000-4000-8000-000000000007"),
       spyOn(Math, "random").mockReturnValue(0.7),
-      spyOn(globalThis, "fetch").mockRejectedValue(new Error("The isolation suite makes no network calls.")),
     ];
+    realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error("The isolation suite makes no network calls.");
+    }) as unknown as typeof fetch;
   });
   afterEach(() => {
     for (const [name, value] of before) {
@@ -108,6 +112,7 @@ export function applySettings(accessMode: "invite_only" | "public") {
     }
     setSystemTime();
     for (const spy of spies) spy.mockRestore();
+    globalThis.fetch = realFetch;
   });
 }
 
