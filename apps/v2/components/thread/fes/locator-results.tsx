@@ -13,6 +13,7 @@ import {
 import { autoOpenMapPanel, openMapPanel, useArtifactPanel } from "@/lib/artifact-panel";
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
+import { panelCoversChat } from "@/lib/panel-room";
 import { RequestServiceButton } from "@/components/requests/request-service-button";
 import { locatorRequestPrefill } from "@/components/requests/request-prefill";
 import type { RequestPrefill } from "@/components/requests/request-service-form";
@@ -24,8 +25,6 @@ import { MapToggle } from "./map/map-toggle";
 import { mapViewFromLocator, plainDashes, uniqueLocatorRows } from "./map/map-view";
 import { ResultNotes, whatToConfirm } from "./result-notes";
 import { useShortList } from "./use-short-list";
-
-const WIDE_SCREEN = "(min-width: 1024px)";
 
 /* Service Companies from public manufacturer locators and CFESA, in the same
    numbered rows as FES Directory listings, with the same map in the side
@@ -64,8 +63,7 @@ export function LocatorResults({
   const requestPrefill = useMemo(() => locatorRequestPrefill(result), [result]);
 
   useEffect(() => {
-    if (!live || !mappable) return;
-    if (window.matchMedia(WIDE_SCREEN).matches) autoOpenMapPanel(view);
+    if (live && mappable && !panelCoversChat()) autoOpenMapPanel(view);
   }, [live, mappable, view]);
 
   return (

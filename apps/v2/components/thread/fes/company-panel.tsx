@@ -72,7 +72,7 @@ export function CompanyPanelBody({
         <FullscreenToggle fullscreen={fullscreen} />
         <CloseButton onClose={closeArtifactPanel} label="Close profile" />
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div data-panel-scroll className="min-h-0 flex-1 overflow-y-auto outline-none">
         {state.status === "loading" ? (
           <div className="flex h-full items-center justify-center">
             <IconLoader2 size={18} className="animate-spin text-muted-foreground" />
