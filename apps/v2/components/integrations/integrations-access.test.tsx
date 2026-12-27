@@ -47,6 +47,7 @@ const listing = (id: string, name: string, serverId: string | null) => ({
   id, name, description: `${name} for kitchens.`, author: "FES", verified: false, logoUrl: null, bannerUrl: null,
   authMode: "none", authFields: [], tools: [], composioConnect: false, installedServerId: serverId, installedConnected: serverId !== null,
 });
+const NONE_HIDDEN = { hiddenPending: 0, hiddenPendingCapped: false, hiddenSettled: 0, hiddenSettledCapped: false };
 const ANSWERS: Record<string, unknown> = {
   "mcpServers:listServers": [ownServer, { ...ownServer, id: "server-parts", name: "Parts Lookup", fromStore: true }],
   "integrationStore:listInstalled": [installed],
@@ -58,7 +59,7 @@ const ANSWERS: Record<string, unknown> = {
       { serverId: "server-gmail", toolkit: "gmail", name: "Gmail", status: "needs_reconnect", error: null, connectedAt: 1, account: null, canRevoke: true },
     ],
     revocations: [{ cleanupId: "cleanup-1", toolkit: "dropbox", name: "Dropbox", state: "failed", at: 1 }],
-    hiddenRevocations: { hiddenPending: 0, hiddenPendingCapped: false, hiddenSettled: 0, hiddenSettledCapped: false },
+    hiddenRevocations: { ...NONE_HIDDEN, hiddenPending: 3 },
   },
 };
 await standIn("convex/react", {
@@ -143,6 +144,7 @@ test("turned off, the page says who can turn it on and offers only to disconnect
   expect(page).toContain("Still connected Chats don't use these while Integrations is off.");
   for (const name of ["Gmail", "Parts Lookup", "Work Orders"]) expect(page).toContain(name);
   expect(page).toContain("Recently disconnected Dropbox");
+  expect(page).toContain("+3 more still being removed.");
   for (const gone of ["Route Planner", "Advanced", "Reconnect", "Show more apps"]) expect(page).not.toContain(gone);
   expect(offered).toEqual(["Disconnect", "Disconnect and revoke access", "Disconnect", "Disconnect"]);
 });
@@ -152,7 +154,7 @@ test("turned off with nothing connected, the page only says who can turn it on",
   const before = { ...ANSWERS };
   Object.assign(ANSWERS, {
     "mcpServers:listServers": [], "integrationStore:listInstalled": [],
-    "connectors/overview:overview": { ...rest, connections: [], revocations: [] },
+    "connectors/overview:overview": { ...rest, connections: [], revocations: [], hiddenRevocations: NONE_HIDDEN },
   });
   expect(connections).toHaveLength(1);
   expect(show("/integrations", off, <IntegrationsView />)).toBe("Integrations Ask your workspace admin for access to Integrations.");

@@ -7,6 +7,7 @@ import { listIntegrations, ownServerItem, ownServers } from "@/lib/integration-l
 import { useInstalledIntegrations } from "@/lib/integrations-data";
 import { useMcpServers } from "@/lib/mcp-servers";
 import { CardGroup } from "./card-group";
+import { HiddenReminders } from "./hidden-reminders";
 import type { CardActions } from "./integration-card";
 import { PageDialogs } from "./page-dialogs";
 import { useCardActions, type PageDialog } from "./use-card-actions";
@@ -41,6 +42,7 @@ export function KeptConnections() {
       {leaving.length > 0 && (
         <CardGroup title="Recently disconnected" items={leaving} busy={null} actions={actions} />
       )}
+      {overview && <HiddenReminders hidden={overview.hiddenRevocations} />}
       <PageDialogs dialog={dialog} listing={null} onClose={() => setDialog(null)} />
     </>
   );
