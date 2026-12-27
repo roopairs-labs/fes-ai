@@ -138,6 +138,7 @@ import type * as integrationRegistry_types from "../integrationRegistry/types.js
 import type * as integrationScan from "../integrationScan.js";
 import type * as integrationStore from "../integrationStore.js";
 import type * as integrations from "../integrations.js";
+import type * as jobWatch from "../jobWatch.js";
 import type * as listingText from "../listingText.js";
 import type * as lockedInference from "../lockedInference.js";
 import type * as lockedPolicy from "../lockedPolicy.js";
@@ -243,6 +244,9 @@ import type * as usageLedger from "../usageLedger.js";
 import type * as userContext from "../userContext.js";
 import type * as userMemory from "../userMemory.js";
 import type * as validators from "../validators.js";
+import type * as workspaceEvents_record from "../workspaceEvents/record.js";
+import type * as workspaceEvents_tables from "../workspaceEvents/tables.js";
+import type * as workspaceEvents_validators from "../workspaceEvents/validators.js";
 import type * as workspaceModules from "../workspaceModules.js";
 import type * as workspaceModules_registry from "../workspaceModules/registry.js";
 import type * as workspaceModules_tables from "../workspaceModules/tables.js";
@@ -385,6 +389,7 @@ declare const fullApi: ApiFromModules<{
   integrationScan: typeof integrationScan;
   integrationStore: typeof integrationStore;
   integrations: typeof integrations;
+  jobWatch: typeof jobWatch;
   listingText: typeof listingText;
   lockedInference: typeof lockedInference;
   lockedPolicy: typeof lockedPolicy;
@@ -490,6 +495,9 @@ declare const fullApi: ApiFromModules<{
   userContext: typeof userContext;
   userMemory: typeof userMemory;
   validators: typeof validators;
+  "workspaceEvents/record": typeof workspaceEvents_record;
+  "workspaceEvents/tables": typeof workspaceEvents_tables;
+  "workspaceEvents/validators": typeof workspaceEvents_validators;
   workspaceModules: typeof workspaceModules;
   "workspaceModules/registry": typeof workspaceModules_registry;
   "workspaceModules/tables": typeof workspaceModules_tables;

@@ -167,6 +167,7 @@ export function ServersCard() {
                 icon={IconServer2}
                 title={server.name}
                 description={statusLine(server)}
+                stackOnPhone
                 control={
                   open ? undefined : (
                     <div className="flex items-center gap-1">

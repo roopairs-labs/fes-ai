@@ -49,4 +49,28 @@ describe("approval history replay", () => {
     expect(shown).toMatch(/cancelled/);
     expect(shown).not.toMatch(/call it again/);
   });
+
+  test("a cancelled request may be asked for again, through a new card", () => {
+    const shown = events({ ...card, decision: "approved", outcome: "cancelled" });
+    expect(shown).toMatch(/it did not run\. Do not run it unless the user asks for it again, which needs a new approval\./);
+  });
+
+  test("an approval that lapsed with no result saved never claims the call didn't run", () => {
+    const shown = events({ ...card, decision: "approved", expiresAt: Date.now() - 1 });
+    expect(shown).toMatch(/whether it ran is unknown/);
+    expect(shown).not.toMatch(/did not run/);
+    // Marked expired by the server, which only does that to an unused one.
+    expect(events({ ...card, decision: "approved", outcome: "expired" })).toMatch(/it did not run/);
+  });
+
+  test("only the reply an approval started is told to run it", () => {
+    const approved = { ...card, decision: "approved", expiresAt: Date.now() + 60_000 };
+    const told = (runNow: string | null) =>
+      assistantHistoryEvents({ phases: [approved as never] }, { runNow }).join("\n");
+    expect(told("a1")).toMatch(/call it again with exactly these arguments/);
+    for (const runNow of ["a2", null]) {
+      expect(told(runNow)).not.toMatch(/call it again/);
+      expect(told(runNow)).toMatch(/runs only in the reply that approval started\. Do not run it in this one\./);
+    }
+  });
 });

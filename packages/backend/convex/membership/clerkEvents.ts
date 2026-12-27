@@ -23,10 +23,16 @@ const userEventValidator = v.object({
   firstName: v.optional(v.string()),
   lastName: v.optional(v.string()),
   eventAt: v.number(),
+  eventTimestamp: v.optional(v.number()),
 });
 const clerkEventValidator = v.union(
   userEventValidator,
-  v.object({ type: v.literal("user.deleted"), subject: v.string(), eventAt: v.number() }),
+  v.object({
+    type: v.literal("user.deleted"),
+    subject: v.string(),
+    eventAt: v.number(),
+    eventTimestamp: v.optional(v.number()),
+  }),
 );
 
 export type ClerkEvent = Infer<typeof clerkEventValidator>;
@@ -64,11 +70,12 @@ export function readClerkEvent(rawBody: string): ClerkEvent | "ignored" | "unrea
   const envelope = envelopeSchema.safeParse(body);
   if (!envelope.success) return "unreadable";
   const { type, timestamp, data } = envelope.data;
+  const eventTimestamp = timestamp ?? undefined;
 
   if (type === "user.deleted") {
     const user = deletedUserSchema.safeParse(data);
     if (!user.success) return "unreadable";
-    return { type, subject: user.data.id, eventAt: timestamp ?? Date.now() };
+    return { type, subject: user.data.id, eventAt: timestamp ?? Date.now(), eventTimestamp };
   }
   if (type === "user.created" || type === "user.updated") {
     const user = userSchema.safeParse(data);
@@ -81,6 +88,7 @@ export function readClerkEvent(rawBody: string): ClerkEvent | "ignored" | "unrea
       firstName: user.data.first_name?.trim() || undefined,
       lastName: user.data.last_name?.trim() || undefined,
       eventAt,
+      eventTimestamp,
     };
   }
   return "ignored";
@@ -99,14 +107,15 @@ export const apply = internalMutation({
     if (seen) return "duplicate";
     await ctx.db.insert("clerkWebhookEvents", { svixId: messageId, receivedAt: Date.now() });
 
-    const { subject, eventAt } = event;
+    const { subject, eventAt, eventTimestamp } = event;
     const outcome = await mirrorClerkUser(
       ctx,
       event.type === "user.deleted"
-        ? { subject, eventAt, deleted: true, primaryEmail: null, primaryEmailVerified: false }
+        ? { subject, eventAt, eventTimestamp, deleted: true, primaryEmail: null, primaryEmailVerified: false }
         : {
             subject,
             eventAt,
+            eventTimestamp,
             deleted: false,
             primaryEmail: event.primaryEmail,
             primaryEmailVerified: event.primaryEmailVerified,

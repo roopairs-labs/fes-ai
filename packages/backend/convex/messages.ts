@@ -11,6 +11,7 @@ import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
 import { isCurrentAttempt } from "./inference/replyAttempt";
 import { isApproved } from "./integrationListing";
+import { settleIfJobDies } from "./jobWatch";
 import { drainQueuedMessages } from "./messageQueue";
 import {
   editedRowProblem,
@@ -811,9 +812,12 @@ export const sendUserMessage = mutationGeneric({
     );
 
     if (scheduleTitleFor !== null) {
-      await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
         threadId: resolvedThreadId,
         prompt: scheduleTitleFor,
+      });
+      await settleIfJobDies(ctx, job, internal.inference.finishTitleRegeneration, {
+        threadId: resolvedThreadId,
       });
     }
 
@@ -877,6 +881,7 @@ export const updateUserMessage = mutationGeneric({
 
     await ctx.db.patch(messageId, {
       content,
+      fromSharedChat: undefined,
       updatedAt: now,
     });
     // Editing an approval's continuation message voids that approval if it
@@ -908,10 +913,11 @@ export const updateUserMessage = mutationGeneric({
         titleStatus: "generating",
         updatedAt: now,
       });
-      await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
         threadId,
         prompt: titlePrompt,
       });
+      await settleIfJobDies(ctx, job, internal.inference.finishTitleRegeneration, { threadId });
     }
 
     return null;
@@ -959,13 +965,13 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
     await reopenTurn(ctx, thread, userMessage);
 
     // A retried continuation reply can't spend the approval its first run
-    // didn't use: it is voided, and the new reply asks again.
-    if (userMessage.approvalContinuation || existingAssistant?.streamId) {
-      await voidUnusedContinuation(ctx, threadId, {
-        approvalId: userMessage.approvalContinuation,
-        streamId: existingAssistant?.streamId,
-      });
-    }
+    // didn't use: it is voided, and the new reply asks again. So is one the
+    // replaced reply asked for: its card goes with that reply.
+    await voidUnusedContinuation(ctx, threadId, {
+      approvalId: userMessage.approvalContinuation,
+      streamId: existingAssistant?.streamId,
+      assistantId: existingAssistant?._id,
+    });
 
     if (existingAssistant) {
       const streamId = await persistentTextStreaming.createStream(ctx);
@@ -982,6 +988,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         search: existingAssistant.search ?? false,
         usageCost: 0,
         addedMemoryIds: [],
+        fromSharedChat: undefined,
         heartbeatAt: now,
         updatedAt: now,
       });
@@ -1041,10 +1048,12 @@ export const resetAssistantMessage = mutationGeneric({
       return { assistantId: messageId, streamId: message.streamId };
     }
     await reopenTurn(ctx, thread, message);
-    // Redoing a continuation reply voids the approval it didn't use yet.
-    if (message.streamId) {
-      await voidUnusedContinuation(ctx, threadId, { streamId: message.streamId });
-    }
+    // Redoing a reply voids an approval it didn't use yet, and one it asked
+    // for that hasn't run: its card goes with the old reply.
+    await voidUnusedContinuation(ctx, threadId, {
+      streamId: message.streamId,
+      assistantId: messageId,
+    });
     const streamId = await persistentTextStreaming.createStream(ctx);
 
     await ctx.db.patch(messageId, {
@@ -1060,6 +1069,7 @@ export const resetAssistantMessage = mutationGeneric({
       search: message.search ?? false,
       usageCost: 0,
       addedMemoryIds: [],
+      fromSharedChat: undefined,
       heartbeatAt: now,
       updatedAt: now,
     });
