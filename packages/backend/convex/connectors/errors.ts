@@ -8,7 +8,7 @@ import { ComposioApiError, ComposioNotConfiguredError } from "./composioApi";
 
 const UNREACHABLE = "Couldn't reach Composio. Try again in a moment.";
 
-/** Both places a sign-in comes back to (http.ts and flow.completeVerifiedAuth). */
+/** Both places a sign-in comes back to (finish.ts and flow.completeVerifiedAuth). */
 export const SIGN_IN_NOT_FINISHED = "The sign-in didn't finish. Try connecting again.";
 
 /** No answer, a conflict, a rate limit or an outage is worth another try.

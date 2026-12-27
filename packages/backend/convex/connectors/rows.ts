@@ -1015,7 +1015,9 @@ function failClosed(
 }
 
 /**
- * Spend an attempt on its first callback, atomically.
+ * Spend an attempt on its first callback, atomically. With a `nextId` only
+ * the link is spent: the attempt goes on under that id, for the one browser
+ * that is told it (finish.handOver).
  *
  * - "fresh": this callback may go on to finish the connection. Carries the
  *   account id stored on the attempt, for cleanup if a later step refuses.
@@ -1028,7 +1030,7 @@ function failClosed(
  *   (failClosed). The callback itself makes no provider call.
  */
 export const useAttempt = internalMutation({
-  args: { serverId: v.id("mcpServers"), attemptId: v.string() },
+  args: { serverId: v.id("mcpServers"), attemptId: v.string(), nextId: v.optional(v.string()) },
   handler: async (
     ctx,
     args,
@@ -1045,7 +1047,8 @@ export const useAttempt = internalMutation({
     }
     const now = Date.now();
     if (await isStillAllowed(ctx, row.userId)) {
-      await patchInstall(ctx, row, { ...install, attempt: { ...attempt, usedAt: now } });
+      const next = args.nextId ? { ...attempt, id: args.nextId } : { ...attempt, usedAt: now };
+      await patchInstall(ctx, row, { ...install, attempt: next });
       return {
         status: "fresh",
         connectedAccountId: attempt.connectedAccountId,

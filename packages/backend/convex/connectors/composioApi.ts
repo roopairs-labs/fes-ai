@@ -160,15 +160,15 @@ const ACCOUNT_STATUSES = new Set<ComposioAccountStatus>([
 ]);
 
 /** The `state.authScheme` of accounts made without a sign-in at a provider. A
- *  kind missing here counts as one that needs Composio's identity check. */
+ *  kind missing here counts as one that needs Composio's identity check.
+ *  BILLCOM_AUTH and GOOGLE_SERVICE_ACCOUNT are left out because Composio's
+ *  types give them an address to send the person to. */
 const PASTED_KEY_SCHEMES = new Set([
   "API_KEY",
   "BASIC",
   "BASIC_WITH_JWT",
   "BEARER_TOKEN",
-  "BILLCOM_AUTH",
   "CALCOM_AUTH",
-  "GOOGLE_SERVICE_ACCOUNT",
   "S2S_OAUTH2",
   "SERVICE_ACCOUNT",
 ]);

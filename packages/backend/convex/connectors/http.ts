@@ -3,7 +3,7 @@ import { httpAction as publicHttpAction } from "../_generated/server";
 import { callbackHtml } from "../mcpOAuthFlow";
 import { siteUrl } from "../site";
 import { callbackVerifierEnabled } from "./composioApi";
-import { connectPending, pendingConnection } from "./finish";
+import { connectPending, handOver, pendingConnection } from "./finish";
 import { parseConnectorEvent, verifyWebhookSignature } from "./state";
 
 /**
@@ -15,10 +15,10 @@ import { parseConnectorEvent, verifyWebhookSignature } from "./state";
  *
  * With Composio's identity check on, only apps that take a pasted key come
  * back here (a sign-in at a provider goes to flow.completeVerifiedAuth). This
- * route then finishes nothing: it hands over to the app's /connectors/verify
- * page, which finishes for the person signed in there
- * (finish.finishConnection). The values go after the `#`, as in
- * mcpOAuthFlow.finishInApp.
+ * route then finishes nothing: it hands over to this browser (finish.handOver)
+ * and sends it to the app's /connectors/verify page, which finishes for the
+ * person signed in there (finish.finishConnection). The values go after the
+ * `#`, as in mcpOAuthFlow.finishInApp.
  *
  * Because it is unauthenticated, this route never makes a destructive
  * provider call for an ended seat: it connects nothing, spends the attempt
@@ -50,10 +50,12 @@ export const composioCallback = publicHttpAction(async (ctx, request) => {
   if (!pending.ok) return respond(pending);
   if (!callbackVerifierEnabled()) return respond(await connectPending(ctx, pending));
 
+  const handed = await handOver(ctx, pending);
+  if (!handed.ok) return respond(handed);
   const passedOn = new URLSearchParams({
     flow: "connector",
     server: pending.row._id,
-    attempt: pending.attemptId,
+    attempt: handed.attemptId,
   });
   return new Response(null, {
     status: 302,

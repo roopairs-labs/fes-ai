@@ -7,6 +7,7 @@ import { isAccessDenial } from "../membership/accessGate";
 import { action, requireUserId } from "../membership/guard";
 import { requireComposioClient } from "./composioApi";
 import { connectorErrorText, SIGN_IN_NOT_FINISHED } from "./errors";
+import { newAttemptId } from "./flow";
 import { currentInstall } from "./rows";
 import { checkCallback, statusFromAccount, type CallbackParams } from "./state";
 import type { ComposioInstall } from "./validators";
@@ -30,6 +31,8 @@ type Pending = {
 };
 type Refused = { ok: false; error: string };
 
+const refuse = (error: string): Refused => ({ ok: false, error });
+
 /** Match what came back in an address against the sign-in stored on the row. */
 export async function pendingConnection(
   ctx: ActionCtx,
@@ -48,23 +51,61 @@ export async function pendingConnection(
   const install = currentInstall(row);
   const check = checkCallback(row?.composio, params, Date.now());
   if (!check.ok) return check;
-  if (!row || !install) return { ok: false, error: NO_MATCH };
+  if (!row || !install) return refuse(NO_MATCH);
   return { ...check, row, install };
+}
+
+/**
+ * Hand a connection over to the browser that came back, once Composio has the
+ * key. The link is spent first, and the attempt goes on under a new id that
+ * only this browser is told, so only this browser can finish. Without a key,
+ * or while Composio is down, the attempt closes and its account is deleted
+ * (rows.markError).
+ */
+export async function handOver(
+  ctx: ActionCtx,
+  { row, attemptId, connectedAccountId }: Pending,
+): Promise<{ ok: true; attemptId: string } | Refused> {
+  const nextId = newAttemptId();
+  const spend = await ctx.runMutation(internal.connectors.rows.useAttempt, {
+    serverId: row._id,
+    attemptId,
+    nextId,
+  });
+  if (spend.status === "access-ended") return refuse(ACCESS_ENDED);
+  if (spend.status !== "fresh") return refuse(NO_MATCH);
+
+  let error = SIGN_IN_NOT_FINISHED;
+  try {
+    const account = await requireComposioClient().getConnectedAccount(connectedAccountId);
+    if (account.status === "ACTIVE") return { ok: true, attemptId: nextId };
+  } catch (reason) {
+    error = connectorErrorText(reason, SIGN_IN_NOT_FINISHED);
+  }
+  await ctx.runMutation(internal.connectors.rows.markError, {
+    serverId: row._id,
+    attemptId: nextId,
+    error,
+  });
+  return refuse(error);
 }
 
 /**
  * Connect the account a sign-in made, once: the attempt is spent before
  * Composio is asked, and Composio itself must list the account ACTIVE for the
  * row's owner and this app. Every connect write re-checks the owner's seat
- * (rows.ts). `pastedKeyOnly` also refuses an account that signed in at a
- * provider, which Composio's identity check should have held.
+ * (rows.ts).
+ *
+ * `signedIn` means the person who started is on the app's page. An account
+ * that signed in at a provider is refused there, because Composio's identity
+ * check should have held it. Pressing Connect again meanwhile leaves a
+ * connection that works alone, as in flow.completeVerifiedAuth.
  */
 export async function connectPending(
   ctx: ActionCtx,
   { row, install, attemptId, connectedAccountId }: Pending,
-  { pastedKeyOnly = false } = {},
+  { signedIn = false } = {},
 ): Promise<{ ok: true; name: string } | Refused> {
-  const refuse = (error: string): Refused => ({ ok: false, error });
   const spend = await ctx.runMutation(internal.connectors.rows.useAttempt, {
     serverId: row._id,
     attemptId,
@@ -81,7 +122,7 @@ export async function connectPending(
         attemptId,
         connectedAccountId: spend.connectedAccountId,
         userId: row.userId,
-        ...(spend.baselineAccountId ? { baselineAccountId: spend.baselineAccountId } : {}),
+        ...(spend.baselineAccountId && !signedIn ? { baselineAccountId: spend.baselineAccountId } : {}),
       });
     } catch (error) {
       console.warn("[connectors] couldn't queue cleanup for a refused sign-in", error);
@@ -105,7 +146,7 @@ export async function connectPending(
         ? await fail(SIGN_IN_NOT_FINISHED)
         : refuse(SIGN_IN_NOT_FINISHED);
     }
-    if (pastedKeyOnly && !account.pastedKey) return await fail(UNCONFIRMED);
+    if (signedIn && !account.pastedKey) return await fail(UNCONFIRMED);
 
     const owned = await client.isOwnedActiveAccount({
       id: connectedAccountId,
@@ -144,8 +185,11 @@ export async function connectPending(
  * The app's /connectors/verify page, for an app that takes a pasted key.
  * Composio's identity check only covers sign-ins at a provider, so this one
  * comes back to our callback, which can't tell who is there and hands over to
- * that page. Only the person who started the connection can finish it. When
- * somebody else is signed in, it closes and the account they made is deleted.
+ * that page (handOver). Only the person who started the connection can finish
+ * it. When somebody else with a seat is signed in, it closes and the account
+ * they made is deleted. When nobody is, or they have no seat, it can't be
+ * finished any more, and the account is deleted once the person who started
+ * tries again or removes the app.
  */
 export const finishConnection = action({
   args: { serverId: v.string(), attemptId: v.string() },
@@ -166,7 +210,7 @@ export const finishConnection = action({
       });
       throw new ConvexError("Someone else started this connection, so nothing was connected.");
     }
-    const result = await connectPending(ctx, pending, { pastedKeyOnly: true });
+    const result = await connectPending(ctx, pending, { signedIn: true });
     if (!result.ok) throw new ConvexError(result.error);
     return { name: result.name };
   },
