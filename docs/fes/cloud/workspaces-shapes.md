@@ -9,7 +9,7 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 1. **One lookup for the caller's workspace.** Use `requireMember` or `activeMembershipFor` in `packages/backend/convex/membership/guard.ts`. A person holds one active seat today. Nothing stores a "current workspace". Every workspace-scoped row stores `workspaceId` itself, so allowing several seats later changes one lookup.
 2. **Schema changes are additive.** New tables, new optional fields, wider lists of allowed values. No required field without a default, no removed field or index, no destructive migration.
 3. **A wider list of values ships before anything writes the new value.** Once a row holds it, Convex refuses to go back to a schema without it.
-4. **Schema files have one owner.** `schema.ts`, `validators.ts`, and every `tables.ts` and table `validators.ts` in the item folders change only through workspace-shapes. An item thread sends the exact field or a patch.
+4. **Schema files have one owner.** `schema.ts`, `validators.ts`, and every `tables.ts` and table `validators.ts` in the item folders change only through workspace-shapes. An item thread sends the exact field or a patch. One exception: the workspaces thread edits the `invites` table itself while it builds the email invite, and says what it adds.
 5. **New index names list every field:** `by_<field>_and_<field>` (Convex guideline). Existing names stay as they are.
 6. **An index on a table that can be large ships staged,** one release before anything reads it. A staged index can't be queried, in production or in convex-test.
 7. **Flags default off** and are on only when exactly `on`: `FES_THREAD_AUDIENCES`, `FES_THREAD_GUESTS`, `FES_GUEST_INVITE_EMAIL`. Admin read stays behind the code constant `ADMIN_READ_SHIPPED = false`.
@@ -23,7 +23,7 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 - An access request may say what the person is setting up: optional `accessRequests.workspaceKind` (`company`, `brand` or `personal`, never `platform`). Absent reads as a company.
 - `workspaces.updatedAt` is when the name or kind last changed. Absent until the first change.
 - Before anything writes `brand` or `personal`, two places need the kind: approval (`membership/access.ts` `decideRequest`) always writes `company`, and the approve form (`apps/v2/components/team/team-parts.tsx`) offers every workspace except the platform one as a place to seat someone, which would include a stranger's personal workspace.
-- Open, with the workspaces thread as an options doc: one person in several workspaces. A sole owner can't join another workspace today.
+- Open, with the workspaces thread as an options doc: one person in several workspaces, with a switcher, as in Slack, Linear or Notion. The tables already allow it. The code gives each person one active seat, so a sole owner can't join another workspace today.
 
 ## 3. Roles and permissions
 
