@@ -124,8 +124,9 @@ export function SignUpPanel({
     setBusy(true);
 
     const { error } = await signUp.verifications.verifyEmailCode({ code });
-    if (error) {
-      setError(describeError(error));
+    const unverified = failureOf(error);
+    if (unverified) {
+      setError(unverified);
     } else if (signUp.status === "complete") {
       await finalize();
     } else {
