@@ -206,9 +206,9 @@ function SharedThreadHeader({
         </span>
       </a>
       <span className="h-4 w-px shrink-0 bg-border" />
-      <span className="min-w-0 flex-1 truncate text-[13.5px]/4 font-medium">
+      <h1 className="min-w-0 flex-1 truncate text-[13.5px]/4 font-medium">
         {title}
-      </span>
+      </h1>
       <span className="flex shrink-0 items-center gap-1.5 text-[12px]/4 font-medium text-muted-foreground max-md:hidden">
         <IconEyeFilled size={14} />
         Read-only
