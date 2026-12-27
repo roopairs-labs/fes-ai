@@ -48,7 +48,7 @@ const TABS: Tab[] = [
      more clearly than any of the filled clocks do. */
   { key: "history", label: "History", icon: IconHistory },
   { key: "orders", label: "Orders", icon: IconPackage },
-  { key: "integrations", label: "Apps", icon: IconPuzzleFilled },
+  { key: "integrations", label: "Integrations", icon: IconPuzzleFilled },
   { key: "more", label: "More", icon: IconDots },
 ];
 
