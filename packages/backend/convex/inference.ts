@@ -833,6 +833,8 @@ export const setAssistantStats = internalMutation({
     cacheWriteTokens: v.optional(v.number()),
     totalTokens: v.optional(v.number()),
     promptContentTokens: v.optional(v.number()),
+    // Only for a reply that is never charged. A charge saves its own cost.
+    usageCost: v.optional(v.number()),
   },
   handler: async (
     ctx,
@@ -846,6 +848,7 @@ export const setAssistantStats = internalMutation({
       cacheWriteTokens,
       totalTokens,
       promptContentTokens,
+      usageCost,
     },
   ) => {
     const reply = await ctx.db.get(assistantId);
@@ -861,6 +864,8 @@ export const setAssistantStats = internalMutation({
     if (typeof totalTokens === "number") patch.totalTokens = totalTokens;
     if (typeof promptContentTokens === "number")
       patch.promptContentTokens = promptContentTokens;
+    if (typeof usageCost === "number")
+      patch.usageCost = (reply.usageCost ?? 0) + usageCost;
     await ctx.db.patch(assistantId, patch);
   },
 });
