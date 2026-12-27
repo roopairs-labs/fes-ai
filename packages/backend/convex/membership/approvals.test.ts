@@ -311,7 +311,7 @@ describe("an invite that no longer works", () => {
     expect(await waiting(t)).toMatchObject([{ name: "Dee O", company: "Dee's Diner", note: "Still keen." }]);
   });
 
-  test("asking for another changes nothing while theirs works, while they wait, or if they never had one", async () => {
+  test("asking for another changes nothing while theirs works, while they wait, or if we never sent one", async () => {
     const t = setup();
     const { requestId } = await approved(t);
     const row = () => t.run((ctx) => ctx.db.get(requestId));
@@ -328,6 +328,9 @@ describe("an invite that no longer works", () => {
 
     await mirror(t, "eve", "eve@diner.test");
     expect(await code(as(t, "eve").mutation(askAgain, {}))).toBe("NOT_INVITED");
+    await as(t, DAVID).mutation(decideRequest, { requestId: await ask(t, "eve"), decision: "deny" });
+    expect(await code(as(t, "eve").mutation(askAgain, {}))).toBe("NOT_INVITED");
+    expect((await me(t, "eve")).pendingRequest).toMatchObject({ status: "denied" });
     expect(await code(t.mutation(askAgain, {}))).toBe("NOT_SIGNED_IN");
   });
 });
