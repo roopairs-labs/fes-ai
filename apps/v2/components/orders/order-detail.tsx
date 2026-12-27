@@ -1,5 +1,7 @@
 import { IconExternalLink } from "@tabler/icons-react";
 
+import { CorrectPanel, type SendCorrection } from "./correct-panel";
+import { describeCorrection } from "./correction";
 import { OrderActions, type SendEvent } from "./order-actions";
 import { ReconcilePanel, type SendReconcile } from "./reconcile-panel";
 import {
@@ -12,7 +14,7 @@ import {
   type OrderRecovery,
   type Viewer,
 } from "./order-model";
-import { STATUS_META, StatusDot, StatusPill } from "./status-pill";
+import { STATUS_META, StatusPill, StepDot } from "./status-pill";
 import type { PurchaseOrder } from "./use-orders";
 
 /* Everything about one request: the facts, the next step for this viewer,
@@ -91,10 +93,10 @@ export function OrderHistory({ history }: { history: PurchaseOrder["history"] })
           {index < history.length - 1 && (
             <span aria-hidden className="absolute top-6 bottom-0 left-3 w-px bg-border" />
           )}
-          <StatusDot status={entry.status} />
+          <StepDot status={entry.status} corrected={!!entry.corrected} />
           <div className="min-w-0 pt-0.5">
             <p className="text-[13px]/5">
-              <span className="font-medium">{STATUS_META[entry.status].short}</span>
+              <span className="font-medium">{entry.corrected ? "Corrected" : STATUS_META[entry.status].short}</span>
               <span className="text-muted-foreground"> by {entry.by}</span>
               {entry.reconciled && (
                 <span className="ml-1.5 rounded-full bg-muted px-1.5 py-px text-[11px] font-medium text-muted-foreground">
@@ -102,6 +104,12 @@ export function OrderHistory({ history }: { history: PurchaseOrder["history"] })
                 </span>
               )}
             </p>
+            {entry.corrected && describeCorrection(entry.corrected).map(({ field, label, from, to }) => (
+              <p key={field} className="text-[12.5px]/5 break-words text-muted-foreground">
+                {label} changed from <span className="text-foreground">{from}</span> to{" "}
+                <span className="text-foreground">{to}</span>
+              </p>
+            ))}
             <p className="text-[11.5px] text-muted-foreground">{formatWhen(entry.at)}</p>
           </div>
         </li>
@@ -117,6 +125,7 @@ export function OrderDetail({
   onEvent,
   recovery = null,
   onReconcile,
+  onCorrect,
 }: {
   order: PurchaseOrder;
   viewer: Viewer;
@@ -125,6 +134,7 @@ export function OrderDetail({
   /** From a fresh orderById read; only owners ever get one. */
   recovery?: OrderRecovery;
   onReconcile?: SendReconcile;
+  onCorrect?: SendCorrection;
 }) {
   const reconcile = recovery && onReconcile ? (
     <ReconcilePanel order={order} recovery={recovery} busy={busy} onReconcile={onReconcile} />
@@ -149,6 +159,9 @@ export function OrderDetail({
           />
           {reconcile}
         </>
+      )}
+      {viewer.canApprove && onCorrect && order.orderNumber !== undefined && (
+        <CorrectPanel order={order} busy={busy} onCorrect={onCorrect} />
       )}
       <section className="flex flex-col gap-3">
         <h3 className="text-[13px] font-semibold tracking-tight">History</h3>

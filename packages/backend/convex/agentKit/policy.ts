@@ -327,8 +327,9 @@ export type ApprovalGateDeps = {
     approvalId: string,
   ) => Promise<string | null | { accessDenied: true }>;
   /** Put an approval card in the chat for this call (it takes the place of
-   *  the call's pending tool chip). */
-  requestApproval: (action: GatedAction) => Promise<void>;
+   *  the call's pending tool chip). `{ cancelled: true }` when none went up
+   *  because the approval this reply was started for has been cancelled. */
+  requestApproval: (action: GatedAction) => Promise<void | { cancelled: true }>;
   /** Record on the approval whether the approved call worked, or, when
    *  access ended, whether it was never sent or its outcome is unknown. */
   recordOutcome?: (
@@ -351,6 +352,10 @@ export function readOnlyRefusal(action: { integration: string; tool: string }): 
 
 export function approvalPendingMessage(action: GatedAction): string {
   return `Not run yet: "${action.tool}" on ${action.integration} may change something (it is not on FES AI's audited list of read-only tools), so it needs the user's approval first. An approval card is on their screen now. End your turn with one short sentence pointing at the card. Do not claim the action happened. If they approve, call ${MCP_CALL_TOOL} again with exactly the same integration, tool and arguments.`;
+}
+
+export function approvalCancelledRefusal(action: { integration: string; tool: string }): string {
+  return `Not run: the approval this reply was started for has been cancelled, so "${action.tool}" on ${action.integration} was not sent, nothing was changed and no new approval card is up. Do not call it again in this reply. Tell the user in one short sentence that it was cancelled.`;
 }
 
 export function argumentsTooLongRefusal(action: { integration: string; tool: string }): string {
@@ -445,8 +450,11 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
           : {}),
       };
     }
-    await deps.requestApproval(action);
-    return { allow: false, message: approvalPendingMessage(action) };
+    const cancelled = await deps.requestApproval(action);
+    return {
+      allow: false,
+      message: cancelled ? approvalCancelledRefusal(named) : approvalPendingMessage(action),
+    };
   };
 }
 

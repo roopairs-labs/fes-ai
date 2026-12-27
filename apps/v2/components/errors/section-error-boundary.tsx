@@ -20,7 +20,9 @@ type Props = {
   fallbackClassName?: string;
   /** A new key (a different thread, section or artifact) clears the failure. */
   resetKey?: string | number | null;
-  children: ReactNode;
+  /** Hears about the failure, for a region that shows it somewhere else. */
+  onError?: () => void;
+  children?: ReactNode;
 };
 
 type State = { error: Error | null; resetKey: Props["resetKey"] };
@@ -48,6 +50,7 @@ export class SectionErrorBoundary extends Component<Props, State> {
     // Lost team access: the shell's access gate takes over, not a crash.
     if (isAccessError(error)) return;
     reportClientError(error, { region: this.props.label, componentStack: info.componentStack ?? undefined });
+    this.props.onError?.();
   }
 
   private retry = () => {
@@ -87,7 +90,9 @@ export function SectionErrorFallback({
       role="alert"
       className={cn(
         "flex items-center gap-3 text-muted-foreground",
-        variant === "pane" ? "h-full min-h-40 flex-col justify-center px-6 py-8" : "rounded-xl px-3 py-2.5",
+        variant === "pane"
+          ? "h-full min-h-40 flex-col justify-center px-6 py-8"
+          : "flex-wrap gap-y-2 rounded-xl px-3 py-2.5",
       )}
     >
       <span className="flex items-center gap-2">

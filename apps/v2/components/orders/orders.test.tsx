@@ -11,6 +11,7 @@ import {
   availableEvents,
   EMPTY_DRAFT,
   EMPTY_RECONCILE,
+  filterCounts,
   freshRecovery,
   matchesFilter,
   newRequestKey,
@@ -23,6 +24,7 @@ import {
   validateReconcile,
   validateRecord,
   validateShip,
+  waitingRanOut,
   type OrderStatus,
   type Viewer,
 } from "./order-model";
@@ -115,6 +117,46 @@ describe("who can move an order", () => {
   test("everyone else just watches", () => {
     for (const status of ["requested", "approved", "ordered", "shipped"] as const) {
       expect(availableEvents(order(status), bystander)).toEqual([]);
+    }
+  });
+
+  test("Needs approval counts every waiting order, the rest count what's loaded", () => {
+    const loaded = (["approved", "ordered", "delivered", "requested"] as const).map((status) => order(status));
+    expect(filterCounts(loaded, { results: Array(3), status: "Exhausted" })).toEqual({
+      attention: "3",
+      open: "2",
+      closed: "1",
+      all: "4",
+    });
+    for (const status of ["CanLoadMore", "LoadingMore"]) {
+      expect(filterCounts(loaded, { results: Array(25), status }).attention).toBe("25+");
+    }
+    expect(filterCounts([], { results: [], status: "Exhausted" }).attention).toBe("0");
+  });
+
+  test("deciding every loaded request asks for the ones still waiting behind them", () => {
+    expect(waitingRanOut({ results: [], status: "CanLoadMore" })).toBe(true);
+    expect(waitingRanOut({ results: [order("requested")], status: "CanLoadMore" })).toBe(false);
+    for (const status of ["LoadingFirstPage", "LoadingMore", "Exhausted"]) {
+      expect(waitingRanOut({ results: [], status })).toBe(false);
+    }
+  });
+
+  test("a lost or refunded order reads as over, with its own name and nothing left to press", () => {
+    for (const [status, name] of [["lost", "Lost"], ["refunded", "Refunded"]] as const) {
+      const over = order(status, {
+        ...APPROVED,
+        orderNumber: "WM-5582",
+        totalCents: 4_125,
+        history: [...APPROVED.history!, { at: 1_766_000_300_000, by: "Dana Boss", status }],
+      });
+      expect(matchesFilter(status, "closed")).toBe(true);
+      expect(matchesFilter(status, "open")).toBe(false);
+      expect(availableEvents(over, approver)).toEqual([]);
+      const row = <OrderRow order={{ ...over, abandoned: false }} now={1_766_000_400_000} onOpen={() => {}} />;
+      expect(text(renderToStaticMarkup(row))).toContain(name);
+      const detail = <OrderDetail order={over} viewer={approver} busy={null} onEvent={noopEvent} />;
+      expect(text(renderToStaticMarkup(detail))).toContain(`${name} by Dana Boss`);
     }
   });
 
