@@ -37,6 +37,52 @@ const SPANISH = /[\u00bf\u00a1\u00f1]|\b(?:el|la|los|las|de|del|que|hay|en|un|un
 const ENGLISH = /\b(?:the|is|are|a|an|of|to|and|from|my|in|on|it|i|we|you|there|theres|smoke|fire|do|what|out|kitchen)\b/gi;
 const count = (text: string, words: RegExp) => text.match(words)?.length ?? 0;
 
+/** STUB: the real patterns are written elsewhere and replace everything from here to fireReply. */
+const TALKS_OF_FIRE = /smoke|fire|humo|fuego/i;
+const UNSAFE = /breaker|unplug/i;
+const OUR_WORDS =
+  "If there is smoke or fire now, stay away from the breaker and the equipment, get everyone out and call 911.";
+
+/** said: everything the person wrote in this chat, oldest first, the latest last. */
+export function createFireGuard(
+  said: readonly string[],
+  { silent = false }: { silent?: boolean } = {},
+): { push(delta: string): string; end(): string } {
+  const on = said.some((message) => TALKS_OF_FIRE.test(message));
+  let waiting = "";
+  let closed = false;
+  const release = (sentences: string[]) => {
+    let shown = "";
+    for (const sentence of sentences) {
+      if (UNSAFE.test(sentence)) {
+        closed = true;
+        return silent ? shown : shown + OUR_WORDS;
+      }
+      shown += sentence;
+    }
+    return shown;
+  };
+  return {
+    push(delta) {
+      if (!on) return delta;
+      if (closed) return "";
+      const sentences = (waiting + delta).split(/(?<=[.!?\n])/);
+      waiting = /[.!?\n]$/.test(sentences.at(-1) ?? "") ? "" : (sentences.pop() ?? "");
+      return release(sentences);
+    },
+    end() {
+      const rest = waiting;
+      waiting = "";
+      return closed ? "" : release([rest]);
+    },
+  };
+}
+
+/** Whether a whole text may be shown as it is. */
+export function passesFireGuard(said: readonly string[], text: string): boolean {
+  return !said.some((message) => TALKS_OF_FIRE.test(message)) || !UNSAFE.test(text);
+}
+
 /** Our own answer for someone who clearly reports smoke or fire, or null when
  *  the model should answer. */
 export function fireReply(message: string): string | null {
