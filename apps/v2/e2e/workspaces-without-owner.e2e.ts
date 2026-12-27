@@ -16,7 +16,7 @@ test("staff see a workspace that lost its only owner, and get the command that a
   });
 
   await signIn({ seat: "platform-admin" });
-  await page.goto("/team");
+  await page.goto("/settings/access-requests");
   await expect(page.getByRole("heading", { name: "Access requests" })).toBeVisible();
   const row = page.getByRole("listitem").filter({ hasText: `${owner.lastName} Restaurants` });
   await expect(row).toBeHidden();
