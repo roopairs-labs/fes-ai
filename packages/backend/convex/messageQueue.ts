@@ -134,10 +134,12 @@ export const enqueue = mutation({
      *  call with its own id, so this doesn't cover it. Optional: older tabs
      *  send none. */
     clientSendId: v.optional(v.string()),
+    /** The person wrote this in the message box (messages.typed). */
+    typed: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
-    { threadId, content, attachments: sentAttachments, integrations, skills, options, clientSendId },
+    { threadId, content, attachments: sentAttachments, integrations, skills, options, clientSendId, typed },
   ) => {
     assertClientSendId(clientSendId);
     // A file is its storage id only; a client url or data is never kept.
@@ -196,6 +198,7 @@ export const enqueue = mutation({
       // runs from a settle with no caller behind it.
       userName: await displayNameFromIdentity(ctx),
       ...(clientSendId ? { clientSendId } : {}),
+      ...(typed ? { typed } : {}),
       createdAt: Date.now(),
     };
     // The whole row against the send limit, mentions and all, so the turn
@@ -295,7 +298,7 @@ export async function drainQueuedMessages(
   // message instead of throwing inside whatever settle is draining. Sized
   // with the send id it will carry, exactly as appendUserTurn writes it.
   // (A repeated enqueue still finds this turn once it is sent.)
-  const sentAs = { clientSendId: next.clientSendId, queuedFrom: next._id };
+  const sentAs = { clientSendId: next.clientSendId, queuedFrom: next._id, typed: next.typed };
   const row = userMessageRow({
     threadId,
     userId: next.userId,
@@ -427,7 +430,7 @@ const MAX_KEPT_URL = 2048;
  */
 export function failedQueuedUserRow(
   next: Pick<Doc<"queuedMessages">, "threadId" | "userId" | "content"> &
-    Partial<Pick<Doc<"queuedMessages">, "_id" | "clientSendId">>,
+    Partial<Pick<Doc<"queuedMessages">, "_id" | "clientSendId" | "typed">>,
   failure: Pick<QueuedFailure, "attachments" | "reply">,
   now: number,
 ) {
@@ -441,7 +444,7 @@ export function failedQueuedUserRow(
     updatedAt: now,
     // The send id rides on the row before it is sized, so every step
     // below counts it and the insert adds nothing.
-    ...sentAsFields({ clientSendId: next.clientSendId, queuedFrom: next._id }),
+    ...sentAsFields({ clientSendId: next.clientSendId, queuedFrom: next._id, typed: next.typed }),
   };
   if (copiedRowFits(row)) return row;
   const withoutText = failure.attachments.map(({ text: _text, data: _data, ...attachment }) => attachment);
