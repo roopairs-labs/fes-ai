@@ -40,6 +40,13 @@ async function call(input: unknown, decision: StoreSearchDecision, stop?: AbortS
 }
 const refused: StoreSearchDecision = { kind: "refuse", message: "Pass only the brand." };
 
+test("the assistant is told to search before it asks, and never for a company", () => {
+  const { search_stores } = chatStoreSearch({ incognito: false } as never);
+  expect(search_stores.description).toMatch(/names?, call it in the same reply, before you ask them anything\./);
+  expect(search_stores.description).toMatch(/ask that one question under the results\./);
+  expect(search_stores.description).toMatch(/Don't use it for troubleshooting or warranty, or to find a company/);
+});
+
 describe("what the tool passes on", () => {
   test.each([
     [3, 3],

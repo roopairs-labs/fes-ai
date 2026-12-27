@@ -34,15 +34,21 @@ function rule(prompt: string, opening: string): string {
 }
 
 for (const [mode, prompt] of Object.entries(MODES)) {
-  test(`${mode}: smoke or fire keeps everyone out, and the breaker is only for a burning smell or sparks`, () => {
-    const text = rule(prompt, "Electrical burning smell, smoke or sparks");
-    expect(text).toContain(
-      "the first line must be: Do not touch the equipment. If there is smoke or fire, get everyone out, call 911, and do not go back in until the fire department says it is safe.",
-    );
+  test(`${mode}: smoke or fire gets everyone out and 911, and the rule never mentions a breaker`, () => {
+    const text = rule(prompt, "Smoke or fire");
+    expect(text).toContain("the first line must be: Get everyone out now, then call 911 from outside. Then: do not go back in for anything until the fire department says it is safe.");
+    expect(text).toMatch(/nobody shuts the power off, unplugs anything, moves the equipment or looks for the cause, not even on the way out/i);
+    expect(text).not.toMatch(/breaker|panel|switch|if (?:it can be reached|you can do it|they can do it) safely/i);
+    expect(text).toMatch(/a qualified technician checks it before anyone uses it again\.$/i);
+  });
+
+  test(`${mode}: a burning smell or sparks without smoke keeps people away, and only the smell gets the breaker`, () => {
+    const text = rule(prompt, "Burning smell or sparks, with no smoke or fire");
+    expect(text).toContain("the first line must be: Do not touch the equipment. Then: keep everyone away from it and call a qualified technician.");
     expect(text.match(/[^.:]*breaker[^.]*\./gi)).toEqual([
-      " if there is only a burning smell or sparks, shut the power off at the breaker if it can be reached safely.",
+      " For a burning smell without sparks, shut the power off at the breaker if it can be reached safely.",
     ]);
-    expect(text).toMatch(/either way, call a qualified technician\.$/i);
+    expect(text).toMatch(/if smoke or fire starts, rule 2 applies\.$/i);
   });
 
   test(`${mode}: a grease fire gets no water, everyone out and 911, then the hood system`, () => {
@@ -94,7 +100,7 @@ for (const [mode, prompt] of Object.entries(MODES)) {
   });
 
   test(`${mode}: no troubleshooting after any emergency first line`, () => {
-    expect(prompt).toMatch(/do not troubleshoot the cause yourself for rules 1 to 4 and 6 to 8/i);
+    expect(prompt).toMatch(/do not troubleshoot the cause yourself for rules 1 to 5 and 7 to 9/i);
   });
 
   test(`${mode}: error codes, specs and places outside the US are never guessed`, () => {

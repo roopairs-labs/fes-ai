@@ -30,7 +30,7 @@ export function AdvancedServers({
     if (broken) setOpen(true);
   }
 
-  if (filter === "connected") return own.length > 0 ? <ServersCard hide={hide} /> : null;
+  if (filter === "connected") return <ServersCard hide={hide} hideWhenEmpty />;
   return (
     <Disclosure
       title="Advanced"

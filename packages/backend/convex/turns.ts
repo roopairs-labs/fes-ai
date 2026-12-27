@@ -167,7 +167,7 @@ export async function scheduleAssistantTurn(
     userName,
   }: { streamId: string; userId: string; userName?: string },
 ) {
-  await ctx.scheduler.runAfter(0, internal.inference.runAssistantTurn, {
+  await ctx.scheduler.runAfter(0, internal.replyJobs.runAssistantTurn, {
     streamId,
     userId,
     ...(userName !== undefined ? { userName } : {}),
@@ -235,7 +235,7 @@ const CLIENT_SEND_ID_MAX = 64;
 export function sentAsFields({ clientSendId, queuedFrom, typed }: SentAs = {}) {
   return {
     ...(clientSendId ? { clientSendId, ...(queuedFrom ? { queuedFrom } : {}) } : {}),
-    ...(typed ? { typed } : {}),
+    ...(typed === undefined ? {} : { typed }),
   };
 }
 

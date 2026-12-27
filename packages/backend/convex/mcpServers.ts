@@ -186,6 +186,23 @@ function normalizeName(raw: string): string {
   return name;
 }
 
+/** Whether a chat can't tell two names apart: it asks for a server by name, in
+ *  any capitals. */
+const sameName = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Throws when one of these rows has the name. Of two with one name, a chat
+ *  uses the older for as long as that one works. */
+function assertNameFree(name: string, rows: Doc<"mcpServers">[]) {
+  const taken = rows.find((row) => sameName(row.name, name));
+  if (!taken) return;
+  throw new ConvexError(
+    isFromStore(taken)
+      ? `You already have an app called ${taken.name}. Pick another name for this server.`
+      : `You already have a server called ${taken.name}. Rename that one, or pick another name.`,
+  );
+}
+
 /** Why a header can't be sent as typed, or null when it can. */
 function headerProblem({ key, value = "" }: HeaderInput): string | null {
   if (!key) return "Give each header a name.";
@@ -311,12 +328,14 @@ export const addServer = mutation({
     if (existing.length >= MAX_MCP_SERVERS_PER_USER) {
       throw new ConvexError(SERVER_LIMIT_MESSAGE);
     }
+    const newName = normalizeName(name);
+    assertNameFree(newName, existing);
 
     const mode = authMode ?? "headers";
     const now = Date.now();
     const id = await ctx.db.insert("mcpServers", {
       userId,
-      name: normalizeName(name),
+      name: newName,
       url: normalizeUrl(url),
       enabled: true,
       authMode: mode,
@@ -345,6 +364,16 @@ export const updateServer = mutation({
       throw new ConvexError(CONNECTOR_MESSAGE);
     }
 
+    const nextName = name !== undefined ? normalizeName(name) : undefined;
+    // Only a new name is checked, so two that share one can still be edited.
+    if (nextName !== undefined && !sameName(nextName, row.name)) {
+      const rows = await ctx.db
+        .query("mcpServers")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .take(MAX_MCP_SERVERS_PER_USER);
+      assertNameFree(nextName, rows);
+    }
+
     // The form sends the URL with every edit. One that stays the same isn't
     // checked again, so a stricter check never blocks a rename.
     const nextUrl =
@@ -367,7 +396,7 @@ export const updateServer = mutation({
         !sameHeaders(row, normalizeHeaders(headers)));
 
     await ctx.db.patch(id, {
-      ...(name !== undefined ? { name: normalizeName(name) } : {}),
+      ...(nextName !== undefined ? { name: nextName } : {}),
       ...(nextUrl !== undefined ? { url: nextUrl } : {}),
       ...(headerInput !== undefined
         ? { headers: await buildHeaderRows(headerInput, row.headers, urlChanged) }
@@ -414,6 +443,7 @@ export const removeServer = mutation({
     const userId = await requireUserId(ctx);
     const row = await ctx.db.get(id);
     if (!row || row.userId !== userId) throw new ConvexError(SERVER_GONE_MESSAGE);
+    await closeOAuthFlows(ctx, id);
     await removeRowWithProviderCleanup(ctx, row, false);
     return null;
   },

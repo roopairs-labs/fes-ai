@@ -110,7 +110,7 @@ function openPage() {
         <AppRouterContext.Provider value={{} as AppRouterInstance}>
           <PathnameContext.Provider value="/requests">
             <WorkspaceModulesContext.Provider
-              value={{ kind: "ready", userId: "u1", workspaceId: "w1", role: "member", orders: false, requests: true }}
+              value={{ kind: "ready", userId: "u1", workspaceId: "w1", role: "member", agents: true, orders: false, requests: true }}
             >
               <RequestsView />
             </WorkspaceModulesContext.Provider>

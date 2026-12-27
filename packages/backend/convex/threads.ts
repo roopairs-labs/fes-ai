@@ -548,7 +548,7 @@ export const regenerateTitle = mutationGeneric({
       return null;
     }
     await ctx.db.patch(threadId, { titleStatus: "generating" });
-    const job = await ctx.scheduler.runAfter(0, internal.inference.regenerateThreadTitle, {
+    const job = await ctx.scheduler.runAfter(0, internal.replyJobs.regenerateThreadTitle, {
       threadId,
       userId,
     });
@@ -1125,7 +1125,7 @@ export const branchThread = mutationGeneric({
         ...(message.integrations ? { integrations: message.integrations } : {}),
         ...(message.skills ? { skills: message.skills } : {}),
         ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
-        ...(message.typed ? { typed: true } : {}),
+        ...(message.typed === undefined ? {} : { typed: message.typed }),
         ...(message.role === "assistant"
           ? {
               // A stopped reply stays visibly cut short; everything else copied
