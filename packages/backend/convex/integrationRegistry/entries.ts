@@ -227,8 +227,8 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     category: "POS",
     logo: { kind: "icon", icon: "receipt" },
     source: {
-      from: "vendor",
-      why: "Square runs its own MCP server, but hasn't approved our sign-in address.",
+      from: "composio",
+      why: "Square's own MCP server hasn't approved our sign-in address.",
     },
     status: "coming-soon",
   },

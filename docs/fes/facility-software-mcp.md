@@ -45,7 +45,8 @@ same `resource` value, so no code change was needed.
   Ask Ecotrak through its customer success team; Square has a request form
   (we did not submit it). When either approves, add its URL above as a custom
   server and sign in once. If that works, make its registry entry
-  `status: "live"` with `connect: { kind: "oauth", url }`.
+  `status: "live"` with `connect: { kind: "oauth", url }`. Until then the plan
+  for Square is Composio, which has its own sign-in for it (not tested yet).
   If the Convex site host ever changes (custom domain), the allowlist entries
   must change too.
 - **Needs keys from the customer, no vendor step:** Limble.
