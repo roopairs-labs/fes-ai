@@ -20,6 +20,11 @@ const GEO: Record<string, Row[]> = {
   "94538": [{ name: "Fremont", admin1: "California", latitude: 37.548, longitude: -121.988, postcodes: ["94538"] }],
   Fremont: [{ name: "Fremont", admin1: "California", latitude: 37.548, longitude: -121.988, postcodes: ["94536", "94538"] }],
   Newark: [{ name: "Newark", admin1: "California", latitude: 37.52, longitude: -122.04 }],
+  "04101": [{ name: "Portland", admin1: "Maine", latitude: 43.661, longitude: -70.255, postcodes: ["04101"] }],
+  Portland: [
+    { name: "Portland", admin1: "Oregon", latitude: 45.523, longitude: -122.676 },
+    { name: "Portland", admin1: "Maine", latitude: 43.661, longitude: -70.255 },
+  ],
 };
 
 const fakeFetch = (async (url: string) => {
@@ -43,6 +48,13 @@ test("Buffalo, NY with ZIP 11211 (Brooklyn) is a conflict to ask about", async (
 test("a ZIP inside the named city, or a next-door one, is not a conflict", async () => {
   expect((await checkPlaceConflict({ zip: "94538", place: "Fremont, CA" }, { fetch: fakeFetch })).conflict).toBe(false);
   expect((await checkPlaceConflict({ zip: "94538", place: "Newark, CA" }, { fetch: fakeFetch })).conflict).toBe(false);
+});
+
+test("a city named without its state is any city of that name", async () => {
+  expect((await checkPlaceConflict({ zip: "04101", place: "Portland" }, { fetch: fakeFetch })).conflict).toBe(false);
+  expect((await checkPlaceConflict({ zip: "04101", place: "Portland, OR" }, { fetch: fakeFetch })).conflict).toBe(true);
+  const nowhereNear = await checkPlaceConflict({ zip: "11211", place: "Buffalo" }, { fetch: fakeFetch });
+  expect(nowhereNear).toMatchObject({ conflict: true, placeLabel: "Buffalo, NY" });
 });
 
 test("an unknown place or a geocoder failure never blocks the search", async () => {

@@ -11,7 +11,7 @@ import {
 } from "./schemas";
 import { readInput, type FesInput, type FieldRule, type InputRules } from "./input";
 import { askedBrand, rankForBrand } from "./provenance";
-import { placeConflictNotice, placeGap, type PlaceGeoDeps } from "./placeCheck";
+import { placeConflictNotice, placeGap, stateName, type PlaceGeoDeps } from "./placeCheck";
 import { duplicateForModel, errorForModel, noticeForModel, summarizeForModel } from "./summary";
 
 /* The 8 native FES Directory tools. Always on and unmetered: they read public
@@ -304,7 +304,6 @@ export function createFesTools({
 }
 
 const MAX_LIMIT = 25;
-const NOT_BY_DISTANCE = "Not sorted by distance. Share a ZIP to see the nearest first.";
 
 /** The model's flat zip/place becomes the server's `near`. */
 function serverArgs(name: FesToolName, input: FesInput): Record<string, unknown> {
@@ -316,9 +315,10 @@ function serverArgs(name: FesToolName, input: FesInput): Record<string, unknown>
   if (name === "search_companies" && (zip || place)) {
     return { ...rest, near: zip ? { zip } : { place } };
   }
-  /* find_by_brand takes a ZIP only: a city fails the whole lookup. It ranks
-     issuer-listed companies ahead of distance and cuts at limit, so take the
-     most it gives and keep the closest ourselves. */
+  /* find_by_brand takes a ZIP or a state: a city fails the whole lookup, and
+     readInput has filled in its state. It ranks issuer-listed companies ahead
+     of distance and cuts at limit, so take the most it gives and keep the
+     closest ourselves. */
   if (name === "find_by_brand" && (zip || place)) {
     return { ...rest, ...(zip ? { near: { zip } } : {}), limit: MAX_LIMIT };
   }
@@ -327,23 +327,25 @@ function serverArgs(name: FesToolName, input: FesInput): Record<string, unknown>
 }
 
 /** With a ZIP, brand results show nearest first, then those with no distance.
- *  A city gets no distances, so its own companies come first, then its
- *  state's, and the list says so. */
+ *  A city gets no distances, so its own companies come first, then the rest of
+ *  its state, and the list says so. */
 function nearestFirst<T extends FesToolName>(
   name: T,
   input: FesInput,
   output: FesToolOutput<T>,
 ): FesToolOutput<T> {
-  const { zip, place, limit = MAX_LIMIT } = input;
+  const { zip, place, state = "", limit = MAX_LIMIT } = input;
   if (name !== "find_by_brand" || (!zip && !place)) return output;
   const brand = output as FesToolOutput<"find_by_brand">;
   const gap = (card: CompanyCard) =>
     zip ? (card.miles ?? Infinity) : placeGap(place ?? "", card.place ?? "");
   const sorted = [...brand.results].sort((a, b) => gap(a) - gap(b));
+  const searched = brand.hasMore ? `the first ${sorted.length} companies` : "companies";
+  const byState = `Only ${searched} in ${stateName(state)}, not sorted by distance. Share a ZIP to see the nearest first.`;
   return {
     ...brand,
     results: sorted.slice(0, limit),
-    notes: zip || sorted.length < 2 ? brand.notes : [NOT_BY_DISTANCE, ...brand.notes],
+    notes: zip ? brand.notes : [byState, ...brand.notes],
     hasMore: brand.hasMore || sorted.length > limit,
   } as FesToolOutput<T>;
 }

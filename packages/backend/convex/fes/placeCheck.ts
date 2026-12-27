@@ -58,21 +58,23 @@ export async function checkPlaceConflict(
       search(city, deps),
     ]);
     const zipPoint = toPoint(zipRows[0]);
-    const cityRow = state
-      ? cityRows.find((row) => abbreviation(row.admin1) === state)
-      : cityRows[0];
-    const cityPoint = toPoint(cityRow);
+    /* "Portland" beside a Maine ZIP is Portland, ME: without its state, a city
+       is any city of that name. */
+    const cities = cityRows
+      .filter((row) => !state || abbreviation(row.admin1) === state)
+      .flatMap((row) => toPoint(row) ?? []);
+    const [cityPoint] = cities;
     if (!zipPoint || !cityPoint) return { conflict: false };
-    if (cityPoint.postcodes.includes(zip)) return { conflict: false };
-    const miles = milesBetween(zipPoint, cityPoint);
-    if (miles <= CONFLICT_MILES) return { conflict: false };
+    const holdsZip = (city: Point) =>
+      city.postcodes.includes(zip) || milesBetween(zipPoint, city) <= CONFLICT_MILES;
+    if (cities.some(holdsZip)) return { conflict: false };
     return {
       conflict: true,
       zip,
       zipLabel: zipPoint.label,
       place,
       placeLabel: cityPoint.label,
-      miles: Math.round(miles),
+      miles: Math.round(milesBetween(zipPoint, cityPoint)),
     };
   } catch {
     return { conflict: false };
@@ -105,6 +107,15 @@ export function placeGap(from: string, to: string): 0 | 1 | 2 {
   const sameState = here.state === there.state;
   if (here.city.toLowerCase() === there.city.toLowerCase() && (sameState || !here.state)) return 0;
   return here.state && sameState ? 1 : 2;
+}
+
+/** The state a "City, ST" names, if it names one. */
+export function placeState(place: string): string | undefined {
+  return parsePlace(place).state ?? undefined;
+}
+
+export function stateName(state: string): string {
+  return STATES[state] ?? state;
 }
 
 function parsePlace(place: string): { city: string; state: string | null } {

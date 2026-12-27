@@ -50,21 +50,39 @@ const RECORDED = new Map(
     }),
 );
 
-/** The brand lookup was recorded near a ZIP. Asked without one, the directory
- *  has no distance or coverage to give. */
-function answer(tool: string, args: JsonObject): RecordedResult {
+/** A brand lookup also follows the directory's documented query
+ *  (docs/fes/research/sql/q2_brand.sql): only companies in `state`, the ones
+ *  the brand lists first, cut at `limit`. It was recorded near a ZIP; asked
+ *  without one, there is no distance or coverage to give. */
+function answer(tool: string, args: JsonObject, listedInTexas: number): RecordedResult {
   const recorded = RECORDED.get(tool);
   if (!recorded?.structuredContent) throw new Error(`No recorded exchange for ${tool}`);
-  if (tool !== "find_by_brand" || args.near) return recorded;
-  const results = (recorded.structuredContent.results as CompanyCard[]).map(
-    ({ coverage: _coverage, ...card }) => ({ ...card, miles: null }),
-  );
-  return { structuredContent: { ...recorded.structuredContent, results } };
+  if (tool !== "find_by_brand") return recorded;
+  const cards = recorded.structuredContent.results as CompanyCard[];
+  const listed = Array.from({ length: listedInTexas }, (_, i) => ({
+    ...cards[0],
+    slug: `listed-in-texas-${i + 1}`,
+    name: `Listed in Texas ${i + 1}`,
+    place: "Dallas, TX",
+    miles: 1470,
+  }));
+  const matches = [...listed, ...cards].filter(({ place }) => !args.state || place?.endsWith(`, ${args.state}`));
+  const results = matches
+    .slice(0, Number(args.limit ?? 25))
+    .map(({ coverage, ...card }) => (args.near ? { ...card, coverage } : { ...card, miles: null }));
+  return {
+    structuredContent: { ...recorded.structuredContent, results, hasMore: matches.length > results.length },
+  };
 }
 
 /** One turn's tools over the recorded directory. `failures` turns that many
- *  lookups away with HTTP 429 before it recovers. */
-export function recordedDirectory({ failures = 0, geo }: { failures?: number; geo?: typeof fetch } = {}) {
+ *  lookups away with HTTP 429 before it recovers. `listedInTexas` adds that
+ *  many made-up companies on the brand's own list. */
+export function recordedDirectory({
+  failures = 0,
+  listedInTexas = 0,
+  geo,
+}: { failures?: number; listedInTexas?: number; geo?: typeof fetch } = {}) {
   const requests: { tool: string; args: JsonObject }[] = [];
   const writes: FesPhaseWrite[] = [];
   let failuresLeft = failures;
@@ -80,7 +98,7 @@ export function recordedDirectory({ failures = 0, geo }: { failures?: number; ge
     }
     return Response.json(
       onContract(params.name, params.arguments)
-        ? { jsonrpc: "2.0", id: 2, result: answer(params.name, params.arguments) }
+        ? { jsonrpc: "2.0", id: 2, result: answer(params.name, params.arguments, listedInTexas) }
         : { jsonrpc: "2.0", id: 2, error: { code: -32602, message: "Invalid params" } },
     );
   }) as typeof fetch;

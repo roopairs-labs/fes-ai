@@ -1,4 +1,4 @@
-import { abbreviation } from "./placeCheck";
+import { abbreviation, placeState } from "./placeCheck";
 
 /* The JSON schemas in tools.ts are a hint to the model, not a check: the AI SDK
    hands `execute` whatever JSON came back. This reads it once, into the one
@@ -69,6 +69,14 @@ export function readInput(
       throw new UnreadableInput("zip is missing. With only a city, use search_companies with place.");
     }
     if (missing) throw new UnreadableInput(`${missing} is missing.`);
+    /* The brand lookup can't search a city, and cuts a long list before we see
+       it, so ask for the city's state. */
+    if (rules.properties.state && typeof input.place === "string" && !input.zip) {
+      input.state ??= placeState(input.place);
+      if (!input.state) {
+        throw new UnreadableInput('place must be a city and its state, e.g. "Houston, TX". For a whole state, use state.');
+      }
+    }
     return { ok: true, input };
   } catch (error) {
     if (error instanceof UnreadableInput) return { ok: false, problem: error.message };
@@ -85,7 +93,8 @@ function givenFields(raw: unknown): Fields {
 }
 
 /** Moves a ZIP or city out of `near`, the directory's own shape, and a ZIP out
- *  of the end of a place ("Fremont, CA 94538"). */
+ *  of the end of a place ("Fremont, CA 94538"). Beside a ZIP, a place that
+ *  isn't text can go: the ZIP is what gets searched. */
 function flatLocation({ near, ...given }: Fields): Fields {
   const nested: Fields =
     typeof near === "object" ? givenFields(near) : near === undefined ? {} : { place: String(near) };
@@ -93,13 +102,17 @@ function flatLocation({ near, ...given }: Fields): Fields {
   if (Object.keys(nested).length > 0 && flat.zip === undefined && flat.place === undefined) {
     throw new UnreadableInput("near is not a field here: use zip, or place as City, ST.");
   }
-  if (flat.zip !== undefined || typeof flat.place !== "string") return flat;
+  if (typeof flat.place !== "string") return flat.zip === undefined ? flat : { ...flat, place: undefined };
+  if (flat.zip !== undefined) return flat;
   const place = flat.place.trim();
   const zip = /(?:^|[\s,])(\d{5})(?:-\d{4})?$/.exec(place);
   return zip ? { ...flat, zip: zip[1], place: place.slice(0, zip.index).replace(/,$/, "") } : flat;
 }
 
 const tidy = (text: string) => text.trim().replace(/\s+/g, " ");
+
+/** A list or object reads as no text, so the reader refuses it. */
+const asText = (value: unknown) => (typeof value === "object" ? "" : String(value).trim());
 
 const readText: Reader = (value, field) => {
   if (typeof value !== "string") throw new UnreadableInput(`${field} must be text.`);
@@ -109,16 +122,16 @@ const readText: Reader = (value, field) => {
 /** Only the Request service form reads these, so an odd one is dropped. */
 const readFormContext: Reader = (value) => (typeof value === "string" ? tidy(value) : undefined);
 
-/** Sent as a number, 02134 arrives without its zero. */
+/** Sent as a number, 02134 arrives without its zero. All zeros stands for no ZIP. */
 const readZip: Reader = (value) => {
-  const text = typeof value === "number" ? String(value).padStart(5, "0") : String(value).trim();
+  const text = typeof value === "number" ? String(value).padStart(5, "0") : asText(value);
   const zip = /^(\d{5})(?:-?\d{4})?$/.exec(text)?.[1];
   if (!zip) throw new UnreadableInput("zip must be a 5-digit US ZIP.");
-  return zip;
+  return zip === "00000" ? undefined : zip;
 };
 
 const readState: Reader = (value) => {
-  const text = String(value).trim();
+  const text = asText(value);
   const state = /^[a-z]{2}$/i.test(text) ? text.toUpperCase() : abbreviation(text);
   if (!state) throw new UnreadableInput("state must be a US state, e.g. CA.");
   return state;
@@ -128,30 +141,24 @@ const readState: Reader = (value) => {
 const readChoice: Reader = (value, field, { enum: choices = [] }) => {
   const words = (text: string) =>
     (text.toLowerCase().match(/[a-z]+/g) ?? []).filter((word) => word !== "and").join(" ");
-  const choice = choices.find((name) => words(name) === words(String(value)));
+  const choice = choices.find((name) => words(name) === words(asText(value)));
   if (!choice) throw new UnreadableInput(`${field} must be one of: ${choices.join(", ")}.`);
   return choice;
 };
 
-function wholeNumber(value: unknown, field: string): number {
-  const number = Math.round(typeof value === "number" ? value : Number.parseFloat(String(value)));
-  if (!Number.isFinite(number)) throw new UnreadableInput(`${field} must be a number.`);
-  return number;
-}
+const wholeNumber = (value: unknown) => Math.round(Number.parseFloat(asText(value)));
 
 /** Bounds what is searched, so an impossible radius is a question, not a guess. */
 const readMiles: Reader = (value, field, { minimum = 5, maximum = 250 }) => {
-  const miles = wholeNumber(value, field);
-  if (miles < minimum || miles > maximum) {
-    throw new UnreadableInput(`${field} must be ${minimum} to ${maximum}.`);
-  }
-  return miles;
+  const miles = wholeNumber(value);
+  if (miles >= minimum && miles <= maximum) return miles;
+  throw new UnreadableInput(`${field} must be a number from ${minimum} to ${maximum}.`);
 };
 
-/** Only cuts the list, so it bends into range. Zero or less asks for no cut. */
-const readLimit: Reader = (value, field, { maximum = 25 }) => {
-  const limit = wholeNumber(value, field);
-  return limit < 1 ? undefined : Math.min(limit, maximum);
+/** Only cuts the list, so it bends into range, and "all" or zero asks for no cut. */
+const readLimit: Reader = (value, _field, { maximum = 25 }) => {
+  const limit = wholeNumber(value);
+  return limit >= 1 ? Math.min(limit, maximum) : undefined;
 };
 
 /** False is the same as leaving it out. */

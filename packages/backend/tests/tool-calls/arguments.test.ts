@@ -29,6 +29,7 @@ describe("a ZIP the model wrote another way", () => {
     ["nested in near as a number", { near: { zip: 94539 } }],
     ["as near itself", { near: "94539" }],
     ["at the end of the place", { place: "Fremont, CA 94539" }],
+    ["beside a city that isn't text", { zip: "94539", place: { city: "Fremont", state: "CA" } }],
   ])("%s still ranks brand results nearest first", async (_label, where) => {
     const { run, requests, onScreen } = recordedDirectory();
     await run("find_by_brand", { brand: "Hobart", ...where, limit: 5 });
@@ -76,42 +77,50 @@ describe("a ZIP the model wrote another way", () => {
 });
 
 describe("a brand lookup with a city and no ZIP", () => {
-  test("answers with that city first, then its state, and says it isn't by distance", async () => {
-    const { run, requests, onScreen } = recordedDirectory();
-    const text = await run("find_by_brand", { brand: "Hobart", place: "Santa Clara, CA" });
+  /* The directory cuts a brand's list at 25 with the brand's own listings
+     first, so companies in other states can push the local ones off it. */
+  test("lists the city's own companies first, from its state only, however long the brand's list is", async () => {
+    const { run, requests, onScreen } = recordedDirectory({ listedInTexas: 30 });
+    const text = await run("find_by_brand", { brand: "Hobart", place: "San Diego, CA" });
 
-    // The directory's brand lookup takes a ZIP only, so the city is not sent.
-    expect(requests).toEqual([{ tool: "find_by_brand", args: { brand: "Hobart", limit: 25 } }]);
+    // The directory's brand lookup takes a ZIP or a state, never a city.
+    expect(requests).toEqual([{ tool: "find_by_brand", args: { brand: "Hobart", state: "CA", limit: 25 } }]);
     const places = cardsOf(onScreen()[0]).map((card) => card.place);
-    expect(places).toHaveLength(19);
-    expect(places[0]).toBe("Santa Clara, CA");
-    expect(places.slice(0, 17).every((place) => place?.endsWith(", CA"))).toBe(true);
-    expect(places.slice(17)).toEqual(["Kent, WA", "Phoenix, AZ"]);
+    expect(places).toHaveLength(17);
+    expect(places.slice(0, 2)).toEqual(["San Diego, CA", "San Diego, CA"]);
+    expect(places.every((place) => place?.endsWith(", CA"))).toBe(true);
 
-    const note = "Not sorted by distance. Share a ZIP to see the nearest first.";
+    const note = "Only companies in California, not sorted by distance. Share a ZIP to see the nearest first.";
     expect(onScreen()[0]).toMatchObject({ output: { notes: expect.arrayContaining([note]) } });
     expect(text).toContain(note);
   });
 
-  test("a city named without its state still comes first", async () => {
+  test("says so when the state alone has more than the directory returns", async () => {
+    const { run, onScreen } = recordedDirectory({ listedInTexas: 30 });
+    await run("find_by_brand", { brand: "Hobart", place: "Houston, Texas" });
+    expect(cardsOf(onScreen()[0])).toHaveLength(25);
+    expect(JSON.stringify(onScreen()[0])).toContain("Only the first 25 companies in Texas, not sorted by distance.");
+  });
+
+  test("says which state it searched when nothing is there", async () => {
     const { run, onScreen } = recordedDirectory();
-    await run("find_by_brand", { brand: "Hobart", place: "San Diego" });
-    const places = cardsOf(onScreen()[0]).map((card) => card.place);
-    expect(places.slice(0, 2)).toEqual(["San Diego, CA", "San Diego, CA"]);
-    expect(places).toHaveLength(19);
+    const text = await run("find_by_brand", { brand: "Hobart", place: "Boise, ID" });
+    expect(cardsOf(onScreen()[0])).toEqual([]);
+    expect(text).toContain("Only companies in Idaho");
   });
 
   test("keeps the closest when the list is cut", async () => {
     const { run, onScreen } = recordedDirectory();
-    await run("find_by_brand", { brand: "Hobart", place: "Phoenix, Arizona", limit: 1 });
-    expect(cardsOf(onScreen()[0]).map((card) => card.place)).toEqual(["Phoenix, AZ"]);
+    await run("find_by_brand", { brand: "Hobart", place: "Dublin", state: "California", limit: 1 });
+    expect(cardsOf(onScreen()[0]).map((card) => card.place)).toEqual(["Dublin, CA"]);
     expect(onScreen()[0]).toMatchObject({ output: { hasMore: true } });
   });
 
   test("a ZIP lookup carries no such note", async () => {
-    const { run, onScreen } = recordedDirectory();
-    await run("find_by_brand", HOBART);
-    expect(JSON.stringify(onScreen()[0])).not.toContain("Not sorted by distance");
+    const { run, requests, onScreen } = recordedDirectory();
+    await run("find_by_brand", { ...HOBART, place: "Fremont, CA" });
+    expect(requests[0].args).toEqual({ brand: "Hobart", near: { zip: "94539" }, limit: 25 });
+    expect(JSON.stringify(onScreen()[0])).not.toContain("not sorted by distance");
   });
 });
 
@@ -151,7 +160,15 @@ test.each(["Dealers & Distributors", "dealers_and_distributors", "dealers-distri
   },
 );
 
-test.each([0, -1])("a limit of %i means no limit, not an empty list", async (limit) => {
+test.each([0, "00000"])("a ZIP of %p stands for no ZIP", async (zip) => {
+  const { run, requests, onScreen } = recordedDirectory();
+  await run("find_by_brand", { brand: "Hobart", zip });
+  expect(requests[0].args).toEqual({ brand: "Hobart" });
+  expect(onScreen()[0]).toMatchObject({ input: { brand: "Hobart" } });
+  expect(JSON.stringify(onScreen()[0])).not.toContain('"zip"');
+});
+
+test.each([0, -1, "all"])("a limit of %p means no limit, not an empty list", async (limit) => {
   const { run, onScreen } = recordedDirectory();
   await run("find_by_brand", { ...HOBART, limit });
   expect(cardsOf(onScreen()[0])).toHaveLength(19);
@@ -168,6 +185,8 @@ test("every category the tools advertise is one the directory accepts", async ()
 describe("details that can't be used", () => {
   test.each<[string, FesToolName, Input, RegExp]>([
     ["a ZIP with a digit missing", "nearby", { zip: "9453" }, /5-digit US ZIP/],
+    ["a ZIP that is neither text nor a number", "search_companies", { query: "ice", zip: { toString: "x" } }, /5-digit US ZIP/],
+    ["a brand's city without its state", "find_by_brand", { brand: "Rational", place: "Houston" }, /"Houston, TX"/],
     ["coordinates", "search_companies", { query: "ice", near: { lat: 37.5, lng: -121.9 } }, /use zip, or place/],
     ["no brand", "find_by_brand", { brand: "", zip: "94539" }, /brand is missing/],
     ["nearby with only a city", "nearby", { place: "Fresno, CA" }, /search_companies/],
