@@ -13,6 +13,10 @@
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
+/** Without a limit, a call Resend never answers holds one of the few jobs
+ *  Convex runs at a time, for up to half an hour. */
+const TIMEOUT_MS = 15_000;
+
 /** True when there is a key and a sender, so a send can work at all. */
 export function emailConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL?.trim());
@@ -21,8 +25,8 @@ export function emailConfigured(): boolean {
 export type SendEmailResult = { ok: true; id: string | null } | {
   ok: false;
   error: string;
-  /** The connection broke, so it may have gone out all the same. */
-  maybeSent?: true;
+  /** No answer came, or only a server error, so it may have gone out all the same. */
+  maybeSent?: boolean;
 };
 
 /** Pull Resend's human-readable message out of an error body, if there is one. */
@@ -82,15 +86,16 @@ export async function sendEmail({
         text,
         ...(replyTo ? { reply_to: replyTo } : {}),
       }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (cause) {
     const detail = cause instanceof Error ? cause.message : String(cause);
     return { ok: false, error: `Couldn't reach Resend: ${detail}`, maybeSent: true };
   }
 
-  const body = await response.text();
+  const body = await response.text().catch(() => "");
   if (!response.ok) {
-    return { ok: false, error: describeFailure(response.status, body) };
+    return { ok: false, error: describeFailure(response.status, body), maybeSent: response.status >= 500 };
   }
 
   let id: string | null = null;
