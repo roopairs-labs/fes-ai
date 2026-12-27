@@ -101,7 +101,7 @@ export function titleFromSlug(slug: string): string {
  * or time zone to recompute it, so no "Open now" badge is shown. */
 export function hoursLine(hours: Hours | undefined): string {
   if (!hours || hours.state === "not_confirmed") return HOURS_NOT_CONFIRMED;
-  return hours.text;
+  return hours.text.trim() || HOURS_NOT_CONFIRMED;
 }
 
 /* The directory names a source by id. A source the locator card also shows

@@ -79,6 +79,18 @@ export function FesSkeleton({ rows = 3, label }: { rows?: number; label: string 
   );
 }
 
+/** The directory's own notes on a result, under its card. */
+export function Notes({ notes }: { notes: string[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-0.5 text-[12px]/4 text-muted-foreground">
+      {notes.map((note) => (
+        <li key={note}>{note}</li>
+      ))}
+    </ul>
+  );
+}
+
 export function SectionHead({ title, count }: { title: string; count?: number }) {
   return (
     <div className="mb-2 flex items-baseline gap-1.5 text-[13px]/5 font-medium">

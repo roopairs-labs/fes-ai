@@ -207,3 +207,30 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-25 (fes-ai#32): A pasted `http://` link is read over https, the same rule as every other address we fetch. A site without https can't be read.
 - 2026-12-27 FESA-25 (fes-ai#32): The list keeps 8,000 links, with the chat's newest first and saved text last, because Convex refuses arrays of more than 8,192 values.
 - 2026-12-27 FESA-55 (fes-ai#152): The check for public mode sits in the gate, so the functions behind it don't change.
+- 2026-12-27 FESA-57 (fes-ai#102): The rest of the summary stays. Sending the whole chat in its place could be too long for the model, which is why it was summarized.
+- 2026-12-27 FESA-57 (fes-ai#102): Retrying or editing the first message removes the summary, because nothing is left for it to cover. Going back to an earlier message already works that way.
+- 2026-12-27 FESA-56 (fes-ai#92): Last changed first, not last created: an old document someone edited a minute ago is the one they are working on.
+- 2026-12-27 FESA-56 (fes-ai#92): The limits stay the same. Raising them would make every message in such a chat cost more.
+- 2026-12-27 FESA-56 (fes-ai#92): Past fifty documents, an old one that was edited recently can still be left out, because the read goes by when a document was created. Changing that needs a new index, which isn't worth it for so rare a chat.
+- 2026-12-27 FESA-38 (fes-ai#57): Search the city's state instead of guessing a ZIP for it: a guessed ZIP would show people miles from a point they never gave. The cost is that a company just over a state line is missed until they share a ZIP.
+- 2026-12-27 FESA-38 (fes-ai#57): Turn down a city without its state: the directory stops at 25 companies, so a national list can hide the local ones. The model gets told to add the state, which costs one extra step.
+- 2026-12-27 FESA-38 (fes-ai#57): Search an address that ends in a ZIP from that ZIP: it matches how every other ZIP is handled, but distances start from the ZIP instead of the street address.
+- 2026-12-27 FESA-38 (fes-ai#57): Let identical calls made at the same moment share one failure: the model hasn't seen the error yet, so they aren't retries. Asking again afterwards does retry.
+- 2026-12-27 FESA-61 (fes-ai#42): Shared helpers keep their names and signatures, so the result list, locator list, map card and request form pick up the phone and claim fixes with no edit. A phone with letters and no whole number in its digits has no call button there, and the lists and the request form then say "No phone on file". Showing the number instead is a change for their owners.
+- 2026-12-27 FESA-61 (fes-ai#42): Source names match the locator card's, and a test ties the two together. A source with no name yet reads as words, for example `henny_penny` as "Henny Penny".
+- 2026-12-27 FESA-61 (fes-ai#42): Sources lists each source once, with its latest date and link. Other pages from the same source are no longer listed separately.
+- 2026-12-27 FESA-61 (fes-ai#42): A filter with nothing behind it is hidden. It used to open an empty list that said "No brands match “”".
+- 2026-12-27 FESA-24 (fes-ai#20): No extra notice when the pick is dropped: the composer already shows no agent, and the delete dialog says chats go back to the regular assistant.
+- 2026-12-27 FESA-61 (fes-ai#110): "Showing results for CA only", not "Only companies in CA". The directory calls it a state filter and doesn't say whether a rep based in another state who covers California counts. This wording is right either way.
+- 2026-12-27 FESA-61 (fes-ai#110): The directory's notes show word for word, as they do on the company lists.
+- 2026-12-27 FESA-61 (fes-ai#89): Text wraps instead of ending in "…" with a tooltip. A phone has no tooltip. The cost is a taller card when a name is very long.
+- 2026-12-27 FESA-61 (fes-ai#89): The profile's header and Overview tiles still shorten. The header is a title bar, and each tile opens its full tab.
+- 2026-12-27 FESA-61 (fes-ai#89): The company lists are not in this PR. They still cut long names on a phone. They belong to the map thread (FESA-16), which has the details.
+- 2026-12-27 FESA-60 (fes-ai#36): Keep the 16,000-character limit. Why: the list goes into the prompt, so a bigger one makes every such reply slower and costlier.
+- 2026-12-27 FESA-60 (fes-ai#36): Show the first tools in the server's own order. Why: we have no better signal for which ones matter.
+- 2026-12-27 FESA-60 (fes-ai#36): Always show a tool the model asked for, cut short if it is huge. Why: otherwise the model would be told to ask for it again, forever.
+- 2026-12-27 FESA-60 (fes-ai#36): Leave a code comment in `connectors/catalog.ts` that still says 40 tools per server. Why: that file has another owner.
+- 2026-12-27 FESA-59 (fes-ai#41): One second try, not more. Someone is waiting, and a server that is down should not get many times its normal load.
+- 2026-12-27 FESA-59 (fes-ai#41): A silent directory is not asked again. That would need a shorter first limit, which could cut off slow answers that work today.
+- 2026-12-27 FESA-59 (fes-ai#41): A 429 is not repeated. The directory is asking us to slow down.
+- 2026-12-27 FESA-59 (fes-ai#41): The helper cancels a request only once. In Convex a second `abort()` ends the whole action. An early version did this, the check above caught it, and a test now covers it.

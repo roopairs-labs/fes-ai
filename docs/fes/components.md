@@ -25,7 +25,7 @@ FES renderers register in `components/thread/fes/renderers.tsx`, keyed by phase 
 | `CompanyCard` | `result: FesResultFor<"fes_company">` | Name, types, place, location count, Open profile. Opens the panel with data already loaded. |
 | `CompanyPanel` | `slug: string`, `profile?: GetCompanyOutput` | Loads `api.fes.actions.getCompany` when `profile` is missing. Tabs: Overview, Brands and services, Coverage and locations, Credentials, Company. |
 | `CoverageCheck` | `result: FesResultFor<"fes_coverage">` | Big state line, reason, nearest branch, evidence. Company name falls back to the slug. |
-| `BrandResults` | `result: FesResultFor<"fes_brands">` | `list_brands`: brand tiles with link counts. `get_brand`: owner, aliases, then Listed by / Company says / Reps by region / Parts / Dealers sections. |
+| `BrandResults` | `result: FesResultFor<"fes_brands">` | `list_brands`: brand tiles with link counts, and a line under them when more brands match. `get_brand`: owner, aliases, then Listed by / Company says / Reps by region / Parts / Dealers sections. Under the page: the state it is limited to, then the server's notes. |
 | `CompareTable` | `result: FesResultFor<"fes_compare">` | Field column plus 2 to 4 company columns. Cells go through `compare-cells.ts`, so they read like the other cards. What the directory doesn't know renders muted. Scrolls sideways on narrow screens. |
 | `FesCardState` | `kind`, `pending`, `error` | Shared frame for streaming (skeleton rows) and error (warm notice with the readable message). |
 
@@ -37,10 +37,10 @@ Each component handles these. "n/a" means the state can't happen for that tool.
 |---|---|---|---|---|---|
 | streaming (`pending`) | 3 skeleton cards | spinner while loading | skeleton line | skeleton tiles | skeleton rows |
 | error | warm notice, message from the client | warm notice in the panel | warm notice | warm notice | warm notice |
-| empty | "No companies matched." plus server notes | each tab says what is not on file | n/a | "No brands matched." / "None on file" per section | "Not on file" cells |
+| empty | "No companies matched." plus server notes | each tab says what is not on file | n/a | "No brands matched." / "None on file" per section | "Not on file" cells; "Nothing on file to compare." with no rows |
 | one | single card, no "Show all" | n/a | n/a | one tile | n/a (min 2) |
 | many | 6 shown, "Show all N" | many locations and brands, brand filter | n/a | grid wraps | 4 columns |
-| long names | name wraps to 2 lines, then clips | header wraps | name wraps | tile clips with title | header cell wraps |
+| long names | name wraps to 2 lines, then clips | wraps; the title bar clips with title | name wraps | tile wraps | header cell wraps |
 | missing hours | "Hours not confirmed" | per location "Hours not confirmed" | n/a | n/a | "Not on file" |
 | unconfirmed coverage | pill "Coverage not confirmed" (state `unknown`) | Coverage tab: "Coverage not confirmed" | state `unknown` reads "Coverage not confirmed" | n/a | value from server |
 
@@ -56,6 +56,11 @@ The same fact reads the same on every card. The helpers are in `fes-format.ts` a
 | Coverage | `coverageText` | the directory's reason, or "Coverage not confirmed" |
 | Source | `sourceName`, `uniqueSources` | a name, never an id like `jackson_wws`, and once per source |
 | Who said it | `evidenceText` | "Listed by Jackson", "Company says it services Hobart", "Per CFESA member directory" |
+| Brand owner | `ownerLine` in `brand-results.tsx` | "Owned by Ali Group", or "Owner not on file". Nothing when the brand is its own company. |
+
+A missing fact is said, not skipped: "No locations on file", "Not on file". An empty result says what to try next (`empty-copy.ts`).
+
+Long text wraps on the company, coverage, compare and brand cards and in the profile, so the city or count at the end of a line is never lost. Two places still shorten: the profile's header, and its Overview tiles, which open the full tab. Inside the profile, size layouts by container (`@lg:`), not screen (`sm:`): the side panel is about 420px wide on a desktop.
 
 ## Honest-label rules (enforced in render tests)
 
