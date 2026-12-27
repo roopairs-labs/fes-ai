@@ -45,9 +45,13 @@ export type ItemConnect =
 /** What a person pastes for an app that uses keys, and where it goes. */
 export type ItemKeys = { url: string; fields: IntegrationKeyField[]; help?: string };
 
-export type ItemLogo =
-  | { kind: "icon"; icon: "building" | "clipboard" | "receipt" | "tool" }
-  | { kind: "image"; url: string | null; svg?: string };
+export type ItemLogo = {
+  url: string | null;
+  /** A listing's one-color icon, for when it has no picture. */
+  svg?: string;
+  /** The color behind a mark that has no background of its own. */
+  tile?: string;
+};
 
 export type IntegrationItem = {
   id: string;
@@ -73,11 +77,19 @@ export type IntegrationSources = {
   entries?: readonly IntegrationEntry[];
   /** Undefined while loading, as in the queries. Pass empty lists for someone
    *  signed out. */
-  overview: Pick<ConnectorsOverview, "configured" | "curated" | "connections" | "revocations"> | undefined;
+  overview: Pick<ConnectorsOverview, "configured" | "connections" | "revocations"> | undefined;
   store: readonly StoreIntegration[] | null;
   installed: readonly InstalledIntegration[] | null;
   servers: readonly McpServer[] | undefined;
 };
+
+/** Most marks are drawn for a white page, in dark mode too. */
+const WHITE = "#fff";
+
+/** Where Composio serves an app's logo. Search results carry this address,
+ *  but a saved connection doesn't. */
+const composioLogo = (toolkit: string) =>
+  `https://logos.composio.dev/api/${encodeURIComponent(toolkit)}`;
 
 /** Compare MCP addresses the way a person would: case-insensitive host, no
  *  trailing slash, no query or fragment. */
@@ -182,7 +194,6 @@ export function listIntegrations({
   servers,
 }: IntegrationSources): { apps: IntegrationItem[]; soon: ComingSoonItem[] } {
   const serverById = new Map(servers?.map((server) => [server.id, server]));
-  const cardBySlug = new Map(overview?.curated.map((card) => [card.slug, card]));
   const composioBySlug = new Map(
     overview?.connections.map((connection): [string, Connection] => [
       connection.toolkit,
@@ -209,13 +220,13 @@ export function listIntegrations({
   const listedToolkits = new Set<string>();
   for (const entry of entries) {
     const { id, name, description, category } = entry;
+    const logo: ItemLogo = { url: `/logos/${entry.logo.file}`, tile: entry.logo.tile ?? WHITE };
     if (entry.status === "coming-soon") {
-      const logo: ItemLogo = entry.logo.kind === "icon" ? entry.logo : { kind: "image", url: null };
       comingSoon.push({ id, name, description, category, logo });
       continue;
     }
     const { connect, note } = entry;
-    const shared = { id, name, description, note, category, verified: false };
+    const shared = { id, name, description, note, category, logo, verified: false };
     if (connect.kind === "composio") {
       const { toolkit } = connect;
       listedToolkits.add(toolkit);
@@ -225,10 +236,6 @@ export function listIntegrations({
       if (overview?.configured === false && !connection && reminders.length === 0) continue;
       apps.push({
         ...shared,
-        logo:
-          entry.logo.kind === "icon"
-            ? entry.logo
-            : { kind: "image", url: cardBySlug.get(toolkit)?.logoUrl ?? null },
         connect: { via: "composio", toolkit },
         connection,
         reminders,
@@ -238,7 +245,6 @@ export function listIntegrations({
     const server = servers && vendorServer(entry, servers);
     apps.push({
       ...shared,
-      logo: entry.logo.kind === "icon" ? entry.logo : { kind: "image", url: null },
       connect: connect.kind === "oauth" ? { via: "oauth", url: connect.url } : { via: "keys" },
       ...(connect.kind === "headers"
         ? { keys: { url: connect.url, fields: connect.fields, help: note } }
@@ -263,7 +269,7 @@ export function listIntegrations({
       name: listing.name,
       description: listing.description ?? "",
       category: listing.category ?? FALLBACK_CATEGORY,
-      logo: { kind: "image", url: listing.logoUrl, svg: listing.iconSvg },
+      logo: { url: listing.logoUrl, svg: listing.iconSvg },
       verified: listing.verified,
       connect: { via: "listing", id: listing.id },
       connection: listing.installedServerId ? undefined : null,
@@ -278,7 +284,7 @@ export function listIntegrations({
       name: item.name,
       description: item.description ?? "",
       category: listing?.category ?? FALLBACK_CATEGORY,
-      logo: { kind: "image", url: item.logoUrl, svg: item.iconSvg },
+      logo: { url: item.logoUrl, svg: item.iconSvg },
       verified: item.verified,
       connect: listing ? { via: "listing", id: listing.id } : null,
       keys: listingKeys(item, listing, server),
@@ -294,7 +300,7 @@ export function listIntegrations({
     listedToolkits.add(toolkit);
     apps.push(
       catalogItem(
-        { slug: toolkit, name, description: "", logoUrl: null, categories: [] },
+        { slug: toolkit, name, description: "", logoUrl: composioLogo(toolkit), categories: [] },
         composioBySlug.get(toolkit) ?? null,
         remindersBySlug.get(toolkit) ?? [],
       ),
@@ -318,7 +324,7 @@ export function catalogItem(
     name: card.name,
     description: card.description,
     category: FALLBACK_CATEGORY,
-    logo: { kind: "image", url: card.logoUrl },
+    logo: { url: card.logoUrl, tile: WHITE },
     verified: false,
     connect: { via: "composio", toolkit: card.slug },
     connection,

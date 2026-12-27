@@ -48,7 +48,7 @@ type Filter = "all" | "connected";
 
 /** Nobody signed out has a connection. */
 const SIGNED_OUT: Omit<IntegrationSources, "store"> = {
-  overview: { configured: true, curated: [], connections: [], revocations: [] },
+  overview: { configured: true, connections: [], revocations: [] },
   installed: [],
   servers: [],
 };
