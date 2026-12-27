@@ -3,18 +3,39 @@ import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
 import { action, requireMember } from "./membership/guard";
 import { searchCatalog, type Product } from "./procurement/catalog";
+import { storeAnswers } from "./storeSearch/card";
 import { takeSearches, TOO_MANY_SEARCHES } from "./storeSearch/quota";
 import { askStores } from "./storeSearch/stores";
 import { checkTerm } from "./storeSearch/term";
+import { STORES, type StoreAnswer } from "./storeSearch/types";
+
+const NO_ANSWER = "None of the stores answered. Try again in a minute.";
+const noneAnswered = (stores: StoreAnswer[]) => stores.every(({ status }) => status === "failed");
 
 export const takeSearch = internalMutation({
-  args: { userId: v.string() },
-  handler: async (ctx, { userId }) => {
-    if (!(await takeSearches(ctx, userId, 1)))
+  args: { userId: v.string(), stores: v.optional(v.number()) },
+  handler: async (ctx, { userId, stores = 1 }) => {
+    if (!(await takeSearches(ctx, userId, stores)))
       throw new ConvexError(TOO_MANY_SEARCHES);
   },
 });
 
+/** Asks every store at once, for the search box on a purchase request. */
+export const everyStore = action({
+  args: { term: v.string() },
+  returns: storeAnswers,
+  handler: async (ctx, args): Promise<StoreAnswer[]> => {
+    const { userId } = await requireMember(ctx);
+    const check = checkTerm(args.term);
+    if (!check.ok) throw new ConvexError(check.message);
+    await ctx.runMutation(internal.storeSearch.takeSearch, { userId, stores: STORES.length });
+    const stores = await askStores(check.term);
+    if (noneAnswered(stores)) throw new ConvexError(NO_ANSWER);
+    return stores;
+  },
+});
+
+/** One store at a time, for tabs opened before `everyStore`. */
 export const products = action({
   args: {
     term: v.string(),
@@ -52,9 +73,7 @@ export const fromCard = action({
     const askedAt: number = await ctx.runMutation(internal.storeSearch.card.start, card);
     const stores = await askStores(check.term);
     await ctx.runMutation(internal.storeSearch.card.fill, { ...card, askedAt, term: check.term, stores });
-    if (stores.every(({ status }) => status === "failed")) {
-      throw new ConvexError("None of the stores answered. Try again in a minute.");
-    }
+    if (noneAnswered(stores)) throw new ConvexError(NO_ANSWER);
     return null;
   },
 });
