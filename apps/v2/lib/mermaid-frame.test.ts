@@ -36,7 +36,7 @@ describe("mermaid frame policy", () => {
   });
 
   test("the runtime is allowed by nonce alone, so the policy depends on no host", () => {
-    // Safari 18 to 26.4 resolves 'self' against the sandbox's opaque origin
+    // Safari 16.4 to 26.4 resolves 'self' against the sandbox's opaque origin
     // and refuses the runtime (WebKit bug 316847).
     expect(directive("script-src")).toBe(`script-src 'nonce-${NONCE}'`);
   });
