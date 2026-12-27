@@ -300,7 +300,7 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
       <SectionErrorBoundary label="The sidebar" variant="inline">
         <Sidebar />
       </SectionErrorBoundary>
-      <main className="raised relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface md:my-2 md:mr-2 md:rounded-lg md:border md:border-border">
+      <main className="raised relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip bg-surface md:my-2 md:mr-2 md:rounded-lg md:border md:border-border">
         <SectionErrorBoundary label="Status" variant="silent">
           <UsageMultiplierBanner />
         </SectionErrorBoundary>
