@@ -360,4 +360,17 @@ describe("what the share page is sent", () => {
 
     expect(files(await page(t))).toEqual([]);
   });
+
+  test("a file whose only card left is an update to it", async () => {
+    const t = setup();
+    await sharedChat(t, async ({ say, document, visual }) => {
+      const [plan, guide] = [await document("Plan"), await visual("Guide")];
+      await say("assistant", "", { status: "streaming", phases: [] });
+      await say("assistant", "I changed both.", {
+        phases: [plan, guide].map((card) => ({ ...card, op: "edit", editCount: 1 }) as Phase),
+      });
+    });
+
+    expect(files(await page(t))).toHaveLength(2);
+  });
 });
