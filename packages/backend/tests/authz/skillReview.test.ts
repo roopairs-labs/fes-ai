@@ -303,7 +303,11 @@ describe("an installed skill in a chat (invite_only)", () => {
       const messages = await as(t, "member").query(api.messages.listForThread, { threadId: threadId! });
       return messages
         .filter((message) => message.role === "user")
-        .map((message) => message.skills?.map(({ name, iconSvg }) => ({ name, iconSvg })));
+        .map((message) =>
+          "skills" in message
+            ? message.skills?.map(({ name, iconSvg }) => ({ name, iconSvg }))
+            : undefined,
+        );
     };
 
     await tag();
