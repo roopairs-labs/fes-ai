@@ -321,3 +321,39 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
     expect([await sharePage(t), await filesIn(t, source)]).toEqual(before);
   });
 });
+
+describe("what the share page is sent", () => {
+  const page = async (t: T) =>
+    (await t
+      .withIdentity(as("ann"))
+      .query(api.threads.getSharedThread, { shareId: SHARE_ID, sandboxedPreview: true }))!;
+  const files = ({ documents, visualizations }: Awaited<ReturnType<typeof page>>) =>
+    Object.keys({ ...documents, ...visualizations }).sort();
+
+  test("the files its messages have a card for, and no others", async () => {
+    const t = setup();
+    await mixedChat(t);
+
+    const sent = await page(t);
+
+    const cards = sent.messages.flatMap(({ artifacts }) => artifacts.map(({ refId }) => refId as string));
+    expect(cards.length).toBeGreaterThan(0);
+    expect(files(sent)).toEqual([...new Set(cards)].sort());
+  });
+
+  test("nothing from a reply that is being made again", async () => {
+    const t = setup();
+    const threadId = await sharedChat(t, async ({ say, document, visual }) => {
+      await say("user", "What does this cooler need?");
+      await say("assistant", "Here is the plan.", { phases: [await document("Plan"), await visual("Page")] });
+    });
+    expect(files(await page(t))).toHaveLength(2);
+
+    const reply = await t.run((ctx) =>
+      ctx.db.query("messages").withIndex("by_thread_role", (q) => q.eq("threadId", threadId).eq("role", "assistant")).unique(),
+    );
+    await t.withIdentity(as("gus")).mutation(api.messages.resetAssistantMessage, { threadId, messageId: reply!._id });
+
+    expect(files(await page(t))).toEqual([]);
+  });
+});
