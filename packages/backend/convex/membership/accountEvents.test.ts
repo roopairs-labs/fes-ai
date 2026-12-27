@@ -126,10 +126,10 @@ describe("when someone deletes their account", () => {
     const t = setup();
     const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
     const beta = await company(t, { gus: "owner" });
-    // The seat still has the address cat joined with.
-    await mirror(t, "cat", { email: "cat@new.test" });
-    await invite(t, "ann", "cat@acme.test");
     await invite(t, "ann", "cat@new.test");
+    await mirror(t, "cat", { email: "cat@new.test" });
+    // The seat still has the address cat joined with.
+    await invite(t, "ann", "cat@acme.test");
     await invite(t, "ann", "dee@acme.test");
     await invite(t, "gus", "cat@new.test");
 
@@ -153,10 +153,11 @@ describe("when someone deletes their account", () => {
   test("an invite sent after the deletion still works when Clerk's message comes late", async () => {
     const t = setup();
     const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    // An address cat had stopped using, or the invite would be refused until the message is in.
+    await mirror(t, "cat", { email: "cat@new.test" });
     const deletedAt = Date.now() - 60_000;
     await mirror(t, "cat_again", { email: "cat@acme.test" });
     const newer = await invite(t, "ann", "cat@acme.test");
-    expect(await accept(t, "cat_again", newer)).toBe("EMAIL_SEAT_TAKEN");
     await deleteAccount(t, "cat", deletedAt);
     expect(await accept(t, "cat_again", newer)).toBe("ok");
     expect(await roster(t, workspaceId)).toEqual({ ann: "owner", cat: "removed", cat_again: "admin" });
@@ -361,9 +362,10 @@ describe("leaving and stepping down", () => {
   test("an invite to an address the person never confirmed stays: it may be someone else's", async () => {
     const t = setup();
     const { workspaceId, seats } = await company(t, { ann: "owner", cat: "member" });
-    await mirror(t, "cat", { email: "dee@acme.test", verified: false });
+    await mirror(t, "cat", { email: "cat@new.test" });
     await invite(t, "ann", "cat@acme.test");
     await invite(t, "ann", "dee@acme.test");
+    await mirror(t, "cat", { email: "dee@acme.test", verified: false });
     await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seats.cat! });
     expect(await openInvites(t)).toEqual([[workspaceId, "dee@acme.test"]]);
   });
