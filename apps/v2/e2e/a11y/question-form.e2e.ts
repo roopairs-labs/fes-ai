@@ -143,7 +143,7 @@ test("with a mouse, Next waits for an answer and Something else goes on into its
   /* One that is waiting when the page opens takes focus. */
   await page.reload();
   const site = page.getByRole("radiogroup", { name: SITE.question });
-  await expect(site).toBeFocused();
+  await comeToRest(site);
 
   const next = page.getByRole("button", { name: "Next" });
   await expect(next).toBeDisabled();
@@ -159,18 +159,19 @@ test("with a mouse, Next waits for an answer and Something else goes on into its
   expect(await focusContrast(first)).toBe(1);
 
   /* On the words, as people do. The option is see-through and lies over them,
-     which the click would otherwise wait to change. */
+     so an ordinary click would wait for it to go. A forced one doesn't wait
+     for the form to stop moving either, hence comeToRest. */
   await site.getByText("Something else…").click({ force: true });
   await expect(site.getByRole("textbox")).toBeFocused();
   await page.keyboard.type("The food truck");
   await next.click();
   const tried = page.getByRole("group", { name: TRIED.question });
-  await expect(tried).toBeFocused();
+  await comeToRest(tried);
   await tried.getByText("Something else…").click({ force: true });
   await expect(tried.getByRole("textbox")).toBeFocused();
 
   await page.getByRole("button", { name: "Back" }).click();
-  await expect(site).toBeFocused();
+  await comeToRest(site);
   await site.getByRole("textbox").click();
   await expect(site.getByRole("textbox")).toBeFocused();
 });
