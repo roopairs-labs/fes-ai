@@ -69,8 +69,11 @@ test("no line in the prompt argues with another one, or with the tool it names",
   expect(prompt).toContain("share public links when asked");
   expect(prompt).toMatch(/Never give the user a link, id, or file URL that is not written verbatim in this chat, a tool's result or these instructions\./);
 
-  // Someone who smells gas doesn't wait for a playbook.
-  expect(prompt).toMatch(/load the matching playbook first\. When an emergency safety rule applies, write that reply right away and load nothing first\./);
+  // Someone who smells gas doesn't wait for a playbook. A warm walk-in gets its checks, so it still does.
+  expect(prompt).toMatch(
+    /load the matching playbook first\. When an emergency safety rule applies, other than warm refrigeration, write that reply right away and load nothing first\./,
+  );
+  expect(prompt).toContain("The one exception is refrigeration running warm, once the food is taken care of.");
 
   // With web search off, the directory, the stores and a shared link still work.
   expect(prompt).toMatch(/Web search is off\.[^.]*\. Your other tools still work, so use them first\. If none of them has the current or sourced information that's needed, suggest enabling search/);
