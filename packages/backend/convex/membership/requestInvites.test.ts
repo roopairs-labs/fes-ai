@@ -22,9 +22,9 @@ import {
   type T,
 } from "./invites.fixtures";
 
-/* An invite can name the access request it answers. Nothing writes one yet, so
-   these tests store the rows themselves. This version has to treat them right
-   all the same: once a later one writes them, production may come back here. */
+/* An invite can name the access request it answers: who can use it, and what
+   becomes of the request. These tests store the rows themselves. The ones in
+   approvals.test.ts start from our staff's approval. */
 
 const DECIDED_AT = 1_000;
 

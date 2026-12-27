@@ -6,7 +6,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { InvitePreview, InviteState, TeamMemberRow } from "@/lib/team-access";
-import type { AccessRequestRow } from "@/lib/team-api";
+import type { AccessRequestRow, WorkspaceOption } from "@/lib/team-api";
 import { MOVE_AFTER_MS } from "@/lib/use-place-in-list";
 import { InviteCard } from "./invite-card";
 import { InviteForm, InviteLinkResult } from "./invite-form";
@@ -198,5 +198,26 @@ describe("invites and access requests", () => {
     expect(out).toContain("Approve as owner");
     expect(out).toContain("Deny");
     expect(markup).toContain('value="Bay Co"');
+  });
+
+  test("nobody can be added to our own workspace or a personal one", () => {
+    const existing = (kinds: WorkspaceOption["kind"][]) =>
+      /<input type="radio"[^>]*\/> *Existing workspace/.exec(
+        renderToStaticMarkup(
+          <AccessRequestCard
+            request={{
+              requestId: "r1" as never, email: "new@bayco.com", name: "Nia", company: null, role: null, note: null,
+              status: "pending", decidedAt: null, createdAt: 1,
+            }}
+            workspaces={kinds.map((kind) => ({
+              workspaceId: kind as never, name: kind, kind, hasOwner: true, ownerEmail: null, memberCount: 1, memberCountCapped: false, createdAt: 1,
+            }))}
+            onDecide={noop}
+          />,
+        ),
+      )![0];
+    expect(existing(["platform", "personal"])).toContain("disabled");
+    expect(existing(["platform", "personal", "company"])).not.toContain("disabled");
+    expect(existing(["brand"])).not.toContain("disabled");
   });
 });

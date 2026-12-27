@@ -469,6 +469,82 @@ describe("someone with an open invite", () => {
   });
 });
 
+describe("someone we approved", () => {
+  const diner: OpenInvite = {
+    ...acme,
+    inviteId: "diner",
+    workspaceName: "Dana's Diner",
+    inviterName: "Pat Lee",
+    role: "owner",
+  };
+  const waiting = { email: EMAIL, pendingRequest: { status: "pending", createdAt: 1 } };
+  const approved = { email: EMAIL, invites: [diner], pendingRequest: { status: "invited", createdAt: 1 } };
+  const over = { email: EMAIL, pendingRequest: { status: "invite_ended", createdAt: 1 } };
+  const OVER =
+    "Your invite can't be used any more It ran out, was cancelled, or went to an email you've changed since. You can ask for a new one without filling in the form again. Ask for a new invite";
+
+  test("goes from waiting to joining with one press, and never back to the form", async () => {
+    const page = await visit(waiting, "/request-access");
+    expect(page.text()).toStartWith("Request received");
+
+    await page.hear(approved);
+    expect(page.text()).toBe(
+      `Join Dana's Diner Pat Lee invited you to join as an owner. Join Dana's Diner Signed in as ${EMAIL} Account Sign out`,
+    );
+    await page.press("Join Dana's Diner");
+    expect(asked).toEqual([["membership/invites:accept", { inviteId: "diner" }]]);
+
+    await page.hear({ email: EMAIL, member: { ...seat, role: "owner" }, invites: [] });
+    expect(page.text()).toBe("CHAT APP");
+    expect(page.address()).toBe("/");
+    await page.unmount();
+  });
+
+  test("sees that invite even after passing on a teammate's to ask us", async () => {
+    const page = await visit({ email: EMAIL, invites: [acme] });
+    await page.press("Request access instead");
+    await page.hear({ ...waiting, invites: [acme] });
+    expect(page.text()).toStartWith("Request received");
+
+    await page.hear({ ...approved, invites: [diner, acme] });
+    expect(page.text()).toStartWith("Choose a workspace");
+    expect(page.text()).toContain("Dana's Diner Pat Lee invited you to join as an owner.");
+    expect(page.text()).not.toContain("request");
+    await page.unmount();
+  });
+
+  test("and whose invite no longer works asks for another with one press", async () => {
+    const page = await visit(over);
+    expect(page.text()).toBe(`${OVER} Signed in as ${EMAIL} Account Sign out`);
+    await page.press("Ask for a new invite");
+    expect(asked).toEqual([["membership/access:askAgain", {}]]);
+    await page.hear(waiting);
+    expect(page.text()).toStartWith("Request received");
+    await page.unmount();
+  });
+
+  test("hears why asking for another failed, and can press again", async () => {
+    const page = await visit(over);
+    reply = () => Promise.reject(new Error("[CONVEX M(membership/access:askAgain)] Server Error"));
+    await page.press("Ask for a new invite");
+    expect(page.text()).toStartWith(`${OVER} Couldn't send that. Try again.`);
+
+    reply = async () => null;
+    await page.press("Ask for a new invite");
+    expect(page.text()).not.toContain("Couldn't send that");
+    expect(asked).toHaveLength(2);
+    await page.unmount();
+  });
+
+  test("can still ask for another when a teammate's invite is all they're offered", async () => {
+    const page = await visit({ ...over, invites: [acme] });
+    expect(page.text()).toStartWith("Join Acme Kitchens");
+    await page.press("See your access request");
+    expect(page.text()).toStartWith(`${OVER} Back to your invite`);
+    await page.unmount();
+  });
+});
+
 describe("someone whose access ended", () => {
   const endedSeat = { workspaceName: "Acme Kitchens", endedAt: 5 };
   const ENDED = "You're no longer in Acme Kitchens Ask someone there for a new invite, or request access below.";
@@ -547,6 +623,20 @@ describe("waiting", () => {
     expect(page.text()).toContain("Sending You're offline. Your request will go through when you're back online.");
     await page.connection(true);
     expect(page.text()).toContain("Sending");
+    expect(page.text()).not.toContain("You're offline");
+    await page.unmount();
+  });
+
+  test("asking for another invite with no connection says it will go through later", async () => {
+    const page = await visit({ email: EMAIL, pendingRequest: { status: "invite_ended", createdAt: 1 } });
+    await page.connection(false);
+    await pass(OFFLINE_HINT_DELAY_MS);
+    expect(page.text()).not.toContain("You're offline");
+
+    reply = () => new Promise(() => {});
+    await page.press("Ask for a new invite");
+    expect(page.text()).toContain("Sending You're offline. Your request will go through when you're back online.");
+    await page.connection(true);
     expect(page.text()).not.toContain("You're offline");
     await page.unmount();
   });
