@@ -1,6 +1,6 @@
 # Workspaces, modules and sharing: shared shapes
 
-Status: the shapes below are in the schema as of the first schema PR (section 9). Nothing reads or writes the new ones yet, so the app behaves as before. Checked against main at `79bf350` (Release 3) on Dec 27, 2026 (UTC). Owner: workspace-shapes (FESA-19).
+Status: the shapes below are in the schema as of the first schema PR (section 10). Nothing reads or writes the new ones yet, so the app behaves as before. Checked against main at `79bf350` (Release 3) on Dec 27, 2026 (UTC). Owner: workspace-shapes (FESA-19).
 
 Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing, email guests, admin read). The design they follow is `docs/fes/workspaces-sharing-onboarding.md` (Dec 24). Open questions in that doc stay open: each becomes an options doc under `docs/fes/cloud/decisions/`, and nothing is built on a guess.
 
@@ -69,17 +69,27 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 - `adminReadAudit` in `sharing/tables.ts` is unchanged. Queries can't write, so an open mutation writes one row with a short window, and the read queries require a live row for that admin and chat.
 - The notice: `adminReadAnnouncements` holds one date per workspace, `adminReadNotices` holds one row per person and workspace once they acknowledge it.
 
-## 7. Usage pooled per workspace
+## 7. The audit log
+
+`workspaceEvents` records who changed what in a workspace, one row per change. It starts empty: changes made before it shipped were never recorded.
+
+- Write a line with `recordWorkspaceEvent` (`workspaceEvents/record.ts`), in the same mutation as the change, after the write, and only when something changed. The helper fills in names as they are at that moment.
+- The kinds are in `workspaceEvents/validators.ts`: joined, left, removed, role changed, module switched, invite sent, invite cancelled. A new kind ships before anything writes it (rule 3). Ask workspace-shapes for one.
+- Written today: joining (`activateSeat`), leaving, removing, role changes and module switches. The invite lines come with the email invites.
+- It never holds chat text. Admin reads of private chats stay in `adminReadAudit`, because those rows also grant the read.
+- Nothing reads it yet. The page for owners and admins needs a design first.
+
+## 8. Usage pooled per workspace
 
 Not built yet, and it needs no schema change. Today `freeUsageDaily` counts each person and everyone together. The metering thread will add one count per workspace, in a `workspace:<workspaceId>` row of the same table. The workspace is the sender's active seat at send time, never `thread.workspaceId`. Someone with no seat keeps their own count.
 
-## 8. Who owns which paths
+## 9. Who owns which paths
 
 Backend paths are under `packages/backend/convex/`. A folder that doesn't exist yet is created by its owner.
 
 | Slug | Thread | Owns |
 |---|---|---|
-| workspace-shapes | FESA-19 | `schema.ts`, `validators.ts`, every `tables.ts` and table `validators.ts` in `membership/`, `sharing/`, `workspaceModules/`, `modulePreferences/`, `guests/` and `adminRead/`, and this file |
+| workspace-shapes | FESA-19 | `schema.ts`, `validators.ts`, every `tables.ts` and table `validators.ts` in `membership/`, `sharing/`, `workspaceModules/`, `modulePreferences/`, `guests/` and `adminRead/`, all of `workspaceEvents/`, and this file |
 | workspaces | FESA-23 | the rest of `membership/` (others send it `publicAllowlist.ts` entries), `apps/v2/components/team/` except the member-access and invite files |
 | onboarding-chat | FESA-26 | `onboardingChat/`, `apps/v2/lib/onboarding-chat/`, `apps/v2/components/onboarding-chat/`; its own lines in `chat-view.tsx` (setup mount) and `composer.tsx` (question routing) |
 | modules | FESA-29 | `workspaceModules.ts`, `modulePreferences.ts`, the rest of both folders, the sidebar, tab bar, module setup, member-access and module page files |
@@ -89,7 +99,7 @@ Backend paths are under `packages/backend/convex/`. A folder that doesn't exist 
 
 Shared files with another owner: `packages/backend/vitest.config.ts` and every `package.json` (ci, FESA-22), `prompts.ts` (persona, FESA-35). In `_generated/api.d.ts` each thread adds only the lines for its own new modules.
 
-## 9. The first schema PR
+## 10. The first schema PR
 
 | Where | What it adds |
 |---|---|
