@@ -9,7 +9,8 @@ export const MCP_CALL_TOOL_NAME = "mcp_call_tool";
 
 /** Most tools one listing shows with their inputs. */
 export const MAX_MCP_TOOLS = 40;
-/** The longest answer `mcp_list_tools` gives. */
+/** The longest list the model gets at once: from `mcp_list_tools`, or for one
+ *  tagged app in the system prompt. */
 const MAX_LISTING_CHARS = 16_000;
 /** Tool descriptions are prompt context; keep them useful, not sprawling. */
 const MAX_TOOL_DESCRIPTION_CHARS = 480;
@@ -17,8 +18,6 @@ const MAX_TOOL_DESCRIPTION_CHARS = 480;
 const MAX_NAMED_TOOL_DESCRIPTION_CHARS = 80;
 /** Past this, tools that are only named lose their descriptions too. */
 const MAX_DESCRIBED_NAMES_CHARS = 8_000;
-/** Past this, tools aren't named either, only counted. */
-const MAX_NAMES_CHARS = 16_000;
 /** Room for the sentence above the names. */
 const NAMES_NOTE_CHARS = 200;
 const MAX_SCHEMA_DESCRIPTION_CHARS = 240;
@@ -105,7 +104,7 @@ function nameToolLines(defs: McpToolDef[]): string[] {
  */
 export function listingLines(
   defs: McpToolDef[],
-  maxChars: number,
+  maxChars = MAX_LISTING_CHARS,
   fewestInFull = 0,
 ): string[] {
   const full = defs.slice(0, MAX_MCP_TOOLS).map(formatToolLine);
@@ -131,11 +130,9 @@ export function listingLines(
   let shown = full.length;
   while (shown > fewestInFull && textLength(listing(shown, named.slice(shown))) > maxChars) shown -= 1;
   const rest = named.slice(shown);
-  if (textLength(listing(shown, rest)) <= maxChars && textLength(rest) <= MAX_NAMES_CHARS) {
-    return listing(shown, rest);
-  }
+  if (textLength(listing(shown, rest)) <= maxChars) return listing(shown, rest);
   const room = maxChars - textLength(listing(shown, [])) - NAMES_NOTE_CHARS;
-  return listing(shown, linesWithin(rest, Math.min(room, MAX_NAMES_CHARS)));
+  return listing(shown, linesWithin(rest, room));
 }
 
 /** Text as words to compare: "listWorkOrders" and "a work order" share two. */
