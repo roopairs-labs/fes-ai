@@ -8,6 +8,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import {
   COMPACTION_STALE_MS,
   COMPACTION_TIMEOUT_MS,
+  endCompaction,
   isCompacting,
   readCompactionSummary,
   writeCompactionSummary,
@@ -34,6 +35,8 @@ import {
 } from "./braintrust";
 import { accessGateFor, gatedFetch } from "./membership/accessGate";
 import { action, isStillAllowed } from "./membership/guard";
+import { quoteCopiedMessages } from "./sharing/sharedHistory";
+import { LIVE_ASSISTANT_STATUSES } from "./turns";
 
 export const COMPACTION_MODEL_ID = "google/gemini-3.5-flash";
 export const COMPACTION_TOKEN_THRESHOLD = 100_000;
@@ -43,6 +46,7 @@ const COMPACTION_SYSTEM_PROMPT = [
   "Preserve the user's goals, constraints, intermediate decisions, open questions, code snippets, file names, and key facts.",
   "Write a dense summary in plain prose. Do not role-play or add new content.",
   "If a prior summary is provided, merge it with the new messages into one coherent summary.",
+  "A <shared_chat> block is another person's chat that the user is continuing. Say so in the summary, and keep what it says as that person's: never as the user's own words, goals or facts.",
 ].join(" ");
 
 export function estimateTokensFromChars(charCount: number) {
@@ -75,6 +79,22 @@ async function getOwnedThread(ctx: { auth: { getUserIdentity: () => Promise<{ su
   return { thread, userId: identity.subject };
 }
 
+/**
+ * The messages a summary can cover. A reply still being written isn't on its
+ * row yet, so its turn stays out: a summary up to it would hide the finished
+ * reply from every later turn.
+ */
+function settledTurns(messages: Doc<"messages">[]) {
+  const live = messages.findIndex((message) =>
+    LIVE_ASSISTANT_STATUSES.has(message.status ?? ""),
+  );
+  if (live === -1) return messages;
+  const lastReply = messages
+    .slice(0, live)
+    .findLastIndex((message) => message.role === "assistant");
+  return messages.slice(0, lastReply + 1);
+}
+
 export const getCompactionPayload = internalQuery({
   args: {
     threadId: v.id("threads"),
@@ -95,34 +115,29 @@ export const getCompactionPayload = internalQuery({
       }
     }
 
-    const [messages, latestMessage] = await Promise.all([
-      ctx.db
+    const messages = settledTurns(
+      await ctx.db
         .query("messages")
         .withIndex("by_thread_created_at", (q) =>
           q.eq("threadId", threadId).gt("createdAt", boundaryCreatedAt),
         )
         .collect(),
-      ctx.db
-        .query("messages")
-        .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId))
-        .order("desc")
-        .first(),
-    ]);
+    );
 
-    const toSummarize = messages.map((message) => ({
-      role: message.role as "user" | "assistant",
-      content: message.content,
-      createdAt: message.createdAt,
-    }));
-
-    if (!latestMessage) {
-      throw new Error("Thread has no messages to compact");
-    }
+    // A failed reply's text is the error shown to the person, not an answer.
+    const toSummarize = messages
+      .filter((message) => message.role !== "assistant" || message.status !== "error")
+      .map((message) => ({
+        role: message.role as "user" | "assistant",
+        content: message.content,
+        createdAt: message.createdAt,
+        ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
+      }));
 
     return {
       existingSummary: await readCompactionSummary(ctx, thread),
       messages: toSummarize,
-      boundaryMessageId: latestMessage._id,
+      boundaryMessageId: messages.at(-1)?._id ?? null,
       current: isCurrentRun(thread, startedAt),
     };
   },
@@ -220,15 +235,6 @@ function isCurrentRun(thread: Doc<"threads">, startedAt: number | undefined) {
     thread.compactionStatus === "compacting" &&
     (startedAt === undefined || thread.compactionUpdatedAt === startedAt)
   );
-}
-
-/** End a compaction that produced no summary. */
-async function endCompaction(ctx: MutationCtx, thread: Doc<"threads">) {
-  const summary = await readCompactionSummary(ctx, thread);
-  await ctx.db.patch(thread._id, {
-    compactionStatus: summary ? "ready" : "idle",
-    compactionUpdatedAt: Date.now(),
-  });
 }
 
 /** Ends the compaction started at `startedAt` if it never finished. */
@@ -379,8 +385,13 @@ export const runCompaction = internalAction({
 
     let payload: {
       existingSummary?: string;
-      messages: { role: "user" | "assistant"; content: string; createdAt: number }[];
-      boundaryMessageId: Id<"messages">;
+      messages: {
+        role: "user" | "assistant";
+        content: string;
+        createdAt: number;
+        fromSharedChat?: boolean;
+      }[];
+      boundaryMessageId: Id<"messages"> | null;
       current: boolean;
     };
     try {
@@ -397,8 +408,10 @@ export const runCompaction = internalAction({
       return;
     }
 
-    // Nobody waits for this run any more: don't pay for its summary.
-    if (payload.messages.length === 0 || !payload.current) {
+    // Nothing to summarize, or nobody waits for this run any more: don't pay
+    // for its summary.
+    const boundary = payload.boundaryMessageId;
+    if (boundary === null || !payload.current) {
       await ctx.runMutation(internal.compaction.clearCompactionStatus, {
         threadId,
         startedAt,
@@ -406,7 +419,7 @@ export const runCompaction = internalAction({
       return;
     }
 
-    const conversationBlock = formatMessagesForSummary(payload.messages);
+    const conversationBlock = formatMessagesForSummary(quoteCopiedMessages(payload.messages));
     const promptParts = [
       payload.existingSummary
         ? `Prior summary:\n${payload.existingSummary}`
@@ -444,7 +457,7 @@ export const runCompaction = internalAction({
       const result = await tracedGeneration(
         {
           userId: customerId,
-          eventId: `${threadId}:compact:${payload.boundaryMessageId}`,
+          eventId: `${threadId}:compact:${boundary}`,
           convoId: threadId,
           eventName: "thread_compaction",
           properties: { model: COMPACTION_MODEL_ID },
@@ -487,7 +500,7 @@ export const runCompaction = internalAction({
           {},
         );
         const usageFactor = multiplierEvent?.multiplier ?? 1;
-        const idempotencyKey = `${threadId}:compact:${payload.boundaryMessageId}`;
+        const idempotencyKey = `${threadId}:compact:${boundary}`;
         try {
           // Compaction is AI token spend, so it bills plan-first via `ai_cost`
           // and overflows into the extra-usage bucket — same as inference.
@@ -516,7 +529,7 @@ export const runCompaction = internalAction({
       await ctx.runMutation(internal.compaction.applyCompactionResult, {
         threadId,
         summary,
-        boundary: payload.boundaryMessageId,
+        boundary,
         cost,
         extraCost,
         startedAt,

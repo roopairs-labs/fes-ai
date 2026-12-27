@@ -38,6 +38,7 @@ import { freeCapCopy, freeResetAt, resetTimeLabel } from "@/lib/free-tier";
 import { buildMessageRenderPlan } from "@/lib/message-render-plan";
 import { useIsImageModelKey } from "@/lib/model-catalog";
 import { isCompactPhase } from "@/lib/phase-activity";
+import { withoutUnfinishedTable } from "@/lib/unfinished-table";
 import { useClock } from "@/lib/use-clock";
 import { useTypewriter } from "@/lib/use-typewriter";
 import { useView } from "@/lib/view";
@@ -160,9 +161,12 @@ export function AssistantMessage({
 
   /* Keep both snapshots in play during the terminal handoff — the finished
      row and the stream body can lead each other by a render or two. */
+  const loaded = terminal || !message.streamId || persisted !== undefined;
   const sourceText = terminal
     ? message.content
-    : furthestAssistantText(persisted?.text, message.content);
+    : loaded
+      ? furthestAssistantText(persisted?.text, message.content)
+      : undefined;
   const stopped = message.status === "stopped";
   const { text, caughtUp } = useTypewriter(sourceText, sawLive, stopped);
 
@@ -170,9 +174,9 @@ export function AssistantMessage({
      of the exact committed typewriter frame so it can freeze here instead
      of persisting the network buffer that has not been shown yet. */
   useLayoutEffect(() => {
-    if (!message.streamId || terminal) return;
+    if (!message.streamId || terminal || !loaded) return;
     rememberDisplayedAssistantText(message.streamId, text);
-  }, [message.streamId, terminal, text]);
+  }, [message.streamId, terminal, loaded, text]);
 
   /* Release the stream record when this mount stops being the live view of
      it — settling, retrying onto a fresh stream, or unmounting entirely.
@@ -208,7 +212,8 @@ export function AssistantMessage({
   }, []);
 
   const streamingNow = !terminal && !error;
-  const showText = !error && text.length > 0;
+  const shown = streamingNow || !caughtUp ? withoutUnfinishedTable(text) : text;
+  const showText = !error && shown.length > 0;
   /* Replies from painting models — the Image tier or an imageOutput
      catalog model — land in the attachment slot; its shimmer square holds
      the space, so the pending verb below stays quiet. */
@@ -247,7 +252,7 @@ export function AssistantMessage({
     showText,
     richerActivityWorking,
   });
-  const renderableText = error ? "" : text;
+  const renderableText = error ? "" : shown;
   const renderPlan = useMemo(
     () => buildMessageRenderPlan(renderableText, message.phases ?? []),
     [message.phases, renderableText],

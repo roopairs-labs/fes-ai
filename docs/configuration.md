@@ -87,13 +87,19 @@ too. The picker shows the free model, what's left, and when the count resets
 on the reader's own clock. Past the cap the reply says the same, or to add a
 key in Settings > Models. Once the count has reset, it offers a retry.
 
+A reply that fails gives its message back: the provider refused it, it broke
+off partway, it came back empty, or the server died. Each user gets back at
+most `FES_FREE_DAILY_LIMIT` messages a day. A reply the user stops still
+counts.
+
 | Variable                      | Default | Meaning                                                    |
 | ----------------------------- | ------- | ---------------------------------------------------------- |
 | `FES_FREE_MODEL`              | `Fast`  | Chat tier for free turns: `Fast`, `Basic` or `Max`, or that tier's slug. `Fast` is `openai/gpt-5.4-nano`. Anything else falls back to `Fast` |
 | `FES_FREE_DAILY_LIMIT`        | `30`    | Messages per user per UTC day. `0` closes the free tier    |
 | `FES_FREE_GLOBAL_DAILY_LIMIT` | `2000`  | Messages per UTC day across all free users                 |
 
-Counts live in the `freeUsageDaily` table and older days are pruned daily.
+Counts live in the `freeUsageDaily` table, and `freeMessageClaims` records
+which reply took each message. Older days are pruned daily.
 
 ### Billing
 
@@ -138,7 +144,8 @@ All optional, all off by default.
 | Braintrust   | Convex  | `BRAINTRUST_API_KEY`, plus `BRAINTRUST_PROJECT_ID` or `BRAINTRUST_PROJECT_NAME` (default `Whirl`) |
 
 Set `POSTHOG_LLM_PRIVACY_MODE=true` to keep prompt and reply text out of
-PostHog's LLM analytics events.
+PostHog's LLM analytics events. Convex sends these services nothing about a
+locked chat, and never traces an incognito one.
 
 ### The free-tier overload throttle
 

@@ -8,6 +8,7 @@ import { v } from "convex/values";
 import { components } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation } from "./_generated/server";
+import { returnFreeMessage } from "./freeTier/usage";
 import { bumpIfLocked } from "./lockedThreads";
 import { drainQueuedMessages } from "./messageQueue";
 import { settledPhases } from "./validators";
@@ -97,6 +98,8 @@ export const sweepStuckAssistantTurns = internalMutation({
             updatedAt: now,
           });
         }
+        // Nobody asked for it to end here, partial text or not.
+        await returnFreeMessage(ctx, message.streamId);
         reaped += 1;
         // A reaped locked reply is a transcript write: tabs holding the old
         // revision must not edit or retry against it unseen.
@@ -152,6 +155,7 @@ export const failTurnForStream = internalMutation({
     const patch = failedTurnPatch(message, content, Date.now());
     if (!patch) return false;
     await ctx.db.patch(message._id, patch);
+    await returnFreeMessage(ctx, streamId);
     await drainQueuedMessages(ctx, message.threadId);
     return true;
   },

@@ -20,7 +20,7 @@ import {
   SplitSection,
 } from "@/components/marketing/page-blocks";
 import { HOME_SUBLINE } from "@/lib/fes-starters";
-import { MODULE_COPY } from "@/lib/module-preferences";
+import { MODULES } from "@/lib/module-preferences";
 import { publicPageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = publicPageMetadata({
@@ -66,13 +66,13 @@ export default function FeaturesPage() {
         />
         <BentoCell
           icon={IconPackage}
-          title={MODULE_COPY.orders.label}
-          body={MODULE_COPY.orders.description}
+          title={MODULES.orders.label}
+          body={MODULES.orders.description}
         />
         <BentoCell
           icon={IconClipboardListFilled}
-          title={MODULE_COPY.requests.label}
-          body={MODULE_COPY.requests.description}
+          title={MODULES.requests.label}
+          body={MODULES.requests.description}
         />
         <BentoCell
           icon={IconPlugConnected}

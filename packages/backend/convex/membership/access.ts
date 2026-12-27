@@ -7,7 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
-import { confirmedEmailFor } from "./emailVerification";
+import { confirmedEmailFor, confirmedEmailOrNull } from "./emailVerification";
 import {
   accessMode,
   activateSeat,
@@ -24,7 +24,7 @@ import {
   resolveIdentity,
   signedInIdentity,
 } from "./guard";
-import { createInviteRow } from "./invites";
+import { createInviteRow, openInvitesFor, withdrawSpareInvites } from "./invites";
 import {
   accessRequestStatusValidator,
   decisionValidator,
@@ -57,17 +57,59 @@ export function cleanText(
   return trimmed;
 }
 
+/**
+ * The person's newest request. A waiting one follows them to a new address; a
+ * decided one counts only for the address it was made with.
+ */
 async function latestRequest(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   email: string | null,
 ): Promise<Doc<"accessRequests"> | null> {
   if (!email) return null;
+  const newest = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
+    .first();
+  if (newest?.status === "pending") return newest;
   return await ctx.db
     .query("accessRequests")
     .withIndex("by_user_email", (q) => q.eq("userId", userId).eq("email", normalizeEmail(email)))
     .order("desc")
     .first();
+}
+
+/** The confirmed address of the account that asked, else the one it asked with. */
+async function requesterEmail(
+  ctx: QueryCtx | MutationCtx,
+  request: Doc<"accessRequests">,
+): Promise<string> {
+  const current = request.userId ? await mirroredPrimaryEmail(ctx, request.userId) : null;
+  return current ?? request.email;
+}
+
+/** The seat of theirs that ended last, until they ask for access again. */
+async function endedSeat(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+): Promise<{ workspaceName: string; endedAt: number } | null> {
+  const seats = await ctx.db
+    .query("memberships")
+    .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "removed"))
+    .order("desc")
+    .take(50);
+  // Nothing changes a seat after it ends, so updatedAt is when it did.
+  const [last] = seats.sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!last) return null;
+  const request = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
+    .first();
+  if (request && request.createdAt >= last.updatedAt) return null;
+  const workspace = await ctx.db.get(last.workspaceId);
+  return workspace && { workspaceName: workspace.name, endedAt: last.updatedAt };
 }
 
 /** How the UI decides what to show. Never throws for signed-in non-members. */
@@ -82,7 +124,10 @@ export const me = query({
         mode,
         platformAdmin: false,
         member: null,
+        endedSeat: null,
         pendingRequest: null,
+        email: null,
+        invites: [],
       };
     }
     const resolved = await resolveIdentity(ctx, identity);
@@ -103,26 +148,22 @@ export const me = query({
         email: resolved.email ?? "",
       };
     }
-    // The address comes from the webhook row, not the token (the plain
-    // Clerk session token has no email). A token email that disagrees with
-    // the row means a stale token: show no request rather than a guess.
-    const rowEmail = member ? null : await mirroredPrimaryEmail(ctx, identity.subject);
-    const tokenEmail =
-      typeof identity.email === "string" && identity.email.trim() !== ""
-        ? normalizeEmail(identity.email)
-        : null;
-    const request =
-      member || !rowEmail || (tokenEmail !== null && tokenEmail !== rowEmail)
-        ? null
-        : await latestRequest(ctx, identity.subject, rowEmail);
+    // Without a confirmed address: show no request rather than a guess.
+    const confirmed = await confirmedEmailOrNull(ctx, identity.subject, identity.email);
+    const request = member ? null : await latestRequest(ctx, identity.subject, confirmed);
     return {
       signedIn: true,
       mode,
       platformAdmin: resolved.platformAdmin,
       member,
+      endedSeat: member ? null : await endedSeat(ctx, identity.subject),
       pendingRequest: request
         ? { status: request.status, createdAt: request.createdAt }
         : null,
+      // Null until Clerk's webhook has confirmed an address.
+      email: confirmed,
+      // Someone with a seat can't take another, so they are offered nothing.
+      invites: member || !confirmed ? [] : await openInvitesFor(ctx, confirmed),
     };
   },
 });
@@ -177,11 +218,13 @@ async function recordRequest(
 
     const pending = await latestRequest(ctx, userId, email);
     if (pending?.status === "pending") {
-      // A repeat updates what was given and keeps the rest.
+      // A repeat updates what was given and keeps the rest. Once a seat has
+      // ended since, it is a new ask, so it counts from now.
       const changes = Object.fromEntries(
         Object.entries(fields).filter(([, value]) => value !== undefined),
       );
-      await ctx.db.patch(pending._id, changes);
+      const asked = (await endedSeat(ctx, userId)) ? { createdAt: Date.now() } : {};
+      await ctx.db.patch(pending._id, { ...changes, ...asked, email });
       return { requestId: pending._id, status: "pending" as const };
     }
 
@@ -217,17 +260,19 @@ export const listRequests = query({
           .order("desc")
           .take(200)
       : await ctx.db.query("accessRequests").order("desc").take(200);
-    return rows.map((row) => ({
-      requestId: row._id,
-      email: row.email,
-      name: row.name,
-      company: row.company ?? null,
-      role: row.role ?? null,
-      note: row.note ?? null,
-      status: row.status,
-      decidedAt: row.decidedAt ?? null,
-      createdAt: row.createdAt,
-    }));
+    return await Promise.all(
+      rows.map(async (row) => ({
+        requestId: row._id,
+        email: row.status === "pending" ? await requesterEmail(ctx, row) : row.email,
+        name: row.name,
+        company: row.company ?? null,
+        role: row.role ?? null,
+        note: row.note ?? null,
+        status: row.status,
+        decidedAt: row.decidedAt ?? null,
+        createdAt: row.createdAt,
+      })),
+    );
   },
 });
 
@@ -245,7 +290,12 @@ export const decideRequest = mutation({
       throw appError("ALREADY_DECIDED", "That request was already decided.");
     }
     const now = Date.now();
-    const decided = { decidedBy: admin.userId, decidedAt: now };
+    // Saved with the decision: the address our staff saw and decided on.
+    const decided = {
+      email: await requesterEmail(ctx, request),
+      decidedBy: admin.userId,
+      decidedAt: now,
+    };
 
     if (decision === "deny") {
       await ctx.db.patch(requestId, { status: "denied", ...decided });
@@ -254,6 +304,7 @@ export const decideRequest = mutation({
 
     if (
       isReservedEmail(request.email) ||
+      isReservedEmail(decided.email) ||
       (request.userId !== undefined && isPlatformAdminUserId(request.userId))
     ) {
       throw appError(
@@ -266,8 +317,8 @@ export const decideRequest = mutation({
     }
 
     // Approval can happen days after submission. Bind the seat to the
-    // still-verified primary identity, in this same transaction.
-    if (request.userId) await confirmedEmailFor(ctx, request.userId, request.email);
+    // account's verified primary address as it is now, in this same transaction.
+    const email = request.userId ? await confirmedEmailFor(ctx, request.userId) : request.email;
 
     const target = placement ?? {
       kind: "new_workspace" as const,
@@ -296,15 +347,17 @@ export const decideRequest = mutation({
       await activateSeat(ctx, {
         workspaceId,
         userId: request.userId,
-        email: request.email,
+        email,
         // The Clerk profile name, else what they typed on the request.
         name: (await mirroredName(ctx, request.userId)) ?? request.name,
         role,
+        by: admin.userId,
       });
+      await withdrawSpareInvites(ctx, workspaceId, email, now);
     } else {
       ({ inviteUrl } = await createInviteRow(ctx, {
         workspaceId,
-        email: request.email,
+        email,
         role,
         invitedBy: admin.userId,
       }));

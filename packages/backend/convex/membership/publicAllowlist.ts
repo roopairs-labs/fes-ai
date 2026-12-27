@@ -15,7 +15,7 @@ export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
   "integrationStore:listStore": "Public integration store listing; installs only shown to the signed-in caller.",
   "skillStore:listStore": "Public skill store listing; installs only shown to the signed-in caller.",
   "deployment:current": "App version for stale-tab reloads; must work on every page, including request access.",
-  "features:get": "Booleans for which features are configured; no data.",
+  "features:get": "Which features are configured, and how many free messages a day; no user data.",
 
   // HTTP endpoints that cannot carry a Convex session.
   "inference:streamAssistantOptions": "CORS preflight; browsers send no credentials.",
@@ -27,14 +27,14 @@ export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
   "clerk:clerkWebhook": "Clerk webhook, verified by its signing secret.",
   "connectors/http:composioWebhook": "Composio webhook, verified by its signature.",
   "connectors/http:composioCallback": "OAuth redirect back from Composio; bound to state from a guarded start action.",
-  "mcpOAuthFlow:mcpOAuthCallback": "OAuth redirect back from an MCP server; bound to state from a guarded start action.",
+  "mcpOAuthFlow:mcpOAuthCallback": "OAuth redirect back from an MCP server; bound to state from a guarded start action, stores nothing, and sends the browser on to the signed-in page that finishes it.",
   "integrationScan:integrationScanCallback": "OAuth redirect for a tool scan; bound to state from a guarded start action.",
   "deployment:vercelDeployHook": "Vercel deploy webhook, verified by its secret.",
 
   // The membership flow itself: reachable before someone is a member.
-  "membership/access:me": "Tells the UI whether to show request access; never returns other people's data.",
+  "membership/access:me": "Tells the UI whether to show request access or an invite to the caller's own confirmed address; never returns other people's data.",
   "membership/access:requestAccess": "Signed-in non-members ask for access here; email bound to a verified address.",
-  "membership/invites:preview": "Invite landing page before sign-in; returns a masked email only.",
+  "membership/invites:preview": "Invite landing page before sign-in; the link is the credential, and the full address shows only while it is valid.",
   "membership/invites:accept": "Signed-in invitee joins here; email must match the invite.",
 };
 

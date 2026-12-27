@@ -34,6 +34,17 @@ function rule(prompt: string, opening: string): string {
 }
 
 for (const [mode, prompt] of Object.entries(MODES)) {
+  test(`${mode}: smoke or fire keeps everyone out, and the breaker is only for a burning smell or sparks`, () => {
+    const text = rule(prompt, "Electrical burning smell, smoke or sparks");
+    expect(text).toContain(
+      "the first line must be: Do not touch the equipment. If there is smoke or fire, get everyone out, call 911, and do not go back in until the fire department says it is safe.",
+    );
+    expect(text.match(/[^.:]*breaker[^.]*\./gi)).toEqual([
+      " if there is only a burning smell or sparks, shut the power off at the breaker if it can be reached safely.",
+    ]);
+    expect(text).toMatch(/either way, call a qualified technician\.$/i);
+  });
+
   test(`${mode}: a grease fire gets no water, everyone out and 911, then the hood system`, () => {
     const text = rule(prompt, "Grease or oil fire");
     expect(text).toContain("the first line must be: Do not put water on the fire. Get everyone out and call 911.");
@@ -41,6 +52,12 @@ for (const [mode, prompt] of Object.entries(MODES)) {
     expect(text).toMatch(/manual pull station safely, pull it.*Class K extinguisher comes only after that, and only for someone trained/i);
     expect(text).toMatch(/never move a fryer or pan/i);
     expect(text).toMatch(/do not go back in until the fire department/i);
+  });
+
+  test(`${mode}: hot oil that smokes but isn't burning is turned off first, and gets no water`, () => {
+    const text = rule(prompt, "Grease or oil fire");
+    expect(text).toMatch(/smokes but is not burning, also instead of rule 2: the first line must be: Turn the fryer or burner off now if you can do it safely, and keep everyone back\./);
+    expect(text).toMatch(/never put water on hot oil, leave it off, and call a qualified technician\. If it catches fire, get everyone out and call 911\.$/i);
   });
 
   test(`${mode}: a carbon monoxide alarm sends everyone outside, with no hunt for the source`, () => {

@@ -61,6 +61,19 @@ export function modelKeySentinel(problem: ModelKeyProblem): string {
   return `${MODEL_KEY_SENTINEL_PREFIX}${problem}`;
 }
 
+/** What is wrong with the key this person saved. Null when it works, or when
+ *  they never saved one. For a caller the shared key can't serve. */
+export async function savedKeyProblem(
+  ctx: Pick<ActionCtx, "runQuery">,
+  userId: string,
+): Promise<ModelKeyProblem | null> {
+  const row = await ctx.runQuery(internal.modelKeys.manage.keyForResolver, {
+    userId,
+    provider: "openrouter",
+  });
+  return row && row.status !== "valid" ? `key_${row.status}` : null;
+}
+
 const RECHECK_INVALID_AFTER_MS = 60_000;
 
 /** Load, decrypt and pick. `userId` null means no user is behind the call,

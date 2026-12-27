@@ -73,13 +73,13 @@ const PHASE_RENDERERS: PhaseRendererRegistry = {
     return (
       <div key={key} className="mb-2 flex min-w-0 flex-wrap gap-1.5">
         {images.length === 0 ? (
-          <GeneratingImageFrame label="Painting an image" />
+          <GeneratingImageFrame label="Making an image" />
         ) : (
           images.map((url, imageIndex) => (
             <MorphingImage
               key={url}
               src={url}
-              alt={phase.prompt ?? `Painted image ${imageIndex + 1}`}
+              alt={phase.prompt ?? `Image ${imageIndex + 1}`}
             />
           ))
         )}

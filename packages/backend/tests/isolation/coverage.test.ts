@@ -1,0 +1,100 @@
+import { expect, test } from "bun:test";
+
+import { AREAS } from "./areas";
+import { appFunctions, lookupsAcrossWorkspaces, sourceOf, WORKSPACE_TABLES } from "./lib/backend";
+import { argsFrom } from "./lib/cases";
+import { applySettings, openWorld, SETTINGS } from "./lib/world";
+
+/* What the suite has to answer for: every function in the files an area names,
+   every public function anywhere that takes a workspace row's id, and every
+   table whose rows belong to a workspace. Whatever a failing test lists here is
+   missing from areas/. */
+
+applySettings("invite_only");
+
+const setup = { areas: AREAS };
+const files = AREAS.flatMap((area) => area.files);
+
+test("every function on workspace data has a case, or a reason not to", async () => {
+  const answered = AREAS.flatMap((area) => [...area.cases.map(({ name }) => name), ...Object.keys(area.exempt)]);
+  const due = (await appFunctions())
+    .filter(({ file, isPublic, idTables }) =>
+      files.includes(file) || (isPublic && idTables.some((table) => WORKSPACE_TABLES.includes(table))))
+    .map(({ name }) => name);
+
+  expect(due.filter((name) => !answered.includes(name))).toEqual([]);
+  expect(answered.filter((name) => !due.includes(name))).toEqual([]);
+});
+
+/* A function that takes no id, or takes one as plain text, is not due above.
+   To reach a workspace table it still has to name one. */
+test("every file with functions that names a workspace table belongs to an area", async () => {
+  const names = new RegExp(`"(${WORKSPACE_TABLES.join("|")})"`);
+  const withFunctions = new Set((await appFunctions()).map(({ file }) => file));
+  expect([...withFunctions].filter((file) => !files.includes(file) && names.test(sourceOf(file)))).toEqual([]);
+});
+
+/** The lookups in workspace tables that may start from something other than one workspace. */
+const ACROSS: Record<string, string> = {
+  "membership/access:endedSeat, memberships": "The caller's own seats that ended, to name the workspace they were in.",
+  "membership/admin:listWorkspaces, workspaces": "The console shows platform admins every company.",
+  "membership/admin:listWorkspacesPage, workspaces": "The console shows platform admins every company.",
+  "membership/admin:summarizeWorkspace, memberships": "The named owner's seats, of which it keeps the one in this workspace.",
+  "membership/guard:activeMembershipFor, memberships": "Finds the workspace a person sits in.",
+  "membership/guard:platformWorkspace, workspaces": "There is one platform workspace.",
+  "membership/invites:findByToken, inviteLinks": "Whoever holds an invite link may open it.",
+  "membership/invites:findByToken, invites": "Whoever holds an invite link may open it.",
+  "membership/invites:openInvitesFor, invites": "The invites to one confirmed address, whichever company sent them.",
+  "membership/invites:takeCopy, inviteLinks": "Starts from an invite, which is in one workspace.",
+  "membership/members:list, memberships": "The caller's own seat.",
+  "procurement:listOrders, purchaseOrders": "Picks one of two indexes, and both start from the workspace.",
+  "procurement:orderById, purchaseOrders": "Turns the text in a link into an id, then checks the order's workspace.",
+  "serviceRequests/requests:orderedLog, serviceRequests": "Picks one of two indexes, and both start from the workspace.",
+  "sharing/teams:memberRow, teamMembers": "Starts from a team, which is in one workspace.",
+  "workspaceEvents/record:nameOf, memberships": "One person's seats, of which it keeps the one in this workspace.",
+};
+
+/* Any other lookup can read, count or be cut short by another company's rows,
+   often only once that company has a lot of them. */
+test("every other lookup in a workspace table starts from one workspace", () => {
+  expect(lookupsAcrossWorkspaces().sort()).toEqual(Object.keys(ACROSS));
+});
+
+/* An argument no case sends can lead to a query nobody checked. So can one that
+   every case sends, once an old tab leaves it out. */
+test("the cases send every argument, and leave out every optional one", async () => {
+  const { acme } = await openWorld(setup);
+  const calls = AREAS.flatMap((area) =>
+    area.cases.map((entry) => {
+      const args = argsFrom(setup, area, entry, acme);
+      return { name: entry.name, sent: Object.keys(args).filter((arg) => args[arg] !== undefined) };
+    }),
+  );
+  const untried = (await appFunctions()).flatMap(({ name, args, optional }) => {
+    const own = calls.filter((call) => call.name === name);
+    if (own.length === 0) return [];
+    return [
+      ...args.filter((arg) => !own.some(({ sent }) => sent.includes(arg))).map((arg) => `${name}, with ${arg}`),
+      ...optional.filter((arg) => own.every(({ sent }) => sent.includes(arg))).map((arg) => `${name}, without ${arg}`),
+    ];
+  });
+  expect(untried).toEqual([]);
+});
+
+/* Code behind a switch the suite leaves off is code it never ran. */
+test("the settings turn on every switch the covered files read", () => {
+  const read = files.flatMap((file) =>
+    [...sourceOf(file).matchAll(/process\.env\.(\w+)/g)].map((match) => match[1]!),
+  );
+  expect(read.filter((name) => !(name in SETTINGS))).toEqual([]);
+});
+
+test("every workspace table holds rows of both companies", async () => {
+  const { baseline, acmeIds } = await openWorld(setup);
+  const rows = [...baseline.values()];
+  const missing = WORKSPACE_TABLES.filter((table) => {
+    const owners = rows.filter((row) => row.table === table).map((row) => acmeIds.has(row._id));
+    return !owners.includes(true) || !owners.includes(false);
+  });
+  expect(missing).toEqual([]);
+});

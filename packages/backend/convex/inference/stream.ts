@@ -14,6 +14,7 @@ import { ACCESS_ENDED_NOTICE } from "../membership/guard";
 import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
 import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
+import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
 import { createTurnUsageMeter } from "./turnUsage";
 import { chargeUsage } from "../usageLedger";
@@ -58,18 +59,8 @@ import {
   UPLOAD_GATE,
   USAGE_GATE,
 } from "./billing";
-import {
-  captureAiGeneration,
-  captureServerEvent,
-} from "../posthog";
-// The chat's `streamText`/`generateText` come from the Braintrust wrapper rather
-// than straight from `ai`: same functions, plus trace + tool-span capture. With
-// no API key configured they *are* the plain AI SDK functions.
-import {
-  flushBraintrust,
-  openBraintrustSpan,
-  tracedStreamText,
-} from "../braintrust";
+import { flushBraintrust } from "../braintrust";
+import { turnTelemetry } from "./turnTelemetry";
 import { captureBackendPerformance } from "../performance";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
 import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
@@ -151,7 +142,12 @@ import { FES_TOOLS, isFesToolName } from "../fes/schemas";
 import { createFesTools } from "../fes/tools";
 import { withToolDeadline, withToolDeadlines } from "./toolDeadline";
 import { retryTransient } from "./transient";
-import { providerStreamError, turnErrorMessage } from "./turnErrors";
+import {
+  errorForLog,
+  providerStreamError,
+  turnErrorMessage,
+  turnFailure,
+} from "./turnErrors";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
@@ -172,8 +168,8 @@ import { searchSupermemoryConversations } from "../supermemorySearch";
 import type { ChatHistoryMatch } from "../historySearch";
 import {
   buildAnalyticsInput,
-  capForFinalize,
   estimatePromptContentTokens,
+  finalizeWords,
 } from "./finalize";
 
 // Replayed live 2026-08-09: a warm /v4/profile answers in ~1.4s and a cold
@@ -185,8 +181,8 @@ const MEMORY_LOOKUP_TIMEOUT_MS = 5_000;
 const SERVER_LOAD_REFRESH_AFTER_MS = 60_000;
 const SLOW_STREAM_LOG_THRESHOLD_MS = 2_000;
 // Per-call bounds for directory and locator lookups (toolDeadline.ts). The FES
-// client gives each request 10 s and a call can take two (session + call);
-// a locator may queue up to 30 s behind its host gate before fetching.
+// client ends a whole lookup after 10 s, its second try included; a locator
+// may queue up to 30 s behind its host gate before fetching.
 const FES_TOOL_DEADLINE_MS = 30_000;
 const LOCATOR_TOOL_DEADLINE_MS = 45_000;
 // Longest silence allowed between stream parts, tool time included.
@@ -210,9 +206,9 @@ function addStreamCorsHeaders(response: Response) {
 
 // --- Server-driven stream plumbing -----------------------------------------
 // The component's stream() helper needs a live HTTP Response to pump; these
-// replicate its database half (the status state machine + sentence-batched
-// chunk writes) for the scheduled-action path, where nobody holds a
-// connection open.
+// replicate its database half (the status state machine + batched chunk
+// writes) for the scheduled-action path, where nobody holds a connection
+// open.
 
 // Claim the stream before generating. Flipping pending → streaming up front
 // (rather than on the first token) closes the window where a stale legacy
@@ -239,16 +235,16 @@ function createChunkAppender(ctx: ActionCtx, streamId: string) {
       final,
     });
   return {
-    // Buffer deltas and land them at sentence boundaries — the same cadence
-    // the component's own HTTP wrapper used, so reactive readers see the
-    // rhythm they always have.
+    // Buffer deltas and land them as each sentence or line ends. Lines count
+    // too because a list or a table can have no full stop in it, and readers
+    // see nothing until it lands.
     append: async (text: string) => {
       pending += text;
-      if (text.includes(".") || text.includes("!") || text.includes("?")) {
-        const chunk = pending;
-        pending = "";
-        await write(chunk, false);
-      }
+      const end = /[.!?]/.test(text) ? pending.length : pending.lastIndexOf("\n") + 1;
+      const chunk = pending.slice(0, end);
+      if (!chunk.trim()) return;
+      pending = pending.slice(end);
+      await write(chunk, false);
     },
     // Flush the tail and mark the stream done.
     finish: async () => {
@@ -315,15 +311,15 @@ function createStreamTimings() {
 
 async function rejectGatedRequest({
   ctx,
-  assistantId,
+  attempt,
   gate,
 }: {
   ctx: ActionCtx;
-  assistantId: Id<"messages">;
+  attempt: ReplyAttempt;
   gate: Gate;
 }) {
   await ctx.runMutation(internal.inference.setAssistantStatus, {
-    assistantId,
+    ...attempt,
     status: "error",
     content: `${GATE_SENTINEL_PREFIX}${gate.sentinel}`,
   });
@@ -336,13 +332,13 @@ async function rejectGatedRequest({
 // plan gate, so it never routes to the upgrade flow.
 async function rejectOverloadedRequest({
   ctx,
-  assistantId,
+  attempt,
 }: {
   ctx: ActionCtx;
-  assistantId: Id<"messages">;
+  attempt: ReplyAttempt;
 }) {
   await ctx.runMutation(internal.inference.setAssistantStatus, {
-    assistantId,
+    ...attempt,
     status: "error",
     content: OVERLOAD_SENTINEL,
   });
@@ -413,8 +409,19 @@ export async function runAssistantTurn(
     assistantId: requestInfo.assistantId,
     model: requestInfo.model,
   });
+  // Stopped before the turn got going: there is nothing to ask the model.
+  if (!isOpenAttempt(requestInfo, streamId)) return;
+  const attempt: ReplyAttempt = { assistantId: requestInfo.assistantId, streamId };
   const runMutation = createMutationQueue(ctx);
   timings.mark("requestInfo");
+  const {
+    captureAiGeneration,
+    captureServerEvent,
+    openBraintrustSpan,
+    streamText,
+  } = turnTelemetry(requestInfo.incognito);
+  // Keeps an incognito chat's words out of the server log too.
+  const privacy = { isPrivate: requestInfo.incognito };
 
   const customerId = userId;
   timings.mark("identity");
@@ -431,7 +438,7 @@ export async function runAssistantTurn(
       problem: openRouterKey.problem,
     });
     await ctx.runMutation(internal.inference.setAssistantStatus, {
-      assistantId: requestInfo.assistantId,
+      ...attempt,
       status: "error",
       content: modelKeySentinel(openRouterKey.problem),
     });
@@ -446,7 +453,9 @@ export async function runAssistantTurn(
       userId,
       key: openRouterKey,
     });
-    return problem ? modelKeySentinel(problem) : turnErrorMessage(error);
+    return problem
+      ? modelKeySentinel(problem)
+      : turnErrorMessage(error, privacy);
   };
   // Web search is optional: without an Exa key a search turn runs without
   // the web instead of failing over a toggle this deployment can't honor.
@@ -570,7 +579,7 @@ export async function runAssistantTurn(
   if (!isPaid && requestInfo.hasOversizedAttachment) {
     return rejectGatedRequest({
       ctx,
-      assistantId: requestInfo.assistantId,
+      attempt,
       gate: UPLOAD_GATE,
     });
   }
@@ -645,7 +654,7 @@ export async function runAssistantTurn(
     }
     return rejectGatedRequest({
       ctx,
-      assistantId: requestInfo.assistantId,
+      attempt,
       gate: deniedGate,
     });
   }
@@ -683,7 +692,7 @@ export async function runAssistantTurn(
         });
         return rejectOverloadedRequest({
           ctx,
-          assistantId: requestInfo.assistantId,
+          attempt,
         });
       }
     }
@@ -697,6 +706,7 @@ export async function runAssistantTurn(
       internal.freeTier.usage.claimFreeMessage,
       {
         userId: customerId,
+        streamId,
         now: Date.now(),
         dailyLimit: freeTier.dailyLimit,
         globalDailyLimit: freeTier.globalDailyLimit,
@@ -725,7 +735,7 @@ export async function runAssistantTurn(
         properties: { reason: claim.reason, thread_id: requestInfo.threadId },
       });
       await ctx.runMutation(internal.inference.setAssistantStatus, {
-        assistantId: requestInfo.assistantId,
+        ...attempt,
         status: "error",
         content: freeCapSentinel(claim.reason),
       });
@@ -752,12 +762,14 @@ export async function runAssistantTurn(
   try {
     await (async () => {
       timings.mark("streamWriterStart");
-      await runMutation(internal.inference.setAssistantStatus, {
-        assistantId: requestInfo.assistantId,
+      const started = await runMutation(internal.inference.setAssistantStatus, {
+        ...attempt,
         status:
           requestInfo.thinking && !isImageTurn ? "thinking" : "streaming",
       });
       timings.mark("initialStatus");
+      // Stopped or started over while the turn was getting ready.
+      if (!started) return;
 
       let text = "";
       let firstTextDeltaSeen = false;
@@ -785,17 +797,17 @@ export async function runAssistantTurn(
       };
       if (access.denied) onTurnAccessEnded();
 
+      // Stop has settled the reply already, with the text that was on screen.
+      // Only the notice for ended access is left for the turn to write.
       const persistStopped = async () => {
-        await runMutation(internal.inference.clearPendingPhases, {
-          assistantId: requestInfo.assistantId,
-        });
-        await runMutation(internal.inference.setAssistantStatus, {
-          assistantId: requestInfo.assistantId,
-          status: accessEnded ? "complete" : "stopped",
-          content: accessEnded
-            ? [text.trimEnd(), ACCESS_ENDED_NOTICE].filter(Boolean).join("\n\n")
-            : text,
-        });
+        await runMutation(internal.inference.clearPendingPhases, attempt);
+        if (accessEnded) {
+          await runMutation(internal.inference.setAssistantStatus, {
+            ...attempt,
+            status: "complete",
+            content: [text.trimEnd(), ACCESS_ENDED_NOTICE].filter(Boolean).join("\n\n"),
+          });
+        }
         terminalStatusWritten = true;
       };
 
@@ -808,7 +820,7 @@ export async function runAssistantTurn(
         await endReasoning();
         if (text.length === 0) {
           await runMutation(internal.inference.setAssistantStatus, {
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             status: "streaming",
           });
         }
@@ -828,7 +840,7 @@ export async function runAssistantTurn(
         reasoningText = "";
         reasoningStart = Date.now();
         await runMutation(internal.inference.addAssistantPhase, {
-          assistantId: requestInfo.assistantId,
+          ...attempt,
           phase: {
             kind: "thought",
             durationMs: 0,
@@ -841,7 +853,7 @@ export async function runAssistantTurn(
         if (!reasoningActive) return;
         reasoningActive = false;
         await runMutation(internal.inference.finalizeLastPendingThought, {
-          assistantId: requestInfo.assistantId,
+          ...attempt,
           durationMs: Date.now() - reasoningStart,
           text: reasoningText,
         });
@@ -852,7 +864,7 @@ export async function runAssistantTurn(
       const persistCalc = async (calc: CalcPhasePayload) => {
         const { callIdx: _callIdx, ...fields } = calc;
         await runMutation(internal.inference.finalizeLastPendingCalc, {
-          assistantId: requestInfo.assistantId,
+          ...attempt,
           contentOffset: text.length,
           ...fields,
         });
@@ -884,7 +896,7 @@ export async function runAssistantTurn(
             try {
               status = await ctx.runQuery(
                 internal.inference.getAssistantStatus,
-                { assistantId: requestInfo.assistantId },
+                attempt,
               );
             } catch {
               // Transient read error — leave `stopped` alone and keep polling.
@@ -904,9 +916,7 @@ export async function runAssistantTurn(
               // Straight to runMutation, NOT the serialized mutation queue —
               // liveness must keep beating even if the queue is wedged.
               void ctx
-                .runMutation(internal.inference.recordAssistantHeartbeat, {
-                  assistantId: requestInfo.assistantId,
-                })
+                .runMutation(internal.inference.recordAssistantHeartbeat, attempt)
                 .catch(() => {});
             }
             scheduleStopPoll();
@@ -932,7 +942,7 @@ export async function runAssistantTurn(
         const { current, units, ...rest } = weather;
         if (visible) {
           await runMutation(internal.inference.finalizeLastPendingWeather, {
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             contentOffset: text.length,
             place: rest.place,
             approximate: rest.approximate,
@@ -954,9 +964,7 @@ export async function runAssistantTurn(
             daily: rest.daily,
           });
         } else {
-          await runMutation(internal.inference.dropLastPendingWeather, {
-            assistantId: requestInfo.assistantId,
-          });
+          await runMutation(internal.inference.dropLastPendingWeather, attempt);
         }
         await captureServerEvent({
           event: "weather_fetched",
@@ -980,13 +988,13 @@ export async function runAssistantTurn(
             onPhase: async (write) => {
               if ("duplicateOf" in write || "skipped" in write) {
                 await runMutation(internal.fes.phases.drop, {
-                  assistantId: requestInfo.assistantId,
+                  ...attempt,
                   toolCallId: write.toolCallId,
                 });
                 return;
               }
               await runMutation(internal.fes.phases.finalize, {
-                assistantId: requestInfo.assistantId,
+                ...attempt,
                 toolCallId: write.toolCallId,
                 contentOffset: text.length,
                 kind: write.kind,
@@ -1006,13 +1014,13 @@ export async function runAssistantTurn(
         onPhase: async (write) => {
           if ("duplicateOf" in write || "skipped" in write) {
             await runMutation(internal.fes.phases.drop, {
-              assistantId: requestInfo.assistantId,
+              ...attempt,
               toolCallId: write.toolCallId,
             });
             return;
           }
           await runMutation(internal.fes.phases.finalize, {
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             toolCallId: write.toolCallId,
             contentOffset: text.length,
             kind: write.kind,
@@ -1029,7 +1037,7 @@ export async function runAssistantTurn(
       // and the stray pending phase is swept at turn end.
       const persistChart = async (chart: ChartSpec) => {
         await runMutation(internal.inference.finalizeLastPendingChart, {
-          assistantId: requestInfo.assistantId,
+          ...attempt,
           contentOffset: text.length,
           chart,
         });
@@ -1059,7 +1067,7 @@ export async function runAssistantTurn(
           info.tool,
         );
         await runMutation(internal.inference.finalizeLastPendingMcp, {
-          assistantId: requestInfo.assistantId,
+          ...attempt,
           contentOffset: text.length,
           server: info.server,
           tool: info.tool,
@@ -1087,7 +1095,7 @@ export async function runAssistantTurn(
         error?: string;
       }) => {
         await runMutation(internal.inference.finalizeLastPendingSkill, {
-          assistantId: requestInfo.assistantId,
+          ...attempt,
           contentOffset: text.length,
           name: info.name,
           ok: info.ok,
@@ -1117,7 +1125,7 @@ export async function runAssistantTurn(
           await runMutation(
             internal.inference.finalizeLastPendingIntegrationSuggestion,
             {
-              assistantId: requestInfo.assistantId,
+              ...attempt,
               query: payload.query,
               items: payload.items.map((item) => ({
                 integrationId: item.integrationId as Id<"integrations">,
@@ -1129,7 +1137,7 @@ export async function runAssistantTurn(
         } else {
           await runMutation(
             internal.inference.dropLastPendingIntegrationSuggestion,
-            { assistantId: requestInfo.assistantId },
+            attempt,
           );
         }
         if (payload.stage === "searched") return;
@@ -1155,7 +1163,7 @@ export async function runAssistantTurn(
           askedUserQuestion = true;
         }
         await runMutation(internal.inference.finalizeLastPendingQuestion, {
-          assistantId: requestInfo.assistantId,
+          ...attempt,
           questions: payload.questions,
           contentOffset: text.length,
         });
@@ -1178,7 +1186,7 @@ export async function runAssistantTurn(
         payload: ChatHistoryPhasePayload,
       ) => {
         await runMutation(internal.inference.finalizeLastPendingHistory, {
-          assistantId: requestInfo.assistantId,
+          ...attempt,
           query: payload.query,
           matches: payload.matches,
           contentOffset: text.length,
@@ -1295,7 +1303,7 @@ export async function runAssistantTurn(
             {
               threadId: requestInfo.threadId,
               userId: customerId,
-              assistantId: requestInfo.assistantId,
+              ...attempt,
               format,
               contentOffset,
             },
@@ -1331,7 +1339,7 @@ export async function runAssistantTurn(
       // distinguishes them on the card and in the event.
       const persistDocument = async (payload: DocumentPhasePayload) => {
         await runMutation(internal.inference.finalizeLastPendingDocument, {
-          assistantId: requestInfo.assistantId,
+          ...attempt,
           contentOffset: text.length,
           op: payload.op,
           documentId: payload.documentId,
@@ -1402,7 +1410,7 @@ export async function runAssistantTurn(
           {
             threadId: requestInfo.threadId,
             userId: customerId,
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             format,
             contentOffset: text.length,
           },
@@ -1449,7 +1457,7 @@ export async function runAssistantTurn(
         finishedDocCreates.set(toolCallId, documentId);
         if (openStream.content.trim()) {
           await runMutation(internal.inference.finalizeLastPendingDocument, {
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             contentOffset: text.length,
             op: "create",
             documentId,
@@ -1458,7 +1466,7 @@ export async function runAssistantTurn(
           });
         } else {
           await runMutation(internal.inference.dropPendingDocumentPhase, {
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             op: "create",
           });
         }
@@ -1561,7 +1569,7 @@ export async function runAssistantTurn(
           // in one shot. The htmlId gets attached below once the row exists, so
           // the card can then latch onto the live row and stream.
           await runMutation(internal.inference.addAssistantPhase, {
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             phase: {
               kind: "html",
               mode,
@@ -1579,11 +1587,12 @@ export async function runAssistantTurn(
               kind: mode,
               runtime,
               createdByMessageId: requestInfo.assistantId,
+              streamId,
             },
           );
           entry.htmlId = htmlId;
           await runMutation(internal.inference.attachStreamingHtmlId, {
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             htmlId,
             mode,
           });
@@ -1595,7 +1604,7 @@ export async function runAssistantTurn(
       // the message's pending `html` phase and record an analytics event.
       const persistHtml = async (payload: HtmlPhasePayload) => {
         await runMutation(internal.inference.finalizeLastPendingHtml, {
-          assistantId: requestInfo.assistantId,
+          ...attempt,
           contentOffset: text.length,
           op: payload.op,
           mode: payload.mode,
@@ -1669,7 +1678,7 @@ export async function runAssistantTurn(
                 await runMutation(
                   internal.inference.promoteStreamingArtifactToFull,
                   {
-                    assistantId: requestInfo.assistantId,
+                    ...attempt,
                     htmlId: streamed.htmlId,
                   },
                 );
@@ -1684,6 +1693,7 @@ export async function runAssistantTurn(
           kind: mode,
           runtime,
           createdByMessageId: requestInfo.assistantId,
+          streamId,
         });
         await runMutation(internal.html.finalizeStreamingHtml, {
           htmlId,
@@ -1719,7 +1729,7 @@ export async function runAssistantTurn(
             error: `${APP_NAME} stopped before this app was finished.`,
           });
           await runMutation(internal.inference.dropPendingHtmlPhase, {
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             op: "create",
           });
           return;
@@ -1732,7 +1742,7 @@ export async function runAssistantTurn(
         });
         if (openStream.content.trim()) {
           await runMutation(internal.inference.finalizeLastPendingHtml, {
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             contentOffset: text.length,
             op: "create",
             mode: openStream.mode,
@@ -1742,7 +1752,7 @@ export async function runAssistantTurn(
           });
         } else {
           await runMutation(internal.inference.dropPendingHtmlPhase, {
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             op: "create",
           });
         }
@@ -1762,11 +1772,9 @@ export async function runAssistantTurn(
         // complete so the UI never has a finished reply with live indicators.
         await finalizeOpenDocStreams();
         await finalizeOpenHtmlStreams();
-        await runMutation(internal.inference.clearPendingPhases, {
-          assistantId: requestInfo.assistantId,
-        });
+        await runMutation(internal.inference.clearPendingPhases, attempt);
         await runMutation(internal.inference.setAssistantStatus, {
-          assistantId: requestInfo.assistantId,
+          ...attempt,
           status: "complete",
           content: text,
         });
@@ -1851,7 +1859,7 @@ export async function runAssistantTurn(
               ctx,
               runMutation,
               userId,
-              requestInfo.assistantId,
+              attempt,
               image.blob,
               image.mediaType,
             );
@@ -1859,7 +1867,7 @@ export async function runAssistantTurn(
             const extension =
               image.mediaType.split("/")[1]?.split("+")[0] || "png";
             await runMutation(internal.inference.attachGeneratedImage, {
-              assistantId: requestInfo.assistantId,
+              ...attempt,
               attachment: {
                 id: crypto.randomUUID(),
                 name:
@@ -1882,7 +1890,7 @@ export async function runAssistantTurn(
           await bestEffort(
             "assistant stats persistence",
             runMutation(internal.inference.setAssistantStats, {
-              assistantId: requestInfo.assistantId,
+              ...attempt,
               durationMs: generationDurationMs,
             }),
           );
@@ -1928,9 +1936,12 @@ export async function runAssistantTurn(
               search: false,
               latencyMs: generationDurationMs,
               cost: billedCost,
-              text: "",
-              latestUserText: capForFinalize(requestInfo.latestUserText),
-              analyticsInput: [{ role: "user", content: prompt }],
+              ...finalizeWords({
+                incognito: requestInfo.incognito,
+                text: "",
+                latestUserText: requestInfo.latestUserText,
+                analyticsInput: [{ role: "user", content: prompt }],
+              }),
               performance: timings.snapshot(),
             },
           );
@@ -1976,9 +1987,7 @@ export async function runAssistantTurn(
             timings.log("stopped", true);
             return;
           }
-          await runMutation(internal.inference.clearPendingPhases, {
-            assistantId: requestInfo.assistantId,
-          });
+          await runMutation(internal.inference.clearPendingPhases, attempt);
           await runMutation(internal.streamWatchdog.failTurnForStream, {
             streamId,
             content:
@@ -2024,7 +2033,7 @@ export async function runAssistantTurn(
             }),
           ]);
           timings.log("error", true);
-          throw error;
+          throw turnFailure(error, privacy);
         }
         return;
       }
@@ -2433,12 +2442,15 @@ export async function runAssistantTurn(
               // 1MB limit, and a long reply on top of a pasted document could
               // blow past it — taking the whole finalize, billing included,
               // down with it.
-              text: capForFinalize(text),
-              latestUserText: capForFinalize(requestInfo.latestUserText),
-              analyticsInput: buildAnalyticsInput(
-                systemPrompt,
-                requestInfo.messages,
-              ),
+              ...finalizeWords({
+                incognito: requestInfo.incognito,
+                text,
+                latestUserText: requestInfo.latestUserText,
+                analyticsInput: buildAnalyticsInput(
+                  systemPrompt,
+                  requestInfo.messages,
+                ),
+              }),
               performance: timings.snapshot(),
             },
           );
@@ -2538,7 +2550,7 @@ export async function runAssistantTurn(
       turn.enter();
 
       try {
-        const result = tracedStreamText({
+        const result = streamText({
           model,
           abortSignal: abortController.signal,
           // No indefinite Thinking: a model or tool that goes silent this
@@ -2583,9 +2595,7 @@ export async function runAssistantTurn(
             createChart: createChartTool({
               onResult: persistChart,
               onReject: async () => {
-                await runMutation(internal.inference.dropLastPendingChart, {
-                  assistantId: requestInfo.assistantId,
-                });
+                await runMutation(internal.inference.dropLastPendingChart, attempt);
               },
               connectedIntegrations: mcpIntegrations.map((i) => i.name),
               // Reading the source once, here, is what makes a live chart
@@ -2688,6 +2698,7 @@ export async function runAssistantTurn(
             editDocument: createEditDocumentTool({
               applyEdits: async ({ documentId, edits }) =>
                 runMutation(internal.documents.applyDocumentEdits, {
+                  ...attempt,
                   documentId,
                   userId: customerId,
                   threadId: requestInfo.threadId,
@@ -2697,7 +2708,7 @@ export async function runAssistantTurn(
               onNoChange: async () => {
                 await runMutation(
                   internal.inference.dropPendingDocumentPhase,
-                  { assistantId: requestInfo.assistantId, op: "edit" },
+                  { ...attempt, op: "edit" },
                 );
               },
             }),
@@ -2749,6 +2760,7 @@ export async function runAssistantTurn(
                   editHtml: createEditHtmlTool({
                     applyEdits: async ({ htmlId, edits }) =>
                       runMutation(internal.html.applyHtmlEdits, {
+                        ...attempt,
                         htmlId,
                         userId: customerId,
                         threadId: requestInfo.threadId,
@@ -2762,13 +2774,13 @@ export async function runAssistantTurn(
                       // consumed the phase).
                       await runMutation(
                         internal.inference.dropPendingHtmlPhase,
-                        { assistantId: requestInfo.assistantId, op: "edit" },
+                        { ...attempt, op: "edit" },
                       );
                     },
                     onNoChange: async () => {
                       await runMutation(
                         internal.inference.dropPendingHtmlPhase,
-                        { assistantId: requestInfo.assistantId, op: "edit" },
+                        { ...attempt, op: "edit" },
                       );
                     },
                   }),
@@ -2789,6 +2801,11 @@ export async function runAssistantTurn(
               ? {
                   fetchUrl: createWebFetchTool({
                     apiKey: exaApiKey,
+                    links: () =>
+                      ctx.runQuery(internal.inference.webLinks.forReply, {
+                        assistantId: requestInfo.assistantId,
+                        userId: customerId,
+                      }),
                     onFetch: async ({
                       sources,
                       items,
@@ -2809,7 +2826,7 @@ export async function runAssistantTurn(
                       await runMutation(
                         internal.inference.finalizeLastPendingFetch,
                         {
-                          assistantId: requestInfo.assistantId,
+                          ...attempt,
                           sources,
                           items,
                         },
@@ -2853,7 +2870,7 @@ export async function runAssistantTurn(
                       await runMutation(
                         internal.inference.finalizeLastPendingSearch,
                         {
-                          assistantId: requestInfo.assistantId,
+                          ...attempt,
                           sources,
                           items,
                         },
@@ -3158,7 +3175,7 @@ export async function runAssistantTurn(
                                 : null;
               if (toolPhase) {
                 await runMutation(internal.inference.addAssistantPhase, {
-                  assistantId: requestInfo.assistantId,
+                  ...attempt,
                   phase: toolPhase,
                   idempotencyKey: `tool:${part.id}`,
                 });
@@ -3239,7 +3256,7 @@ export async function runAssistantTurn(
                     await runMutation(
                       internal.inference.promoteStreamingArtifactToFull,
                       {
-                        assistantId: requestInfo.assistantId,
+                        ...attempt,
                         htmlId: htmlStream.htmlId,
                       },
                     );
@@ -3293,7 +3310,7 @@ export async function runAssistantTurn(
                   await runMutation(
                     internal.inference.describeLastPendingMcp,
                     {
-                      assistantId: requestInfo.assistantId,
+                      ...attempt,
                       server: integration,
                       tool: toolField,
                       ...lifecycle,
@@ -3358,7 +3375,7 @@ export async function runAssistantTurn(
                   await runMutation(
                     internal.inference.describeLastPendingMcp,
                     {
-                      assistantId: requestInfo.assistantId,
+                      ...attempt,
                       server: input.integration,
                       ...(part.toolName === MCP_CALL_TOOL_NAME
                         ? input.tool
@@ -3394,7 +3411,8 @@ export async function runAssistantTurn(
                   ? part.error.message
                   : String(part.error);
               console.error(
-                `tool call failed (${part.toolName}): ${toolErrorMessage}`,
+                `tool call failed (${part.toolName})`,
+                errorForLog(part.error, privacy),
               );
               // A document/html create whose input broke mid-flight (usually a
               // truncated or malformed JSON body on a very large artifact) is
@@ -3420,6 +3438,7 @@ export async function runAssistantTurn(
                   internal.inference.finalizeLastPendingImage,
                   {
                     assistantId: requestInfo.assistantId,
+                    expectedStreamId: streamId,
                     ok: false,
                     error: toolErrorMessage,
                     contentOffset: text.length,
@@ -3468,7 +3487,7 @@ export async function runAssistantTurn(
           await bestEffort(
             "stopped assistant stats persistence",
             runMutation(internal.inference.setAssistantStats, {
-              assistantId: requestInfo.assistantId,
+              ...attempt,
               outputTokens: usage.outputTokens || undefined,
               durationMs: generationDurationMs,
               inputTokens: usage.inputTokens || undefined,
@@ -3547,6 +3566,7 @@ export async function runAssistantTurn(
               step.toolCalls.flatMap((call) => call?.toolName ?? []),
             ),
             trace: {
+              incognito: requestInfo.incognito,
               userId: customerId,
               assistantId: requestInfo.assistantId,
               threadId: requestInfo.threadId,
@@ -3595,6 +3615,16 @@ export async function runAssistantTurn(
               finishReason,
               attempts: repair.attempts,
             });
+            // The reply settles as complete, with a line saying it came back
+            // empty, so failTurnForStream never gives the message back.
+            if (freeTier) {
+              await bestEffort(
+                "free message return",
+                runMutation(internal.freeTier.usage.returnForStream, {
+                  streamId,
+                }),
+              );
+            }
           }
           await bestEffort(
             "empty reply analytics",
@@ -3637,7 +3667,7 @@ export async function runAssistantTurn(
         await bestEffort(
           "assistant stats persistence",
           runMutation(internal.inference.setAssistantStats, {
-            assistantId: requestInfo.assistantId,
+            ...attempt,
             outputTokens: usage?.outputTokens,
             durationMs: generationDurationMs,
             inputTokens: usage?.inputTokens,
@@ -3657,6 +3687,8 @@ export async function runAssistantTurn(
         // A guarded write (membership re-read in its own transaction) or the
         // gate itself refused: the turn ends like a stop, with the notice.
         if (isAccessDenial(error)) access.deny();
+        // A write found the reply stopped or started over before the poll did.
+        if (isReplyEnded(error)) stopped = true;
         await finalizeOpenDocStreams();
         await finalizeOpenHtmlStreams();
         if (stopped || abortController.signal.aborted) {
@@ -3684,7 +3716,10 @@ export async function runAssistantTurn(
           return;
         }
         if (terminalStatusWritten) {
-          console.error("Post-stream side effect failed", error);
+          console.error(
+            "Post-stream side effect failed",
+            errorForLog(error, privacy),
+          );
           timings.mark("postStreamError");
           const performanceSnapshot = timings.snapshot();
           await bestEffort(
@@ -3705,9 +3740,7 @@ export async function runAssistantTurn(
           timings.log("postStreamError", true);
           return;
         }
-        await runMutation(internal.inference.clearPendingPhases, {
-          assistantId: requestInfo.assistantId,
-        });
+        await runMutation(internal.inference.clearPendingPhases, attempt);
         await runMutation(internal.streamWatchdog.failTurnForStream, {
           streamId,
           // Cards already saved on the message stay; only the reply text
@@ -3717,7 +3750,7 @@ export async function runAssistantTurn(
         timings.mark("error");
         await captureGeneration({ isError: true });
         timings.log("error", true);
-        throw error;
+        throw turnFailure(error, privacy);
       } finally {
         // Completed turn, user stop, provider error — the span closes on all
         // three. Finalize merges the settled cost and token counts into it
@@ -3759,18 +3792,18 @@ async function storeGeneratedImageFile(
   ctx: ActionCtx,
   runMutation: ReturnType<typeof createMutationQueue>,
   userId: string,
-  assistantId: Id<"messages">,
+  attempt: ReplyAttempt,
   blob: Blob,
   mediaType: string,
 ): Promise<Id<"_storage"> | null> {
   if (blob.size <= INLINE_STORE_MAX_BYTES) {
     return await runMutation(internal.inference.storeGeneratedImage, {
-      assistantId,
+      ...attempt,
       bytes: await blob.arrayBuffer(),
       contentType: blob.type || mediaType,
     });
   }
   return await storeThenRegister(ctx, userId, blob, (storageId) =>
-    runMutation(internal.inference.adoptGeneratedImage, { assistantId, storageId }),
+    runMutation(internal.inference.adoptGeneratedImage, { ...attempt, storageId }),
   );
 }

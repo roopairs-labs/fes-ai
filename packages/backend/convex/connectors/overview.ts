@@ -37,6 +37,9 @@ export type ConnectionView = {
   status: DisplayStatus;
   error: string | null;
   connectedAt: number | null;
+  /** Who signed in ("sam@example.com"). Null until Composio has said, and for
+   *  apps that never do. */
+  account: string | null;
   /** A committed account exists at Composio, so "Disconnect and revoke
    *  access" applies whatever the status (connected, finishing, or a row
    *  that needs a reconnect). */
@@ -186,6 +189,7 @@ export const overview = query({
         status: displayStatus(row),
         error: install.error ?? row.lastError ?? null,
         connectedAt: row.lastConnectedAt ?? null,
+        account: install.accountName ?? null,
         canRevoke: install.connectedAccountId !== undefined,
       });
     }

@@ -109,6 +109,23 @@ describe("pruneFreeUsage", () => {
       "2026-12-23",
     ]);
   });
+
+  test("the record of which reply took a message goes with them", async () => {
+    const t = convexTest(schema, modules);
+    const longAgo = DAY_1 - 10 * 24 * 60 * 60 * 1000;
+    for (const [streamId, now] of [["old", longAgo], ["new", DAY_1]] as const) {
+      await t.mutation(internal.freeTier.usage.claimFreeMessage, {
+        userId: "alice",
+        streamId,
+        now,
+        dailyLimit: 3,
+        globalDailyLimit: 100,
+      });
+    }
+    await t.mutation(internal.freeTier.usage.pruneFreeUsage, { now: DAY_1 });
+    const claims = await t.run((ctx) => ctx.db.query("freeMessageClaims").collect());
+    expect(claims.map((row) => row.streamId)).toEqual(["new"]);
+  });
 });
 
 describe("status", () => {
@@ -175,6 +192,31 @@ describe("status", () => {
       modelKey: "Basic",
       slug: "moonshotai/kimi-k2.6",
     });
+  });
+});
+
+describe("features:get, the daily count the pricing pages print", () => {
+  /* Read signed out: those pages are public. It has to be the number
+     freeTier/policy.ts enforces. */
+  async function freeMessagesPerDay() {
+    const t = convexTest(schema, modules);
+    return (await t.query(api.features.get, {})).freeMessagesPerDay;
+  }
+
+  test("follows FES_FREE_DAILY_LIMIT", async () => {
+    expect(await freeMessagesPerDay()).toBe(30);
+    vi.stubEnv("FES_FREE_DAILY_LIMIT", "12");
+    expect(await freeMessagesPerDay()).toBe(12);
+  });
+
+  test("a closed free tier promises nothing", async () => {
+    vi.stubEnv("FES_FREE_DAILY_LIMIT", "0");
+    expect(await freeMessagesPerDay()).toBeNull();
+  });
+
+  test("no deployment key promises nothing", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    expect(await freeMessagesPerDay()).toBeNull();
   });
 });
 
