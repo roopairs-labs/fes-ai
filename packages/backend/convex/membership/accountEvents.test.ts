@@ -243,6 +243,24 @@ describe("when someone deletes their account", () => {
     expect(await codeOf(ops.mutation(api.membership.access.decideRequest, { requestId, decision: "approve", placement }))).toBe("FORBIDDEN");
   });
 
+  test("invites they sent stop working, and so do those from one of our own admins", async () => {
+    const t = setup();
+    await company(t, { ann: "owner", bob: "admin", cat: "admin" });
+    await mirror(t, "ops", { email: "ops@fes.test" });
+    const senders = ["ann", "bob", "cat", "ops"];
+    for (const by of senders) await mirror(t, `${by}_guest`, { email: `${by}_guest@new.test` });
+    const links = await Promise.all(senders.map((by) => invite(t, by, `${by}_guest@new.test`)));
+    // Bob sent his after deleting his account, before Clerk's message came in.
+    await deleteAccount(t, "bob", Date.now() - 60_000);
+    // These two still have a seat.
+    await deletedEarlier(t, "ann");
+    await deletedEarlier(t, "ops");
+
+    const answers: Record<string, string> = {};
+    for (const [i, by] of senders.entries()) answers[by] = await accept(t, `${by}_guest`, links[i]!);
+    expect(answers).toEqual({ ann: "INVITE_REVOKED", bob: "INVITE_REVOKED", cat: "ok", ops: "INVITE_REVOKED" });
+  });
+
   test("someone without a seat, or a second message about the same person, changes nothing", async () => {
     const t = setup();
     const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
