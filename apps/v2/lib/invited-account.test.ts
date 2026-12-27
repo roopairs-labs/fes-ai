@@ -1,6 +1,6 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 
 import { makeInvitedAccount } from "./invited-account";
 
@@ -40,4 +40,15 @@ test("no answer from our server means the code has to do", async () => {
     answer(reply);
     expect(await makeInvitedAccount("the-token", FORM)).toBeNull();
   }
+});
+
+test("15 seconds without an answer count as none", async () => {
+  const limit = spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort());
+  globalThis.fetch = (async (_url: string, { signal }: RequestInit) => {
+    signal?.throwIfAborted();
+    return Response.json({ userId: "user_dana", ticket: null });
+  }) as unknown as typeof fetch;
+  expect(await makeInvitedAccount("the-token", FORM)).toBeNull();
+  expect(limit).toHaveBeenCalledWith(15_000);
+  limit.mockRestore();
 });
