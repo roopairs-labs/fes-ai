@@ -82,7 +82,7 @@ test.each([
   ["has no lock", null, "locked"],
   ["can't be read right now", new Error("Server Error"), "open"],
   ["is still loading", undefined, "open"],
-])("a chat that %s", async (_, answer, shown) => {
+])("a chat that %s", async (_: string, answer: unknown, shown: string) => {
   current = { lock: FIRST, lockedTitle: null };
   await open(<Chat />);
   expect(tab.text()).toBe("open");
