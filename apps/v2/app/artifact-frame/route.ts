@@ -16,7 +16,7 @@
  * the page around it (lib/frame-policy.ts).
  */
 
-import { artifactFrameCsp } from "@/lib/artifact-frame-csp";
+import { artifactFrameConnections, artifactFrameCsp } from "@/lib/artifact-frame-csp";
 import { frameOrigin } from "@/lib/frame-origin";
 
 // The CSP is built per request (lib/artifact-frame-csp.ts) so it can name
@@ -59,10 +59,13 @@ const SHELL = `<!doctype html>
 </html>`;
 
 export function GET(request: Request) {
+  const origin = frameOrigin(request);
+  const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
   return new Response(SHELL, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": artifactFrameCsp(frameOrigin(request), process.env.NEXT_PUBLIC_CONVEX_URL),
+      "Content-Security-Policy": artifactFrameCsp(origin, convexUrl),
+      "Connection-Allowlist": artifactFrameConnections(origin, convexUrl),
       "X-Content-Type-Options": "nosniff",
       // The shell never changes between deploys; the runtime it pulls in is
       // fingerprint-free, so keep that one revalidating.

@@ -14,7 +14,7 @@ import {
   type LocatorDeps,
   type LocatorPhaseWrite,
 } from "../convex/fes/locator";
-import { LOCATOR_SOURCES, type SourceSwitch } from "../convex/fes/locatorConfig";
+import { LOCATOR_LOOKUP_LIMIT_MS, LOCATOR_SOURCES, type SourceSwitch } from "../convex/fes/locatorConfig";
 import {
   COVERAGE_NOT_CONFIRMED,
   HOURS_NOT_CONFIRMED,
@@ -428,6 +428,50 @@ describe("the tool", () => {
     const text = summarizeLocatorForModel(out);
     expect(text).toContain("Rational Service Partner locator");
     expect(text).toContain("off pending a terms check");
+  });
+});
+
+describe("a lookup that runs out of time", () => {
+  /** A site that never answers. It lets go when its request is stopped. */
+  const silent = (host: string): Route => (u, init) =>
+    u.host === host && u.pathname !== "/robots.txt"
+      ? new Promise((_, reject) => {
+          init.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        })
+      : null;
+
+  async function lookup(options: Parameters<typeof harness>[0]) {
+    const writes: LocatorPhaseWrite[] = [];
+    const { deps } = harness(options);
+    const tool = createLocatorTool({ deps, onPhase: async (w) => void writes.push(w), limitMs: 20 });
+    const text = (await tool.execute!(TRUE_94122, { toolCallId: "call-1", messages: [] } as never)) as string;
+    return { write: writes[0]!, text };
+  }
+
+  test("shows what the other sources found, and says which one is missing", async () => {
+    const { write, text } = await lookup({ routes: [silent("www.truemfg.com")] });
+    const output = "result" in write ? write.result.output : null;
+    expect(output?.results.map((row) => row.name)).toEqual(["Golden Gate Kitchen Service"]);
+    expect(output?.sources.map(({ id, status }) => [id, status])).toEqual([
+      ["cfesa", "ok"],
+      ["true-mfg", "error"],
+    ]);
+    expect(text).toContain("True's own locator could not be reached");
+  });
+
+  const answeredElsewhere = { ...memoryStore(), claim: async () => false };
+  test.each([
+    ["the place", { routes: [silent("api.zippopotam.us")] }],
+    ["the same lookup in another chat", { store: answeredElsewhere, yieldOnSleep: true }],
+  ])("says it took too long when it was still waiting for %s", async (_name, options) => {
+    const { write, text } = await lookup(options);
+    const message = "The manufacturer locators took too long to answer. Try again in a moment.";
+    expect(write).toEqual({ kind: "fes_locator", toolCallId: "call-1", error: message });
+    expect(text).toContain(message);
+  });
+
+  test("ends before the chat gives up on it, and before its leases run out", () => {
+    expect(LOCATOR_LOOKUP_LIMIT_MS).toBeLessThanOrEqual(40_000); // The chat waits 45 s, a lease lasts 60 s.
   });
 });
 

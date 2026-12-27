@@ -156,19 +156,29 @@ export function ownLines(message: string): string {
     .join("\n");
 }
 
+/** Whether a message answers a form in the reply above it. A reply written
+ *  again after the message holds another form, or none. */
+function answersForm(message: Doc<"messages">, reply: Doc<"messages"> | undefined): boolean {
+  return (reply?.phases ?? []).some(
+    (phase) => phase.kind === "question" && (phase.answered || reply!.updatedAt <= message.createdAt),
+  );
+}
+
 /** Every link in the chat that counts, oldest message first. */
 function linksInChat(rows: Doc<"messages">[], ownSince: number): string[] {
-  let shownInForm = new Set<string>();
+  let reply: Doc<"messages"> | undefined;
   return rows.flatMap((row) => {
     if (row.role === "assistant") {
-      const phases = row.phases ?? [];
-      shownInForm = formLinks(phases);
-      return resultLinks(phases);
+      reply = row;
+      return resultLinks(row.phases ?? []);
     }
     if (row.approvalContinuation || row.createdAt < ownSince) return [];
-    return linksInText(ownLines(row.content)).filter(
-      (link) => !shownInForm.has(withoutSentenceEnd(link)),
-    );
+    const links = linksInText(ownLines(row.content));
+    if (row.typed) return links;
+    // The answers to a form, and only the form tells which part was typed.
+    if (row.typed === false && !answersForm(row, reply)) return [];
+    const shown = formLinks(reply?.phases ?? []);
+    return links.filter((link) => !shown.has(withoutSentenceEnd(link)));
   });
 }
 

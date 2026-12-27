@@ -1,13 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
 import { useQueries } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
-import {
-  SETTINGS_SECTIONS,
-  type SettingsSection,
-} from "@/lib/settings-sections";
 
 /* The optional services this deployment has switched on (convex/features.ts).
    A self-hosted Whirl can run without billing, web search or long-term
@@ -61,19 +56,4 @@ export function useBillingState(): BillingState {
   if (features === undefined) return "unknown";
   if (features instanceof Error) return "off";
   return (features as DeploymentFeatures).billing ? "on" : "off";
-}
-
-/** The settings sections worth showing: billing's and memory's tabs only
- *  exist where those services are configured. */
-export function useSettingsSections(): readonly SettingsSection[] {
-  const { billing, memory } = useDeploymentFeatures();
-  return useMemo(
-    () =>
-      SETTINGS_SECTIONS.filter((section) => {
-        if (section === "billing" || section === "extra-usage") return billing;
-        if (section === "memory") return memory;
-        return true;
-      }),
-    [billing, memory],
-  );
 }

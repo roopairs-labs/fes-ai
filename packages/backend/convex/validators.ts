@@ -40,6 +40,19 @@ export const artifactBindingValidator = v.object({
 
 export type ArtifactBinding = Infer<typeof artifactBindingValidator>;
 
+/** The client FES AI registered for a sign-in, and where that sign-in happens.
+ *  The sign-in carries it while it's open (`mcpOAuthFlows.client`). Once it's
+ *  finished, the server's row takes it over (`mcpServers.oauth`). */
+export const oauthClientFields = {
+  clientId: v.string(),
+  clientSecretCipher: v.optional(v.string()),
+  authorizationEndpoint: v.string(),
+  tokenEndpoint: v.string(),
+  registrationEndpoint: v.optional(v.string()),
+  scope: v.optional(v.string()),
+  resource: v.optional(v.string()),
+};
+
 export const searchSourceValidator = v.object({
   url: v.string(),
   title: v.string(),
