@@ -260,6 +260,14 @@ describe("when someone deletes their account", () => {
     expect(errors).toHaveBeenCalledExactlyOnceWith("workspace_without_owner", { workspaceId });
   });
 
+  test("a member who is left counts, also when an admin listed before them has no account", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", bob: "admin", cat: "member" });
+    await deletedEarlier(t, "bob");
+    await deleteAccount(t, "ann");
+    expect(errors).toHaveBeenCalledExactlyOnceWith("workspace_without_owner", { workspaceId });
+  });
+
   test("nothing is reported when nobody with an account is left to take over", async () => {
     const t = setup();
     const { seats } = await company(t, { ann: "owner", bob: "admin", cat: "member" });
