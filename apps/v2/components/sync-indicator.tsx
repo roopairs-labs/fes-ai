@@ -4,7 +4,7 @@ import { IconLoader2 } from "@tabler/icons-react";
 import { useConvexAuth } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
 
-import { useFolders } from "@/lib/folders";
+import { useFolderList } from "@/lib/folders";
 import { useThreads } from "@/lib/threads";
 
 /* A quiet spinner beside the logo while the thread list is still catching
@@ -14,9 +14,11 @@ import { useThreads } from "@/lib/threads";
 export function SyncIndicator() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const threads = useThreads(isAuthenticated);
-  const folders = useFolders(isAuthenticated);
+  const folders = useFolderList(isAuthenticated);
 
-  const syncing = isLoading || (isAuthenticated && (!threads || !folders));
+  const syncing =
+    isLoading ||
+    (isAuthenticated && (!threads || !(folders.data || folders.failed)));
 
   return (
     <AnimatePresence>

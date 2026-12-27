@@ -7,7 +7,7 @@ import { AnimatePresence } from "motion/react";
 
 import { AnimatedItem } from "./animated-item";
 import { SectionErrorFallback } from "./errors/section-error-boundary";
-import { endThreadDrag, getThreadDrag, useFolders } from "@/lib/folders";
+import { endThreadDrag, getThreadDrag, useFolderList } from "@/lib/folders";
 import {
   cachedFolderToSummary,
   cachedThreadToSummary,
@@ -49,7 +49,8 @@ import { ThreadRow } from "./thread-row";
    cached (plus the pre-hydration boot-script silhouette).
 
    When the listing fails, a notice with a way to retry sits on top and the
-   rows we do have stay clickable under it. */
+   rows we do have stay clickable under it. The same goes for the folders:
+   their chats are listed by date until they load. */
 
 /* Hits ThreadListSkeleton's generic-bones branch on cache-less loads. */
 const EMPTY_SNAPSHOT: ThreadListSnapshot = { threads: [], folders: [] };
@@ -80,7 +81,16 @@ export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
   /* Failed before anything loaded: the cached rows below still work. */
   const threads = failed && !kept ? undefined : loadedThreads;
   const runningIds = useRunningThreadIds(isAuthenticated);
-  const folders = useFolders(isAuthenticated);
+  const {
+    data: folders,
+    failed: foldersFailed,
+    retry: retryFolders,
+  } = useFolderList(isAuthenticated);
+  /* Since the folders failed, until they load. Trying again keeps the chats. */
+  const [withoutFolders, setWithoutFolders] = useState(false);
+  if (foldersFailed ? !withoutFolders : withoutFolders && folders) {
+    setWithoutFolders(foldersFailed);
+  }
   const threadActions = useThreadActions();
   const { snapshot, resolved } = useThreadListSnapshot(
     user?.id,
@@ -133,15 +143,19 @@ export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
       knownLocked.has(thread.id)
         ? { ...thread, title: LOCKED_THREAD_TITLE, locked: true }
         : thread;
-    if (threads && folders) {
-      return { threads: kept ? threads.map(dressed) : threads, folders };
+    const cachedFolders = snapshot?.folders.map(cachedFolderToSummary);
+    if (threads && (folders || withoutFolders)) {
+      return {
+        threads: kept ? threads.map(dressed) : threads,
+        folders: folders ?? cachedFolders ?? [],
+      };
     }
     if (!snapshot) return failed ? { threads: [], folders: folders ?? [] } : null;
     return {
       threads: snapshot.threads.map((cached) => dressed(cachedThreadToSummary(cached))),
-      folders: snapshot.folders.map(cachedFolderToSummary),
+      folders: cachedFolders ?? [],
     };
-  }, [threads, kept, folders, snapshot, knownLocked, failed]);
+  }, [threads, kept, folders, withoutFolders, snapshot, knownLocked, failed]);
 
   const grouped = useMemo(() => {
     if (!display) return null;
@@ -262,12 +276,15 @@ export function ThreadList({ onNavigate }: { onNavigate?: () => void }) {
           >
             <div className="flex flex-col gap-2">
               <AnimatePresence>
-                {failed && (
+                {(failed || foldersFailed) && (
                   <AnimatedItem key="failed">
                     <SectionErrorFallback
-                      label="Your chats"
+                      label={failed ? "Your chats" : "Your folders"}
                       variant="inline"
-                      onRetry={retry}
+                      onRetry={() => {
+                        if (failed) retry();
+                        if (foldersFailed) retryFolders();
+                      }}
                     />
                   </AnimatedItem>
                 )}

@@ -15,7 +15,6 @@ import {
   IconPlayerStopFilled,
   IconRefresh,
 } from "@tabler/icons-react";
-import { useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { PaywallView } from "@/components/analytics/paywall-view";
@@ -40,6 +39,7 @@ import { useIsImageModelKey } from "@/lib/model-catalog";
 import { isCompactPhase } from "@/lib/phase-activity";
 import { withoutUnfinishedTable } from "@/lib/unfinished-table";
 import { useClock } from "@/lib/use-clock";
+import { useOptionalQuery } from "@/lib/use-optional-query";
 import { useTypewriter } from "@/lib/use-typewriter";
 import { useView } from "@/lib/view";
 import { ArtifactActivityScope } from "./artifacts/artifact-activity";
@@ -153,10 +153,12 @@ export function AssistantMessage({
 
   /* The reply body, live from the server-driven stream. Every tab is "just
      another tab" now — the same subscription serves the sender, other
-     windows, and reloads alike. */
-  const persisted = useQuery(
+     windows, and reloads alike. If it can't be read, the finished row still
+     brings the whole reply. */
+  const persisted = useOptionalQuery(
     api.messages.getStreamBody,
     !terminal && message.streamId ? { streamId: message.streamId } : "skip",
+    "Reply",
   ) as { text: string; status: string } | undefined;
 
   /* Keep both snapshots in play during the terminal handoff — the finished

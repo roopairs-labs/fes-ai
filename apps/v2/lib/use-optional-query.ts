@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useQueries, type RequestForQueries } from "convex/react";
 import {
   getFunctionName,
@@ -21,21 +21,7 @@ export function useOptionalQuery<Query extends FunctionReference<"query">>(
   args: FunctionArgs<Query> | "skip",
   region: string,
 ): FunctionReturnType<Query> | undefined {
-  const key = optionalQueryKey(query, args);
-  const queries = useMemo<RequestForQueries>(
-    () => {
-      const request: RequestForQueries = {};
-      if (args !== "skip") request.value = { query, args };
-      return request;
-    },
-    // `key` stands in for `query` and `args`. Both are fresh objects every
-    // render (`api.x.y` is a proxy that builds a new reference on each read),
-    // and a new request object each render makes useQueries reset its state
-    // during render: "Too many re-renders".
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key],
-  );
-  return settleOptional(useQueries(queries).value, region) as FunctionReturnType<Query> | undefined;
+  return useQueryResult(query, args, region).data;
 }
 
 /** Stable across renders for the same query name and args. */
@@ -62,27 +48,55 @@ export function settleOptional<T>(result: T | Error | undefined, region: string)
 
 /* Like useOptionalQuery, but a failure is reported as `failed` instead of
    reading as "still loading", so a caller can settle (search: keep the
-   local matches, stop the "Searching" notice) rather than wait forever. */
+   local matches, stop the "Searching" notice) rather than wait forever.
+   `retry` asks again. */
 export function useQueryResult<Query extends FunctionReference<"query">>(
   query: Query,
   args: FunctionArgs<Query> | "skip",
   region: string,
-): { data: FunctionReturnType<Query> | undefined; failed: boolean } {
+): { data: FunctionReturnType<Query> | undefined; failed: boolean; retry: () => void } {
   const key = optionalQueryKey(query, args);
+  const lettingGo = useSyncExternalStore(onRetry, () => retrying.has(key), () => false);
   const queries = useMemo<RequestForQueries>(
     () => {
       const request: RequestForQueries = {};
-      if (args !== "skip") request.value = { query, args };
+      if (args !== "skip" && !lettingGo) request.value = { query, args };
       return request;
     },
-    // Keyed on `key` for the same reason as useOptionalQuery above.
+    // `key` stands in for `query` and `args`. Both are fresh objects every
+    // render (`api.x.y` is a proxy that builds a new reference on each read),
+    // and a new request object each render makes useQueries reset its state
+    // during render: "Too many re-renders".
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key],
+    [key, lettingGo],
   );
+  const retry = useCallback(() => askAgain(key), [key]);
   const result = useQueries(queries).value;
   if (result instanceof Error) {
     settleOptional(result, region);
-    return { data: undefined, failed: true };
+    return { data: undefined, failed: true, retry };
   }
-  return { data: result as FunctionReturnType<Query> | undefined, failed: false };
+  return { data: result as FunctionReturnType<Query> | undefined, failed: false, retry };
+}
+
+/* Everyone reading the same query shares one subscription, and Convex only
+   asks the server again once all of them have let go of it. So a retry has
+   every reader skip one render, and then ask afresh. */
+const retrying = new Set<string>();
+const readers = new Set<() => void>();
+
+function onRetry(reader: () => void) {
+  readers.add(reader);
+  return () => {
+    readers.delete(reader);
+  };
+}
+
+function askAgain(key: string) {
+  retrying.add(key);
+  for (const reader of readers) reader();
+  setTimeout(() => {
+    retrying.delete(key);
+    for (const reader of readers) reader();
+  }, 0);
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useMutation } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
@@ -13,6 +13,7 @@ import {
 } from "@whirl/backend/convex/agentKit/spec";
 import { errorText } from "./integrations-data";
 import { showToast } from "./toasts";
+import { useOptionalQuery, useQueryResult } from "./use-optional-query";
 
 /* Client bindings for agents (convex/agents.ts): the list, the mutators,
    which agent a chat runs as, and the pick for the next new chat. */
@@ -20,11 +21,14 @@ import { showToast } from "./toasts";
 export type Agent = ResolvedAgent & { updatedAt?: number };
 export type AgentInput = AgentSpecInput;
 
-/** Starter agents (always) plus the user's own (when signed in). */
+/** Starter agents (always) plus the user's own (when signed in). When the
+ *  list can't load, `failed` is true and `retry` asks again. */
 export function useAgents() {
   const { isAuthenticated } = useConvexAuth();
-  const list = useQuery(api.agents.listAgents, {});
+  const { data: list, failed, retry } = useQueryResult(api.agents.listAgents, {}, "Agents");
   return {
+    failed,
+    retry,
     starters: list?.starters as Agent[] | undefined,
     mine: (isAuthenticated ? list?.mine : []) as Agent[] | undefined,
     createAgent: useMutation(api.agents.createAgent),
@@ -105,18 +109,25 @@ export function currentPick(
 
 /**
  * Which agent the composer is set to. In a chat it is the chat's own agent
- * (stored on the thread); on home it is the pick for the next new chat.
+ * (stored on the thread); on home it is the pick for the next new chat. A
+ * chat whose agent can't be read shows none, and still runs as it: the server
+ * goes by the thread.
  */
 export function useChatAgent(threadId: string | null, enabled: boolean) {
   const { isAuthenticated } = useConvexAuth();
-  const live = useQuery(
+  const live = useOptionalQuery(
     api.agents.threadAgent,
     threadId && enabled && isAuthenticated
       ? { threadId: threadId as Id<"threads"> }
       : "skip",
+    "Chat agent",
   );
   const pending = useNextChatAgent();
-  const list = useQuery(api.agents.listAgents, !threadId && pending ? {} : "skip");
+  const list = useOptionalQuery(
+    api.agents.listAgents,
+    !threadId && pending ? {} : "skip",
+    "Agents",
+  );
   const setThreadAgent = useMutation(api.agents.setThreadAgent);
 
   const setAgentKey = useCallback(

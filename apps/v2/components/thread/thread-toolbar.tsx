@@ -1,6 +1,7 @@
 "use client";
 
 import { AgentBadge } from "@/components/agents/agent-badge";
+import { SectionErrorBoundary } from "@/components/errors/section-error-boundary";
 import { ThreadFilesMenu } from "./thread-files-menu";
 import { ThreadShare } from "./thread-share";
 
@@ -25,7 +26,9 @@ export function ThreadToolbar({
   return (
     <div className="flex items-center gap-1.5">
       <AgentBadge threadId={threadId} />
-      <ThreadFilesMenu threadId={threadId} />
+      <SectionErrorBoundary label="Files" variant="compact" resetKey={threadId}>
+        <ThreadFilesMenu threadId={threadId} />
+      </SectionErrorBoundary>
       <ThreadShare key={threadId} threadId={threadId} />
     </div>
   );

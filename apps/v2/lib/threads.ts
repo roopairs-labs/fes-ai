@@ -352,7 +352,11 @@ const NO_RUNNING_THREADS: ReadonlySet<string> = new Set();
 /* The threads with a turn in flight. Tiny and churning, where the listing
    above is large and still. */
 export function useRunningThreadIds(enabled: boolean): ReadonlySet<string> {
-  const ids = useQuery(api.threads.runningThreadIds, enabled ? {} : "skip");
+  const ids = useOptionalQuery(
+    api.threads.runningThreadIds,
+    enabled ? {} : "skip",
+    "Running chats",
+  );
   return useMemo(
     () => (ids && ids.length > 0 ? new Set(ids) : NO_RUNNING_THREADS),
     [ids],

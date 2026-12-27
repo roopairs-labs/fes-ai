@@ -6,6 +6,7 @@ import { IconPlus } from "@tabler/icons-react";
 
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -63,7 +64,8 @@ function Shelf({
 export function AgentsView() {
   const { isAuthenticated } = useConvexAuth();
   const { openHome } = useView();
-  const { starters, mine, createAgent, updateAgent, removeAgent } = useAgents();
+  const { starters, mine, failed, retry, createAgent, updateAgent, removeAgent } =
+    useAgents();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
 
@@ -113,6 +115,10 @@ export function AgentsView() {
           )}
         </header>
 
+        {failed ? (
+          <SectionErrorFallback label="Agents" onRetry={retry} />
+        ) : (
+          <>
         <Shelf
           title="Starter agents"
           description="Built in and read-only. Copy one to make it your own."
@@ -170,6 +176,8 @@ export function AgentsView() {
               </AgentGrid>
             )}
           </Shelf>
+        )}
+          </>
         )}
       </div>
 

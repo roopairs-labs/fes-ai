@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { IconBolt, IconCloudOff, IconFlame } from "@tabler/icons-react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { useOfflineHint } from "@/lib/connection-hint";
 import { useModelAccess } from "@/lib/model-access";
 import { dismissUpdateToast, showToast, showUpdateToast } from "@/lib/toasts";
+import { useOptionalQuery } from "@/lib/use-optional-query";
 import { useView } from "@/lib/view";
 import { Button } from "./ui/button";
 import {
@@ -29,7 +30,7 @@ export type ActiveMultiplier = {
 };
 
 export function useActiveMultiplier(): ActiveMultiplier | null {
-  const event = useQuery(api.admin.getActiveMultiplier) as
+  const event = useOptionalQuery(api.admin.getActiveMultiplier, {}, "Usage promotion") as
     ActiveMultiplier | null | undefined;
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -90,7 +91,7 @@ export function UsageMultiplierBanner() {
 }
 
 export function ComposerStatusPills() {
-  const load = useQuery(api.serverLoad.getServerLoad);
+  const load = useOptionalQuery(api.serverLoad.getServerLoad, {}, "Server load");
   const { isPaid } = useModelAccess();
   const { openPricing } = useView();
   const overloaded = isPaid === false && (load?.level ?? 0) > 0;
@@ -133,9 +134,10 @@ function OfflinePill() {
 }
 
 export function ResetNoticeDialog({ enabled }: { enabled: boolean }) {
-  const notice = useQuery(
+  const notice = useOptionalQuery(
     api.admin.getPendingResetNotice,
     enabled ? {} : "skip",
+    "Usage notice",
   );
   const acknowledge = useMutation(api.admin.acknowledgeResetNotice);
   const [closing, setClosing] = useState(false);
@@ -170,7 +172,11 @@ export function DeploymentWatcher() {
   const localVersion = process.env.NEXT_PUBLIC_APP_VERSION;
   const enabled =
     process.env.NEXT_PUBLIC_APP_ENV === "production" && Boolean(localVersion);
-  const deployment = useQuery(api.deployment.current, enabled ? {} : "skip");
+  const deployment = useOptionalQuery(
+    api.deployment.current,
+    enabled ? {} : "skip",
+    "App version",
+  );
   const deploymentVersion = deployment?.version;
 
   useEffect(() => {

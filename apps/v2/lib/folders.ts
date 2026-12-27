@@ -1,20 +1,31 @@
 "use client";
 
 import { useMemo } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
+import { useQueryResult } from "./use-optional-query";
 
 export type FolderSummary = FunctionReturnType<
   typeof api.folders.listForCurrentUser
 >[number];
 
-/* Sorted by user order server-side. `undefined` while loading. */
+/* Sorted by user order server-side. When it can't load, `failed` is true and
+   `retry` asks again. */
+export function useFolderList(enabled: boolean) {
+  return useQueryResult(
+    api.folders.listForCurrentUser,
+    enabled ? {} : "skip",
+    "Folders",
+  );
+}
+
+/** Just the folders. `undefined` while loading, and when they can't load. */
 export function useFolders(enabled: boolean): FolderSummary[] | undefined {
-  return useQuery(api.folders.listForCurrentUser, enabled ? {} : "skip");
+  return useFolderList(enabled).data;
 }
 
 export function useFolderActions() {
