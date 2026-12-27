@@ -82,18 +82,20 @@ Every chat turn runs on one fast model whatever the picker says, thinking
 and image painting stay off, locked chats ask for their own key, and there is
 a fixed number of messages per UTC day. A workspace's members share theirs:
 each active member adds `FES_FREE_DAILY_LIMIT`, and anyone can use any of
-them. Someone without a workspace has their own. Use is counted per user, so
-it follows them when they join or leave a workspace. A global daily ceiling
-across all free users sits under the OpenRouter key's own budget. Users with
-their own key skip all of this. On a billed deployment, paid plans skip it
-too. The picker shows the free model, what's left, and when the count resets
-on the reader's own clock. Past the cap the reply says the same, or to add a
-key in Settings > Models. Once the count has reset, it offers a retry.
+them. Someone without a workspace has their own. A message comes out of the
+sender's own first, and then out of the teammate's with the most left. The
+count follows people when they join or leave, so what a team used stays used.
+A global daily ceiling across all free users sits under the OpenRouter key's
+own budget. Users with their own key skip all of this. On a billed
+deployment, paid plans skip it too. The picker shows the free model, what's
+left, and when the count resets on the reader's own clock. Past the cap the
+reply says the same, or to add a key in Settings > Models. Once the count has
+reset, it offers a retry.
 
 A reply that fails gives its message back: the provider refused it, it broke
-off partway, it came back empty, or the server died. Each user gets back at
-most `FES_FREE_DAILY_LIMIT` messages a day. A reply the user stops still
-counts.
+off or went silent partway, it came back empty, or the server died. Each user
+gets back at most `FES_FREE_DAILY_LIMIT` messages a day. A reply the user
+stops still counts, unless the model hadn't been asked yet.
 
 | Variable                      | Default | Meaning                                                    |
 | ----------------------------- | ------- | ---------------------------------------------------------- |

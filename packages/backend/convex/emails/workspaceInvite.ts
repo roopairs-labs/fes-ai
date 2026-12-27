@@ -7,6 +7,7 @@
  * the invite page shows the current one.
  */
 
+import { DIRECTION_MARKS } from "../listingText";
 import { APP_NAME } from "../site";
 import { escapeHtml } from "./platinumInvite";
 
@@ -24,7 +25,6 @@ export type WorkspaceInviteEmail = {
   logoUrl: string;
 };
 
-const DIRECTION_MARKS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 const MAX_NAME = 80;
 
 /** People pick these names, and we mail them to strangers. So: one line, short

@@ -4,11 +4,12 @@ import { describe, expect, test } from "bun:test";
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { listingsInOrder, storeNotes } from "@whirl/backend/convex/storeSearch/listings";
+
 import { fesCompletedLabel, fesPhaseAction } from "@/lib/fes-activity";
 import { STORE_SEARCH_FIXTURES, storeSearchPhase } from "@/test/fixtures/store-search";
 import { FES_RENDERERS } from "./fes/renderers";
 import { StoreSearchBox } from "./store-search-box";
-import { listingsInOrder, storeNotes } from "./store-search-listings";
 import type { MessagePhase } from "@/lib/messages";
 
 /* The store search card, rendered through the same registry the thread uses:
@@ -18,8 +19,8 @@ import type { MessagePhase } from "@/lib/messages";
 // Never connects: a card only calls the server when Search is pressed.
 const convex = new ConvexReactClient("https://example.test");
 
-function html(phase: MessagePhase): string {
-  const node = FES_RENDERERS.fes_products({ phase, key: 0, animate: false, order: 0, messageTerminal: true, messageId: "m1" });
+function html(phase: MessagePhase, messageTerminal = true): string {
+  const node = FES_RENDERERS.fes_products({ phase, key: 0, animate: false, order: 0, messageTerminal, messageId: "m1" });
   return renderToStaticMarkup(<ConvexProvider client={convex}>{node}</ConvexProvider>);
 }
 
@@ -48,6 +49,25 @@ describe("the store search card", () => {
       expect(text(markup)).not.toMatch(/\bin stock\b|\bfits\b|\bcompatible part\b|\bverified\b/i);
     });
   }
+
+  test("the words show once they are sent, while the stores answer", () => {
+    expect(read("stores-searching")).toBe("Home Depot, Lowe's and Amazon · searching");
+    const markup = html(storeSearchPhase({ status: "searched", stores: [], searchedAt: "2026-12-27T08:00:00.000Z" }), false);
+    expect(markup).toContain('aria-busy="true"');
+    expect(text(markup)).toBe(
+      "“Vulcan fryer thermostat” at Home Depot, Lowe's and Amazon · searching Only the words above were sent, through Zinc, which searches the stores.",
+    );
+  });
+
+  test("a reply that ended before the stores answered still shows what was sent", () => {
+    const markup = fixture("stores-ended");
+    expect(markup).not.toContain("aria-busy");
+    const out = text(markup);
+    expect(out).toContain("“Vulcan fryer thermostat” at Home Depot, Lowe's and Amazon · search not completed");
+    expect(out).toContain("The reply ended before the stores answered.");
+    expect(out).toContain("Only the words above were sent");
+    expect(out).not.toContain("No products found");
+  });
 
   test("shows the exact words that were sent, where they went, and that nothing else did", () => {
     const out = read("stores-results");

@@ -189,7 +189,6 @@ export function useVoiceInput({
      from under the visualizer mid-sentence. */
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const capRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const levelPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -200,15 +199,11 @@ export function useVoiceInput({
      device reads a clean 0.0, which is a reading, not the absence of one. */
   const peakRef = useRef(0);
   const listenedRef = useRef(false);
-  /* Set by cancel() so the recorder's own stop handler knows to bin the clip
-     instead of transcribing it. */
-  const discardedRef = useRef(false);
-  /* True between start() and cancel(): the permission query resolves a tick
-     later, and by then the user may already have backed out. */
-  const openRef = useRef(false);
-  /* Survives unmount: every async continuation checks it before touching
-     state, so a composer that swapped faces mid-upload settles quietly. */
-  const liveRef = useRef(true);
+  /* The recording in hand, from the mic button to its words landing. Each one
+     has its own signal, and every async continuation checks it before touching
+     anything: by then the user may have thrown that recording away, started
+     another, or left the page. */
+  const takeRef = useRef<AbortController | null>(null);
 
   const uploadUrl = useMutation(api.messages.generateAttachmentUploadUrl);
   const transcribe = useAction(api.transcription.transcribe);
@@ -239,25 +234,36 @@ export function useVoiceInput({
     void context?.close().catch(() => {});
   }, []);
 
-  useEffect(() => {
-    liveRef.current = true;
-    return () => {
-      liveRef.current = false;
-      releaseHardware();
-    };
+  /* Throw away the recording in hand, wherever it has got to. */
+  const abandonTake = useCallback(() => {
+    takeRef.current?.abort();
+    const recorder = recorderRef.current;
+    if (recorder?.state === "recording") recorder.stop();
+    releaseHardware();
   }, [releaseHardware]);
+
+  useEffect(() => abandonTake, [abandonTake]);
+
+  const beginTake = useCallback(() => {
+    abandonTake();
+    takeRef.current = new AbortController();
+    return takeRef.current.signal;
+  }, [abandonTake]);
 
   /* The clip is a keystroke that took a detour: up to storage, through
      Whisper, back as text. The action deletes the blob on its way out, so
-     nothing is left behind whether or not the words arrive. */
+     nothing is left behind whether or not the words arrive. A clip thrown
+     away on its way up never reaches the action: the upload stops, and one
+     that had just landed goes in the orphan sweep (uploads/ownership.ts). */
   const sendForTranscription = useCallback(
-    async (clip: Blob, mimeType: string) => {
+    async (clip: Blob, mimeType: string, signal: AbortSignal) => {
       try {
         const url = await uploadUrl();
         const upload = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": mimeType || "application/octet-stream" },
           body: clip,
+          signal,
         });
         if (!upload.ok) {
           throw new Error(`Upload failed with ${upload.status}`);
@@ -267,12 +273,12 @@ export function useVoiceInput({
         };
 
         const { text } = await transcribe({ clip: storageId, mimeType });
-        if (!liveRef.current) return;
+        if (signal.aborted) return;
         onTranscript(text);
         setStatus("idle");
         setError(null);
       } catch (caught) {
-        if (!liveRef.current) return;
+        if (signal.aborted) return;
         const keyMessage = modelKeyErrorMessage(caught);
         setError(
           keyMessage ??
@@ -287,14 +293,12 @@ export function useVoiceInput({
   /* Mic in hand: wire up the analyser the waveform paints from, start the
      recorder, and set both clocks running. */
   const beginRecording = useCallback(
-    (stream: MediaStream) => {
-      if (!liveRef.current) {
+    (stream: MediaStream, signal: AbortSignal) => {
+      if (signal.aborted) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
       streamRef.current = stream;
-      discardedRef.current = false;
-      chunksRef.current = [];
       peakRef.current = 0;
       listenedRef.current = false;
 
@@ -355,17 +359,18 @@ export function useVoiceInput({
         return;
       }
 
+      const chunks: Blob[] = [];
       recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunksRef.current.push(event.data);
+        if (event.data.size > 0) chunks.push(event.data);
       };
       recorder.onerror = () => {
+        if (signal.aborted) return;
         releaseHardware();
-        if (!liveRef.current) return;
         setError("Your microphone cut out mid-recording. Try again?");
         setStatus("error");
       };
       recorder.onstop = () => {
-        const chunks = chunksRef.current;
+        if (signal.aborted) return;
         /* Strip the codecs parameter: this rides on as a Content-Type and a
            filename extension, and both want the plain container. */
         const type = (recorder.mimeType || mimeType || "audio/webm")
@@ -373,9 +378,7 @@ export function useVoiceInput({
           .trim();
         const peak = peakRef.current;
         const listened = listenedRef.current;
-        chunksRef.current = [];
         releaseHardware();
-        if (discardedRef.current || !liveRef.current) return;
 
         const clip = new Blob(chunks, { type });
         if (clip.size < MIN_CLIP_BYTES) {
@@ -396,7 +399,7 @@ export function useVoiceInput({
           setStatus("error");
           return;
         }
-        void sendForTranscription(clip, type);
+        void sendForTranscription(clip, type, signal);
       };
 
       recorderRef.current = recorder;
@@ -408,9 +411,10 @@ export function useVoiceInput({
 
       const startedAt = Date.now();
       setElapsedMs(0);
-      timerRef.current = setInterval(() => {
-        if (liveRef.current) setElapsedMs(Date.now() - startedAt);
-      }, TIMER_TICK_MS);
+      timerRef.current = setInterval(
+        () => setElapsedMs(Date.now() - startedAt),
+        TIMER_TICK_MS,
+      );
       /* The hard cap finishes the recording rather than binning it — five
          minutes of speech is still worth transcribing. */
       capRef.current = setTimeout(() => {
@@ -432,14 +436,14 @@ export function useVoiceInput({
      takes a few hundred milliseconds even when there's nothing to approve,
      and spending them under a big "Grant permission" microphone is how you
      end up asking someone for something they gave you weeks ago. */
-  const requestMic = useCallback(async (alreadyGranted = false) => {
+  const requestMic = useCallback(async (signal: AbortSignal, alreadyGranted = false) => {
     setError(null);
     setStatus(alreadyGranted ? "opening" : "requesting");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      beginRecording(stream);
+      beginRecording(stream, signal);
     } catch (caught) {
-      if (!liveRef.current) return;
+      if (signal.aborted) return;
       const denied =
         caught instanceof DOMException &&
         (caught.name === "NotAllowedError" ||
@@ -460,15 +464,15 @@ export function useVoiceInput({
       return;
     }
     setError(null);
-    openRef.current = true;
+    const signal = beginTake();
     /* Ask what we already know before morphing anything. The query settles in
        a couple of milliseconds, and spending them is what keeps a user who
        granted the mic weeks ago from being shown "Grant permission" for a
        frame on their way into recording. */
     void readPermission().then((permission) => {
-      if (!liveRef.current || !openRef.current) return;
+      if (signal.aborted) return;
       if (permission === "granted") {
-        void requestMic(true);
+        void requestMic(signal, true);
         return;
       }
       if (permission === "denied") {
@@ -480,7 +484,7 @@ export function useVoiceInput({
       }
       setStatus("permission");
     });
-  }, [requestMic]);
+  }, [beginTake, requestMic]);
 
   const stop = useCallback(() => {
     const recorder = recorderRef.current;
@@ -492,15 +496,11 @@ export function useVoiceInput({
   }, []);
 
   const cancel = useCallback(() => {
-    discardedRef.current = true;
-    openRef.current = false;
-    const recorder = recorderRef.current;
-    if (recorder?.state === "recording") recorder.stop();
-    releaseHardware();
+    abandonTake();
     setElapsedMs(0);
     setError(null);
     setStatus("idle");
-  }, [releaseHardware]);
+  }, [abandonTake]);
 
   return {
     status,
@@ -508,7 +508,7 @@ export function useVoiceInput({
     elapsedMs,
     analyserRef,
     start,
-    grant: () => void requestMic(false),
+    grant: () => void requestMic(beginTake()),
     stop,
     cancel,
   };
