@@ -104,6 +104,16 @@ export function createPlainDashes(): (delta: string) => string {
   };
 }
 
+/** The same for text that is shown whole: a document, a title, a chart label. */
+export const withPlainDashes = (text: string): string => createPlainDashes()(text);
+
+/** The same for text that goes in after `before`, which stays as it is. */
+export function plainDashesAfter(before: string, text: string): string {
+  const plainDashes = createPlainDashes();
+  plainDashes(before);
+  return plainDashes(text);
+}
+
 function marksLength(line: string): number {
   return LINE_MARKS.exec(line)?.[0].length ?? 0;
 }

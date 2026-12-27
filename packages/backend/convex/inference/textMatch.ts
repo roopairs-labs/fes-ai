@@ -104,6 +104,8 @@ export type ApplyEditsOutcome = {
 export function applyFindReplaceEdits(
   content: string,
   edits: FindReplaceEdit[],
+  /** Tidies the new text, given the text it goes in after. */
+  tidy: (before: string, replace: string) => string = (_, replace) => replace,
 ): ApplyEditsOutcome {
   let next = content;
   let applied = 0;
@@ -122,7 +124,8 @@ export function applyFindReplaceEdits(
       });
       continue;
     }
-    next = next.slice(0, match.start) + replace + next.slice(match.end);
+    const before = next.slice(0, match.start);
+    next = before + tidy(before, replace) + next.slice(match.end);
     applied += 1;
   }
 
