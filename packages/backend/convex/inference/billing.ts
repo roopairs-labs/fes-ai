@@ -651,8 +651,8 @@ export async function readFreeMessageUsage({
 }
 
 // True when the customer can still spend — either the plan `usage` pool or the
-// purchased `extra_usage` bucket has balance left. Used by the title and
-// compaction paths, which only run when there's budget to cover them.
+// purchased `extra_usage` bucket has balance left. Compaction only runs when
+// there's budget to cover it.
 export async function hasUsageBalance({
   autumn,
   customerId,

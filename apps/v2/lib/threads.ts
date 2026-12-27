@@ -32,6 +32,7 @@ import {
 } from "./paged-lists";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import { requestDelete, showToast, usePendingDeleteIds } from "./toasts";
+import { refusalMessage } from "./free-tier";
 import { looksLikeConvexId } from "./thread-route";
 import { useOptionalQuery, useQueryResult } from "./use-optional-query";
 
@@ -482,9 +483,9 @@ function removeThreadLocally(
 /** At a limit, the server says so in words: show them. Any other error is
  *  still the caller's. */
 function showLimit(error: unknown, code: string) {
-  const data = (error as { data?: { code?: string; message?: string } }).data;
-  if (data?.code !== code || !data.message) throw error;
-  showToast(data.message);
+  const message = refusalMessage(error, code);
+  if (message === null) throw error;
+  showToast(message);
 }
 
 export function useThreadActions() {
@@ -545,7 +546,12 @@ export function useThreadActions() {
       /* Re-names the thread from the whole conversation, not just its
          opening message. */
       regenerateTitle: async (threadId: Id<"threads">) => {
-        await regenerateTitleMutation({ threadId });
+        try {
+          await regenerateTitleMutation({ threadId });
+        } catch (error) {
+          showLimit(error, "TITLE_LIMIT");
+          return;
+        }
         captureEvent(ANALYTICS_EVENTS.threadTitleRegenerated);
       },
       /* Idempotent — re-sharing hands back the existing token. */

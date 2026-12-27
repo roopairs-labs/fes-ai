@@ -5,6 +5,7 @@ import { useAction, useConvexAuth, useMutation } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { ModelKeySettings } from "@whirl/backend/convex/modelKeys/manage";
+import { refusalMessage } from "@/lib/free-tier";
 import { useQueryResult } from "@/lib/use-optional-query";
 
 /* The signed-in user's own OpenRouter key, as Settings > Models sees it:
@@ -48,9 +49,9 @@ export function useModelKey() {
 }
 
 /** The server's words when a call failed over the OpenRouter key
- *  (convex/modelKeys/resolve.ts), or null for any other error. The way out is
- *  Settings > Models: trying again only fails again. */
+ *  (convex/modelKeys/resolve.ts), or over the daily limit without one. Null for
+ *  any other error. The way out is Settings > Models: trying again only fails
+ *  again. */
 export function modelKeyErrorMessage(error: unknown): string | null {
-  const data = (error as { data?: { code?: unknown; message?: unknown } } | null)?.data;
-  return data?.code === "MODEL_KEY" && typeof data.message === "string" ? data.message : null;
+  return refusalMessage(error, "MODEL_KEY");
 }

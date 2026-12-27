@@ -34,6 +34,22 @@ export function resetTimeLabel(resetsAt: number, now: number): string {
   return today ? `at ${time}` : `tomorrow at ${time}`;
 }
 
+/** The server's words when it refused something with this code, or null for any
+ *  other error. A daily limit comes with the time it resets, unless waiting
+ *  doesn't help (convex/freeTier/jobs.ts freeJobRefusal). */
+export function refusalMessage(
+  error: unknown,
+  code: string,
+  now: number = Date.now(),
+): string | null {
+  const { data } = (error ?? {}) as {
+    data?: { code?: unknown; message?: unknown; resetsAt?: unknown };
+  };
+  if (data?.code !== code || typeof data.message !== "string") return null;
+  if (typeof data.resetsAt !== "number") return data.message;
+  return `${data.message} The limit resets ${resetTimeLabel(data.resetsAt, now)}.`;
+}
+
 /** The server says "shared key"; the plan decides whether that's capped.
  *  Billing off means no plans, so the shared key alone decides. A billed
  *  plan still loading (null) reads as free: the server enforces anyway,

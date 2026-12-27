@@ -4,7 +4,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { THREAD_TITLE_SYSTEM_PROMPT } from "../prompts";
-import { mayRunFreeJob } from "../freeTier/jobs";
+import { mayRunFreeJob } from "../freeTier/runJob";
 import { resolveOpenRouterKey } from "../modelKeys/resolve";
 import { captureAiGeneration } from "../posthog";
 import { APP_NAME, siteUrl } from "../site";

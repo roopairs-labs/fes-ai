@@ -18,6 +18,7 @@ import {
 } from "./artifactContent";
 import { uniqueDocumentShortId } from "./documents";
 import { approvedCallMayBeSent, deleteApprovalsForThread } from "./agentApprovals";
+import { freeJobRefusal, freeJobsUsedUp } from "./freeTier/jobs";
 import { settleIfJobDies } from "./jobWatch";
 import { removeThread } from "./threadCleanup";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
@@ -546,6 +547,12 @@ export const regenerateTitle = mutationGeneric({
     // neither is a locked one, whose messages are ciphertext to the server.
     if (thread.incognito || thread.lock) {
       return null;
+    }
+    if (await freeJobsUsedUp(ctx, { userId, job: "title" })) {
+      throw freeJobRefusal("TITLE_LIMIT", {
+        usedUp: "You can't regenerate more titles for now.",
+        closed: "Add your own OpenRouter key in Settings > Models to regenerate titles.",
+      });
     }
     await ctx.db.patch(threadId, { titleStatus: "generating" });
     const job = await ctx.scheduler.runAfter(0, internal.inference.regenerateThreadTitle, {

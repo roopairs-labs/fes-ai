@@ -8,6 +8,7 @@ import {
   freeMessagesLeftLabel,
   freeResetAt,
   modelLabelFromSlug,
+  refusalMessage,
   resetTimeLabel,
   utcDay,
 } from "./free-tier";
@@ -138,6 +139,39 @@ describe("resetTimeLabel, on the reader's own clock", () => {
     expect(labelIn("Asia/Kolkata", Date.UTC(2026, 11, 27, 10))).toBe(
       "tomorrow at 5:30 AM",
     );
+  });
+});
+
+describe("refusalMessage", () => {
+  const testZone = process.env.TZ ?? "UTC";
+  afterEach(() => {
+    process.env.TZ = testZone;
+  });
+  const message = "You can't compact more chats for now.";
+  const limit = (resetsAt?: number) => ({ data: { code: "COMPACT_LIMIT", message, resetsAt } });
+  const readIn = (timeZone: string, now: number) => {
+    process.env.TZ = timeZone;
+    return refusalMessage(limit(freeResetAt(now)), "COMPACT_LIMIT", now)?.replace(/\s/g, " ");
+  };
+
+  test("a daily limit says when it resets on the reader's own clock, never just tomorrow", () => {
+    const morning = Date.UTC(2026, 11, 27, 18);
+    expect(readIn("America/Los_Angeles", morning)).toBe(`${message} The limit resets at 4:00 PM.`);
+    const evening = Date.UTC(2026, 11, 28, 1);
+    expect(readIn("America/New_York", evening)).toBe(`${message} The limit resets tomorrow at 7:00 PM.`);
+  });
+
+  test("without a time, it's the server's words alone", () => {
+    expect(refusalMessage(limit(), "COMPACT_LIMIT")).toBe(message);
+  });
+
+  test.each([
+    ["another code", { data: { code: "PIN_LIMIT", message } }],
+    ["plain words", { data: message }],
+    ["a crash", new Error("Server Error")],
+    ["nothing", null],
+  ])("any other error is null: %s", (_name: string, error: unknown) => {
+    expect(refusalMessage(error, "COMPACT_LIMIT")).toBeNull();
   });
 });
 

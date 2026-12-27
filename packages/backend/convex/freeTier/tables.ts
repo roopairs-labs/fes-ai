@@ -10,7 +10,8 @@ export const freeTierTables = {
   freeUsageDaily: defineTable({
     day: v.string(),
     /* Also "voice:<userId>", "summary:<userId>" and "title:<userId>": that
-       user's recordings, chat summaries and chat titles (freeTier/jobs.ts). */
+       user's recordings, chat summaries and chat titles (freeTier/jobs.ts).
+       "returned:summary:<userId>" is for summaries that failed. */
     counter: v.string(),
     count: v.number(),
   }).index("by_day_and_counter", ["day", "counter"]),

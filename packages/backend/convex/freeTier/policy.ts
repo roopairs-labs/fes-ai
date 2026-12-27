@@ -79,6 +79,11 @@ export function utcDay(now: number): string {
   return new Date(now).toISOString().slice(0, 10);
 }
 
+/** When that day ends and the counts start again: the next 00:00 UTC. */
+export function utcDayEnd(now: number): number {
+  return Date.parse(utcDay(now)) + 24 * 60 * 60 * 1000;
+}
+
 /** Whether a turn runs on the free tier: it rides the shared key, and the
  *  user isn't a paying customer. With billing off everyone reads as paid
  *  (UNBILLED_PLAN_STATE), so there the shared key alone decides. */

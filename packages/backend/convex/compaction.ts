@@ -26,7 +26,8 @@ import {
   isPaidCustomer,
 } from "./inference/billing";
 import { APP_NAME, siteUrl } from "./site";
-import { freeJobsUsedUp, mayRunFreeJob } from "./freeTier/jobs";
+import { freeJobRefusal, freeJobsUsedUp } from "./freeTier/jobs";
+import { runFreeJob } from "./freeTier/runJob";
 import { resolveOpenRouterKey } from "./modelKeys/resolve";
 import { chargeUsage } from "./usageLedger";
 import {
@@ -35,7 +36,7 @@ import {
   tracedGenerateText,
 } from "./braintrust";
 import { accessGateFor, gatedFetch } from "./membership/accessGate";
-import { action, appError, isStillAllowed } from "./membership/guard";
+import { action, isStillAllowed } from "./membership/guard";
 import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import { LIVE_ASSISTANT_STATUSES } from "./turns";
 
@@ -273,7 +274,10 @@ export const markCompacting = internalMutation({
       throw new ConvexError("You cannot compact an incognito chat.");
     }
     if (await freeJobsUsedUp(ctx, { userId: customerId, job: "summary" })) {
-      throw appError("COMPACT_LIMIT", "You can compact more chats tomorrow.");
+      throw freeJobRefusal("COMPACT_LIMIT", {
+        usedUp: "You can't compact more chats for now.",
+        closed: "Add your own OpenRouter key in Settings > Models to compact chats.",
+      });
     }
     await beginCompaction(ctx, threadId, customerId);
     return { started: true };
@@ -454,19 +458,6 @@ export const runCompaction = internalAction({
     }
 
     try {
-      const allowed = await mayRunFreeJob(ctx, {
-        userId: customerId,
-        job: "summary",
-        keySource: openRouterKey.source,
-      });
-      if (!allowed) {
-        await ctx.runMutation(internal.compaction.clearCompactionStatus, {
-          threadId,
-          startedAt,
-        });
-        return;
-      }
-
       const openRouter = createOpenRouter({
         apiKey: openRouterApiKey,
         appName: APP_NAME,
@@ -475,36 +466,51 @@ export const runCompaction = internalAction({
       });
       const model = openRouter.chat(COMPACTION_MODEL_ID);
 
-      const result = await tracedGeneration(
-        {
-          userId: customerId,
-          eventId: `${threadId}:compact:${boundary}`,
-          convoId: threadId,
-          eventName: "thread_compaction",
-          properties: { model: COMPACTION_MODEL_ID },
-        },
-        () =>
-          tracedGenerateText({
-            model,
-            system: COMPACTION_SYSTEM_PROMPT,
-            messages: modelMessages,
-            temperature: 0.2,
-            timeout: COMPACTION_TIMEOUT_MS,
-            providerOptions: {
-              openrouter: {
-                usage: { include: true },
+      const writeSummary = async () => {
+        const { text, providerMetadata } = await tracedGeneration(
+          {
+            userId: customerId,
+            eventId: `${threadId}:compact:${boundary}`,
+            convoId: threadId,
+            eventName: "thread_compaction",
+            properties: { model: COMPACTION_MODEL_ID },
+          },
+          () =>
+            tracedGenerateText({
+              model,
+              system: COMPACTION_SYSTEM_PROMPT,
+              messages: modelMessages,
+              temperature: 0.2,
+              timeout: COMPACTION_TIMEOUT_MS,
+              providerOptions: {
+                openrouter: {
+                  usage: { include: true },
+                },
               },
-            },
-          }),
+            }),
+        );
+        const summary = text.trim();
+        if (!summary) {
+          throw new Error("Compaction returned an empty summary");
+        }
+        return { summary, providerMetadata };
+      };
+      const written = await runFreeJob(
+        ctx,
+        { userId: customerId, job: "summary", keySource: openRouterKey.source },
+        writeSummary,
       );
-
-      const summary = result.text.trim();
-      if (!summary) {
-        throw new Error("Compaction returned an empty summary");
+      if (!written) {
+        await ctx.runMutation(internal.compaction.clearCompactionStatus, {
+          threadId,
+          startedAt,
+        });
+        return;
       }
+      const { summary, providerMetadata } = written.result;
 
       let cost = 0;
-      const meta = (await result.providerMetadata) as
+      const meta = (await providerMetadata) as
         | { openrouter?: { usage?: { cost?: number } } }
         | undefined;
       const reported = meta?.openrouter?.usage?.cost;

@@ -3,7 +3,8 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { type ActionCtx } from "./_generated/server";
 import { AI_COST_FEATURE_ID } from "./inference/billing";
-import { mayRunFreeJob } from "./freeTier/jobs";
+import { freeJobRefusal } from "./freeTier/jobs";
+import { mayRunFreeJob } from "./freeTier/runJob";
 import { chargeUsage } from "./usageLedger";
 import { rejectedKeyProblem } from "./modelKeys/rejection";
 import {
@@ -79,11 +80,12 @@ function transcriptionFailureMessage(
 
 /* MODEL_KEY, because the way out is Settings > Models: the composer offers
    that button instead of Try again (apps/v2/lib/model-key.ts). */
-const VOICE_LIMIT = {
-  code: "MODEL_KEY",
-  message:
-    "You've reached today's limit for voice input. Add your own OpenRouter key in Settings > Models, or try again tomorrow.",
-};
+const voiceRefusal = () =>
+  freeJobRefusal("MODEL_KEY", {
+    usedUp:
+      "You've reached the limit for voice input. Add your own OpenRouter key to keep going now.",
+    closed: "Voice input needs your own OpenRouter key.",
+  });
 
 /** Turn a recorded clip into text. The clip is deleted either way — a
  * dictation is a keystroke, not an attachment, and nothing should outlive the
@@ -124,7 +126,7 @@ export const transcribe = action({
         job: "voice",
         keySource: openRouterKey.source,
       });
-      if (!allowed) throw new ConvexError(VOICE_LIMIT);
+      if (!allowed) throw voiceRefusal();
 
       /* Re-wrap rather than forwarding the storage handle straight into the
          multipart body. The blob that comes back out of storage carries

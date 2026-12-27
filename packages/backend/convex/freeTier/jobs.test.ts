@@ -28,8 +28,8 @@ const HEARD = "the walk-in is warm";
 const WRITTEN = "Warm walk-in cooler";
 const NO_MORE_VOICE = {
   code: "MODEL_KEY",
-  message:
-    "You've reached today's limit for voice input. Add your own OpenRouter key in Settings > Models, or try again tomorrow.",
+  message: "You've reached the limit for voice input. Add your own OpenRouter key to keep going now.",
+  resetsAt: NEXT_DAY,
 };
 
 type T = ReturnType<typeof setup>;
@@ -42,8 +42,9 @@ function setup() {
 const as = (t: T, who: string) =>
   t.withIdentity({ subject: who, issuer: ISSUER, tokenIdentifier: `${ISSUER}|${who}` });
 
-/** Answers every outside request. Gives back the key each model request used. */
-function outside({ paid = false } = {}) {
+/** Answers every outside request. Gives back the key each model request used.
+ *  `summary` is what the model writes, or null when it's down. */
+function outside({ paid = false, summary = WRITTEN as string | null } = {}) {
   const used: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -52,10 +53,11 @@ function outside({ paid = false } = {}) {
     if (!voice && !url.endsWith("/chat/completions")) return Response.json({ data: { label: "test" } });
     used.push((new Headers(init?.headers).get("authorization") ?? "").replace("Bearer ", ""));
     if (voice) return Response.json({ text: HEARD });
+    if (summary === null) return Response.json({ error: { code: 400, message: "No." } }, { status: 400 });
     return Response.json({
       id: "gen-1",
       model: "test/model",
-      choices: [{ index: 0, message: { role: "assistant", content: WRITTEN }, finish_reason: "stop" }],
+      choices: [{ index: 0, message: { role: "assistant", content: summary }, finish_reason: "stop" }],
     });
   });
   return used;
@@ -112,8 +114,8 @@ async function summarize(t: T, options: Parameters<typeof chat>[1] = {}) {
   return await status(t, threadId);
 }
 
-async function summarizeMany(t: T, times: number) {
-  for (let i = 0; i < times; i++) expect(await summarize(t)).toBe("ready");
+async function summarizeMany(t: T, times: number, ends = "ready") {
+  for (let i = 0; i < times; i++) expect(await summarize(t)).toBe(ends);
 }
 
 /** Names a new chat from its first message, as sending it does. */
@@ -209,9 +211,58 @@ describe("chat summaries", () => {
     await t.run((ctx) => ctx.db.patch(threadId, { compactionStatus: "idle" }));
 
     await expect(as(t, "bob").action(api.compaction.compactThread, { threadId })).rejects.toMatchObject({
-      data: { code: "COMPACT_LIMIT", message: "You can compact more chats tomorrow." },
+      data: { code: "COMPACT_LIMIT", message: "You can't compact more chats for now.", resetsAt: NEXT_DAY },
     });
     expect(await status(t, threadId)).toBe("idle");
+  });
+
+  test.each([
+    ["the provider is down", null],
+    ["the model writes nothing", " "],
+  ])("one that fails because %s isn't counted, up to a day's worth", async (_name, summary) => {
+    const t = setup();
+    outside({ summary });
+    await summarizeMany(t, SUMMARIES_A_DAY, "idle");
+    outside();
+    await summarizeMany(t, SUMMARIES_A_DAY - 1);
+
+    outside({ summary });
+    await summarizeMany(t, 1, "idle");
+    const used = outside();
+    expect(await summarize(t)).toBe("idle");
+    expect(used).toEqual([]);
+  });
+
+  test("one that fails after midnight goes back to the day it was counted on", async () => {
+    const t = setup();
+    vi.setSystemTime(NEXT_DAY - 1000);
+    outside({ summary: null });
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+      vi.setSystemTime(NEXT_DAY + 1000);
+      return await answer(...args);
+    });
+    await summarizeMany(t, 1, "idle");
+
+    const counts = await t.run((ctx) => ctx.db.query("freeUsageDaily").collect());
+    expect(counts.map(({ day, counter, count }) => [day, counter, count])).toEqual([
+      ["2026-12-23", "summary:bob", 0],
+      ["2026-12-23", "returned:summary:bob", 1],
+    ]);
+  });
+
+  test("one that fails on the person's own key gives nothing back", async () => {
+    const t = setup();
+    outside();
+    await summarizeMany(t, SUMMARIES_A_DAY);
+    await addOwnKey(t);
+    outside({ summary: null });
+    await summarizeMany(t, 1, "idle");
+
+    await as(t, "bob").mutation(api.modelKeys.manage.remove, { provider: "openrouter" });
+    const used = outside();
+    expect(await summarize(t)).toBe("idle");
+    expect(used).toEqual([]);
   });
 
   test("a long chat past the limit isn't marked as compacting, so Send keeps working", async () => {
@@ -265,6 +316,25 @@ describe("chat titles", () => {
     expect(used).toHaveLength(TITLES_A_DAY);
   });
 
+  test("Regenerate title says when it works again, and leaves the title alone", async () => {
+    const t = setup();
+    outside();
+    await nameMany(t, TITLES_A_DAY);
+    const threadId = await chat(t);
+    const askAgain = () => as(t, "bob").mutation(api.threads.regenerateTitle, { threadId });
+    const titleStatus = async () => (await t.run((ctx) => ctx.db.get(threadId)))?.titleStatus;
+
+    await expect(askAgain()).rejects.toMatchObject({
+      data: { code: "TITLE_LIMIT", message: "You can't regenerate more titles for now.", resetsAt: NEXT_DAY },
+    });
+    expect(await titleStatus()).toBeUndefined();
+
+    await addOwnKey(t);
+    await askAgain();
+    expect(await titleStatus()).toBe("generating");
+    await vi.waitFor(async () => expect(await titleStatus()).toBe("ready"));
+  });
+
   test.each([
     ["beside a shared key", SHARED_KEY],
     ["without a shared key", ""],
@@ -308,8 +378,20 @@ test("while the free tier is closed, none of them runs on the shared key", async
   vi.stubEnv("FES_FREE_DAILY_LIMIT", "0");
   const t = setup();
   const used = outside();
-  expect((await dictate(t)).heard).toEqual(NO_MORE_VOICE);
+  // Waiting wouldn't help, so none of them says when it resets.
+  expect((await dictate(t)).heard).toEqual({
+    code: "MODEL_KEY",
+    message: "Voice input needs your own OpenRouter key.",
+  });
   expect(await summarize(t)).toBe("idle");
   expect(await nameChat(t)).toBe(FROM_FIRST_MESSAGE);
+  const threadId = await chat(t);
+  await t.run((ctx) => ctx.db.patch(threadId, { compactionStatus: "idle" }));
+  await expect(as(t, "bob").action(api.compaction.compactThread, { threadId })).rejects.toMatchObject({
+    data: { code: "COMPACT_LIMIT", message: "Add your own OpenRouter key in Settings > Models to compact chats." },
+  });
+  await expect(as(t, "bob").mutation(api.threads.regenerateTitle, { threadId })).rejects.toMatchObject({
+    data: { code: "TITLE_LIMIT", message: "Add your own OpenRouter key in Settings > Models to regenerate titles." },
+  });
   expect(used).toEqual([]);
 });
