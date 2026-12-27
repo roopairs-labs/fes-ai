@@ -156,6 +156,29 @@ describe("a correction", () => {
     });
   });
 
+  test("saving again after a refusal leaves alone what was changed and put back", () => {
+    const refused = new ConvexError({ code: "ORDER_CHANGED", message: "No." });
+    const again = (field: "orderNumber" | "totalCents", other: string, back: string, live: typeof seen) => {
+      let edits = typeOver(NO_EDITS, seen, field, other);
+      edits = typeOver(edits, seen, field, back);
+      edits = typeOver(edits, seen, "trackingNumber", "1Z999AA1");
+      return afterRefusal(edits, live, refused);
+    };
+    const onlyTracking = { ok: true, changes: { trackingNumber: { from: "1Z999", to: "1Z999AA1" } } };
+
+    const renumbered = { ...seen, orderNumber: "WM-55821" };
+    const edits = again("orderNumber", "WM-5582x", "WM-5582 ", renumbered);
+    expect(validateCorrection(renumbered, edits)).toEqual(onlyTracking);
+    const repriced = { ...seen, totalCents: 41_250 };
+    for (const back of ["41.25", "$41.25", " 41.25 "]) {
+      expect(validateCorrection(repriced, again("totalCents", "4", back, repriced))).toEqual(onlyTracking);
+    }
+
+    expect(validateCorrection(renumbered, typeOver(edits, renumbered, "orderNumber", "WM-5582"))).toMatchObject({
+      changes: { orderNumber: { from: "WM-55821", to: "WM-5582" } },
+    });
+  });
+
   test("tracking that arrives while the form is open can be fixed in the same save", () => {
     let edits = typeOver(NO_EDITS, RECEIPT, "orderNumber", "WM-55821");
     edits = typeOver(edits, seen, "trackingNumber", "1Z999AA1");

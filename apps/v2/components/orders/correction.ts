@@ -49,14 +49,24 @@ export function typeOver(
   return { typed: { ...edits.typed, [field]: value }, seen };
 }
 
+/** True when a field says again what it said before someone typed in it. */
+function putBack(before: Recorded, field: CorrectionField, value: string): boolean {
+  const was = asTyped(before, field);
+  return field === "totalCents" ? parseDollars(value) === parseDollars(was) : value.trim() === was;
+}
+
 /** What the form holds after a refusal. "Someone changed these details" moves
  *  it on to what the order says now, so saving again replaces that on purpose.
- *  After any other refusal the next save still names the values that were on
- *  screen, so it can't replace a newer fix nobody was told about. */
+ *  A field that was put back was never meant to change, so it follows the
+ *  order again. After any other refusal the next save still names the values
+ *  that were on screen, so it can't replace a newer fix nobody was told
+ *  about. */
 export function afterRefusal(edits: CorrectionEdits, live: Recorded, error: unknown): CorrectionEdits {
   if (!orderChanged(error)) return edits;
   const typed = Object.entries(edits.typed) as [CorrectionField, string][];
-  return typed.reduce((next, [field, value]) => typeOver(next, live, field, value), NO_EDITS);
+  return typed
+    .filter(([field, value]) => !putBack(edits.seen, field, value))
+    .reduce((next, [field, value]) => typeOver(next, live, field, value), NO_EDITS);
 }
 
 function change<T>(from: T | undefined, to: T | undefined, now: T | undefined) {
