@@ -2,9 +2,12 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 /* What draws a chat's messages is not in the first load (lib/on-demand.ts).
    /debug shows the real transcript with made-up messages, so these need no
-   sign-in and no backend. */
+   sign-in and no backend. If one is running, it stays silent here: it would
+   refuse a signed-out visitor's queries and take the page down. */
 
 const FIRST_MESSAGE = "Give me the full markdown tour";
+
+test.beforeEach(({ page }) => page.routeWebSocket(/\/sync$/, () => {}));
 
 /** Hands `handle` every script and stylesheet the page asks for later than
  *  its own HTML does. */
