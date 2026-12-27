@@ -391,7 +391,8 @@ async function resolveWhere(
   if (!match) throw new LocatorInputError(`Write the place as City, ST (for example "Fresno, CA").`);
   const city = match[1]!.trim();
   const state = match[2]!.toUpperCase();
-  const found = await memo(store, `geo:place:${city.toLowerCase()}|${state}`, () =>
+  // v2: a point saved before is the first ZIP listed, which can be far from the city's middle.
+  const found = await memo(store, `geo:place:v2:${city.toLowerCase()}|${state}`, () =>
     zippopotamPlaceGeocoder(http)(city, state),
   );
   if (!found) throw new LocatorInputError(`${city}, ${state} could not be located. Check the spelling, or give a ZIP.`);
