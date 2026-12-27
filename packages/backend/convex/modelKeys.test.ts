@@ -51,6 +51,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -231,6 +232,60 @@ describe("saving and resolving a user key", () => {
       ok: true,
       apiKey: DEPLOYMENT_KEY,
       source: "deployment",
+    });
+  });
+
+  describe("OpenRouter can't be reached about an invalid key", () => {
+    async function invalidKey() {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const t = convexTest(schema, modules);
+      const as = t.withIdentity(alice);
+      openRouterSays("valid");
+      await as.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey: ALICE_KEY });
+      openRouterSays("invalid");
+      await as.action(api.modelKeys.manage.recheck, { provider: "openrouter" });
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      return { t, as };
+    }
+
+    test("it is asked about once a minute, not on every message", async () => {
+      const { t } = await invalidKey();
+      const keyInfo = openRouterSays("down");
+
+      for (let message = 0; message < 3; message += 1) {
+        expect(await resolveOpenRouterKey(actionCtx(t), "alice")).toEqual({
+          ok: false,
+          problem: "key_invalid",
+        });
+      }
+      expect(keyInfo).toHaveBeenCalledTimes(1);
+
+      openRouterSays("valid");
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      expect(await resolveOpenRouterKey(actionCtx(t), "alice")).toMatchObject({
+        ok: true,
+        source: "user",
+      });
+    });
+
+    test("a check that got no answer doesn't undo a newer one", async () => {
+      const { t, as } = await invalidKey();
+      let giveUp: (() => void) | undefined;
+      vi.stubGlobal("fetch", () =>
+        new Promise((_, reject) => {
+          giveUp = () => reject(new TypeError("network down"));
+        }),
+      );
+      const message = resolveOpenRouterKey(actionCtx(t), "alice");
+      await vi.waitFor(() => expect(giveUp).toBeDefined());
+
+      openRouterSays("valid");
+      await as.action(api.modelKeys.manage.recheck, { provider: "openrouter" });
+      giveUp!();
+      await message;
+
+      const settings = await as.query(api.modelKeys.manage.settings, { provider: "openrouter" });
+      expect(settings?.key?.status).toBe("valid");
     });
   });
 

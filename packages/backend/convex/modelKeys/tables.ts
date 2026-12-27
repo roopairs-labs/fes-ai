@@ -8,7 +8,8 @@ export type ModelKeyProvider = Infer<typeof modelKeyProvider>;
 
 /* unverified: saved, but the provider couldn't be reached to check it.
    valid: the provider accepted it at verifiedAt.
-   invalid: the provider turned it down at verifiedAt. */
+   invalid: the provider turned it down. verifiedAt is when it was last
+   asked, whether or not it answered. */
 export const modelKeyStatus = v.union(
   v.literal("unverified"),
   v.literal("valid"),

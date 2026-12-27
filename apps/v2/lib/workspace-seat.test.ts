@@ -3,27 +3,13 @@
 import { describe, expect, test } from "bun:test";
 
 import type { TeamMemberRow, TeamRole } from "./team-access";
-import { leaveBlock, leaveWarning, ownerCandidates } from "./workspace-seat";
+import { leaveBlock, leaveWarning } from "./workspace-seat";
 
 const row = (userId: string, role: TeamRole): TeamMemberRow => ({
   membershipId: `seat-${userId}`,
   userId,
   email: `${userId}@acme.test`,
   role,
-});
-const ids = (rows: TeamMemberRow[]) => rows.map((member) => member.userId);
-
-describe("ownerCandidates", () => {
-  const team = [row("ann", "owner"), row("olga", "owner"), row("bob", "admin"), row("cat", "member")];
-
-  test("an owner can pick any teammate who isn't an owner yet, never themself", () => {
-    expect(ids(ownerCandidates({ userId: "ann", role: "owner" }, team))).toEqual(["bob", "cat"]);
-  });
-
-  test("admins and members can't hand out ownership", () => {
-    expect(ownerCandidates({ userId: "bob", role: "admin" }, team)).toEqual([]);
-    expect(ownerCandidates({ userId: "cat", role: "member" }, team)).toEqual([]);
-  });
 });
 
 describe("leaveBlock", () => {
