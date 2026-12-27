@@ -1,98 +1,88 @@
 import type { Metadata } from "next";
 import {
-  IconBulbFilled,
+  IconCertificate,
+  IconClipboardListFilled,
   IconFileTextFilled,
-  IconPhotoFilled,
-  IconSparklesFilled,
-  IconStackFilled,
-  IconWorldSearch,
+  IconPackage,
+  IconPlugConnected,
+  IconSettingsFilled,
 } from "@tabler/icons-react";
 
 import { BentoCell, BentoGrid } from "@/components/marketing/bento";
 import {
   ArtifactVisual,
-  IntegrationsVisual,
-  MemoryVisual,
-  SkillsVisual,
+  DirectoryVisual,
+  QuestionsVisual,
 } from "@/components/marketing/feature-visuals";
 import {
   Lede,
   PageTitle,
   SplitSection,
 } from "@/components/marketing/page-blocks";
+import { HOME_SUBLINE } from "@/lib/fes-starters";
+import { MODULE_COPY } from "@/lib/module-preferences";
 import { publicPageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = publicPageMetadata({
   title: "Features · FES AI",
   description:
-    "Integrations, skills, real memory, every top model, and living artifacts.",
+    "Find Service Companies, troubleshoot equipment, and keep your team's purchases and service requests in one place.",
   path: "/about/features",
 });
 
+/* Only what works on the live site today. Web search, memory and billing are
+   switched off there (convex/features.ts), so none of them belongs here. */
 export default function FeaturesPage() {
   return (
     <article>
       <PageTitle>Features</PageTitle>
-      <Lede>
-        Everything FES AI can do, and everything it plugs into. The short
-        version: it remembers, reaches into your tools, and learns new tricks.
-      </Lede>
+      <Lede>{HOME_SUBLINE}</Lede>
       <SplitSection
-        title="Plugs into your world"
-        body="Connect Gmail, Google Calendar, Notion, and hundreds more through a community-built catalog. FES AI reads what you point it at and acts on your behalf."
-        visual={<IntegrationsVisual />}
+        title="Find who fixes it"
+        body="Ask for a Service Company, a manufacturer, a rep or dealer, a part or a brand, and compare, call or open real listings. When the data doesn't confirm coverage or hours, it says so instead of guessing."
+        visual={<DirectoryVisual />}
       />
       <SplitSection
         reverse
-        title="Skills give it new abilities"
-        body="Skills are add-on playbooks that teach FES AI entirely new moves, from deep research runs to a morning briefing built just for you."
-        visual={<SkillsVisual />}
+        title="Work out what's wrong"
+        body="Troubleshoot a piece of restaurant equipment safely, then find a Service Company if it needs one."
+        visual={<QuestionsVisual />}
       />
-      <BentoGrid>
+      <BentoGrid columns={3}>
         <BentoCell
-          icon={IconSparklesFilled}
-          title="Remembers you"
-          body="Real memory that carries across conversations, projects, preferences, and quirks."
-          className="col-span-2 sm:row-span-2 sm:justify-center"
+          icon={IconCertificate}
+          title="Warranty"
+          body="Gather the model and serial number, then go to the manufacturer's own warranty process."
         />
         <BentoCell
-          icon={IconStackFilled}
-          title="Every top model"
-          body="One conversation, the best models behind it."
-          className="col-span-2"
+          icon={IconSettingsFilled}
+          title="Parts"
+          body="Identify the right part from the data plate, then go to the manufacturer's parts resources."
         />
         <BentoCell
           icon={IconFileTextFilled}
-          title="Living artifacts"
-          body="Documents and visualizations that stay editable."
+          title="Documents"
+          body="Turn an answer into a letter or a checklist you can edit and share."
         />
         <BentoCell
-          icon={IconWorldSearch}
-          title="Live web search"
-          body="Answers grounded in today's internet."
+          icon={IconPackage}
+          title={MODULE_COPY.orders.label}
+          body={MODULE_COPY.orders.description}
         />
         <BentoCell
-          icon={IconBulbFilled}
-          title="Thinking mode"
-          body="Extra reasoning for genuinely hard problems."
-          className="sm:col-span-2"
+          icon={IconClipboardListFilled}
+          title={MODULE_COPY.requests.label}
+          body={MODULE_COPY.requests.description}
         />
         <BentoCell
-          icon={IconPhotoFilled}
-          title="Image generation"
-          body="Ask for a picture and get one in the conversation."
-          className="sm:col-span-2"
+          icon={IconPlugConnected}
+          title="ChatGPT and Claude"
+          body="Add the FES Directory to the one you already use and ask who fixes your equipment there."
         />
       </BentoGrid>
       <SplitSection
-        title="Starts where you left off"
-        body="Mention a project, goal, or preference once and it stays known, so next week's conversation picks up mid-thought instead of from zero."
-        visual={<MemoryVisual />}
-      />
-      <SplitSection
-        reverse
         title="Replies you can keep"
-        body="Answers can land as living documents and visualizations. Edit them, extend them, and come back tomorrow."
+        body="Answers can land as documents and visualizations. Edit them, extend them, and come back tomorrow."
         visual={<ArtifactVisual />}
       />
     </article>
