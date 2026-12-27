@@ -24,7 +24,7 @@ Paths are under `packages/backend/convex/`. "Small" means optional fields or one
 | 8 | No usage history an admin could look at | Free counts are kept a week and settled charges 30 days. Messages hold cost and tokens but no workspace | Small: one total per workspace, person and day | A decision that admins should see it | FESA-40 |
 | 9 | A workspace can't be renamed or closed | No function does either | Rename: code only, in fes-ai#50. Closing: an optional `closedAt` that every seat lookup respects | Closing: a decision on what happens to its data | FESA-55 renaming, FESA-23 closing |
 | 10 | Order history names people by display name | `purchaseOrders.history[].by` is text, so two people with the same name look like one | Small: an optional user id on every new entry | Nothing | FESA-32 |
-| 11 | A deleted account keeps its seat | `clerkUsers.deleted` is set, and the `memberships` row stays active | Code only: end the seat when the account is deleted. An only owner is the exception: who takes over is a question for David in fes-ai#64 | In progress | FESA-54, FESA-23 |
+| 11 | Accounts deleted before fes-ai#168 keep their seat | `clerkUsers.deleted` is set, and the `memberships` row stays active. Since fes-ai#168 a seat ends with its account, and our staff can appoint an owner where none is left | Code only: one pass over the older seats, described below | A yes from David to run it | FESA-54 |
 
 Already planned: a record of guest visits (FESA-37), and the links and delivery fields that emailed invites need (FESA-23). Not planned: search across chats other people shared with you. The sharing plan keeps chat search to your own chats.
 

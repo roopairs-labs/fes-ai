@@ -48,7 +48,7 @@ export const WARRANTY_SKILL: BuiltinSkill = {
     "- Tell them to get the manufacturer's approval (a claim, case or authorization number) before any work starts, or the repair may not be covered.",
     "",
     "Steps:",
-    "1. Gather: brand, model, serial (data plate photo), install or purchase date, who sold and installed it, and the problem with any error code.",
+    "1. Start from what they already told you. Ask for what is missing one thing per reply, starting with a photo of the data plate. A claim needs the brand, model, serial, install or purchase date, who sold and installed it, and the problem with any error code.",
     "2. Find the manufacturer's own warranty or registration page (table below, or a real search of the manufacturer's site). Coverage depends on the manufacturer, model, install date, registration and use, so the manufacturer decides.",
     "3. Ask the manufacturer to confirm eligibility and approve the claim before work starts. Warranty work generally has to be done by a factory-authorized Service Company, or the claim can be denied. Point them to the manufacturer's service locator, or the manufacturer's service line to get one assigned.",
     "4. Tell them to keep the invoice or proof of purchase, install date, and photos of the data plate and the problem.",

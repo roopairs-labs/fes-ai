@@ -6,26 +6,23 @@ const PORT = 3100;
    itself until it times out. */
 export const baseURL = `http://localhost:${PORT}`;
 
+/** The local Convex backend, and the port its HTTP actions answer on. */
+export const CONVEX_URL = "http://127.0.0.1:3210";
+export const CONVEX_SITE_URL = "http://127.0.0.1:3211";
+
+/** The stand-ins for every outside service (outside.ts). */
+export const OUTSIDE_URL = "http://127.0.0.1:3190";
+
 /* .invalid never resolves (RFC 2606), so no test can reach Clerk. */
 export const CLERK_HOST = "clerk.e2e.invalid";
 
-/** Builds and serves the app the way production does, with stand-in keys. */
+/** Starts the app and everything behind it. The app answers last, so once
+ *  this address does, all of it is up. */
 export const webServer = {
-  command: `bun run build && bunx next start --port ${PORT}`,
+  command: "bun e2e/support/start.ts",
   url: baseURL,
   reuseExistingServer: !process.env.CI,
   timeout: 300_000,
   /* Build errors go to stdout, which Playwright hides by default. */
   stdout: "pipe" as const,
-  env: {
-    /* Assembled here so that nothing key-shaped sits in a public repo. "live"
-       because with a test key Clerk first redirects a signed-out visitor to
-       its own host. */
-    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: `pk_live_${btoa(`${CLERK_HOST}$`)}`,
-    CLERK_SECRET_KEY: ["sk", "live", "e2e"].join("_"),
-    NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:3210",
-    NEXT_PUBLIC_CONVEX_SITE_URL: "http://127.0.0.1:3211",
-    NEXT_PUBLIC_SITE_URL: baseURL,
-    NEXT_TELEMETRY_DISABLED: "1",
-  },
 };

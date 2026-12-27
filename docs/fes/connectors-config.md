@@ -80,7 +80,7 @@ Prefilled custom MCP servers for maintenance and work-order systems (the registr
 - **Needs:** `MCP_ENCRYPTION_KEY`.
 - **Vendor setup:** for vendors that allowlist callbacks, register `https://<deployment>.convex.site/mcp/oauth/callback`. If the Convex site host changes, update every allowlist entry.
 - **Verify:** on a plan with custom servers, click Connect on an OAuth preset, sign in at the vendor, return to the app, and check the row is connected. Then ask chat for open work orders.
-- **Limits:** chat shows the model up to 40 of a server's tools with their inputs and names the rest.
+- **Limits:** chat shows the model up to 40 of a server's tools with their inputs and names the rest. On a very large server it names as many as fit, and the model can search the others.
 
 ## 6. Custom MCP servers (Settings > Integrations, "Add server")
 

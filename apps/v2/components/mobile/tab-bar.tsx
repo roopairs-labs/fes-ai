@@ -8,12 +8,14 @@ import {
   IconHistory,
   IconMessageCircleFilled,
   IconPuzzleFilled,
+  IconRobotFace,
   IconSettingsFilled,
   type Icon,
 } from "@tabler/icons-react";
 
 import { useIncognitoState } from "@/lib/incognito";
 import { useExpiredIntegrations } from "@/lib/integrations-data";
+import { MODULES } from "@/lib/module-preferences";
 import { useNavModules } from "@/lib/module-preferences-data";
 import {
   DropdownMenu,
@@ -22,7 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useView } from "@/lib/view";
-import { mobileSections, type TabKey } from "./tab-sections";
+import { mobileSections, type MoreItem, type TabKey } from "./tab-sections";
 
 /* The phone's navigation. A 20rem drawer is a desktop rail in a costume —
    it hides where you are, it takes a reach to the far corner to open, and
@@ -47,13 +49,15 @@ const TABS: Tab[] = [
   { key: "history", label: "History", icon: IconHistory },
   { key: "orders", label: "Orders", icon: IconPackage },
   { key: "integrations", label: "Apps", icon: IconPuzzleFilled },
-  { key: "settings", label: "Settings", icon: IconSettingsFilled },
+  { key: "more", label: "More", icon: IconDots },
 ];
 
 export function MobileTabBar() {
   const {
+    agentsOpen,
     teamOpen,
     requestsOpen,
+    openAgents,
     openTeam,
     openRequests,
     ordersOpen,
@@ -74,23 +78,28 @@ export function MobileTabBar() {
   const { enabled: incognito } = useIncognitoState();
   const { tabs, more } = mobileSections(nav, incognito);
 
-  const moreActive = settingsOpen || teamOpen || requestsOpen;
-  const active = ordersOpen
+  /* The same names and glyphs the sidebar rows wear. */
+  const moreRows: Record<MoreItem, { label: string; icon: Icon; onClick: () => void }> = {
+    agents: { label: "Agents", icon: IconRobotFace, onClick: openAgents },
+    requests: { label: MODULES.requests.label, icon: IconClipboardList, onClick: openRequests },
+    team: { label: "Team", icon: IconUsersGroup, onClick: openTeam },
+    settings: { label: "Settings", icon: IconSettingsFilled, onClick: () => openSettings() },
+  };
+
+  const active: TabKey = ordersOpen
     ? "orders"
-    : moreActive
-      ? "settings"
+    : settingsOpen || agentsOpen || teamOpen || requestsOpen
+      ? "more"
       : integrationsOpen
         ? "integrations"
         : historyOpen
           ? "history"
           : "chat";
 
-  const go = (key: Tab["key"]) => {
+  const go = (key: Exclude<TabKey, "more">) => {
     switch (key) {
       case "orders":
         return openOrders();
-      case "settings":
-        return openSettings();
       case "integrations":
         return openIntegrations();
       case "history":
@@ -110,43 +119,41 @@ export function MobileTabBar() {
     >
       {TABS.map((tab) => {
         if (!tabs.includes(tab.key)) return null;
-        if (tab.key === "settings" && more) {
+        const { key } = tab;
+        const isActive = active === key;
+        const TabIcon = tab.icon;
+        if (key === "more") {
           return (
-            <DropdownMenu key="more">
+            <DropdownMenu key={key}>
               <DropdownMenuTrigger
                 aria-label="More sections"
-                aria-current={moreActive ? "page" : undefined}
+                aria-current={isActive ? "page" : undefined}
                 className={`flex flex-1 flex-col items-center gap-1 rounded-xl py-1.5 active:bg-accent-pressed ${
-                  moreActive ? "font-semibold text-foreground" : "font-medium text-foreground-soft"
+                  isActive ? "font-semibold text-foreground" : "font-medium text-foreground-soft"
                 }`}
               >
-                <IconDots size={21} />
-                <span className="text-[10.5px]/3 tracking-tight">More</span>
+                <TabIcon size={21} />
+                <span className="text-[10.5px]/3 tracking-tight">{tab.label}</span>
               </DropdownMenuTrigger>
               <DropdownMenuContent side="top" align="end" className="w-48">
-                {more.includes("requests") && (
-                  <DropdownMenuItem className="min-h-11" onClick={openRequests}>
-                    <IconClipboardList /> Service requests
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem className="min-h-11" onClick={openTeam}>
-                  <IconUsersGroup /> Team
-                </DropdownMenuItem>
-                <DropdownMenuItem className="min-h-11" onClick={() => openSettings()}>
-                  <IconSettingsFilled /> Settings
-                </DropdownMenuItem>
+                {more.map((item) => {
+                  const { label, icon: ItemIcon, onClick } = moreRows[item];
+                  return (
+                    <DropdownMenuItem key={item} className="min-h-11" onClick={onClick}>
+                      <ItemIcon /> {label}
+                    </DropdownMenuItem>
+                  );
+                })}
               </DropdownMenuContent>
             </DropdownMenu>
           );
         }
-        const isActive = active === tab.key;
-        const TabIcon = tab.icon;
         return (
           <button
-            key={tab.key}
+            key={key}
             type="button"
             aria-current={isActive ? "page" : undefined}
-            onClick={() => go(tab.key)}
+            onClick={() => go(key)}
             /* Snaps between tabs rather than gliding a pill along the row:
                a tab bar is a place you land, not a thing you slide. */
             className={`flex flex-1 cursor-pointer flex-col items-center gap-1 rounded-xl py-1.5 transition-[color,background-color,scale] duration-150 active:scale-[0.94] ${
@@ -157,7 +164,7 @@ export function MobileTabBar() {
           >
             <span className="relative flex">
               <TabIcon size={21} />
-              {tab.key === "integrations" && expiredIntegrations.length > 0 && (
+              {key === "integrations" && expiredIntegrations.length > 0 && (
                 <span
                   aria-hidden
                   /* Ringed in the bar's own colour, so it reads as a dot on
