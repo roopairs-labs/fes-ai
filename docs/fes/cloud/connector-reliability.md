@@ -15,7 +15,7 @@ Every request the backend sends to someone else's server: how long it may take, 
 
 ## Rules for a new call
 
-1. **Give it a time limit with `callOutbound`** (`outbound/call.ts`). The limit covers every round trip, reading every body, and the second try. If a chat reply is waiting for the call, pass the reply's `signal` too, so Stop ends it. Without the signal, Stop only changes the screen: the reply's job keeps running until the call ends. Convex runs a fixed number of scheduled jobs at once ([8 on its Free and Starter plans, 256 on Professional](https://docs.convex.dev/production/state/limits)). When all of those places are taken, everyone's replies wait.
+1. **Give it a time limit with `callOutbound`** (`outbound/call.ts`). The limit covers every round trip, reading every body, and the second try. When the call is over, it ends the request too, so nothing more is downloaded. If a chat reply is waiting for the call, pass the reply's `signal` too, so Stop ends it. Without the signal, Stop only changes the screen: the reply's job keeps running until the call ends. Convex runs a fixed number of scheduled jobs at once ([8 on its Free and Starter plans, 256 on Professional](https://docs.convex.dev/production/state/limits)). When all of those places are taken, everyone's replies wait.
 2. **Read the body inside the call.** A server can send its headers and then go quiet.
 3. **Ask for a second try only when sending the request twice is harmless.** Reads qualify. A tool call on a custom integration, a sign-in code, an order and a charge do not.
 4. **Try again after** a dropped connection, a cut-off answer, a 408 or a 5xx. **Not after** any other 4xx.
