@@ -295,6 +295,13 @@ export const scanTools = action({
           error: "That sign-in has expired. Connect again.",
         };
       }
+      if (flow.url !== url) {
+        return {
+          ok: false,
+          tools: [],
+          error: "That sign-in was for a different server. Connect again.",
+        };
+      }
       if (flow.status !== "connected" || !flow.accessTokenCipher) {
         return {
           ok: false,
