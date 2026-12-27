@@ -1,9 +1,11 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { mountInTest } from "@/components/team/mount-in-test";
 import { EMPTY_DRAFT, type RequestDraft } from "./order-model";
 import { RequestForm } from "./request-form";
 import {
@@ -358,6 +360,41 @@ describe("the reopened form", () => {
     // Nothing here calls the request back, so no button says it does.
     expect(html).not.toContain("Cancel");
     expect(send).toContain('disabled=""');
+  });
+});
+
+describe("a send that takes a while", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const sending = async (onSlow?: () => void) => {
+    const form = await mountInTest(
+      <RequestForm initial={DRILL} onSubmit={() => new Promise(() => {})} onCancel={() => {}} onSlow={onSlow} />,
+    );
+    Object.assign(HTMLElement.prototype, { scrollIntoView() {} });
+    await form.submit("Send for approval");
+    await act(async () => jest.advanceTimersByTime(60_000));
+    const shown = form.text();
+    await form.unmount();
+    return shown;
+  };
+
+  test("the form says that it can be closed", async () => {
+    let slow = 0;
+    const shown = await sending(() => (slow += 1));
+    expect(shown).toContain("Your request is still sending");
+    expect(shown).toContain("You can close this");
+    expect(slow).toBe(1);
+  });
+
+  test("not in a chat, where closing it loses the draft and nothing tells how the send went", async () => {
+    const shown = await sending();
+    expect(shown).not.toContain("You can close this");
+    expect(shown).toContain("Cancel");
   });
 });
 

@@ -61,7 +61,9 @@ export function RequestForm({
   onSubmit: (input: RequestInput, draft: RequestDraft) => Promise<void>;
   /** Also closes a form whose send is taking a while. The send carries on. */
   onCancel: () => void;
-  /** The send is taking a while, and the form says that it can be closed. */
+  /** The send is taking a while, and the form says that it can be closed.
+   *  Leave it out where nothing keeps the draft or tells how the send went
+   *  once the form is gone. */
   onSlow?: () => void;
   /** The request was filed and this form is still open. */
   onSent?: () => void;
@@ -109,14 +111,15 @@ export function RequestForm({
   useEffect(() => {
     callbacks.current = { onSent, onPendingFailed, onSlow };
   });
+  const closable = onSlow !== undefined;
   useEffect(() => {
-    if (!saving) return;
+    if (!saving || !closable) return;
     const timer = setTimeout(() => {
       setWaiting(true);
       callbacks.current.onSlow?.();
     }, SLOW_SEND_MS);
     return () => clearTimeout(timer);
-  }, [saving]);
+  }, [saving, closable]);
   useEffect(() => {
     if (!pending) return;
     let live = true;
