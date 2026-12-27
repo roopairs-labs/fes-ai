@@ -1,7 +1,7 @@
 import { askedBrand } from "@whirl/backend/convex/fes/provenance";
-import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
+import type { FesResultFor, FesToolOutput } from "@whirl/backend/convex/fes/schemas";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
-import { LIMITS } from "@whirl/backend/convex/serviceRequests/validators";
+import { LIMITS, type ServiceRequestCompany } from "@whirl/backend/convex/serviceRequests/validators";
 
 import type { RequestPrefill } from "./request-service-form";
 
@@ -41,6 +41,24 @@ export function listingRequestPrefill(result: FesResultFor<"fes_listings">): Req
     brand: brand.length <= LIMITS.brand ? brand : undefined,
     zip,
   });
+}
+
+/** The company on a get_company card, or null when the directory lists it as something other than a Service Company. */
+export function profileCompany({
+  company,
+  contacts,
+  locations,
+}: FesToolOutput<"get_company">): ServiceRequestCompany | null {
+  const { name, slug, types, listedBy } = company;
+  if (types.length > 0 && !types.includes("Service Companies")) return null;
+  const phone = [...contacts, ...locations].find((entry) => entry.phone)?.phone;
+  return {
+    name,
+    slug,
+    source: "fes",
+    ...(phone ? { phone } : {}),
+    ...(listedBy.length > 0 ? { sourceLabel: `Listed by ${listedBy.join(", ")}` } : {}),
+  };
 }
 
 /** Brand and ZIP from a public locator search. A place search has no ZIP to give. */

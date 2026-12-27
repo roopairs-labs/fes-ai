@@ -17,7 +17,7 @@ import { RequestServiceButton } from "@/components/requests/request-service-butt
 import { locatorRequestPrefill } from "@/components/requests/request-prefill";
 import type { RequestPrefill } from "@/components/requests/request-service-form";
 import { cn } from "@/lib/utils";
-import { formatMiles, plural, safeHref, telHref } from "./fes-format";
+import { formatMiles, plural, safeHref } from "./fes-format";
 import { FesPill, WELL } from "./fes-ui";
 import { CallAction, ICON_ACTION, ResultRow } from "./listing-row";
 import { MapToggle } from "./map/map-toggle";
@@ -150,7 +150,6 @@ export function LocatorRow({
   unmapped: boolean;
   onSelect: () => void;
 }) {
-  const tel = telHref(row.phone);
   const source = safeHref(row.sourceUrl);
   const meta = [row.address === null ? null : plainDashes(row.address), formatMiles(row.miles), row.hours]
     .filter(Boolean)
@@ -177,7 +176,7 @@ export function LocatorRow({
       }
       actions={
         <>
-          <CallAction phone={row.phone} tel={tel} />
+          <CallAction phone={row.phone} />
           <RequestServiceButton
             savedPhase={savedPhase}
             companyId={row.id}
