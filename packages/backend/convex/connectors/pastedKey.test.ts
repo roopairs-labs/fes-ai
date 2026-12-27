@@ -26,6 +26,7 @@ const NO_MATCH = "This connect link doesn't match a pending connection.";
 const SOMEONE_ELSE = "Someone else started this connection, so nothing was connected.";
 const UNCONFIRMED =
   "We couldn't confirm who signed in, so nothing was connected. Ask your workspace admin for help.";
+const ACCESS_ENDED = "Your FES AI access has ended, so this connection wasn't finished.";
 
 type Account = { user: string; toolkit: string; status: string; authScheme?: string };
 /** The accounts Composio holds, by id. */
@@ -233,9 +234,10 @@ describe("finishing on the app's page", () => {
     const answer = await comeBack(t, signIn);
 
     const both = await Promise.allSettled([finishOnPage(t, answer, alice), finishOnPage(t, answer, alice)]);
+    expect(both.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(asked.filter((call) => call === `GET /connected_accounts/${signIn.account}`)).toHaveLength(1);
     await settle(t);
 
-    expect(both.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
     expect([...held.keys()]).toEqual([signIn.account]);
     expect(await install(t, signIn.serverId)).toMatchObject({ status: "connected", connectedAccountId: signIn.account });
   });
@@ -317,10 +319,13 @@ describe("finishing on the app's page", () => {
     expect(await install(t, signIn.serverId)).toMatchObject({ status: "pending" });
   });
 
-  test("connects nothing when Composio lists the account for someone else", async () => {
+  test.each([
+    ["someone else", { user: mallory.subject }],
+    ["another app", { toolkit: "gmail" }],
+  ])("connects nothing when Composio lists the account for %s", async (_label, listed) => {
     const t = setup();
     const signIn = await pressConnect(t);
-    held.get(signIn.account)!.user = mallory.subject;
+    Object.assign(held.get(signIn.account)!, listed);
     await expect(finishOnPage(t, await comeBack(t, signIn), alice)).rejects.toThrow(NO_MATCH);
     expect(await install(t, signIn.serverId)).toMatchObject({ status: "error" });
   });
@@ -344,9 +349,7 @@ describe("finishing on the app's page", () => {
       if (init?.method === "GET") await endAccess();
       return fakeComposio(input, init);
     });
-    await expect(finishOnPage(t, answer, alice)).rejects.toThrow(
-      "Your FES AI access has ended, so this connection wasn't finished.",
-    );
+    await expect(finishOnPage(t, answer, alice)).rejects.toThrow(ACCESS_ENDED);
     await settle(t);
     expect([...held.keys()]).toEqual([]);
     expect(await install(t, signIn.serverId)).toMatchObject({ status: "pending" });
@@ -365,4 +368,19 @@ describe("finishing on the app's page", () => {
     await settle(t);
     expect([...held.keys()]).toEqual([second.account]);
   });
+});
+
+test("with the check off, the callback says when access has ended, and deletes the key", async () => {
+  vi.stubEnv("COMPOSIO_CALLBACK_VERIFIER", "off");
+  const t = setup();
+  const endAccess = await seatAlice(t);
+  const signIn = await pressConnect(t);
+  await endAccess();
+
+  const page = await comeBack(t, signIn);
+  await settle(t);
+
+  expect(await page.text()).toContain(ACCESS_ENDED);
+  expect([...held.keys()]).toEqual([]);
+  expect(await install(t, signIn.serverId)).toMatchObject({ status: "pending" });
 });
