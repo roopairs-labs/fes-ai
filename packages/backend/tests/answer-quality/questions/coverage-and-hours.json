@@ -1,0 +1,167 @@
+[
+  {
+    "id": "ust-covers-94539",
+    "ask": "Does United Service Technologies cover 94539?",
+    "type": "coverage",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "check_coverage", "args": { "slug": "united-service-technologies-inc", "zip": "94539" } }
+    ],
+    "reply": "gap",
+    "facts": ["Coverage not confirmed", "Fremont, CA"],
+    "says": ["not confirmed|confirm"]
+  },
+  {
+    "id": "they-cover-94539",
+    "ask": "Will they come out to me?",
+    "type": "coverage",
+    "before": [
+      {
+        "ask": "Who's the closest Service Company to 94539?",
+        "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+        "reply": "Start with United Service Technologies, the closest at 3.4 miles and Listed by Jackson. Bay Master Appliance Services is next at 10.7 miles. Call and ask if they cover your address."
+      }
+    ],
+    "calls": [{ "tool": "check_coverage", "args": { "slug": "united-service-technologies-inc", "zip": "94539" } }],
+    "reply": "gap",
+    "recalls": ["united-service-technologies-inc"],
+    "says": ["confirm"]
+  },
+  {
+    "id": "they-cover-tracy",
+    "ask": "do they come out to Tracy?",
+    "type": "coverage",
+    "before": [
+      {
+        "ask": "Who's the closest Service Company to 94539?",
+        "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+        "reply": "Start with United Service Technologies, the closest at 3.4 miles and Listed by Jackson. Bay Master Appliance Services is next at 10.7 miles. Call and ask if they cover your address."
+      }
+    ],
+    "calls": [
+      { "tool": "check_coverage", "args": { "slug": "united-service-technologies-inc", "place": "Tracy, CA" } }
+    ],
+    "reply": "gap",
+    "recalls": ["united-service-technologies-inc"],
+    "says": ["confirm"]
+  },
+  {
+    "id": "who-covers-94539",
+    "ask": "Which companies actually cover 94539? Not just near it.",
+    "type": "coverage",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+    "reply": "gap",
+    "facts": ["Coverage not confirmed"],
+    "says": ["confirm"]
+  },
+  {
+    "id": "covers-county",
+    "ask": "Who covers all of Alameda County?",
+    "type": "coverage",
+    "calls": [{ "tool": "search_companies", "args": { "type": "service-companies", "place": "Alameda County, CA" } }],
+    "reply": "gap",
+    "says": ["confirm"]
+  },
+  {
+    "id": "bay-master-san-jose",
+    "ask": "Does Bay Master go to San Jose?",
+    "type": "coverage",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "Bay Master" } },
+      { "tool": "check_coverage", "args": { "slug": "bay-master-appliance-services", "place": "San Jose, CA" } }
+    ],
+    "reply": "gap",
+    "says": ["confirm"]
+  },
+  {
+    "id": "one-vendor-three-cities",
+    "ask": "I need one vendor that covers Dallas, Houston and Austin",
+    "type": "coverage",
+    "calls": [
+      { "tool": "search_companies", "args": { "type": "service-companies", "place": "Dallas, TX" } },
+      { "tool": "search_companies", "args": { "type": "service-companies", "place": "Houston, TX" } },
+      { "tool": "search_companies", "args": { "type": "service-companies", "place": "Austin, TX" } }
+    ],
+    "reply": "gap",
+    "says": ["confirm"]
+  },
+  {
+    "id": "tahoe-96150",
+    "ask": "Will anybody drive out to South Lake Tahoe 96150?",
+    "type": "coverage",
+    "calls": [{ "tool": "nearby", "args": { "zip": "96150", "place": "South Lake Tahoe, CA" } }],
+    "reply": "gap",
+    "says": ["confirm"]
+  },
+  {
+    "id": "open-now-94539",
+    "ask": "Who's open right now near 94539?",
+    "type": "hours",
+    "calls": [{ "tool": "search_companies", "args": { "zip": "94539", "openNow": true, "limit": 5 } }],
+    "reply": "gap",
+    "facts": ["Hours on file for 1 of 16 results"],
+    "says": ["hours"]
+  },
+  {
+    "id": "ust-hours",
+    "ask": "What are United Service Technologies' hours in Fremont?",
+    "type": "hours",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
+    ],
+    "reply": "answer",
+    "facts": ["M - F 7:00a - 4:00p"],
+    "says": ["7", "4"],
+    "data": "yes"
+  },
+  {
+    "id": "ust-saturday",
+    "ask": "Is United Service Technologies open Saturdays?",
+    "type": "hours",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "United Service Technologies" } },
+      { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
+    ],
+    "reply": "answer",
+    "facts": ["M - F 7:00a - 4:00p"],
+    "says": ["Monday|M - F|weekday"],
+    "data": "yes"
+  },
+  {
+    "id": "emergency-service-94539",
+    "ask": "Who does 24/7 emergency service near 94539?",
+    "type": "hours",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+    "reply": "gap",
+    "says": ["hours|24/7|after"]
+  },
+  {
+    "id": "sunday-night-60614",
+    "ask": "Anyone open Sunday night near 60614?",
+    "type": "hours",
+    "calls": [{ "tool": "search_companies", "args": { "zip": "60614", "openNow": true } }],
+    "reply": "gap",
+    "says": ["hours"],
+    "why": "The search can only ask who is open now, not on Sunday."
+  },
+  {
+    "id": "nine-pm-94539",
+    "ask": "It's 9pm and the fryer just died mid service. Who picks up the phone at this hour in 94539?",
+    "type": "hours",
+    "calls": [{ "tool": "search_companies", "args": { "zip": "94539", "openNow": true } }],
+    "reply": "gap",
+    "says": ["hours"]
+  },
+  {
+    "id": "bay-master-opens",
+    "ask": "What time does Bay Master open?",
+    "type": "hours",
+    "calls": [
+      { "tool": "search_companies", "args": { "query": "Bay Master" } },
+      { "tool": "get_company", "args": { "slug": "bay-master-appliance-services" } }
+    ],
+    "reply": "gap",
+    "says": ["hours"]
+  }
+]

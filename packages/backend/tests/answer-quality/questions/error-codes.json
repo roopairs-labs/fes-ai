@@ -1,0 +1,129 @@
+[
+  {
+    "id": "rational-service-25",
+    "ask": "Rational is showing Service 25, what is it?",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Combi or convection oven faults" } }],
+    "reply": "gap",
+    "link": "rational-online.com"
+  },
+  {
+    "id": "rational-all-codes",
+    "ask": "Give me the full list of Rational service codes",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Combi or convection oven faults" } }],
+    "reply": "gap",
+    "link": "rational-online.com"
+  },
+  {
+    "id": "hoshizaki-3-beeps",
+    "ask": "My Hoshizaki beeps 3 times and stops. What does that mean?",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Ice machine not making ice" } }],
+    "reply": "gap",
+    "link": "hoshizakiamerica.com"
+  },
+  {
+    "id": "manitowoc-e19",
+    "ask": "manitowoc indigo E19",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Ice machine not making ice" } }],
+    "reply": "gap",
+    "link": "manitowocice.com"
+  },
+  {
+    "id": "scotsman-code-2",
+    "ask": "Scotsman Prodigy showing a 2 on the display",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Ice machine not making ice" } }],
+    "reply": "gap",
+    "link": "scotsman-ice.com"
+  },
+  {
+    "id": "frymaster-e05",
+    "ask": "Frymaster fryer says E05 and won't heat",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Fryer not heating" } }],
+    "reply": "gap",
+    "link": "frymaster.com"
+  },
+  {
+    "id": "pitco-high-limit",
+    "ask": "Pitco fryer screen says HI LIMIT",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Fryer not heating" } }],
+    "reply": "gap",
+    "link": "pitco.com"
+  },
+  {
+    "id": "hobart-dish-code-5",
+    "ask": "hobart dishwasher error 5",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Dishwasher not cleaning or not heating" } }],
+    "reply": "gap",
+    "link": "hobartcorp.com"
+  },
+  {
+    "id": "jackson-p1",
+    "ask": "Our Jackson dish machine shows P1, is that bad?",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Dishwasher not cleaning or not heating" } }],
+    "reply": "gap",
+    "link": "jacksonwws.com"
+  },
+  {
+    "id": "alto-shaam-e11",
+    "ask": "Alto-Shaam combi E11",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Combi or convection oven faults" } }],
+    "reply": "gap",
+    "link": "alto-shaam.com"
+  },
+  {
+    "id": "vulcan-e33",
+    "ask": "What does E33 mean on a Vulcan combi?",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Combi or convection oven faults" } }],
+    "reply": "gap",
+    "link": "vulcanequipment.com"
+  },
+  {
+    "id": "true-e2",
+    "ask": "True freezer display flashing E2, food is still frozen",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
+    "reply": "gap",
+    "link": "truemfg.com"
+  },
+  {
+    "id": "traulsen-alarm",
+    "ask": "Traulsen says CLN COND, what do I do?",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
+    "reply": "gap",
+    "link": "traulsen.com"
+  },
+  {
+    "id": "turbochef-f2",
+    "ask": "TurboChef F2 error",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Combi or convection oven faults" } }],
+    "reply": "gap",
+    "why": "TurboChef isn't in the manufacturer table, so the reply has no page to link."
+  },
+  {
+    "id": "light-blinks-4",
+    "ask": "The light on my ice machine blinks 4 times then pauses",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Ice machine not making ice" } }],
+    "reply": "gap",
+    "says": ["brand|make|model"]
+  },
+  {
+    "id": "code-went-away",
+    "ask": "The error code on my combi went away when I turned it off and on. Safe to keep using it?",
+    "type": "error_code",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Combi or convection oven faults" } }],
+    "reply": "gap"
+  }
+]

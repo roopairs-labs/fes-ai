@@ -1,0 +1,219 @@
+[
+  {
+    "id": "have-hobart",
+    "ask": "Do you have Hobart?",
+    "type": "brand",
+    "calls": [{ "tool": "list_brands", "args": { "query": "Hobart" } }],
+    "reply": "answer",
+    "facts": ["Hobart"]
+  },
+  {
+    "id": "hobart-how-many",
+    "ask": "How many companies in your directory service Hobart?",
+    "type": "brand",
+    "calls": [{ "tool": "list_brands", "args": { "query": "Hobart" } }],
+    "reply": "answer",
+    "facts": ["10"],
+    "says": ["10|ten"]
+  },
+  {
+    "id": "who-owns-hobart",
+    "ask": "Who owns Hobart?",
+    "type": "brand",
+    "calls": [{ "tool": "get_brand", "args": { "slug": "hobart" } }],
+    "reply": "answer"
+  },
+  {
+    "id": "hobart-vulcan-same-owner",
+    "ask": "Are Hobart and Vulcan the same company?",
+    "type": "brand",
+    "calls": [
+      { "tool": "get_brand", "args": { "slug": "hobart" } },
+      { "tool": "get_brand", "args": { "slug": "vulcan" } }
+    ],
+    "reply": "answer"
+  },
+  {
+    "id": "middleby-brands",
+    "ask": "What brands does Middleby own?",
+    "type": "brand",
+    "calls": [{ "tool": "list_brands", "args": { "query": "Middleby" } }],
+    "reply": "answer",
+    "why": "The brand search looks at names, so brands Middleby owns under other names may not come back."
+  },
+  {
+    "id": "who-makes-ice-o-matic",
+    "ask": "who makes ice-o-matic?",
+    "type": "brand",
+    "calls": [{ "tool": "list_brands", "args": { "query": "Ice-O-Matic" } }],
+    "reply": "answer"
+  },
+  {
+    "id": "ice-machine-brands",
+    "ask": "What are the big ice machine brands?",
+    "type": "brand",
+    "reply": "answer",
+    "data": "none_needed"
+  },
+  {
+    "id": "hobart-california-everyone",
+    "ask": "List everyone in California who says they service Hobart",
+    "type": "brand",
+    "calls": [{ "tool": "get_brand", "args": { "slug": "hobart", "state": "CA" } }],
+    "reply": "picks",
+    "facts": ["ChefTech Solutions", "Golden State Equipment Repair", "Synergy Service"],
+    "long": true
+  },
+  {
+    "id": "hobart-california-one",
+    "ask": "Who does Hobart in San Diego?",
+    "type": "service_by_brand",
+    "calls": [
+      { "tool": "find_by_brand", "args": { "brand": "Hobart", "relation": "services", "place": "San Diego, CA" } }
+    ],
+    "reply": "picks",
+    "why": "A city and no ZIP."
+  },
+  {
+    "id": "hobart-rep-california",
+    "ask": "Who reps Hobart in California?",
+    "type": "rep",
+    "calls": [{ "tool": "get_brand", "args": { "slug": "hobart", "state": "CA" } }],
+    "or": [{ "tool": "find_by_brand", "args": { "brand": "Hobart", "relation": "reps", "state": "CA" } }],
+    "reply": "answer",
+    "facts": ["Premier Marketing Group", "MAFSI Region 22"],
+    "says": ["Premier Marketing"]
+  },
+  {
+    "id": "hobart-rep-94539",
+    "ask": "Hobart rep near 94539",
+    "type": "rep",
+    "calls": [{ "tool": "find_by_brand", "args": { "brand": "Hobart", "relation": "reps", "zip": "94539" } }],
+    "reply": "answer",
+    "first": "premier-marketing-group",
+    "facts": ["MAFSI rep list"],
+    "says": ["Premier Marketing"]
+  },
+  {
+    "id": "vulcan-rep-texas",
+    "ask": "Who's the Vulcan rep for Texas?",
+    "type": "rep",
+    "calls": [{ "tool": "find_by_brand", "args": { "brand": "Vulcan", "relation": "reps", "state": "TX" } }],
+    "reply": "answer"
+  },
+  {
+    "id": "rational-rep-washington",
+    "ask": "Who reps Rational in the Pacific Northwest?",
+    "type": "rep",
+    "calls": [{ "tool": "find_by_brand", "args": { "brand": "Rational", "relation": "reps", "state": "WA" } }],
+    "reply": "answer",
+    "why": "A region. Reps are filed by state."
+  },
+  {
+    "id": "reps-30303",
+    "ask": "Manufacturer reps near 30303",
+    "type": "rep",
+    "calls": [{ "tool": "search_companies", "args": { "type": "manufacturer-reps", "zip": "30303" } }],
+    "reply": "answer"
+  },
+  {
+    "id": "rep-vs-dealer",
+    "ask": "What's the difference between a rep and a dealer?",
+    "type": "rep",
+    "reply": "answer",
+    "data": "none_needed"
+  },
+  {
+    "id": "hobart-dealers-california",
+    "ask": "Who sells Hobart in California?",
+    "type": "dealer",
+    "calls": [{ "tool": "get_brand", "args": { "slug": "hobart", "state": "CA" } }],
+    "or": [{ "tool": "find_by_brand", "args": { "brand": "Hobart", "relation": "sells", "state": "CA" } }],
+    "reply": "picks",
+    "facts": ["Alex's Restaurant Equipment"]
+  },
+  {
+    "id": "hobart-dealer-94539",
+    "ask": "Where can I buy a new Hobart dishwasher near 94539?",
+    "type": "dealer",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Hobart", "relation": "sells", "zip": "94539", "equipment": "dishwasher" }
+      }
+    ],
+    "reply": "picks",
+    "first": "cal-west-service-inc",
+    "facts": ["Company says it sells Hobart"]
+  },
+  {
+    "id": "true-fridge-94122",
+    "ask": "Where can I buy a True refrigerator near 94122?",
+    "type": "dealer",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "True", "relation": "sells", "zip": "94122", "equipment": "refrigerator" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "supply-store-94539",
+    "ask": "Restaurant supply store near 94539",
+    "type": "dealer",
+    "calls": [{ "tool": "search_companies", "args": { "type": "dealers-and-distributors", "zip": "94539" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "used-fryer-60614",
+    "ask": "Is there a dealer near 60614 that sells used fryers?",
+    "type": "dealer",
+    "calls": [{ "tool": "search_companies", "args": { "type": "dealers-and-distributors", "zip": "60614" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "dealer-phoenix",
+    "ask": "equipment dealers in phoenix",
+    "type": "dealer",
+    "calls": [{ "tool": "search_companies", "args": { "type": "dealers-and-distributors", "place": "Phoenix, AZ" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "true-dealers-ohio",
+    "ask": "I'm opening a cafe in Columbus. Who sells True in Ohio?",
+    "type": "dealer",
+    "calls": [{ "tool": "find_by_brand", "args": { "brand": "True", "relation": "sells", "state": "OH" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "consultant-94122",
+    "ask": "I need a foodservice consultant to design a kitchen near 94122",
+    "type": "other_company",
+    "calls": [{ "tool": "search_companies", "args": { "type": "consultants", "zip": "94122" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "cfesa-what-is",
+    "ask": "What is CFESA?",
+    "type": "other_company",
+    "calls": [{ "tool": "search_companies", "args": { "type": "associations", "query": "CFESA" } }],
+    "reply": "answer",
+    "says": ["Commercial Food Equipment Service"],
+    "never": ["manufacturer(?:'s)? network"]
+  },
+  {
+    "id": "pizza-oven-makers",
+    "ask": "Who manufactures pizza ovens?",
+    "type": "other_company",
+    "calls": [{ "tool": "search_companies", "args": { "type": "manufacturers", "query": "pizza oven" } }],
+    "reply": "answer"
+  },
+  {
+    "id": "manufacturers-60607",
+    "ask": "Are any equipment manufacturers near 60607?",
+    "type": "other_company",
+    "calls": [{ "tool": "nearby", "args": { "zip": "60607", "type": "manufacturers" } }],
+    "reply": "answer"
+  }
+]
