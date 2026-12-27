@@ -9,12 +9,13 @@ import { useClerk } from "@clerk/nextjs";
    unknown option stays hidden rather than offering a button that fails. */
 
 type ProviderSettings = { enabled?: boolean; authenticatable?: boolean };
+type AttributeSettings = { used_for_first_factor?: boolean; first_factors?: readonly string[] };
 export type ClerkEnvironmentLike =
   | {
       userSettings?: {
-        attributes?: { first_name?: { enabled?: boolean } };
         authenticatableSocialStrategies?: readonly string[];
         social?: Record<string, ProviderSettings | undefined>;
+        attributes?: { email_address?: AttributeSettings; first_name?: { enabled?: boolean } };
         passwordSettings?: { min_length?: number };
       };
     }
@@ -37,6 +38,12 @@ export function showGoogleButton(env: ClerkEnvironmentLike): boolean {
   return socialStrategyEnabled(env, "oauth_google") === true;
 }
 
+/** Whether a code sent to their email is enough for someone to sign in. */
+export function showEmailCode(env: ClerkEnvironmentLike): boolean {
+  const email = env?.userSettings?.attributes?.email_address;
+  return email?.used_for_first_factor === true && email.first_factors?.includes("email_code") === true;
+}
+
 /** The shortest password Clerk takes, so the rule on screen is the one it
  *  enforces. Clerk still refuses a short one while this is unknown. */
 export function passwordMinLength(env: ClerkEnvironmentLike): number | undefined {
@@ -51,6 +58,10 @@ function useClerkEnvironment(): ClerkEnvironmentLike {
 
 export function useGoogleEnabled(): boolean {
   return showGoogleButton(useClerkEnvironment());
+}
+
+export function useEmailCodeEnabled(): boolean {
+  return showEmailCode(useClerkEnvironment());
 }
 
 export function usePasswordMinLength(): number | undefined {

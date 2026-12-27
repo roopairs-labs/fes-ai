@@ -27,6 +27,7 @@ import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { errorText } from "@/lib/integrations-data";
 import { showToast } from "@/lib/toasts";
 import { useView } from "@/lib/view";
+import { WorkspaceModulePage } from "../workspace-module-page";
 import { AgentCard } from "./agent-card";
 import { AgentForm, EMPTY_AGENT } from "./agent-form";
 
@@ -63,6 +64,14 @@ function Shelf({
 }
 
 export function AgentsView() {
+  return (
+    <WorkspaceModulePage module="agents">
+      <AgentsPage />
+    </WorkspaceModulePage>
+  );
+}
+
+function AgentsPage() {
   const { isAuthenticated } = useConvexAuth();
   const { openHome } = useView();
   const { starters, mine, failed, retry, createAgent, updateAgent, removeAgent } =

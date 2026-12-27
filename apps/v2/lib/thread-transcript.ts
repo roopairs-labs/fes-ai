@@ -1,3 +1,4 @@
+import type { MessageAttachment } from "@/lib/messages";
 import { documentPath, visualPath } from "@/lib/share";
 
 /* Serializes a shared thread into one copy-paste-able markdown document —
@@ -25,6 +26,9 @@ export type SharedThreadPayload = {
     createdAt: number;
     artifacts: SharedArtifactRef[];
     images: string[];
+    /** The photos and files sent with a question: that each was there, and
+     *  nothing else about it. Missing from a backend older than this field. */
+    attachments?: MessageAttachment[];
   }>;
   documents: Record<
     string,
@@ -152,6 +156,9 @@ export function buildThreadTranscript(
 
   for (const message of thread.messages) {
     parts.push(message.role === "user" ? "## User" : "## FES AI");
+    for (const { name, skippedReason } of message.attachments ?? []) {
+      parts.push(`*${name}. ${skippedReason}.*`);
+    }
 
     const blocks = message.artifacts
       .map((ref) => ({

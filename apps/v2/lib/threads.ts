@@ -483,6 +483,14 @@ function removeThreadLocally(
   }
 }
 
+/** At a limit, the server says so in words: show them. Any other error is
+ *  still the caller's. */
+function showLimit(error: unknown, code: string) {
+  const data = (error as { data?: { code?: string; message?: string } }).data;
+  if (data?.code !== code || !data.message) throw error;
+  showToast(data.message);
+}
+
 export function useThreadActions() {
   const editKept = useContext(EditKeptContext);
   const compactThread = useAction(api.compaction.compactThread);
@@ -563,14 +571,8 @@ export function useThreadActions() {
           await setPinnedMutation({ threadId, pinned });
           editKept(threadId, { pinnedAt: pinned ? Date.now() : null });
         } catch (error) {
-          /* Past the pin limit the server says so in words; show them. */
-          const data = (error as { data?: { code?: string; message?: string } })
-            .data;
-          if (data?.code === "PIN_LIMIT" && data.message) {
-            showToast(data.message);
-            return;
-          }
-          throw error;
+          showLimit(error, "PIN_LIMIT");
+          return;
         }
         captureEvent(ANALYTICS_EVENTS.threadPinToggled, { pinned });
       },
@@ -597,7 +599,13 @@ export function useThreadActions() {
             captureEvent(ANALYTICS_EVENTS.threadDeleted);
           },
         }),
-      compact: (threadId: Id<"threads">) => compactThread({ threadId }),
+      compact: async (threadId: Id<"threads">) => {
+        try {
+          await compactThread({ threadId });
+        } catch (error) {
+          showLimit(error, "COMPACT_LIMIT");
+        }
+      },
     }),
     [
       editKept,
