@@ -23,7 +23,7 @@ import {
   requirePlatformAdmin,
   resolveIdentity,
 } from "./guard";
-import { createInviteRow } from "./invites";
+import { createInviteRow, openInvitesFor } from "./invites";
 import {
   accessRequestStatusValidator,
   decisionValidator,
@@ -82,6 +82,8 @@ export const me = query({
         platformAdmin: false,
         member: null,
         pendingRequest: null,
+        email: null,
+        invites: [],
       };
     }
     const resolved = await resolveIdentity(ctx, identity);
@@ -105,15 +107,13 @@ export const me = query({
     // The address comes from the webhook row, not the token (the plain
     // Clerk session token has no email). A token email that disagrees with
     // the row means a stale token: show no request rather than a guess.
-    const rowEmail = member ? null : await mirroredPrimaryEmail(ctx, identity.subject);
+    const rowEmail = await mirroredPrimaryEmail(ctx, identity.subject);
     const tokenEmail =
       typeof identity.email === "string" && identity.email.trim() !== ""
         ? normalizeEmail(identity.email)
         : null;
-    const request =
-      member || !rowEmail || (tokenEmail !== null && tokenEmail !== rowEmail)
-        ? null
-        : await latestRequest(ctx, identity.subject, rowEmail);
+    const confirmed = tokenEmail !== null && tokenEmail !== rowEmail ? null : rowEmail;
+    const request = member ? null : await latestRequest(ctx, identity.subject, confirmed);
     return {
       signedIn: true,
       mode,
@@ -122,6 +122,10 @@ export const me = query({
       pendingRequest: request
         ? { status: request.status, createdAt: request.createdAt }
         : null,
+      // Null until Clerk's webhook has confirmed an address.
+      email: confirmed,
+      // Someone with a seat can't take another, so they are offered nothing.
+      invites: member || !confirmed ? [] : await openInvitesFor(ctx, confirmed),
     };
   },
 });

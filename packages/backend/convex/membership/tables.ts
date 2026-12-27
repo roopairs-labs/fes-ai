@@ -3,6 +3,8 @@ import { v } from "convex/values";
 
 import {
   accessRequestStatusValidator,
+  inviteDeliveryValidator,
+  inviteLinkViaValidator,
   membershipStatusValidator,
   requestableWorkspaceKindValidator,
   roleValidator,
@@ -74,6 +76,10 @@ export const membershipTables = {
     acceptedBy: v.optional(v.string()),
     revokedAt: v.optional(v.number()),
     createdAt: v.number(),
+    // Raised by every resend. Links from an earlier round stop working.
+    // Absent reads as 0, the round tokenHash belongs to.
+    round: v.optional(v.number()),
+    delivery: v.optional(inviteDeliveryValidator),
   })
     .index("by_token_hash", ["tokenHash"])
     .index("by_open_grant", ["workspaceId", "email", "acceptedAt", "revokedAt", "expiresAt"])
@@ -85,6 +91,22 @@ export const membershipTables = {
     ])
     .index("by_workspace", ["workspaceId"])
     .index("by_email", ["email"]),
+
+  // Links made after the invite itself: one per email sent and one per copy
+  // taken. Only hashes, like invites.tokenHash. The email rows are also the
+  // record the daily limits count, so a row outlives its invite.
+  inviteLinks: defineTable({
+    inviteId: v.id("invites"),
+    workspaceId: v.id("workspaces"),
+    email: v.string(),
+    tokenHash: v.string(),
+    via: inviteLinkViaValidator,
+    round: v.number(),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_inviteId_and_via", ["inviteId", "via"])
+    .index("by_workspaceId_and_via", ["workspaceId", "via"])
+    .index("by_workspaceId_and_email_and_via", ["workspaceId", "email", "via"]),
 
   // Mirror of Clerk users from the Svix-verified webhook (convex/clerk.ts),
   // so email checks never trust an unverifiable JWT claim.
@@ -101,7 +123,9 @@ export const membershipTables = {
     // change.
     eventTimestamp: v.optional(v.number()),
     updatedAt: v.number(),
-  }).index("by_subject", ["subject"]),
+  })
+    .index("by_subject", ["subject"])
+    .index("by_primaryEmail", ["primaryEmail"]),
 
   // Svix message ids already processed, so a redelivery is a no-op.
   // Pruned after 7 days by the hourly cron.
