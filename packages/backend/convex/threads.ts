@@ -927,16 +927,7 @@ export const forkSharedThread = mutationGeneric({
         .collect(),
     ]);
 
-    // What the share page shows (getSharedThread): no failed replies, and a
-    // document or visual only where a message has a card for it.
-    const shown = messages.filter(
-      (message: any) => message.role !== "assistant" || message.status !== "error",
-    );
-    const shownIds = new Set(
-      shown.flatMap((message: any) =>
-        publicArtifactPhases(message.phases).map((card) => card.refId),
-      ),
-    );
+    const { shown, fileIds } = sharePageContents(messages);
 
     const newThreadId = await ctx.db.insert("threads", {
       userId,
@@ -951,7 +942,7 @@ export const forkSharedThread = mutationGeneric({
     // read live rows the user actually owns; remember what each card points at.
     const copies = new Map<string, any>();
     for (const doc of docs) {
-      if (!shownIds.has(doc._id as string)) continue;
+      if (!fileIds.has(doc._id as string)) continue;
       if (!hasArtifactBody(doc)) continue;
       const body = await readDocumentBody(ctx, doc);
       if (!body.trim()) continue;
@@ -972,7 +963,7 @@ export const forkSharedThread = mutationGeneric({
     }
 
     for (const viz of html) {
-      if (!shownIds.has(viz._id as string)) continue;
+      if (!fileIds.has(viz._id as string)) continue;
       // The page shows a locked card for one that reads live data, not its body.
       if ((viz.bindings?.length ?? 0) > 0) continue;
       if (viz.status !== "complete" || !hasArtifactBody(viz)) continue;
@@ -1487,6 +1478,20 @@ function publicArtifactPhases(phases: any[] | undefined) {
   return out;
 }
 
+/** What the share page shows of a chat: no failed replies, and a document or
+ *  visual only where a message has a card for it. */
+function sharePageContents(messages: any[]) {
+  const shown = messages.filter(
+    (message) => message.role !== "assistant" || message.status !== "error",
+  );
+  const fileIds = new Set(
+    shown.flatMap((message) =>
+      publicArtifactPhases(message.phases).map((card) => card.refId),
+    ),
+  );
+  return { shown, fileIds };
+}
+
 /**
  * Public, UNAUTHENTICATED read of a shared thread by its token — powers
  * {site}/share/{shareId}. The token is the gate: anyone with the link sees a
@@ -1526,6 +1531,8 @@ export const getSharedThread = queryGeneric({
         .collect(),
     ]);
 
+    const { shown, fileIds } = sharePageContents(rawMessages);
+
     const documents: Record<
       string,
       {
@@ -1538,7 +1545,7 @@ export const getSharedThread = queryGeneric({
       }
     > = {};
     for (const d of docs) {
-      if (!hasArtifactBody(d)) continue;
+      if (!fileIds.has(d._id as string) || !hasArtifactBody(d)) continue;
       const content = await readDocumentBody(ctx, d);
       if (!content.trim()) continue;
       documents[d._id as string] = {
@@ -1565,6 +1572,7 @@ export const getSharedThread = queryGeneric({
       }
     > = {};
     for (const h of html) {
+      if (!fileIds.has(h._id as string)) continue;
       if (h.status !== "complete" || !hasArtifactBody(h)) continue;
       /* An artifact built around the owner's live integration data is
          withheld from a shared transcript exactly like it is from its own
@@ -1629,9 +1637,7 @@ export const getSharedThread = queryGeneric({
       artifacts: ReturnType<typeof publicArtifactPhases>;
       images: string[];
     }> = [];
-    for (const m of rawMessages) {
-      // Drop error turns (gate/overload sentinels) and empty placeholders.
-      if (m.role === "assistant" && m.status === "error") continue;
+    for (const m of shown) {
       // Only artifacts whose row actually resolved to shareable content.
       const artifacts = publicArtifactPhases(m.phases).filter((p) =>
         p.kind === "document"
