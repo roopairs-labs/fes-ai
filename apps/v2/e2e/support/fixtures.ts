@@ -38,7 +38,10 @@ export const test = base.extend<Fixtures>({
   staysOnThisMachine: [
     async ({ context }, provide) => {
       await context.route(
-        ({ hostname }) => hostname !== "localhost" && hostname !== "127.0.0.1",
+        /* Only addresses with a host. WebKit also asks about blob: ones,
+           like the preview of a picture someone attaches. */
+        ({ protocol, hostname }) =>
+          protocol.startsWith("http") && hostname !== "localhost" && hostname !== "127.0.0.1",
         (route) => route.abort(),
       );
       await provide();
