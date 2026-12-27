@@ -18,13 +18,15 @@ Where variables live: every connector secret is a Convex environment variable on
 
 ## 1. Composio toolkits (Settings > Connectors)
 
-Each user connects their own SaaS account through Composio's hosted sign-in. Chat then calls that toolkit's tools through a per-user Tool Router session pinned to the connected account (`packages/backend/convex/connectors/*`). The curated list is `connectors/catalog.ts`; any other toolkit in Composio's catalog is reachable through "More" search.
+Each user connects their own SaaS account through Composio's hosted sign-in. Chat then calls that toolkit's tools through a per-user Tool Router session pinned to the connected account (`packages/backend/convex/connectors/*`). The curated list comes from the integration registry, `packages/backend/convex/integrationRegistry/entries.ts`; any other toolkit in Composio's catalog is reachable through "More" search.
+
+Each registry entry's `source` says why the app uses Composio and not the vendor's own MCP server. The vendor pages behind those reasons, read on December 27, 2026: [Google's servers](https://developers.google.com/workspace/guides/configure-mcp-servers) and [Google's app review](https://developers.google.com/workspace/gmail/api/auth/scopes), [Microsoft](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Intuit](https://developer.intuit.com/app/developer/qbo/docs/get-started/develop-your-mcp-app), [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector), [Salesforce](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview), [Notion](https://developers.notion.com/guides/mcp/build-mcp-client), [Airtable](https://airtable.com/developers/agents/mcp/getting-started) and [Twilio](https://www.twilio.com/docs/ai/mcp).
 
 - **Needs:** `COMPOSIO_API_KEY`. Optional `COMPOSIO_CALLBACK_VERIFIER` and `COMPOSIO_WEBHOOK_SECRET`.
 - **Vendor setup (Composio dashboard, the project the API key belongs to):**
   1. If `COMPOSIO_CALLBACK_VERIFIER` is on, set the project's callback verifier URL to `<app origin>/connectors/verify`. If it is on and this URL is missing or wrong, no connection can finish.
   2. Add a webhook to `https://<deployment>.convex.site/composio/webhook` for the `connected_account.expired` event, and put its signing secret in `COMPOSIO_WEBHOOK_SECRET`.
-  3. Each curated toolkit needs an auth config Composio can use. Toolkits with Composio-managed auth work as is. A toolkit without managed auth (check the toolkit page in Composio's catalog) needs a custom auth config created with the app's own credentials for that provider, or removal from `connectors/catalog.ts`.
+  3. Each curated toolkit needs an auth config Composio can use. Toolkits with Composio-managed auth work as is. A toolkit without managed auth (check the toolkit page in Composio's catalog) needs a custom auth config created with the app's own credentials for that provider, or removal from the registry.
   4. Check the Composio plan's tool-call allowance against expected use, including any separate cap on Composio-managed apps.
   5. Instant: every session the app creates from now on sets `instant: false`, so it never spends from the org's Composio balance through Composio-owned accounts, whatever the project's "Instant Toolkits" setting (https://docs.composio.dev/docs/instant-tools). Sessions stored before that keep Composio's default (Instant permitted) until they are recreated: a pinned session on its next re-pin, a link session when Composio drops it, and a stored no-auth session only when the row is removed and added again. Keep the project's "Instant Toolkits" setting off (its default) to cover them.
 - **After deploying session pinning:** run `npx convex run connectors/migrate:pinSessions` once. Settings also re-pins a user's rows when they open it.
@@ -59,11 +61,12 @@ A native chat tool that asks public manufacturer service locators when FES Direc
 
 - **Needs:** nothing. ZIP lookups use a keyless public service; results are cached in Convex tables.
 - **Verify:** ask chat for a service agent for an enabled brand near a ZIP that FES Directory doesn't cover. Answers carry "Listed by <manufacturer>".
+- **When a maker's site turns the app away:** the other sources still answer, and the card says that maker's own locator could not be reached and what to do instead. The app asks that host again after an hour, or after a minute if it only said to slow down. Bullseye, which serves Pitco and Southbend, did this to a cloud machine on 2026-12-27.
 - **By design:** sources with unclear terms stay off until their terms are re-checked.
 
 ## 5. Facility software presets (Settings > Integrations)
 
-Prefilled custom MCP servers for maintenance and work-order systems (`apps/v2/lib/facility-software.ts`, evidence in `docs/fes/facility-software-mcp.md`). They are normal `mcpServers` rows. OAuth uses dynamic client registration with the callback `https://<deployment>.convex.site/mcp/oauth/callback`.
+Prefilled custom MCP servers for maintenance and work-order systems (the registry's entries that don't use Composio, evidence in `docs/fes/facility-software-mcp.md`). They are normal `mcpServers` rows. OAuth uses dynamic client registration with the callback `https://<deployment>.convex.site/mcp/oauth/callback`.
 
 | Preset | Kind | Needs |
 |---|---|---|
@@ -77,7 +80,7 @@ Prefilled custom MCP servers for maintenance and work-order systems (`apps/v2/li
 - **Needs:** `MCP_ENCRYPTION_KEY`.
 - **Vendor setup:** for vendors that allowlist callbacks, register `https://<deployment>.convex.site/mcp/oauth/callback`. If the Convex site host changes, update every allowlist entry.
 - **Verify:** on a plan with custom servers, click Connect on an OAuth preset, sign in at the vendor, return to the app, and check the row is connected. Then ask chat for open work orders.
-- **Limits:** the gateway reads at most 40 tools per server.
+- **Limits:** chat shows the model up to 40 of a server's tools with their inputs and names the rest. On a very large server it names as many as fit, and the model can search the others.
 
 ## 6. Custom MCP servers (Settings > Integrations, "Add server")
 
@@ -85,5 +88,7 @@ A user adds any MCP URL with headers or OAuth.
 
 - **Needs:** `MCP_ENCRYPTION_KEY`. Rotating it forces every user to reconnect.
 - **Verify:** add a public MCP server, press Test, then use it in chat.
+- **Finishing a sign-in:** the provider returns to `https://<deployment>.convex.site/mcp/oauth/callback`, which sends the browser on to `<app origin>/connectors/verify`. The sign-in finishes on that page, and only for the person who started it. `SITE_URL` has to be the address people open the app at.
 - **Changing an address:** a saved header value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and a server that uses OAuth has to be connected again.
+- **"Check the server URL" on Connect:** the server's own sign-in details are for another address. The usual cause is an older address that ends in `/sse`. Use the one in the vendor's current docs, which usually ends in `/mcp`.
 - **Limits:** a paid feature.

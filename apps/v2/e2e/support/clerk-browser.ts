@@ -1,0 +1,88 @@
+import type { Person } from "./people";
+import { OUTSIDE_URL } from "./server";
+
+/** Holds the signed-in person. No cookie means signed out. */
+export const PERSON_COOKIE = "e2e_person";
+
+export function personCookie(person: Person): string {
+  return encodeURIComponent(JSON.stringify(person));
+}
+
+/** What the browser gets in place of Clerk's script. */
+export function clerkScript(): string {
+  return `(${clerkInPage})(${JSON.stringify(OUTSIDE_URL)}, ${JSON.stringify(PERSON_COOKIE)})`;
+}
+
+type Resources = { client: object; session: object | null; user: object | null; organization: null };
+
+/** Runs in the page. It has the parts of `window.Clerk` that the app and
+ *  @clerk/nextjs read. Opening any page with `?as=owner` (or admin, member,
+ *  none) signs in as a new person with that seat. */
+function clerkInPage(outside: string, cookie: string) {
+  /* The app loads this twice, as Clerk's script and as Clerk's UI. */
+  if ("Clerk" in window) return;
+
+  const signedOut: Resources = { client: {}, session: null, user: null, organization: null };
+  const signIn = { signIn: {}, errors: {}, fetchStatus: "idle" };
+  const signUp = { signUp: {}, errors: {}, fetchStatus: "idle" };
+
+  function signedIn(person: Person): Resources {
+    const session = {
+      id: `sess_${person.id}`,
+      status: "active",
+      lastActiveToken: { jwt: { claims: { sub: person.id, aud: "convex" } } },
+      getToken: async () => (await fetch(`${outside}/token?user=${person.id}`)).text(),
+    };
+    const user = {
+      id: person.id,
+      firstName: person.firstName,
+      lastName: person.lastName,
+      fullName: `${person.firstName} ${person.lastName}`,
+      username: null,
+      imageUrl: "",
+      primaryEmailAddress: { emailAddress: person.email },
+      createdAt: new Date(),
+    };
+    return { client: {}, session, user, organization: null };
+  }
+
+  async function whoIsHere(): Promise<Person | null> {
+    const url = new URL(location.href);
+    const seat = url.searchParams.get("as");
+    if (seat === null) {
+      const saved = document.cookie.split("; ").find((entry) => entry.startsWith(`${cookie}=`));
+      return saved ? JSON.parse(decodeURIComponent(saved.slice(cookie.length + 1))) : null;
+    }
+    const response = await fetch(`${outside}/people`, { method: "POST", body: JSON.stringify({ seat }) });
+    if (!response.ok) throw new Error(`Could not sign in as ${seat}: ${await response.text()}`);
+    const person: Person = await response.json();
+    document.cookie = `${cookie}=${encodeURIComponent(JSON.stringify(person))}; path=/`;
+    url.searchParams.delete("as");
+    history.replaceState(history.state, "", url);
+    return person;
+  }
+
+  Object.assign(window, {
+    __internal_ClerkUICtor: class {},
+    Clerk: {
+      ...signedOut,
+      loaded: false,
+      __internal_lastEmittedResources: signedOut,
+      async load() {
+        const person = await whoIsHere();
+        const resources = person ? signedIn(person) : signedOut;
+        Object.assign(this, resources, { __internal_lastEmittedResources: resources, loaded: true });
+      },
+      async signOut({ redirectUrl = "/" } = {}) {
+        document.cookie = `${cookie}=; path=/; max-age=0`;
+        location.assign(redirectUrl);
+      },
+      addListener: () => () => {},
+      __internal_state: {
+        signInSignal: () => signIn,
+        signUpSignal: () => signUp,
+        __internal_effect: () => () => {},
+      },
+    },
+  });
+}

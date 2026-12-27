@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@whirl/backend/convex/_generated/api";
 
-import { MODULE_KEYS, type ModuleKey, type ModulePrefs } from "@/lib/module-preferences";
+import { MODULE_KEYS, perModule, type ModuleKey, type ModulePrefs } from "@/lib/module-preferences";
 import { isTeamAdmin, type TeamMemberRow, type TeamRole } from "@/lib/team-access";
 
 /* Per-member Access, client side: who gets the Access button, what the
@@ -86,7 +86,7 @@ export function memberAccessView(
     return { kind: "changed" };
   }
   if (!member.configurable) return { kind: "fixed", role: member.role };
-  return { kind: "ready", access: { orders: member.orders, requests: member.requests } };
+  return { kind: "ready", access: perModule((module) => member[module]) };
 }
 
 /** A save landed for this person in this workspace, not somewhere else. */

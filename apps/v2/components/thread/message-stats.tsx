@@ -80,7 +80,7 @@ export function MessageStats({
       {hasTokens && (
         <span
           className="inline-flex items-center gap-1"
-          title="Output tokens (reasoning included)"
+          title="Tokens the model wrote, including its thinking"
         >
           <IconCpu size={12} stroke={2} />
           {formatTokens(outputTokens)} tokens
@@ -95,7 +95,7 @@ export function MessageStats({
       {usagePct != null && (
         <span
           className="inline-flex items-center gap-1"
-          title="Share of your plan's usage this reply used"
+          title="How much of your plan's usage this reply took"
         >
           <IconChartPieFilled size={12} />
           {formatPercent(usagePct)}

@@ -29,7 +29,8 @@ the bundle sandboxed React artifacts run on.
 | `scripts/`      | Build helpers and screenshot tooling                           |
 
 `/debug` is a workbench for the thread view: every message state, a fake
-streaming reply, and previews of one-off modals, all without a backend.
+streaming reply, and previews of one-off modals, all without a backend. It is
+for development: a production build answers with the not-found page.
 
 ## Checks
 

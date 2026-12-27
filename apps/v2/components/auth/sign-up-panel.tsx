@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useSignUp } from "@clerk/nextjs";
 import { usePathname } from "next/navigation";
 import { useQuery } from "convex/react";
-import { IconMailFilled } from "@tabler/icons-react";
+import { IconMailFilled, IconUserFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { ANALYTICS_EVENTS, captureEvent } from "@/lib/posthog";
@@ -16,6 +16,7 @@ import {
   describeError,
   Divider,
   ErrorNote,
+  failureOf,
   GoogleButton,
   StepTitle,
   stepMotion,
@@ -23,8 +24,9 @@ import {
   SubtleAction,
   SwitchHint,
 } from "./bits";
-import { useGoogleEnabled } from "./auth-strategies";
+import { useGoogleEnabled, useNamesEnabled, usePasswordMinLength } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
+import { nameParts } from "./full-name";
 import { rememberReturnTo } from "./return-to";
 
 type Step = "start" | "verify-email";
@@ -47,6 +49,8 @@ export function SignUpPanel({
   const { signUp } = useSignUp();
   /* Google only when the Clerk instance has it on (production has it off). */
   const google = useGoogleEnabled();
+  const asksName = useNamesEnabled();
+  const minLength = usePasswordMinLength();
   /* `me` answers signed-out callers too; the shell's subscription to it is
      shared, so this costs nothing extra there. */
   const mode = useQuery(teamApi.me)?.mode;
@@ -54,12 +58,14 @@ export function SignUpPanel({
   const [step, setStep] = useState<Step>("start");
 
   const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hintId = useId();
 
   const finalize = async () => {
     const { error } = await signUp.finalize();
@@ -78,9 +84,12 @@ export function SignUpPanel({
     setBusy(true);
     captureEvent(ANALYTICS_EVENTS.signupStarted, { method: "email" });
 
-    const created = await signUp.password({ emailAddress: email, password });
-    if (created.error) {
-      setError(describeError(created.error));
+    /* Not signUp.password: that updates an attempt left at the code step, and
+       keeps whatever this one doesn't mention, like the last name. */
+    const created = await signUp.create({ emailAddress: email, password, ...nameParts(name) });
+    const refused = failureOf(created.error);
+    if (refused) {
+      setError(refused);
       setBusy(false);
       return;
     }
@@ -89,8 +98,9 @@ export function SignUpPanel({
       await finalize();
     } else {
       const { error } = await signUp.verifications.sendEmailCode();
-      if (error) {
-        setError(describeError(error));
+      const unsent = failureOf(error);
+      if (unsent) {
+        setError(unsent);
       } else {
         setStep("verify-email");
       }
@@ -105,8 +115,9 @@ export function SignUpPanel({
     setBusy(true);
 
     const { error } = await signUp.verifications.verifyEmailCode({ code });
-    if (error) {
-      setError(describeError(error));
+    const unverified = failureOf(error);
+    if (unverified) {
+      setError(unverified);
     } else if (signUp.status === "complete") {
       await finalize();
     } else {
@@ -119,7 +130,7 @@ export function SignUpPanel({
     if (!signUp || busy) return;
     setError(null);
     const { error } = await signUp.verifications.sendEmailCode();
-    if (error) setError(describeError(error));
+    setError(failureOf(error));
   };
 
   const handleGoogle = async () => {
@@ -167,15 +178,28 @@ export function SignUpPanel({
               icon={IconMailFilled}
               type="email"
               autoComplete="email"
-              placeholder="Email"
+              label="Email"
               value={email}
               onChange={setEmail}
               required
               autoFocus
             />
+            {asksName && (
+              <IconField
+                icon={IconUserFilled}
+                type="text"
+                autoComplete="name"
+                label="Name"
+                value={name}
+                /* So a name of only spaces counts as empty. */
+                onChange={(value) => setName(value.trimStart())}
+                required
+              />
+            )}
             <PasswordField
               autoComplete="new-password"
-              placeholder="Password"
+              label="Password"
+              minLength={minLength}
               value={password}
               onChange={setPassword}
               required
@@ -205,9 +229,12 @@ export function SignUpPanel({
           <StepTitle
             title="Verify your email"
             subtitle={`Enter the 6-digit code we sent to ${email}.`}
+            subtitleId={hintId}
           />
           <form onSubmit={handleVerify} className="flex flex-col gap-2.5">
             <CodeField
+              label="Code"
+              describedBy={hintId}
               value={code}
               onChange={setCode}
               placeholder="123456"

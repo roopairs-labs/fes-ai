@@ -464,7 +464,7 @@ export function SearchModal({
           popover var is hand-mixed (bg-popover/55 dies in the build) over a
           light backdrop blur. */}
       <DialogContent
-        aria-label="Search threads"
+        aria-label="Search chats"
         keepMounted
         backdropClassName="backdrop-blur-xs"
         initialFocus={inputRef}
@@ -492,10 +492,10 @@ export function SearchModal({
                 }
               }
             }}
-            placeholder="Search threads…"
+            placeholder="Search chats…"
             className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
-          <kbd className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground ring-1 ring-border">
+          <kbd className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground ring-1 ring-border coarse:hidden">
             Esc
           </kbd>
         </div>

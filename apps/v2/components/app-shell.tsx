@@ -14,6 +14,7 @@ import { clearThreadMessageCache } from "@/lib/message-cache";
 import { paneFlip } from "@/lib/motion";
 import { SECTION_TITLES } from "@/lib/settings-sections";
 import { useThreadPaging, useThreadSummary, useThreads } from "@/lib/threads";
+import { useDeviceContextReport } from "@/lib/use-device-context";
 import { useView } from "@/lib/view";
 import { ChatView } from "./chat-view";
 import { SectionErrorBoundary } from "./errors/section-error-boundary";
@@ -112,7 +113,7 @@ const AWAY_LABELS: Record<AwayFaceName, string> = {
   history: "Your chats",
   orders: "Orders",
   team: "Team",
-  requests: "Requests",
+  requests: "Service requests",
 };
 
 /* Settings, the integrations store and the phone's chat list share the page
@@ -236,6 +237,7 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
                 : null;
   useWarmAwayFace();
   const { isAuthenticated } = useConvexAuth();
+  useDeviceContextReport(isAuthenticated);
   /* Shares the sidebar's subscription — no extra wire traffic. */
   const threads = useThreads(isAuthenticated);
   const { exhausted: allThreadsLoaded, kept } =
@@ -270,7 +272,7 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
     const title = awayFace === "settings"
       ? SECTION_TITLES[section]
       : awayFace === "history"
-        ? "Chats"
+        ? "History"
         : awayFace
           ? AWAY_LABELS[awayFace]
           : activeThread
