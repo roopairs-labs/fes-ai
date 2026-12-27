@@ -10,5 +10,9 @@ export default defineConfig({
     include: ["convex/**/*.test.ts"],
     // This one uses bun:test and runs under `bun test`.
     exclude: [...configDefaults.exclude, "convex/lockedPolicy.test.ts"],
+    // The first test in a file also loads the backend's modules, about a
+    // second of work. On a busy CI machine that alone can pass Vitest's
+    // default of 5 seconds.
+    testTimeout: 30_000,
   },
 });
