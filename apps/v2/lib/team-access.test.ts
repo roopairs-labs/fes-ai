@@ -138,6 +138,26 @@ describe("invite states", () => {
     expect(inviteStateForAcceptError(new Error("network"))).toBeNull();
     expect(inviteState({ preview, signedIn: true, accepted: true })).toBe("accepted");
   });
+  test("a join refused over another seat has its own face", () => {
+    expect(inviteStateForAcceptError({ data: { code: "ALREADY_IN_WORKSPACE" } })).toBe("other_workspace");
+    expect(inviteStateForAcceptError({ data: { code: "EMAIL_SEAT_TAKEN" } })).toBe("seat_taken");
+  });
+  test("until it is known who is looking, only faces that don't depend on it show", () => {
+    const face = (status: string, unavailable = false) =>
+      inviteState({ preview: { ...preview, status }, signedIn: undefined, unavailable });
+    expect(face("expired")).toBe("expired");
+    expect(face("revoked")).toBe("revoked");
+    for (const status of ["valid", "used"]) {
+      expect(face(status)).toBe("loading");
+      expect(face(status, true)).toBe("unavailable");
+    }
+  });
+  test("signed in but never confirmed: ends on a retry, not on an Accept that can't work", () => {
+    const waiting = { preview, signedIn: true, confirmed: false };
+    expect(inviteState(waiting)).toBe("ready");
+    expect(inviteState({ ...waiting, unavailable: true })).toBe("unavailable");
+    expect(inviteState({ ...waiting, confirmed: true, unavailable: true })).toBe("ready");
+  });
   test("an already masked email is shown as sent", () => {
     expect(displayInviteEmail("jo***@acme.com")).toBe("jo***@acme.com");
     expect(displayInviteEmail("jordan@acme.com")).toBe("jo***@acme.com");

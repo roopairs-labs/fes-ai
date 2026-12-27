@@ -35,6 +35,12 @@ describe("mermaid frame policy", () => {
     expect(MERMAID_FRAME_CSP).not.toMatch(/https?:|\*|blob:|unsafe-eval|wasm/);
   });
 
+  test("what default-src doesn't cover is closed too", () => {
+    expect(directive("base-uri")).toBe("base-uri 'none'");
+    expect(directive("form-action")).toBe("form-action 'none'");
+    expect(directive("frame-ancestors")).toBe("frame-ancestors 'self'");
+  });
+
   test("the runtime is allowed by nonce alone, so the policy depends on no host", () => {
     // Safari 16.4 to 26.4 resolves 'self' against the sandbox's opaque origin
     // and refuses the runtime (WebKit bug 316847).

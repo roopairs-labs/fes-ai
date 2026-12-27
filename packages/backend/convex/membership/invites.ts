@@ -11,6 +11,7 @@ import { confirmedEmailFor } from "./emailVerification";
 import { siteUrl } from "../site";
 import {
   activateSeat,
+  activeMembershipFor,
   appError,
   isPlatformAdminUserId,
   isReservedEmail,
@@ -19,6 +20,7 @@ import {
   profileFor,
   requireMember,
   roleAtLeast,
+  signedInIdentity,
 } from "./guard";
 import { roleValidator } from "./validators";
 
@@ -190,12 +192,13 @@ export const preview = query({
 /**
  * Signed-in invitee joins the workspace. The identity's email must be the
  * verified primary address mirrored from Clerk and must match the invite.
- * Idempotent for the same user; one-time otherwise.
+ * One-time. Repeating it answers with the seat it granted while the person
+ * still holds it; once that seat has ended the link is used up for them too.
  */
 export const accept = mutation({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) throw membershipError("NOT_SIGNED_IN");
     const userId = identity.subject;
     const { name } = await profileFor(ctx, identity);
@@ -203,8 +206,9 @@ export const accept = mutation({
     if (!invite) throw appError("INVITE_INVALID", "This invite link is not valid.");
 
     if (invite.acceptedAt) {
-      if (invite.acceptedBy === userId) {
-        return { workspaceId: invite.workspaceId, role: invite.role };
+      const seat = invite.acceptedBy === userId ? await activeMembershipFor(ctx, userId) : null;
+      if (seat?.workspaceId === invite.workspaceId) {
+        return { workspaceId: seat.workspaceId, role: seat.role };
       }
       throw appError("INVITE_USED", "This invite was already used.");
     }
