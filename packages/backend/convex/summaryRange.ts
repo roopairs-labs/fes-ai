@@ -58,7 +58,7 @@ function upToReply<Message extends ChatMessage>(messages: Message[], next: ChatM
 /** What a message says, with its files' names and how each one starts. */
 function withFiles({ role, content, attachments }: Doc<"messages">): string {
   const files = attachments?.map(({ name, size, type, text, skippedReason }) => {
-    if (skippedReason || !text) return { name, size, type, skippedReason: skippedReason ?? "Only its name is given here." };
+    if (!text) return { name, size, type, skippedReason: skippedReason ?? "Only its name is given here." };
     const start = startOf(text, FILE_START_TOKENS);
     return { name, size, type, text: start === text ? text : start + FILE_CUT };
   });

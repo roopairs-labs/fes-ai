@@ -123,8 +123,7 @@ export type ChatMessage = Omit<Doc<"messages">, "attachments"> & { attachments?:
 export function holdAtLeast(messages: ChatMessage[], tokens: number): boolean {
   let left = tokens;
   return messages.some((message) => {
-    left -= ownTokens(message);
-    if (message.role === "user") left = fitFiles(message.attachments, left, 1).left;
+    left = fitFiles(message.attachments, left - ownTokens(message), 1).left;
     return left <= 0;
   });
 }
