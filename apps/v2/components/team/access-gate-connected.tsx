@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useClerk, useUser } from "@clerk/nextjs";
+import { useUser } from "@clerk/nextjs";
 import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
@@ -10,6 +10,7 @@ import { teamApi } from "@/lib/team-api";
 import { WorkspaceModulesProvider } from "@/lib/workspace-modules";
 import { TeamAccessContext } from "@/lib/team-context";
 import { AccessGateView, BetaLanding, RequestAccessScreen } from "./access-gate";
+import { AccountLine } from "./account-line";
 
 function LandingWithAuth() {
   const [authMode, setAuthMode] = useState<"sign-in" | "sign-up" | null>(null);
@@ -32,7 +33,6 @@ function LandingWithAuth() {
 
 function RequestAccessConnected({ me }: { me: AccessMe }) {
   const requestAccess = useMutation(teamApi.requestAccess);
-  const { signOut } = useClerk();
   const { user } = useUser();
   return (
     <RequestAccessScreen
@@ -41,7 +41,7 @@ function RequestAccessConnected({ me }: { me: AccessMe }) {
       onSubmit={async (args) => {
         await requestAccess(args);
       }}
-      onSignOut={() => void signOut({ redirectUrl: "/" })}
+      accountLine={<AccountLine />}
     />
   );
 }
