@@ -17,6 +17,7 @@ const ACTIVE = {
   active: true as const,
   modelKey: "Fast" as const,
   slug: "openai/gpt-5.4-nano",
+  members: 1,
   dailyLimit: 30,
   used: 3,
   remaining: 27,
@@ -57,11 +58,19 @@ test("modelLabelFromSlug", () => {
 });
 
 test("freeMessagesLeftLabel", () => {
-  expect(freeMessagesLeftLabel({ remaining: 27, dailyLimit: 30 })).toBe(
+  const alone = { dailyLimit: 30, members: 1 };
+  expect(freeMessagesLeftLabel({ ...alone, remaining: 27 })).toBe(
     "27 of 30 free messages left.",
   );
-  expect(freeMessagesLeftLabel({ remaining: 0, dailyLimit: 30 })).toBe(
+  expect(freeMessagesLeftLabel({ ...alone, remaining: 0 })).toBe(
     "No free messages left.",
+  );
+  const team = { dailyLimit: 90, members: 3 };
+  expect(freeMessagesLeftLabel({ ...team, remaining: 55 })).toBe(
+    "Your team has 55 of 90 free messages left.",
+  );
+  expect(freeMessagesLeftLabel({ ...team, remaining: 0 })).toBe(
+    "Your team has no free messages left.",
   );
 });
 
@@ -133,14 +142,19 @@ describe("resetTimeLabel, on the reader's own clock", () => {
 });
 
 describe("freeCapCopy", () => {
-  test("names the reset for either cap, and never says just tomorrow", () => {
+  test("names whose messages ran out and the reset, and never says just tomorrow", () => {
     expect(freeCapCopy("user", "at 4:00 PM")).toEqual({
       headline: "You're out of free messages for now.",
       subline:
-        "Come back at 4:00 PM for a fresh batch, or add your own OpenRouter key in Settings > Models to keep going now.",
+        "Come back at 4:00 PM, or add your own OpenRouter key in Settings > Models to keep going now.",
+    });
+    expect(freeCapCopy("workspace", "at 4:00 PM")).toEqual({
+      headline: "Your team is out of free messages for now.",
+      subline:
+        "Come back at 4:00 PM, or add your own OpenRouter key in Settings > Models to keep going now.",
     });
     expect(freeCapCopy("global", "tomorrow at 7:00 PM")).toEqual({
-      headline: "The free tier is all tapped out for now.",
+      headline: "Everyone's free messages are used up for now.",
       subline:
         "Come back tomorrow at 7:00 PM, or add your own OpenRouter key in Settings > Models to keep going now.",
     });
@@ -151,18 +165,26 @@ describe("freeCapCopy", () => {
       headline: "Your free messages have reset.",
       subline: "Try again to get this reply.",
     });
+    expect(freeCapCopy("workspace", null)).toEqual({
+      headline: "Your team's free messages have reset.",
+      subline: "Try again to get this reply.",
+    });
     expect(freeCapCopy("global", null)).toEqual({
-      headline: "The free tier has reset.",
+      headline: "Everyone's free messages have reset.",
       subline: "Try again to get this reply.",
     });
   });
 });
 
 describe("parseMessageError free cap", () => {
-  test("reads both cap reasons", () => {
+  test("reads every cap reason", () => {
     expect(parseMessageError("__FREE_CAP__:user")).toEqual({
       kind: "free_cap",
       reason: "user",
+    });
+    expect(parseMessageError("__FREE_CAP__:workspace")).toEqual({
+      kind: "free_cap",
+      reason: "workspace",
     });
     expect(parseMessageError("__FREE_CAP__:global")).toEqual({
       kind: "free_cap",

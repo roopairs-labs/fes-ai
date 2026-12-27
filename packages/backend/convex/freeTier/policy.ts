@@ -7,10 +7,11 @@ import type { ResolvedModelKey } from "../modelKeys/resolve";
 
 /* The free tier: what a user gets on the deployment's shared OpenRouter key
    (no key of their own in Settings > Models). Every turn runs on one cheap
-   chat tier whatever the picker says, and each user gets a fixed number of
-   messages per UTC day, with a global ceiling across all free users as the
-   safety net under the OpenRouter key's own budget. Users with their own key
-   skip all of this. Pure rules here; the counters live in ./usage.ts. */
+   chat tier whatever the picker says, and each user adds a fixed number of
+   messages per UTC day to the pool their workspace shares, with a global
+   ceiling across all free users as the safety net under the OpenRouter key's
+   own budget. Users with their own key skip all of this. Pure rules here; the
+   counters live in ./usage.ts. */
 
 export const FREE_TIER_ENV = {
   model: "FES_FREE_MODEL",
@@ -116,24 +117,38 @@ export function chatTurnModel({
   };
 }
 
-export type FreeCapReason = "user" | "global";
+/** The people who share one day's free messages (the active members of a
+ *  workspace, or one person without a seat) and what they have used. */
+export type FreePool = { members: number; used: number };
+
+/** Every member brings `dailyLimit` messages, and anyone can use any of
+ *  them, so a team never gets less than its people would on their own. */
+export function poolLimit(dailyLimit: number, members: number): number {
+  return dailyLimit * members;
+}
+
+/** Whose messages ran out: this person's own, the ones they share with their
+ *  workspace, or the whole deployment's. */
+export type FreeCapReason = "user" | "workspace" | "global";
 
 export type FreeCapDecision = { ok: true } | { ok: false; reason: FreeCapReason };
 
-/** The user's own cap is checked first: it is the one they can plan around,
- *  and both reset at the same moment. */
+/** The pool is checked first: it is the one its people can plan around, and
+ *  both reset at the same moment. */
 export function decideFreeCap({
-  userUsed,
+  pool,
   globalUsed,
   dailyLimit,
   globalDailyLimit,
 }: {
-  userUsed: number;
+  pool: FreePool;
   globalUsed: number;
   dailyLimit: number;
   globalDailyLimit: number;
 }): FreeCapDecision {
-  if (userUsed >= dailyLimit) return { ok: false, reason: "user" };
+  if (pool.used >= poolLimit(dailyLimit, pool.members)) {
+    return { ok: false, reason: pool.members > 1 ? "workspace" : "user" };
+  }
   if (globalUsed >= globalDailyLimit) return { ok: false, reason: "global" };
   return { ok: true };
 }
