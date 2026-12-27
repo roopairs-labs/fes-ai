@@ -90,6 +90,7 @@ test.describe("on a phone", () => {
     await address.scrollIntoViewIfNeeded();
     await expect(address).toBeInViewport({ ratio: 0.99 });
     await expect(page.getByText("Email", { exact: true })).toBeInViewport({ ratio: 0.99 });
+    await expect(page.getByText("Email", { exact: true })).toBeVisible();
   });
 
   test("an agent with a long name fits the screen", async ({ page, signIn }) => {
