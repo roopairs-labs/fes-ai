@@ -3,6 +3,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { isValidElement } from "react";
+import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
+import { CompanySummaryCard } from "../thread/fes/company-summary-card";
 import { FES_RENDERERS } from "../thread/fes/renderers";
 import { FES_FIXTURES } from "@/test/fixtures/fes";
 import { LOCATOR_FIXTURES } from "@/test/fixtures/fes-locator";
@@ -12,6 +14,7 @@ import { TeamAccessContext } from "@/lib/team-context";
 import { WorkspaceModulesContext } from "@/lib/workspace-modules";
 import type { AccessMe } from "@/lib/team-access";
 import { NOT_SENT_LINE } from "./request-copy";
+import { profileCompany } from "./request-prefill";
 import { boundWorkspace, newRequestKey, sameRequestContext, RequestServiceButton } from "./request-service-button";
 import { buildRequest, initialFields, RequestRecorded, RequestServiceForm } from "./request-service-form";
 
@@ -122,6 +125,43 @@ describe("request service binding", () => {
   });
 });
 
+describe("the card for one company", () => {
+  const result = FES_FIXTURES.find((f) => f.id === "company-full")!.phase.fes as FesResultFor<"fes_company">;
+  const { output } = result;
+  const listedAs = (types: string[]) => ({ ...output, company: { ...output.company, types } });
+  const card = (types: string[]) =>
+    renderToStaticMarkup(
+      <TeamAccessContext.Provider value={member}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", orders: false, requests: true }}>
+          <CompanySummaryCard result={{ ...result, output: listedAs(types) }} animate={false} savedPhase="saved" />
+        </WorkspaceModulesContext.Provider>
+      </TeamAccessContext.Provider>,
+    );
+
+  test("offers the form, unless the directory lists the company as something else", () => {
+    const button = 'aria-label="Request service from United Service Technologies"';
+    for (const types of [["Service Companies"], ["Parts Suppliers", "Service Companies"], []])
+      expect(card(types)).toContain(button);
+    expect(card(["Manufacturer Reps"])).not.toContain(button);
+  });
+
+  test("keeps that button outside the one that opens the profile", () => {
+    const [opensProfile, asks] = card(["Service Companies"]).split("</button>");
+    expect(opensProfile.match(/<button/g)).toHaveLength(1);
+    expect(asks.match(/<button/g)).toHaveLength(1);
+  });
+
+  test("gives the form the company's own number, then a location's", () => {
+    const { slug, name } = output.company;
+    const company = { slug, name, source: "fes", sourceLabel: "Listed by Jackson" };
+    expect(profileCompany(output)).toEqual({ ...company, phone: "(510) 555-0142" });
+    const branch = { ...output.locations[1]!, phone: "(916) 555-0177" };
+    const noMainNumber = { ...output, contacts: output.contacts.slice(1), locations: [{ ...branch, phone: null }, branch] };
+    expect(profileCompany(noMainNumber)).toEqual({ ...company, phone: "(916) 555-0177" });
+    expect(profileCompany({ ...output, contacts: [], locations: [] })).toEqual(company);
+  });
+});
+
 describe("request service dialog", () => {
   test("prefills company, phone, brand and ZIP and needs an explicit Submit", () => {
     let calls = 0;
@@ -220,6 +260,15 @@ describe("request service dialog", () => {
     };
     const sourceLabel = `Listed by ${"Hobart, ".repeat(80)}True`;
     expect(buildRequest(fields, { ...company, slug: "a".repeat(150), sourceLabel })).toMatchObject({ ok: true });
+  });
+
+  test("a phone number with no link to dial is still shown", () => {
+    const recorded = (phone?: string) =>
+      renderToStaticMarkup(<RequestRecorded company={{ ...company, phone }} onDone={() => {}} />);
+    const lettered = recorded("800-FIX-COLD");
+    expect(text(lettered)).toContain("800-FIX-COLD");
+    expect(lettered).not.toMatch(/No phone on file|tel:/);
+    expect(text(recorded())).toContain("No phone on file for Bay Cold Service.");
   });
 
   test("after submit it says recorded, not sent, with a call link", () => {

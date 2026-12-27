@@ -157,6 +157,7 @@ import {
   decideToolStep,
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
+import { createPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
   fetchSupermemoryPromptContext,
@@ -583,6 +584,19 @@ export async function runAssistantTurn(
       gate: UPLOAD_GATE,
     });
   }
+  // One from earlier in the chat doesn't end it (someone who left a paid plan
+  // keeps their chats): the model reads a note in its place.
+  if (!isPaid && requestInfo.hasOversizedHistory) {
+    const withoutBigFiles = await retryTransient(() =>
+      ctx.runQuery(internal.inference.getRequestForStream, {
+        streamId,
+        userId,
+        userName,
+        freePlan: true,
+      }),
+    );
+    requestInfo.messages = withoutBigFiles.messages;
+  }
 
   // Image turns never think or search — the composer forces both toggles off,
   // and a hand-crafted request shouldn't trip those gates on a tier where the
@@ -811,6 +825,7 @@ export async function runAssistantTurn(
         terminalStatusWritten = true;
       };
 
+      let plainDashes = createPlainDashes();
       const appendVisibleText = async (delta: string) => {
         if (!delta) return;
         if (!firstTextDeltaSeen) {
@@ -824,8 +839,9 @@ export async function runAssistantTurn(
             status: "streaming",
           });
         }
-        text += delta;
-        await append(delta);
+        const visible = plainDashes(delta);
+        text += visible;
+        await append(visible);
       };
 
       // Reasoning is streamed as its own block (before/between text). We open a
@@ -2987,6 +3003,7 @@ export async function runAssistantTurn(
           switch (part.type) {
             case "start-step":
               stepOutput.start();
+              plainDashes = createPlainDashes();
               break;
             case "finish-step": {
               // Each step is its own priced request to OpenRouter — this is
@@ -3360,7 +3377,10 @@ export async function runAssistantTurn(
                 const input = part.input as
                   | { integration?: string; tool?: string }
                   | undefined;
-                if (!described && input?.integration) {
+                // A call with the wrong input is refused, so it names no app.
+                const refused =
+                  part.invalid || typeof input?.integration !== "string";
+                if (!described && !refused && input?.integration) {
                   const toolName =
                     part.toolName === MCP_CALL_TOOL_NAME
                       ? input.tool
@@ -3411,7 +3431,9 @@ export async function runAssistantTurn(
                   ? part.error.message
                   : String(part.error);
               console.error(
-                `tool call failed (${part.toolName})`,
+                privacy.isPrivate
+                  ? "tool call failed"
+                  : `tool call failed (${part.toolName})`,
                 errorForLog(part.error, privacy),
               );
               // A document/html create whose input broke mid-flight (usually a
@@ -3428,7 +3450,8 @@ export async function runAssistantTurn(
               }
               if (
                 part.toolName === "createInlineHtml" ||
-                part.toolName === "createHtmlPage"
+                part.toolName === "createHtmlPage" ||
+                part.toolName === "createReactArtifact"
               ) {
                 await settleOpenHtmlStream(part.toolCallId);
                 break;

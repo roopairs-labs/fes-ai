@@ -73,8 +73,9 @@ function caps(clause: string): number[] {
   });
 }
 
-/** Asks for several facts in one go: "gather the brand, the model, and the date". */
-const FACT_LIST = /(?:^|[,;:-] )(?:gather|collect|ask for)\b[^,]*,[^,]*,/i;
+/** Asks for several facts in one go: "gather the brand, the model, and the date",
+ *  or "ask what it is, and for a photo". */
+const FACT_LIST = /(?:^|[,;:-] )(?:gather|collect|ask for)\b[^,]*,[^,]*,|\bask\b[^?]*\band for\b/i;
 
 /** Clauses that allow more than the reply shape does or forbid asking for a
  *  place, and sentences that ask for a list of facts at once. */
@@ -104,6 +105,7 @@ test("the contradiction check catches wordings like the ones that shipped", () =
     "Reply with the best 1 to 5, each with a short reason.",
     "Gather the brand, model number, serial number (from the data plate), install or purchase date, and who installed it.",
     "Ask for a photo or the text of the data plate, the model number, and the part number if they have it.",
+    "Ask what the part is or does, and for a photo of the old part and any number printed on it.",
   ]) {
     expect({ wording, found: contradictions(wording).length }).toEqual({ wording, found: 1 });
   }
