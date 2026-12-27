@@ -18,9 +18,8 @@ const SIGNED_IN = [
   "/integrations",
   "/orders",
   "/requests",
-  "/team",
   /* Memory is switched off here, as it is in production. */
-  ...SETTINGS_SECTIONS.filter((section) => section !== "memory").map(settingsPath),
+  ...SETTINGS_SECTIONS.filter((section) => section !== "memory" && section !== "access-requests").map(settingsPath),
 ];
 
 /** WebKit logs this for a key in the viewport tag that only Chromium reads. */
@@ -29,6 +28,7 @@ const HARMLESS = 'Viewport argument key "interactive-widget" not recognized and 
 for (const { who, paths } of [
   { who: "a visitor", paths: PUBLIC },
   { who: "an owner", paths: SIGNED_IN },
+  { who: "our own staff", paths: [settingsPath("access-requests")] },
 ]) {
   for (const path of paths) {
     test(`${path} opens for ${who}`, async ({ page, signIn }) => {
@@ -38,6 +38,7 @@ for (const { who, paths } of [
         if (message.type() === "error" && message.text() !== HARMLESS) errors.push(message.text());
       });
       if (who === "an owner") await signIn();
+      if (who === "our own staff") await signIn({ seat: "platform-admin" });
 
       await page.goto(path);
 
