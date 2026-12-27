@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { useSignUp } from "@clerk/nextjs";
 import { usePathname } from "next/navigation";
 import { useQuery } from "convex/react";
-import { IconMailFilled } from "@tabler/icons-react";
+import { IconMailFilled, IconUserFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { ANALYTICS_EVENTS, captureEvent } from "@/lib/posthog";
@@ -23,8 +23,9 @@ import {
   SubtleAction,
   SwitchHint,
 } from "./bits";
-import { useGoogleEnabled } from "./auth-strategies";
+import { useGoogleEnabled, useNamesEnabled, usePasswordMinLength } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
+import { nameParts } from "./full-name";
 import { rememberReturnTo } from "./return-to";
 
 type Step = "start" | "verify-email";
@@ -47,6 +48,8 @@ export function SignUpPanel({
   const { signUp } = useSignUp();
   /* Google only when the Clerk instance has it on (production has it off). */
   const google = useGoogleEnabled();
+  const asksName = useNamesEnabled();
+  const minLength = usePasswordMinLength();
   /* `me` answers signed-out callers too; the shell's subscription to it is
      shared, so this costs nothing extra there. */
   const mode = useQuery(teamApi.me)?.mode;
@@ -54,6 +57,7 @@ export function SignUpPanel({
   const [step, setStep] = useState<Step>("start");
 
   const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
 
@@ -79,7 +83,7 @@ export function SignUpPanel({
     setBusy(true);
     captureEvent(ANALYTICS_EVENTS.signupStarted, { method: "email" });
 
-    const created = await signUp.password({ emailAddress: email, password });
+    const created = await signUp.password({ emailAddress: email, password, ...nameParts(name) });
     if (created.error) {
       setError(describeError(created.error));
       setBusy(false);
@@ -174,9 +178,21 @@ export function SignUpPanel({
               required
               autoFocus
             />
+            {asksName && (
+              <IconField
+                icon={IconUserFilled}
+                type="text"
+                autoComplete="name"
+                label="Name"
+                value={name}
+                onChange={setName}
+                required
+              />
+            )}
             <PasswordField
               autoComplete="new-password"
               label="Password"
+              minLength={minLength}
               value={password}
               onChange={setPassword}
               required

@@ -18,7 +18,7 @@ import {
   SubtleAction,
   SwitchHint,
 } from "./bits";
-import { useGoogleEnabled } from "./auth-strategies";
+import { useGoogleEnabled, usePasswordMinLength } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
 import { rememberReturnTo } from "./return-to";
 import { codeSubtitle, nextStep, resendCode, verifyCode, type CodeFactor } from "./second-factor";
@@ -35,6 +35,7 @@ export function SignInPanel({
   const { signIn } = useSignIn();
   /* Google only when the Clerk instance has it on (production has it off). */
   const google = useGoogleEnabled();
+  const minLength = usePasswordMinLength();
   const [step, setStep] = useState<Step>("start");
 
   const [email, setEmail] = useState("");
@@ -339,6 +340,7 @@ export function SignInPanel({
             <PasswordField
               autoComplete="new-password"
               label="New password"
+              minLength={minLength}
               value={newPassword}
               onChange={setNewPassword}
               required
