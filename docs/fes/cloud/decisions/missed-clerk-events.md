@@ -21,8 +21,10 @@ Clerk says not to build sign-up on this: "if you are onboarding a new user, you 
 The person keeps their seat. If they were the only owner, they still count as one, so `appointOwner` refuses to name another. After those 7 days, give our backend the message by hand:
 
 ```
-npx convex run --prod membership/clerkEvents:apply '{"messageId": "by-hand-<user id>", "event": {"type": "user.deleted", "subject": "<user id>", "eventAt": <now, in milliseconds>}}'
+npx convex run --deployment <name> membership/clerkEvents:apply '{"messageId": "by-hand-<user id>", "event": {"type": "user.deleted", "subject": "<user id>", "eventAt": <now, in milliseconds>}}'
 ```
+
+`<name>` is production's full name from the Convex dashboard, such as `joyful-capybara-123`. Don't use `--prod` or `--deployment prod` instead. In a checkout linked to a local Convex database, both quietly run against that one.
 
 Check in Clerk's dashboard first that the account is gone. A deletion is final here, so doing this to someone who still has an account locks them out.
 

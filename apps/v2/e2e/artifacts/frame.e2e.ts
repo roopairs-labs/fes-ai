@@ -1,5 +1,7 @@
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 
+import { baseURL, OUTSIDE_URL } from "../support/server";
+
 const ELSEWHERE = "https://elsewhere.invalid/";
 
 /** Opens an artifact on a real page the way the app does: compiled here,
@@ -67,6 +69,29 @@ test("a frame goes only where the page lets it", async ({ page }) => {
 
   await artifact.getByRole("button", { name: "Go" }).click();
   expect(await Promise.race([opened, refused])).toBe("refused by frame-src");
+});
+
+test("one of our pages opens in a frame on our own pages only", async ({ page }) => {
+  const frameAbout = () =>
+    page.evaluate((src) => {
+      const frame = document.createElement("iframe");
+      frame.src = src;
+      document.body.append(frame);
+    }, `${baseURL}/about`);
+
+  await page.goto("/connect");
+  await frameAbout();
+  await expect(page.frameLocator("iframe").getByRole("heading").first()).toBeVisible();
+
+  // Another port on this machine: Chromium keeps an outside site off a local
+  // address by itself, with or without our rule.
+  await page.goto(OUTSIDE_URL);
+  const refused = page.waitForEvent("console", {
+    predicate: (message) => message.text().includes("frame-ancestors"),
+    timeout: 5_000,
+  });
+  await frameAbout();
+  await refused;
 });
 
 test("a frame opens when the session has gone stale", async ({ request }) => {

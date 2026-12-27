@@ -80,8 +80,8 @@ const nextConfig: NextConfig = {
       permanent: false,
     },
   ],
-  /* Where a frame on a page may go (lib/frame-policy.ts). Not on the two
-     frame documents, which send a policy of their own. */
+  /* The pages' frame rules (lib/frame-policy.ts). Not on the two frame
+     documents, which send a policy of their own. */
   headers: async () => [
     {
       source: "/((?!_next/|artifact-frame$|mermaid-frame$).*)",
