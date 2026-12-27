@@ -7,11 +7,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { STARTER_AGENTS } from "@whirl/backend/convex/agentKit/starters";
 import { ALL_MODULES } from "@/lib/module-preferences";
+import type { AccessMe } from "@/lib/team-access";
+import { TeamAccessContext } from "@/lib/team-context";
 import { WorkspaceModulesContext, type WorkspaceModules } from "@/lib/workspace-modules";
 
 /* When a workspace admin turns Agents off for someone, the page says who can
-   turn it on and the message box loses its agent button. Everyone else keeps
-   both, also people without a seat and anyone whose rights aren't known yet. */
+   turn it on, and the menu and the message box lose their agent button.
+   Everyone else keeps all three, also people without a seat and anyone whose
+   rights aren't known yet. */
 
 let active = true;
 
@@ -33,12 +36,15 @@ await standIn("@/lib/agents", {
   },
 });
 await standIn("@/lib/view", { useView: () => ({ openHome() {}, openAgents() {} }) });
+/* They never picked what their menu shows. */
+await standIn("@/lib/use-optional-query", { useOptionalQuery: () => null });
 afterAll(() => {
   active = false;
 });
 
 const { AgentPicker } = await import("./agent-picker");
 const { AgentsView } = await import("./agents-view");
+const { useNavModules } = await import("@/lib/module-preferences-data");
 
 const grant = { kind: "ready" as const, userId: "user-a", workspaceId: "team-a", role: "member" as const, ...ALL_MODULES };
 const off = { ...grant, agents: false };
@@ -80,4 +86,21 @@ test("everyone else has the whole page, and it stays up while it slides away", (
       expect(page).toContain("New agent");
     }
   }
+});
+
+test("turned off, it leaves the menu, and it doesn't blink out of it while rights load", () => {
+  const seat = { workspaceId: "team-a", workspaceName: "Acme", role: "member" as const, email: "alice@acme.test" };
+  const access: AccessMe = { signedIn: true, mode: "invite_only", platformAdmin: false, member: seat, pendingRequest: null };
+  const menu = (rights: WorkspaceModules) => {
+    let shown: ReturnType<typeof useNavModules> | undefined;
+    const Probe = () => {
+      shown = useNavModules();
+      return null;
+    };
+    render("/", rights, <TeamAccessContext.Provider value={access}><Probe /></TeamAccessContext.Provider>);
+    return shown;
+  };
+  expect(menu(off)).toEqual({ agents: false, orders: true, requests: true, team: true });
+  expect(menu({ kind: "loading" })).toEqual({ agents: true, orders: false, requests: false, team: true });
+  expect(menu(grant)).toEqual({ ...ALL_MODULES, team: true });
 });
