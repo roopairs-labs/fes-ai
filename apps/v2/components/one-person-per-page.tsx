@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { useAuth, useClerk } from "@clerk/nextjs";
 import { useConvex } from "convex/react";
 
@@ -24,16 +24,10 @@ export function OnePersonPerPage({ children }: { children: ReactNode }) {
   const [person, setPerson] = useState<string | null>(null);
   if (isLoaded && userId && !person) setPerson(userId);
   const someoneNew = Boolean(isLoaded && userId && person && userId !== person);
-  /** Whether nobody has been signed in on this page since them. */
-  const gone = useRef(false);
 
   useLayoutEffect(() => {
     if (!isLoaded) return;
     if (userId) {
-      if (!someoneNew) gone.current = false;
-      /* They signed in through another tab. That one emptied the browser, and
-         this one can have saved more since. */
-      else if (!gone.current) forgetSaved();
       forgetLastPerson(userId);
       if (someoneNew) window.location.reload();
       return;
@@ -41,7 +35,6 @@ export function OnePersonPerPage({ children }: { children: ReactNode }) {
     /* Clerk takes someone off the page before it knows whether signing out
        worked, and when it didn't, nothing of theirs may be gone. */
     if (leaving !== "no") return;
-    gone.current = true;
     forgetAllKeys();
     /* They may have left in another tab. That one emptied the browser, and this
        one can have saved more since. */

@@ -266,32 +266,6 @@ test("a second tab empties what it saved after the first one did", async () => {
   expect(saved.local.keys()).toEqual(["theme"]);
 });
 
-describe("someone who signed in through another tab", () => {
-  /** That tab emptied the browser first. This one saves something after it. */
-  const omarSignsInElsewhere = async () => {
-    saved.local.clear();
-    saved.local.setItem(LAST_PERSON, "omar");
-    await leaveThings();
-    await become("omar");
-  };
-
-  test("gets a new page, and nothing this tab saved in between", async () => {
-    await open("dana");
-    await omarSignsInElsewhere();
-    expect(saved.local.keys()).toEqual(["theme", LAST_PERSON]);
-    expect(asked).toEqual([["reload"]]);
-  });
-
-  test("gets that too when the last person had been away and come back", async () => {
-    await open("dana");
-    await become(null);
-    await become("dana");
-    await omarSignsInElsewhere();
-    expect(saved.local.keys()).toEqual(["theme", LAST_PERSON]);
-    expect(asked).toEqual([["reload"]]);
-  });
-});
-
 test("a tab that hears late that someone left keeps the name of whoever came next", async () => {
   await open("dana");
   saved.local.setItem(LAST_PERSON, "omar");
