@@ -54,6 +54,8 @@ const REPORTS = [
   "my hand is on fire and so is the stove",
   "the pan fell on my foot and its on fire",
   "the slicer's arm is on fire",
+  "hot oil fire my face is on fire call someone",
+  "oil fire on the line",
 ];
 const REPORTS_ES = [
   "SE PRENDIO LA FREIDORA AYUDA",
@@ -83,6 +85,9 @@ const ORDINARY = [
   "guests say the reaper wings set their mouth on fire, should i cut the heat",
   "how do i keep the fire going in my smoker",
   "how do i stop flare ups on the grill",
+  "the fire is back to normal height on burner 2",
+  "we have an oil fired boiler that wont start",
+  "what puts out an oil fire",
   "eyes on fire from degreaser",
   "habanero hands, on fire",
   // Oil that smokes gets "turn the fryer off" from the model, and a burning smell may get the breaker.

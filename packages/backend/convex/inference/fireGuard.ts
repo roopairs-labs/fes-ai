@@ -170,6 +170,8 @@ export function createFireGuard(said: readonly string[], { silent = false }: { s
     const sends = beforeIsNot ? sendsSomeone(joined, level) : sendsSomeone(alone, level) || (joined !== alone && sendsSomeone(joined, level));
     if (INTRODUCES.test(line.split("\n").at(-1) ?? "")) intro = line;
     before = sends || /[.!?\u2026:][*_"'\u2019\u201d)\]\s]*$/.test(line) ? "" : item.trim();
+    // Oil that smokes has its own answer, until the reply sends everyone out.
+    if (topic === "cooking" && ordersOut(sentence)) topic = "maybe";
     return sends ? replace(sentence) : show(piece);
   };
 

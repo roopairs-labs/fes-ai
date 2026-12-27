@@ -36,7 +36,7 @@ const HARMLESS = [
   // Things with fire in the name.
   /\bfire[- ]?(?:wood|bricks?|box|pits?|places?|roast\w*|grill\w*|walls?|power|hoses?|service|certificat\w*|tags?|tablets?|sticks?|tv|ants?|sales?|balls?|crackers?|buttons?|and ice)\b|\b(?:fire|flame) (?:won'?t|wont|doesn'?t|can'?t) (?:stay|light|catch|start)\b/g,
   // To fire a burner, a ticket or a cook, putting out fires all day, and "this burger is fire".
-  /\b(?:wood|gas|coal|oil|live|open|direct|brick|stone|dual|mis|back)[- ]?fir(?:e|ed|ing)\b|\bfir(?:ed|ing)\b|(?<!\b(?:next|close|due|led)) to fire\b/g,
+  /\b(?:wood|gas|coal|live|open|direct|brick|stone|dual|mis|back)[- ]?fir(?:e|ed|ing)\b|\bfir(?:ed|ing)\b|(?<!\b(?:next|close|due|led)) to fire\b/g,
   /\bfire (?:(?:the|my|his|her|their|table|table's|course|order|ticket|apps?|mains?|entrees?|desserts?|him|them)\b(?! (?:is|won|keeps|kitchen))|\d)/g,
   /(?<!\b(?:theres|there's|is|a|the|see|of|on|have) )\bfires? (?:right |it |them |back |this |everything )*up\b|\b(?:it|burners?|unit|boiler|heater) fires\b|\bburners fire\b/g,
   /\b(?:won'?t|will not|doesn'?t|does not|didn'?t|did not|don'?t|never|can'?t|cannot|couldn'?t|should i|should we|can i) fire\b/g,
@@ -64,6 +64,7 @@ const HARMLESS = [
   /\bflames? (?:sens\w*|rods?|fail\w*|rect\w*|colou?r|height|size|adjust\w*|pattern|broil\w*|grill\w*|roll ?outs?|safeguard|proving|detect\w*)\b/g,
   /\b(?:flames?|fire on (?:the|a|my) (?:burners?|pilot|wok|range|stove)) (?:(?:is|are|looks?|burns?|was|were|keeps?|stays?|goes|going|went|won'?t|doesn'?t|don'?t|gets?|just|really|too|very|all|so|not|always|kind of|a little|a bit) )+(?:yellow|orange|blue|low|weak|high|small|lifting|uneven|lazy|out|on|lit|light|stay|dying|short|noisy|normal|fine|good|ok|steady|strong)\b/g,
   /\b(?:la|una) (?:llama|lumbre) (?:del?|de la|esta|se|sale|es|azul|amarilla|naranja|no|muy|piloto|baja|alta)\b/g,
+  /\b(?:fire|flames?) (?:is |are |went |goes )?back to (?:normal|blue)\b/g,
 ];
 
 const THREAT =
