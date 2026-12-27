@@ -26,6 +26,11 @@ const WEB_ENV = {
   NEXT_PUBLIC_CONVEX_SITE_URL: CONVEX_SITE_URL,
   NEXT_PUBLIC_SITE_URL: baseURL,
   NEXT_TELEMETRY_DISABLED: "1",
+  /* Empty, so that a developer's own .env.local cannot send test traffic to
+     the real analytics and logs, or sign every visitor in as the demo user. */
+  AXIOM_TOKEN: "",
+  FES_DEMO_USER_ID: "",
+  NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: "",
 };
 
 /** Runs a command to its end, or for as long as this script lives. */

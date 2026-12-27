@@ -47,7 +47,7 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
 
   const log = join(folder, "backend.log");
   const output = openSync(log, "a");
-  spawn(
+  const backend = spawn(
     binary,
     [
       ...instance,
@@ -69,28 +69,37 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
         /* Convex stops a query or mutation after one second. Healthy ones
            take longer than that here once a few browsers share the machine. */
         DATABASE_UDF_USER_TIMEOUT_SECONDS: "10",
+        /* Room for memory that earlier functions left behind. With the usual
+           32 MB, the backend now and then refuses to start a chat reply. */
+        ISOLATE_MAX_HEAP_EXTRA_SIZE: String(256 * 1024 * 1024),
       },
       stdio: ["ignore", output, output],
     },
-  ).once("exit", (code) => {
+  );
+  backend.once("exit", (code) => {
     console.error(`The Convex backend stopped with ${code}. Its log: ${log}`);
     process.exit(1);
   });
+  /* If the start fails further on, it must not keep the ports. */
+  process.once("exit", () => backend.kill());
   await answers(`${CONVEX_URL}/version`);
 
+  const target = join(folder, "convex.env");
   const cli = { CONVEX_SELF_HOSTED_URL: CONVEX_URL, CONVEX_SELF_HOSTED_ADMIN_KEY: adminKey };
-  writeFileSync(join(folder, "convex.env"), envFile(cli), { mode: 0o600 });
+  writeFileSync(target, envFile(cli), { mode: 0o600 });
   const functionEnv = join(folder, "functions.env");
   writeFileSync(functionEnv, envFile(FUNCTION_ENV), { mode: 0o600 });
 
-  /* CI=1 keeps the CLI from asking questions and from editing the repo. */
+  /* Always with --env-file. Without it the CLI prefers a deploy key from the
+     shell or an .env.local, and would push to that key's real deployment.
+     CI=1 keeps it from asking questions. */
   const convex = (...args: string[]) =>
-    promisify(execFile)("bunx", ["convex", ...args], {
+    promisify(execFile)("bunx", ["convex", ...args, "--env-file", target], {
       cwd: BACKEND_PACKAGE,
-      env: { ...process.env, ...cli, CI: "1" },
+      env: { ...process.env, CI: "1" },
     });
   await convex("env", "set", "--from-file", functionEnv);
-  await convex("dev", "--once", "--typecheck", "disable", "--codegen", "disable");
+  await convex("deploy", "--typecheck", "disable", "--codegen", "disable");
 }
 
 async function download(): Promise<string> {
