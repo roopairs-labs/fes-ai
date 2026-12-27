@@ -15,7 +15,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { TranscriptHandoffDialog } from "@/components/share/transcript-handoff-dialog";
 import { ArtifactPanel } from "@/components/thread/artifacts/artifact-panel";
-import { ThreadView } from "@/components/thread/thread-view";
+import { messageRows, ThreadView } from "@/components/thread/thread-view";
 import { Toaster } from "@/components/toaster";
 import { FesLogo } from "@/components/fes-logo";
 import { closeArtifactPanel } from "@/lib/artifact-panel";
@@ -24,6 +24,7 @@ import {
   type FixtureArtifacts,
 } from "@/lib/live-artifacts";
 import type { ChatMessage, MessagePhase } from "@/lib/messages";
+import { useOnDemand } from "@/lib/on-demand";
 import type { SharedThreadPayload } from "@/lib/thread-transcript";
 import { showToast } from "@/lib/toasts";
 
@@ -44,6 +45,8 @@ export function SharedThread({ shareId }: { shareId: string }) {
     | SharedThreadPayload
     | null
     | undefined;
+  /* What draws the messages loads beside them; one spinner covers both. */
+  const rows = useOnDemand(messageRows);
 
   /* A stale panel target from an earlier in-app session must not greet
      the share page; and leaving shouldn't drag one back into the app. */
@@ -133,7 +136,7 @@ export function SharedThread({ shareId }: { shareId: string }) {
   return (
     <div className="flex h-dvh w-full flex-col bg-background p-2">
       <main className="raised relative flex min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-surface">
-        {view ? (
+        {view && rows ? (
           <FixtureArtifactsProvider value={view.fixtures}>
             {/* min-w-0 matters: without it a wide artifact card or code
                 block sets the column's intrinsic width and the whole page
@@ -150,7 +153,7 @@ export function SharedThread({ shareId }: { shareId: string }) {
             </div>
             <ArtifactPanel />
           </FixtureArtifactsProvider>
-        ) : thread === undefined ? (
+        ) : thread !== null ? (
           <div className="flex flex-1 items-center justify-center">
             <IconLoader2
               size={20}

@@ -25,6 +25,7 @@ import { Sidebar } from "./sidebar";
 import { LockDialogs } from "./locked/lock-dialogs";
 import { Toaster } from "./toaster";
 import { ShellGate } from "./shell-gate";
+import { messageRows } from "./thread/thread-view";
 import {
   DeploymentWatcher,
   ResetNoticeDialog,
@@ -89,6 +90,8 @@ function useWarmAwayFace() {
     /* After first paint and only when the main thread is free — this must
        never compete with the chat face becoming interactive. */
     const warm = () => {
+      /* First in line: from home, the likeliest next thing is a message. */
+      messageRows.warm();
       void importSettings();
       void importIntegrations();
       void importAgents();
@@ -198,6 +201,12 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
      the shell (and none of its queries, the shared thread listing
      included) mounts until `me` says member. */
   const pathname = usePathname() ?? "/";
+  /* Opened on a chat: fetch what draws it during the access check, so the
+     two waits overlap. */
+  const { threadId } = useView();
+  useEffect(() => {
+    if (threadId) messageRows.warm();
+  }, [threadId]);
   return (
     <ShellGate pathname={pathname}>
       <ShellFrame>{children}</ShellFrame>
