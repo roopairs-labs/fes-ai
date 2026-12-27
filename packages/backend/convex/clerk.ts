@@ -13,7 +13,8 @@ import { checkSvixRequest, svixKey } from "./svix";
  *
  * Checks the Svix signature and its 5-minute window, then hands the event to
  * membership/clerkEvents, which mirrors the person's primary email, whether it
- * is verified, and their name into `clerkUsers`.
+ * is verified, and their name into `clerkUsers`, and ends the seat of a deleted
+ * account.
  *
  * Any answer other than a 2xx makes Clerk send the message again and shows it
  * as failed in its dashboard. So event types we have no use for get a 200, and
