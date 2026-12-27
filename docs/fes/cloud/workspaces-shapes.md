@@ -43,7 +43,7 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 ## 4. Modules (items 5 and 6)
 
 - Keys: `orders`, `requests`, `agents`, `integrations` (`moduleKeyValidator` in `workspaceModules/tables.ts`).
-- `moduleNameValidator` lists `orders`, `requests` and `agents`. It is what an admin can switch today, so `integrations` joins it together with the server checks that enforce it, not before.
+- `moduleNameValidator` is what an admin can switch today: all four. A new module joins it together with the server checks that enforce it, not before.
 - Storage is one row per member per workspace in two tables: `workspaceModules` (what an admin allows) and `modulePreferences` (what the member shows). `agents` and `integrations` are optional on both. Missing means the module's default, which is on, so rows from before the switch take nothing away.
 - Owners and admins always have every module.
 - The registry is `workspaceModules/registry.ts`, owned by the modules thread and arriving in fes-ai#38. Every key the server accepts needs an entry there, or the typecheck fails. Icons and routes stay in apps/v2.

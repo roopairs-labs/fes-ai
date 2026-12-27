@@ -342,8 +342,9 @@ export type ApprovalGateDeps = {
     approvalId: string,
   ) => Promise<string | null | { accessDenied: true }>;
   /** Put an approval card in the chat for this call (it takes the place of
-   *  the call's pending tool chip). When none went up, why. */
-  requestApproval: (action: GatedAction) => Promise<void | NoCard>;
+   *  the call's pending tool chip). When none went up, why: `refused` is for a
+   *  chat that can't ask right now, in words the user can read. */
+  requestApproval: (action: GatedAction) => Promise<void | NoCard | { refused: string }>;
   /** Record on the approval whether the approved call worked, or, when
    *  access ended, whether it was never sent or its outcome is unknown. */
   recordOutcome?: (
@@ -392,6 +393,13 @@ export function noCardMessage(
     case "used":
       return `Not run again: the user already approved exactly this action, ${call}, and that approval has been used. One approval runs it once, so no new card went up. Do not call it again in this reply. If its result is above, go by that. If it isn't, say it was already run and don't guess what came back. If it failed, or the user wanted it run once more, say it hasn't run again and that they can ask for it by itself.`;
   }
+}
+
+export function cannotAskRefusal(
+  action: { integration: string; tool: string },
+  reason: string,
+): string {
+  return `Blocked: "${action.tool}" on ${action.integration} can't be put to the user for approval right now, so it was not run, nothing was changed and no approval card is up. Do not call it again in this reply. Tell the user this reason: ${reason}`;
 }
 
 export function argumentsTooLongRefusal(action: { integration: string; tool: string }): string {
@@ -488,6 +496,9 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
       };
     }
     const noCard = await deps.requestApproval(action);
+    if (typeof noCard === "object") {
+      return block("Blocked: not allowed right now", cannotAskRefusal(named, noCard.refused));
+    }
     return {
       allow: false,
       message: noCard ? noCardMessage(named, noCard) : approvalPendingMessage(action),

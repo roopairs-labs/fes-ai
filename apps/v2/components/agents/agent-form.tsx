@@ -21,6 +21,7 @@ import { errorText } from "@/lib/integrations-data";
 import { useMcpServers } from "@/lib/mcp-servers";
 import { useInstalledSkills } from "@/lib/skills-data";
 import { showToast } from "@/lib/toasts";
+import { useTurnedOff } from "@/lib/workspace-modules";
 import { ToggleChips, type ToggleChipOption } from "./toggle-chips";
 
 /* Create or edit one agent. Everything here is plain data (the recipe in
@@ -104,6 +105,7 @@ export function AgentForm({
   const installedSkills = useInstalledSkills();
   const { skills: customSkills } = useCustomSkills();
   const { search: searchOn } = useDeploymentFeatures();
+  const integrationsOff = useTurnedOff("integrations");
 
   const integrationOptions = useMemo(
     () =>
@@ -215,38 +217,41 @@ export function AgentForm({
         />
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <FieldLabel
-          hint={
-            integrationOptions.length > 0
-              ? INTEGRATION_HINTS[draft.permissions.mode]
-              : undefined
-          }
-        >
-          Connected integrations
-        </FieldLabel>
-        {integrationOptions.length > 0 ? (
-          <ToggleChips
-            aria-label="Integrations"
-            options={integrationOptions}
-            selected={draft.tools.integrations}
-            onToggle={(value) =>
-              setDraft({
-                ...draft,
-                tools: {
-                  ...draft.tools,
-                  integrations: toggle(draft.tools.integrations, value),
-                },
-              })
+      {/* Saving still keeps the ones the agent has, for when it's on again. */}
+      {!integrationsOff && (
+        <div className="flex flex-col gap-1.5">
+          <FieldLabel
+            hint={
+              integrationOptions.length > 0
+                ? INTEGRATION_HINTS[draft.permissions.mode]
+                : undefined
             }
-          />
-        ) : (
-          <p className="text-[12.5px] text-muted-foreground">
-            No integrations connected yet. Add one from Integrations to let an
-            agent use it.
-          </p>
-        )}
-      </div>
+          >
+            Connected integrations
+          </FieldLabel>
+          {integrationOptions.length > 0 ? (
+            <ToggleChips
+              aria-label="Integrations"
+              options={integrationOptions}
+              selected={draft.tools.integrations}
+              onToggle={(value) =>
+                setDraft({
+                  ...draft,
+                  tools: {
+                    ...draft.tools,
+                    integrations: toggle(draft.tools.integrations, value),
+                  },
+                })
+              }
+            />
+          ) : (
+            <p className="text-[12.5px] text-muted-foreground">
+              No integrations connected yet. Add one from Integrations to let an
+              agent use it.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-col gap-1.5">
         <FieldLabel hint="Picked skills load at the start of every chat.">

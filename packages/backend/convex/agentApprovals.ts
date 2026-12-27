@@ -20,7 +20,7 @@ import type { ResolvedAgent } from "./agentKit/spec";
 import { isComposioReady } from "./connectors/state";
 import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import type { MessagePhase } from "./validators";
-import { resolveAgentBinding, resolveAgentForUser } from "./agents";
+import { requireAgentBinding, resolveAgentBinding, resolveAgentForUser } from "./agents";
 import { drainQueuedMessages } from "./messageQueue";
 import {
   appendUserTurn,
@@ -29,6 +29,7 @@ import {
   LIVE_ASSISTANT_STATUSES,
 } from "./turns";
 import { assertStillAllowed, isStillAllowed, mutation } from "./membership/guard";
+import { isTurnedOff, refuseWhenTurnedOff, turnedOffText } from "./workspaceModules";
 
 /* The approval gate's ledger (see agentKit/policy.ts). When an agent that
    may take actions reaches for an integration call its server does not mark
@@ -134,6 +135,7 @@ export async function approvalBindingProblem(
     }
     agent = binding.agent;
   }
+  if (await isTurnedOff(ctx, row.userId, "integrations")) return turnedOffText("integrations");
   if (!row.serverId || !row.serverRevision) {
     return `This request can't be matched to an app. ${ASK_AGAIN}`;
   }
@@ -369,8 +371,7 @@ export const requestApproval = internalMutation({
       if (thread.agentId !== args.agentKey) {
         throw new ConvexError("This chat's agent changed.");
       }
-      const binding = await resolveAgentBinding(ctx, args.userId, args.agentKey);
-      if (!binding) throw new Error("Agent not found");
+      const binding = await requireAgentBinding(ctx, args.userId, args.agentKey);
       if (binding.agent.permissions.mode !== "ask_before_actions") {
         throw new ConvexError("This agent is read-only.");
       }
@@ -380,6 +381,7 @@ export const requestApproval = internalMutation({
         revision: binding.revision,
       };
     }
+    await refuseWhenTurnedOff(ctx, args.userId, "integrations");
     const server = await ctx.db.get(args.serverId);
     if (!server || server.userId !== args.userId || !server.enabled) {
       throw new Error("Integration not found");

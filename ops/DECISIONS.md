@@ -750,3 +750,16 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-55 (fes-ai#432): Approving someone again reuses the company the first approval made, as long as nobody has joined it. Once someone else is invited there, another name means another company, with a workspace of its own.
 - 2026-12-27 FESA-55 (fes-ai#432): Only our own staff approve, as today.
 - 2026-12-27 FESA-55 (fes-ai#432): Once this has been used, production can't go back past release 38, which is the first that knows these invites.
+- 2026-12-27 FESA-35 (fes-ai#457): An edit in the same reply can still miss once, when the model looks for the em dash it wrote and the saved text has a hyphen. It gets the current text back and tries again, so I left that alone.
+- 2026-12-27 FESA-42 (fes-ai#419): Touch only. With the layer there for a mouse too, you couldn't select a phone number by dragging from just left of it.
+- 2026-12-27 FESA-42 (fes-ai#419): 33px, not 44, for a chat inside an open folder. The folder clips what sticks out of it.
+- 2026-12-27 FESA-42 (fes-ai#419): 36px, not 44, for the links. The phone number and "Directions" are 12px apart, and a taller area would make the comparison table scroll.
+- 2026-12-27 FESA-29 (fes-ai#402): A sign-in someone already had open can still finish. Chats don't use the app while Integrations is off.
+- 2026-12-27 FESA-29 (fes-ai#402): What's still connected can be disconnected and nothing else, so nobody is stuck with an app they can't remove.
+- 2026-12-27 FESA-29 (fes-ai#402): A suggested app in an older reply stays, without its button.
+- 2026-12-27 FESA-29 (fes-ai#402): No red dot for an expired sign-in while it's off. They can't sign in again until it's back on.
+- 2026-12-27 FESA-29 (fes-ai#402): The developer console isn't covered. It can still list the tools of a server whose address someone types. That uses nothing they've connected and adds nothing to their chats.
+- 2026-12-27 FESA-16 (fes-ai#398): A panel dragged wide gets narrower before it covers the chat. It covers only when even its narrowest, 320px, doesn't fit.
+- 2026-12-27 FESA-16 (fes-ai#398): Documents and pages still open by themselves while they're being written. In a narrow window that now covers the chat, as on a phone, even if you're typing your next message. What you typed is kept.
+- 2026-12-27 FESA-36 (fes-ai#458): The message waits, instead of the server sparing new chats. The server could leave every chat from the last minute alone. But then a chat you left in its first minute would stay there until a later visit. This way none is left behind.
+- 2026-12-27 FESA-36 (fes-ai#458): It waits for the whole cleanup, which is one short trip to the server, and only for a message sent right after "Go incognito". If the connection is down, the message couldn't go out either.

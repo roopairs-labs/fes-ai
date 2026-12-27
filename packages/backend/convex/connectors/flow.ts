@@ -17,6 +17,7 @@ import { type CleanupItem, type ConnectConfig, type PinConfig } from "./rows";
 import { accessGateFor } from "../membership/accessGate";
 import { SERVER_LIMIT_MESSAGE } from "../mcpServers";
 import { action, membershipError } from "../membership/guard";
+import { refuseWhenTurnedOff } from "../workspaceModules";
 
 // Connect and disconnect. Connecting never waits for OAuth inside the action
 // (it can outlast the action time limit): it mints a hosted link and returns,
@@ -428,6 +429,7 @@ export async function startConnect(
   userId: string,
   serverId: Id<"mcpServers">,
 ): Promise<{ redirectUrl: string | null }> {
+  await refuseWhenTurnedOff(ctx, userId, "integrations");
   const config = await ownConnectConfig(ctx, userId, serverId);
   await takeOrRefuse(ctx, userId, "connect");
   try {
@@ -445,6 +447,7 @@ export const connect = action({
     args,
   ): Promise<{ serverId: Id<"mcpServers">; redirectUrl: string | null }> => {
     const userId = await requireUserId(ctx);
+    await refuseWhenTurnedOff(ctx, userId, "integrations");
     const toolkit = normalizeToolkitSlug(args.toolkit);
     if (!toolkit) throw new ConvexError("Pick a connector first.");
     // Refuse a new row past the per-user server cap before any Composio call

@@ -81,6 +81,7 @@ import {
   weatherHourValidator,
 } from "./validators";
 import { httpAction, isStillAllowed } from "./membership/guard";
+import { isTurnedOff } from "./workspaceModules";
 
 const SUPERMEMORY_ATTACHMENT_TEXT_BUDGET = 12_000;
 
@@ -171,6 +172,7 @@ export const getRequestForStream = internalQuery({
       customSkills,
       threadDocumentRows,
       threadHtmlArtifactRows,
+      integrationsOff,
     ] = await Promise.all([
       ctx.db
         .query("userPreferences")
@@ -202,6 +204,7 @@ export const getRequestForStream = internalQuery({
         .withIndex("by_thread", (q) => q.eq("threadId", assistant.threadId))
         .order("desc")
         .take(50),
+      isTurnedOff(ctx, userId, "integrations"),
     ]);
 
     // MCP servers (paid-only): the user's enabled remote servers, with their
@@ -277,7 +280,7 @@ export const getRequestForStream = internalQuery({
         ),
     );
     const mcpServers = await Promise.all(
-      filterServersForAgent(integrationsAllowed ? mcpServerRows : [], agent)
+      filterServersForAgent(integrationsAllowed && !integrationsOff ? mcpServerRows : [], agent)
         // Enabled only — and a Composio connector must also be connected
         // before the model may see it, mirroring how unconnected OAuth
         // servers drop out in the stream's config resolution.
@@ -645,6 +648,7 @@ export const getRequestForStream = internalQuery({
       memoryEnabled: (memorySettings?.enabled ?? true) && !lastUserMessage?.fromSharedChat,
       agent,
       mcpServers,
+      integrationsOff,
       installedSkills,
       threadDocuments,
       threadHtmlArtifacts,
