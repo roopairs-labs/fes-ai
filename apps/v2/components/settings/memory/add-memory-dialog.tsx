@@ -69,8 +69,8 @@ export function AddMemoryDialog({
         <DialogHeader>
           <DialogTitle>Add a memory</DialogTitle>
           <DialogDescription>
-            FES AI will carry this into every chat, same as anything it picks
-            up on its own.
+            FES AI uses this in your chats, like the things it saves by
+            itself.
           </DialogDescription>
         </DialogHeader>
 
@@ -80,7 +80,7 @@ export function AddMemoryDialog({
             onChange={setDraft}
             onSubmit={() => void save()}
             onCancel={close}
-            placeholder="e.g. I'm allergic to shellfish, never suggest it"
+            placeholder="For example: We have two Hoshizaki ice machines."
             disabled={saving}
           />
         </div>
@@ -106,7 +106,7 @@ export function AddMemoryDialog({
               className="min-w-[88px]"
               onClick={() => void save()}
             >
-              {saving ? <Spinner /> : "Remember"}
+              {saving ? <Spinner /> : "Save"}
             </Button>
           </div>
         </DialogFooter>
