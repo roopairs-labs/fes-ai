@@ -77,7 +77,7 @@ Cards use Whirl's existing classes (`bg-card`, `border-border`, `text-muted-fore
 
 ## Results map
 
-`components/thread/fes/map/`. A fresh listings result opens the `map` side panel on screens 768px and wider; on a phone the list's Map button opens it as the full-screen sheet. Coverage and compare cards have "Show on map".
+`components/thread/fes/map/`. A fresh listings result opens the `map` side panel on screens 1024px and wider, where the list stays readable beside it. On a smaller screen the list's Map button opens it, and on a phone it is the full-screen sheet. Coverage and compare cards have "Show on map".
 
 - Tiles and styles: OpenFreeMap (`positron` light, `dark` dark). Free, no key. MapLibre GL loads only when a map opens (`next/dynamic`), and its worker ships as an asset via `setWorkerUrl`.
 - Coordinates: FES listing cards carry none today. `companyCardSchema` accepts optional `lat`/`lng` so they pass through once the directory sends them. Until then `lib/fes-locations.ts` looks each company up with the existing `api.fes.actions.getCompany` action (4 at a time, cached, max 200 entries) and `pickLocation` pins the location nearest the searched place, else the one in the card's city, else the headquarters.
