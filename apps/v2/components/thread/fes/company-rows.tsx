@@ -12,7 +12,7 @@ import {
   titleFromSlug,
   uniqueSources,
 } from "./fes-format";
-import { GREEN_TEXT, PhoneLink } from "./fes-ui";
+import { GREEN_TEXT, PhoneLink, TAP_AREA } from "./fes-ui";
 
 /* Row pieces for the profile panel, after the prototype's hairline rows
    (.crow, location rows and credential rows in fes-prototype/app.js). */
@@ -92,7 +92,7 @@ export function LocationRow({ location }: { location: CompanyLocation }) {
       <div className="flex items-center gap-3 text-[12.5px]/4">
         {location.phone && <PhoneLink phone={location.phone} />}
         {directions && (
-          <a href={directions} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
+          <a href={directions} target="_blank" rel="noopener noreferrer" className={cn(TAP_AREA, "text-muted-foreground hover:text-foreground")}>
             Directions ↗
           </a>
         )}
