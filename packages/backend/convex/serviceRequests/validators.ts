@@ -1,5 +1,7 @@
 import { v, type Infer } from "convex/values";
 
+import { PERMISSIONS, roleAtLeast, type Role } from "../membership/permissions";
+
 /* Service requests: a team member records that a Service Company should be
    called about a piece of equipment. Recording is all it does today; nothing
    here sends the request to the company. Pure helpers live here so the UI
@@ -199,11 +201,7 @@ export function normalizeServiceRequest(input: ServiceRequestInput):
   return { ok: true, value };
 }
 
-export type TeamRole = "owner" | "admin" | "member";
-
-export function isAdminRole(role: TeamRole): boolean {
-  return role === "owner" || role === "admin";
-}
+export type TeamRole = Role;
 
 /** A request's status history stops growing here, so a long-lived request
  *  (or a scripted toggle loop) can't push its row toward the 1 MiB document
@@ -230,10 +228,12 @@ export function statusChangeProblem({
   from: ServiceRequestStatus;
   to: ServiceRequestStatus;
 }): string | null {
-  if (!isCreator && !isAdminRole(role)) return "Only the person who made this request or an admin can change it.";
+  if (!roleAtLeast(role, PERMISSIONS.requests[isCreator ? "updateOwn" : "updateOthers"])) {
+    return "Only the person who made this request or an admin can change it.";
+  }
   if (to === "draft") return "A request can't go back to draft.";
   if (from === to) return "The request already has that status.";
-  if (TERMINAL_STATUSES.includes(from) && !isAdminRole(role)) {
+  if (TERMINAL_STATUSES.includes(from) && !roleAtLeast(role, PERMISSIONS.requests.reopen)) {
     return "Only an admin can reopen a finished or cancelled request.";
   }
   return null;

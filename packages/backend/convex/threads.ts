@@ -1120,7 +1120,10 @@ export const branchThread = mutationGeneric({
     if (checkpointIndex === -1) {
       throw new Error("Message not found");
     }
-    const source = messages.slice(0, checkpointIndex + 1);
+    // A failed reply stays behind, and so does a file only it shows.
+    const source = messages
+      .slice(0, checkpointIndex + 1)
+      .filter((message: any) => message.role !== "assistant" || message.status !== "error");
 
     const now = Date.now();
     const newThreadId = await ctx.db.insert("threads", {
@@ -1202,7 +1205,6 @@ export const branchThread = mutationGeneric({
     // memory pointers stay behind — the branch never re-bills or re-streams.
     let copied = 0;
     for (const message of source) {
-      if (message.role === "assistant" && message.status === "error") continue;
       const phases = await branchArtifactPhases(ctx, message.phases, docIdMap, htmlIdMap);
       const hasText = Boolean(message.content && message.content.trim());
       const hasAttachments = (message.attachments?.length ?? 0) > 0;

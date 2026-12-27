@@ -482,7 +482,7 @@ export const getRequestForStream = internalQuery({
 
     const lookups = recentLookups(hydratedHistory);
     let pendingEvents: string[] = [];
-    for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks })) {
+    for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
       if (message.role === "assistant") {
         pendingEvents.push(
           ...assistantHistoryEvents(message, { shareLinks, lookups, runNow: approvalContinuation ?? null }),

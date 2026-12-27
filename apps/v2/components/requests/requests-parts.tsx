@@ -160,12 +160,14 @@ export function RequestsList({
                   </span>
                   <StatusChip status={row.status} />
                 </span>
-                <span className="block text-[12.5px] text-muted-foreground md:truncate">
-                  <span className="block md:inline">
-                    {row.companyName} · {neededBy(row.urgency, row._creationTime, today)}
+                <span className="block text-[12.5px] text-muted-foreground lg:flex">
+                  <span className="lg:truncate">{row.companyName}</span>
+                  <span className="lg:shrink-0 lg:whitespace-pre">
+                    {" · "}
+                    {neededBy(row.urgency, row._creationTime, today)}
                   </span>
-                  <span className="hidden md:inline"> · </span>
-                  <span className="block md:inline">
+                  <span className="block lg:shrink-0 lg:whitespace-pre">
+                    <span className="hidden lg:inline"> · </span>
                     {row.zip} · Updated {when(row.updatedAt)}
                   </span>
                 </span>
