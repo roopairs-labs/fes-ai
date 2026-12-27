@@ -55,12 +55,13 @@ export function useQueryResult<Query extends FunctionReference<"query">>(
   args: FunctionArgs<Query> | "skip",
   region: string,
 ): { data: FunctionReturnType<Query> | undefined; failed: boolean; retry: () => void } {
-  const key = optionalQueryKey(query, args);
-  const lettingGo = useSyncExternalStore(onRetry, () => retrying.has(key), () => false);
+  const asked = optionalQueryKey(query, args);
+  const lettingGo = useSyncExternalStore(onRetry, () => retrying.has(asked), () => false);
+  const key = lettingGo ? "" : asked;
   const queries = useMemo<RequestForQueries>(
     () => {
       const request: RequestForQueries = {};
-      if (args !== "skip" && !lettingGo) request.value = { query, args };
+      if (args !== "skip" && key) request.value = { query, args };
       return request;
     },
     // `key` stands in for `query` and `args`. Both are fresh objects every
@@ -68,9 +69,9 @@ export function useQueryResult<Query extends FunctionReference<"query">>(
     // and a new request object each render makes useQueries reset its state
     // during render: "Too many re-renders".
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, lettingGo],
+    [key],
   );
-  const retry = useCallback(() => askAgain(key), [key]);
+  const retry = useCallback(() => askAgain(asked), [asked]);
   const result = useQueries(queries).value;
   if (result instanceof Error) {
     settleOptional(result, region);
