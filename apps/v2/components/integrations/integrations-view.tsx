@@ -14,9 +14,11 @@ import { useCatalogRefresh, useConnectorsOverview } from "@/lib/connectors-data"
 import { preloadImage } from "@/lib/image-cache";
 import {
   groupApps,
+  groupConnected,
   listIntegrations,
   matchesSearch,
   needsAttention,
+  ownServers,
   type IntegrationSources,
 } from "@/lib/integration-list";
 import {
@@ -83,7 +85,8 @@ export function IntegrationsView() {
       ),
     [signedOut, overview, store, installed, servers],
   );
-  const mine = listed.apps.filter((app) => app.connection || app.reminders.length > 0);
+  const own = ownServers(servers, listed.apps);
+  const connected = listed.apps.filter((app) => app.connection).length + own.length;
   const openListing =
     dialog?.kind === "listing" ? (store?.find((row) => row.id === dialog.id) ?? null) : null;
 
@@ -132,14 +135,14 @@ export function IntegrationsView() {
   }, [store]);
 
   const q = query.trim();
-  const showing = filter === "connected" ? mine : listed.apps;
-  const apps = showing.filter((app) => matchesSearch(app, q));
-  const attention = apps.filter(needsAttention);
-  const rest = apps.filter((app) => !needsAttention(app));
+  const found = listed.apps.filter((app) => matchesSearch(app, q));
+  const attention = found.filter(needsAttention);
+  const rest = found.filter((app) => !needsAttention(app));
+  const groups = filter === "all" ? groupApps(rest) : groupConnected(rest);
   const soon = filter === "all" ? listed.soon.filter((entry) => matchesSearch(entry, q)) : [];
-  const groups =
-    filter === "all" ? groupApps(rest) : rest.length > 0 ? [{ title: "Connected", items: rest }] : [];
-  const nothing = apps.length === 0 && soon.length === 0;
+  // "Connected" lists the person's own servers too, below the cards.
+  const onlyOwn = filter === "connected" && !q && own.length > 0;
+  const nothing = !onlyOwn && attention.length + groups.length + soon.length === 0;
 
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6">
@@ -164,7 +167,7 @@ export function IntegrationsView() {
             onChange={setFilter}
             tabs={[
               { value: "all", label: "All" },
-              { value: "connected", label: "Connected", count: mine.length || undefined },
+              { value: "connected", label: "Connected", count: connected || undefined },
             ]}
           />
         )}
@@ -229,7 +232,7 @@ export function IntegrationsView() {
                 ))}
             </motion.div>
           </AnimatePresence>
-          {!signedOut && !locked && <AdvancedServers apps={listed.apps} filter={filter} />}
+          {!signedOut && !locked && <AdvancedServers own={own} filter={filter} />}
         </div>
 
         <PageDialogs

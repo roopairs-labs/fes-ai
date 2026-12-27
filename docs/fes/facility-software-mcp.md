@@ -59,8 +59,9 @@ same `resource` value, so no code change was needed.
   REST API (Premium and Enterprise) or the Composio MaintainX toolkit.
 - Chat shows the model up to 40 of a server's tools with their inputs
   (`MAX_MCP_TOOLS`), or fewer if they don't fit in 16,000 characters. It names
-  the rest, and the model asks for their inputs when it needs one. FMX says its
-  MCP mirrors its whole API, so expect this there.
+  the rest, and the model asks for their inputs when it needs one. Past about
+  300 tools, some names don't fit either, and the model searches for those by
+  what they do. FMX says its MCP mirrors its whole API, so expect this there.
 - Custom MCP servers, and so these presets, are a paid feature
   (`startOAuth` and `testConnection` check the plan).
 

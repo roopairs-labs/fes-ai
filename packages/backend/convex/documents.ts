@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import { internalMutation, type MutationCtx } from "./_generated/server";
+import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import {
   applyFindReplaceEdits,
   findReplaceEditValidator,
@@ -171,6 +172,7 @@ export const openStreamingDocument = internalMutation({
     threadId: v.id("threads"),
     userId: v.string(),
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     format: v.union(v.literal("markdown"), v.literal("code")),
     contentOffset: v.optional(v.number()),
   },
@@ -184,6 +186,7 @@ export const openStreamingDocument = internalMutation({
     if (!assistant || assistant.threadId !== args.threadId) {
       throw new Error("Assistant message not found");
     }
+    assertOpenAttempt(assistant, args.streamId);
 
     // Incognito chats get no share token: nothing in them opens by link.
     const incognito = parent.incognito === true;
@@ -315,9 +318,12 @@ export const applyDocumentEdits = internalMutation({
     // Optional only for a reply that was already running when this shipped:
     // its call names no chat, so it is refused rather than failing validation.
     threadId: v.optional(v.id("threads")),
+    /** The reply making the edits, and its run. */
+    assistantId: v.optional(v.id("messages")),
+    streamId: attemptStreamId,
     edits: v.array(documentEditValidator),
   },
-  handler: async (ctx, { documentId, userId, threadId, edits }) => {
+  handler: async (ctx, { documentId, userId, threadId, assistantId, streamId, edits }) => {
     const doc = await ctx.db.get(documentId);
     if (
       !doc ||
@@ -330,6 +336,16 @@ export const applyDocumentEdits = internalMutation({
         applied: 0,
         failed: [{ find: "", reason: "document not found in this chat" }],
         title: "",
+        content: "",
+      };
+    }
+    const reply = assistantId ? await ctx.db.get(assistantId) : null;
+    if (reply && !isOpenAttempt(reply, streamId)) {
+      return {
+        ok: false as const,
+        applied: 0,
+        failed: [{ find: "", reason: "the reply was stopped" }],
+        title: doc.title,
         content: "",
       };
     }

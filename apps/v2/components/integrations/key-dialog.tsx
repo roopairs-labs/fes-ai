@@ -88,7 +88,7 @@ function KeyForm({
         showToast(`${name} connected.`);
         onClose();
       } else {
-        setError(`${name} didn't connect with these keys. Check them and try again. (${refused})`);
+        setError(`${name} didn't connect, so nothing was saved. Check the keys, or try again later. (${refused})`);
       }
     } catch (cause) {
       setError(errorText(cause, "Couldn't save the keys. Try again."));

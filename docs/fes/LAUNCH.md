@@ -152,9 +152,11 @@ fes.directory's DNS is on Vercel nameservers in the same Roopairs team.
    `https://<prod-name>.convex.site/composio/webhook`, connected-account
    events (expired or revoked). Copy the signing secret to
    `COMPOSIO_WEBHOOK_SECRET` on Convex prod.
-4. OAuth user verification: Project Settings, set the callback verifier URL
-   to `https://ai.fes.directory/connectors/verify`. **Then** set
-   `COMPOSIO_CALLBACK_VERIFIER=on` on Convex prod. In that order: with the
+4. OAuth user verification: **done**, read in the Composio and Convex
+   dashboards on December 27, 2026. The callback verifier URL of `fes_ai_prod`
+   (Project Settings) is `https://ai.fes.directory/connectors/verify`, and
+   `COMPOSIO_CALLBACK_VERIFIER` is on in Convex prod. Keep both. On another
+   deployment, set the URL first, then `COMPOSIO_CALLBACK_VERIFIER=on`: with the
    flag on and no verifier URL, connections never finish.
 5. Test: connect one app on the Integrations page, see it land as connected
    for the signed-in user only.

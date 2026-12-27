@@ -6,10 +6,12 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import {
   catalogItem,
   groupApps,
+  groupConnected,
   isListed,
   listIntegrations,
   matchesSearch,
   needsAttention,
+  ownServers,
   type IntegrationSources,
 } from "./integration-list";
 import type { InstalledIntegration, StoreIntegration } from "./integrations-data";
@@ -46,6 +48,7 @@ const composio = (
   status: "connected",
   error: null,
   connectedAt: null,
+  account: null,
   canRevoke: true,
   ...patch,
 });
@@ -154,8 +157,15 @@ describe("an app with its own MCP server", () => {
       card("MaintainX", { servers: [server(patch)] }).connection?.status;
     expect(status({ oauthConnected: false })).toBe("pending");
     expect(status({ enabled: false })).toBe("paused");
-    expect(status({ lastError: "Timed out" })).toBe("error");
     expect(status({ needsReauth: true, lastError: "401", enabled: false })).toBe("needs_reconnect");
+  });
+
+  test("one failed call doesn't break it, only a refused sign-in does", () => {
+    const failed = card("MaintainX", { servers: [server({ lastError: "HTTP 502" })] });
+    expect(failed.connection).toMatchObject({ status: "connected", error: "HTTP 502" });
+    expect(needsAttention(failed)).toBe(false);
+    const refused = card("MaintainX", { servers: [server({ lastError: "HTTP 401", needsReauth: true })] });
+    expect(needsAttention(refused)).toBe(true);
   });
 
   test("with keys, it is connected once every key it asks for is saved", () => {
@@ -239,6 +249,12 @@ describe("an approved listing", () => {
     expect(acme.connection).toMatchObject({ status: "needs_reconnect", signIn: "oauth" });
   });
 
+  test("one failed call doesn't break it", () => {
+    const acme = card("Acme Parts", { installed: [installed({ lastError: "Timed out" })] });
+    expect(acme.connection).toMatchObject({ status: "connected", error: "Timed out" });
+    expect(needsAttention(acme)).toBe(false);
+  });
+
   test("one that was taken down can still be disconnected, but not added again", () => {
     const acme = card("Acme Parts", { installed: [installed()] });
     expect(acme.connect).toBeNull();
@@ -302,6 +318,34 @@ describe("finding an app", () => {
     expect(titles.at(-1)).toBe(FALLBACK_CATEGORY);
     expect(titles).not.toContain("POS");
     expect(new Set(titles).size).toBe(titles.length);
+  });
+});
+
+describe("what the person already has", () => {
+  test("an app they disconnected is no longer under Connected, but still followed up", () => {
+    const { apps } = list({
+      overview: overview({
+        connections: [composio("gmail")],
+        revocations: [reminder("slack", "Slack")],
+      }),
+    });
+    const groups = groupConnected(apps).map(({ title, items }) => [title, items.map(({ name }) => name)]);
+    expect(groups).toEqual([
+      ["Connected", ["Gmail"]],
+      ["Recently disconnected", ["Slack"]],
+    ]);
+    expect(groupConnected(list().apps)).toEqual([]);
+  });
+
+  test("their own servers are the ones without a card", () => {
+    const servers = [
+      server(),
+      server({ id: serverId("own"), name: "Ours", url: "https://example.com/mcp" }),
+      server({ id: serverId("acme-row"), name: "Acme Parts", fromStore: true }),
+    ];
+    const { apps } = list({ servers });
+    expect(ownServers(servers, apps).map(({ name }) => name)).toEqual(["Ours"]);
+    expect(ownServers(undefined, apps)).toEqual([]);
   });
 });
 

@@ -113,7 +113,7 @@ const AWAY_LABELS: Record<AwayFaceName, string> = {
   history: "Your chats",
   orders: "Orders",
   team: "Team",
-  requests: "Requests",
+  requests: "Service requests",
 };
 
 /* Settings, the integrations store and the phone's chat list share the page
@@ -240,7 +240,8 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
   useDeviceContextReport(isAuthenticated);
   /* Shares the sidebar's subscription — no extra wire traffic. */
   const threads = useThreads(isAuthenticated);
-  const { exhausted: allThreadsLoaded } = useThreadPaging(isAuthenticated);
+  const { exhausted: allThreadsLoaded, kept } =
+    useThreadPaging(isAuthenticated);
   /* From the listing when it's loaded, otherwise fetched on its own (an old
      thread opened from search or a link, past the sidebar's loaded pages). */
   const activeThread = useThreadSummary(threadId, isAuthenticated);
@@ -255,13 +256,14 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
     if (!threads) return;
     /* Until every page is in, the listing is partial: it can add or clear
        the rows it holds but must not forget locked threads it hasn't
-       loaded yet. */
-    const seen = activeThread ? [...threads, activeThread] : threads;
+       loaded yet. Rows kept from a failed listing say nothing new. */
+    const listed = kept ? [] : threads;
+    const seen = activeThread ? [...listed, activeThread] : listed;
     syncLockedIds(seen, allThreadsLoaded);
     for (const thread of seen) {
       if (thread.locked) clearThreadMessageCache(thread.id);
     }
-  }, [threads, activeThread, allThreadsLoaded]);
+  }, [threads, activeThread, allThreadsLoaded, kept]);
 
   /* pushState navigation never touches the server, so the tab title is
      ours to keep honest. The server-rendered metadata covers first paint. */
