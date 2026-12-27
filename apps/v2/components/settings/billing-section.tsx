@@ -9,6 +9,7 @@ import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UpgradeDialog } from "@/components/pricing/upgrade-dialog";
+import { billingAnswer, UnconfirmedError } from "@/lib/billing-answer";
 import { useBillingState } from "@/lib/deployment-features";
 import { NO_PAID_PLANS } from "@/lib/free-tier";
 import { findActivePlanProduct, type PlanId } from "@/lib/plan";
@@ -100,11 +101,15 @@ export function BillingSection() {
     if (!activeProduct) return;
     setBusy("cancel");
     try {
-      await cancel({ productId: activeProduct.id });
-      await refetch();
-    } catch {
-      showToast("Couldn't cancel the subscription. Try again.");
+      await billingAnswer(cancel({ productId: activeProduct.id }));
+    } catch (error) {
+      showToast(
+        error instanceof UnconfirmedError
+          ? "Cancellation unconfirmed. Check your plan."
+          : "Couldn't cancel the subscription. Try again.",
+      );
     } finally {
+      await refetch();
       setBusy(null);
     }
   };

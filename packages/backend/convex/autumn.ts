@@ -1,10 +1,13 @@
 import { Autumn } from "@useautumn/convex";
-import { v } from "convex/values";
+import { v, type ObjectType } from "convex/values";
 
 import { components, internal } from "./_generated/api";
 import { internalQuery, type ActionCtx } from "./_generated/server";
+import { PAID_PRODUCT_IDS, PLATINUM_PRODUCT_IDS } from "./inference/billing";
 import {
   accessMode,
+  action,
+  appError,
   enforceAccess,
   mirroredName,
   mirroredPrimaryEmail,
@@ -76,8 +79,75 @@ export const autumn = new Autumn(components.autumn, {
 const clientApi = autumn.api();
 
 export const createCustomer = clientApi.createCustomer;
-export const attach = clientApi.attach;
-export const checkout = clientApi.checkout;
-export const cancel = clientApi.cancel;
 export const billingPortal = clientApi.billingPortal;
 export const listProducts = clientApi.listProducts;
+
+const EXTRA_USAGE = "extra_usage";
+/** Whole dollars. The same bounds as apps/v2/lib/extra-usage.ts. */
+const MIN_TOPUP_USD = 5;
+const MAX_TOPUP_USD = 500;
+
+const PLANS: ReadonlySet<string> = new Set(["free", ...PAID_PRODUCT_IDS]);
+const PLATINUM_PLANS: ReadonlySet<string> = new Set(PLATINUM_PRODUCT_IDS);
+
+/* The browser picks a product and, for extra usage, an amount. Prices,
+   trials, rewards and checkout settings live in the Autumn configuration, so
+   these three are written out here instead of re-exported: the library's own
+   versions take all of that as arguments. */
+const purchaseArgs = {
+  productId: v.string(),
+  options: v.optional(
+    v.array(v.object({ featureId: v.literal(EXTRA_USAGE), quantity: v.number() })),
+  ),
+};
+
+async function assertForSale(
+  ctx: Pick<ActionCtx, "runQuery">,
+  { productId, options = [] }: ObjectType<typeof purchaseArgs>,
+) {
+  if (productId === EXTRA_USAGE) {
+    const dollars = options.length === 1 ? options[0]!.quantity : NaN;
+    if (!Number.isInteger(dollars) || dollars < MIN_TOPUP_USD || dollars > MAX_TOPUP_USD) {
+      throw appError(
+        "TOPUP_AMOUNT",
+        `Choose a whole amount from $${MIN_TOPUP_USD} to $${MAX_TOPUP_USD}.`,
+      );
+    }
+    return;
+  }
+  if (!PLANS.has(productId) || options.length > 0) {
+    throw appError("PLAN_UNAVAILABLE", "That plan isn't available. Refresh the page and try again.");
+  }
+  if (PLATINUM_PLANS.has(productId) && !(await ctx.runQuery(internal.platinum.isOpen, {}))) {
+    throw appError("PLATINUM_CLOSED", "Platinum isn't on sale right now.");
+  }
+}
+
+export const checkout = action({
+  args: purchaseArgs,
+  handler: async (ctx, args) => {
+    await assertForSale(ctx, args);
+    return await autumn.checkout(ctx, args);
+  },
+});
+
+export const attach = action({
+  args: purchaseArgs,
+  handler: async (ctx, args) => {
+    await assertForSale(ctx, args);
+    return await autumn.attach(ctx, args);
+  },
+});
+
+/** The plan runs to the end of the period already paid for. */
+export const cancel = action({
+  args: { productId: v.string() },
+  handler: async (ctx, { productId }) => {
+    const { autumn: sdk, identifierOpts } = await autumn.getAuthParams({ ctx });
+    const { data, error } = await sdk.cancel({
+      customer_id: identifierOpts.customerId,
+      product_id: productId,
+    });
+    return { data, error: error ? { message: error.message, code: error.code } : null };
+  },
+});

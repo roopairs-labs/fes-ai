@@ -9,6 +9,7 @@ import { AuthModal } from "@/components/auth/auth-modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { billingAnswer, chargeCard, UnconfirmedError } from "@/lib/billing-answer";
 import { captureCheckoutStarted } from "@/lib/funnel";
 import { findActivePlanProduct } from "@/lib/plan";
 import { showToast } from "@/lib/toasts";
@@ -169,8 +170,7 @@ export function PlanPicker({
 
     setBusyPlan(plan.id);
     try {
-      const result = await checkout({ productId: plan.id });
-      const url = (result as { data?: { url?: string | null } })?.data?.url;
+      const { url } = await billingAnswer(checkout({ productId: plan.id }));
       if (url) {
         // Capture before the page is handed to Stripe — after `assign` there's
         // no telling how much of this document still exists.
@@ -206,7 +206,8 @@ export function PlanPicker({
       captureCheckoutStarted(change.plan.id, "in_app");
     }
     try {
-      await attach({ productId: change.plan.id });
+      const charge = await chargeCard(attach({ productId: change.plan.id }));
+      if (charge === "paying") return;
       showToast(
         change.plan.id === "free"
           ? "Your move to Free is scheduled."
@@ -220,8 +221,14 @@ export function PlanPicker({
         // The subscription succeeded; fresh data will arrive on its own.
       }
       onComplete?.();
-    } catch {
-      showToast("Couldn't change your plan. Try again.");
+    } catch (error) {
+      showToast(
+        error instanceof UnconfirmedError
+          ? "Change unconfirmed. Check your plan."
+          : "Couldn't change your plan. Try again.",
+      );
+      await refetch();
+      refetchPrices();
     } finally {
       setBusyPlan(null);
     }
@@ -299,7 +306,7 @@ export function PlanPicker({
         message={
           pendingChange?.action === "cancel"
             ? "Your paid access continues until the end of this billing period."
-            : "Autumn will prorate the change automatically. Your new allowance will appear as soon as it is ready."
+            : "The price is prorated automatically. Your new allowance will appear as soon as it is ready."
         }
         confirmLabel={
           pendingChange?.action === "cancel" ? "Move to Free" : "Confirm switch"
