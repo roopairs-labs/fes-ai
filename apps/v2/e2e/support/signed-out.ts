@@ -11,6 +11,7 @@ const ME: FunctionReturnType<typeof api.membership.access.me> = {
   mode: "invite_only",
   platformAdmin: false,
   member: null,
+  endedSeat: null,
   pendingRequest: null,
 };
 
