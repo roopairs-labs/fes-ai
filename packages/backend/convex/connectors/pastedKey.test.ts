@@ -382,7 +382,8 @@ describe("finishing on the app's page", () => {
 
   test.each([
     ["signs in at its provider", "OAUTH2"],
-    ["can send people to a sign-in page", "BILLCOM_AUTH"],
+    ["is Bill.com", "BILLCOM_AUTH"],
+    ["uses a Google service account", "GOOGLE_SERVICE_ACCOUNT"],
     ["is of a kind Composio doesn't name", undefined],
   ])("connects nothing when the app %s, because Composio's check wasn't used", async (_label, authScheme) => {
     const t = setup();
