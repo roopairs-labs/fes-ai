@@ -3,6 +3,7 @@ import { jsonSchema, tool, type Tool } from "ai";
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import { checkedSchema } from "./checkedSchema";
+import { frameIntegrationData, frameIntegrationTools } from "./dataFrame";
 import {
   createMcpFailureDiagnostic,
   diagnosticFromHttpResponse,
@@ -41,6 +42,8 @@ export { MAX_MCP_TOOLS, MCP_CALL_TOOL_NAME, MCP_LIST_TOOLS_NAME };
 
 const PROTOCOL_VERSION = "2025-06-18";
 const REQUEST_TIMEOUT_MS = 8_000;
+/** A tool name as the MCP spec asks for it, plus the "/" and ":" some apps use. */
+const TOOL_NAME = /^[\w./:-]{1,128}$/;
 /** Most tools/list pages read for one listing (MCP pagination). */
 const MAX_LIST_PAGES = 5;
 /** Per-call cap on how much tool output we hand back to the model. */
@@ -654,6 +657,16 @@ function slugify(name: string): string {
 export const MCP_CANCELLED_TOOL_RESULT =
   "Cancelled: this reply was stopped while the integration request was in flight. If the request had already been sent, the integration may have acted on it; check before trying again.";
 
+/** A failed request as the model reads it: what the app said inside the frame,
+ *  then what to do next, which is our own advice. */
+function failureForModel(
+  integration: string,
+  { retry: { guidance, ...retry }, ...error }: McpFailureDiagnostic,
+): string {
+  const details = JSON.stringify({ ok: false, error: { ...error, retry } });
+  return `${frameIntegrationData(integration, details)}\n${guidance}`;
+}
+
 /** Whether a tool name belongs to the MCP gateway (both tools share the prefix). */
 export function isMcpToolName(name: string): boolean {
   return name.startsWith("mcp_");
@@ -849,7 +862,10 @@ export function createMcpGatewayTools({
         if (defs.length === 0) {
           return `${server.name} advertises no tools right now.`;
         }
-        return toolListing(server.name, defs, { tools, search });
+        return frameIntegrationTools(
+          server.name,
+          toolListing(server.name, defs, { tools, search }),
+        );
       } catch (error) {
         // Access ended mid-handshake: not a server fault, so no error row.
         if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
@@ -871,7 +887,7 @@ export function createMcpGatewayTools({
           error: message,
           authExpired: isAuthFailure(diagnostic),
         });
-        return `Couldn't reach ${server.name}: ${message}`;
+        return `Couldn't reach ${server.name}:\n${failureForModel(server.name, diagnostic)}`;
       }
     },
   });
@@ -901,7 +917,8 @@ export function createMcpGatewayTools({
       required: ["integration", "tool"],
     }),
     execute: async (input, options) => {
-      const toolName = input.tool;
+      // Anything but a plain name counts as a tool the app doesn't have.
+      const toolName = TOOL_NAME.test(input.tool) ? input.tool : "";
       // Every exit path reports a result so the chat's pending "Using a tool"
       // chip always settles into a finalized state instead of dangling.
       const fail = async (
@@ -1001,7 +1018,9 @@ export function createMcpGatewayTools({
           createMcpFailureDiagnostic({
             operation: toolName,
             code: "TOOL_NOT_REGISTERED",
-            reason: `${server.name} doesn't offer a tool named "${toolName}".`,
+            reason: toolName
+              ? `${server.name} doesn't offer a tool named "${toolName}".`
+              : `${server.name} has no tool by that name that can run. A tool's name has to be 1 to 128 letters, digits or _ . / : -.`,
             retryGuidance: `Call ${MCP_LIST_TOOLS_NAME} to see its tools; no provider action was sent.`,
             requestWasSent: false,
           }),
@@ -1071,7 +1090,9 @@ export function createMcpGatewayTools({
           ok: !result.isError,
           ...(result.isError ? { error: result.text } : {}),
         });
-        return result.text;
+        return result.failure
+          ? failureForModel(server.name, result.failure)
+          : frameIntegrationData(server.name, result.text);
       } catch (error) {
         if (isAccessDenial(error)) return endedForAccess();
         if (error instanceof McpAbortedError) return cancelled();
@@ -1124,7 +1145,8 @@ export function createMcpGatewayTools({
           error: message,
           authExpired: isAuthFailure(diagnostic),
         });
-        return fail(server.name, diagnostic);
+        await fail(server.name, diagnostic);
+        return failureForModel(server.name, diagnostic);
       }
     },
   });

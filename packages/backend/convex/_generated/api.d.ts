@@ -94,6 +94,7 @@ import type * as inference_chart from "../inference/chart.js";
 import type * as inference_chartBinding from "../inference/chartBinding.js";
 import type * as inference_chatApprovalGate from "../inference/chatApprovalGate.js";
 import type * as inference_crypto from "../inference/crypto.js";
+import type * as inference_dataFrame from "../inference/dataFrame.js";
 import type * as inference_designTasteSkill from "../inference/designTasteSkill.js";
 import type * as inference_documents from "../inference/documents.js";
 import type * as inference_finalize from "../inference/finalize.js";
@@ -351,6 +352,7 @@ declare const fullApi: ApiFromModules<{
   "inference/chartBinding": typeof inference_chartBinding;
   "inference/chatApprovalGate": typeof inference_chatApprovalGate;
   "inference/crypto": typeof inference_crypto;
+  "inference/dataFrame": typeof inference_dataFrame;
   "inference/designTasteSkill": typeof inference_designTasteSkill;
   "inference/documents": typeof inference_documents;
   "inference/finalize": typeof inference_finalize;
