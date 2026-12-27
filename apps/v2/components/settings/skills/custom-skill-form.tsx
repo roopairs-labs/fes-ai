@@ -80,12 +80,12 @@ export function CustomSkillForm({
         <Input
           value={description}
           onChange={(event) => setDescription(event.target.value)}
-          placeholder="Optional: when should FES AI reach for this?"
+          placeholder="Optional. When should chats use it?"
           maxLength={MAX_DESCRIPTION_LENGTH}
         />
         <p className="text-[11.5px] text-muted-foreground/70">
-          FES AI sees the name and description every chat and pulls in the full
-          instructions when they seem relevant.
+          Every chat sees the name and description, and reads the instructions
+          when they fit the question.
         </p>
       </label>
 
