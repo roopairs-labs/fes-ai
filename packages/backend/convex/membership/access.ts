@@ -89,7 +89,7 @@ async function requesterEmail(
   return current ?? request.email;
 }
 
-/** The seat of theirs that ended last, until they ask for access again. */
+/** The seat of theirs that ended last, until they ask for access again or our staff answer them. */
 async function endedSeat(
   ctx: QueryCtx | MutationCtx,
   userId: string,
@@ -102,12 +102,12 @@ async function endedSeat(
   // Nothing changes a seat after it ends, so updatedAt is when it did.
   const [last] = seats.sort((a, b) => b.updatedAt - a.updatedAt);
   if (!last) return null;
-  const request = await ctx.db
+  const requests = await ctx.db
     .query("accessRequests")
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .order("desc")
-    .first();
-  if (request && request.createdAt >= last.updatedAt) return null;
+    .take(50);
+  if (requests.some((row) => (row.decidedAt ?? row.createdAt) >= last.updatedAt)) return null;
   const workspace = await ctx.db.get(last.workspaceId);
   return workspace && { workspaceName: workspace.name, endedAt: last.updatedAt };
 }
