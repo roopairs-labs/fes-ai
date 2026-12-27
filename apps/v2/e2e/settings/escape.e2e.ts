@@ -31,6 +31,24 @@ test("Escape first leaves the box you're typing in, which saves it", async ({ pa
   await expect(page).toHaveURL("/");
 });
 
+test("Escape doesn't close Settings over a half-written skill", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/settings/skills");
+  await page.getByRole("button", { name: "New skill" }).click();
+  const instructions = page.getByPlaceholder(/When I ask for a weekly report/);
+  await instructions.fill("Write it in three lines.");
+
+  await page.keyboard.press("Escape");
+  await expect(instructions).not.toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL("/settings/skills");
+  await expect(instructions).toHaveValue("Write it in three lines.");
+
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL("/");
+});
+
 test("Escape first clears the search for a model, then leaves it", async ({ page, signIn }) => {
   await signIn();
   await page.goto("/settings/models");

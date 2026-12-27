@@ -4,7 +4,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import { interceptConvex } from "../support/convex-traffic";
 import { expect, test } from "../support/fixtures";
 import type { Person } from "../support/people";
-import { clickAway, elsewhere, film, openSection } from "./helpers";
+import { clickAway, elsewhere, film, openSection, switchWindows } from "./helpers";
 
 const SAVE = api.preferences.setPreferences;
 
@@ -95,6 +95,20 @@ test("a pause in typing saves, and leaves the text and the cursor alone", async 
   await expect(saved(page)).toBeVisible();
   expect(await stored(person)).toBe("Call me first!.");
   expectOnlyGrowth(await states());
+});
+
+test("switching windows saves, and leaves the text and the cursor alone", async ({ page, signIn }) => {
+  const person = await signIn();
+  await page.goto("/settings");
+  await box(page).click();
+  await page.keyboard.type("is my plumber. ");
+  await page.keyboard.press("Home");
+  await switchWindows(box(page));
+  await expect(saved(page)).toBeVisible();
+
+  await page.keyboard.type("Bay Cold ");
+  await expect(box(page)).toHaveValue("Bay Cold is my plumber. ");
+  await expect.poll(() => stored(person)).toBe("Bay Cold is my plumber.");
 });
 
 test("losing the connection while typing changes nothing in the box, and it saves after that", async ({ page, signIn }) => {

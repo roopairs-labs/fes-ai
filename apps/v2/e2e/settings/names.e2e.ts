@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "../support/fixtures";
 import { OUTSIDE_URL } from "../support/server";
-import { clickAway, film, openSection } from "./helpers";
+import { clickAway, film, openSection, switchWindows } from "./helpers";
 
 /** Where the Clerk stand-in saves a name. */
 const CLERK_NAMES = `${OUTSIDE_URL}/names`;
@@ -28,6 +28,18 @@ test("a name is saved when you leave its box, with a check mark", async ({ page,
   await expect(saved(page)).toHaveCount(1);
   await expect(firstName(page)).toHaveValue("Dana");
   await expect(accountRow(page, "Dana Rivera")).toBeVisible();
+});
+
+test("switching windows halfway through a name leaves it as typed", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/settings/account");
+  await firstName(page).fill("Mary ");
+  await switchWindows(firstName(page));
+  await expect(accountRow(page, "Mary Rivera")).toBeVisible();
+
+  await page.keyboard.type("Ann");
+  await firstName(page).press("Enter");
+  await expect(accountRow(page, "Mary Ann Rivera")).toBeVisible();
 });
 
 test("a browser that fills in both names saves both", async ({ page, signIn }) => {
