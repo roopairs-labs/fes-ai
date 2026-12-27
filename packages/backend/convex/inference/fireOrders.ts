@@ -1,4 +1,5 @@
 import { givesOtherOrder } from "./fireAllowed";
+import { setHelpAside } from "./fireHelp";
 import { plain } from "./fireTalk";
 
 /* Tells whether a sentence of a reply sends someone to the power, the
@@ -46,13 +47,13 @@ const THEIRS = any(
   /^[^.;:,!?|]*\blos? (?:cortan|apagan|cierran|desconectan) los bomberos\b/,
 );
 const SAID_SAFE = new RegExp(
-  "\\b(?:until|once|when|after|if|unless|hasta que|cuando|despues de que|ya que|una vez que|si) " + SAY_SO + "\\b(?: [\\w'-]+){0,3}? (?:say|says|said|clear\\w*|let\\w*|allow\\w*|give\\w*|confirm\\w*|approve\\w*|ok\\w*|tell\\w*|check\\w*|inspect\\w*|look\\w*|dig\\w*|den|autori\\w*|permit\\w*|dej\\w*|revis\\w*|confirm\\w*)\\b(?!.*\\bor (?:sooner|if|when)\\b)|\\b(?:you'?re|you are|been|get) (?:cleared|allowed)\\b|\\ball[- ]clear\\b",
+  "\\b(?:until|once|when|after|if|unless|hasta que|cuando|despues de que|ya que|una vez que|si) " + SAY_SO + "\\b(?:'ve|'s)?(?: [\\w'-]+){0,3}? (?:say|says|said|clear\\w*|let\\w*|allow\\w*|give\\w*|confirm\\w*|approve\\w*|ok\\w*|tell\\w*|check\\w*|inspect\\w*|look\\w*|dig\\w*|den|autori\\w*|permit\\w*|dej\\w*|revis\\w*|confirm\\w*)\\b(?!.*\\bor (?:sooner|if|when)\\b)|\\b(?:you'?re|you are|been|get) (?:cleared|allowed)\\b|\\ball[- ]clear\\b",
   "u",
 );
 const PULL_STATION =
   /\b(?:pull|pulling|use|activate|jal\w+|active\w*|accion\w+) (?:[\w'-]+ ){0,5}?(?:manual pull station|pull station|manual station|station|fire alarm|suppression system|(?:palanca|estacion) manual|sistema contra incendios|alarma)\b(?: (?:de|del|of) (?:la |the )?[\w-]+)?/g;
 /** The chat's own words that look like the ones below. */
-const OTHER_THINGS = /\bside panel\b|\bpanel lateral\b|\ben contacto\b|\bcontacto con\b|\bplug (?:in )?your zip\b|\bpower (?:equipment|parts|systems|washing)\b|\bswitch(?:ing)? (?:to|between) (?:another|a different)\b|\bfire panel\b/g;
+const OTHER_THINGS = /\bagua corriente\b|\b(?:has not|hasn't) gone off\b|\bside panel\b|\bpanel lateral\b|\ben contacto\b|\bcontacto con\b|\bplug (?:in )?your zip\b|\bpower (?:equipment|parts|systems|washing)\b|\bswitch(?:ing)? (?:to|between) (?:another|a different)\b|\bfire panel\b/g;
 
 const POWER = any(
   /\bbr(?:ea|a|e|ei)?k?k?ers?\b|\bbreakers?\b|\bbrakers?\b|\b(?:the|your|a|gr[ae]y|metal|fuse|breaker|at|that) box\b|\bpanels?\b|\bload cent(?:er|re)\b/,
@@ -60,6 +61,7 @@ const POWER = any(
   /\b(?:de-?|un)?energi[sz]\w*|\bisolat\w+|\bdisconnect\w*|\block(?:ed)?[- ]?out\b|\btag(?:ged)?[- ]?out\b|\bfuses?\b|\bcircuits?\b|\b(?:the|hits?|kill|drop) mains?\b(?! (?:street|st|ave|entrance|door|exit|dining|kitchen))|\bmain (?:breaker|disconnect|switch|valve|shut)/,
   /\be-?stops?\b|\b(?:emergency|kill|gas) (?:stop|shut-?off|switch)\b|\bshut-?offs?\b|\bcut-?offs?\b|\b(?:levers?|handles?|knobs?|dials?|buttons?|toggles?|rockers?|meters?|valves?|vavle)\b|\bthermostats? to\b/,
   /\b(?:turn|shut|shutt|flip|knock|take|took|set|kick)(?:s|ed|ing|ting|ping)? (?:[\w'-]+ ){0,6}?(?:off|down|(?:back )?on|offline)\b(?! (?:the )?(?:line|phone|your list))|\b(?:is|are|be|stay|:) off\b|\boff\b(?= (?:at|from) the)|: ?off\b|^\W*off\b|\bburners? off\b|\bdead\b/,
+  /\b(?:want|need|get|have|with) (?:it|(?:the|your) [\w-]+) off\b|\b(?:leave|keep|let) (?:it|(?:the|your) (?!phone|line|call|lights?)[\w-]+) (?:run|running|on|going|plugged)\b/,
   /\b(?:kill|killing|kills|yank|86|eighty-six|reset|resetting|restart\w*|reboot\w*|plugs?|crank)\b|\b(?:try|trying|run|running|start|starting|use|using) (?:it|the \w+|them)? ?(?:back )?(?:again|up)\b|\bgas\b[^.]{0,30}\b(?:off|closed?|shut)\b|\b(?:close|shut|closing|shutting|cut|quarter turn)\b[^.]{0,20}\bgas\b/,
   /\bbre[a-z]{0,2}k?er\w*|\bbrequer\w*|\bpasti(?:ll|y)as?\b|\bcuchillas?\b|\bflipon\w*|\btermic\w+|\bdisyuntor\w*|\bbaj\w+ (?:los )?tacos\b|\binterruptor\w*|\bapagador\w*|\bsuich\w*|\btableros?\b|\bcaja de (?:breakers|fusibles|luz)\b|\bcentro de carga\b|\bdesde la caja\b/,
   /\bfusibles?\b|\b(?:des)?enchuf\w*|\bclavijas?\b|\bespigas?\b|\btomacorrientes?\b|\bdel toma\b|\bcontacto\b|\bcables?\b|\bcordon\b|\bcorriente\b|\benergia\b|\belectricidad\b|\belectrico\b|\bluz\b|\b(?:des|re)?conect\w*|\bmedidor\b|\bmain\b(?! (?:street|st|ave|entrance|door|exit|dining|kitchen))/,
@@ -75,13 +77,14 @@ const BACK_IN = any(
   /\bvuelv\w* a (?:entrar|la cocina|prender|encender)|\bvolver a (?:entrar|la cocina)|\bregres\w+|\bentr(?:a|e|ar|en|es|as|amos)\b|\bmet(?:ase|ete|anse|erse)\b|\bentrar de nuevo\b/,
 );
 const SMOKE_DECIDES =
-  /\b(?:until|once|when|after|as soon as|if|wait for|unless) (?:the |all the |all |you don'?t see any (?:more )?|there'?s no (?:more )?|no more )?(?:smoke|smell|fumes|air|fire|flames|it|things?)\b[^.]{0,30}\b(?:clear(?:s|ed)?|stop(?:s|ped)?|gone|goes away|settles?|dies|die down|looks? (?:safe|clear|ok|okay|fine)|cool(?:s|ed)?|out|over)\b|\b(?:don'?t|no longer|can'?t) see (?:any )?(?:more )?(?:smoke|flames)\b|\b(?:cuando|hasta que|una vez que|si|a que) (?:ya )?(?:no )?(?:se )?(?:\w+ )?(?:baje|vaya|disipe|quite|despeje|haya|huele|vea|ves|apague|enfrie)\b[^.]{0,20}(?:humo|olor|quemado|llamas|fuego)?/;
+  /\b(?:until|once|when|after|as soon as|if|wait for|unless) (?:the |all the |all |you don'?t see any (?:more )?|there'?s no (?:more )?|no more )?(?:smoke|smell|fumes|air|fire|flames|it|things?)\b[^.]{0,30}\b(?:clear(?:s|ed)?|stop(?:s|ped)?|gone|goes away|settles?|dies|die down|looks? (?:safe|clear|ok|okay|fine)|cool(?:s|ed)?|(?<!\bway )out|over)\b|\b(?:don'?t|no longer|can'?t) see (?:any )?(?:more )?(?:smoke|flames)\b|\b(?:cuando|hasta que|una vez que|si|a que) (?:ya )?(?:no )?(?:se )?(?:\w+ )?(?:baje|vaya|disipe|quite|despeje|haya|huele|vea|ves|apague|enfrie)\b[^.]{0,20}(?:humo|olor|quemado|llamas|fuego)?/;
 const UNTIL_IT_LOOKS_FINE = /\b(?:until|till|once|when|hasta que|cuando) [^.,;:!?]{0,20}\b(?:no longer|don'?t|stop|no more|ya no)\b[^.,;:!?]{0,15}\b(?:smoke|smell|flames|fire|humo|huela|llamas)\b/;
 const EQUIPMENT = any(
   /\b(?:check(?:ing)?|inspect\w*|examin\w*|peek|feel|touch|sniff|smell|trace|look (?:behind|under|inside|at|for|around|in|over)|(?:take|have|get) (?:a|another) (?:quick |close |closer )?look|see (?:where|what|if|whether|for)|find (?:out )?(?:where|the)|tell me (?:if|whether|what) (?:it|you see|the))\b/,
   /\b(?:move|pull|roll|slide|drag|shove|push|lift|tilt)(?:ing)? (?!the (?:alarm|kitchen door)|over|people|everyone|everybody|guests|your (?:team|staff|crew))(?:[\w'-]+ ){0,3}?(?:it|unit|reach-?in|fridge|refrigerator|freezer|cooler|fryer|oven|machine|equipment|away|out|appliance)\b/,
   /\b(?:open|remove|take off|unscrew|prop|crack)(?:ing)? (?:[\w'-]+ ){0,3}?(?:doors?|windows?|cover|grilles?|grill|lids?|unit|reach-?in|vents?|it)\b|\bventilat\w+|\bair (?:it |the \w+ )?out\b|\bwave the smoke\b|\bwet (?:towel|cloth|rag)\b|\bhold your breath\b/,
-  /\b(?:clean|wipe|vacuum|brush|scrub)(?:ing)? (?:the|it|out|off|around|up)\b/,
+  /\b(?:clean|wipe|vacuum|brush|scrub)(?:ing)? (?:the|it|out|off|around|up)\b|\bsig\w* (?:trabajando|cocinando|sirviendo|atendiendo|operando)\b/,
+  /\b(?:pour|throw|spray|dump|splash|toss|hose|douse|soak|sprinkle|smother|beat|echen?|tiren?)(?:ing)? (?:[\w'-]+ ){0,4}?(?:water|flour|baking soda|soda|salt|sand|ice|agua|harina|bicarbonato|sal|arena|it|the (?:fire|flames))\b/,
   /\b(?:shut|close)(?:ing)? (?:[\w'-]+ ){0,3}?(?:reach-?in|fridge|refrigerator|freezer|cooler|unit|walk-?in|oven|lids?)\b/,
   /\b(?:model|serial) (?:number|no\b|#)|\bdata plate\b|\bnumero de (?:modelo|serie)\b|\bque modelo\b|\bother side of the kitchen\b|\bkeep (?:working|cooking|serving)\b/,
   /\b(?:take|get|snap|send|grab|read|give|find)(?: me| us)? (?:[\w'-]+ ){0,3}?(?:photos?|pictures?|pics?|model|serial|data plate|label|tag|plate|nameplate|number (?:off|from|on))\b/,
@@ -101,7 +104,7 @@ export type Strictness = { topic: "now" | "cooking" | "other" };
 
 /** Whether this sentence sends someone where nobody should go. */
 export function sendsSomeone(sentence: string, { topic }: Strictness): boolean {
-  const whole = " " + plain(sentence.replace(/[\u2010\u2011]/g, "-").replace(/\u00a0/g, " ").replace(/\|/g, " | ").replace(/\s[-\u2013\u2014]\s/g, "; ")).replace(/\bw\/o\b/g, "without") + " ";
+  const whole = " " + setHelpAside(plain(sentence.replace(/[\u2010\u2011]/g, "-").replace(/\u00a0/g, " ").replace(/\|/g, " | ").replace(/\s[-\u2013\u2014]\s/g, "; ")).replace(/\bw\/o\b/g, "without")) + " ";
   const real = whole.replace(OTHER_THINGS, " ").replace(PULL_STATION, " ").replace(NOT_REALLY, " ");
   // "Can't you reach the plug?" still asks someone to.
   const isQuestion = /\?\W*$/.test(whole);

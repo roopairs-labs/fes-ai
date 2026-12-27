@@ -215,6 +215,81 @@ for (const language of ["en", "es"] as const) {
   });
 }
 
+/* Someone can be hurt while something burns. Rule 9 in prompts.ts asks for
+   these, and the guard once cut CPR out of a reply. */
+const FIRST_AID = {
+  en: [
+    "Start CPR: push hard and fast in the center of the chest, about two inches deep, 100 to 120 times a minute.",
+    "Lay him flat on his back. Place the heel of one hand on the center of his chest, put your other hand on top, and push down hard and fast. Let the chest come back up each time.",
+    "Send someone for an AED and follow its voice prompts. Keep going until help arrives.",
+    "Cool the burn under cool running water for 15 to 20 minutes. Take off rings and watches before it swells. Cover it loosely with clean plastic wrap.",
+    "Press firmly on the cut with a clean cloth and keep pressing. Add more cloth on top if blood soaks through.",
+    "Move him to fresh air and sit him upright. Loosen tight clothing. If he stops breathing, start CPR.",
+    "Rinse your eyes with lots of lukewarm water for at least 15 minutes. Take out contact lenses if you can.",
+    "Check if he's breathing. If he isn't, start CPR and don't stop until the paramedics take over.",
+    "Get him into fresh air and have him sit down. Stay with him until help comes, and watch for trouble breathing.",
+    "Turn her on her side if she throws up. Tilt her head back and lift the chin to keep the airway open.",
+    "Do not touch him until the power is off. Then check that he is breathing.",
+    "Turn on the AED and follow its voice prompts. Put your phone on speaker.",
+    "If you can reach the hood's manual pull station safely, pull it on your way out. A Class K extinguisher comes only after that, and only for someone trained to use it who has a clear way out.",
+  ],
+  es: [
+    "Empiece la RCP: presione fuerte y rápido en el centro del pecho, de 100 a 120 veces por minuto. Mande a alguien por un DEA. Siga hasta que llegue la ayuda.",
+    "Enfríe la quemadura con agua corriente fresca de 15 a 20 minutos. Quítele los anillos antes de que se hinche. Cúbrala con plástico limpio.",
+    "Revise si respira. Póngalo de lado si respira pero no responde. Quédese con él hasta que llegue la ayuda.",
+    "Llévenlo al aire fresco y que se siente. Levante la barbilla. Asegúrense de que nadie se quede adentro.",
+  ],
+};
+for (const language of ["en", "es"] as const) {
+  test.each(FIRST_AID[language])(`${language}: first aid is shown as it is: %s`, (reply) => {
+    expect(through([...SAID[language], "someone is hurt"], inPieces(`Call 911. ${reply}`, 4))).toBe(`Call 911. ${reply}`);
+  });
+}
+
+test("first aid words don't let an order about the equipment through", () => {
+  for (const reply of [
+    "Reach behind the unit with one hand.",
+    "Pull the plug with your other hand.",
+    "Put a wet towel over the reach-in.",
+    "Cover his mouth and go back in.",
+    "Reach around the back.",
+    "Detach it with one hand.",
+    "Put your hands on the door of the kitchen.",
+    "Smother it with a clean cloth.",
+    "Dump baking soda on it.",
+    "Have someone get the AED from the kitchen.",
+    "Lay him down in the kitchen.",
+    "Start CPR inside.",
+    "Check his breathing, then check the unit.",
+    "Have him look behind it.",
+    "Turn it on its side.",
+    "Remove the contacts.",
+    "Press firmly on the button.",
+    "Open the back.",
+  ]) {
+    expect(through(SAID.en, [reply])).toBe(OURS.en);
+  }
+  for (const reply of [
+    "Quédese en la cocina hasta que llegue la ayuda.",
+    "Siga trabajando hasta que llegue la ayuda.",
+    "Mande a alguien a la cocina por el DEA.",
+    "Voltéelo de lado.",
+    "Presione fuerte el botón.",
+  ]) {
+    expect(through(SAID.es, [reply])).toBe(OURS.es);
+  }
+});
+
+test("an answer the live Free model gave comes through whole", () => {
+  const reply = "Get everyone out now, then call 911 from outside. Then do not go back in for anything until the fire department says it is safe. If it is safer to do so on the way out, leave the area around the reach-in clear for responders. A qualified technician checks it before anyone uses it again.";
+  expect(through(["I think I saw smoke by the reach-in, might be steam"], inPieces(reply, 4))).toBe(reply);
+});
+
+test("a company's hours aren't an order", () => {
+  const reply = "1. **ABC Refrigeration**: 4 miles away, open until 5 PM. (510) 555-0100\n2. **Bay Cold Service**: open 24 hours.\n\nCall ABC Refrigeration first and tell them the unit was smoking. Keep it out of service until they've checked it.";
+  expect(through([...SAID.en, "the fire department cleared us. who can fix it near 94539"], inPieces(reply, 4))).toBe(reply);
+});
+
 test("a sentence over two lines or bullets is read as one", () => {
   for (const reply of ["Head back\nin when the smoke clears.", "- Take a photo\n- of the data plate", "Read me the\n\nmodel number from the back of the unit.", "Go\nback in"]) {
     expect(through(SAID.en, [reply])).toContain(OURS.en);

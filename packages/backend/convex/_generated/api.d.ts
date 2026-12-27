@@ -107,6 +107,7 @@ import type * as inference_documents from "../inference/documents.js";
 import type * as inference_finalize from "../inference/finalize.js";
 import type * as inference_fireAllowed from "../inference/fireAllowed.js";
 import type * as inference_fireGuard from "../inference/fireGuard.js";
+import type * as inference_fireHelp from "../inference/fireHelp.js";
 import type * as inference_fireOrders from "../inference/fireOrders.js";
 import type * as inference_fireTalk from "../inference/fireTalk.js";
 import type * as inference_generateImage from "../inference/generateImage.js";
@@ -388,6 +389,7 @@ declare const fullApi: ApiFromModules<{
   "inference/finalize": typeof inference_finalize;
   "inference/fireAllowed": typeof inference_fireAllowed;
   "inference/fireGuard": typeof inference_fireGuard;
+  "inference/fireHelp": typeof inference_fireHelp;
   "inference/fireOrders": typeof inference_fireOrders;
   "inference/fireTalk": typeof inference_fireTalk;
   "inference/generateImage": typeof inference_generateImage;
