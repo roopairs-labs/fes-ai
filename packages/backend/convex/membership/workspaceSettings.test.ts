@@ -85,6 +85,24 @@ describe("renaming a workspace", () => {
     ).toMatchObject({ workspaceName: "Acme Refrigeration" });
   });
 
+  test("the audit log says who renamed it and from what, and saving the same name adds nothing", async () => {
+    const t = setup();
+    const acme = await workspace(t, "Acme HVAC", { ann: "owner", abe: "admin" });
+    await rename(t, "ann", acme, "Acme Refrigeration");
+    await rename(t, "abe", acme, "  Acme   Refrigeration ");
+    await rename(t, "abe", acme, " Acme  Cooling ");
+    const lines = await t.run((ctx) =>
+      ctx.db
+        .query("workspaceEvents")
+        .withIndex("by_workspaceId_and_at", (q) => q.eq("workspaceId", acme))
+        .take(10),
+    );
+    expect(lines.map(({ actorUserId, event }) => ({ by: actorUserId, ...event }))).toEqual([
+      { by: "ann", kind: "workspace_renamed", from: "Acme HVAC", to: "Acme Refrigeration" },
+      { by: "abe", kind: "workspace_renamed", from: "Acme Refrigeration", to: "Acme Cooling" },
+    ]);
+  });
+
   test("members, strangers and signed-out callers can't", async () => {
     const t = setup();
     const acme = await workspace(t, "Acme HVAC", { ann: "owner", mia: "member" });

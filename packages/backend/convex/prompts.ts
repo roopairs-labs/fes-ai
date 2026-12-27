@@ -1,3 +1,4 @@
+import { frameIntegrationTools } from "./inference/dataFrame";
 import type { SupermemoryPromptContext } from "./supermemory";
 
 export const LATEX_SYSTEM_INSTRUCTION =
@@ -560,7 +561,7 @@ export function buildSystemPrompt({
   }
   if (mcpMentionedIntegrations && mcpMentionedIntegrations.length > 0) {
     const blocks = mcpMentionedIntegrations
-      .map(({ server, toolLines }) => `${server}:\n${toolLines.join("\n")}`)
+      .map(({ server, toolLines }) => `${server}:\n${frameIntegrationTools(server, toolLines.join("\n"))}`)
       .join("\n\n");
     sections.push(`${MCP_MENTIONED_SYSTEM_INSTRUCTION}\n\n${blocks}`);
   }
