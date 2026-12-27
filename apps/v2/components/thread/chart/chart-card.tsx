@@ -214,11 +214,11 @@ function ChartCardBody({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <span className="block truncate text-[13.5px]/5 font-medium">
+          <span className="block text-[13.5px]/5 font-medium wrap-anywhere">
             {spec.title}
           </span>
           {spec.subtitle && (
-            <span className="mt-0.5 block truncate text-[12px]/4 text-muted-foreground">
+            <span className="mt-0.5 block text-[12px]/4 wrap-anywhere text-muted-foreground">
               {spec.subtitle}
             </span>
           )}
