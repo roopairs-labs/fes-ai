@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo } from "react";
 
 import {
   PAID_PLAN_IDS,
@@ -8,6 +8,7 @@ import {
   type CustomerLike,
   type PlanId,
 } from "@/lib/plan";
+import { useStoredString } from "@/lib/use-stored-string";
 
 /* Autumn answers noticeably later than Clerk, so the plan badge used to pop
    in after the rest of the user row. Cache the last known plan per user in
@@ -18,10 +19,9 @@ export type PlanSummary = { planId: PlanId | null; planName: string };
 
 const cacheKey = (userId: string) => `plan-summary:${userId}`;
 
-function readPlanCache(userId: string): PlanSummary | null {
+function parsePlan(raw: string | null): PlanSummary | null {
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(cacheKey(userId));
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PlanSummary>;
     const planId =
       parsed.planId != null &&
@@ -49,12 +49,8 @@ export function useCachedPlan(
   customer: CustomerLike,
   customerUnsettled: boolean,
 ): PlanSummary | null {
-  const [cached, setCached] = useState<PlanSummary | null>(null);
-
-  /* In an effect (not lazy state) so SSR/hydration never touch storage. */
-  useEffect(() => {
-    setCached(userId ? readPlanCache(userId) : null);
-  }, [userId]);
+  const stored = useStoredString(userId ? cacheKey(userId) : null);
+  const cached = useMemo(() => parsePlan(stored), [stored]);
 
   useEffect(() => {
     if (!userId || !customer) return;

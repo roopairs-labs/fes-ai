@@ -1,13 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
 import { useQueries } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
-import {
-  SETTINGS_SECTIONS,
-  type SettingsSection,
-} from "@/lib/settings-sections";
 
 /* The optional services this deployment has switched on (convex/features.ts).
    A self-hosted Whirl can run without billing, web search or long-term
@@ -22,12 +17,19 @@ export type DeploymentFeatures = {
   billing: boolean;
   search: boolean;
   memory: boolean;
+  /** Whether workspace invites go out by email. */
+  inviteEmail: boolean;
+  /** Free messages per person per day on the shared model key, or null when
+   *  there are none. Undefined until it's known. */
+  freeMessagesPerDay?: number | null;
 };
 
 const ASSUME_ALL_ON: DeploymentFeatures = {
   billing: true,
   search: true,
   memory: true,
+  // The one that waits for its answer: never promise an email nobody gets.
+  inviteEmail: false,
 };
 
 /* useQueries, not useQuery: it hands a failed query back as an Error instead
@@ -44,17 +46,14 @@ export function useDeploymentFeatures(): DeploymentFeatures {
     : (features as DeploymentFeatures);
 }
 
-/** The settings sections worth showing: billing's and memory's tabs only
- *  exist where those services are configured. */
-export function useSettingsSections(): readonly SettingsSection[] {
-  const { billing, memory } = useDeploymentFeatures();
-  return useMemo(
-    () =>
-      SETTINGS_SECTIONS.filter((section) => {
-        if (section === "billing" || section === "extra-usage") return billing;
-        if (section === "memory") return memory;
-        return true;
-      }),
-    [billing, memory],
-  );
+export type BillingState = "on" | "off" | "unknown";
+
+/** Whether this deployment sells plans, for screens that would otherwise
+ *  show one nobody can buy while "assume it's on" holds. A failed read is
+ *  "off": lib/billing.ts never asks the billing service then either. */
+export function useBillingState(): BillingState {
+  const { features } = useQueries(FEATURES_QUERY);
+  if (features === undefined) return "unknown";
+  if (features instanceof Error) return "off";
+  return (features as DeploymentFeatures).billing ? "on" : "off";
 }

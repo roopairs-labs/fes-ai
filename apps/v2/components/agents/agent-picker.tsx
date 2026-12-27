@@ -13,10 +13,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAgents, type Agent } from "@/lib/agents";
 import { useView } from "@/lib/view";
+import { useTurnedOff } from "@/lib/workspace-modules";
 
 /* The composer's agent chip. Empty, it is a quiet icon; with an agent picked
    it wears the agent's name, so you always know who is answering. On home
-   the pick applies to the next new chat; in a chat it switches that chat. */
+   the pick applies to the next new chat; in a chat it switches that chat.
+   Not there when a workspace admin turned Agents off for this person. */
 
 function Row({
   label,
@@ -56,6 +58,7 @@ export function AgentPicker({
 }) {
   const { starters, mine } = useAgents();
   const { openAgents } = useView();
+  if (useTurnedOff("agents")) return null;
   const all: Agent[] = [...(starters ?? []), ...(mine ?? [])];
   const current = value ? all.find((agent) => agent.key === value) : undefined;
 
@@ -63,7 +66,7 @@ export function AgentPicker({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={current ? `Agent: ${current.name}. Change agent` : "Choose an agent"}
-        className={`flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full text-[13.5px]/4 font-medium transition-colors duration-150 hover:bg-black/[0.05] hover:text-foreground data-popup-open:bg-black/[0.05] data-popup-open:text-foreground dark:hover:bg-white/[0.06] dark:data-popup-open:bg-white/[0.06] ${
+        className={`flex h-9 min-w-9 cursor-pointer items-center gap-1.5 rounded-full text-[13.5px]/4 font-medium transition-colors duration-150 hover:bg-black/[0.05] hover:text-foreground data-popup-open:bg-black/[0.05] data-popup-open:text-foreground dark:hover:bg-white/[0.06] dark:data-popup-open:bg-white/[0.06] ${
           current ? "px-3 text-foreground" : "w-9 justify-center text-muted-foreground"
         }`}
       >

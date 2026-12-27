@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { createApprovalGate, type ApprovalGateDeps } from "../convex/agentKit/policy";
 import { ACCESS_ENDED_TOOL_RESULT } from "../convex/inference/accessGuard";
+import { frameIntegrationData } from "../convex/inference/dataFrame";
 import {
   createMcpGatewayTools,
   MCP_CALL_TOOL_NAME,
@@ -58,6 +59,9 @@ function fakeConnectors(byUrl: Record<string, FakeTool[]>) {
   }) as typeof fetch;
   return calls;
 }
+
+/** What the model reads when Records ran `tool`. */
+const ran = (tool: string) => frameIntegrationData("Records", `ran ${tool}`);
 
 const RECORDS_URL = "https://records.example.com/mcp";
 const OTHER_URL = "https://other.example.com/mcp";
@@ -161,7 +165,7 @@ describe("read-only agents: default deny", () => {
   test("a tool on the audited preset allowlist runs", async () => {
     const sent = fakeConnectors({ [RECORDS_URL]: recordsTools });
     const { deps } = gateDeps("read_only");
-    expect(await gateway(deps).call("Records", "peek_records")).toBe("ran peek_records");
+    expect(await gateway(deps).call("Records", "peek_records")).toBe(ran("peek_records"));
     expect(sent.map((s) => s.name)).toEqual(["peek_records"]);
   });
 
@@ -185,7 +189,7 @@ describe("read-only agents: default deny", () => {
     const g = gateway(deps);
     expect(await g.call("Other", "peek_records")).toMatch(/read-only/);
     expect(await g.call("Other", "get_and_delete_records")).toMatch(/read-only/);
-    expect(await g.call("Records", "peek_records")).toBe("ran peek_records");
+    expect(await g.call("Records", "peek_records")).toBe(ran("peek_records"));
     expect(sent.map((s) => s.url)).toEqual([RECORDS_URL]);
   });
 
@@ -221,7 +225,7 @@ describe("ask-first agents", () => {
     });
     expect(
       await gateway(deps).call("Records", "get_and_delete_records", '{"ids":[1]}'),
-    ).toBe("ran get_and_delete_records");
+    ).toBe(ran("get_and_delete_records"));
     expect(sent.map((s) => s.name)).toEqual(["get_and_delete_records"]);
     expect(requested).toEqual([]);
     expect(outcomes).toEqual([{ approvalId: "approval_9", ok: true }]);
@@ -240,7 +244,7 @@ describe("ask-first agents", () => {
   test("an audited tool runs without a card", async () => {
     fakeConnectors({ [RECORDS_URL]: recordsTools });
     const { deps, requested } = gateDeps("ask_before_actions");
-    expect(await gateway(deps).call("Records", "peek_records")).toBe("ran peek_records");
+    expect(await gateway(deps).call("Records", "peek_records")).toBe(ran("peek_records"));
     expect(requested).toEqual([]);
   });
 });

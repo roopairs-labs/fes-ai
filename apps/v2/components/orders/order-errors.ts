@@ -17,3 +17,9 @@ export function orderErrorText(error: unknown, fallback: string): string {
   }
   return errorText(error, fallback);
 }
+
+/** True when the server refused because the order no longer says what the
+ *  person was looking at. */
+export function orderChanged(error: unknown): boolean {
+  return error instanceof ConvexError && (error.data as { code?: unknown } | null)?.code === "ORDER_CHANGED";
+}

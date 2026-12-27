@@ -100,7 +100,8 @@ test("a free-tier claim refused for access settles the turn with no model reques
   // reply settles anyway, with the notice, never left pending.
   expect(reply?.status).toBe("complete");
   expect(reply?.content).toBe(ACCESS_ENDED_NOTICE);
-  expect(counters).toEqual([]);
+  // The refused reply isn't counted. The title may be, on its own row.
+  expect(counters.filter(({ counter }) => !counter.startsWith("title:"))).toEqual([]);
   expect(modelSteps).toEqual([]);
 });
 

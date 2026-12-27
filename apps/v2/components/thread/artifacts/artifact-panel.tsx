@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence } from "motion/react";
 import { useMutation } from "convex/react";
@@ -50,7 +50,11 @@ import {
   useLiveDocument,
   useLiveHtmlArtifact,
 } from "@/lib/live-artifacts";
+import { isFocusOutside, panelCoversChat, usePanelCoversChat, watchPanelRow } from "@/lib/panel-room";
 import { documentUrl } from "@/lib/share";
+import { showToast } from "@/lib/toasts";
+import { useDocumentText } from "@/lib/use-document-text";
+import { Button } from "@/components/ui/button";
 import {
   CloseButton,
   CopyLinkButton,
@@ -73,6 +77,55 @@ import { MapPanelBody } from "../fes/map/map-panel";
    artifact-shell.tsx; which artifact is open lives in lib/artifact-panel. */
 
 export function ArtifactPanel() {
+  return (
+    <>
+      <PanelRow />
+      <OpenArtifact />
+    </>
+  );
+}
+
+/** Measures the row the chat and the panel share (lib/panel-room.ts). While
+ *  the panel covers the chat, nothing in the chat can be reached. Whatever had
+ *  the focus there gets it back when the panel closes. */
+function PanelRow() {
+  const isOpen = useArtifactPanel().target !== null;
+  /* Below that width the phone's overlay looks after itself. */
+  const minMd = useMinMd();
+  const isChatCovered = usePanelCoversChat() && isOpen && minMd;
+  const markRef = useRef<HTMLSpanElement>(null);
+  const focusedRef = useRef<Element | null>(null);
+
+  useLayoutEffect(() => {
+    const row = markRef.current?.parentElement;
+    return row ? watchPanelRow(row) : undefined;
+  }, []);
+
+  useLayoutEffect(() => {
+    const chat = markRef.current?.previousElementSibling;
+    if (!chat || !isChatCovered) return;
+    focusedRef.current = document.activeElement;
+    chat.toggleAttribute("inert", true);
+    return () => {
+      chat.toggleAttribute("inert", false);
+    };
+  }, [isChatCovered]);
+
+  /* Not in the cleanup above: React would move the focus back into the
+     closing panel. */
+  useLayoutEffect(() => {
+    if (isOpen) return;
+    const focused = focusedRef.current;
+    focusedRef.current = null;
+    if (focused instanceof HTMLElement && !isFocusOutside(markRef.current?.parentElement)) {
+      focused.focus({ preventScroll: true });
+    }
+  }, [isOpen]);
+
+  return <span ref={markRef} hidden />;
+}
+
+function OpenArtifact() {
   const { target, fullscreen } = useArtifactPanel();
   const minMd = useMinMd();
   const Shell = useArtifactShell();
@@ -85,6 +138,7 @@ export function ArtifactPanel() {
       {target?.kind === "document" ? (
         <Shell
           key={`doc:${target.documentId}`}
+          label="Document"
           onClose={closeArtifactPanel}
           fullscreen={isFullscreen}
         >
@@ -96,6 +150,7 @@ export function ArtifactPanel() {
       ) : target?.kind === "html" ? (
         <Shell
           key={`html:${target.htmlId}`}
+          label="Page"
           onClose={closeArtifactPanel}
           fullscreen={isFullscreen}
         >
@@ -104,12 +159,14 @@ export function ArtifactPanel() {
       ) : target?.kind === "company" ? (
         <Shell
           key={`company:${target.slug}:${target.profile ? "loaded" : "fetch"}`}
+          label="Company profile"
           onClose={closeArtifactPanel}
           fullscreen={isFullscreen}
         >
           <CompanyPanelBody
             slug={target.slug}
             profile={target.profile}
+            requestPrefill={target.back?.requestPrefill}
             fullscreen={isFullscreen}
             onBack={
               target.back
@@ -123,6 +180,7 @@ export function ArtifactPanel() {
            remount the map. */
         <Shell
           key={`map:${target.view.id}`}
+          label="Map"
           onClose={closeArtifactPanel}
           fullscreen={isFullscreen}
         >
@@ -161,7 +219,7 @@ function PanelLoading() {
   );
 }
 
-const SAVE_DEBOUNCE_MS = 600;
+const tellEditLost = () => showToast("Couldn't save your last changes.");
 
 /**
  * The panel contents for a whirl-authored document. Reads a live
@@ -181,11 +239,33 @@ function DocumentPanelBody({
   const fixtures = useIsFixtureArtifacts();
   const doc = useLiveDocument(documentId);
   const updateContent = useMutation(api.documents.updateDocumentContent);
+  const save = useCallback(
+    (content: string) =>
+      updateContent({ documentId: documentId as Id<"documents">, content }),
+    [updateContent, documentId],
+  );
   const ensureShareId = useMutation(api.documents.ensureDocumentShareId);
   const [editor, setEditor] = useState<Editor | null>(null);
 
   const streaming = doc?.status === "streaming";
   const isCode = doc?.format === "code";
+  const {
+    text: displayValue,
+    setText,
+    revision,
+    highlightEdits,
+    edit,
+    failed,
+    outdated,
+    saving,
+    retry,
+    showNewer,
+  } = useDocumentText({
+    content: doc === undefined ? undefined : (doc?.content ?? ""),
+    streaming,
+    save,
+    onLost: tellEditLost,
+  });
 
   /* New documents get their public share token at creation; rows from
      before tokens existed get one minted on first open, so the copy-link
@@ -198,75 +278,18 @@ function DocumentPanelBody({
     }).catch(() => {});
   }, [fixtures, doc, streaming, documentId, ensureShareId]);
 
-  /* The text the editor renders. Swapped on initial load, on every
-     streaming tick, and on a whirl edit — but never on the user's own save
-     echo, so a live query update can't yank text out from under someone
-     mid-edit. */
-  const [displayValue, setDisplayValue] = useState<string | null>(null);
-  /* Tells the editor to flash the changed region on the *next* swap. On
-     only for genuine whirl revisions — never during streaming or the swap
-     that lands the final body. */
-  const [highlightEdits, setHighlightEdits] = useState(false);
-  const prevContentRef = useRef("");
-  const lastLocalRef = useRef<string | null>(null);
-  const wasStreamingRef = useRef(false);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   const title = doc?.title?.trim() || "Document";
   const fileName = doc?.fileName?.trim() || `${title}.txt`;
 
-  useEffect(() => {
-    if (doc === undefined) return; // still loading
-    const content = doc?.content ?? "";
-    if (displayValue === null) {
-      setDisplayValue(content);
-      prevContentRef.current = content;
-      wasStreamingRef.current = streaming;
-      return;
-    }
-    const justFinishedStreaming = wasStreamingRef.current && !streaming;
-    wasStreamingRef.current = streaming;
-    if (content === prevContentRef.current) return;
-    const isLocalEcho = content === lastLocalRef.current;
-    prevContentRef.current = content;
-    if (streaming) {
-      /* Mirror the body as it streams in; no flash, follow the tail. */
-      setHighlightEdits(false);
-      setDisplayValue(content);
-    } else if (!isLocalEcho) {
-      /* Whirl revised the doc out from under us — show it and flash the
-         changed region, unless this swap is just the stream settling. */
-      setHighlightEdits(!justFinishedStreaming);
-      setDisplayValue(content);
-    }
-  }, [doc, displayValue, streaming]);
-
-  useEffect(
-    () => () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-    },
-    [],
-  );
-
-  const handleChange = (next: string) => {
-    if (next === prevContentRef.current) return;
-    lastLocalRef.current = next;
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      void updateContent({
-        documentId: documentId as Id<"documents">,
-        content: next,
-      }).catch(() => {});
-    }, SAVE_DEBOUNCE_MS);
-  };
-
   const handleCodeChange = (next: string) => {
-    setDisplayValue(next);
-    handleChange(next);
+    setText(next);
+    edit(next);
   };
 
   const handleAddSelection = (selectedText: string) => {
     addDocumentSelection({ documentId, title, selectedText });
+    // It lands in the message box, which nobody can see under the panel.
+    if (panelCoversChat()) closeArtifactPanel();
   };
 
   return (
@@ -286,7 +309,7 @@ function DocumentPanelBody({
                 {isCode
                   ? `${fileName}${doc?.language ? ` · ${doc.language}` : ""}`
                   : "Document"}
-                {displayValue !== null
+                {doc && displayValue !== null
                   ? ` · ${formatSize(new Blob([displayValue]).size)}`
                   : ""}
               </>
@@ -299,7 +322,7 @@ function DocumentPanelBody({
             label="Copy share link"
           />
         ) : null}
-        {isCode && displayValue !== null ? (
+        {doc === null ? null : isCode && displayValue !== null ? (
           <CodeDownloadButton fileName={fileName} content={displayValue} />
         ) : (
           <DocumentDownloadMenu editor={editor} name={`${title}.md`} />
@@ -329,7 +352,8 @@ function DocumentPanelBody({
             ) : (
               <MarkdownEditor
                 value={displayValue}
-                onChange={handleChange}
+                revision={revision}
+                onChange={edit}
                 editable={!streaming && !fixtures}
                 onEditorReady={setEditor}
                 stickToBottom={streaming}
@@ -342,6 +366,28 @@ function DocumentPanelBody({
           </div>
         )}
       </div>
+      {failed && doc ? (
+        <div
+          role="alert"
+          className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 border-t border-border py-1.5 pr-2 pl-4 text-[12px]/5"
+        >
+          <span className="min-w-48 flex-1">
+            {outdated
+              ? "There's a newer version of this document. Your last changes aren't saved."
+              : "Your last changes aren't saved."}
+          </span>
+          <span className="flex">
+            {outdated ? (
+              <Button variant="ghost" size="sm" disabled={saving} onClick={showNewer}>
+                Use newer version
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={retry}>
+              {outdated ? "Keep mine" : "Try again"}
+            </Button>
+          </span>
+        </div>
+      ) : null}
     </>
   );
 }

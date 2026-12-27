@@ -561,7 +561,7 @@ describe("artifacts need a live parent chat", () => {
       });
       // The chat is deleted out from under a stream that already opened rows.
       await ctx.db.delete(threadId);
-      return { documentId, htmlId };
+      return { threadId, documentId, htmlId };
     });
     await t.mutation(internal.documents.patchStreamingContent, { documentId: ids.documentId, title: "T", content: "late" });
     await t.mutation(internal.documents.finalizeDocument, {
@@ -575,11 +575,13 @@ describe("artifacts need a live parent chat", () => {
     const docEdit = await t.mutation(internal.documents.applyDocumentEdits, {
       documentId: ids.documentId,
       userId: "ann",
+      threadId: ids.threadId,
       edits: [{ find: "old", replace: "new" }],
     });
     const vizEdit = await t.mutation(internal.html.applyHtmlEdits, {
       htmlId: ids.htmlId,
       userId: "ann",
+      threadId: ids.threadId,
       edits: [{ find: "old", replace: "new" }],
     });
     expect([docEdit.ok, vizEdit.ok]).toEqual([false, false]);
@@ -691,6 +693,17 @@ describe("owner views of incognito and orphaned artifacts", () => {
         updatedAt: 2,
       });
       const tokened = (await ctx.db.query("htmlArtifacts").withIndex("by_short_id", (q) => q.eq("shortId", "legacyvisual1")).first())!._id;
+      // A reply with a card for each: the share page shows only those.
+      await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "Two charts.",
+        status: "complete",
+        phases: [tokened, tokenless].map((htmlId) => ({ kind: "html" as const, op: "create" as const, ok: true, htmlId })),
+        createdAt: Date.now() + 2,
+        updatedAt: 2,
+      });
       return { tokenless, tokened };
     });
     const ann = t.withIdentity(as("ann"));

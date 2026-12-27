@@ -2,7 +2,6 @@
 
 import {
   Component,
-  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -19,20 +18,18 @@ import {
   type OlderMessages,
 } from "@/lib/messages";
 import { EASE_OUT } from "@/lib/motion";
+import { onDemand, useOnDemand } from "@/lib/on-demand";
 import { MASK_TEXT } from "@/lib/replay-guard";
 import { useSendGlide } from "@/lib/use-send-glide";
 import { cn } from "@/lib/utils";
+import { isChunkLoadError } from "@/components/errors/client-errors";
 import {
   MessageScroller,
   MessageScrollerButton,
   MessageScrollerContent,
-  MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
-import { AssistantMessage } from "./assistant-message";
-import { CompactionDivider } from "./compaction-divider";
-import { UserMessage } from "./user-message";
 
 /* The transcript: a message-scroller that opens at the live edge, pins
    itself there while replies stream, and anchors each fresh user turn to
@@ -55,6 +52,19 @@ const OLDER_PREFETCH_PX = 800;
    settles are the scroller's own, not the reader heading for older turns. */
 const OLDER_ARM_DELAY_MS = 600;
 
+/* A row brings everything a reply can hold: markdown, math, highlighted
+   code, every result card. That is over a third of the app's JavaScript and
+   home shows none of it, so it loads on its own: in an idle moment on home
+   (app-shell.tsx), at once on a page that opens on a chat (WarmMessages). */
+export const messageRows = onDemand(() => import("./message-row"));
+
+/** Loads the rows' code while an access check still hides the chat. Goes
+ *  outside the gate: nothing inside it runs until the check is through. */
+export function WarmMessages() {
+  useEffect(() => messageRows.warm(), []);
+  return null;
+}
+
 /** Save an edited prompt; may return a promise (see ThreadView). */
 export type EditHandler = (
   message: ChatMessage,
@@ -63,7 +73,7 @@ export type EditHandler = (
 ) => void | Promise<unknown>;
 
 export function ThreadView({
-  messages,
+  messages: loadedMessages,
   onRetryMessage,
   onEditMessage,
   onEditStart,
@@ -89,14 +99,18 @@ export function ThreadView({
   /** Where the scroller opens: the live edge (default) or the top —
    *  a shared conversation reads from the beginning. */
   defaultScrollPosition?: "start" | "end";
-  /** Extra classes for the transcript column — the app thread passes a
-   *  taller top pad so the first message clears the floating toolbar;
-   *  the share viewer's in-flow header needs none. */
+  /** Extra classes for the transcript column. The app thread sits below its
+   *  own strip and needs little space on top; a locked one still pads for the
+   *  corner; the share viewer's in-flow header needs none. */
   contentClassName?: string;
   /** The transcript is paged newest first: older turns load as the reader
    *  scrolls up. Absent for fixtures and fully loaded transcripts. */
   older?: OlderMessages;
 }) {
+  /* Messages with no rows to draw them are still loading: one spinner covers
+     both waits, and the transcript makes its one entrance after them. */
+  const rows = useOnDemand(messageRows);
+  const messages = rows ? loadedMessages : undefined;
   /* Rollback is a checkpoint action — pointless on the last message, and
      off the table entirely while a reply is still writing itself. */
   const generating = computeIsGenerating(messages);
@@ -115,7 +129,7 @@ export function ThreadView({
        this. Layout survives, the words do not — see lib/replay-guard.ts. */
     <div className={cn("h-full min-h-0", MASK_TEXT)}>
       <AnimatePresence mode="wait" initial={false}>
-        {messages === undefined ? (
+        {rows === null || messages === undefined ? (
           <motion.div
             key="thread-loading"
             exit={{ opacity: 0, scale: 0.96 }}
@@ -182,7 +196,7 @@ export function ThreadView({
                       </div>
                     )}
                     {messages.map((message, index) => (
-                      <MessageRow
+                      <rows.MessageRow
                         key={`${message.id}:${message.streamId ?? ""}`}
                         message={message}
                         canRollback={
@@ -274,86 +288,6 @@ function useLoadOlderOnScrollUp(
   }, [settled, firstId]);
 }
 
-/* One turn in the transcript, memoized.
-
-   Every reactive update — a phase landing, a tool finishing — used to
-   re-render every message in the thread, so the cost of one tool step grew
-   with the length of the conversation. lib/messages.ts now carries
-   unchanged messages across snapshots by reference, which is what lets this
-   memo bite: a settled turn from an hour ago skips its whole subtree while
-   the tail reply streams.
-
-   The handlers stay message-taking props (rather than closures built per
-   row upstream) for the same reason — a fresh closure per render would make
-   the memo miss every time. Callers hand down stable identities. */
-const MessageRow = memo(function MessageRow({
-  message,
-  canRollback,
-  onRetryMessage,
-  onEditMessage,
-  onEditStart,
-  onBranchMessage,
-  onRollbackMessage,
-}: {
-  message: ChatMessage;
-  /** Rollback is a checkpoint action: pointless on the last message, and
-   *  off the table entirely while a reply is still writing itself. */
-  canRollback: boolean;
-  onRetryMessage?: (message: ChatMessage) => void;
-  onEditMessage?: EditHandler;
-  onEditStart?: (message: ChatMessage) => unknown;
-  onBranchMessage?: (message: ChatMessage) => void;
-  onRollbackMessage?: (message: ChatMessage) => void;
-}) {
-  const handleEdit = useCallback(
-    (content: string, opened?: unknown) => onEditMessage?.(message, content, opened),
-    [onEditMessage, message],
-  );
-  const handleEditStart = useCallback(
-    () => onEditStart?.(message),
-    [onEditStart, message],
-  );
-  const handleRetry = useCallback(
-    () => onRetryMessage?.(message),
-    [onRetryMessage, message],
-  );
-  const handleBranch = useCallback(
-    () => onBranchMessage?.(message),
-    [onBranchMessage, message],
-  );
-  const handleRollback = useCallback(
-    () => onRollbackMessage?.(message),
-    [onRollbackMessage, message],
-  );
-
-  return (
-    <MessageScrollerItem
-      messageId={message.id}
-      scrollAnchor={message.role === "user"}
-    >
-      {message.role === "user" ? (
-        <UserMessage
-          message={message}
-          onEdit={onEditMessage ? handleEdit : undefined}
-          onEditStart={onEditStart ? handleEditStart : undefined}
-        />
-      ) : (
-        <AssistantMessage
-          message={message}
-          onRetry={onRetryMessage ? handleRetry : undefined}
-          onBranch={onBranchMessage ? handleBranch : undefined}
-          onRollback={
-            onRollbackMessage && canRollback ? handleRollback : undefined
-          }
-        />
-      )}
-      {message.compactedAt && (
-        <CompactionDivider compactedAt={message.compactedAt} />
-      )}
-    </MessageScrollerItem>
-  );
-});
-
 /* The routed chat isn't there for this user: a mistyped or truncated link,
    a deleted chat, or someone else's. Said plainly in the main pane; the
    sidebar and the rest of the shell stay as they are. */
@@ -385,17 +319,31 @@ export function ThreadNotFound({ onBackHome }: { onBackHome: () => void }) {
    network death) — this catches that for the thread face and offers a
    plain way back instead of a white screen. */
 export class ThreadErrorBoundary extends Component<
-  { children: ReactNode; onBackHome: () => void },
-  { failed: boolean }
+  {
+    children: ReactNode;
+    /** Left out for an incognito chat: its address is home already. */
+    onBackHome?: () => void;
+  },
+  { failed: boolean; codeMissing: boolean; askedAgain: boolean }
 > {
-  state = { failed: false };
+  state = { failed: false, codeMissing: false, askedAgain: false };
 
-  static getDerivedStateFromError() {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown) {
+    return { failed: true, codeMissing: isChunkLoadError(error) };
   }
 
+  /* A reload ends an incognito chat and closes a locked one, so missing code
+     is asked for once more first. Missing twice, it was most likely removed
+     by a deploy, and only a reload helps. */
+  private retry = () => {
+    const { codeMissing, askedAgain } = this.state;
+    if (codeMissing && askedAgain) window.location.reload();
+    else this.setState({ failed: false, askedAgain: codeMissing });
+  };
+
   render() {
-    if (!this.state.failed) return this.props.children;
+    const { children, onBackHome } = this.props;
+    if (!this.state.failed) return children;
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 px-6">
         <div className="flex items-center gap-2 text-muted-foreground">
@@ -407,21 +355,23 @@ export class ThreadErrorBoundary extends Component<
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => this.setState({ failed: false })}
+            onClick={this.retry}
             className="cursor-pointer rounded-full bg-primary px-3.5 py-2 text-[13px]/4 font-medium text-primary-foreground transition-[background-color,scale] duration-150 hover:bg-(--primary-hover) active:scale-[0.96]"
           >
             Try again
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              this.setState({ failed: false });
-              this.props.onBackHome();
-            }}
-            className="cursor-pointer rounded-full px-3.5 py-2 text-[13px]/4 font-medium text-muted-foreground transition-colors duration-150 hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.06]"
-          >
-            Back home
-          </button>
+          {onBackHome && (
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ failed: false });
+                onBackHome();
+              }}
+              className="cursor-pointer rounded-full px-3.5 py-2 text-[13px]/4 font-medium text-muted-foreground transition-colors duration-150 hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.06]"
+            >
+              Back home
+            </button>
+          )}
         </div>
       </div>
     );

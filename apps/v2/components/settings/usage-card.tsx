@@ -1,8 +1,7 @@
 "use client";
 
-import { useCustomer } from "autumn-js/react";
 
-import { Skeleton } from "@/components/ui/skeleton";
+import { useCustomer } from "@/lib/billing";
 import {
   formatFreeMessagesLeft,
   formatResetsIn,
@@ -11,28 +10,13 @@ import {
 import { PlanBadge } from "../plan-badge";
 import { UsageMeter } from "../usage-meter";
 import { SettingsCard } from "./settings-rows";
+import { MeterCardSkeleton } from "./usage/meter-card-skeleton";
 
 /* The user-menu usage block, re-cut for the roomier settings card. */
 export function UsageCard() {
-  const { customer, isLoading } = useCustomer();
+  const { customer } = useCustomer();
 
-  if (!customer && isLoading) {
-    return (
-      <SettingsCard>
-        <div className="p-4">
-          <div className="flex items-center justify-between">
-            <Skeleton className="h-3.5 w-14" />
-            <Skeleton className="h-3 w-10" />
-          </div>
-          <Skeleton className="mt-3 h-1.5 w-full rounded-full" />
-          <div className="mt-2 flex items-center justify-between">
-            <Skeleton className="h-2.5 w-24" />
-            <Skeleton className="h-2.5 w-10" />
-          </div>
-        </div>
-      </SettingsCard>
-    );
-  }
+  if (!customer) return <MeterCardSkeleton />;
 
   const usage = readUsageSummary(customer);
 
@@ -65,7 +49,7 @@ export function UsageCard() {
           </>
         ) : usage.unlimited ? (
           <p className="mt-1 text-[13px]/[18px] text-muted-foreground">
-            Unlimited messages. Go wild.
+            Unlimited
           </p>
         ) : (
           <>

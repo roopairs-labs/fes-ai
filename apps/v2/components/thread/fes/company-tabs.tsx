@@ -1,13 +1,17 @@
 import type { ComponentType } from "react";
 import type { FesToolOutput } from "@whirl/backend/convex/fes/schemas";
 
+import type { RequestPrefill } from "@/components/requests/request-service-form";
 import { BrandsTab } from "./company-tab-brands";
 import { CoverageTab, CredentialsTab, CompanyTab, OverviewTab } from "./company-tab-sections";
+import { isManufacturerListing } from "./fes-format";
 
 export type CompanyProfile = FesToolOutput<"get_company">;
 export type CompanyTabId = "overview" | "brands" | "coverage" | "credentials" | "company";
 export type CompanyTabProps = {
   profile: CompanyProfile;
+  /** Filled in on the Request service form. */
+  requestPrefill?: RequestPrefill;
   onNavigate: (tab: CompanyTabId) => void;
 };
 
@@ -25,7 +29,7 @@ export const COMPANY_TABS: {
   {
     id: "credentials",
     label: "Credentials",
-    count: (p) => p.memberships.length + p.credentials.length,
+    count: (p) => p.memberships.length + p.brands.filter(isManufacturerListing).length + p.credentials.length,
     Body: CredentialsTab,
   },
   { id: "company", label: "Company", Body: CompanyTab },

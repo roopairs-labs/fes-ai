@@ -1,3 +1,5 @@
+import { readTextCapped, ResponseTooLargeError } from "../inference/urlSafety";
+import { callOutbound, isTransientStatus, OutboundTimeoutError } from "../outbound/call";
 import { FES_TOOLS, type FesToolName, type FesToolOutput } from "./schemas";
 
 /* A small typed client for FES Directory's read-only MCP endpoint
@@ -5,11 +7,16 @@ import { FES_TOOLS, type FesToolName, type FesToolOutput } from "./schemas";
    `initialize` + `tools/call` with fetch. The answer is parsed with the tool's
    zod schema here, at the boundary; everything past this file trusts the type.
    Every failure becomes a FesDirectoryError with a fixed message a person can
-   read. Upstream wording never reaches that message: it goes to the model and
-   into the saved phase, so raw diagnostics stay in the server log instead. */
+   read. Upstream wording never reaches that message, which goes to the model
+   and into the saved phase. The directory's own errors are logged by code.
+   Every tool only reads, so a lookup that hits a passing fault is asked once
+   more, inside the same time limit. */
 
 const PROTOCOL_VERSION = "2025-06-18";
+/** For the whole lookup: the handshake, the answer and any second try. */
 const DEFAULT_TIMEOUT_MS = 10_000;
+/** The most of one answer we read, the same as for a connected app. */
+const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 
 export type FesErrorCode =
   | "not_configured"
@@ -19,12 +26,15 @@ export type FesErrorCode =
   | "unauthorized"
   | "server"
   | "tool"
+  | "not_found"
   | "bad_response";
 
 export class FesDirectoryError extends Error {
   constructor(
     readonly code: FesErrorCode,
     message: string,
+    /** A passing fault: the same lookup may well work a moment later. */
+    readonly transient = false,
   ) {
     super(message);
     this.name = "FesDirectoryError";
@@ -40,16 +50,21 @@ export type FesClientConfig = {
 };
 
 export type FesClient = {
+  /** Gets the handshake done ahead of a lookup that is on its way. A failure
+      here is no failure yet: the lookup tries again by itself. */
+  prepare(stop?: AbortSignal): void;
+  /** `stop` ends the lookup early: the signal of the reply waiting for it. */
   call<T extends FesToolName>(
     tool: T,
     args: Record<string, unknown>,
+    stop?: AbortSignal,
   ): Promise<FesToolOutput<T>>;
 };
 
 type RpcMessage = {
   id?: number | string;
   result?: unknown;
-  error?: { code?: number; message?: string };
+  error?: { code?: number };
 };
 
 /** Read the env once per call site. Returns null when FES isn't set up. */
@@ -92,61 +107,99 @@ export function createFesClient(config: FesClientConfig): FesClient {
     return response;
   };
 
+  /** Returns the session to name in later requests, if the server keeps one. */
+  const handshake = async (signal: AbortSignal): Promise<string | undefined> => {
+    const init = await post(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: { name: "fes-ai", version: "1.0.0" },
+        },
+      },
+      signal,
+    );
+    const sessionId = init.headers.get("mcp-session-id") ?? undefined;
+    const initMessage = await readRpcMessage(init, 1);
+    if (initMessage?.error) throw rpcError(initMessage.error);
+
+    /* Stateless servers ignore the ack; stateful ones need it. */
+    await post(
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      signal,
+      sessionId,
+    ).catch(() => {});
+    return sessionId;
+  };
+
+  /* One handshake serves every lookup of this client, so of one chat turn. A
+     lookup that fails drops it, and the next try starts from the beginning. */
+  let ready: Promise<string | undefined> | undefined;
+
+  const exchange = async <T extends FesToolName>(
+    tool: T,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<FesToolOutput<T>> => {
+    try {
+      const sessionId = await (ready ??= handshake(signal));
+      const response = await post(
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: tool, arguments: args },
+        },
+        signal,
+        sessionId,
+      );
+      const message = await readRpcMessage(response, 2);
+      if (!message) {
+        throw new FesDirectoryError(
+          "bad_response",
+          "FES Directory sent an empty answer.",
+        );
+      }
+      if (message.error) throw rpcError(message.error);
+      return parseToolResult(tool, message.result);
+    } catch (error) {
+      ready = undefined;
+      /* Reading a body can stall or drop after the headers arrived, and the
+         deadline aborts it too, so it fails the same way a fetch does. */
+      if (error instanceof FesDirectoryError) throw error;
+      if (error instanceof ResponseTooLargeError) {
+        throw new FesDirectoryError(
+          "bad_response",
+          "FES Directory's answer was too long to read. Try again shortly.",
+        );
+      }
+      throw transportError(error, signal);
+    }
+  };
+
   return {
-    async call(tool, args) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
+    prepare(stop) {
+      if (ready) return;
+      ready = callOutbound("FES Directory", handshake, { timeoutMs, signal: stop });
+      ready.catch(() => {});
+    },
+    async call(tool, args, stop) {
       try {
-        const init = await post(
+        return await callOutbound(
+          "FES Directory",
+          (signal) => exchange(tool, args, signal),
           {
-            jsonrpc: "2.0",
-            id: 1,
-            method: "initialize",
-            params: {
-              protocolVersion: PROTOCOL_VERSION,
-              capabilities: {},
-              clientInfo: { name: "fes-ai", version: "1.0.0" },
-            },
+            timeoutMs,
+            retryIf: (error) => error instanceof FesDirectoryError && error.transient,
+            signal: stop,
           },
-          controller.signal,
         );
-        const sessionId = init.headers.get("mcp-session-id") ?? undefined;
-        const initMessage = await readRpcMessage(init, 1);
-        if (initMessage?.error) throw rpcError(initMessage.error);
-
-        /* Stateless servers ignore the ack; stateful ones need it. */
-        await post(
-          { jsonrpc: "2.0", method: "notifications/initialized" },
-          controller.signal,
-          sessionId,
-        ).catch(() => {});
-
-        const response = await post(
-          {
-            jsonrpc: "2.0",
-            id: 2,
-            method: "tools/call",
-            params: { name: tool, arguments: args },
-          },
-          controller.signal,
-          sessionId,
-        );
-        const message = await readRpcMessage(response, 2);
-        if (!message) {
-          throw new FesDirectoryError(
-            "bad_response",
-            "FES Directory sent an empty answer.",
-          );
-        }
-        if (message.error) throw rpcError(message.error);
-        return parseToolResult(tool, message.result);
       } catch (error) {
-        /* Reading a body can stall or drop after the headers arrived, and the
-           deadline aborts it too, so it fails the same way a fetch does. */
-        if (error instanceof FesDirectoryError) throw error;
-        throw transportError(error, controller.signal);
-      } finally {
-        clearTimeout(timer);
+        if (error instanceof OutboundTimeoutError) throw timeoutError();
+        throw error;
       }
     },
   };
@@ -169,11 +222,9 @@ export function parseToolResult<T extends FesToolName>(
     .trim();
 
   if (record.isError) {
-    if (text) logDetail(`${tool} tool error`, text);
-    throw new FesDirectoryError(
-      "tool",
-      `FES Directory couldn't run ${tool} with those details.`,
-    );
+    const code = TOOL_ERROR_CODE.exec(text)?.[0];
+    logDetail(`${tool} tool error`, code);
+    throw toolError(tool, code);
   }
 
   let payload = record.structuredContent;
@@ -187,7 +238,7 @@ export function parseToolResult<T extends FesToolName>(
   if (payload === undefined) {
     throw new FesDirectoryError(
       "bad_response",
-      `FES Directory answered ${tool} without any data.`,
+      "FES Directory sent an empty answer.",
     );
   }
 
@@ -200,10 +251,31 @@ export function parseToolResult<T extends FesToolName>(
     );
     throw new FesDirectoryError(
       "bad_response",
-      `FES Directory's ${tool} answer didn't match the expected shape.`,
+      "FES Directory sent an answer this app can't read yet. Try again later.",
     );
   }
   return parsed.data as FesToolOutput<T>;
+}
+
+/* The directory opens a tool error with its code ("NOT_FOUND: No published
+   company has the slug …"). Only the code is used, here and in the log. */
+const TOOL_ERROR_CODE = /^[A-Z]+(?:_[A-Z]+)*(?=:|$)/;
+
+function toolError(tool: FesToolName, code: string | undefined): FesDirectoryError {
+  if (code !== "NOT_FOUND") {
+    return new FesDirectoryError("tool", "FES Directory couldn't look that up with those details.");
+  }
+  switch (tool) {
+    case "get_company":
+      return new FesDirectoryError("not_found", "No exact match for that company in FES Directory.");
+    case "get_brand":
+      return new FesDirectoryError("not_found", "No exact match for that brand in FES Directory.");
+    default:
+      return new FesDirectoryError(
+        "not_found",
+        "FES Directory couldn't find one of those details. Check the name, ZIP or place.",
+      );
+  }
 }
 
 /** One JSON-RPC message by id, from a JSON body or an SSE stream. */
@@ -211,7 +283,7 @@ async function readRpcMessage(
   response: Response,
   id: number,
 ): Promise<RpcMessage | null> {
-  const body = await response.text();
+  const body = await readTextCapped(response, MAX_ANSWER_BYTES);
   if (!body.trim()) return null;
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("text/event-stream")) {
@@ -241,18 +313,21 @@ async function readRpcMessage(
   return null;
 }
 
+function timeoutError(): FesDirectoryError {
+  return new FesDirectoryError(
+    "timeout",
+    "FES Directory took too long to answer. Try again in a moment.",
+  );
+}
+
 /** A failed fetch or body read: the deadline, or a dropped connection. */
 function transportError(error: unknown, signal: AbortSignal): FesDirectoryError {
-  if (signal.aborted) {
-    return new FesDirectoryError(
-      "timeout",
-      "FES Directory took too long to answer. Try again in a moment.",
-    );
-  }
+  if (signal.aborted) return timeoutError();
   logDetail("connection failed", errorText(error));
   return new FesDirectoryError(
     "unreachable",
     "Couldn't reach FES Directory. Try again in a moment.",
+    true,
   );
 }
 
@@ -278,11 +353,12 @@ function httpError(status: number): FesDirectoryError {
   return new FesDirectoryError(
     "server",
     `FES Directory had a problem (HTTP ${status}). Try again shortly.`,
+    isTransientStatus(status),
   );
 }
 
-function rpcError(error: { code?: number; message?: string }) {
-  logDetail(`rpc error ${error.code ?? "?"}`, error.message ?? "");
+function rpcError(error: { code?: number }) {
+  logDetail(`rpc error ${error.code ?? "?"}`);
   return error.code === -32602
     ? new FesDirectoryError(
         "tool",
@@ -294,9 +370,9 @@ function rpcError(error: { code?: number; message?: string }) {
       );
 }
 
-/** Upstream detail for the server log only, with URLs and tokens masked. */
-function logDetail(what: string, detail: string) {
-  console.warn(`[fes] ${what}: ${clip(redact(detail), 300)}`);
+/** For the server log only, with URLs and tokens in the detail masked. */
+function logDetail(what: string, detail?: string) {
+  console.warn(`[fes] ${what}${detail ? `: ${clip(redact(detail), 300)}` : ""}`);
 }
 
 function redact(text: string): string {

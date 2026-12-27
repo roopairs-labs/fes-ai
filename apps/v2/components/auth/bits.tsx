@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import {
   IconAlertCircleFilled,
   IconArrowRight,
@@ -27,13 +29,45 @@ export const stepMotion = {
   transformTemplate: pinRasterPath,
 };
 
-/* Flattens one Clerk call's failure into a showable sentence. */
+/* Flattens one Clerk call's failure into a showable sentence. Only an answer
+   from Clerk's servers is worded for people, the rest is for developers. */
 export function describeError(
-  error: { longMessage?: string; message?: string } | null | undefined,
+  error: { longMessage?: string; message?: string; code?: string } | null | undefined,
+  fallback = "Something went wrong. Try again.",
 ): string {
-  return (
-    error?.longMessage || error?.message || "Something went wrong. Try again."
-  );
+  /* On Wi-Fi with no internet the browser counts as online, and Clerk's own
+     words are an address and "Failed to fetch". */
+  if (error?.message?.startsWith("ClerkJS: Network error")) {
+    return "Couldn't connect. Check your connection and try again.";
+  }
+  /* After three failed checks Clerk tries no more until the page loads again. */
+  if (error?.code === "captcha_client_attempts_exceeded") {
+    return "Couldn't confirm you're not a bot. Reload the page and try again.";
+  }
+  const answer = error && isClerkAPIResponseError(error) ? error.message : "";
+  return error?.longMessage || answer || fallback;
+}
+
+/** Why a Clerk call didn't go through, or null when it did. With no
+ *  connection Clerk reports no error at all, so the browser is asked too. */
+export function failureOf(error: Parameters<typeof describeError>[0], fallback?: string): string | null {
+  if (navigator.onLine === false) return "You're offline. Check your connection and try again.";
+  return error ? describeError(error, fallback) : null;
+}
+
+function refusalCode(error: Error | null): string | undefined {
+  return error !== null && isClerkAPIResponseError(error) ? error.errors[0]?.code : undefined;
+}
+
+/** Whether Clerk refused an address because it already has an account. */
+export function isEmailTaken(error: Error | null): boolean {
+  return refusalCode(error) === "form_identifier_exists";
+}
+
+/** Whether they signed in from another tab. Clerk doesn't tell this one, so it
+ *  has to load again. */
+export function isSignedInAlready(error: Error | null): boolean {
+  return refusalCode(error) === "session_exists";
 }
 
 export function Spinner({ size = 16 }: { size?: number }) {
@@ -43,14 +77,19 @@ export function Spinner({ size = 16 }: { size?: number }) {
 export function StepTitle({
   title,
   subtitle,
+  subtitleId,
 }: {
   title: string;
   subtitle: string;
+  /** For the field this line explains to point at. */
+  subtitleId?: string;
 }) {
   return (
     <div className="mb-4 flex flex-col items-center gap-1 text-center">
       <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-      <p className="text-sm text-balance text-muted-foreground">{subtitle}</p>
+      <p id={subtitleId} className="text-sm text-balance wrap-anywhere text-muted-foreground">
+        {subtitle}
+      </p>
     </div>
   );
 }
@@ -89,6 +128,29 @@ export function SubtleAction({
   );
 }
 
+/* Sits under a code field. "Sending…" is there for screen readers too: Orca
+   skips a message that matches the last one it read, so without it a second
+   "Sent." would be silent. */
+export function ResendCode({ onSend }: { onSend: () => Promise<boolean> }) {
+  const [status, setStatus] = useState<"" | "Sending…" | "Sent.">("");
+
+  const handleClick = async () => {
+    if (status === "Sending…") return;
+    setStatus("Sending…");
+    setStatus((await onSend()) ? "Sent." : "");
+  };
+
+  return (
+    <div className="-mt-0.5 flex gap-1.5 self-start text-xs text-muted-foreground">
+      <SubtleAction onClick={handleClick}>Send a new code</SubtleAction>
+      <span role="status">{status}</span>
+    </div>
+  );
+}
+
+/* Shut with aria-disabled, not disabled: a disabled button drops the focus of
+   whoever just pressed it, and they land back at the top of the page when the
+   attempt fails. Every form here ignores a second submit while it's busy. */
 export function SubmitButton({
   busy,
   held,
@@ -104,11 +166,14 @@ export function SubmitButton({
   return (
     <SquishButton
       type="submit"
-      disabled={busy || held}
-      className="mt-1 h-10 w-full justify-center disabled:cursor-not-allowed disabled:opacity-70"
+      aria-disabled={busy || held}
+      className="mt-1 h-10 w-full justify-center aria-disabled:cursor-not-allowed aria-disabled:opacity-70"
     >
       {busy ? (
-        <Spinner />
+        <>
+          <Spinner />
+          <span className="sr-only">{children}</span>
+        </>
       ) : (
         <>
           <span>{children}</span>
@@ -192,24 +257,32 @@ export function Divider() {
   );
 }
 
+/* The alert region is always there and only its contents come and go: a screen
+   reader announces a change to a region it already knows. Out of the flow
+   while empty, so it doesn't add a gap to the form. */
 export function ErrorNote({ message }: { message: string | null }) {
   return (
-    <AnimatePresence initial={false}>
-      {message && (
-        <motion.div
-          initial={{ opacity: 0, y: -4, height: 0 }}
-          animate={{ opacity: 1, y: 0, height: "auto" }}
-          exit={{ opacity: 0, y: -4, height: 0 }}
-          transition={{ duration: 0.16 }}
-          className="overflow-hidden"
-        >
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 px-2.5 py-2 text-xs text-destructive ring-1 ring-destructive/20 dark:bg-destructive/15">
-            <IconAlertCircleFilled size={13} className="mt-px shrink-0" />
-            <span className="leading-snug">{message}</span>
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <div role="alert" className="empty:absolute">
+      <AnimatePresence initial={false}>
+        {message && (
+          <motion.div
+            initial={{ opacity: 0, y: -4, height: 0 }}
+            animate={{ opacity: 1, y: 0, height: "auto" }}
+            exit={{ opacity: 0, y: -4, height: 0 }}
+            transition={{ duration: 0.16 }}
+            className="overflow-hidden"
+          >
+            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 px-2.5 py-2 text-xs ring-1 ring-destructive/20 dark:bg-destructive/15">
+              <IconAlertCircleFilled
+                size={13}
+                className="mt-px shrink-0 text-destructive"
+              />
+              <span className="leading-snug">{message}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 

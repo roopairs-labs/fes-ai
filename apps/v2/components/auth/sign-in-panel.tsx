@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useSignIn } from "@clerk/nextjs";
+import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { IconMailFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
@@ -11,50 +12,84 @@ import {
   describeError,
   Divider,
   ErrorNote,
+  failureOf,
   GoogleButton,
+  isSignedInAlready,
+  ResendCode,
   StepTitle,
   stepMotion,
   SubmitButton,
   SubtleAction,
   SwitchHint,
 } from "./bits";
-import { useGoogleEnabled } from "./auth-strategies";
+import { useEmailCodeEnabled, useGoogleEnabled, usePasswordMinLength } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
 import { rememberReturnTo } from "./return-to";
 import { codeSubtitle, nextStep, resendCode, verifyCode, type CodeFactor } from "./second-factor";
 
-type Step = "start" | "verify-2fa" | "forgot-email" | "forgot-reset";
+type Step = "start" | "email-code" | "verify-2fa" | "forgot-email" | "forgot-reset";
 
 export function SignInPanel({
+  invitedEmail,
   onSwitch,
   onDone,
 }: {
+  /** From a team invite: the one address it works for, so it's filled in and
+   *  locked, as on the sign-up form. */
+  invitedEmail?: string;
   onSwitch: () => void;
   onDone: () => void;
 }) {
   const { signIn } = useSignIn();
   /* Google only when the Clerk instance has it on (production has it off). */
   const google = useGoogleEnabled();
+  const emailCode = useEmailCodeEnabled();
+  const minLength = usePasswordMinLength();
   const [step, setStep] = useState<Step>("start");
 
-  const [email, setEmail] = useState("");
+  const emailField = useRef<HTMLInputElement>(null);
+  const [email, setEmail] = useState(invitedEmail ?? "");
   const [password, setPassword] = useState("");
   const [factor, setFactor] = useState<CodeFactor>("totp");
   /* Device Trust: a new device confirms a delivered code before the
      session finishes (`needs_client_trust`). Same verify screen. */
   const [trust, setTrust] = useState(false);
-  const [resent, setResent] = useState(false);
   const [code, setCode] = useState("");
+  /* The password was right, but Clerk found it in a known leak and won't take
+     it until it's changed. */
+  const [leaked, setLeaked] = useState(false);
   const [resetCode, setResetCode] = useState("");
+  const [codeAccepted, setCodeAccepted] = useState(false);
   const [newPassword, setNewPassword] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hintId = useId();
+
+  /* Where Clerk sent the code. The email field can be changed while it's on
+     its way. */
+  const sentTo = signIn?.identifier ?? email;
 
   const goTo = (next: Step) => {
     setError(null);
     setStep(next);
+  };
+
+  /* For when Clerk has answered. Whoever pressed Back or "Forgot password?" in
+     the meantime stays where they went. */
+  const moveOn = (next: Step) => setStep((now) => (now === step ? next : now));
+
+  /* Whether Clerk took it. If not, the form says why. Someone who signed in
+     from another tab is let in by loading the page again. */
+  const accepted = async (error: unknown, fallback?: string) => {
+    if (isSignedInAlready(error as Error | null)) {
+      window.location.reload();
+      await new Promise(() => {});
+    }
+    const failure = failureOf(error as Parameters<typeof describeError>[0], fallback);
+    setError(failure);
+    return !failure;
   };
 
   /* A completed sign-in becomes the active session; the modal's owner
@@ -75,18 +110,40 @@ export function SignInPanel({
     setBusy(true);
 
     const { error } = await signIn.password({ identifier: email, password });
-    if (error) {
-      setError(describeError(error));
-      setBusy(false);
-      return;
+    if (error && isClerkAPIResponseError(error) && error.errors[0]?.code === "form_password_pwned") {
+      setLeaked(true);
+      moveOn("forgot-email");
+    } else if (await accepted(error)) {
+      await continueAfter("Couldn't finish signing in. Try again.");
     }
-
-    await continueAfter("Couldn't finish signing in. Try again.");
     setBusy(false);
   };
 
-  /* After a password or a reset: finish, or move to the code screen for a
-     second factor or a new device's trust code. */
+  const handleEmailCode = async () => {
+    if (!emailField.current?.reportValidity()) return;
+    if (!(await sendCode(() => signIn.emailCode.sendCode({ emailAddress: email })))) return;
+    setCode("");
+    moveOn("email-code");
+  };
+
+  /* Clerk takes a code once. When it did and only signing in failed, the next
+     try starts from there. */
+  const submitCode = (check: () => Promise<void>) => async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!signIn || busy) return;
+    setError(null);
+    setBusy(true);
+    await (signIn.status === "complete" ? finalize() : check());
+    setBusy(false);
+  };
+
+  const handleVerifyEmailCode = submitCode(async () => {
+    const { error } = await signIn.emailCode.verifyCode({ code });
+    if (await accepted(error)) await continueAfter("Couldn't finish signing in. Try again.");
+  });
+
+  /* After a password, an emailed code or a reset: finish, or move to the code
+     screen for a second factor or a new device's trust code. */
   const continueAfter = async (fallback: string) => {
     const next = await nextStep(signIn);
     if (next.kind === "complete") {
@@ -95,82 +152,58 @@ export function SignInPanel({
       setFactor(next.factor);
       setTrust(next.trust);
       setCode("");
-      setResent(false);
-      setStep("verify-2fa");
-      if (next.error) setError(describeError(next.error as Parameters<typeof describeError>[0]));
+      moveOn("verify-2fa");
+      await accepted(next.error);
     } else {
       setError(fallback);
     }
   };
 
-  const handleResend = async () => {
-    if (!signIn || busy) return;
+  /* Whether the code went out. With no sign-in to send one for, Clerk throws
+     instead of handing back an error. */
+  const sendCode = async (send: () => Promise<{ error: unknown }>) => {
+    if (!signIn || busy) return false;
     setError(null);
     setBusy(true);
-    const { error } = await resendCode(signIn, factor);
-    if (error) setError(describeError(error as Parameters<typeof describeError>[0]));
-    else setResent(true);
+    const { error } = await send().catch((error: unknown) => ({ error }));
+    const sent = await accepted(error, "Couldn't send a code. Try again.");
     setBusy(false);
+    return sent;
   };
 
-  const handleSecondFactor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!signIn || busy) return;
-    setError(null);
-    setBusy(true);
-
+  const handleSecondFactor = submitCode(async () => {
     const { error } = await verifyCode(signIn, factor, code);
-
-    if (error) {
-      setError(describeError(error as Parameters<typeof describeError>[0]));
-    } else if (signIn.status === "complete") {
-      await finalize();
-    } else {
-      setError("Couldn't verify the code. Try again.");
-    }
-    setBusy(false);
-  };
+    if (!(await accepted(error))) return;
+    if (signIn.status === "complete") await finalize();
+    else setError("Couldn't verify the code. Try again.");
+  });
 
   const handleForgotEmail = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!signIn || busy) return;
-    setError(null);
-    setBusy(true);
-
-    const created = await signIn.create({ identifier: email });
-    const { error } = created.error
-      ? created
-      : await signIn.resetPasswordEmailCode.sendCode();
-    if (error) {
-      setError(describeError(error));
-    } else {
-      setStep("forgot-reset");
-    }
-    setBusy(false);
-  };
-
-  const handleForgotReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!signIn || busy) return;
-    setError(null);
-    setBusy(true);
-
-    const verified = await signIn.resetPasswordEmailCode.verifyCode({
-      code: resetCode,
+    const sent = await sendCode(async () => {
+      const created = await signIn.create({ identifier: email });
+      return created.error ? created : await signIn.resetPasswordEmailCode.sendCode();
     });
-    const { error } = verified.error
-      ? verified
-      : await signIn.resetPasswordEmailCode.submitPassword({
-          password: newPassword,
-        });
-
-    if (error) {
-      setError(describeError(error));
-    } else {
-      await continueAfter("Couldn't reset the password. Try again.");
-    }
-    setBusy(false);
+    if (!sent) return;
+    setResetCode("");
+    setCodeAccepted(false);
+    moveOn("forgot-reset");
   };
+
+  const handleForgotReset = submitCode(async () => {
+    /* After Clerk refuses a password, only the next password goes to it. */
+    if (signIn.status !== "needs_new_password") {
+      const { error } = await signIn.resetPasswordEmailCode.verifyCode({ code: resetCode });
+      if (!(await accepted(error))) return;
+    }
+
+    const { error } = await signIn.resetPasswordEmailCode.submitPassword({
+      password: newPassword,
+      signOutOfOtherSessions: true,
+    });
+    if (await accepted(error)) await continueAfter("Couldn't reset the password. Try again.");
+    else setCodeAccepted(signIn.status === "needs_new_password");
+  });
 
   const handleGoogle = async () => {
     if (!signIn || busy) return;
@@ -185,11 +218,9 @@ export function SignInPanel({
       redirectUrl: "/sso-callback",
       redirectCallbackUrl: "/sso-callback",
     });
-    if (error) {
-      setError(describeError(error));
-      setBusy(false);
-      setRedirecting(false);
-    }
+    if (await accepted(error)) return;
+    setBusy(false);
+    setRedirecting(false);
   };
 
   return (
@@ -212,28 +243,39 @@ export function SignInPanel({
           )}
           <form onSubmit={handlePassword} className="flex flex-col gap-2.5">
             <IconField
+              ref={emailField}
               icon={IconMailFilled}
               type="email"
               autoComplete="email"
-              placeholder="Email"
+              label="Email"
               value={email}
               onChange={setEmail}
               required
-              autoFocus
+              readOnly={!!invitedEmail}
+              autoFocus={!invitedEmail}
             />
             <PasswordField
               autoComplete="current-password"
-              placeholder="Password"
+              label="Password"
               value={password}
               onChange={setPassword}
               required
+              autoFocus={!!invitedEmail}
             />
-            <SubtleAction
-              onClick={() => goTo("forgot-email")}
-              className="-mt-0.5 self-end"
-            >
-              Forgot password?
-            </SubtleAction>
+            <div className="-mt-0.5 flex">
+              {emailCode && (
+                <SubtleAction onClick={handleEmailCode}>Email me a code</SubtleAction>
+              )}
+              <SubtleAction
+                onClick={() => {
+                  setLeaked(false);
+                  goTo("forgot-email");
+                }}
+                className="ml-auto"
+              >
+                Forgot password?
+              </SubtleAction>
+            </div>
             <ErrorNote message={error} />
             <CaptchaSlot />
             <SubmitButton busy={busy && !redirecting} held={redirecting}>
@@ -248,25 +290,53 @@ export function SignInPanel({
         </motion.div>
       )}
 
+      {step === "email-code" && (
+        <motion.div key="email-code" {...stepMotion}>
+          <BackButton onClick={() => goTo("start")} />
+          <StepTitle
+            title="Check your email"
+            subtitle={`Enter the 6-digit code we sent to ${sentTo}.`}
+            subtitleId={hintId}
+          />
+          <form onSubmit={handleVerifyEmailCode} className="flex flex-col gap-2.5">
+            <CodeField
+              label="Code"
+              describedBy={hintId}
+              value={code}
+              onChange={setCode}
+              autoFocus
+              required
+            />
+            <ResendCode onSend={() => sendCode(() => signIn.emailCode.sendCode())} />
+            <ErrorNote message={error} />
+            <SubmitButton busy={busy}>Continue</SubmitButton>
+          </form>
+        </motion.div>
+      )}
+
       {step === "verify-2fa" && (
         <motion.div key="verify-2fa" {...stepMotion}>
           <BackButton onClick={() => goTo("start")} />
           <StepTitle
             title={trust ? "Confirm it's you" : "Two-factor authentication"}
-            subtitle={codeSubtitle(factor, trust, email)}
+            subtitle={codeSubtitle(factor, trust, sentTo)}
+            subtitleId={hintId}
           />
           <form onSubmit={handleSecondFactor} className="flex flex-col gap-2.5">
             <CodeField
+              /* A new field per kind of code, so choosing a backup code
+                 moves focus into it instead of losing it with the link. */
+              key={factor}
+              label={factor === "backup_code" ? "Backup code" : "Code"}
+              backup={factor === "backup_code"}
+              describedBy={hintId}
               value={code}
               onChange={setCode}
-              placeholder={factor === "backup_code" ? "Backup code" : "123456"}
               autoFocus
               required
             />
             {(factor === "email_code" || factor === "phone_code") && (
-              <SubtleAction onClick={handleResend} className="-mt-0.5 self-start">
-                {resent ? "Sent. Send another code" : "Send a new code"}
-              </SubtleAction>
+              <ResendCode onSend={() => sendCode(() => resendCode(signIn, factor))} />
             )}
             {!trust && factor !== "backup_code" && (
               <SubtleAction
@@ -290,17 +360,26 @@ export function SignInPanel({
           <BackButton onClick={() => goTo("start")} />
           <StepTitle
             title="Reset your password"
-            subtitle="Enter the email tied to your account and we'll send a code."
+            subtitle={
+              leaked
+                ? "Your password was found in an online data breach, so it can't be used anymore. We'll email you a code to set a new one."
+                : invitedEmail
+                  ? "We'll email you a code to set a new one."
+                  : "Enter the email tied to your account and we'll send a code."
+            }
+            subtitleId={hintId}
           />
           <form onSubmit={handleForgotEmail} className="flex flex-col gap-2.5">
             <IconField
               icon={IconMailFilled}
               type="email"
               autoComplete="email"
-              placeholder="Email"
+              label="Email"
+              describedBy={hintId}
               value={email}
               onChange={setEmail}
               required
+              readOnly={!!invitedEmail}
               autoFocus
             />
             <ErrorNote message={error} />
@@ -314,19 +393,37 @@ export function SignInPanel({
           <BackButton onClick={() => goTo("forgot-email")} />
           <StepTitle
             title="Set a new password"
-            subtitle={`Enter the code we sent to ${email} and pick a new password.`}
+            subtitle={
+              codeAccepted
+                ? "Your code worked. Pick a new password."
+                : `Enter the code we sent to ${sentTo} and pick a new password.`
+            }
+            subtitleId={hintId}
           />
           <form onSubmit={handleForgotReset} className="flex flex-col gap-2.5">
-            <CodeField
-              value={resetCode}
-              onChange={setResetCode}
-              placeholder="123456"
-              autoFocus
-              required
-            />
+            {!codeAccepted && (
+              <>
+                <CodeField
+                  label="Code"
+                  describedBy={hintId}
+                  value={resetCode}
+                  onChange={setResetCode}
+                  autoFocus
+                  required
+                />
+                <ResendCode
+                  onSend={() => sendCode(() => signIn.resetPasswordEmailCode.sendCode())}
+                />
+              </>
+            )}
             <PasswordField
+              /* A new field once the code field is gone, so focus moves here
+                 instead of going with it. */
+              key={codeAccepted ? "retry" : "first"}
+              autoFocus={codeAccepted}
               autoComplete="new-password"
-              placeholder="New password"
+              label="New password"
+              minLength={minLength}
               value={newPassword}
               onChange={setNewPassword}
               required

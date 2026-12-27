@@ -11,10 +11,13 @@ import {
   requireComposioClient,
   type ComposioClient,
 } from "./composioApi";
+import { isTransient, SIGN_IN_NOT_FINISHED, SIGN_IN_OVER, userFacing } from "./errors";
+import { takeOrRefuse } from "./quota";
 import { type CleanupItem, type ConnectConfig, type PinConfig } from "./rows";
 import { accessGateFor } from "../membership/accessGate";
 import { SERVER_LIMIT_MESSAGE } from "../mcpServers";
 import { action, membershipError } from "../membership/guard";
+import { refuseWhenTurnedOff } from "../workspaceModules";
 
 // Connect and disconnect. Connecting never waits for OAuth inside the action
 // (it can outlast the action time limit): it mints a hosted link and returns,
@@ -27,11 +30,7 @@ export const CALLBACK_PATH = "/composio/oauth/callback";
 /** Waits before each retry of a transient pinning failure. */
 export const PIN_RETRY_DELAYS_MS = [10_000, 60_000, 5 * 60_000];
 
-function isTransient(error: unknown): boolean {
-  if (error instanceof ComposioNotConfiguredError) return false;
-  const status = error instanceof ComposioApiError ? error.status : undefined;
-  return status === undefined || status === 408 || status === 409 || status === 429 || status >= 500;
-}
+const CONNECT_REFUSED = "This connection can't be set up right now. Ask your workspace admin for help.";
 
 /**
  * Give a connected row an execution session pinned to its committed account
@@ -112,6 +111,42 @@ export const pinSession = internalAction({
       mcpUrl: session.mcpUrl,
       userId: config.userId,
     });
+    return null;
+  },
+});
+
+/**
+ * Ask Composio who signed in, so Settings can say which account a connection
+ * uses (queued by rows.markConnected and rows.queueUnpinnedForUser, never
+ * called from a public route). It asks about all of them at once, so a slow
+ * Composio holds one background job for one request's time limit. The
+ * connections work the same without a name: a failed ask is only logged, and
+ * the next Settings visit asks again.
+ */
+export const nameAccounts = internalAction({
+  args: {
+    userId: v.string(),
+    accounts: v.array(v.object({ serverId: v.id("mcpServers"), connectedAccountId: v.string() })),
+  },
+  handler: async (ctx, { userId, accounts }): Promise<null> => {
+    if (!(await accessGateFor(ctx, userId).allowed())) return null;
+    await Promise.all(
+      accounts.map(async ({ serverId, connectedAccountId }) => {
+        try {
+          const account = await requireComposioClient().getConnectedAccount(connectedAccountId);
+          await ctx.runMutation(internal.connectors.rows.setAccountName, {
+            serverId,
+            connectedAccountId,
+            accountName: account.displayName ?? null,
+          });
+        } catch (error) {
+          console.warn(
+            `[connectors] couldn't read the account name for ${serverId}:`,
+            error instanceof Error ? error.message : error,
+          );
+        }
+      }),
+    );
     return null;
   },
 });
@@ -233,17 +268,21 @@ async function requireUserId(ctx: ActionCtx): Promise<string> {
   return identity.subject;
 }
 
-/** Composio errors reach the user as plain words, never as a stack. */
-function userFacing(error: unknown): ConvexError<string> {
-  if (error instanceof ComposioNotConfiguredError) {
-    return new ConvexError(error.message);
-  }
-  if (error instanceof ComposioApiError) return new ConvexError(error.message);
-  if (error instanceof ConvexError) return error;
-  return new ConvexError("Couldn't reach Composio. Try again in a moment.");
+/** What it takes to connect one of this person's own rows. */
+async function ownConnectConfig(
+  ctx: ActionCtx,
+  userId: string,
+  serverId: Id<"mcpServers">,
+): Promise<ConnectConfig> {
+  const config: ConnectConfig | null = await ctx.runQuery(
+    internal.connectors.rows.connectConfig,
+    { serverId, userId },
+  );
+  if (!config) throw new ConvexError("That connector isn't yours to connect.");
+  return config;
 }
 
-function newAttemptId(): string {
+export function newAttemptId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -262,18 +301,13 @@ function newAttemptId(): string {
  * account commits and flow.pinSession replaces it. No-auth toolkits need no
  * link and go live right away on a stored session (no account to pin).
  */
-export async function beginConnect(
+async function beginConnect(
   ctx: ActionCtx,
   client: ComposioClient,
   userId: string,
   serverId: Id<"mcpServers">,
+  config: ConnectConfig,
 ): Promise<{ redirectUrl: string | null }> {
-  const config: ConnectConfig | null = await ctx.runQuery(
-    internal.connectors.rows.connectConfig,
-    { serverId, userId },
-  );
-  if (!config) throw new ConvexError("That connector isn't yours to connect.");
-
   const siteUrl = process.env.CONVEX_SITE_URL;
   if (!siteUrl) throw new ConvexError("CONVEX_SITE_URL is not configured.");
 
@@ -389,6 +423,22 @@ export async function beginConnect(
   return { redirectUrl: link.redirectUrl };
 }
 
+/** beginConnect for a row the user already has, from Settings or the store. */
+export async function startConnect(
+  ctx: ActionCtx,
+  userId: string,
+  serverId: Id<"mcpServers">,
+): Promise<{ redirectUrl: string | null }> {
+  await refuseWhenTurnedOff(ctx, userId, "integrations");
+  const config = await ownConnectConfig(ctx, userId, serverId);
+  await takeOrRefuse(ctx, userId, "connect");
+  try {
+    return await beginConnect(ctx, requireComposioClient(), userId, serverId, config);
+  } catch (error) {
+    throw userFacing(error, CONNECT_REFUSED);
+  }
+}
+
 /** Settings > Connectors: connect a toolkit by slug. */
 export const connect = action({
   args: { toolkit: v.string() },
@@ -397,6 +447,7 @@ export const connect = action({
     args,
   ): Promise<{ serverId: Id<"mcpServers">; redirectUrl: string | null }> => {
     const userId = await requireUserId(ctx);
+    await refuseWhenTurnedOff(ctx, userId, "integrations");
     const toolkit = normalizeToolkitSlug(args.toolkit);
     if (!toolkit) throw new ConvexError("Pick a connector first.");
     // Refuse a new row past the per-user server cap before any Composio call
@@ -406,6 +457,7 @@ export const connect = action({
       toolkit,
     });
     if (!allowed) throw new ConvexError(SERVER_LIMIT_MESSAGE);
+    await takeOrRefuse(ctx, userId, "connect");
     try {
       const client = requireComposioClient();
       const cached: { name: string } | null = await ctx.runQuery(
@@ -421,10 +473,11 @@ export const connect = action({
         internal.connectors.rows.ensureConnectorRow,
         { userId, toolkit, name },
       );
-      const { redirectUrl } = await beginConnect(ctx, client, userId, serverId);
+      const config = await ownConnectConfig(ctx, userId, serverId);
+      const { redirectUrl } = await beginConnect(ctx, client, userId, serverId, config);
       return { serverId, redirectUrl };
     } catch (error) {
-      throw userFacing(error);
+      throw userFacing(error, CONNECT_REFUSED);
     }
   },
 });
@@ -432,19 +485,8 @@ export const connect = action({
 /** Reconnect or resume a row the user already has (Settings or store). */
 export const reconnect = action({
   args: { serverId: v.id("mcpServers") },
-  handler: async (ctx, args): Promise<{ redirectUrl: string | null }> => {
-    const userId = await requireUserId(ctx);
-    try {
-      return await beginConnect(
-        ctx,
-        requireComposioClient(),
-        userId,
-        args.serverId,
-      );
-    } catch (error) {
-      throw userFacing(error);
-    }
-  },
+  handler: async (ctx, args): Promise<{ redirectUrl: string | null }> =>
+    startConnect(ctx, await requireUserId(ctx), args.serverId),
 });
 
 /**
@@ -460,6 +502,13 @@ export const completeVerifiedAuth = action({
     if (!callbackVerifierEnabled()) {
       throw new ConvexError("Sign-in verification isn't turned on for connectors.");
     }
+    // With none waiting, the page was opened again or the app was disconnected
+    // meanwhile. Composio settles every link that comes back, so it is asked
+    // either way; only the count and the words differ.
+    const waiting: boolean = await ctx.runQuery(internal.connectors.rows.signInUnderWay, {
+      userId,
+    });
+    await takeOrRefuse(ctx, userId, waiting ? "finish" : "revisit");
     try {
       const client = requireComposioClient();
       // Re-checked right before the redeem, not just at the action's entry:
@@ -484,7 +533,9 @@ export const completeVerifiedAuth = action({
         connectedAccountId,
       });
       if (!match) {
-        throw new ConvexError("This sign-in doesn't match a connection you started.");
+        throw new ConvexError(
+          waiting ? "This sign-in doesn't match a connection you started." : SIGN_IN_OVER,
+        );
       }
       // If the seat ended during sign-in, markConnected spends the attempt,
       // queues cleanup of its account and fails the row closed in its own
@@ -511,7 +562,7 @@ export const completeVerifiedAuth = action({
       // markConnected itself.
       return { name: match.name };
     } catch (error) {
-      throw userFacing(error);
+      throw userFacing(error, waiting ? SIGN_IN_NOT_FINISHED : SIGN_IN_OVER);
     }
   },
 });

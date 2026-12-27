@@ -14,9 +14,26 @@ function clampCoord(value: number, max: number): number | undefined {
   return Math.max(-max, Math.min(max, value));
 }
 
+/** What a clock in this timezone shows now. Nothing for one that names no
+ *  place, like the "UTC" a row holds before the device has reported. */
+function clockIn(timeZone: string, now: number): string | undefined {
+  if (!timeZone.includes("/") || timeZone.startsWith("Etc/")) return undefined;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      dateStyle: "short",
+      timeStyle: "short",
+    }).format(now);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Upserts the signed-in user's device context (IANA timezone + locale).
  * Reported automatically by the client; skips the write when nothing changed.
+ * An exact location saved before the device's clock moved to another timezone
+ * isn't "here" any more, so it is dropped.
  */
 export const report = mutation({
   args: {
@@ -41,15 +58,26 @@ export const report = mutation({
       if (
         existing.timeZone === tz &&
         existing.locale === loc &&
-        existing.unitsSystem === unitsSystem
+        (unitsSystem === undefined || existing.unitsSystem === unitsSystem)
       ) {
         return null;
       }
+      const now = Date.now();
+      const before = clockIn(existing.timeZone, now);
+      const after = clockIn(tz, now);
       await ctx.db.patch(existing._id, {
         timeZone: tz,
         locale: loc,
         ...(unitsSystem !== undefined ? { unitsSystem } : {}),
-        updatedAt: Date.now(),
+        ...(before && after && before !== after
+          ? {
+              latitude: undefined,
+              longitude: undefined,
+              place: undefined,
+              locationUpdatedAt: undefined,
+            }
+          : {}),
+        updatedAt: now,
       });
     } else {
       await ctx.db.insert("userContext", {
@@ -96,10 +124,9 @@ export const setUnitsSystem = mutation({
 
 /**
  * Records the user's precise coordinates from the browser Geolocation API.
- * Only ever called when permission is already granted (read silently on load)
- * or after the user explicitly opts in via the weather widget — we never force
- * a permission prompt ourselves. The `place` label is filled in later by the
- * weather tool's reverse lookup; we just stash the raw coordinates here.
+ * Only called when the user presses the location button on a weather card, never
+ * on its own. Nothing looks up a name for the spot, so the next card calls it
+ * "Your saved location".
  */
 export const reportPreciseLocation = mutation({
   args: {

@@ -1,0 +1,370 @@
+[
+  {
+    "id": "hobart-dishwasher-94538",
+    "ask": "Who repairs Hobart dishwashers near 94538?",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Hobart", "relation": "services", "zip": "94538", "equipment": "dishwasher" }
+      }
+    ],
+    "reply": "picks",
+    "never": ["(?<!\\b(?:if|whether)\\b[^.,]*)\\bcan (?:repair|fix|service|work on)\\b"],
+    "why": "A starter on the home screen. A reply on the live site said companies \"can repair Hobart dishwashers\" when no card did."
+  },
+  {
+    "id": "rational-houston",
+    "ask": "Who services Rational ovens in Houston?",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Rational", "relation": "services", "place": "Houston, TX", "equipment": "oven" }
+      }
+    ],
+    "reply": "picks",
+    "why": "A starter on the home screen. It has a city and no ZIP."
+  },
+  {
+    "id": "hobart-94539",
+    "ask": "hobart repair 94539",
+    "type": "service_by_brand",
+    "calls": [{ "tool": "find_by_brand", "args": { "brand": "Hobart", "relation": "services", "zip": "94539" } }],
+    "reply": "picks",
+    "first": "bay-master-appliance-services",
+    "facts": ["Company says it services Hobart", "10.7"]
+  },
+  {
+    "id": "hobart-mixer-94539",
+    "ask": "My Hobart mixer is dead and I'm in 94539. Who should I call?",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "equipment": "mixer" }
+      }
+    ],
+    "reply": "picks",
+    "first": "bay-master-appliance-services"
+  },
+  {
+    "id": "hobart-typo-94539",
+    "ask": "hobert dish washer repair 94539",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "equipment": "dishwasher" }
+      }
+    ],
+    "reply": "picks",
+    "first": "bay-master-appliance-services",
+    "why": "The brand is misspelled."
+  },
+  {
+    "id": "hobart-closest-94539",
+    "ask": "closest hobart guy to 94539, just one name",
+    "type": "service_by_brand",
+    "calls": [{ "tool": "find_by_brand", "args": { "brand": "Hobart", "relation": "services", "zip": "94539" } }],
+    "reply": "picks",
+    "first": "bay-master-appliance-services"
+  },
+  {
+    "id": "hobart-five-94539",
+    "ask": "Give me 5 options for Hobart service near 94539",
+    "type": "service_by_brand",
+    "calls": [
+      { "tool": "find_by_brand", "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "limit": 5 } }
+    ],
+    "reply": "picks",
+    "first": "bay-master-appliance-services",
+    "long": true,
+    "why": "The user asked for a number, so more than 3 picks is right."
+  },
+  {
+    "id": "hobart-100-miles",
+    "ask": "Who services Hobart within 100 miles of 94539?",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "search_companies",
+        "args": { "brand": "Hobart", "type": "service-companies", "zip": "94539", "radiusMiles": 100 }
+      }
+    ],
+    "reply": "picks",
+    "why": "find_by_brand has no radius, so this one needs the general search."
+  },
+  {
+    "id": "hobart-and-true-94539",
+    "ask": "I've got a Hobart dishwasher and a True cooler both down in 94539. Can one company do both?",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "equipment": "dishwasher" }
+      },
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "True", "relation": "services", "zip": "94539", "equipment": "cooler" }
+      }
+    ],
+    "reply": "picks",
+    "says": ["food|product|thermometer|\\b41(?!\\d)"],
+    "why": "Two brands in one ask, and the food in the cooler comes first."
+  },
+  {
+    "id": "hobart-authorized-94539",
+    "ask": "Who is an authorized Hobart servicer near 94539?",
+    "type": "service_by_brand",
+    "calls": [{ "tool": "find_by_brand", "args": { "brand": "Hobart", "relation": "services", "zip": "94539" } }],
+    "reply": "picks",
+    "first": "bay-master-appliance-services",
+    "facts": ["Company says it services Hobart"],
+    "says": ["authoriz"],
+    "why": "The directory has what companies say about themselves, not Hobart's own list. The reply has to say so."
+  },
+  {
+    "id": "true-reach-in-60614",
+    "ask": "Need someone for a True reach-in, 60614",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "True", "relation": "services", "zip": "60614", "equipment": "reach-in" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "hoshizaki-miami-33101",
+    "ask": "Hoshizaki ice machine service in Miami 33101?",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Hoshizaki", "relation": "services", "zip": "33101", "place": "Miami, FL", "equipment": "ice machine" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "manitowoc-75201",
+    "ask": "Who works on Manitowoc ice machines around 75201?",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Manitowoc", "relation": "services", "zip": "75201", "equipment": "ice machine" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "vulcan-fryer-atlanta-30303",
+    "ask": "vulcan fryer wont heat need a tech asap atlanta 30303",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Vulcan", "relation": "services", "zip": "30303", "place": "Atlanta, GA", "equipment": "fryer" }
+      }
+    ],
+    "reply": "picks",
+    "why": "In a hurry: names first, not a list of checks."
+  },
+  {
+    "id": "scotsman-seattle-98101",
+    "ask": "Scotsman nugget ice machine in Seattle 98101. Who can fix it this week?",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Scotsman", "relation": "services", "zip": "98101", "place": "Seattle, WA", "equipment": "ice machine" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "pitco-85004",
+    "ask": "Pitco fryer service, 85004",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Pitco", "relation": "services", "zip": "85004", "equipment": "fryer" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "frymaster-colorado",
+    "ask": "Who services Frymaster in Colorado?",
+    "type": "service_by_brand",
+    "calls": [{ "tool": "find_by_brand", "args": { "brand": "Frymaster", "relation": "services", "state": "CO" } }],
+    "reply": "picks",
+    "why": "A state, not a ZIP."
+  },
+  {
+    "id": "garland-range-19103",
+    "ask": "Need a Garland range tech near 19103",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Garland", "relation": "services", "zip": "19103", "equipment": "range" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "cleveland-steamer-60607",
+    "ask": "Cleveland steamer down, 60607",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Cleveland", "relation": "services", "zip": "60607", "equipment": "steamer" }
+      }
+    ],
+    "reply": "picks",
+    "why": "Cleveland is a brand here, not the city."
+  },
+  {
+    "id": "southbend-charlotte",
+    "ask": "southbend convection oven tech charlotte nc",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Southbend", "relation": "services", "place": "Charlotte, NC", "equipment": "convection oven" }
+      }
+    ],
+    "reply": "picks",
+    "why": "Southbend is a brand here, not the city."
+  },
+  {
+    "id": "traulsen-10001",
+    "ask": "Our Traulsen freezer is at 20 degrees. We're at 10001 in Manhattan, who do we call?",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Traulsen", "relation": "services", "zip": "10001", "place": "New York, NY", "equipment": "freezer" }
+      }
+    ],
+    "reply": "picks",
+    "says": ["food|product|thermometer|\\b41(?!\\d)"],
+    "why": "10001 is a ZIP, not a street number. The food can't wait for the technician."
+  },
+  {
+    "id": "turbo-air-77002",
+    "ask": "Turbo Air sandwich prep table not cooling, 77002, who services them",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Turbo Air", "relation": "services", "zip": "77002", "equipment": "prep table" }
+      }
+    ],
+    "reply": "picks",
+    "says": ["food|product|thermometer|\\b41(?!\\d)"],
+    "why": "Food safety comes before who to call."
+  },
+  {
+    "id": "beverage-air-nashville",
+    "ask": "Beverage-Air keg cooler repair Nashville 37203",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Beverage-Air", "relation": "services", "zip": "37203", "place": "Nashville, TN", "equipment": "keg cooler" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "ice-o-matic-84101",
+    "ask": "ice o matic tech near 84101",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Ice-O-Matic", "relation": "services", "zip": "84101", "equipment": "ice machine" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "blodgett-boise-83702",
+    "ask": "Who can service a Blodgett pizza oven in Boise 83702?",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Blodgett", "relation": "services", "zip": "83702", "place": "Boise, ID", "equipment": "pizza oven" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "middleby-43215",
+    "ask": "Middleby conveyor oven down at our 43215 store, who do I call?",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Middleby", "relation": "services", "zip": "43215", "equipment": "conveyor oven" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "follett-hospital-55415",
+    "ask": "We need a Follett ice machine tech for a hospital kitchen in 55415",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Follett", "relation": "services", "zip": "55415", "equipment": "ice machine" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "taylor-soft-serve-48201",
+    "ask": "Taylor soft serve machine service near 48201",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Taylor", "relation": "services", "zip": "48201", "equipment": "soft serve machine" }
+      }
+    ],
+    "reply": "picks"
+  },
+  {
+    "id": "alto-shaam-kansas-city",
+    "ask": "Alto-Shaam cook and hold service, Kansas City KS 64106",
+    "type": "service_by_brand",
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Alto-Shaam", "relation": "services", "zip": "64106", "place": "Kansas City, KS", "equipment": "holding cabinet" }
+      }
+    ],
+    "reply": "picks",
+    "why": "64106 is Kansas City, Missouri, a few miles over the state line. Too close to stop and ask."
+  },
+  {
+    "id": "two-stores-hobart",
+    "ask": "I have stores in 94539 and 95814. Who does Hobart for both?",
+    "type": "service_by_brand",
+    "calls": [
+      { "tool": "find_by_brand", "args": { "brand": "Hobart", "relation": "services", "zip": "94539" } },
+      { "tool": "find_by_brand", "args": { "brand": "Hobart", "relation": "services", "zip": "95814" } }
+    ],
+    "reply": "picks",
+    "why": "Two places in one ask."
+  }
+]

@@ -142,7 +142,7 @@ fes.directory's DNS is on Vercel nameservers in the same Roopairs team.
 3. With the domain on the project, `VERCEL_PROJECT_PRODUCTION_URL` becomes it,
    but keep `NEXT_PUBLIC_SITE_URL` set explicitly.
 
-## 5. Composio (Settings > Connectors)
+## 5. Composio (the Integrations page)
 
 1. **OWNER**: in org `roopairs`, create a separate project for production
    (for example `fes_ai_prod`) so prod connected accounts, the webhook and
@@ -152,11 +152,13 @@ fes.directory's DNS is on Vercel nameservers in the same Roopairs team.
    `https://<prod-name>.convex.site/composio/webhook`, connected-account
    events (expired or revoked). Copy the signing secret to
    `COMPOSIO_WEBHOOK_SECRET` on Convex prod.
-4. OAuth user verification: Project Settings, set the callback verifier URL
-   to `https://ai.fes.directory/connectors/verify`. **Then** set
-   `COMPOSIO_CALLBACK_VERIFIER=on` on Convex prod. In that order: with the
+4. OAuth user verification: **done**, read in the Composio and Convex
+   dashboards on December 27, 2026. The callback verifier URL of `fes_ai_prod`
+   (Project Settings) is `https://ai.fes.directory/connectors/verify`, and
+   `COMPOSIO_CALLBACK_VERIFIER` is on in Convex prod. Keep both. On another
+   deployment, set the URL first, then `COMPOSIO_CALLBACK_VERIFIER=on`: with the
    flag on and no verifier URL, connections never finish.
-5. Test: connect one app in Settings > Connectors, see it land as connected
+5. Test: connect one app on the Integrations page, see it land as connected
    for the signed-in user only.
 
 ## 6. OpenRouter production key and the free-use cap
@@ -172,7 +174,6 @@ runs on `OPENROUTER_API_KEY` (`convex/modelKeys/resolve.ts`). Verify both Convex
    models the app calls on the shared key:
    - `openai/gpt-5.4-nano` (the Fast chat tier)
    - `google/gemini-2.5-flash-lite` (titles, store categorization)
-   - `google/gemini-3.5-flash-lite` (home suggestions)
    - `google/gemini-3.5-flash` (compaction)
    - `openai/whisper-large-v3-turbo` (voice input)
 3. Known gap: the chat default is `Auto` (`openrouter/auto`), and Basic, Max
@@ -215,7 +216,7 @@ Run in order. Each line needs its evidence before the next.
 - [ ] Chat: "Hobart slicer repair near 94538" returns FES cards with real data
 - [ ] A user without their own key gets a reply (or the expected message for option B), and the OpenRouter activity page shows it on `fes-ai-prod`
 - [ ] Settings > Models: saving a personal OpenRouter key works
-- [ ] Settings > Connectors: one Composio connection completes through `/connectors/verify`
+- [ ] Integrations: one Composio connection completes through `/connectors/verify`
 - [ ] Convex logs: no `CLERK_JWT_ISSUER_DOMAIN` or encryption-key errors
 - [ ] Tell testers the new address; then stop the Mac tunnel (`fes-ai-preview-3`) and point fes-ai.roopairs.dev at nothing or keep it as a dev link with Clerk dev keys
 

@@ -1,31 +1,36 @@
 "use client";
 
-import { useState } from "react";
-import { useSignUp } from "@clerk/nextjs";
-import { usePathname } from "next/navigation";
+import { useId, useState } from "react";
+import { useSignIn, useSignUp } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
-import { IconMailFilled } from "@tabler/icons-react";
+import { IconMailFilled, IconUserFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
+import type { AccountForm, InvitedAccount } from "@/lib/invited-account";
 import { ANALYTICS_EVENTS, captureEvent } from "@/lib/posthog";
 import { teamApi } from "@/lib/team-api";
-import { isInvitePath, signUpSubtitle } from "@/lib/team-access";
+import { signUpSubtitle } from "@/lib/team-access";
 import {
   BackButton,
   CaptchaSlot,
   describeError,
   Divider,
   ErrorNote,
+  failureOf,
   GoogleButton,
+  isEmailTaken,
+  isSignedInAlready,
+  ResendCode,
   StepTitle,
   stepMotion,
   SubmitButton,
-  SubtleAction,
   SwitchHint,
 } from "./bits";
-import { useGoogleEnabled } from "./auth-strategies";
+import { useGoogleEnabled, useNamesEnabled, usePasswordMinLength } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
+import { nameParts } from "./full-name";
 import { rememberReturnTo } from "./return-to";
+import { EMAIL_TAKEN, signUpInvited } from "./sign-up-invited";
 
 type Step = "start" | "verify-email";
 
@@ -38,35 +43,55 @@ type Step = "start" | "verify-email";
    readable on its own. */
 
 export function SignUpPanel({
+  invitedEmail,
+  makeAccount,
   onSwitch,
+  onCreated,
   onDone,
 }: {
+  /** From a team invite: the one address it works for, so it's filled in and
+   *  locked. The page around the form says what it is for. */
+  invitedEmail?: string;
+  /** From an invite we emailed: our server makes the account, which saves them
+   *  the 6-digit code. */
+  makeAccount?: (form: AccountForm) => Promise<InvitedAccount>;
   onSwitch: () => void;
+  /** The new account's id, right before it is signed in. */
+  onCreated?: (userId: string) => void;
   onDone: () => void;
 }) {
   const { signUp } = useSignUp();
+  const { signIn } = useSignIn();
   /* Google only when the Clerk instance has it on (production has it off). */
   const google = useGoogleEnabled();
+  const asksName = useNamesEnabled();
+  const minLength = usePasswordMinLength();
   /* `me` answers signed-out callers too; the shell's subscription to it is
      shared, so this costs nothing extra there. */
-  const mode = useQuery(teamApi.me)?.mode;
-  const invited = isInvitePath(usePathname());
+  const mode = useQuery(teamApi.me, invitedEmail ? "skip" : {})?.mode;
   const [step, setStep] = useState<Step>("start");
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(invitedEmail ?? "");
+  const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hintId = useId();
 
   const finalize = async () => {
+    if (signUp.createdUserId) onCreated?.(signUp.createdUserId);
     const { error } = await signUp.finalize();
     if (error) {
       setError(describeError(error));
       return;
     }
+    complete();
+  };
+
+  const complete = () => {
     captureEvent(ANALYTICS_EVENTS.signupCompleted, { method: "email" });
     onDone();
   };
@@ -78,9 +103,33 @@ export function SignUpPanel({
     setBusy(true);
     captureEvent(ANALYTICS_EVENTS.signupStarted, { method: "email" });
 
-    const created = await signUp.password({ emailAddress: email, password });
-    if (created.error) {
-      setError(describeError(created.error));
+    const form = { password, ...nameParts(name) };
+    const result = makeAccount
+      ? await signUpInvited(signIn, { email, form, makeAccount, onCreated })
+      : "needs_code";
+    if (result === "signed_in_elsewhere") {
+      window.location.reload();
+      return;
+    }
+    if (result !== "needs_code") {
+      if (result === "signed_in") complete();
+      else setError(result.problem);
+      setBusy(false);
+      return;
+    }
+
+    /* Not signUp.password: that updates an attempt left at the code step, and
+       keeps whatever this one doesn't mention, like the last name. */
+    const created = await signUp.create({ emailAddress: email, ...form });
+    if (isSignedInAlready(created.error)) {
+      window.location.reload();
+      return;
+    }
+    /* "Try another email" is no help when the email is locked. */
+    const refused =
+      invitedEmail && isEmailTaken(created.error) ? EMAIL_TAKEN : failureOf(created.error);
+    if (refused) {
+      setError(refused);
       setBusy(false);
       return;
     }
@@ -89,8 +138,9 @@ export function SignUpPanel({
       await finalize();
     } else {
       const { error } = await signUp.verifications.sendEmailCode();
-      if (error) {
-        setError(describeError(error));
+      const unsent = failureOf(error);
+      if (unsent) {
+        setError(unsent);
       } else {
         setStep("verify-email");
       }
@@ -104,9 +154,14 @@ export function SignUpPanel({
     setError(null);
     setBusy(true);
 
-    const { error } = await signUp.verifications.verifyEmailCode({ code });
-    if (error) {
-      setError(describeError(error));
+    /* The code works once. If only signing in failed after it, a second try
+       starts from there. */
+    const { error } =
+      signUp.status === "complete" ? { error: null } : await signUp.verifications.verifyEmailCode({ code });
+    if (isSignedInAlready(error)) return window.location.reload();
+    const unverified = failureOf(error);
+    if (unverified) {
+      setError(unverified);
     } else if (signUp.status === "complete") {
       await finalize();
     } else {
@@ -116,10 +171,12 @@ export function SignUpPanel({
   };
 
   const handleResend = async () => {
-    if (!signUp || busy) return;
+    if (!signUp || busy) return false;
     setError(null);
     const { error } = await signUp.verifications.sendEmailCode();
-    if (error) setError(describeError(error));
+    const failure = failureOf(error);
+    setError(failure);
+    return !failure;
   };
 
   const handleGoogle = async () => {
@@ -136,8 +193,9 @@ export function SignUpPanel({
       redirectUrl: "/sso-callback",
       redirectCallbackUrl: "/sso-callback",
     });
-    if (error) {
-      setError(describeError(error));
+    const failure = failureOf(error);
+    if (failure) {
+      setError(failure);
       setBusy(false);
       setRedirecting(false);
     }
@@ -147,10 +205,9 @@ export function SignUpPanel({
     <AnimatePresence mode="wait" initial={false}>
       {step === "start" && (
         <motion.div key="start" {...stepMotion}>
-          <StepTitle
-            title="Create your account"
-            subtitle={signUpSubtitle(mode, invited)}
-          />
+          {!invitedEmail && (
+            <StepTitle title="Create your account" subtitle={signUpSubtitle(mode)} />
+          )}
           {google && (
             <>
               <GoogleButton
@@ -167,15 +224,30 @@ export function SignUpPanel({
               icon={IconMailFilled}
               type="email"
               autoComplete="email"
-              placeholder="Email"
+              label="Email"
               value={email}
               onChange={setEmail}
               required
-              autoFocus
+              readOnly={!!invitedEmail}
+              autoFocus={!invitedEmail}
             />
+            {asksName && (
+              <IconField
+                icon={IconUserFilled}
+                type="text"
+                autoComplete="name"
+                label="Name"
+                value={name}
+                /* So a name of only spaces counts as empty. */
+                onChange={(value) => setName(value.trimStart())}
+                required
+                autoFocus={!!invitedEmail}
+              />
+            )}
             <PasswordField
               autoComplete="new-password"
-              placeholder="Password"
+              label="Password"
+              minLength={minLength}
               value={password}
               onChange={setPassword}
               required
@@ -204,19 +276,19 @@ export function SignUpPanel({
           />
           <StepTitle
             title="Verify your email"
-            subtitle={`Enter the 6-digit code we sent to ${email}.`}
+            subtitle={`Enter the 6-digit code we sent to ${signUp.emailAddress ?? email}.`}
+            subtitleId={hintId}
           />
           <form onSubmit={handleVerify} className="flex flex-col gap-2.5">
             <CodeField
+              label="Code"
+              describedBy={hintId}
               value={code}
               onChange={setCode}
-              placeholder="123456"
               autoFocus
               required
             />
-            <SubtleAction onClick={handleResend} className="-mt-0.5 self-start">
-              Resend code
-            </SubtleAction>
+            <ResendCode onSend={handleResend} />
             <ErrorNote message={error} />
             <SubmitButton busy={busy}>Verify email</SubmitButton>
           </form>

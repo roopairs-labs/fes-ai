@@ -1,6 +1,6 @@
 "use client";
 
-import { MODULE_COPY, MODULE_KEYS, type ModuleKey } from "@/lib/module-preferences";
+import { MODULE_KEYS, moduleLabels, MODULES, type ModuleKey } from "@/lib/module-preferences";
 import { MODULE_ICONS } from "../module-setup/module-option";
 import { SettingsCard } from "../settings/settings-rows";
 import { ToggleSwitch } from "../toggle-switch";
@@ -8,7 +8,7 @@ import { Spinner } from "../ui/spinner";
 import { CHANGED_TEXT, isSaving, shownAccess, type MemberAccessView, type ModuleSaves } from "./member-access-model";
 
 /* The Access dialog's body, presentational so tests render it directly.
-   Each switch saves on its own; the other one stays usable meanwhile. */
+   Each switch saves on its own; the others stay usable meanwhile. */
 
 export function MemberAccessPanel({
   name,
@@ -36,7 +36,7 @@ export function MemberAccessPanel({
       <SettingsCard>
         {MODULE_KEYS.map((module) => {
           const ModuleIcon = MODULE_ICONS[module];
-          const { label, description } = MODULE_COPY[module];
+          const { label, description } = MODULES[module];
           const saving = isSaving(saves, module);
           const save = saves[module];
           return (
@@ -68,8 +68,8 @@ export function MemberAccessPanel({
         })}
       </SettingsCard>
       <p className="text-[12px]/[17px] text-muted-foreground [overflow-wrap:anywhere]">
-        This sets what {name} may use. What shows in their own sidebar is still their choice. Making them an
-        admin allows both, and switching back to Member brings these settings back.
+        This sets what {name} may use. What shows in their own menu is still their choice. Making them an
+        admin allows all of these, and switching back to Member brings these settings back.
       </p>
     </div>
   );
@@ -104,6 +104,6 @@ function noticeText(name: string, view: Exclude<MemberAccessView, { kind: "loadi
     case "fixed":
       return view.role === "member"
         ? CHANGED_TEXT
-        : `${name} is now ${view.role === "owner" ? "an owner" : "an admin"}, so they can use Orders and Requests. Admins and owners always can.`;
+        : `${name} is now ${view.role === "owner" ? "an owner" : "an admin"}, so they can use ${moduleLabels(MODULE_KEYS)}. Admins and owners always can.`;
   }
 }

@@ -1,5 +1,7 @@
+import { PersistentTextStreaming, type StreamId } from "@convex-dev/persistent-text-streaming";
 import { ConvexError, v } from "convex/values";
 
+import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
@@ -55,6 +57,12 @@ export const LOCKED_THREAD_TITLE = "Locked chat";
 /** Statuses that mean a turn is still writing into the thread. */
 const LIVE_STATUSES = new Set(["thinking", "searching", "streaming"]);
 
+/** Whether any reply in a transcript is still being written. Any of them can
+ *  be, not only the newest: an older reply can be retried. */
+function isAnyReplyLive(messages: any[]): boolean {
+  return messages.some((message) => LIVE_STATUSES.has(message.status));
+}
+
 /** Stable code the client retries on: its read of the transcript is stale. */
 export const TRANSCRIPT_CHANGED = "TRANSCRIPT_CHANGED";
 
@@ -100,6 +108,7 @@ async function reopenReply(
   await ctx.db.patch(reply._id, {
     content: "",
     sealed: undefined,
+    fromSharedChat: undefined,
     status: reply.thinking ? "thinking" : "streaming",
     phases: [],
     usageCost: 0,
@@ -108,6 +117,8 @@ async function reopenReply(
     // Always replaced: any earlier attempt is over. (Undefined only on a
     // row that already had none.)
     lockedAttemptId: attemptId,
+    // The new answer starts over, so this reply lets go of the old one's stream.
+    streamId: undefined,
   });
   await ctx.db.patch(threadId, { updatedAt: now });
 }
@@ -138,6 +149,19 @@ export async function bumpIfLocked(ctx: any, threadId: string) {
  *  (another tab edited, retried or sent). Nothing is written. */
 export const LOCKED_CHAT_CHANGED =
   "This chat changed in another tab. Reload to continue.";
+
+/** What a tab is told when its key is for an earlier lock on this chat. */
+export const LOCKED_AGAIN = "This chat was locked again. Unlock it first.";
+
+/** Refuse a tab whose key doesn't open this lock. What it sealed could never
+ *  be read. The salt names the lock: a new password keeps it, a new lock has
+ *  its own. A tab from before `lockId` sends none, and goes on as before. */
+function assertOpens(lock: { salt: string }, lockId: string | undefined) {
+  if (lockId !== undefined && lockId !== lock.salt) throw new ConvexError(LOCKED_AGAIN);
+}
+
+/** What a failed reply says when its tab sent no reason. */
+const LOCKED_REPLY_FAILED = "This reply did not complete.";
 
 function newAttemptId(): string {
   return crypto.randomUUID();
@@ -301,19 +325,29 @@ export const lockThread = mutationGeneric({
       );
     }
 
+    const preScrub = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .collect();
+
     // A turn still writing would land plaintext on a row this mutation has
     // already sealed, straight past the lock. Checked before anything is
     // touched, so a refusal costs the thread nothing.
-    const live = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_role", (q: any) =>
-        q.eq("threadId", threadId).eq("role", "assistant"),
-      )
-      .order("desc")
-      .first();
-    if (live && LIVE_STATUSES.has(live.status)) {
+    if (isAnyReplyLive(preScrub)) {
       throw new ConvexError(
         "Wait for the reply to complete. Then lock this chat.",
+      );
+    }
+
+    // A queued message is plain text the server sends later, and it can't
+    // send into a locked chat. It is the owner's to send or remove first.
+    const queued = await ctx.db
+      .query("queuedMessages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .first();
+    if (queued) {
+      throw new ConvexError(
+        "Wait for your queued messages to send, or remove them. Then lock this chat.",
       );
     }
 
@@ -328,14 +362,11 @@ export const lockThread = mutationGeneric({
        that are to delete what it couldn't seal or to stop. Deleting is
        silent data loss to save the user one retry, so: stop. Checked
        before the scrub, so a refusal leaves the thread untouched. */
-    const preScrub = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .collect();
     assertTranscriptCovered(preScrub, bodies, "lock");
 
     const messages = await scrubUnsealable(ctx, threadId);
 
+    const streamIds: string[] = [];
     for (const message of messages) {
       const sealed = sealedBodies.get(message._id);
       if (sealed === undefined) continue;
@@ -344,8 +375,14 @@ export const lockThread = mutationGeneric({
         sealed: true,
         attachments: undefined,
         phases: message.role === "assistant" ? [] : undefined,
+        streamId: undefined,
         updatedAt: now,
       });
+      if (message.streamId) streamIds.push(message.streamId);
+    }
+    // Scheduled with the sealed rows, so it runs only once they are saved.
+    if (streamIds.length > 0) {
+      await ctx.scheduler.runAfter(0, internal.lockedThreads.deleteReplyStreams, { streamIds });
     }
 
     await ctx.db.patch(threadId, {
@@ -354,8 +391,10 @@ export const lockThread = mutationGeneric({
       // The row still has to be drawable without the key.
       title: LOCKED_THREAD_TITLE,
       titleStatus: "ready",
-      // A public link would outlive the lock entirely.
+      // A public link or an audience would outlive the lock entirely.
       shareId: undefined,
+      audience: undefined,
+      teamId: undefined,
       // The summary is a plaintext retelling of the conversation.
       compactionBoundary: undefined,
       compactionMarkers: undefined,
@@ -370,6 +409,31 @@ export const lockThread = mutationGeneric({
     await deleteApprovalsForThread(ctx, threadId);
     await bumpTranscriptRevision(ctx, threadId, thread);
 
+    return null;
+  },
+});
+
+const persistentTextStreaming = new PersistentTextStreaming(components.persistentTextStreaming);
+
+/** Deleting a stream schedules one function, and a mutation may schedule 1,000. */
+const STREAMS_PER_RUN = 500;
+
+/** The streams of the replies a lock just sealed. */
+export const deleteReplyStreams = internalMutation({
+  args: { streamIds: v.array(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { streamIds }) => {
+    for (const streamId of streamIds.slice(0, STREAMS_PER_RUN)) {
+      try {
+        await persistentTextStreaming.deleteStream(ctx, streamId as StreamId);
+      } catch {
+        // Already gone. The rest still go.
+      }
+    }
+    const rest = streamIds.slice(STREAMS_PER_RUN);
+    if (rest.length > 0) {
+      await ctx.scheduler.runAfter(0, internal.lockedThreads.deleteReplyStreams, { streamIds: rest });
+    }
     return null;
   },
 });
@@ -413,16 +477,14 @@ export const removeLock = mutationGeneric({
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) return null;
 
+    const current = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .collect();
+
     // A locked turn still writing would land ciphertext on a thread this
     // mutation has just opened.
-    const live = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_role", (q: any) =>
-        q.eq("threadId", threadId).eq("role", "assistant"),
-      )
-      .order("desc")
-      .first();
-    if (live && LIVE_STATUSES.has(live.status)) {
+    if (isAnyReplyLive(current)) {
       throw new ConvexError(
         "Wait for the reply to complete. Then remove the lock.",
       );
@@ -431,10 +493,6 @@ export const removeLock = mutationGeneric({
     // Same all-or-nothing rule as lockThread: a row the client never opened
     // would stay sealed with no lock left to open it, and a row edited after
     // the client read it would be overwritten with stale text.
-    const current = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .collect();
     assertTranscriptCovered(current, bodies, "unlock");
 
     const now = Date.now();
@@ -464,10 +522,16 @@ export const removeLock = mutationGeneric({
  * keeps working.
  */
 export const setLockEnvelope = mutationGeneric({
-  args: { threadId: v.id("threads"), lock: threadLockValidator },
-  handler: async (ctx, { threadId, lock }) => {
+  args: {
+    threadId: v.id("threads"),
+    lock: threadLockValidator,
+    /** The lock this tab's key opens (assertOpens), here and below. */
+    lockId: v.optional(v.string()),
+  },
+  handler: async (ctx, { threadId, lock, lockId }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
+    assertOpens(thread.lock, lockId);
     await ctx.db.patch(threadId, { lock });
     return null;
   },
@@ -475,10 +539,11 @@ export const setLockEnvelope = mutationGeneric({
 
 /** Rename a locked thread. The name is sealed like everything else. */
 export const setLockedTitle = mutationGeneric({
-  args: { threadId: v.id("threads"), lockedTitle: v.string() },
-  handler: async (ctx, { threadId, lockedTitle }) => {
+  args: { threadId: v.id("threads"), lockedTitle: v.string(), lockId: v.optional(v.string()) },
+  handler: async (ctx, { threadId, lockedTitle, lockId }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
+    assertOpens(thread.lock, lockId);
     await ctx.db.patch(threadId, { lockedTitle });
     return null;
   },
@@ -503,13 +568,15 @@ export const sendLockedMessage = mutationGeneric({
      *  A tab from before attempt ids omits it, and its row stays a legacy
      *  row (no id), so its turn and seal work exactly as they did. */
     attempts: v.optional(v.boolean()),
+    lockId: v.optional(v.string()),
   },
   handler: async (
     ctx,
-    { threadId, content, model, thinking, lockedTitle, attempts },
+    { threadId, content, model, thinking, lockedTitle, attempts, lockId },
   ) => {
     const { thread, userId } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
+    assertOpens(thread.lock, lockId);
     assertSealedFits(content);
 
     const now = Date.now();
@@ -564,14 +631,16 @@ export const finishLockedTurn = mutationGeneric({
   args: {
     threadId: v.id("threads"),
     assistantId: v.id("messages"),
-    /** The reply, sealed. Empty means nothing was generated. */
+    /** The reply, sealed, or the reason it failed, sealed too. Empty means
+     *  there is neither. */
     content: v.string(),
     status: v.union(
       v.literal("complete"),
       v.literal("stopped"),
       v.literal("error"),
     ),
-    /** Plain text, ours not the model's — an error we wrote ourselves. */
+    /** Accepted from older tabs and never stored: a reason is kept only
+     *  sealed, in `content`. */
     errorMessage: v.optional(v.string()),
     outputTokens: v.optional(v.number()),
     durationMs: v.optional(v.number()),
@@ -586,7 +655,6 @@ export const finishLockedTurn = mutationGeneric({
       assistantId,
       content,
       status,
-      errorMessage,
       outputTokens,
       durationMs,
       attemptId,
@@ -611,15 +679,13 @@ export const finishLockedTurn = mutationGeneric({
     assertSealedFits(content);
 
     const now = Date.now();
-    const failed = status === "error";
+    const sealed = content.length > 0;
     await ctx.db.patch(assistantId, {
-      // An error message is our own copy, so it rides in the clear and the
-      // client renders it verbatim (nothing sealed to open).
-      content: failed ? (errorMessage ?? "This reply did not complete.") : content,
+      content: status === "error" && !sealed ? LOCKED_REPLY_FAILED : content,
       // Only a body that actually holds ciphertext is flagged sealed — a
       // stopped turn that produced nothing has an empty one, and claiming
       // otherwise would send the client looking for an envelope.
-      sealed: !failed && content.length > 0 ? true : undefined,
+      sealed: sealed ? true : undefined,
       status,
       updatedAt: now,
       heartbeatAt: undefined,
@@ -653,6 +719,7 @@ export const editLockedMessage = mutationGeneric({
     promptUpdatedAt: v.optional(v.number()),
     replyId: v.optional(v.union(v.id("messages"), v.null())),
     replyUpdatedAt: v.optional(v.number()),
+    lockId: v.optional(v.string()),
   },
   /* Saving the edit and reopening the reply the tab saw after it happen in
      this one transaction, so no other tab can slip in between, and a reply
@@ -669,10 +736,12 @@ export const editLockedMessage = mutationGeneric({
       promptUpdatedAt,
       replyId,
       replyUpdatedAt,
+      lockId,
     },
   ) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
+    assertOpens(thread.lock, lockId);
     const message = await ctx.db.get(messageId);
     if (!message || message.threadId !== threadId || message.role !== "user") {
       throw new Error("Message not found");
@@ -697,7 +766,7 @@ export const editLockedMessage = mutationGeneric({
     // The whole row as it will be saved, held to the send limit if it grows.
     const tooBig = editedRowProblem(message, { ...message, content, sealed: true, updatedAt: now });
     if (tooBig) throw new ConvexError(tooBig);
-    await ctx.db.patch(messageId, { content, sealed: true, updatedAt: now });
+    await ctx.db.patch(messageId, { content, sealed: true, fromSharedChat: undefined, updatedAt: now });
     if (!reply) {
       await ctx.db.patch(threadId, { updatedAt: now });
       const revision = await bumpTranscriptRevision(ctx, threadId, thread);
@@ -728,10 +797,12 @@ export const resetLockedTurn = mutationGeneric({
      *  sent, retried or rolled back), the retry would answer text the tab
      *  doesn't have, so it is refused and nothing is written. */
     transcriptRevision: v.optional(v.number()),
+    lockId: v.optional(v.string()),
   },
-  handler: async (ctx, { threadId, assistantId, attempts, transcriptRevision }) => {
+  handler: async (ctx, { threadId, assistantId, attempts, transcriptRevision, lockId }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
+    assertOpens(thread.lock, lockId);
     const message = await ctx.db.get(assistantId);
     if (
       !message ||
@@ -888,8 +959,8 @@ export const beat = internalMutation({
 
 /**
  * Settle a locked turn that failed before the tab could seal anything —
- * a gate rejection, a provider error, a missing key, ended access. Written
- * in the clear because it's our copy, not the conversation.
+ * a gate rejection, a missing key, ended access. Written in the clear
+ * because it's our copy, not the conversation.
  *
  * Only onto the same live attempt (lockedAttemptId) in a thread that is
  * still locked. A row

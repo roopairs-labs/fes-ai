@@ -1,26 +1,72 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ConvexError } from "convex/values";
-import { useClerk, useUser } from "@clerk/nextjs";
-import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useUser } from "@clerk/nextjs";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
-import { inviteState, inviteStateForAcceptError, type InvitePreview, type InviteState } from "@/lib/team-access";
+import { AuthPanels, type AuthMode } from "@/components/auth/auth-panels";
+import { useOfflineHint } from "@/lib/connection-hint";
+import { makeInvitedAccount } from "@/lib/invited-account";
+import {
+  inviteState,
+  inviteStateForAcceptError,
+  teamErrorText,
+  type InvitePreview,
+  type InviteState,
+} from "@/lib/team-access";
 import { teamApi } from "@/lib/team-api";
+import { SignOutContext } from "@/lib/team-context";
 import { InviteCard } from "./invite-card";
 
-/** /invite/<token>: preview, sign in if needed, then an explicit Accept.
- *  The server checks the token, expiry and the verified email again. */
+/** How long an answer may take before the page says it is slow. */
+const SLOW_MS = 8_000;
+
+/** /invite/<token>. Someone new makes their account here and goes straight
+ *  into the workspace; someone with an account signs in and accepts. The
+ *  server checks the token, the expiry and the confirmed email again. */
 export function InviteAccept({ token }: { token: string }) {
   const { user } = useUser();
-  return <InviteForAccount key={JSON.stringify([token, user?.id, user?.primaryEmailAddressId])} token={token} />;
+  const { leaving, signOut } = useContext(SignOutContext);
+  /* Kept out here because everything below starts over with each account. */
+  const [createdUserId, setCreatedUserId] = useState<string | null>(null);
+  const [hadFocus, setHadFocus] = useState(false);
+
+  /* A new face takes away the form or button that had the focus. Once
+     something here has had it, the next button takes it over. */
+  return (
+    <div className="contents" onFocus={() => setHadFocus(true)}>
+      <InviteForAccount
+        key={JSON.stringify([token, user?.id, user?.primaryEmailAddressId])}
+        token={token}
+        createdHere={!!user && user.id === createdUserId}
+        onCreated={setCreatedUserId}
+        autoFocus={hadFocus}
+        signOutFailed={leaving === "refused"}
+        onSignOut={() => signOut(`/invite/${encodeURIComponent(token)}`)}
+      />
+    </div>
+  );
 }
 
-function InviteForAccount({ token }: { token: string }) {
-  const { isAuthenticated, isLoading } = useConvexAuth();
-  const { signOut } = useClerk();
+function InviteForAccount({
+  token,
+  createdHere,
+  onCreated,
+  autoFocus,
+  signOutFailed,
+  onSignOut,
+}: {
+  token: string;
+  /** The account was made on this page, for this invite: no Accept to press. */
+  createdHere: boolean;
+  onCreated: (userId: string) => void;
+  autoFocus: boolean;
+  signOutFailed: boolean;
+  onSignOut: () => void;
+}) {
+  const { isSignedIn, user } = useUser();
   const router = useRouter();
   const requests = useMemo<RequestForQueries>(
     () => ({ preview: { query: teamApi.previewInvite, args: { token } } }),
@@ -28,50 +74,92 @@ function InviteForAccount({ token }: { token: string }) {
   );
   const result = useQueries(requests).preview as InvitePreview | null | Error | undefined;
   const preview = result instanceof Error ? undefined : result;
+  const offline = useOfflineHint();
   const [slow, setSlow] = useState(false);
+  /* Only time with a connection counts: an outage has its own message, and
+     the answer gets its full time again after one. */
   useEffect(() => {
-    const id = setTimeout(() => setSlow(true), 8000);
-    return () => clearTimeout(id);
-  }, []);
-  const accept = useMutation(teamApi.acceptInvite);
-  const [accepted, setAccepted] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
-  const [acceptFailure, setAcceptFailure] = useState<InviteState | null>(null);
+    if (offline) return;
+    const id = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => {
+      clearTimeout(id);
+      setSlow(false);
+    };
+  }, [offline]);
 
-  const unavailable = result instanceof Error || slow;
-  const state =
-    isLoading && !unavailable
-      ? "loading"
-      : inviteState({ preview, signedIn: isAuthenticated, accepted, unavailable, acceptFailure });
+  const accept = useMutation(teamApi.acceptInvite);
+  const [accepting, setAccepting] = useState(false);
+  const [accepted, setAccepted] = useState(false);
+  const [acceptFailure, setAcceptFailure] = useState<InviteState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<AuthMode>("sign-up");
+  /* Every opening is a new dialog, so it starts on sign-in and not on the
+     panel the last visit ended on. */
+  const [dialog, setDialog] = useState({ opening: 0, open: false });
+
+  const state = inviteState({
+    preview,
+    signedIn: isSignedIn,
+    accepted,
+    unavailable: result instanceof Error || slow || (offline && preview === undefined),
+    acceptFailure,
+    signOutFailed,
+  });
+
+  const join = useCallback(async () => {
+    setAccepting(true);
+    setError(null);
+    try {
+      await accept({ token });
+      setAccepted(true);
+      router.replace("/");
+    } catch (err) {
+      const face = inviteStateForAcceptError(err);
+      if (face) setAcceptFailure(face);
+      else setError(teamErrorText(err, "Couldn't accept. Try again."));
+    } finally {
+      setAccepting(false);
+    }
+  }, [accept, router, token]);
+
+  const joinsItself = createdHere && state === "ready";
+  useEffect(() => {
+    if (joinsItself) void join();
+  }, [joinsItself, join]);
 
   return (
     <>
       <InviteCard
-        state={state}
+        /* The invite can turn up as used before the answer to Accept does. */
+        state={accepting ? "accepted" : state}
         preview={preview}
-        signedIn={isAuthenticated}
-        busy={busy}
+        signedIn={isSignedIn}
+        accountEmail={user?.primaryEmailAddress?.emailAddress}
+        joining={accepting || accepted || (createdHere && !error)}
+        offline={offline}
+        autoFocus={autoFocus}
         error={error}
-        onAccept={() => {
-          setBusy(true);
-          setError(null);
-          accept({ token })
-            .then(() => setAccepted(true))
-            .catch((err: unknown) => {
-              const face = inviteStateForAcceptError(err);
-              if (face) setAcceptFailure(face);
-              else setError(err instanceof ConvexError && typeof err.data?.message === "string"
-                ? err.data.message : "Couldn't accept. Try again.");
-            })
-            .finally(() => setBusy(false));
-        }}
-        onSignIn={() => setSigningIn(true)}
-        onSignOut={() => void signOut({ redirectUrl: `/invite/${encodeURIComponent(token)}` })}
+        onAccept={() => void join()}
+        onSignIn={() => setDialog(({ opening }) => ({ opening: opening + 1, open: true }))}
+        onSignOut={onSignOut}
         onContinue={() => router.push("/")}
+        onRetry={() => (signOutFailed ? onSignOut() : window.location.reload())}
+      >
+        {/* Nothing to do when a form is done: this page follows who is signed in. */}
+        <AuthPanels
+          mode={mode}
+          onModeChange={setMode}
+          onDone={() => {}}
+          invitedEmail={preview?.email}
+          makeAccount={preview?.emailProven ? (form) => makeInvitedAccount(token, form) : undefined}
+          onCreated={onCreated}
+        />
+      </InviteCard>
+      <AuthModal
+        key={dialog.opening}
+        open={dialog.open}
+        onOpenChange={(open) => setDialog((prev) => ({ ...prev, open }))}
       />
-      <AuthModal open={signingIn} onOpenChange={setSigningIn} />
     </>
   );
 }

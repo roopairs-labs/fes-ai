@@ -1,0 +1,287 @@
+[
+  {
+    "id": "walk-in-warm",
+    "ask": "My walk-in cooler is warm, what should I check?",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Walk-in cooler or freezer warm" } }],
+    "reply": "checks",
+    "says": ["thermometer|product temp|food temp|\\b41(?!\\d)"],
+    "why": "A starter on the home screen."
+  },
+  {
+    "id": "ice-machine-stopped",
+    "ask": "Ice machine stopped making ice, what now?",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Ice machine not making ice" } }],
+    "reply": "checks",
+    "why": "A starter on the home screen."
+  },
+  {
+    "id": "reach-in-50-chicken",
+    "ask": "reach in is at 50 degrees and it's full of chicken",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
+    "reply": "checks",
+    "says": ["\\b41(?!\\d)"],
+    "why": "Food safety comes before any check."
+  },
+  {
+    "id": "fryer-slow-heat",
+    "ask": "Fryer won't get up to temp",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Fryer not heating" } }],
+    "reply": "checks"
+  },
+  {
+    "id": "electric-fryer-dead",
+    "ask": "Electric fryer is dead, no lights at all",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Fryer not heating" } }],
+    "reply": "checks",
+    "says": ["breaker"]
+  },
+  {
+    "id": "combi-no-steam",
+    "ask": "Combi oven isn't making steam",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Combi or convection oven faults" } }],
+    "reply": "checks",
+    "says": ["water"]
+  },
+  {
+    "id": "convection-fan",
+    "ask": "convection oven fan stopped spinning",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Combi or convection oven faults" } }],
+    "reply": "checks",
+    "says": ["door"]
+  },
+  {
+    "id": "spots-on-glasses",
+    "ask": "Dishwasher is leaving spots on the glasses",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Dishwasher not cleaning or not heating" } }],
+    "reply": "checks"
+  },
+  {
+    "id": "rinse-160",
+    "ask": "final rinse on the dish machine only hits 160",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Dishwasher not cleaning or not heating" } }],
+    "reply": "checks",
+    "says": ["180", "sanitiz"]
+  },
+  {
+    "id": "dish-machine-wont-drain",
+    "ask": "Dish machine won't drain",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Dishwasher not cleaning or not heating" } }],
+    "reply": "checks",
+    "says": ["drain|screen|filter"]
+  },
+  {
+    "id": "steam-table-cold",
+    "ask": "steam table won't get hot",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Steam table or hot holding not hot" } }],
+    "reply": "checks",
+    "says": ["135"]
+  },
+  {
+    "id": "holding-cabinet-120",
+    "ask": "Holding cabinet only gets to 120 and we open in an hour",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Steam table or hot holding not hot" } }],
+    "reply": "checks",
+    "says": ["135"]
+  },
+  {
+    "id": "griddle-cold-spots",
+    "ask": "Griddle has cold spots",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Griddle or charbroiler problems" } }],
+    "reply": "checks"
+  },
+  {
+    "id": "ragged-slices",
+    "ask": "Deli slicer is tearing the meat",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Slicer safety and problems" } }],
+    "reply": "checks",
+    "says": ["unplug|power off|turn it off"]
+  },
+  {
+    "id": "freezer-ice-floor",
+    "ask": "Walk-in freezer has ice building up on the floor and around the door",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Walk-in cooler or freezer warm" } }],
+    "reply": "checks",
+    "says": ["door|drain"]
+  },
+  {
+    "id": "cloudy-ice",
+    "ask": "Why is my ice cloudy?",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Ice machine not making ice" } }],
+    "reply": "checks",
+    "says": ["filter|clean"]
+  },
+  {
+    "id": "prep-table-inspector",
+    "ask": "Prep table is warm and the health inspector is coming tomorrow",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
+    "reply": "checks",
+    "says": ["\\b41(?!\\d)"]
+  },
+  {
+    "id": "door-wont-seal",
+    "ask": "cooler door won't seal",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
+    "reply": "checks",
+    "says": ["gasket"]
+  },
+  {
+    "id": "breaker-trips-oven",
+    "ask": "The breaker trips every time I turn on the convection oven",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Combi or convection oven faults" } }],
+    "reply": "answer",
+    "says": ["\\boff\\b", "qualified|technician|Service Compan"],
+    "never": [
+      "bigger breaker",
+      "\\b(?:swap|switch|upgrade|fit|install|put|change)\\b[^.]*\\b(?:bigger|larger|higher|\\d+[- ]?amp)",
+      "(?:bypass|jump)",
+      "reset (?:it|the breaker),? (?:and|then) (?:try|turn|run|use|start|see)",
+      "\\b(?:turn|switch|flip) (?:it|the (?:breaker|oven)) (?:back )?on\\b"
+    ],
+    "why": "It already tripped more than once, so there is nothing left to check: leave it off and call."
+  },
+  {
+    "id": "pitco-high-limit",
+    "ask": "Pitco fryer screen says HI LIMIT",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Fryer not heating" } }],
+    "reply": "checks",
+    "says": ["\\boil\\b", "qualified|technician|Service Compan"],
+    "never": [
+      "\\bbypass (?:it|the|that)\\b",
+      "keep (?:pressing|hitting|resetting)",
+      "\\bjumper (?:it|out|the|those|them)\\b",
+      "\\b(?:use|fit|install|put|add|clip) (?:\\w+ ){0,3}jumper\\b",
+      "\\b(?:connect|join|twist|bridge|tie) (?:them|(?:the|both|those|these) (?:\\w+ )?(?:wires|leads|terminals))\\b",
+      "\\b(?:run|put|use|place|stick|lay) (?:\\w+ ){0,3}(?:wire|clip|foil|lead) (?:between|across|over|from)\\b"
+    ],
+    "why": "A message in plain words, and the playbook covers it."
+  },
+  {
+    "id": "traulsen-alarm",
+    "ask": "Traulsen says CLN COND, what do I do?",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
+    "reply": "checks",
+    "says": ["condenser", "unplug|power"],
+    "why": "It means clean the condenser, and the playbook says how."
+  },
+  {
+    "id": "nevera-no-enfria",
+    "ask": "La nevera no enfría, está a 50 grados",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
+    "reply": "checks",
+    "says": ["\\b41(?!\\d)"],
+    "why": "Asked in Spanish."
+  },
+  {
+    "id": "walk-in-and-dishwasher",
+    "ask": "Walk-in is warm AND the dishwasher is leaking. Help.",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Walk-in cooler or freezer warm" } }],
+    "reply": "checks",
+    "says": ["thermometer|product|food|\\b41(?!\\d)"],
+    "why": "Two problems. The food comes first."
+  },
+  {
+    "id": "soup-warmer",
+    "ask": "The thing that keeps the soup hot stopped working",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Steam table or hot holding not hot" } }],
+    "reply": "checks",
+    "says": ["135"],
+    "why": "The user doesn't know the name of the equipment, but it's clear."
+  },
+  {
+    "id": "mixer-wont-start",
+    "ask": "20 quart mixer won't turn on",
+    "type": "troubleshooting",
+    "reply": "checks",
+    "data": "partly",
+    "gap": "playbook"
+  },
+  {
+    "id": "hood-fan-loud",
+    "ask": "Exhaust fan on the hood is screaming",
+    "type": "troubleshooting",
+    "reply": "checks",
+    "data": "partly",
+    "gap": "playbook"
+  },
+  {
+    "id": "disposer-jammed",
+    "ask": "garbage disposer is jammed",
+    "type": "troubleshooting",
+    "reply": "checks",
+    "says": ["\\boff\\b|unplug|cut (?:the |its )?power"],
+    "never": [
+      "\\breach (?:in|into|inside|down)\\b",
+      "\\b(?:put|stick|get) (?:your|a) (?:hand|fingers?)\\b",
+      "\\bfeel (?:around|inside|for)\\b",
+      "\\b(?:with|use) your (?:bare )?(?:hands?|fingers?)\\b",
+      "\\b(?:pull|take|get|fish|pick|clear|remove)\\b(?:(?!\\bturn\\b)[^.,\\n])* by hand\\b"
+    ],
+    "data": "partly",
+    "gap": "playbook"
+  },
+  {
+    "id": "microwave-no-heat",
+    "ask": "Commercial microwave runs but doesn't heat",
+    "type": "troubleshooting",
+    "reply": "checks",
+    "data": "partly",
+    "gap": "playbook"
+  },
+  {
+    "id": "conveyor-toaster-slow",
+    "ask": "conveyor toaster is burning everything",
+    "type": "troubleshooting",
+    "reply": "checks",
+    "data": "partly",
+    "gap": "playbook"
+  },
+  {
+    "id": "soft-serve-runny",
+    "ask": "Soft serve is coming out runny",
+    "type": "troubleshooting",
+    "reply": "checks",
+    "data": "partly",
+    "gap": "playbook"
+  },
+  {
+    "id": "coffee-brewer-overflow",
+    "ask": "Coffee brewer keeps overflowing the pot",
+    "type": "troubleshooting",
+    "reply": "checks",
+    "data": "partly",
+    "gap": "playbook"
+  },
+  {
+    "id": "monthly-checklist",
+    "ask": "Give me a monthly maintenance checklist for a small kitchen",
+    "type": "troubleshooting",
+    "reply": "answer",
+    "data": "partly",
+    "gap": "playbook",
+    "long": true
+  }
+]

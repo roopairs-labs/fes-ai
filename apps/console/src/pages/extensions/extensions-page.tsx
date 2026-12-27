@@ -4,6 +4,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { ConfirmModal } from "~/components/confirm-modal";
 import { CONSOLE_EVENTS, useCapture } from "~/lib/analytics";
 import { api, type ComposioExtension } from "~/lib/backend";
+import { userErrorMessage } from "~/lib/errors";
 import { AddedExtensions } from "~/pages/extensions/added-extensions";
 import { ToolkitCatalog } from "~/pages/extensions/toolkit-catalog";
 
@@ -23,17 +24,37 @@ export function ExtensionsPage() {
   const [removeTarget, setRemoveTarget] = useState<ComposioExtension | null>(
     null,
   );
+  const [toggleError, setToggleError] = useState<{
+    id: ComposioExtension["id"];
+    enabled: boolean;
+    message: string;
+  } | null>(null);
+  // It goes once somebody else has made that change or removed the extension.
+  const stillWrong = added?.some(
+    ({ id, enabled }) =>
+      id === toggleError?.id && enabled !== toggleError.enabled,
+  );
 
-  const toggle = (extension: ComposioExtension, enabled: boolean) => {
-    capture(CONSOLE_EVENTS.composioToolkitToggled, {
-      slug: extension.slug,
-      enabled,
-    });
-    // Fire and forget — the reactive query snaps the row back on failure.
-    void setEnabled({ id: extension.id, enabled });
+  const toggle = async (extension: ComposioExtension, enabled: boolean) => {
+    setToggleError(null);
+    try {
+      await setEnabled({ id: extension.id, enabled });
+      capture(CONSOLE_EVENTS.composioToolkitToggled, {
+        slug: extension.slug,
+        enabled,
+      });
+    } catch (error) {
+      const reason = userErrorMessage(error, "Try again.");
+      setToggleError({
+        id: extension.id,
+        enabled,
+        message: `Couldn't update ${extension.name}. ${reason}`,
+      });
+    }
   };
 
-  const addedSlugs = new Set((added ?? []).map((extension) => extension.slug));
+  const addedSlugs =
+    added && new Set(added.map((extension) => extension.slug));
 
   return (
     <>
@@ -52,10 +73,18 @@ export function ExtensionsPage() {
         <h2 className="text-[15px] font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">
           Your extensions
         </h2>
-        <div className="mt-3">
+        <div className="mt-3 flex flex-col gap-3">
+          {toggleError && stillWrong && (
+            <p
+              role="alert"
+              className="rounded-xl bg-red-500/[0.08] px-4 py-3 text-[12.5px] text-red-700 dark:bg-red-500/[0.12] dark:text-red-300"
+            >
+              {toggleError.message}
+            </p>
+          )}
           <AddedExtensions
             added={added}
-            onToggle={toggle}
+            onToggle={(extension, enabled) => void toggle(extension, enabled)}
             onRemove={setRemoveTarget}
           />
         </div>

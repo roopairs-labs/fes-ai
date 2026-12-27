@@ -26,6 +26,7 @@ import { LOCKED_THREAD_TITLE, openTitleOrNull } from "./locked-title";
 import {
   forgetKey,
   holdKey,
+  readHeldKey,
   readKey,
   readPlaintext,
   rememberPlaintext,
@@ -70,7 +71,7 @@ async function openBody(key: CryptoKey, message: ChatMessage): Promise<string> {
   try {
     return await openEnvelope(key, message.content);
   } catch {
-    return "_Whirl cannot decrypt this message._";
+    return "_FES AI can't unlock this message._";
   }
 }
 
@@ -246,7 +247,7 @@ export function useLockActions() {
         });
         return read;
       });
-      holdKey(threadId, minted.contentKey);
+      holdKey(threadId, minted.contentKey, minted.envelope.salt);
       /* The transcript cache still holds this conversation as it was a
          moment ago, readable. It goes now, along with the note that says
          this thread paints its locked face first from here on. */
@@ -269,7 +270,7 @@ export function useLockActions() {
         lock: minted.envelope,
         lockedTitle: await seal(minted.contentKey, LOCKED_THREAD_TITLE),
       });
-      holdKey(threadId, minted.contentKey);
+      holdKey(threadId, minted.contentKey, minted.envelope.salt);
       rememberLocked(threadId);
       captureEvent(ANALYTICS_EVENTS.threadLocked, {
         message_count: 0,
@@ -285,7 +286,7 @@ export function useLockActions() {
   const unlockWithPassword = useCallback(
     async (threadId: string, envelope: LockEnvelope, password: string) => {
       const key = await openLockWithPassword(envelope, password);
-      holdKey(threadId, key);
+      holdKey(threadId, key, envelope.salt);
       captureEvent(ANALYTICS_EVENTS.threadUnlocked, { via: "password" });
     },
     [],
@@ -294,7 +295,7 @@ export function useLockActions() {
   const unlockWithRecoveryCode = useCallback(
     async (threadId: string, envelope: LockEnvelope, code: string) => {
       const key = await openLockWithRecoveryCode(envelope, code);
-      holdKey(threadId, key);
+      holdKey(threadId, key, envelope.salt);
       captureEvent(ANALYTICS_EVENTS.threadUnlocked, { via: "recovery_key" });
     },
     [],
@@ -304,11 +305,12 @@ export function useLockActions() {
    *  move, so nothing is re-sealed and the printed recovery key still works. */
   const changePassword = useCallback(
     async (threadId: string, envelope: LockEnvelope, password: string) => {
-      const key = readKey(threadId);
-      if (!key) throw new Error("Unlock this chat first.");
+      const held = readHeldKey(threadId);
+      if (!held) throw new Error("Unlock this chat first.");
       await setLockEnvelope({
         threadId: threadId as Id<"threads">,
-        lock: await rewrapWithPassword(envelope, key, password),
+        lock: await rewrapWithPassword(envelope, held.key, password),
+        lockId: held.lockId,
       });
       captureEvent(ANALYTICS_EVENTS.threadLockPasswordChanged);
     },
@@ -351,11 +353,12 @@ export function useLockActions() {
   /** Rename an open locked thread. */
   const rename = useCallback(
     async (threadId: string, title: string) => {
-      const key = readKey(threadId);
-      if (!key) throw new Error("Unlock this chat first.");
+      const held = readHeldKey(threadId);
+      if (!held) throw new Error("Unlock this chat first.");
       await setLockedTitle({
         threadId: threadId as Id<"threads">,
-        lockedTitle: await seal(key, title),
+        lockedTitle: await seal(held.key, title),
+        lockId: held.lockId,
       });
     },
     [setLockedTitle],

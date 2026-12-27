@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { ALL_MODULES, MODULE_KEYS } from "@/lib/module-preferences";
 import type { AccessMe, TeamMemberRow } from "@/lib/team-access";
 import { WorkspaceModulesContext, workspaceModuleState } from "@/lib/workspace-modules";
 import { TeamAccessContext } from "@/lib/team-context";
@@ -22,7 +23,7 @@ import {
 } from "./member-access-model";
 import { MemberAccessPanel } from "./member-access-panel";
 import { pendingSave, runSave, watchSave } from "./member-access-saves";
-import { MembersTable } from "./team-parts";
+import { MembersList } from "./members-list";
 
 /* What per-member Access promises: only a seated owner or admin sees it,
    only on another ordinary member; the dialog never shows a switch for an
@@ -75,9 +76,9 @@ describe("the members table mount", () => {
     renderToStaticMarkup(
       <TeamAccessContext.Provider value={access}>
         <WorkspaceModulesContext.Provider value={subject ? workspaceModuleState(subject, "ws_1", {
-          workspaceId: "ws_1", userId: subject, role: actor.role, orders: true, requests: true,
+          workspaceId: "ws_1", userId: subject, role: actor.role, ...ALL_MODULES,
         }) : { kind: "ineligible" }}>
-          <MembersTable members={members} actor={actor} onSetRole={noop} onRemove={noop} />
+          <MembersList members={members} actor={actor} onSetRole={noop} onRemove={noop} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
     );
@@ -115,7 +116,7 @@ const answer = (over: Partial<NonNullable<MemberAccessAnswer>["member"]> = {}, t
       membershipId: "m3",
       userId: "m",
       role: "member",
-      orders: true,
+      ...ALL_MODULES,
       requests: false,
       configurable: true,
       updatedAt: null,
@@ -126,7 +127,11 @@ const answer = (over: Partial<NonNullable<MemberAccessAnswer>["member"]> = {}, t
 
 describe("what the dialog draws", () => {
   test("a fresh answer about this person is ready", () => {
-    expect(memberAccessView(answer(), target)).toEqual({ kind: "ready", access: { orders: true, requests: false } });
+    expect(memberAccessView(answer(), target)).toEqual({ kind: "ready", access: { ...ALL_MODULES, requests: false } });
+  });
+
+  test("a server without the Agents switch leaves it on", () => {
+    expect(memberAccessView(answer({ agents: undefined }), target)).toMatchObject({ access: { agents: true, requests: false } });
   });
 
   test("loading, failures and missing people never show switches", () => {
@@ -160,12 +165,13 @@ describe("independent saves", () => {
     expect(isSaving(saves, "orders")).toBe(true);
     expect(isSaving(saves, "requests")).toBe(false);
     saves = beginSave(saves, "requests", true);
-    expect(shownAccess({ orders: true, requests: false }, saves)).toEqual({ orders: false, requests: true });
+    const saved = { ...ALL_MODULES, requests: false };
+    expect(shownAccess(saved, saves)).toEqual({ ...ALL_MODULES, orders: false });
     saves = endSave(saves, "orders", "No permission.");
     expect(saves.orders).toEqual({ status: "failed", message: "No permission." });
     expect(isSaving(saves, "requests")).toBe(true);
     // A failed save shows the saved value again, not the one that failed.
-    expect(shownAccess({ orders: true, requests: false }, saves).orders).toBe(true);
+    expect(shownAccess(saved, saves).orders).toBe(true);
     saves = endSave(saves, "requests");
     expect(saves.requests).toBeUndefined();
     saves = beginSave(saves, "orders", false); // retrying clears the old failure
@@ -176,18 +182,19 @@ describe("independent saves", () => {
 describe("the dialog body", () => {
   const panel = (view: MemberAccessView, saves: ModuleSaves = {}) =>
     renderToStaticMarkup(<MemberAccessPanel name="Nia" view={view} saves={saves} onToggle={noop} />);
-  const ready: MemberAccessView = { kind: "ready", access: { orders: true, requests: false } };
+  const ready: MemberAccessView = { kind: "ready", access: { ...ALL_MODULES, requests: false } };
 
-  test("two labelled switches that say what they allow, and the permission note", () => {
+  test("a labelled switch for each module that says what it allows, and the permission note", () => {
     const markup = panel(ready);
+    expect(markup).toContain('aria-label="Let Nia use Agents"');
     expect(markup).toContain('aria-label="Let Nia use Orders"');
-    expect(markup).toContain('aria-label="Let Nia use Requests"');
-    expect(markup.match(/role="switch"/g)?.length).toBe(2);
+    expect(markup).toContain('aria-label="Let Nia use Service requests"');
+    expect(markup.match(/role="switch"/g)?.length).toBe(MODULE_KEYS.length);
     const out = text(markup);
     expect(out).toContain("Allowed");
     expect(out).toContain("Not allowed");
-    expect(out).toContain("What shows in their own sidebar is still their choice");
-    expect(out).toContain("Making them an admin allows both");
+    expect(out).toContain("What shows in their own menu is still their choice");
+    expect(out).toContain("Making them an admin allows all of these");
     expect(markup).not.toContain("\u2014");
   });
 
@@ -266,7 +273,7 @@ describe("saves that outlive the dialog", () => {
     save.resolve("Nia cannot use Requests in Acme.");
     await new Promise((done) => setTimeout(done, 0));
     expect(inline).toEqual([]);
-    expect(toasts).toEqual(["An access change didn't save. Check Team before trying again."]);
+    expect(toasts).toEqual(["An access change didn't save. Check Settings > Members before trying again."]);
   });
 
   test("a reopened dialog picks the save back up; success stays quiet", async () => {

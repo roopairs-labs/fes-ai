@@ -3,11 +3,9 @@ import { ConvexError, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { CURATED_TOOLKITS } from "./catalog";
-import {
-  ComposioApiError,
-  composioApiKey,
-  createComposioClient,
-} from "./composioApi";
+import { composioApiKey, createComposioClient } from "./composioApi";
+import { userFacing } from "./errors";
+import { takeOrRefuse } from "./quota";
 import { currentInstall } from "./rows";
 import { needsPin } from "./state";
 import { action, mutation, query } from "../membership/guard";
@@ -37,6 +35,9 @@ export type ConnectionView = {
   status: DisplayStatus;
   error: string | null;
   connectedAt: number | null;
+  /** Who signed in ("sam@example.com"). Null until Composio has said, and for
+   *  apps that never do. */
+  account: string | null;
   /** A committed account exists at Composio, so "Disconnect and revoke
    *  access" applies whatever the status (connected, finishing, or a row
    *  that needs a reconnect). */
@@ -186,6 +187,7 @@ export const overview = query({
         status: displayStatus(row),
         error: install.error ?? row.lastError ?? null,
         connectedAt: row.lastConnectedAt ?? null,
+        account: install.accountName ?? null,
         canRevoke: install.connectedAccountId !== undefined,
       });
     }
@@ -228,11 +230,11 @@ export const dismissRevocation = mutation({
 export const searchCatalog = action({
   args: { search: v.string() },
   handler: async (ctx, args): Promise<ConnectorCard[]> => {
-    if (!(await ctx.auth.getUserIdentity())) {
-      throw new ConvexError("Sign in to browse connectors.");
-    }
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new ConvexError("Sign in to browse connectors.");
     const key = composioApiKey();
     if (!key) throw new ConvexError("Connectors are not set up on this server.");
+    await takeOrRefuse(ctx, identity.subject, "search");
     const search = args.search.trim().slice(0, 80);
     try {
       const toolkits = await createComposioClient(key).listToolkits({
@@ -247,10 +249,7 @@ export const searchCatalog = action({
         categories: t.categories,
       }));
     } catch (error) {
-      if (error instanceof ComposioApiError) {
-        throw new ConvexError(error.message);
-      }
-      throw new ConvexError("Couldn't reach Composio. Try again in a moment.");
+      throw userFacing(error, "Couldn't search connectors. Try again.");
     }
   },
 });

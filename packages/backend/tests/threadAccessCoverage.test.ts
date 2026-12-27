@@ -19,7 +19,7 @@ import { join, relative } from "node:path";
    MIGRATE    must move to decideThreadAccess before FES_THREAD_AUDIENCES
               can be turned on (design doc, section 4.2)
    OWNER      owner only on purpose (queue, locks, usage, memory, search,
-              suggestions, folders, live bindings)
+              folders, live bindings)
    RESOURCE   a per-user resource that is not chat data (connectors, MCP
               servers, skills, memories, seats)
 
@@ -53,9 +53,10 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "agents.ts": { tag: "RESOURCE", compare: 3 }, // the caller's own agents
 
   // The caller's own sidebar and incognito purge.
-  // compare 7: listFolderPage (folder owner; each row's owner),
+  // compare 8: listFolderPage (folder owner; each row's owner),
   //   getForCurrentUser, existsForCurrentUser, getManyForCurrentUser,
-  //   setFolder (folder owner), purgeIncognito.
+  //   setFolder (folder owner), purgeIncognito, forkSharedThread (whether the
+  //   copied words are the reader's own; it grants nothing).
   // threadUserId 5: the five thread rows among those (listFolderPage rows,
   //   getForCurrentUser, existsForCurrentUser, getManyForCurrentUser,
   //   purgeIncognito).
@@ -65,13 +66,12 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   // only on purpose while the flag is off; it must be routed through the
   // read helper (decideThreadAccess "read") before activation (design doc,
   // section 4.2).
-  "threads.ts": { tag: "OWNER", compare: 7, threadUserId: 5, threadsByUser: 6 },
+  "threads.ts": { tag: "OWNER", compare: 8, threadUserId: 5, threadsByUser: 6 },
   "messageQueue.ts": { tag: "OWNER", compare: 2 }, // + a repeated enqueue matches only the caller's own queued row (clientSendId)
   "lockedThreads.ts": { tag: "OWNER", compare: 3, threadUserId: 3 }, // +1 turnStillAllowed: a locked turn re-checks its owner mid-stream
   "userMemory.ts": { tag: "OWNER", compare: 1, threadUserId: 1 },
   "memoryIndex.ts": { tag: "OWNER", compare: 1, threadUserId: 1, threadsByUser: 1 },
   "historySearch.ts": { tag: "OWNER", compare: 1, threadUserId: 1 },
-  "suggestions/generate.ts": { tag: "OWNER", threadsByUser: 1 },
   "folders.ts": { tag: "OWNER", compare: 1 },
   "serviceRequests/requests.ts": { tag: "OWNER", threadUserId: 1 }, // links a request to the creator's own chat
 
@@ -80,9 +80,12 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "skills.ts": { tag: "RESOURCE", compare: 1 },
   "skillStore.ts": { tag: "RESOURCE", compare: 2 },
   "integrations.ts": { tag: "RESOURCE", compare: 2 },
-  "integrationScan.ts": { tag: "RESOURCE", compare: 1 },
+  // compare 2: getScanFlow and finishScanSignIn (the caller started this sign-in).
+  "integrationScan.ts": { tag: "RESOURCE", compare: 2 },
   "mcpServers.ts": { tag: "RESOURCE", compare: 4 },
-  "mcpOAuthFlow.ts": { tag: "RESOURCE", compare: 2 },
+  // compare 3: startOAuth and disconnectOAuth (the server is the caller's),
+  // finishOAuth (the caller started this sign-in).
+  "mcpOAuthFlow.ts": { tag: "RESOURCE", compare: 3 },
   // compare 3: connectConfig (the connector is the caller's), disconnectRow
   // (the row is the caller's; a late revoke only touches the caller's own
   // cleanup entry). disconnect's owner check moved from flow.ts into
@@ -90,9 +93,13 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "connectors/rows.ts": { tag: "RESOURCE", compare: 3 },
   // compare 1: dismissRevocation (the cleanup entry is the caller's).
   "connectors/overview.ts": { tag: "RESOURCE", compare: 1 },
+  // compare 1: finishConnection (the caller started this sign-in).
+  "connectors/finish.ts": { tag: "RESOURCE", compare: 1 },
   "membership/access.ts": { tag: "RESOURCE", compare: 1 },
   "membership/admin.ts": { tag: "RESOURCE", compare: 1 },
   "membership/guard.ts": { tag: "RESOURCE", compare: 2 },
+  // An invite that answers an access request is for the account that asked.
+  "membership/invites.ts": { tag: "RESOURCE", compare: 1 },
   // Seats, not chats. compare 3: list (the caller's own seat always lists;
   // isYou), remove (leaving is a self removal).
   "membership/members.ts": { tag: "RESOURCE", compare: 3 },

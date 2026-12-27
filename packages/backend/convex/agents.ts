@@ -16,16 +16,24 @@ import { STARTER_AGENTS, findStarterAgent } from "./agentKit/starters";
 import { agentInputFields } from "./agentKit/validators";
 import { mutation, query } from "./membership/guard";
 import { canUseThread } from "./sharing/threadAccess";
+import { isTurnedOff, refuseWhenTurnedOff } from "./workspaceModules";
 
 /* Agents: saved recipes a chat can run "as" (agentKit/spec.ts). Starter
    agents are code constants everyone shares; a user's own agents are rows
    only they can read, change or run. A chat picks its agent through
    threads.agentId, and the stream resolves it with resolveAgentForUser on
-   every turn, so a deleted or foreign agent simply stops applying. */
+   every turn, so a deleted or foreign agent simply stops applying.
 
-async function requireUserId(ctx: QueryCtx | MutationCtx): Promise<string> {
+   A workspace admin can turn Agents off for a member (workspaceModules.ts).
+   Reads then answer as if there were no agents, because their chats carry on
+   as the plain assistant, and changes are refused. Nothing is deleted, so it
+   all comes back when Agents is turned on again. */
+
+/** Whoever is about to change an agent, or which one a chat runs as. */
+async function requireAgentsUser(ctx: MutationCtx): Promise<string> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new ConvexError("Sign in to use agents.");
+  await refuseWhenTurnedOff(ctx, identity.subject, "agents");
   return identity.subject;
 }
 
@@ -46,16 +54,16 @@ function toResolved(row: Doc<"agents">): ResolvedAgent {
 
 /**
  * The agent behind `key` if `userId` may run it: any starter, or one of
- * their own rows. Null for anything else, including someone else's agent
- * and agents that were deleted. A plain helper so inference.ts can fold it
- * into the turn's single query.
+ * their own rows. Null for anything else, including someone else's agent,
+ * agents that were deleted, and all of them while Agents is turned off. A
+ * plain helper so inference.ts can fold it into the turn's single query.
  */
 export async function resolveAgentForUser(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   key: string | undefined,
 ): Promise<ResolvedAgent | null> {
-  if (!key) return null;
+  if (!key || (await isTurnedOff(ctx, userId, "agents"))) return null;
   if (isStarterKey(key)) return findStarterAgent(key);
   const id = ctx.db.normalizeId("agents", key);
   if (!id) return null;
@@ -73,7 +81,7 @@ export async function resolveAgentBinding(
   userId: string,
   key: string | undefined,
 ): Promise<{ agent: ResolvedAgent; revision: string } | null> {
-  if (!key) return null;
+  if (!key || (await isTurnedOff(ctx, userId, "agents"))) return null;
   if (isStarterKey(key)) {
     const agent = findStarterAgent(key);
     return agent ? { agent, revision: await agentRevision(agent) } : null;
@@ -86,15 +94,28 @@ export async function resolveAgentBinding(
   return { agent, revision: await agentRevision(agent, row.updatedAt) };
 }
 
+/** Says why a lookup found no agent. */
+async function refuseMissingAgent(ctx: QueryCtx | MutationCtx, userId: string): Promise<never> {
+  await refuseWhenTurnedOff(ctx, userId, "agents");
+  throw new ConvexError("That agent doesn't exist anymore.");
+}
+
 /** Same as resolveAgentForUser, but a miss is the caller's error. */
 export async function requireAgentForUser(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   key: string,
 ): Promise<ResolvedAgent> {
-  const agent = await resolveAgentForUser(ctx, userId, key);
-  if (!agent) throw new ConvexError("That agent doesn't exist anymore.");
-  return agent;
+  return (await resolveAgentForUser(ctx, userId, key)) ?? (await refuseMissingAgent(ctx, userId));
+}
+
+/** Same as resolveAgentBinding, but a miss is the caller's error. */
+export async function requireAgentBinding(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+  key: string,
+): Promise<{ agent: ResolvedAgent; revision: string }> {
+  return (await resolveAgentBinding(ctx, userId, key)) ?? (await refuseMissingAgent(ctx, userId));
 }
 
 async function requireOwnedAgent(
@@ -126,11 +147,13 @@ async function listOwnRows(ctx: QueryCtx | MutationCtx, userId: string) {
 }
 
 /** Starter agents plus the signed-in user's own, newest first. Signed-out
- *  visitors still see the starters. */
+ *  visitors still see the starters. Someone whose admin turned Agents off
+ *  sees none, which also clears an agent they had picked for a new chat. */
 export const listAgents = query({
   args: {},
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
+    if (identity && (await isTurnedOff(ctx, identity.subject, "agents"))) return { starters: [], mine: [] };
     const mine = identity
       ? (await listOwnRows(ctx, identity.subject))
           .sort((a, b) => b.createdAt - a.createdAt)
@@ -154,7 +177,7 @@ export const getAgent = query({
 export const createAgent = mutation({
   args: agentInputFields,
   handler: async (ctx, args): Promise<Id<"agents">> => {
-    const userId = await requireUserId(ctx);
+    const userId = await requireAgentsUser(ctx);
     const existing = await listOwnRows(ctx, userId);
     if (existing.length >= AGENT_LIMITS.perUser) {
       throw new ConvexError(
@@ -176,7 +199,7 @@ export const createAgent = mutation({
 export const updateAgent = mutation({
   args: { id: v.id("agents"), ...agentInputFields },
   handler: async (ctx, { id, ...input }) => {
-    const userId = await requireUserId(ctx);
+    const userId = await requireAgentsUser(ctx);
     const row = await requireOwnedAgent(ctx, userId, id);
     const spec = normalizeOrThrow(input);
     await ctx.db.replace(id, {
@@ -193,7 +216,7 @@ export const updateAgent = mutation({
 export const removeAgent = mutation({
   args: { id: v.id("agents") },
   handler: async (ctx, { id }) => {
-    const userId = await requireUserId(ctx);
+    const userId = await requireAgentsUser(ctx);
     await requireOwnedAgent(ctx, userId, id);
     await ctx.db.delete(id);
     return null;
@@ -207,7 +230,7 @@ export const setThreadAgent = mutation({
     agentKey: v.union(v.string(), v.null()),
   },
   handler: async (ctx, { threadId, agentKey }) => {
-    const userId = await requireUserId(ctx);
+    const userId = await requireAgentsUser(ctx);
     const thread = await ctx.db.get(threadId);
     // Choosing the agent changes how the chat runs: owner only ("manage").
     if (!thread || !(await canUseThread(ctx, thread, userId, "manage"))) {

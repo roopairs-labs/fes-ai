@@ -2,11 +2,13 @@
 
 import { useMemo } from "react";
 import { useConvexAuth, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { useCachedList } from "./cached-list";
 import type { MentionTarget } from "./integrations";
+import { useHasSeat, useMemberQuery } from "./use-member-query";
 
 /* Client bindings for the store's Skills tab — the integration store's
    little sibling. A skill is just instruction text the model pulls in on
@@ -43,6 +45,9 @@ export type InstalledSkill = {
   logoUrl: string | null;
   iconSvg?: string;
   enabled: boolean;
+  /** False while chats can't load it: it left the store, or a change to it
+   *  waits for review. Missing on rows cached before the server sent it. */
+  available?: boolean;
 };
 
 /** Every skill listing, cache-then-live. Null only before the first-ever
@@ -74,10 +79,14 @@ export function useSkillStore(): StoreSkill[] | null {
  *  signed out (callers gate the signed-out face before this matters). */
 export function useInstalledSkills(): InstalledSkill[] | null {
   const { isAuthenticated } = useConvexAuth();
-  const live = useQuery(
-    api.skillStore.listInstalled,
-    isAuthenticated ? {} : "skip",
+  return useInstalledRows(
+    useQuery(api.skillStore.listInstalled, isAuthenticated ? {} : "skip"),
   );
+}
+
+function useInstalledRows(
+  live: FunctionReturnType<typeof api.skillStore.listInstalled> | undefined,
+): InstalledSkill[] | null {
   const rows = useMemo(
     () =>
       live?.map(
@@ -90,6 +99,7 @@ export function useInstalledSkills(): InstalledSkill[] | null {
           logoUrl: row.logoUrl,
           iconSvg: row.iconSvg,
           enabled: row.enabled,
+          available: row.available,
         }),
       ),
     [live],
@@ -97,23 +107,28 @@ export function useInstalledSkills(): InstalledSkill[] | null {
   return useCachedList(INSTALLED_CACHE_KEY, rows);
 }
 
-/** Skills the composer can @mention — enabled installs in the shared
- *  mention shape (the install id rides in `serverId`, v1's convention), so
- *  chips, the palette, and the highlighter handle both kinds without
- *  caring which is which. The composer keeps the two lists separate, so
- *  the send payload can still tell them apart. */
+/** Skills the composer can @mention — enabled installs that chats can load,
+ *  in the shared mention shape (the install id rides in `serverId`, v1's
+ *  convention), so chips, the palette, and the highlighter handle both
+ *  kinds without caring which is which. The composer keeps the two lists
+ *  separate, so the send payload can still tell them apart. The cached rows
+ *  outlive a sign-out, so without a seat there are none: they'd be someone
+ *  else's. */
 export function useMentionableSkills(): MentionTarget[] {
-  const installed = useInstalledSkills();
+  const hasSeat = useHasSeat();
+  const installed = useInstalledRows(
+    useMemberQuery(api.skillStore.listInstalled, {}, "mentionable skills"),
+  );
   return useMemo(
     () =>
-      (installed ?? [])
-        .filter((skill) => skill.enabled)
+      (hasSeat ? (installed ?? []) : [])
+        .filter((skill) => skill.enabled && skill.available !== false)
         .map((skill) => ({
           serverId: skill.installId,
           name: skill.name,
           logoUrl: skill.logoUrl,
           iconSvg: skill.iconSvg,
         })),
-    [installed],
+    [hasSeat, installed],
   );
 }

@@ -1,10 +1,15 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-/** The modules a member chose to show next to chat. Both false is chat-only. */
+import { optionalModuleFields } from "../workspaceModules/tables";
+
+/** The modules a member chose to show next to chat. All false is chat-only.
+ *  A tab from before Agents or Integrations had a switch leaves it out, and
+ *  saves nothing for it. */
 export const modulePreferencesValidator = v.object({
   orders: v.boolean(),
   requests: v.boolean(),
+  ...optionalModuleFields,
 });
 
 /* Personal navigation, one row per member per workspace. A missing row means
@@ -17,6 +22,7 @@ export const modulePreferenceTables = {
     userId: v.string(),
     orders: v.boolean(),
     requests: v.boolean(),
+    ...optionalModuleFields,
     updatedAt: v.number(),
   }).index("by_workspaceId_and_userId", ["workspaceId", "userId"]),
 };

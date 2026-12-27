@@ -1,4 +1,10 @@
-import { asBlob } from "html-docx-js-typescript";
+import { fileNameLine } from "@whirl/backend/convex/listingText";
+
+import { onDemand } from "./on-demand";
+
+/* The converter brings a zip library and Node stand-ins with it, so it waits
+   until someone opens the download menu (document-download-menu.tsx). */
+export const wordConverter = onDemand(() => import("html-docx-js-typescript"));
 
 /** Strip the file extension so we can re-suffix it per export format. */
 export function baseFileName(name: string): string {
@@ -78,13 +84,8 @@ const DOWNLOAD_MIME_BY_EXTENSION: Record<string, string> = {
 
 /** Save a code document exactly as authored under its original filename. */
 export function downloadCodeFile(name: string, content: string) {
-  const safeName =
-    name
-      .split(/[\\/]/)
-      .pop()
-      ?.replace(/[\u0000-\u001f<>:"|?*]/g, "-")
-      .replace(/[. ]+$/g, "")
-      .trim() || "untitled.txt";
+  // Browsers save a joiner as "_", so the file goes without the ones in its name.
+  const safeName = fileNameLine(name).replace(/[\u200C\u200D]/g, "") || "untitled.txt";
   const extension = safeName.slice(safeName.lastIndexOf(".") + 1).toLowerCase();
   const mime = DOWNLOAD_MIME_BY_EXTENSION[extension] ?? "text/plain";
   const blob = new Blob([content], { type: `${mime};charset=utf-8` });
@@ -93,6 +94,7 @@ export function downloadCodeFile(name: string, content: string) {
 
 /** Convert the editor's HTML to a Word document and save it as `.docx`. */
 export async function downloadDocx(name: string, html: string) {
+  const { asBlob } = await wordConverter.load();
   const result = await asBlob(wrapHtmlDocument(baseFileName(name), html));
   // In the browser asBlob returns a Blob; the Buffer branch is Node-only.
   const blob =

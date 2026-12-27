@@ -5,7 +5,6 @@ import { useConvex } from "convex/react";
 import {
   IconCheck,
   IconCircleCheckFilled,
-  IconDots,
   IconFolderFilled,
   IconFolderMinus,
   IconFolderPlus,
@@ -40,7 +39,6 @@ import {
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
   beginThreadDrag,
@@ -54,6 +52,7 @@ import { useThreadActions, type ThreadSummary } from "@/lib/threads";
 import { cancelHoverWarm, warmThreadOnHover } from "@/lib/thread-warm";
 import { useView } from "@/lib/view";
 import { RenameDialog } from "./rename-dialog";
+import { RowMenuTrigger } from "./row-menu-trigger";
 import { RowPill } from "./row-pill";
 import { ThreadTitle } from "./thread-title";
 
@@ -156,7 +155,7 @@ export const ThreadRow = memo(function ThreadRow({
           ) : thread.branchedFromThreadId ? (
             <IconGitBranch
               size={13}
-              aria-label="Branched thread"
+              aria-label="Copied from another chat"
               className="shrink-0"
             />
           ) : null}
@@ -224,12 +223,7 @@ export const ThreadRow = memo(function ThreadRow({
       </AnimatePresence>
 
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-        <DropdownMenuTrigger
-          aria-label={`Actions for ${title}`}
-          className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-foreground-soft opacity-0 transition-opacity duration-150 group-hover/thread:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 coarse:opacity-100"
-        >
-          <IconDots size={16} />
-        </DropdownMenuTrigger>
+        <RowMenuTrigger aria-label={`Actions for ${title}`} />
         <DropdownMenuContent align="start" sideOffset={4} className="w-48 p-1">
           <DropdownMenuItem
             className={ITEM}
@@ -381,8 +375,8 @@ export const ThreadRow = memo(function ThreadRow({
       <RenameDialog
         open={renameOpen}
         onOpenChange={setRenameOpen}
-        title="Rename thread"
-        placeholder="Thread title"
+        title="Rename chat"
+        placeholder="Chat name"
         initialValue={title}
         /* A locked thread's name is sealed like its messages, so it takes
            the lock path — the plain rename would write it in the clear. */

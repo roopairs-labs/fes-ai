@@ -14,7 +14,7 @@ import {
   type LocatorDeps,
   type LocatorPhaseWrite,
 } from "../convex/fes/locator";
-import { LOCATOR_SOURCES, type SourceSwitch } from "../convex/fes/locatorConfig";
+import { LOCATOR_LOOKUP_LIMIT_MS, LOCATOR_SOURCES, type SourceSwitch } from "../convex/fes/locatorConfig";
 import {
   COVERAGE_NOT_CONFIRMED,
   HOURS_NOT_CONFIRMED,
@@ -281,9 +281,9 @@ describe("cache", () => {
     const first = harness({ store });
     const a = await runLocator(TRUE_94122, first.deps);
     expect(a.cached).toBe(false);
-    expect(store.sets.some((k) => k.startsWith("locator:v2:true:94122:"))).toBe(true);
+    expect(store.sets.some((k) => k.startsWith("locator:v3:true:94122:"))).toBe(true);
     expect(store.sets).toContain("geo:zip:94122");
-    expect(store.sets).toContain("conn:v1:cfesa:all");
+    expect(store.sets).toContain("conn:v2:cfesa:all");
 
     const second = harness({ store });
     const b = await runLocator(TRUE_94122, second.deps);
@@ -389,6 +389,28 @@ describe("the tool", () => {
     expect(text).toContain("Same lookup as call call-1");
   });
 
+  test("a card that can't be saved fails its own call only, and the next ask looks again", async () => {
+    const unhandled: unknown[] = [];
+    const note = (error: unknown) => void unhandled.push(error);
+    process.on("unhandledRejection", note);
+    try {
+      let saves = 0;
+      const tool = createLocatorTool({
+        deps: harness().deps,
+        onPhase: async () => {
+          saves += 1;
+          if (saves <= 2) throw new Error("The card wasn't saved."); // The result, then the error in its place.
+        },
+      });
+      await expect(call(tool, TRUE_94122, "call-1")).rejects.toThrow("The card wasn't saved.");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(unhandled).toEqual([]);
+      expect(await call(tool, TRUE_94122, "call-2")).toContain("Listed by True");
+    } finally {
+      process.off("unhandledRejection", note);
+    }
+  });
+
   test("a bad input becomes a readable error phase", async () => {
     const writes: LocatorPhaseWrite[] = [];
     const tool = createLocatorTool({ deps: harness().deps, onPhase: async (w) => void writes.push(w) });
@@ -406,6 +428,141 @@ describe("the tool", () => {
     const text = summarizeLocatorForModel(out);
     expect(text).toContain("Rational Service Partner locator");
     expect(text).toContain("off pending a terms check");
+  });
+});
+
+describe("a lookup that runs out of time", () => {
+  /** A site that never answers. It lets go when its request is stopped. */
+  const silent = (host: string): Route => (u, init) =>
+    u.host === host && u.pathname !== "/robots.txt"
+      ? new Promise((_, reject) => {
+          init.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        })
+      : null;
+
+  async function lookup(options: Parameters<typeof harness>[0]) {
+    const writes: LocatorPhaseWrite[] = [];
+    const { deps } = harness(options);
+    const tool = createLocatorTool({ deps, onPhase: async (w) => void writes.push(w), limitMs: 20 });
+    const text = (await tool.execute!(TRUE_94122, { toolCallId: "call-1", messages: [] } as never)) as string;
+    return { write: writes[0]!, text };
+  }
+
+  test("shows what the other sources found, and says which one is missing", async () => {
+    const { write, text } = await lookup({ routes: [silent("www.truemfg.com")] });
+    const output = "result" in write ? write.result.output : null;
+    expect(output?.results.map((row) => row.name)).toEqual(["Golden Gate Kitchen Service"]);
+    expect(output?.sources.map(({ id, status }) => [id, status])).toEqual([
+      ["cfesa", "ok"],
+      ["true-mfg", "error"],
+    ]);
+    expect(text).toContain("True's own locator could not be reached");
+  });
+
+  const answeredElsewhere = { ...memoryStore(), claim: async () => false };
+  test.each([
+    ["the place", { routes: [silent("api.zippopotam.us")] }],
+    ["the same lookup in another chat", { store: answeredElsewhere, yieldOnSleep: true }],
+  ])("says it took too long when it was still waiting for %s", async (_name, options) => {
+    const { write, text } = await lookup(options);
+    const message = "The manufacturer locators took too long to answer. Try again in a moment.";
+    expect(write).toEqual({ kind: "fes_locator", toolCallId: "call-1", error: message });
+    expect(text).toContain(message);
+  });
+
+  test("ends before the chat gives up on it, and before its leases run out", () => {
+    expect(LOCATOR_LOOKUP_LIMIT_MS).toBeLessThanOrEqual(40_000); // The chat waits 45 s, a lease lasts 60 s.
+  });
+});
+
+describe("a place that cannot be found", () => {
+  const unknownPlace: Route = (u) =>
+    u.host === "api.zippopotam.us" && u.pathname !== "/robots.txt" ? new Response("{}", { status: 404 }) : null;
+
+  test("an unknown ZIP says so, instead of blaming the lookup", async () => {
+    const { deps } = harness({ routes: [unknownPlace] });
+    await expect(runLocator({ brand: "True", zip: "00000" }, deps)).rejects.toThrow(
+      "ZIP 00000 could not be located. Check the number, or give a city and state.",
+    );
+  });
+
+  test("an unknown city says so and offers the ZIP", async () => {
+    const { deps } = harness({ routes: [unknownPlace] });
+    await expect(runLocator({ brand: "True", place: "Nowhere, CA" }, deps)).rejects.toThrow(
+      "Nowhere, CA could not be located. Check the spelling, or give a ZIP.",
+    );
+  });
+});
+
+describe("the CFESA note", () => {
+  test("explains CFESA rows only when there are some", async () => {
+    const nobodyNear: Route = (u) => (u.host === "cfesa.com" ? new Response("[]") : null);
+    const some = await runLocator(TRUE_94122, harness().deps);
+    expect(some.notes.join(" ")).toContain("CFESA rows are CFESA members");
+    const none = await runLocator(TRUE_94122, harness({ routes: [nobodyNear] }).deps);
+    expect(none.notes.join(" ")).not.toContain("CFESA rows are");
+  });
+});
+
+describe("a source that could not be reached", () => {
+  const LOOKUP_HOSTS = ["api.zippopotam.us", "cfesa.com"];
+  /** Every maker's host turns us away, as Bullseye did for Pitco and Southbend on 2026-12-27. */
+  const makersRefuse: Route = (u) =>
+    LOOKUP_HOSTS.includes(u.host) ? null : new Response("Forbidden", { status: 403 });
+  const cfesaDown: Route = (u) => (u.host === "cfesa.com" ? new Response("", { status: 500 }) : null);
+  const cfesaEmpty: Route = (u) => (u.host === "cfesa.com" ? new Response("[]") : null);
+  const makers = CONNECTORS.flatMap((c) => c.brands);
+
+  test("the person reads which maker is missing and what to do instead; CFESA rows stay", async () => {
+    expect(makers).toHaveLength(7);
+    for (const maker of makers) {
+      const out = await runLocator({ brand: maker, zip: "94122" }, harness({ routes: [makersRefuse] }).deps);
+      expect(out.results.map((r) => r.name)).toEqual(["Golden Gate Kitchen Service"]);
+      expect(out.notes[0]).toBe(
+        `${maker}'s own locator could not be reached, so the companies it lists are not shown here. To find them, check ${maker}'s website or call ${maker}.`,
+      );
+    }
+  });
+
+  test("the model gets the missing locator's page to link", async () => {
+    const out = await runLocator({ brand: "Pitco", zip: "94122" }, harness({ routes: [makersRefuse] }).deps);
+    const text = summarizeLocatorForModel(out);
+    expect(text).toContain(
+      "Pitco ASAP service locator page: https://southbendnc.bullseyelocations.com/local/PitcoServiceLocator",
+    );
+    expect(text.split("</manufacturer_locator_data>")[1]).toContain("Say which one in one line and link its page");
+    const answered = summarizeLocatorForModel(await runLocator(TRUE_94122, harness().deps));
+    expect(answered).not.toContain("could not be reached");
+    expect(answered).not.toContain(" page: ");
+  });
+
+  test("nothing found while a source is missing is not reported as no matches anywhere", async () => {
+    const out = await runLocator(
+      { brand: "Pitco", zip: "94122" },
+      harness({ routes: [makersRefuse, cfesaEmpty] }).deps,
+    );
+    expect(out.results).toEqual([]);
+    const text = summarizeLocatorForModel(out);
+    expect(text).toContain("No matches in the sources that answered.");
+    expect(text).not.toContain("No matches.");
+  });
+
+  test("a refused ZIP lookup is tried again by the next ask, since nothing can be answered without it", async () => {
+    let refuse = true;
+    const lookupRefuses: Route = (u) =>
+      refuse && u.host === "api.zippopotam.us" ? new Response("Forbidden", { status: 403 }) : null;
+    const { deps } = harness({ routes: [lookupRefuses] });
+    await expect(runLocator(TRUE_94122, deps)).rejects.toThrow("The location lookup could not be reached.");
+    refuse = false;
+    expect((await runLocator(TRUE_94122, deps)).results.length).toBeGreaterThan(0);
+  });
+
+  test("a missing CFESA directory says so instead of explaining CFESA rows", async () => {
+    const out = await runLocator(TRUE_94122, harness({ routes: [cfesaDown] }).deps);
+    expect(out.results.length).toBeGreaterThan(0);
+    expect(out.notes).toEqual([
+      "CFESA member directory could not be reached, so its members are not shown here. Try again later, or look on cfesa.com.",
+    ]);
   });
 });
 
@@ -431,6 +588,21 @@ describe("review findings", () => {
     const times = sentAt.filter((s) => s.host === "www.truemfg.com").map((s) => s.at);
     expect(times.length).toBe(2);
     expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(10_000);
+  });
+
+  test("the next lookup reads no robots.txt again, and keeps to the first one's Crawl-delay", async () => {
+    const store = memoryStore();
+    const routes = [trueRobots("User-agent: *\nCrawl-delay: 10")];
+    await runLocator(TRUE_94122, harness({ store, routes }).deps);
+    const { deps, seen, sentAt } = harness({ store, routes });
+    /* True was asked a moment ago, by the first lookup. */
+    await deps.claimHostSend("www.truemfg.com", 0);
+    const started = deps.now!();
+    const out = await runLocator({ ...TRUE_94122, radiusMiles: 40 }, deps);
+    expect(out.cached).toBe(false);
+    expect(seen.map((r) => r.url.pathname)).not.toContain("/robots.txt");
+    const asked = sentAt.filter((s) => s.host === "www.truemfg.com").map((s) => s.at - started);
+    expect(asked).toEqual([10_000]);
   });
 
   test("a redirect off the source's origin is never followed", async () => {

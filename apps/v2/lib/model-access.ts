@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUser } from "@clerk/nextjs";
-import { useCustomer } from "autumn-js/react";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
+import { useCustomer } from "@/lib/billing";
 import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { isCustomModelKey } from "@/lib/models";
 import { useCachedPlan } from "@/lib/plan-cache";
+import { useMemberQuery } from "@/lib/use-member-query";
 
 /* Who may use which model, for the composer's picker. The restriction list
    comes from the console's Models tab (which preset tiers are paid-only);
@@ -45,10 +46,7 @@ export type ModelAccess = {
 export function useModelAccess(): ModelAccess {
   const { user } = useUser();
   const { isAuthenticated } = useConvexAuth();
-  const imageUntil = useQuery(
-    api.slots.imageAccess,
-    isAuthenticated ? {} : "skip",
-  );
+  const imageUntil = useMemberQuery(api.slots.imageAccess, {}, "image pass");
   const [expiredImageUntil, setExpiredImageUntil] = useState<number | null>(
     null,
   );
@@ -89,7 +87,7 @@ export function useModelAccess(): ModelAccess {
     return () => cancelAnimationFrame(id);
   }, []);
 
-  const live = useQuery(api.models.tierAccess);
+  const live = useMemberQuery(api.models.tierAccess, {}, "model access");
 
   useEffect(() => {
     if (!live) return;

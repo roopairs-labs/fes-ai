@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { useUser } from "@clerk/nextjs";
 import { IconChevronUp, IconLogin2 } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCustomer } from "@/lib/billing";
 import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { useCachedPlan, type PlanSummary } from "@/lib/plan-cache";
 import { PlanBadge } from "./plan-badge";
@@ -76,9 +76,12 @@ function SignedInRow({
 }: {
   name: string;
   imageUrl: string;
-  plan: PlanSummary;
+  /** Null until it is known. */
+  plan: PlanSummary | null;
 }) {
   const { billing } = useDeploymentFeatures();
+  /* No billing, no plans: the name stands alone. */
+  const label = billing ? plan : null;
 
   return (
     <DropdownMenu stableContentWidth>
@@ -87,18 +90,28 @@ function SignedInRow({
           <AvatarImage src={imageUrl} alt="" />
           <AvatarFallback>{name.slice(0, 1).toUpperCase()}</AvatarFallback>
         </Avatar>
-        <span className={`flex min-w-0 flex-col items-start gap-0.5 ${FADE}`}>
+        <span className={`flex min-w-0 flex-col items-start ${FADE}`}>
           <span className="max-w-full truncate text-sm leading-4 font-medium text-foreground-soft">
             {name}
           </span>
-          {/* No billing, no plans: the name stands alone. */}
-          {!billing ? null : plan.planId ? (
-            <PlanBadge plan={plan.planId} className="h-3 w-auto shrink-0" />
-          ) : (
-            <span className="text-xs leading-3 text-muted-foreground">
-              {plan.planName}
+          {/* 0fr ↔ 1fr, so a plan that answers late slides in under the
+              name instead of bumping it. */}
+          <span
+            className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+              label ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0"
+            }`}
+          >
+            <span className="overflow-hidden">
+              {label &&
+                (label.planId ? (
+                  <PlanBadge plan={label.planId} className="mt-0.5 h-3 w-auto" />
+                ) : (
+                  <span className="mt-0.5 block text-xs leading-3 text-muted-foreground">
+                    {label.planName}
+                  </span>
+                ))}
             </span>
-          )}
+          </span>
         </span>
         <IconChevronUp
           size={16}
@@ -112,8 +125,9 @@ function SignedInRow({
 
 /* The signed-in row at the bottom of the sidebar: pfp, name, plan under the
    name, and a chevron that flips open a context menu floating above it.
-   Everything reveals together — Clerk plus a (cached) plan — so the badge
-   doesn't pop in after the rest of the row. */
+   It shows as soon as Clerk knows who is signed in and never waits for the
+   plan: billing can be off, slow or failing, and this row is the way to
+   Settings and Log out. */
 export function UserButton() {
   const { user, isLoaded } = useUser();
   const { customer, isLoading: customerLoading, error } = useCustomer();
@@ -125,7 +139,6 @@ export function UserButton() {
     customerLoading || error != null,
   );
 
-  const revealed = isLoaded && (!user || plan !== null);
   const name =
     user?.fullName ??
     user?.username ??
@@ -134,13 +147,13 @@ export function UserButton() {
 
   return (
     <SkeletonReveal
-      revealed={revealed}
+      revealed={isLoaded}
       skeleton={<UserSkeleton />}
       className="h-13 [--pulse-count:infinite]"
     >
       {isLoaded &&
         (user ? (
-          plan && <SignedInRow name={name} imageUrl={user.imageUrl} plan={plan} />
+          <SignedInRow name={name} imageUrl={user.imageUrl} plan={plan} />
         ) : (
           <SignInRow />
         ))}

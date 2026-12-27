@@ -15,6 +15,8 @@ import {
 } from "maplibre-gl";
 import { IconLoader2 } from "@tabler/icons-react";
 
+import type { MapSelection } from "@/lib/fes-map-selection";
+import { cn } from "@/lib/utils";
 import {
   createOriginElement,
   createPinElement,
@@ -36,10 +38,10 @@ import {
   updateClusterElement,
   type PinFeatureCollection,
 } from "./map-clusters";
+import { createMapCamera } from "./map-camera";
 import {
   canUseWebGL,
   nextLoadState,
-  shouldAutoFrame,
   STYLE_LOAD_DEADLINE_MS,
   type MapLoadEvent,
 } from "./map-load";
@@ -75,18 +77,18 @@ type ClusterEntry = { marker: Marker; element: HTMLElement };
 export function CompanyMap({
   pins,
   origin,
-  selected,
-  selectedFrom,
+  selection,
   onSelect,
   dark,
 }: {
   pins: MapPin[];
   origin: FesMapView["origin"];
-  selected: string | null;
-  selectedFrom: "list" | "map" | null;
+  /** This map's highlighted company, a new object for every pick. */
+  selection: MapSelection;
   onSelect: (slug: string) => void;
   dark: boolean;
 }) {
+  const selected = selection?.slug ?? null;
   const containerRef = useRef<HTMLDivElement>(null);
   /* The map, once its style has loaded; everything below waits for it. */
   const [map, setMap] = useState<MapLibreMap | null>(null);
@@ -98,19 +100,26 @@ export function CompanyMap({
   const dataRef = useRef<PinFeatureCollection>(pinFeatures([], null));
   const selectedRef = useRef(selected);
   const onSelectRef = useRef(onSelect);
-  const styleRef = useRef(dark ? STYLE_URL.dark : STYLE_URL.light);
-  const userMovedRef = useRef(false);
+  const styleRef = useRef<string>(STYLE_URL.light);
+  const cameraRef = useRef(createMapCamera());
 
-  const selectedFromRef = useRef(selectedFrom);
   useEffect(() => {
     onSelectRef.current = onSelect;
-    selectedFromRef.current = selectedFrom;
-  }, [onSelect, selectedFrom]);
+  }, [onSelect]);
+
+  /* Before the framing and pick effects below, which ask the camera. */
+  useEffect(() => {
+    cameraRef.current.setPick(selection?.from === "list" ? selection.slug : null);
+  }, [selection]);
 
   /* Create the map once; tear everything down on unmount. */
   useEffect(() => {
     const container = containerRef.current;
     if (!container || !canUseWebGL()) return;
+    /* The theme as it is right now: `dark` catches up one render after
+       mount, and a reopened map would flash the light style first. */
+    const darkNow = document.documentElement.classList.contains("dark");
+    styleRef.current = darkNow ? STYLE_URL.dark : STYLE_URL.light;
     let instance: MapLibreMap;
     try {
       instance = new MapLibreMap({
@@ -141,6 +150,8 @@ export function CompanyMap({
         cluster: true,
         clusterRadius: CLUSTER_RADIUS,
         clusterMaxZoom: CLUSTER_MAX_ZOOM,
+        /* MapLibre wants a source to go one level past its clusters. */
+        maxzoom: CLUSTER_MAX_ZOOM + 1,
       });
       /* Invisible: it only makes MapLibre build the clustered tiles that
          the DOM markers are read from. */
@@ -179,7 +190,7 @@ export function CompanyMap({
         .addTo(instance);
     };
     const onClusterClick = async (clusterId: number, lngLat: [number, number], count: number) => {
-      userMovedRef.current = true;
+      cameraRef.current.moved();
       const source = instance.getSource<GeoJSONSource>(PIN_SOURCE_ID);
       if (!source) return;
       const expansionZoom = await source.getClusterExpansionZoom(clusterId).catch(() => instance.getZoom() + 2);
@@ -242,21 +253,32 @@ export function CompanyMap({
     };
     instance.on("render", syncMarkers);
 
+    /* Moving the map only counts once it is showing: a touch on the empty
+       map while it loads must not cost a picked row its trip. The wheel is
+       asked about separately because MapLibre leaves the person's event off
+       the move that a first wheel notch starts. */
+    const onUserMove = (event: { originalEvent?: unknown }) => {
+      if (event.originalEvent) cameraRef.current.moved();
+    };
     const onLoad = () => {
       clearTimeout(deadline);
+      instance.on("movestart", onUserMove);
+      instance.on("wheel", onUserMove);
       dispatch("load");
       setMap(instance);
     };
-    /* An error (a tile, a glyph) is never fatal by itself: a map that loads
-       anyway is shown, and only a style that misses the deadline fails. */
-    const onError = () => dispatch("error");
-    const deadline = setTimeout(() => dispatch("deadline"), STYLE_LOAD_DEADLINE_MS);
-    const onUserMove = (event: { originalEvent?: unknown }) => {
-      if (event.originalEvent) userMovedRef.current = true;
+    /* Before the style arrives, the only thing that can fail is the style,
+       and MapLibre asks for it once. After that an error (a tile, a glyph)
+       is never fatal by itself: a map that loads anyway is shown. */
+    let styled = false;
+    const onStyle = () => {
+      styled = true;
     };
+    const onError = () => dispatch(styled ? "error" : "no-style");
+    const deadline = setTimeout(() => dispatch("deadline"), STYLE_LOAD_DEADLINE_MS);
+    instance.once("style.load", onStyle);
     instance.once("load", onLoad);
     instance.on("error", onError);
-    instance.on("movestart", onUserMove);
 
     /* The panel resizes by drag and by fullscreen, not just with the window. */
     const observer = new ResizeObserver(() => instance.resize());
@@ -341,7 +363,7 @@ export function CompanyMap({
     origin ? `origin@${origin.lng},${origin.lat}` : "",
   ].join("|");
   useEffect(() => {
-    if (!map || !shouldAutoFrame({ userMoved: userMovedRef.current, selectedFrom: selectedFromRef.current })) return;
+    if (!map || !cameraRef.current.framesAll(pins)) return;
     const points = [
       ...pins.map((pin) => pin.point),
       ...(origin ? [{ lng: origin.lng, lat: origin.lat }] : []),
@@ -349,7 +371,7 @@ export function CompanyMap({
     if (points.length === 0) return;
     const timer = setTimeout(() => {
       /* A row picked (or the map moved) while this waited wins. */
-      if (!shouldAutoFrame({ userMoved: userMovedRef.current, selectedFrom: selectedFromRef.current })) return;
+      if (!cameraRef.current.framesAll(pins)) return;
       const duration = prefersReducedMotion() ? 0 : 600;
       if (points.length === 1) {
         map.easeTo({ center: [points[0].lng, points[0].lat], zoom: SINGLE_PIN_ZOOM, duration });
@@ -371,23 +393,24 @@ export function CompanyMap({
       setPinSelected(element, slug === selected);
     }
     if (selected) onPickRef.current(selected);
-    if (!selected || selectedFrom !== "list") return;
-    userMovedRef.current = true;
-    const pin = pins.find((entry) => entry.slug === selected);
+    const pin = cameraRef.current.takePick(pins);
     if (!pin) return;
-    userMovedRef.current = true;
     map.easeTo({
       center: [pin.point.lng, pin.point.lat],
       zoom: Math.max(map.getZoom(), 10),
       padding: fitPadding(map),
       duration: prefersReducedMotion() ? 0 : 500,
     });
-  }, [map, selected, selectedFrom, pins]);
+  }, [map, selected, selection, pins]);
 
   return (
     <div className="fes-map absolute inset-0 bg-surface">
-      {/* MapLibre makes its container position: relative, so size it outright. */}
-      <div ref={containerRef} className="h-full w-full" />
+      {/* MapLibre makes its container position: relative, so size it outright.
+          It also adds its own classes there, which React would drop if ours
+          changed, so hiding a failed map is the wrapper's job. */}
+      <div className={cn("h-full w-full", failed && !map && "invisible")}>
+        <div ref={containerRef} className="h-full w-full" />
+      </div>
       {!map && loadState === "loading" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <IconLoader2 size={18} className="animate-spin text-muted-foreground" />

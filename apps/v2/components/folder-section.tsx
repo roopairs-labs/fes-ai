@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import {
   IconChevronRight,
-  IconDots,
   IconFolderFilled,
   IconPencil,
   IconTrash,
@@ -15,7 +14,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
   endThreadDrag,
@@ -35,6 +33,7 @@ import {
 import { AnimatedItem } from "./animated-item";
 import { ConfirmDialog } from "./confirm-dialog";
 import { RenameDialog } from "./rename-dialog";
+import { RowMenuTrigger } from "./row-menu-trigger";
 import { RowPill } from "./row-pill";
 import { ThreadRow } from "./thread-row";
 
@@ -166,12 +165,7 @@ function FolderRow({
         </span>
 
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger
-            aria-label={`Actions for ${folder.name}`}
-            className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-foreground-soft opacity-0 transition-opacity duration-150 group-hover/folder:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 coarse:opacity-100"
-          >
-            <IconDots size={16} />
-          </DropdownMenuTrigger>
+          <RowMenuTrigger aria-label={`Actions for ${folder.name}`} />
           <DropdownMenuContent align="start" sideOffset={4} className="w-44 p-1">
             <DropdownMenuItem
               className="gap-2 px-2 py-1.5"

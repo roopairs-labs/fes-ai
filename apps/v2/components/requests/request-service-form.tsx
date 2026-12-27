@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { ConvexError } from "convex/values";
+import Link from "next/link";
 import { IconCircleCheckFilled, IconPhoneFilled } from "@tabler/icons-react";
 import {
   LIMITS,
@@ -15,8 +15,10 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { telHref } from "@/components/thread/fes/fes-format";
-import { NOT_SENT_LINE, RECORDED_LINE } from "./request-copy";
+import { formatPhone, telHref } from "@/components/thread/fes/fes-format";
+import { closeArtifactPanel } from "@/lib/artifact-panel";
+import { teamErrorText } from "@/lib/team-access";
+import { NOT_SAVED_LINE, NOT_SENT_LINE, RECORDED_LINE, STILL_SAVING_LINE } from "./request-copy";
 
 /* The Request service form. Prefilled from the card (company, phone, and
    brand or ZIP when the search itself was given them, plus the signed-in
@@ -57,6 +59,16 @@ export function initialFields(prefill: RequestPrefill = {}, contactName = ""): R
   };
 }
 
+/** Opens the Requests page the way the menu does (lib/view.tsx). When Next opens
+ *  it, a new release makes that a full page load, and an incognito chat is gone
+ *  after one. That chat stays open behind the page, and so would its side panel,
+ *  which covers a phone's whole screen. */
+const openRequests = (event: { preventDefault: () => void }) => {
+  event.preventDefault();
+  closeArtifactPanel();
+  window.history.pushState(null, "", "/requests");
+};
+
 /** The create args, or the first problem to show. Same rules as the server. */
 export function buildRequest(
   fields: RequestFields,
@@ -79,8 +91,12 @@ export function buildRequest(
 }
 
 export function CallCompany({ company }: { company: ServiceRequestCompany }) {
-  const tel = telHref(company.phone ?? null);
-  if (!tel) return <span className="text-[13px] text-muted-foreground">No phone on file for {company.name}.</span>;
+  const tel = telHref(company.phone);
+  if (!tel) {
+    // A number spelled with letters can be read out but not dialed from a link.
+    const text = company.phone ? formatPhone(company.phone) : `No phone on file for ${company.name}.`;
+    return <span className="text-[13px] text-muted-foreground">{text}</span>;
+  }
   return (
     <a href={tel} className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
       <IconPhoneFilled size={14} />
@@ -89,16 +105,29 @@ export function CallCompany({ company }: { company: ServiceRequestCompany }) {
   );
 }
 
+/** Takes over the focus from the form it replaces, or from the edge of the dialog:
+ *  Tab rests there for a frame, and the field it would go to next is gone. A dialog
+ *  that opens with this leaves the focus on its button for now, to give it back
+ *  there on closing. */
+const takeOverFocus = (node: HTMLElement | null) => {
+  const focused = document.activeElement;
+  if (focused === document.body || focused?.hasAttribute("data-base-ui-focus-guard")) {
+    node?.focus({ preventScroll: true });
+  }
+};
+
 export function RequestRecorded({ company, onDone, onAnother }: {
   company: ServiceRequestCompany; onDone: () => void; onAnother?: () => void;
 }) {
   return (
-    <div className="flex flex-col items-start gap-2" role="status">
+    <div ref={takeOverFocus} tabIndex={-1} className="flex flex-col items-start gap-2 outline-none" role="status">
       <IconCircleCheckFilled size={24} />
       <p className="text-sm font-medium">{RECORDED_LINE}</p>
       <p className="text-[13px] text-muted-foreground">{NOT_SENT_LINE}</p>
       <CallCompany company={company} />
-      <a href="/requests" className="text-[13px] underline">View team requests</a>
+      <Link href="/requests" prefetch={false} onNavigate={openRequests} className="text-[13px] underline">
+        View team requests
+      </Link>
       {onAnother && <Button variant="outline" onClick={onAnother}>Start another job</Button>}
       <Button onClick={onDone} className="mt-2 self-end">
         Done
@@ -107,7 +136,32 @@ export function RequestRecorded({ company, onDone, onAnother }: {
   );
 }
 
+const bringIntoView = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
+
+/** A save that is taking a while. It carries on without the form, so the
+ *  person can leave. */
+export function StillSaving({ onClose }: { onClose: () => void }) {
+  return (
+    <div ref={bringIntoView} className="flex scroll-mb-5 items-center justify-between gap-3">
+      <p role="status" className="text-[12.5px] text-muted-foreground">
+        {STILL_SAVING_LINE}
+      </p>
+      <Button type="button" variant="outline" onClick={onClose}>
+        Close
+      </Button>
+    </div>
+  );
+}
+
 const FIELD = "flex flex-col gap-1 text-[13px]";
+
+function Problem({ children }: { children: string }) {
+  return (
+    <p role="alert" className="text-[13px] text-destructive">
+      {children}
+    </p>
+  );
+}
 
 /** A visible mark for a field the request can't go without. The input's own
  *  `required` tells assistive tech and the browser, so this stays hidden from it. */
@@ -123,24 +177,42 @@ export function RequestServiceForm({
   company,
   prefill,
   defaultContactName = "",
+  draft,
+  refused,
   saving = false,
+  slow = false,
+  onType,
   onSubmit,
   onCancel,
 }: {
   company: ServiceRequestCompany;
   prefill?: RequestPrefill;
   defaultContactName?: string;
+  /** What was typed here before the form was closed without sending it. */
+  draft?: RequestFields;
+  /** This request was refused after its form had closed: show what was typed, and why. */
+  refused?: { sent: ServiceRequestInput; problem?: string };
   saving?: boolean;
+  /** The save has run long enough to say so and offer a way out. */
+  slow?: boolean;
+  onType?: (fields: RequestFields) => void;
   onSubmit: (value: ServiceRequestInput) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [fields, setFields] = useState<RequestFields>(() => initialFields(prefill, defaultContactName));
+  const [fields, setFields] = useState<RequestFields>(() =>
+    refused ? { ...initialFields(), ...refused.sent } : (draft ?? initialFields(prefill, defaultContactName)),
+  );
   const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const set = (key: keyof RequestFields) => (event: { target: { value: string } }) =>
-    setFields((prev) => ({ ...prev, [key]: event.target.value }));
+  // Shown first, because a reopened dialog starts at the top.
+  const [refusal, setRefusal] = useState(refused?.problem);
+  const set = (key: keyof RequestFields) => (event: { target: { value: string } }) => {
+    const typed = { ...fields, [key]: event.target.value };
+    setFields(typed);
+    onType?.(typed);
+  };
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving || inFlight.current) return;
     const built = buildRequest(fields, company);
@@ -149,20 +221,23 @@ export function RequestServiceForm({
       return;
     }
     inFlight.current = true;
+    // Saving disables the button with the focus, and Tab could go on to what is behind the dialog.
+    event.currentTarget.focus({ preventScroll: true });
     setError(null);
+    setRefusal(undefined);
     try {
       await onSubmit(built.value);
     } catch (err) {
-      const message = err instanceof ConvexError && typeof err.data === "object" && err.data?.message;
-      setError(typeof message === "string" ? message : err instanceof Error ? err.message : "Couldn't save that. Try again.");
+      setError(teamErrorText(err, NOT_SAVED_LINE));
     } finally {
       inFlight.current = false;
     }
   };
 
   return (
-    <form onSubmit={submit} aria-label={`Request service from ${company.name}`}>
+    <form onSubmit={submit} tabIndex={-1} aria-label={`Request service from ${company.name}`} className="flex flex-col gap-3 outline-none">
       <fieldset disabled={saving} className="flex min-w-0 flex-col gap-3">
+        {refusal && <Problem>{refusal}</Problem>}
         <div className="rounded-lg bg-foreground/[0.04] px-3 py-2">
           <div className="text-sm font-medium">{company.name}</div>
           {company.sourceLabel && <div className="text-[12px] text-muted-foreground">{company.sourceLabel}</div>}
@@ -240,11 +315,7 @@ export function RequestServiceForm({
         <p className="text-[12.5px] text-muted-foreground">
           * Required. Submitting records this request for your team. {NOT_SENT_LINE}
         </p>
-        {error && (
-          <p role="alert" className="text-[13px] text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <Problem>{error}</Problem>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onCancel}>
             Cancel
@@ -254,6 +325,7 @@ export function RequestServiceForm({
           </Button>
         </div>
       </fieldset>
+      {saving && slow && <StillSaving onClose={onCancel} />}
     </form>
   );
 }

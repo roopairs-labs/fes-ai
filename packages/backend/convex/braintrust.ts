@@ -90,15 +90,28 @@ function tracedSdk(): typeof ai {
   return cachedSdk;
 }
 
+/* Every chat streams through here. The SDK's own telemetry stays off: nothing
+   reads it, and outside Node it leaves a rejected promise unhandled when a model
+   call fails before its first step (fixed in ai 7.0.119). Convex ends the action
+   over that, before the turn can save what went wrong. The SDK's own error log
+   stays off as well: every caller reads the stream's error part and reports it. */
+const streamTextFrom = (sdk: () => typeof ai) =>
+  ((options: Parameters<typeof ai.streamText>[0]) =>
+    sdk().streamText({
+      onError: () => {},
+      ...options,
+      telemetry: { isEnabled: false },
+    })) as typeof ai.streamText;
+
 /**
  * `streamText`, traced — the stock AI SDK function when no key is configured.
  * Tool calls inside the loop become nested spans automatically; no per-tool
  * wiring needed.
  */
-export const tracedStreamText: typeof ai.streamText = ((...args) =>
-  tracedSdk().streamText(
-    ...(args as Parameters<typeof ai.streamText>),
-  )) as typeof ai.streamText;
+export const tracedStreamText = streamTextFrom(tracedSdk);
+
+/** The same call without a trace. Use this over the SDK's own `streamText`. */
+export const untracedStreamText = streamTextFrom(() => ai);
 
 /** `generateText`, traced. Same deal. */
 export const tracedGenerateText: typeof ai.generateText = ((...args) =>
@@ -150,7 +163,7 @@ export type BraintrustSpan = {
 // What every export hands back when there's no write key — and the fallback when
 // the SDK throws, since a Braintrust outage must never fail the turn that
 // produced the spans.
-const INERT_SPAN: BraintrustSpan = {
+export const INERT_SPAN: BraintrustSpan = {
   run: (fn) => fn(),
   enter: () => {},
   log: () => {},
@@ -242,9 +255,9 @@ export function openBraintrustSpan(
 }
 
 /**
- * Run a single-shot generation inside its own span — thread titles, home
- * suggestions, compaction, store categorization. The model call nests under it,
- * a throw is recorded on it, and the span closes either way.
+ * Run a single-shot generation inside its own span — thread titles,
+ * compaction, store categorization. The model call nests under it, a throw is
+ * recorded on it, and the span closes either way.
  */
 export async function tracedGeneration<T>(
   context: BraintrustSpanContext,

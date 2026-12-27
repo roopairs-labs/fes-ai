@@ -6,12 +6,13 @@ import { IconArrowLeft, IconBuildingStore, IconLoader2 } from "@tabler/icons-rea
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { FesToolOutput } from "@whirl/backend/convex/fes/schemas";
 
+import type { RequestPrefill } from "@/components/requests/request-service-form";
 import { CloseButton, FullscreenToggle } from "@/components/thread/artifacts/artifact-shell";
 import { closeArtifactPanel } from "@/lib/artifact-panel";
 import { cn } from "@/lib/utils";
 import { titleFromSlug } from "./fes-format";
 import { FesErrorNotice } from "./fes-ui";
-import { COMPANY_TABS, type CompanyTabId } from "./company-tabs";
+import { COMPANY_TABS, type CompanyTabId, type CompanyTabProps } from "./company-tabs";
 
 type Profile = FesToolOutput<"get_company">;
 
@@ -26,11 +27,14 @@ type LoadState =
 export function CompanyPanelBody({
   slug,
   profile,
+  requestPrefill,
   fullscreen,
   onBack,
 }: {
   slug: string;
   profile?: Profile;
+  /** What the search it was opened from was given. */
+  requestPrefill?: RequestPrefill;
   fullscreen: boolean;
   /** Set when the profile was opened from the results map. */
   onBack?: () => void;
@@ -68,7 +72,7 @@ export function CompanyPanelBody({
         <FullscreenToggle fullscreen={fullscreen} />
         <CloseButton onClose={closeArtifactPanel} label="Close profile" />
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div data-panel-scroll className="min-h-0 flex-1 overflow-y-auto outline-none">
         {state.status === "loading" ? (
           <div className="flex h-full items-center justify-center">
             <IconLoader2 size={18} className="animate-spin text-muted-foreground" />
@@ -78,7 +82,7 @@ export function CompanyPanelBody({
             <FesErrorNotice message={state.message} />
           </div>
         ) : (
-          <CompanyProfileView profile={state.profile} />
+          <CompanyProfileView profile={state.profile} requestPrefill={requestPrefill} />
         )}
       </div>
     </>
@@ -86,7 +90,7 @@ export function CompanyPanelBody({
 }
 
 /** The tabbed profile itself, separate from loading so the gallery can show it. */
-export function CompanyProfileView({ profile }: { profile: Profile }) {
+export function CompanyProfileView({ profile, requestPrefill }: Omit<CompanyTabProps, "onNavigate">) {
   const [tab, setTab] = useState<CompanyTabId>("overview");
   const active = COMPANY_TABS.find((entry) => entry.id === tab) ?? COMPANY_TABS[0];
   const Body = active.Body;
@@ -120,8 +124,9 @@ export function CompanyProfileView({ profile }: { profile: Profile }) {
           );
         })}
       </nav>
-      <div role="tabpanel" className="flex flex-col gap-6 px-4 py-5">
-        <Body profile={profile} onNavigate={setTab} />
+      {/* A container: the side panel stays narrow on a wide screen. */}
+      <div role="tabpanel" className="@container flex flex-col gap-6 px-4 py-5 wrap-anywhere">
+        <Body profile={profile} requestPrefill={requestPrefill} onNavigate={setTab} />
       </div>
     </div>
   );

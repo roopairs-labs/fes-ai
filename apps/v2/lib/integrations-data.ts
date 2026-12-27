@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useAction, useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { useCachedList } from "./cached-list";
+import type { McpServer } from "./mcp-servers";
 import { oauthMessageOrigins, readOAuthMessage } from "./oauth-message";
 
 /* Client bindings for the /integrations store. Rows follow the app-wide
@@ -63,24 +64,6 @@ export type InstalledIntegration = {
   authExpiredAt?: number;
   lastError?: string;
 };
-
-/** Whether an install still owes a sign-in before the model can use it. */
-export function needsSignIn(row: InstalledIntegration): boolean {
-  return (
-    (row.authMode === "oauth" && !row.oauthConnected) ||
-    (row.composioConnect && !row.composioConnected)
-  );
-}
-
-/**
- * Whether clicking "connect" on this row runs a sign-in flow at all.
- *
- * An expired API key can't be fixed by a popup — that one's a trip back
- * through the install form — so the button only appears where it can work.
- */
-export function canReconnect(row: InstalledIntegration): boolean {
-  return row.authMode === "oauth" || row.composioConnect;
-}
 
 /** Every store listing, cache-then-live. Null only before the first-ever
  *  answer (no cache yet) — the browse card's skeleton state. */
@@ -160,58 +143,90 @@ export function useInstalledIntegrations(): InstalledIntegration[] | null {
 }
 
 /**
- * The installs whose sign-in has expired.
- *
- * Its own hook because more than one surface has to know: the store banner,
- * the settings banner, and the red dot on the settings nav all read the same
- * list, and a dot that disagrees with the page it points at is worse than no
- * dot. Reads the cached list, so it paints with everything else.
+ * Every connection whose sign-in or keys stopped working, whatever it connects
+ * through. The red dot on Integrations in the sidebar and the tab bar reads
+ * this, and the page lists the same ones under "Needs attention".
  */
-export function useExpiredIntegrations(): InstalledIntegration[] {
-  const installed = useInstalledIntegrations();
+export function useExpiredIntegrations(): McpServer[] {
+  const { isAuthenticated } = useConvexAuth();
+  const servers = useQuery(
+    api.mcpServers.listServers,
+    isAuthenticated ? {} : "skip",
+  );
   return useMemo(
-    () => (installed ?? []).filter((row) => row.needsReauth),
-    [installed],
+    () => (servers ?? []).filter((server) => server.needsReauth),
+    [servers],
   );
 }
 
+/** The sign-in this tab started last. */
+let latest: { popup: Window | null } = { popup: null };
+
 /**
  * Open a sign-in popup and point it at whatever URL `getUrl` resolves. The
- * blank popup opens synchronously (so the browser counts it as
- * user-initiated) and navigates once the URL arrives; a blocked popup falls
- * back to a full-page redirect. Both the MCP OAuth and Composio callbacks
- * post the same `mcp-oauth` message back, and the reactive queries flip
- * rows to "connected" on their own.
+ * popup opens synchronously (so the browser counts it as user-initiated) and
+ * navigates once the URL arrives; a blocked popup falls back to a full-page
+ * redirect. False means nothing opened: the person closed it before that, or
+ * started another sign-in. Each one closes the popup of the last and opens a
+ * new one, so two apps never share it and it's always in front.
+ * Both the MCP OAuth and Composio callbacks post the same `mcp-oauth`
+ * message back, and the reactive queries flip rows to "connected" on their
+ * own.
  */
-export async function openAuthPopup(getUrl: () => Promise<string>) {
-  const popup =
-    typeof window !== "undefined"
-      ? window.open("", "mcp-oauth", "width=520,height=720")
-      : null;
+export async function openAuthPopup(getUrl: () => Promise<string>): Promise<boolean> {
+  // A popup starts with a copy of this tab's storage.
+  takeLeftFrom();
+  latest.popup?.close();
+  const popup = window.open("", "_blank", "width=520,height=720");
+  const opening = { popup };
+  latest = opening;
+  if (popup) showOpening(popup);
   try {
     const url = await getUrl();
-    if (popup && !popup.closed) {
-      popup.location.href = url;
-    } else {
-      window.location.href = url;
-    }
+    if (popup?.closed || latest !== opening) return false;
+    if (!popup) rememberLeftFrom();
+    (popup ?? window).location.href = url;
+    return true;
   } catch (error) {
     popup?.close();
     throw error;
   }
 }
 
-/** The sign-in flow for an existing install: Composio's hosted link or the
- *  MCP-spec OAuth dance, whichever the row calls for, in the shared popup. */
-export function useConnectFlow() {
-  const startOAuth = useAction(api.mcpOAuthFlow.startOAuth);
-  const startComposio = useAction(api.integrationStore.startComposioConnect);
-  return (server: { serverId: Id<"mcpServers">; composioConnect: boolean }) =>
-    openAuthPopup(async () =>
-      server.composioConnect
-        ? (await startComposio({ id: server.serverId })).redirectUrl
-        : (await startOAuth({ id: server.serverId })).authorizationUrl,
-    );
+const LEFT_FROM_KEY = "fes:sign-in-left-from";
+
+function rememberLeftFrom() {
+  try {
+    const { pathname, search } = window.location;
+    sessionStorage.setItem(LEFT_FROM_KEY, pathname + search);
+  } catch {
+    // Storage off: /connectors/verify offers a link back instead.
+  }
+}
+
+/** The page this tab was on when it left to sign in itself, because its popup
+ *  was blocked. Null in a popup. Asking forgets it. */
+export function takeLeftFrom(): string | null {
+  try {
+    const path = sessionStorage.getItem(LEFT_FROM_KEY);
+    sessionStorage.removeItem(LEFT_FROM_KEY);
+    return path;
+  } catch {
+    return null;
+  }
+}
+
+/** The URL can take a few seconds, and the popup is blank until then. */
+function showOpening(popup: Window) {
+  const text = "Opening the sign-in page…";
+  const { color, backgroundColor, fontFamily } = getComputedStyle(window.document.body);
+  try {
+    popup.document.title = text;
+    popup.document.body.textContent = text;
+    popup.document.body.style.cssText = `margin: 0; height: 100vh; display: grid; place-items: center; font: 14px ${fontFamily}; color: ${color}; background: ${backgroundColor}`;
+  } catch {
+    // Signing in works from a blank window too.
+  }
 }
 
 /** Fires `onResult` when a sign-in popup reports back. Only messages from
@@ -230,7 +245,10 @@ export function useOAuthResult(
     const allowed = oauthMessageOrigins(window.location.origin);
     const onMessage = (event: MessageEvent) => {
       const result = readOAuthMessage(event, allowed);
-      if (result) callback.current(result);
+      if (!result) return;
+      // That popup closes itself now. Held on to, its page would stay in memory.
+      latest.popup = null;
+      callback.current(result);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);

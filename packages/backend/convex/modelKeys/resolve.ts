@@ -1,3 +1,5 @@
+import { ConvexError } from "convex/values";
+
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
 import { decryptSecret } from "../inference/crypto";
@@ -52,6 +54,12 @@ export function modelKeyProblemMessage(problem: ModelKeyProblem): string {
   return PROBLEM_MESSAGES[problem];
 }
 
+/** For a caller that throws instead of writing a reply. The web app reads the
+ *  code and offers Settings > Models (apps/v2/lib/model-key.ts). */
+export function modelKeyError(problem: ModelKeyProblem) {
+  return new ConvexError({ code: "MODEL_KEY", message: modelKeyProblemMessage(problem) });
+}
+
 /* Smuggled through an errored assistant message's content, like the billing
    sentinels (inference/billing.ts). The web app (lib/messages.ts) reads it
    and shows the add-a-key prompt with a button to Settings > Models. */
@@ -61,9 +69,26 @@ export function modelKeySentinel(problem: ModelKeyProblem): string {
   return `${MODEL_KEY_SENTINEL_PREFIX}${problem}`;
 }
 
+/** What is wrong with the key this person saved. Null when it works, or when
+ *  they never saved one. For a caller the shared key can't serve. */
+export async function savedKeyProblem(
+  ctx: Pick<ActionCtx, "runQuery">,
+  userId: string,
+): Promise<ModelKeyProblem | null> {
+  const row = await ctx.runQuery(internal.modelKeys.manage.keyForResolver, {
+    userId,
+    provider: "openrouter",
+  });
+  return row && row.status !== "valid" ? `key_${row.status}` : null;
+}
+
+const RECHECK_INVALID_AFTER_MS = 60_000;
+
 /** Load, decrypt and pick. `userId` null means no user is behind the call,
  *  so only the deployment key can serve it. An unverified key gets checked
- *  here once, so a key saved while OpenRouter was down heals on first use. */
+ *  here once, so a key saved while OpenRouter was down heals on first use.
+ *  An invalid one is asked about again at most once a minute, so a good key
+ *  turned down during an OpenRouter outage comes back on its own. */
 export async function resolveOpenRouterKey(
   ctx: ActionCtx,
   userId: string | null,
@@ -76,7 +101,8 @@ export async function resolveOpenRouterKey(
     provider: "openrouter",
   });
   if (!row) return pickOpenRouterKey({ userKey: null, deploymentKey });
-  if (row.status === "invalid") {
+  const checkedAgo = Date.now() - (row.verifiedAt ?? 0);
+  if (row.status === "invalid" && checkedAgo < RECHECK_INVALID_AFTER_MS) {
     return pickOpenRouterKey({ userKey: { status: "invalid" }, deploymentKey });
   }
 
@@ -91,16 +117,15 @@ export async function resolveOpenRouterKey(
   }
 
   let status: ModelKeyStatus = row.status;
-  if (status === "unverified") {
+  if (status !== "valid") {
     const check = await checkOpenRouterKey(apiKey);
-    if (check !== "unreachable") {
-      status = check;
-      await ctx.runMutation(internal.modelKeys.manage.recordCheck, {
-        id: row._id,
-        keyCipher: row.keyCipher,
-        status,
-      });
-    }
+    const answered = check !== "unreachable";
+    if (answered) status = check;
+    await ctx.runMutation(internal.modelKeys.manage.recordCheck, {
+      id: row._id,
+      keyCipher: row.keyCipher,
+      ...(answered ? { status } : {}),
+    });
   }
   return pickOpenRouterKey({
     userKey: status === "valid" ? { status, apiKey } : { status },

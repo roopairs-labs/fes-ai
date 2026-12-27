@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@whirl/backend/convex/_generated/api";
 
-import { MODULE_KEYS, type ModuleKey, type ModulePrefs } from "@/lib/module-preferences";
+import { MODULE_KEYS, savedModules, type ModuleKey, type ModulePrefs } from "@/lib/module-preferences";
 import { isTeamAdmin, type TeamMemberRow, type TeamRole } from "@/lib/team-access";
 
 /* Per-member Access, client side: who gets the Access button, what the
@@ -86,7 +86,7 @@ export function memberAccessView(
     return { kind: "changed" };
   }
   if (!member.configurable) return { kind: "fixed", role: member.role };
-  return { kind: "ready", access: { orders: member.orders, requests: member.requests } };
+  return { kind: "ready", access: savedModules(member) };
 }
 
 /** A save landed for this person in this workspace, not somewhere else. */
@@ -101,7 +101,7 @@ export function isSaving(saves: ModuleSaves, module: ModuleKey): boolean {
   return saves[module]?.status === "saving";
 }
 
-/** Starts one module's save; the other module is untouched. */
+/** Starts one module's save; the others are untouched. */
 export function beginSave(saves: ModuleSaves, module: ModuleKey, enabled: boolean): ModuleSaves {
   return { ...saves, [module]: { status: "saving", enabled } };
 }

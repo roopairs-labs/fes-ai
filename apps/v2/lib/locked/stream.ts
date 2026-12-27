@@ -161,6 +161,12 @@ export function isLockedTurnRunning(assistantId: string): boolean {
 
 /* ---- the wire ------------------------------------------------------- */
 
+/** The request ended with no reply in it. */
+export const LOCKED_NO_REPLY_MESSAGE = "FES AI couldn't finish this reply. Try again.";
+/** The reply had started when the request ended. */
+export const LOCKED_CUT_OFF_MESSAGE =
+  "The connection dropped before this reply finished. Try again.";
+
 type TurnEvent =
   | { t: "delta"; v: string }
   | { t: "reasoning"; v: string }
@@ -236,6 +242,8 @@ export type LockedTurnRequest = {
     /** Data URLs. A locked thread never uploads a file to our storage, so
      *  images ride inline, straight through to the provider. */
     images?: string[];
+    /** Copied from a chat another person shared: the model gets it as theirs. */
+    fromSharedChat?: boolean;
   }[];
   /** A Clerk token for the Convex audience — the HTTP action has no session
    *  of its own to read. */
@@ -374,6 +382,14 @@ export async function runLockedTurn(
             break;
         }
       }
+    }
+
+    /* The server closes every turn with `done`, `error` or `settled`. A
+       body that ends without one (a crashed action's 500, a proxy's error
+       page, a connection cut mid-reply) is a failure: sealing it as finished
+       would pass half an answer off as the whole one. */
+    if (!finished && !controller.signal.aborted) {
+      error = painted() ? LOCKED_CUT_OFF_MESSAGE : LOCKED_NO_REPLY_MESSAGE;
     }
 
     // Let go of our end. The turn's own promise on the server carries on to

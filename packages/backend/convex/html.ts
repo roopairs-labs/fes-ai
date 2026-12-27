@@ -1,10 +1,12 @@
 import { ConvexError, v } from "convex/values";
 
 import { internalMutation, type MutationCtx } from "./_generated/server";
+import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import {
   applyFindReplaceEdits,
   findReplaceEditValidator,
 } from "./inference/textMatch";
+import { wholeText } from "./inference/wholeText";
 import {
   createHtmlBody,
   readHtmlBody,
@@ -135,6 +137,7 @@ export const createStreamingHtml = internalMutation({
     kind: v.union(v.literal("inline"), v.literal("full")),
     runtime: v.optional(v.union(v.literal("html"), v.literal("react"))),
     createdByMessageId: v.optional(v.id("messages")),
+    streamId: attemptStreamId,
   },
   handler: async (ctx, args) => {
     // Streamed straight off the model, outside any tool call: the seat is
@@ -147,6 +150,7 @@ export const createStreamingHtml = internalMutation({
       if (!message || message.threadId !== args.threadId) {
         throw new ConvexError("Assistant message not found");
       }
+      assertOpenAttempt(message, args.streamId);
     }
     // Incognito chats get no share token: nothing in them opens by link.
     const incognito = parent.incognito === true;
@@ -236,7 +240,7 @@ export const finalizeStreamingHtml = internalMutation({
     }
     await setHtmlBody(ctx, row, content);
     await ctx.db.patch(htmlId, {
-      title: title.slice(0, MAX_TITLE_LENGTH),
+      title: wholeText(title.slice(0, MAX_TITLE_LENGTH)),
       status: "complete",
       ...(bindings ? { bindings } : {}),
       ...(kind && kind !== row.kind ? { kind } : {}),
@@ -276,20 +280,44 @@ export const failStreamingHtml = internalMutation({
  */
 export const applyHtmlEdits = internalMutation({
   args: {
-    htmlId: v.id("htmlArtifacts"),
+    // As the model wrote it, so it may not be an id at all.
+    htmlId: v.string(),
     userId: v.string(),
+    // The chat the turn runs in, from the turn itself, never from the model.
+    // Optional only for a reply that was already running when this shipped:
+    // its call names no chat, so it is refused rather than failing validation.
+    threadId: v.optional(v.id("threads")),
+    /** The reply making the edits, and its run. */
+    assistantId: v.optional(v.id("messages")),
+    streamId: attemptStreamId,
     edits: v.array(findReplaceEditValidator),
   },
-  handler: async (ctx, { htmlId, userId, edits }) => {
-    const row = await ctx.db.get(htmlId);
-    if (!row || row.userId !== userId || !(await liveParentThread(ctx, row.threadId, userId))) {
+  handler: async (ctx, { htmlId, userId, threadId, assistantId, streamId, edits }) => {
+    const id = ctx.db.normalizeId("htmlArtifacts", htmlId);
+    const row = id && (await ctx.db.get(id));
+    if (
+      !row ||
+      row.userId !== userId ||
+      row.threadId !== threadId ||
+      !(await liveParentThread(ctx, row.threadId, userId))
+    ) {
       return {
         ok: false as const,
         applied: 0,
-        failed: [{ find: "", reason: "artifact not found" }],
+        failed: [{ find: "", reason: "artifact not found in this chat" }],
         title: "",
         content: "",
         kind: "inline" as const,
+      };
+    }
+    if (assistantId && !isOpenAttempt(await ctx.db.get(assistantId), streamId)) {
+      return {
+        ok: false as const,
+        applied: 0,
+        failed: [{ find: "", reason: "the reply was stopped" }],
+        title: row.title,
+        content: "",
+        kind: row.kind,
       };
     }
     if (!(await isStillAllowed(ctx, userId))) {
@@ -310,7 +338,7 @@ export const applyHtmlEdits = internalMutation({
 
     if (applied > 0) {
       await setHtmlBody(ctx, row, content);
-      await ctx.db.patch(htmlId, {
+      await ctx.db.patch(row._id, {
         status: "complete",
         updatedAt: Date.now(),
       });

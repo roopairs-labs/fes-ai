@@ -7,11 +7,28 @@ import { IconArrowLeft } from "@tabler/icons-react";
 import { motion } from "motion/react";
 
 import { PaywallView } from "@/components/analytics/paywall-view";
+import { Button } from "@/components/ui/button";
+import { NO_PAID_PLANS } from "@/lib/free-tier";
 import { pinRasterPath, rise } from "@/lib/motion";
+import type { PublicOffer } from "@/lib/public-offer";
+import { cn } from "@/lib/utils";
+import { FreeOffer } from "./free-offer";
 import { PlanPicker } from "./plan-picker";
-import { PlatinumStrip } from "./platinum-strip";
 
-export function PricingPage() {
+function PageHeader({ title, lede }: { title: string; lede: string }) {
+  return (
+    <motion.header {...rise(0.05)} className="mt-10 sm:mt-12">
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+        {title}
+      </h1>
+      <p className="mt-2 max-w-xl text-[14px]/6 text-muted-foreground">
+        {lede}
+      </p>
+    </motion.header>
+  );
+}
+
+export function PricingPage({ offer }: { offer: PublicOffer }) {
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
 
@@ -42,8 +59,9 @@ export function PricingPage() {
       transformTemplate={pinRasterPath}
       className="min-h-dvh bg-background px-5 py-6 text-foreground sm:px-8 sm:py-8"
     >
-      <PaywallView source="pricing_page" />
-      <div className="mx-auto max-w-6xl">
+      <div
+        className={cn("mx-auto", offer.paidPlans ? "max-w-6xl" : "max-w-2xl")}
+      >
         <motion.div {...rise(0)}>
           <Link
             href="/"
@@ -55,30 +73,46 @@ export function PricingPage() {
           </Link>
         </motion.div>
 
-        <motion.header {...rise(0.05)} className="mt-10 sm:mt-12">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            Pick your gear
-          </h1>
-          <p className="mt-2 max-w-xl text-[14px]/6 text-muted-foreground">
-            Start free, upgrade when you need more room. Every plan is the same
-            FES AI, just with a bigger engine behind it.
-          </p>
-        </motion.header>
+        {offer.paidPlans ? (
+          <>
+            <PaywallView source="pricing_page" />
+            <PageHeader
+              title="Pick your gear"
+              lede="Start free, upgrade when you need more room. Every plan is the same FES AI, just with a bigger engine behind it."
+            />
 
-        <motion.div {...rise(0.1)} className="mt-8">
-          <PlanPicker />
-        </motion.div>
+            <motion.div {...rise(0.1)} className="mt-8">
+              <PlanPicker />
+            </motion.div>
 
-        <motion.div {...rise(0.14)}>
-          <PlatinumStrip className="mt-3" />
-        </motion.div>
-
-        <motion.p
-          {...rise(0.18)}
-          className="mt-5 text-[12px]/4 text-muted-foreground"
-        >
-          Prices are in USD. Switch or cancel anytime. Proration is automatic.
-        </motion.p>
+            <motion.p
+              {...rise(0.18)}
+              className="mt-5 text-[12px]/4 text-muted-foreground"
+            >
+              Prices are in USD. Switch or cancel anytime. Proration is
+              automatic.
+            </motion.p>
+          </>
+        ) : (
+          <>
+            <PageHeader title="Pricing" lede={NO_PAID_PLANS} />
+            <motion.div {...rise(0.1)} className="mt-8">
+              <FreeOffer
+                offer={offer}
+                action={
+                  <Button
+                    size="lg"
+                    className="px-4"
+                    nativeButton={false}
+                    render={<Link href="/" onClick={leave} />}
+                  >
+                    Open FES AI
+                  </Button>
+                }
+              />
+            </motion.div>
+          </>
+        )}
       </div>
     </motion.main>
   );

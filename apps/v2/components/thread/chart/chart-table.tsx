@@ -1,6 +1,6 @@
 "use client";
 
-import { formatChartValue, type ChartSpec } from "@/lib/chart-spec";
+import { formatChartValue, forX, type ChartSpec } from "@/lib/chart-spec";
 
 /* The chart's table twin. Every chart has one, because a value that's only
    reachable by hovering a colored mark isn't reachable at all — not by
@@ -48,12 +48,12 @@ export function ChartTable({ spec }: { spec: ChartSpec }) {
                   <tr key={`${series.name}-${index}`}>
                     <th
                       scope="row"
-                      className="max-w-40 truncate border-t border-black/[0.06] px-2 py-1.5 text-left font-normal text-muted-foreground dark:border-white/[0.06]"
+                      className="min-w-32 border-t border-black/[0.06] px-2 py-1.5 text-left font-normal wrap-break-word text-muted-foreground dark:border-white/[0.06]"
                     >
                       {index === 0 && spec.series.length > 1 ? series.name : ""}
                     </th>
                     <td className={cellClass}>
-                      {formatChartValue(point.x, spec)}
+                      {formatChartValue(point.x, forX(spec))}
                     </td>
                     <td className={cellClass}>
                       {formatChartValue(point.y, spec)}
@@ -80,7 +80,7 @@ export function ChartTable({ spec }: { spec: ChartSpec }) {
                 <tr key={category + index}>
                   <th
                     scope="row"
-                    className="max-w-40 truncate border-t border-black/[0.06] px-2 py-1.5 text-left font-normal dark:border-white/[0.06]"
+                    className="min-w-32 border-t border-black/[0.06] px-2 py-1.5 text-left font-normal wrap-break-word dark:border-white/[0.06]"
                   >
                     {category}
                   </th>

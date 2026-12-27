@@ -176,13 +176,18 @@ describe("clerk webhook mirror", () => {
     expect((await t.withIdentity(dee).mutation(api.membership.invites.accept, { token })).workspaceId).toBe(ws);
   });
 
-  test("pruning forgets svix ids older than 7 days", async () => {
+  // Clerk can replay a message for 30 days, so its id has to be kept for longer.
+  test("pruning forgets svix ids older than 35 days", async () => {
     const t = setup();
     await t.run(async (ctx) => {
-      await ctx.db.insert("clerkWebhookEvents", { svixId: "old", receivedAt: Date.now() - 8 * 24 * 3600 * 1000 });
+      await ctx.db.insert("clerkWebhookEvents", { svixId: "older", receivedAt: Date.now() - 90 * 24 * 3600 * 1000 });
+      await ctx.db.insert("clerkWebhookEvents", { svixId: "old", receivedAt: Date.now() - 36 * 24 * 3600 * 1000 });
+      await ctx.db.insert("clerkWebhookEvents", { svixId: "replayable", receivedAt: Date.now() - 31 * 24 * 3600 * 1000 });
       await ctx.db.insert("clerkWebhookEvents", { svixId: "new", receivedAt: Date.now() });
     });
-    expect(await t.mutation(internal.membership.emailVerification.pruneWebhookEvents, {})).toBe(1);
+    expect(await t.mutation(internal.membership.emailVerification.pruneWebhookEvents, {})).toBe(2);
+    const left = await t.run(async (ctx) => (await ctx.db.query("clerkWebhookEvents").collect()).map((row) => row.svixId));
+    expect(left).toEqual(["replayable", "new"]);
   });
 });
 

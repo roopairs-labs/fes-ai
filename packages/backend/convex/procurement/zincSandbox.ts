@@ -1,3 +1,4 @@
+import { readTextCapped } from "../inference/urlSafety";
 import {
   safeZincCode,
   toSnapshot,
@@ -77,7 +78,7 @@ export function createZincSandboxClient(config: ZincSandboxConfig): ZincSandboxC
         body: body ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
-      const text = await response.text();
+      const text = await readTextCapped(response);
       let parsed: unknown = null;
       try {
         parsed = text ? JSON.parse(text) : null;

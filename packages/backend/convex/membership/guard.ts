@@ -19,6 +19,11 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { recordWorkspaceEvent } from "../workspaceEvents/record";
+import { roleAtLeast, type Role } from "./permissions";
+import { withdrawAnswers } from "./requestInvites";
+
+export { roleAtLeast, type Role };
 
 /* Team beta access control.
 
@@ -49,7 +54,6 @@ import {
    *Generic variants) wrap every public function outside this folder, so
    enforcement never depends on each handler remembering to call a helper. */
 
-export type Role = "owner" | "admin" | "member";
 export type AccessMode = "public" | "invite_only";
 export type MembershipErrorCode = "NOT_SIGNED_IN" | "NOT_A_MEMBER" | "FORBIDDEN";
 
@@ -70,12 +74,6 @@ type DbCtx = QueryCtx | MutationCtx;
 type AnyCtx = QueryCtx | MutationCtx | ActionCtx;
 
 export const PLATFORM_WORKSPACE_NAME = "Roopairs";
-
-const ROLE_RANK: Record<Role, number> = { member: 1, admin: 2, owner: 3 };
-
-export function roleAtLeast(role: Role, min: Role): boolean {
-  return ROLE_RANK[role] >= ROLE_RANK[min];
-}
 
 export function accessMode(): AccessMode {
   return process.env.FES_ACCESS_MODE === "public" ? "public" : "invite_only";
@@ -142,8 +140,19 @@ function isMutationCtx(ctx: DbCtx): ctx is MutationCtx {
   return "scheduler" in ctx;
 }
 
-async function requireIdentity(ctx: AnyCtx): Promise<UserIdentity> {
+/**
+ * The person signed in here, or null. Clerk marks a session `sts: "pending"`
+ * while a sign-in step is still owed, and adds `act` when someone else opened
+ * it. The gate reads the caller through this, and so must a function outside it.
+ */
+export async function signedInIdentity(ctx: AnyCtx): Promise<UserIdentity | null> {
   const identity = await ctx.auth.getUserIdentity();
+  if (!identity || identity.sts === "pending" || identity.act != null) return null;
+  return identity;
+}
+
+async function requireIdentity(ctx: AnyCtx): Promise<UserIdentity> {
+  const identity = await signedInIdentity(ctx);
   if (!identity) throw membershipError("NOT_SIGNED_IN");
   return identity;
 }
@@ -171,6 +180,53 @@ export async function activeMembershipFor(
     .query("memberships")
     .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "active"))
     .first();
+}
+
+/**
+ * A seat keeps the address it was created with. Once its holder uses another
+ * one, that address is free for someone else. A blank one is nobody's.
+ */
+export async function seatStillUses(
+  ctx: DbCtx,
+  seat: Doc<"memberships">,
+  email: string,
+): Promise<boolean> {
+  if (!email) return false;
+  const current = await mirroredPrimaryEmail(ctx, seat.userId);
+  return current === null || current === email;
+}
+
+/**
+ * A seat is what they were asking for, so nothing of theirs is left waiting,
+ * and an invite our staff sent for another workspace no longer works.
+ * Requests from before asking needed an account are found by their address.
+ * What closes takes the seat's address, as when our staff decide one: with an
+ * older one, a refusal at the seat's address would be their latest answer.
+ */
+async function closeOpenRequests(
+  ctx: MutationCtx,
+  { userId, email }: { userId: string; email: string },
+  now: number,
+): Promise<void> {
+  const theirs = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
+    .take(20);
+  const withoutAccount = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user_email", (q) => q.eq("userId", undefined).eq("email", email))
+    .order("desc")
+    .take(20);
+  for (const request of [...theirs, ...withoutAccount]) {
+    if (request.status !== "pending" && request.status !== "invited") continue;
+    await withdrawAnswers(ctx, request._id);
+    await ctx.db.patch(request._id, {
+      status: "approved",
+      decidedAt: request.decidedAt ?? now,
+      email: email || request.email,
+    });
+  }
 }
 
 /**
@@ -207,26 +263,33 @@ export async function activateSeat(
       q.eq("workspaceId", seat.workspaceId).eq("email", email),
     )
     .take(100);
-  if (sameEmail.some((row) => row.status === "active" && row.userId !== seat.userId)) {
-    throw appError(
-      "EMAIL_SEAT_TAKEN",
-      "Another account with this email already has a seat in this workspace.",
-    );
+  for (const row of sameEmail) {
+    if (row.status !== "active" || row.userId === seat.userId) continue;
+    if (await seatStillUses(ctx, row, email)) {
+      throw appError(
+        "EMAIL_SEAT_TAKEN",
+        "Another account with this email already has a seat in this workspace.",
+      );
+    }
   }
-  const prior = sameEmail.find((row) => row.userId === seat.userId);
-  if (prior) {
-    await ctx.db.patch(prior._id, { role: seat.role, status: "active", updatedAt: now });
-    return (await ctx.db.get(prior._id))!;
+  await closeOpenRequests(ctx, { userId: seat.userId, email }, now);
+  let membershipId = sameEmail.find((row) => row.userId === seat.userId)?._id;
+  if (membershipId) {
+    await ctx.db.patch(membershipId, { role: seat.role, status: "active", updatedAt: now });
+  } else {
+    membershipId = await ctx.db.insert("memberships", {
+      workspaceId: seat.workspaceId,
+      userId: seat.userId,
+      email,
+      ...(seat.name ? { name: seat.name } : {}),
+      role: seat.role,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
   }
-  const membershipId = await ctx.db.insert("memberships", {
-    workspaceId: seat.workspaceId,
-    userId: seat.userId,
-    email,
-    ...(seat.name ? { name: seat.name } : {}),
-    role: seat.role,
-    status: "active",
-    createdAt: now,
-    updatedAt: now,
+  await recordWorkspaceEvent(ctx, seat, {
+    kind: "member_joined", userId: seat.userId, role: seat.role,
   });
   return (await ctx.db.get(membershipId))!;
 }
@@ -265,6 +328,23 @@ export async function mirroredName(ctx: DbCtx, subject: string): Promise<string 
     .first();
   if (!row || row.deleted) return undefined;
   return row.name?.trim() || undefined;
+}
+
+/** Whether Clerk has told us this account was deleted. */
+export async function isAccountDeleted(
+  ctx: { db: QueryCtx["db"] },
+  subject: string,
+): Promise<boolean> {
+  const row = await ctx.db
+    .query("clerkUsers")
+    .withIndex("by_subject", (q) => q.eq("subject", subject))
+    .first();
+  return row?.deleted === true;
+}
+
+/** Whether this is one of our own admins, with an account that still exists. */
+async function isActivePlatformAdmin(ctx: DbCtx, userId: string): Promise<boolean> {
+  return isPlatformAdminUserId(userId) && !(await isAccountDeleted(ctx, userId));
 }
 
 /**
@@ -318,7 +398,7 @@ export async function resolveIdentity(
   // created with. A token email, even one marked verified, never outranks
   // them (convex-standard R9); the token is only ever compared against the
   // mirror (confirmedEmailFor).
-  const platformAdmin = isPlatformAdmin(identity);
+  const platformAdmin = await isActivePlatformAdmin(ctx, userId);
   const membership = await activeMembershipFor(ctx, userId);
   if (membership) {
     return {
@@ -366,6 +446,8 @@ export async function ensureOwnerSeat(
   if (!isPlatformAdminUserId(user.userId)) throw membershipError("FORBIDDEN");
   const existing = await activeMembershipFor(ctx, user.userId);
   if (existing) return existing;
+  // A session token outlives its account by up to a minute.
+  if (await isAccountDeleted(ctx, user.userId)) throw membershipError("FORBIDDEN");
   let workspace = await platformWorkspace(ctx);
   if (!workspace) {
     const workspaceId = await ctx.db.insert("workspaces", {
@@ -403,7 +485,7 @@ async function bootstrapFromIdentity(
 export const resolveForAction = internalQuery({
   args: {},
   handler: async (ctx): Promise<Resolution | null> => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) return null;
     return await resolveIdentity(ctx, identity);
   },
@@ -413,7 +495,7 @@ export const resolveForAction = internalQuery({
 export const bootstrapSelfForAction = internalMutation({
   args: {},
   handler: async (ctx): Promise<Resolution | null> => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) return null;
     if (isPlatformAdmin(identity)) await bootstrapFromIdentity(ctx, identity);
     return await resolveIdentity(ctx, identity);
@@ -496,7 +578,7 @@ export const ACCESS_ENDED_NOTICE =
  */
 export async function isStillAllowed(ctx: DbCtx, userId: string): Promise<boolean> {
   if (accessMode() === "public") return true;
-  if (isPlatformAdminUserId(userId)) return true;
+  if (await isActivePlatformAdmin(ctx, userId)) return true;
   return (await activeMembershipFor(ctx, userId)) !== null;
 }
 
@@ -505,16 +587,13 @@ export async function assertStillAllowed(ctx: DbCtx, userId: string): Promise<vo
   if (!(await isStillAllowed(ctx, userId))) throw membershipError("NOT_A_MEMBER");
 }
 
-/** Requires a Clerk subject in FES_PLATFORM_ADMIN_USER_IDS. */
+/** Requires a Clerk subject in FES_PLATFORM_ADMIN_USER_IDS whose account still exists. */
 export async function requirePlatformAdmin(
-  ctx: AnyCtx,
+  ctx: DbCtx,
 ): Promise<{ userId: string; email: string }> {
-  const identity = await requireIdentity(ctx);
-  if (!isPlatformAdmin(identity)) throw membershipError("FORBIDDEN");
-  const email = isActionCtx(ctx)
-    ? null
-    : await mirroredPrimaryEmail(ctx, identity.subject);
-  return { userId: identity.subject, email: email ?? "" };
+  const { subject } = await requireIdentity(ctx);
+  if (!(await isActivePlatformAdmin(ctx, subject))) throw membershipError("FORBIDDEN");
+  return { userId: subject, email: (await mirroredPrimaryEmail(ctx, subject)) ?? "" };
 }
 
 /**
@@ -548,13 +627,16 @@ export async function requireUserId(ctx: AnyCtx): Promise<string> {
 }
 
 /**
- * The gate every guarded builder runs before the handler. A no-op in public
- * mode, so production behaves exactly as before. In invite_only mode it
- * rejects signed-out callers and signed-in non-members. Platform admins pass
- * even before their seat exists.
+ * The gate every guarded builder runs before the handler. In invite_only mode
+ * it rejects signed-out callers and signed-in non-members. Platform admins
+ * pass even before their seat exists. Public mode lets everyone through except
+ * a session that doesn't count as signed in (signedInIdentity).
  */
 export async function enforceAccess(ctx: AnyCtx): Promise<void> {
-  if (accessMode() !== "invite_only") return;
+  if (accessMode() !== "invite_only") {
+    if (await ctx.auth.getUserIdentity()) await requireIdentity(ctx);
+    return;
+  }
   const identity = await requireIdentity(ctx);
   const resolved = await resolveCaller(ctx, identity);
   if (!resolved.role && !resolved.platformAdmin) {

@@ -2,12 +2,15 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { isAdminIdentity, requireAdmin } from "./admin";
+import { isAdminIdentity, requireAdmin } from "./adminIdentity";
+import { deleteListing } from "./composio";
 import { decryptSecret } from "./inference/crypto";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
+import { shownLine, shownText } from "./listingText";
 import { action, mutation, profileFor, query } from "./membership/guard";
 import { accessGateFor } from "./membership/accessGate";
+import { readWithinBudget } from "./reviewQueue";
 import { claimUploads, issueUploadUrl } from "./uploads/ownership";
 
 // Backend for the Whirl Console (apps/console). An integration is an MCP
@@ -22,6 +25,8 @@ const MAX_DESCRIPTION_LENGTH = 240;
 const MAX_URL_LENGTH = 2048;
 const MAX_ICON_SVG_LENGTH = 32_000;
 const MAX_AUTH_FIELDS = 5;
+const MAX_AUTH_FIELD_KEY_LENGTH = 120;
+const MAX_AUTH_FIELD_LABEL_LENGTH = 60;
 const MAX_AUTH_INSTRUCTIONS_LENGTH = 2000;
 const MAX_TOOLS = 40;
 const MAX_TOOL_NAME_LENGTH = 120;
@@ -116,25 +121,31 @@ async function requireOwnedIntegration(
 ) {
   const row = await ctx.db.get(id);
   if (!row || row.userId !== userId) {
-    throw new Error("Integration not found");
+    // Admins see every Composio listing on the Extensions page, whoever
+    // added it. Anyone else shouldn't learn that this one exists.
+    throw new ConvexError(
+      row && (await isAdminIdentity(ctx))
+        ? "Only the person who added this can change it."
+        : "Integration not found",
+    );
   }
   return row;
 }
 
 function normalizeName(raw: string): string {
-  const name = raw.trim().slice(0, MAX_NAME_LENGTH);
+  const name = shownLine(raw).slice(0, MAX_NAME_LENGTH);
   if (!name) throw new Error("Give the integration a name.");
   return name;
 }
 
 function normalizeAuthor(raw: string): string {
-  const author = raw.trim().slice(0, MAX_AUTHOR_LENGTH);
+  const author = shownLine(raw).slice(0, MAX_AUTHOR_LENGTH);
   if (!author) throw new Error("Who made this integration?");
   return author;
 }
 
 function normalizeDescription(raw: string | undefined): string | undefined {
-  const description = raw?.trim().slice(0, MAX_DESCRIPTION_LENGTH);
+  const description = shownLine(raw ?? "").slice(0, MAX_DESCRIPTION_LENGTH);
   return description ? description : undefined;
 }
 
@@ -173,15 +184,19 @@ function normalizeAuthConfig(args: {
     };
   }
   const fields = (args.authFields ?? [])
-    .map((f) => ({ key: f.key.trim(), label: f.label.trim() }))
+    .map((f) => ({
+      key: f.key.trim().slice(0, MAX_AUTH_FIELD_KEY_LENGTH),
+      label: shownLine(f.label).slice(0, MAX_AUTH_FIELD_LABEL_LENGTH),
+    }))
     .filter((f) => f.key.length > 0 && f.label.length > 0)
     .slice(0, MAX_AUTH_FIELDS);
   if (fields.length === 0) {
     throw new Error("Add at least one field users fill in (e.g. an API key).");
   }
-  const instructions = args.authInstructions
-    ?.trim()
-    .slice(0, MAX_AUTH_INSTRUCTIONS_LENGTH);
+  const instructions = shownText(args.authInstructions ?? "").slice(
+    0,
+    MAX_AUTH_INSTRUCTIONS_LENGTH,
+  );
   if (!instructions) {
     throw new Error("Write instructions for how users get their key.");
   }
@@ -194,10 +209,14 @@ function normalizeTools(
   const tools = raw
     .map((t) => ({
       name: t.name.trim().slice(0, MAX_TOOL_NAME_LENGTH),
-      description: t.description.trim().slice(0, MAX_TOOL_DESCRIPTION_LENGTH),
-      completed: (t.completed ?? "")
-        .trim()
-        .slice(0, MAX_TOOL_DESCRIPTION_LENGTH),
+      description: shownLine(t.description).slice(
+        0,
+        MAX_TOOL_DESCRIPTION_LENGTH,
+      ),
+      completed: shownLine(t.completed ?? "").slice(
+        0,
+        MAX_TOOL_DESCRIPTION_LENGTH,
+      ),
     }))
     .filter((t) => t.name.length > 0)
     .slice(0, MAX_TOOLS);
@@ -249,8 +268,8 @@ export const generateUploadUrl = mutation({
  * description for each before submission. Optional headers let the developer
  * scan an authenticated server with their own test credentials — they're used
  * for this call only and never stored. For OAuth servers, `scanFlowId` points
- * at a connected integrationScanFlows row (see convex/integrationScan.ts) and
- * the grant rides along as a Bearer header.
+ * at a connected integrationScanFlows row (see convex/integrationScan.ts), and
+ * its grant is sent as a Bearer header instead of any typed ones.
  */
 export const scanTools = action({
   args: {
@@ -280,7 +299,8 @@ export const scanTools = action({
         error: error instanceof Error ? error.message : "Invalid URL",
       };
     }
-    const headers: McpHeader[] = (args.headers ?? [])
+    const typed = args.scanFlowId ? [] : (args.headers ?? []);
+    const headers: McpHeader[] = typed
       .map((h) => ({ key: h.key.trim(), value: h.value }))
       .filter((h) => h.key.length > 0 && h.value.length > 0);
     if (args.scanFlowId) {
@@ -293,6 +313,13 @@ export const scanTools = action({
           ok: false,
           tools: [],
           error: "That sign-in has expired. Connect again.",
+        };
+      }
+      if (flow.url !== url) {
+        return {
+          ok: false,
+          tools: [],
+          error: "That sign-in was for a different server. Connect again.",
         };
       }
       if (flow.status !== "connected" || !flow.accessTokenCipher) {
@@ -509,7 +536,7 @@ export const setEnabled = mutation({
     const userId = await requireUserId(ctx);
     const row = await requireOwnedIntegration(ctx, userId, args.id);
     if (statusOf(row) !== "approved") {
-      throw new Error("Only approved integrations can be toggled.");
+      throw new ConvexError("Only approved integrations can be toggled.");
     }
     await ctx.db.patch(args.id, {
       enabled: args.enabled,
@@ -519,16 +546,13 @@ export const setEnabled = mutation({
   },
 });
 
-/** Delete an integration, its branding files, and any legacy key for good. */
+/** Delete an integration for good, wherever the console lists it. */
 export const remove = mutation({
   args: { id: v.id("integrations") },
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const row = await requireOwnedIntegration(ctx, userId, args.id);
-    // Its logo and banner keep their bytes (uploads/ownership.ts,
-    // convex-standard section 8): the files may be another listing's,
-    // field's, chat's or queued turn's too.
-    await ctx.db.delete(args.id);
+    await deleteListing(ctx, row);
     return null;
   },
 });
@@ -536,18 +560,19 @@ export const remove = mutation({
 // --- Admin approvals (console Approvals tab) ---------------------------------
 
 /**
- * The approvals queue: every pending request, oldest first so nobody waits
- * behind the newcomers. Returns [] for non-admins instead of throwing — the
- * sidebar badge subscribes to this before the client-side gate settles.
+ * The approvals queue: pending requests, oldest first so nobody waits behind
+ * the newcomers. A very long queue comes in parts: the rest show up as these
+ * are decided. Returns [] for non-admins instead of throwing — the sidebar
+ * badge subscribes to this before the client-side gate settles.
  */
 export const listPendingRequests = query({
   args: {},
   handler: async (ctx) => {
     if (!(await isAdminIdentity(ctx))) return [];
-    const rows = await ctx.db
+    const pending = ctx.db
       .query("integrations")
-      .withIndex("by_status", (q) => q.eq("status", "pending"))
-      .take(MAX_PENDING_REQUESTS);
+      .withIndex("by_status", (q) => q.eq("status", "pending"));
+    const rows = await readWithinBudget(pending, MAX_PENDING_REQUESTS);
     return Promise.all(rows.map((row) => toAdminRequest(ctx, row)));
   },
 });
@@ -569,25 +594,32 @@ export const getRequest = query({
 
 /**
  * Approve or deny a pending request. A denial must say why — the note is
- * shown to the requester either way.
+ * shown to the requester either way. `updatedAt` names the version the
+ * reviewer read, and an approval counts for that version only.
  */
 export const reviewRequest = mutation({
   args: {
     id: v.id("integrations"),
     decision: v.union(v.literal("approve"), v.literal("deny")),
     note: v.optional(v.string()),
+    updatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
     const identity = await ctx.auth.getUserIdentity();
     const row = await ctx.db.get(args.id);
-    if (!row) throw new Error("Integration not found");
+    if (!row) throw new ConvexError("This integration was deleted, so there is nothing to review.");
     if (statusOf(row) !== "pending") {
-      throw new Error("This request has already been reviewed.");
+      throw new ConvexError("This request has already been reviewed.");
+    }
+    if (args.decision === "approve" && args.updatedAt !== row.updatedAt) {
+      throw new ConvexError(
+        "This listing changed after you opened it. Reload the page and read it again, then decide.",
+      );
     }
     const note = args.note?.trim().slice(0, MAX_REVIEW_NOTE_LENGTH);
     if (args.decision === "deny" && !note) {
-      throw new Error("Give a reason for the denial.");
+      throw new ConvexError("Give a reason for the denial.");
     }
     await ctx.db.patch(args.id, {
       status: args.decision === "approve" ? "approved" : "denied",

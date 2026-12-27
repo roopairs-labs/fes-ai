@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { usePathname } from "next/navigation";
 import { IconLoader2 } from "@tabler/icons-react";
 import { useConvexAuth } from "convex/react";
@@ -11,9 +10,12 @@ import { useIncognitoState } from "@/lib/incognito";
 import { syncLockedIds } from "@/lib/locked/locked-ids";
 import { threadDisplayTitle } from "@/lib/locked/locked-title";
 import { clearThreadMessageCache } from "@/lib/message-cache";
+import { useNavModules } from "@/lib/module-preferences-data";
 import { paneFlip } from "@/lib/motion";
+import { onDemand, useOnDemand } from "@/lib/on-demand";
 import { SECTION_TITLES } from "@/lib/settings-sections";
 import { useThreadPaging, useThreadSummary, useThreads } from "@/lib/threads";
+import { useDeviceContextReport } from "@/lib/use-device-context";
 import { useView } from "@/lib/view";
 import { ChatView } from "./chat-view";
 import { SectionErrorBoundary } from "./errors/section-error-boundary";
@@ -25,6 +27,7 @@ import { Sidebar } from "./sidebar";
 import { LockDialogs } from "./locked/lock-dialogs";
 import { Toaster } from "./toaster";
 import { ShellGate } from "./shell-gate";
+import { messageRows, WarmMessages } from "./thread/thread-view";
 import {
   DeploymentWatcher,
   ResetNoticeDialog,
@@ -38,15 +41,35 @@ import {
 
    Warmed on idle rather than left to load on click: the slide between faces
    is the app's most-repeated animation, and it should never wait on a
-   network round trip. By the time anyone reaches for settings the chunk is
-   already in the module registry, so `dynamic` resolves synchronously and
-   the face is there on the first frame — the same as when it was static,
-   minus the cost to first paint. */
-const importSettings = () => import("./settings/settings-view");
-const importIntegrations = () => import("./integrations/integrations-view");
-const importAgents = () => import("./agents/agents-view");
-const importTeam = () => import("./team/team-view");
-const importRequests = () => import("./requests/requests-view");
+   network round trip. By the time anyone reaches for settings the code is
+   in, so the face is there on the first frame — the same as when it was
+   static, minus the cost to first paint. Someone quicker than that waits for
+   the code and no longer: next/dynamic would keep its spinner up for 300 ms
+   (lib/on-demand.ts). */
+function awayView(importer: () => Promise<{ View: ComponentType }>) {
+  const code = onDemand(importer);
+  function AwayView() {
+    const loaded = useOnDemand(code);
+    return loaded ? <loaded.View /> : <AwayFaceLoading />;
+  }
+  return Object.assign(AwayView, { warm: code.warm });
+}
+
+const SettingsView = awayView(() =>
+  import("./settings/settings-view").then((module) => ({ View: module.SettingsView })),
+);
+const IntegrationsView = awayView(() =>
+  import("./integrations/integrations-view").then((module) => ({ View: module.IntegrationsView })),
+);
+const OrdersView = awayView(() =>
+  import("./orders/orders-view").then((module) => ({ View: module.OrdersView })),
+);
+const AgentsView = awayView(() =>
+  import("./agents/agents-view").then((module) => ({ View: module.AgentsView })),
+);
+const RequestsView = awayView(() =>
+  import("./requests/requests-view").then((module) => ({ View: module.RequestsView })),
+);
 
 /* Only ever seen by someone who opened a settings URL cold, before the warm
    below has had a chance to run — every in-app trip finds the chunk already
@@ -59,39 +82,20 @@ function AwayFaceLoading() {
   );
 }
 
-const SettingsView = dynamic(
-  () => importSettings().then((module) => module.SettingsView),
-  { loading: AwayFaceLoading },
-);
-const IntegrationsView = dynamic(
-  () => importIntegrations().then((module) => module.IntegrationsView),
-  { loading: AwayFaceLoading },
-);
-const OrdersView = dynamic(
-  () => import("./orders/orders-view").then((module) => module.OrdersView),
-  { loading: AwayFaceLoading },
-);
-const AgentsView = dynamic(
-  () => importAgents().then((module) => module.AgentsView),
-  { loading: AwayFaceLoading },
-);
-const TeamView = dynamic(
-  () => importTeam().then((module) => module.TeamView),
-  { loading: AwayFaceLoading },
-);
-const RequestsView = dynamic(
-  () => importRequests().then((module) => module.RequestsView),
-  { loading: AwayFaceLoading },
-);
-
 function useWarmAwayFace() {
+  /* Not everyone has these three in their menu. */
+  const { agents, orders, requests } = useNavModules();
   useEffect(() => {
     /* After first paint and only when the main thread is free — this must
        never compete with the chat face becoming interactive. */
     const warm = () => {
-      void importSettings();
-      void importIntegrations();
-      void importAgents();
+      /* First in line: from home, the likeliest next thing is a message. */
+      messageRows.warm();
+      SettingsView.warm();
+      IntegrationsView.warm();
+      if (agents) AgentsView.warm();
+      if (orders) OrdersView.warm();
+      if (requests) RequestsView.warm();
     };
     if (typeof requestIdleCallback !== "function") {
       const id = setTimeout(warm, 2000);
@@ -99,11 +103,11 @@ function useWarmAwayFace() {
     }
     const id = requestIdleCallback(warm, { timeout: 4000 });
     return () => cancelIdleCallback(id);
-  }, []);
+  }, [agents, orders, requests]);
 }
 
 /** Everything that isn't the chat: they share the page slide's second face. */
-type AwayFaceName = "settings" | "integrations" | "agents" | "history" | "team" | "requests" | "orders";
+type AwayFaceName = "settings" | "integrations" | "agents" | "history" | "requests" | "orders";
 
 const AWAY_LABELS: Record<AwayFaceName, string> = {
   settings: "Settings",
@@ -111,8 +115,7 @@ const AWAY_LABELS: Record<AwayFaceName, string> = {
   agents: "Agents",
   history: "Your chats",
   orders: "Orders",
-  team: "Team",
-  requests: "Requests",
+  requests: "Service requests",
 };
 
 /* Settings, the integrations store and the phone's chat list share the page
@@ -175,8 +178,6 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
             <AgentsView />
           ) : face === "orders" ? (
             <OrdersView />
-          ) : face === "team" ? (
-            <TeamView />
           ) : face === "requests" ? (
             <RequestsView />
           ) : (
@@ -198,10 +199,14 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
      the shell (and none of its queries, the shared thread listing
      included) mounts until `me` says member. */
   const pathname = usePathname() ?? "/";
+  const { threadId } = useView();
   return (
-    <ShellGate pathname={pathname}>
-      <ShellFrame>{children}</ShellFrame>
-    </ShellGate>
+    <>
+      {threadId && <WarmMessages />}
+      <ShellGate pathname={pathname}>
+        <ShellFrame>{children}</ShellFrame>
+      </ShellGate>
+    </>
   );
 }
 
@@ -212,7 +217,6 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
     historyOpen,
     agentsOpen,
     ordersOpen,
-    teamOpen,
     requestsOpen,
     section,
     threadId,
@@ -229,16 +233,16 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
           ? "orders"
           : historyOpen
             ? "history"
-            : teamOpen
-              ? "team"
-              : requestsOpen
-                ? "requests"
-                : null;
+            : requestsOpen
+              ? "requests"
+              : null;
   useWarmAwayFace();
   const { isAuthenticated } = useConvexAuth();
+  useDeviceContextReport(isAuthenticated);
   /* Shares the sidebar's subscription — no extra wire traffic. */
   const threads = useThreads(isAuthenticated);
-  const { exhausted: allThreadsLoaded } = useThreadPaging(isAuthenticated);
+  const { exhausted: allThreadsLoaded, kept } =
+    useThreadPaging(isAuthenticated);
   /* From the listing when it's loaded, otherwise fetched on its own (an old
      thread opened from search or a link, past the sidebar's loaded pages). */
   const activeThread = useThreadSummary(threadId, isAuthenticated);
@@ -253,13 +257,14 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
     if (!threads) return;
     /* Until every page is in, the listing is partial: it can add or clear
        the rows it holds but must not forget locked threads it hasn't
-       loaded yet. */
-    const seen = activeThread ? [...threads, activeThread] : threads;
+       loaded yet. Rows kept from a failed listing say nothing new. */
+    const listed = kept ? [] : threads;
+    const seen = activeThread ? [...listed, activeThread] : listed;
     syncLockedIds(seen, allThreadsLoaded);
     for (const thread of seen) {
       if (thread.locked) clearThreadMessageCache(thread.id);
     }
-  }, [threads, activeThread, allThreadsLoaded]);
+  }, [threads, activeThread, allThreadsLoaded, kept]);
 
   /* pushState navigation never touches the server, so the tab title is
      ours to keep honest. The server-rendered metadata covers first paint. */
@@ -268,7 +273,7 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
     const title = awayFace === "settings"
       ? SECTION_TITLES[section]
       : awayFace === "history"
-        ? "Chats"
+        ? "History"
         : awayFace
           ? AWAY_LABELS[awayFace]
           : activeThread
@@ -293,9 +298,11 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
         <SectionErrorBoundary label="Status" variant="silent">
           <UsageMultiplierBanner />
         </SectionErrorBoundary>
+        {/* The page that isn't showing waits a little to the side. Clipped
+            here, so `main` has nothing sideways to scroll to. */}
         <PageSlide
           page={awayFace === null ? 1 : 2}
-          className="min-h-0 flex-1"
+          className="min-h-0 flex-1 overflow-x-clip"
           pageClassName="flex flex-col"
           one={
             <SectionErrorBoundary

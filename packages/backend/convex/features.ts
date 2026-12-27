@@ -1,4 +1,6 @@
 import { query as publicQuery } from "./_generated/server";
+import { readFreeTierConfig } from "./freeTier/policy";
+import { inviteEmailReady } from "./membership/invites";
 import { isSupermemoryConfigured } from "./supermemory";
 
 /* The optional services this deployment has configured, so the web app can
@@ -7,13 +9,19 @@ import { isSupermemoryConfigured } from "./supermemory";
    (modelKeys/), with OPENROUTER_API_KEY as an optional shared fallback.
    Billing, web search and long-term memory each switch on with their keys.
 
-   Booleans only, never the keys. It reads nothing from the database, so it
-   costs nothing and answers the same for everyone. */
+   What's on and one number, never the keys. It reads nothing from the
+   database, so it costs nothing and answers the same for everyone. */
 export const get = publicQuery({
   args: {},
   handler: async () => ({
     billing: Boolean(process.env.AUTUMN_SECRET_KEY),
     search: Boolean(process.env.EXA_API_KEY),
     memory: isSupermemoryConfigured(),
+    inviteEmail: inviteEmailReady(),
+    /* What the pricing pages may promise: free messages per person per day,
+       or null when there are none (no shared model key, or a limit of 0). */
+    freeMessagesPerDay:
+      (process.env.OPENROUTER_API_KEY && readFreeTierConfig().dailyLimit) ||
+      null,
   }),
 });

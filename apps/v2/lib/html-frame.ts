@@ -5,6 +5,8 @@
    the fragment. Ported from apps/legacy/app/lib/html-frame.ts — keep the
    token names in sync with the backend. */
 
+import { htmlFrameCsp, htmlFrameHead } from "./html-frame-csp";
+
 type ThemeVars = Record<string, string>;
 
 const LIGHT: ThemeVars = {
@@ -104,12 +106,14 @@ code, pre { font-family: var(--whirl-font-mono); }
    ('whirl-html-app') and pins html+body to that stage's height.
 
    Detection: a <canvas> anywhere, viewport units / full-height styles on
-   the document's own elements, or the loop's signature itself — reports
-   that stay a constant hair above a growing viewport. Harmless in the
-   side panel (already a fixed stage; messages are ignored). */
+   the document's own elements, or the loop's signature itself — a document
+   that grows with the viewport and stays a constant hair above it. (The
+   card reaches its height over a few frames, so the viewport also grows
+   under ordinary content, which keeps its height.) Harmless in the side
+   panel (already a fixed stage; messages are ignored). */
 const FRAME_AGENT = `(function(){
   var appMode = false;
-  var creep = 0, lastVh = 0, lastDelta = -1;
+  var creep = 0, lastVh = 0, lastDelta = -1, lastH = 0;
   function goApp(){
     if (appMode) return;
     appMode = true;
@@ -137,13 +141,14 @@ const FRAME_AGENT = `(function(){
       if (appMode) return;
       var h = Math.ceil(document.documentElement.getBoundingClientRect().height);
       var d = h - window.innerHeight;
-      if (d > 0 && d <= 64 && window.innerHeight > lastVh && Math.abs(d - lastDelta) <= 2) {
+      if (d > 0 && d <= 64 && h > lastH && window.innerHeight > lastVh && Math.abs(d - lastDelta) <= 2) {
         creep++;
         if (creep >= 3) { goApp(); return; }
       } else {
         creep = 0;
       }
       lastDelta = d;
+      lastH = h;
       lastVh = Math.max(lastVh, window.innerHeight);
       parent.postMessage({ type: 'whirl-html-height', height: h }, '*');
     } catch (e) {}
@@ -195,6 +200,7 @@ export function buildHtmlSrcDoc(
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+${htmlFrameHead({ standalone: false })}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
 ${fixedTokensCss(dark)}
@@ -211,9 +217,9 @@ ${normalizeHtmlFragment(html)}
 
 /**
  * A complete, self-contained HTML file of just the artifact — the theme
- * tokens, the base reset, and the fragment itself, exactly what renders in
- * the sandbox. Deliberately NO branding chrome: a download is the user's
- * HTML and nothing else. Theme is baked from the download-time `dark`.
+ * tokens, the base reset, its policy, and the fragment itself, exactly what
+ * renders in the sandbox. Deliberately NO branding chrome: a download is the
+ * user's HTML and nothing else. Theme is baked from the download-time `dark`.
  */
 export function buildStandaloneHtmlDoc(
   html: string,
@@ -224,6 +230,7 @@ export function buildStandaloneHtmlDoc(
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+${htmlFrameHead({ standalone: true })}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${escapeHtml(title || "Visualization")}</title>
 <style>
@@ -255,7 +262,8 @@ export const ARTIFACT_IFRAME_SANDBOX = "allow-scripts allow-pointer-lock";
  * artifact never runs in the page itself (a blob URL would give it the app's
  * origin): it runs in a full-window iframe with ARTIFACT_IFRAME_SANDBOX, its
  * document passed through an escaped srcdoc attribute. The page has no
- * script of its own. Downloads stay a plain file save (buildStandaloneHtmlDoc).
+ * script of its own, and the artifact's policy, which here also says where
+ * that iframe may go. Downloads stay a plain file save (buildStandaloneHtmlDoc).
  */
 export function buildSandboxedPreviewPage(
   html: string,
@@ -270,6 +278,7 @@ export function buildSandboxedPreviewPage(
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="referrer" content="no-referrer" />
+<meta http-equiv="Content-Security-Policy" content="${htmlFrameCsp()}" />
 <title>${label}</title>
 <style>html,body{margin:0;height:100%;background:${dark ? "#111" : "#fff"}}iframe{display:block;border:0;width:100%;height:100%}</style>
 </head>

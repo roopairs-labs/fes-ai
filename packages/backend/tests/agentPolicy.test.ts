@@ -14,6 +14,7 @@ import {
   normalizeAgentSpec,
   type ResolvedAgent,
 } from "../convex/agentKit/spec";
+import { findBuiltinSkill } from "../convex/builtinSkills";
 import { STARTER_AGENTS, findStarterAgent } from "../convex/agentKit/starters";
 
 /* The Agents runtime rules: which tools a chat running as an agent gets,
@@ -114,11 +115,21 @@ describe("tool restriction", () => {
     expect(names).not.toContain("generateImage");
   });
 
-  test("integration and skill gateways only appear when granted", () => {
+  test("Parts Finder asks for the old part the way the playbook does, one question at a time", () => {
+    const { instructions } = findStarterAgent("starter:parts-finder")!;
+    const question = "can they send a photo of the old part that shows any number printed on it? If they can't, ask what the part does.";
+    expect(instructions).toContain(question);
+    expect(findBuiltinSkill("Finding parts")!.instructions).toContain(question);
+    expect(instructions).not.toMatch(/ask for the part number, or/);
+  });
+
+  test("the integration gateway only appears when granted; load_skill always does", () => {
+    // load_skill serves the built-in playbooks to every agent. Which of the
+    // user's own skills it may open is covered in agentKit/agentSkills.test.ts.
     const withIntegrations = Object.keys(applyAgentToolPolicy(custom(), toolSet()));
     expect(withIntegrations).toContain("mcp_list_tools");
     expect(withIntegrations).toContain("mcp_call_tool");
-    expect(withIntegrations).not.toContain("load_skill");
+    expect(withIntegrations).toContain("load_skill");
 
     const withSkills = Object.keys(
       applyAgentToolPolicy(
@@ -130,6 +141,12 @@ describe("tool restriction", () => {
     expect(withSkills).toContain("createDocument");
     expect(withSkills).not.toContain("mcp_call_tool");
   });
+});
+
+test("an agent's instructions outrank a loaded playbook, but never its safety steps", () => {
+  expect(withAgentPrompt("BASE", custom())).toContain(
+    "take priority over general style guidance and loaded playbooks, but never over safety rules, including a playbook's safety steps.",
+  );
 });
 
 describe("read-only agents and documents", () => {

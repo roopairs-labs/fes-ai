@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalQuery } from "./_generated/server";
+import { internalQuery, type QueryCtx } from "./_generated/server";
+import { wholeText } from "./inference/wholeText";
 import { query } from "./membership/guard";
 import { clampSearchTerms } from "./searchTerms";
 
@@ -11,6 +12,9 @@ import { clampSearchTerms } from "./searchTerms";
 // out by rows we drop (incognito, the current thread).
 const RAW_HITS = 32;
 const MAX_RESULTS = 10;
+// How far past copied messages one search reads. Convex refuses more than
+// 1,024 rows, and each row is a whole message.
+const MAX_SCANNED = 256;
 
 // Excerpt window handed back to the model, roughly centered on the first
 // matched term so the hit is visible without shipping whole transcripts.
@@ -54,8 +58,24 @@ function buildExcerpt(
 
   const start = Math.max(0, (hit === -1 ? 0 : hit) - length / 4);
   const end = Math.min(content.length, start + length);
-  const slice = content.slice(start, end).trim();
+  const slice = wholeText(content.slice(start, end)).trim();
   return `${start > 0 ? "…" : ""}${slice}${end < content.length ? "…" : ""}`;
+}
+
+/** Whether a reply answers another person's question, even when it was asked
+ *  for again here. So does one with no question above it: theirs was only a
+ *  photo, and the copy left it out. */
+async function answersCopiedQuestion(ctx: QueryCtx, reply: Doc<"messages">): Promise<boolean> {
+  const above = ctx.db
+    .query("messages")
+    .withIndex("by_thread_created_at", (q) =>
+      q.eq("threadId", reply.threadId).lte("createdAt", reply.createdAt),
+    )
+    .order("desc");
+  for await (const message of above) {
+    if (message.role === "user") return Boolean(message.fromSharedChat);
+  }
+  return true;
 }
 
 /**
@@ -64,7 +84,8 @@ function buildExcerpt(
  * thread is excluded (the model already has it in context). Incognito threads
  * never surface — they're ephemeral by contract — and neither do locked ones:
  * their rows are ciphertext, so BM25 can't match them and an excerpt would be
- * base64 even if it did.
+ * base64 even if it did. Messages copied from another person's shared chat are
+ * left out too, with every answer to their questions: they aren't the user's.
  */
 export const searchMessages = internalQuery({
   args: {
@@ -73,12 +94,17 @@ export const searchMessages = internalQuery({
     excludeThreadId: v.optional(v.id("threads")),
   },
   handler: async (ctx, { userId, query, excludeThreadId }) => {
-    const hits = await ctx.db
+    const hits: Doc<"messages">[] = [];
+    let scanned = 0;
+    for await (const message of ctx.db
       .query("messages")
       .withSearchIndex("search_content", (q) =>
         q.search("content", query).eq("userId", userId),
-      )
-      .take(RAW_HITS);
+      )) {
+      if (!message.fromSharedChat) hits.push(message);
+      scanned += 1;
+      if (hits.length >= RAW_HITS || scanned >= MAX_SCANNED) break;
+    }
 
     const threadCache = new Map<Id<"threads">, Doc<"threads"> | null>();
     const results: ChatHistoryMatch[] = [];
@@ -94,6 +120,7 @@ export const searchMessages = internalQuery({
         threadCache.set(message.threadId, thread);
       }
       if (!thread || thread.incognito || thread.lock) continue;
+      if (message.role === "assistant" && (await answersCopiedQuestion(ctx, message))) continue;
 
       results.push({
         threadTitle: thread.title || "Untitled",

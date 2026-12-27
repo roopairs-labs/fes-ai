@@ -11,7 +11,9 @@ import {
 } from "./_generated/server";
 import { findRuntimeCustomSkill } from "./customSkills";
 import { isPaidCustomer } from "./inference/billing";
-import { action, assertStillAllowed, mutation, query } from "./membership/guard";
+import { isApproved } from "./integrationListing";
+import { action, assertStillAllowed, mutation, query, signedInIdentity } from "./membership/guard";
+import { isListable, MAX_LISTED_INSTALLS } from "./runtimeSkills";
 
 // The user-facing side of the store's Skills tab: browsing approved skills,
 // installing one, and managing the installs. Registration and review live in
@@ -23,18 +25,6 @@ import { action, assertStillAllowed, mutation, query } from "./membership/guard"
 // just text the model pulls in on demand (see convex/inference/skills.ts).
 
 const MAX_STORE_ENTRIES = 200;
-// Installs are uncapped, so list queries need their own explicit bound.
-const MAX_LISTED_INSTALLS = 500;
-
-/** Rows written before the approval workflow existed count as approved. */
-function isApproved(row: Doc<"skills">): boolean {
-  return (row.status ?? "approved") === "approved";
-}
-
-/** Listable = approved by an admin and switched on by its developer. */
-function isListable(row: Doc<"skills">): boolean {
-  return isApproved(row) && row.enabled;
-}
 
 /** The store-shopper's view of a listing: branding only, never the text. */
 async function toStoreEntry(ctx: QueryCtx, row: Doc<"skills">) {
@@ -80,7 +70,7 @@ export const listStore = publicQuery({
     const listable = rows.filter(isListable);
     listable.sort((a, b) => a.name.localeCompare(b.name));
 
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     const installed = identity
       ? await installsBySkill(ctx, identity.subject)
       : new Map<Id<"skills">, Doc<"skillInstalls">>();
@@ -98,7 +88,9 @@ export const listStore = publicQuery({
  * The caller's installed skills for the manage tab: the install row
  * (enable/disable) joined with the listing's branding. A listing that was
  * deleted or unlisted after install still shows, just with whatever branding
- * survives — though a delisted skill won't load in chat anymore.
+ * survives — though a delisted skill won't load in chat anymore, which
+ * `available` says. Branding is part of what an admin approves, so an
+ * unapproved listing shows none of it.
  */
 export const listInstalled = query({
   args: {},
@@ -112,10 +104,11 @@ export const listInstalled = query({
     installs.sort((a, b) => b.createdAt - a.createdAt);
     return Promise.all(
       installs.map(async (install) => {
-        const listing = await ctx.db.get(install.skillId);
+        const current = await ctx.db.get(install.skillId);
+        const listing = current && isApproved(current) ? current : null;
         return {
           installId: install._id,
-          name: listing?.name ?? "Removed skill",
+          name: listing?.name ?? (current ? "Unavailable skill" : "Removed skill"),
           description: listing?.description,
           author: listing?.author,
           verified: listing?.verified === true,
@@ -124,6 +117,7 @@ export const listInstalled = query({
             : null,
           iconSvg: listing?.iconSvg,
           enabled: install.enabled,
+          available: current !== null && isListable(current),
           installedAt: install.createdAt,
         };
       }),
@@ -227,49 +221,6 @@ export const uninstall = mutation({
     return null;
   },
 });
-
-/**
- * The user's enabled skills for a chat turn: name + description (plus the
- * install/listing ids so callers can flag @mentioned ones), for the system
- * prompt's "Installed skills" list. The text stays out — the model pulls it
- * on demand via load_skill, and getRequestForStream inlines it only for
- * mentioned skills. A plain helper (not a Convex function) so
- * getRequestForStream can fold it into its single query.
- */
-type RuntimeSkill = {
-  installId: Id<"skillInstalls">;
-  skillId: Id<"skills">;
-  name: string;
-  description: string | undefined;
-};
-
-export async function listRuntimeSkills(
-  ctx: QueryCtx,
-  userId: string,
-): Promise<RuntimeSkill[]> {
-  const installs = await ctx.db
-    .query("skillInstalls")
-    .withIndex("by_user", (q) => q.eq("userId", userId))
-    .take(MAX_LISTED_INSTALLS);
-  const skills = (
-    await Promise.all(
-      installs
-        .filter((install) => install.enabled)
-        .map(async (install) => {
-          const listing = await ctx.db.get(install.skillId);
-          if (!listing || !isListable(listing)) return null;
-          return {
-            installId: install._id,
-            skillId: install.skillId,
-            name: listing.name,
-            description: listing.description,
-          };
-        }),
-    )
-  ).filter((skill): skill is RuntimeSkill => skill !== null);
-  skills.sort((a, b) => a.name.localeCompare(b.name));
-  return skills;
-}
 
 /**
  * Fetch one skill's instruction text for the load_skill tool. Verifies the

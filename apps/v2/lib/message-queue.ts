@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
@@ -10,6 +10,7 @@ import type { AttachmentUpload } from "./attachments";
 import { newClientSendId } from "./client-send-id";
 import { isCustomModelKey, type ThinkingLevel } from "./models";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
+import { useOptionalQuery } from "./use-optional-query";
 
 /* Messages typed while a reply was still being written. They wait in the
    database, not in this tab (convex/messageQueue.ts): the deployment
@@ -23,14 +24,17 @@ export type QueuedMessage = FunctionReturnType<
 
 const NO_QUEUED: QueuedMessage[] = [];
 
-/** The thread's waiting messages, oldest first. Empty while loading. */
+/** The thread's waiting messages, oldest first. Empty while loading, and when
+ *  they can't be read. A chat deleted in another tab fails here first, and the
+ *  page still has to say so. */
 export function useQueuedMessages(
   threadId: string | null,
   enabled: boolean,
 ): QueuedMessage[] {
-  const rows = useQuery(
+  const rows = useOptionalQuery(
     api.messageQueue.listForThread,
     enabled && threadId ? { threadId: threadId as Id<"threads"> } : "skip",
+    "Waiting messages",
   );
   return rows ?? NO_QUEUED;
 }
@@ -38,6 +42,8 @@ export function useQueuedMessages(
 export type QueueMessageArgs = {
   threadId: string;
   text: string;
+  /** The person wrote it in the message box (messages.typed in the schema). */
+  typed: boolean;
   model: string;
   attachments: AttachmentUpload[];
   search: boolean;
@@ -112,6 +118,7 @@ export function useQueueActions() {
     async ({
       threadId,
       text,
+      typed,
       model,
       attachments,
       search,
@@ -124,6 +131,7 @@ export function useQueueActions() {
         content: text,
         // One id per enqueue: a repeat of this call can't queue twice.
         clientSendId: newClientSendId(),
+        typed,
         ...(attachments.length > 0
           ? {
               attachments: attachments.map((file) => ({

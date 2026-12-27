@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 
 import { BorderBeam } from "border-beam";
 
+import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { isTerminal, type ChatMessage } from "@/lib/messages";
 import { EASE_OUT, pinRasterPath, SHED_BLUR } from "@/lib/motion";
@@ -179,6 +180,7 @@ export function MorphingImage({
   const [dims, setDims] = useState<{ width: number; height: number } | null>(
     null,
   );
+  const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const copyResetRef = useRef<number | null>(null);
@@ -241,46 +243,55 @@ export function MorphingImage({
     <>
       <motion.div
         initial={false}
-        animate={{ width: display.width, height: display.height }}
+        /* A shape rather than a height, so a phone too narrow for the full
+           width shrinks the whole picture instead of cutting its sides off. */
+        animate={{ width: display.width, aspectRatio: display.width / display.height }}
         transition={{ type: "spring", stiffness: 420, damping: 28 }}
-        className={`group/genimg ${imageFrameClass} ${className}`}
+        className={`group/genimg max-w-full self-start ${imageFrameClass} ${className}`}
       >
         <AnimatePresence>
-          {!revealed && (
+          {!revealed && !failed && (
             <motion.div
               key="shimmer"
               exit={{ opacity: 0 }}
               transition={{ duration: 0.25, ease: EASE_OUT }}
               className="absolute inset-0"
             >
-              <ImageShimmer label="Generating image" />
+              <ImageShimmer label="Loading image" />
             </motion.div>
           )}
         </AnimatePresence>
-        <motion.img
-          src={src}
-          alt={alt}
-          onLoad={(event) => {
-            const img = event.currentTarget;
-            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-              setDims({ width: img.naturalWidth, height: img.naturalHeight });
+        {failed ? (
+          <div className="absolute inset-0">
+            <SectionErrorFallback label="This picture" onRetry={() => setFailed(false)} />
+          </div>
+        ) : (
+          <motion.img
+            src={src}
+            alt={alt}
+            onError={() => setFailed(true)}
+            onLoad={(event) => {
+              const img = event.currentTarget;
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                setDims({ width: img.naturalWidth, height: img.naturalHeight });
+              }
+            }}
+            initial={{ opacity: 0, scale: 1.06, filter: "blur(14px)" }}
+            animate={
+              revealed
+                ? {
+                    opacity: 1,
+                    scale: 1,
+                    filter: "blur(0px)",
+                    transitionEnd: SHED_BLUR,
+                  }
+                : undefined
             }
-          }}
-          initial={{ opacity: 0, scale: 1.06, filter: "blur(14px)" }}
-          animate={
-            revealed
-              ? {
-                  opacity: 1,
-                  scale: 1,
-                  filter: "blur(0px)",
-                  transitionEnd: SHED_BLUR,
-                }
-              : undefined
-          }
-          transition={{ duration: 0.5, ease: EASE_OUT }}
-          transformTemplate={pinRasterPath}
-          className="absolute inset-0 h-full w-full object-cover"
-        />
+            transition={{ duration: 0.5, ease: EASE_OUT }}
+            transformTemplate={pinRasterPath}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        )}
         {revealed && (
           <>
             {/* Full-bleed click target under the action cluster. */}

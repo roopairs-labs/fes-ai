@@ -1,8 +1,8 @@
 import type { Transport } from "@axiomhq/logging";
-import type { CaptureResult } from "posthog-js";
+import type { CaptureLogOptions, CaptureResult } from "posthog-js";
 
 /* The one place app analytics (PostHog, Axiom) is scrubbed before anything
-   leaves for a vendor. Two kinds of URL detail must never arrive there:
+   leaves for a vendor. Three kinds of URL detail must never arrive there:
 
    - Invitation tokens. /invite/<token> opens a Service Company's invite.
      Accepting still takes the invited, verified email, but the link is
@@ -11,6 +11,9 @@ import type { CaptureResult } from "posthog-js";
      (pathname, current URL, referrer, session entry URL, initial person
      props, autocaptured hrefs, heatmap keys, request logs), and Clerk can
      carry it percent-encoded inside a redirect_url.
+   - One-time sign-in tickets. Clerk sends people back with one in the query
+     (__clerk_ticket, among its other __clerk_ parameters) and /try passes
+     its own as ticket=. Until it is used, a ticket signs in whoever has it.
    - URL fragments. The chat hands products to /orders in the hash
      (#url=&qty=&title=) precisely so they stay out of server logs; the
      browser SDKs would otherwise read them straight off location.href.
@@ -21,6 +24,7 @@ import type { CaptureResult } from "posthog-js";
 
 const INVITE_TOKEN =
   /((?:\/|%(?:25)*2f)invite(?:\/|%(?:25)*2f))[^/?#&\s"'<>\\]+/gi;
+const SIGN_IN_TICKET = /((?:__clerk_\w+|ticket)(?:=|%(?:25)*3d))[^&#\s"'<>\\]+/gi;
 const URL_FRAGMENT = /((?:https?:\/\/|\/)[^\s"'<>#]*)#[^\s"'<>]*/gi;
 const ENCODED_FRAGMENT = /%(?:25)*23[^&\s"'<>#]*/gi;
 
@@ -29,30 +33,42 @@ export const INVITE_TOKEN_PLACEHOLDER = "[token]";
 export function redactTelemetryString(value: string): string {
   return value
     .replace(INVITE_TOKEN, `$1${INVITE_TOKEN_PLACEHOLDER}`)
+    .replace(SIGN_IN_TICKET, `$1${INVITE_TOKEN_PLACEHOLDER}`)
     .replace(URL_FRAGMENT, "$1")
     .replace(ENCODED_FRAGMENT, "");
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+/** What JSON writes for a value. A URL, a date or a browser timing entry says
+ *  so itself, through `toJSON`, and shows no fields before that. */
+function asWritten(value: unknown): unknown {
+  const toJSON = (value as { toJSON?: unknown } | null | undefined)?.toJSON;
+  return typeof toJSON === "function" ? toJSON.call(value) : value;
 }
 
-/** Deep copy with every string value and object key scrubbed. */
+/** Deep copy, as JSON would write it, with every string value and object key
+ *  scrubbed. */
 export function redactTelemetry<T>(value: T): T {
-  if (typeof value === "string") return redactTelemetryString(value) as T;
-  if (value instanceof URL) return redactTelemetryString(value.href) as T;
-  if (Array.isArray(value)) return value.map(redactTelemetry) as T;
-  if (isPlainObject(value)) {
+  const written = asWritten(value);
+  if (typeof written === "string") return redactTelemetryString(written) as T;
+  if (Array.isArray(written)) return written.map(redactTelemetry) as T;
+  if (typeof written === "object" && written !== null) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, inner]) => [
+      Object.entries(written).map(([key, inner]) => [
         redactTelemetryString(key),
         redactTelemetry(inner),
       ]),
     ) as T;
   }
-  return value;
+  return written as T;
+}
+
+/** The request headers an error log keeps, the same ones the proxy logs. */
+const LOGGED_HEADERS = ["host", "referer", "user-agent"];
+
+/** Next hands an error logger every request header, the session cookie
+ *  included, so the log takes only the ones that help find a bug. */
+export function loggedHeaders(headers: NodeJS.Dict<string | string[]>) {
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => LOGGED_HEADERS.includes(name)));
 }
 
 /**
@@ -69,6 +85,19 @@ export function redactCaptureResult(event: CaptureResult | null): CaptureResult 
     $set: redactTelemetry(event.$set),
     $set_once: redactTelemetry(event.$set_once),
   };
+}
+
+/**
+ * PostHog `logs.beforeSend`. The PostHog project can switch on recording of
+ * the browser's console, and those records never pass `before_send`. PostHog
+ * adds the page's address afterwards to any record without one, so each gets
+ * a clean one here.
+ */
+export function redactLogRecord(record: CaptureLogOptions): CaptureLogOptions {
+  return redactTelemetry({
+    ...record,
+    attributes: { "url.full": location.href.split("#")[0], ...record.attributes },
+  });
 }
 
 /**

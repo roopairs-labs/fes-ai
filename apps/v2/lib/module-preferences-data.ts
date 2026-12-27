@@ -8,9 +8,9 @@ import { api } from "@whirl/backend/convex/_generated/api";
 
 import {
   isOnTeam,
-  NO_MODULES,
   modulePrefsState,
   prefsWorkspace,
+  SEATLESS_MODULES,
   visibleModules,
   type ModulePrefs,
   type ModulePrefsState,
@@ -26,7 +26,7 @@ import { useOptionalQuery } from "./use-optional-query";
    isn't an eligible member, the state says so and navigation keeps the
    modules it always had. */
 
-export const SAVE_ERROR = "Couldn't save your sidebar. Check your connection and try again.";
+export const SAVE_ERROR = "Couldn't save your menu. Check your connection and try again.";
 
 export function useModulePrefsState(): ModulePrefsState {
   const access = useTeamAccess();
@@ -57,13 +57,13 @@ export function useSaveModulePrefs() {
   };
 }
 
-/** What the sidebar and the tab bar draw: Orders and Requests per the
- *  member's choice, and Team exactly as before. */
-export function useNavModules(): ModulePrefs & { team: boolean } {
+/** What the sidebar and the tab bar draw: each module per the member's
+ *  choice, and on a phone the people in their workspace. */
+export function useNavModules(): ModulePrefs & { members: boolean } {
   const access = useTeamAccess();
   const state = useModulePrefsState();
   const onTeam = isOnTeam(access);
   const accessRights = useWorkspaceModules();
-  const allowed = accessRights.kind === "ready" ? accessRights : NO_MODULES;
-  return { ...visibleModules(onTeam, state, allowed), team: onTeam };
+  const allowed = accessRights.kind === "ready" ? accessRights : SEATLESS_MODULES;
+  return { ...visibleModules(onTeam, state, allowed), members: access?.member != null };
 }

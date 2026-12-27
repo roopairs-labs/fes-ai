@@ -7,18 +7,19 @@ import {
   SERVICE_REQUEST_STATUSES,
   STATUS_LABELS,
   statusChangeProblem,
-  URGENCY_LABELS,
   type ServiceRequestCompany,
   type ServiceRequestStatus,
   type ServiceRequestUrgency,
   type TeamRole,
 } from "@whirl/backend/convex/serviceRequests/validators";
 
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import type { LogRow, StatusFilter } from "./log-pages";
 import { cn } from "@/lib/utils";
 import { NOT_SENT_LINE } from "./request-copy";
 import { LockedStatus } from "./locked-status";
+import { neededBy, useToday } from "./needed-by";
 import { CallCompany } from "./request-service-form";
 import {
   conflictRevision,
@@ -28,12 +29,14 @@ import {
   planSend,
   rebaseDraft,
   type StatusDraft,
+  type StatusEdit,
 } from "./status-draft";
 
 /* The Requests page's pieces, presentational so tests render them. */
 
 export type RequestRow = {
   _id: string;
+  _creationTime: number;
   company: ServiceRequestCompany;
   equipment: string;
   brand?: string;
@@ -130,6 +133,7 @@ export function RequestsList({
   loadingMore: boolean;
   loadMore: () => void;
 }) {
+  const today = useToday();
   return (
     <div className="flex flex-col gap-3">
       {rows.length === 0 ? (
@@ -137,7 +141,7 @@ export function RequestsList({
           {more
             ? "The log hasn’t reached the end yet. Load more to continue."
             : filter === "all"
-              ? "No service requests yet. Use Request service on a Service Company in a chat to record one."
+              ? "No service requests yet."
               : filter === "open"
                 ? "No open service requests."
                 : "No service requests with this status."}
@@ -149,18 +153,26 @@ export function RequestsList({
               <button
                 type="button"
                 onClick={() => onOpen(row._id)}
-                className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="block w-full px-4 py-3 text-left hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">
+                <span className="flex items-start gap-3">
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
                     {row.equipment}
                     {row.brand ? ` · ${row.brand}` : ""}
                   </span>
-                  <span className="block truncate text-[12.5px] text-muted-foreground">
-                    {row.companyName} · {URGENCY_LABELS[row.urgency]} · {row.zip} · {when(row.updatedAt)}
+                  <StatusChip status={row.status} />
+                </span>
+                <span className="block text-[12.5px] text-muted-foreground lg:flex">
+                  <span className="lg:truncate">{row.companyName}</span>
+                  <span className="lg:shrink-0 lg:whitespace-pre">
+                    {" · "}
+                    {neededBy(row.urgency, row._creationTime, today)}
+                  </span>
+                  <span className="block lg:shrink-0 lg:whitespace-pre">
+                    <span className="hidden lg:inline"> · </span>
+                    {row.zip} · Updated {when(row.updatedAt)}
                   </span>
                 </span>
-                <StatusChip status={row.status} />
               </button>
             </li>
           ))}
@@ -185,16 +197,18 @@ export function RequestDetail({
   /** `expectedRevision` is the version the person acted on. The server refuses the change if the request moved since. */
   onUpdate: (status: ServiceRequestStatus, note: string | undefined, expectedRevision: number) => Promise<void>;
 }) {
+  const today = useToday();
   const options = nextStatuses(row, role);
   const revision = requestRevision(row);
   const [draft, setDraft] = useState<StatusDraft>(EMPTY_DRAFT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The version this person's last change made.
+  const [saved, setSaved] = useState<number | null>(null);
   const { next, note } = draft;
   // Our own change lands before the mutation resolves; that is not someone else's edit.
   const changed = !busy && isStale(draft, revision);
-  const edit = (patch: Partial<Pick<StatusDraft, "next" | "note">>) =>
-    setDraft((current) => editDraft(current, patch, revision));
+  const edit = (patch: StatusEdit) => setDraft((current) => editDraft(current, patch, revision));
 
   const apply = async (status: ServiceRequestStatus) => {
     const plan = planSend(draft, revision);
@@ -207,9 +221,11 @@ export function RequestDetail({
     }
     setBusy(true);
     setError(null);
+    setSaved(null);
     try {
       await onUpdate(status, note.trim() || undefined, plan.expectedRevision);
       setDraft(EMPTY_DRAFT);
+      setSaved(plan.expectedRevision + 1);
     } catch (err) {
       const conflict = conflictRevision(err);
       if (conflict) setDraft(rebaseDraft(draft, conflict.revision ?? plan.expectedRevision));
@@ -223,7 +239,7 @@ export function RequestDetail({
     <div className="flex flex-col gap-4 text-sm">
       <div className="flex items-center gap-2">
         <StatusChip status={row.status} />
-        <span className="text-[12.5px] text-muted-foreground">{URGENCY_LABELS[row.urgency]}</span>
+        <span className="text-[12.5px] text-muted-foreground">{neededBy(row.urgency, row._creationTime, today)}</span>
       </div>
       <section className="rounded-lg bg-foreground/[0.04] px-3 py-2">
         <div className="font-medium">{row.company.name}</div>
@@ -284,7 +300,7 @@ export function RequestDetail({
               Update
             </Button>
             {options.includes("cancelled") && (
-              <Button variant="ghost" disabled={busy} onClick={() => void apply("cancelled")}>
+              <Button variant="ghost" disabled={busy} onClick={() => edit({ cancelling: true })}>
                 Cancel request
               </Button>
             )}
@@ -298,11 +314,6 @@ export function RequestDetail({
             onChange={(event) => edit({ note: event.target.value })}
             className="h-9 rounded-lg bg-transparent px-3 text-[13px] ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
-          {changed && (
-            <p role="status" className="text-[13px] text-muted-foreground">
-              Someone changed this request while you were editing. Check its history before you save.
-            </p>
-          )}
           {error && (
             <p role="alert" className="text-[13px] text-destructive">
               {error}
@@ -312,6 +323,22 @@ export function RequestDetail({
       ) : (
         <LockedStatus status={row.status} mine={row.mine} note={note} error={error} />
       )}
+      {/* Here from the start: a screen reader only reads out what changes in a line it knows. */}
+      <p role="status" className="text-[13px] text-muted-foreground">
+        {changed
+          ? "Someone changed this request while you were editing. Check its history before you save."
+          : saved === revision && `Status changed to ${STATUS_LABELS[row.status]}.`}
+      </p>
+      <ConfirmDialog
+        open={!!draft.cancelling}
+        onOpenChange={(cancelling) => edit({ cancelling })}
+        title="Cancel this request?"
+        message="It stays in your team’s log, and only an admin can reopen it. FES AI does not contact the Service Company, so call them if a visit is planned."
+        confirmLabel="Cancel request"
+        cancelLabel="Keep request"
+        destructive
+        onConfirm={() => void apply("cancelled")}
+      />
     </div>
   );
 }

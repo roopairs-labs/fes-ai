@@ -1,3 +1,5 @@
+import { readJsonCapped } from "../inference/urlSafety";
+
 /* "I'm in Buffalo, NY 11211": 11211 is Brooklyn, 290 miles away. The model
    used to search the ZIP silently (QA prompt 10). When a lookup carries both
    a ZIP and a city, resolve the two and, if they are clearly different
@@ -58,21 +60,26 @@ export async function checkPlaceConflict(
       search(city, deps),
     ]);
     const zipPoint = toPoint(zipRows[0]);
-    const cityRow = state
-      ? cityRows.find((row) => abbreviation(row.admin1) === state)
-      : cityRows[0];
-    const cityPoint = toPoint(cityRow);
-    if (!zipPoint || !cityPoint) return { conflict: false };
-    if (cityPoint.postcodes.includes(zip)) return { conflict: false };
-    const miles = milesBetween(zipPoint, cityPoint);
-    if (miles <= CONFLICT_MILES) return { conflict: false };
+    if (!zipPoint) return { conflict: false };
+    /* "Washington 98101" names the state. */
+    const namesState = zipPoint.state !== null && abbreviation(place) === zipPoint.state;
+    if (namesState || placeGap(place, zipPoint.label) === 0) return { conflict: false };
+    /* Many cities share a name. One near the ZIP is enough to agree; if none
+       is, ask about the geocoder's best match. */
+    const cities = cityRows
+      .filter((row) => !state || abbreviation(row.admin1) === state)
+      .flatMap((row) => toPoint(row) ?? []);
+    const agrees = (point: Point) =>
+      point.postcodes.includes(zip) || milesBetween(zipPoint, point) <= CONFLICT_MILES;
+    const [cityPoint] = cities;
+    if (!cityPoint || cities.some(agrees)) return { conflict: false };
     return {
       conflict: true,
       zip,
       zipLabel: zipPoint.label,
       place,
       placeLabel: cityPoint.label,
-      miles: Math.round(miles),
+      miles: Math.round(milesBetween(zipPoint, cityPoint)),
     };
   } catch {
     return { conflict: false };
@@ -98,15 +105,50 @@ export function conflictForModel(check: Extract<PlaceCheck, { conflict: true }>)
   ].join("\n");
 }
 
-function parsePlace(place: string): { city: string; state: string | null } {
-  const [cityPart, statePart] = place.split(",").map((part) => part.trim());
-  const raw = (statePart ?? "").replace(/\s+\d{5}(-\d{4})?$/, "").trim();
-  const state = raw.length === 2 ? raw.toUpperCase() : abbreviation(raw);
-  return { city: cityPart ?? "", state: state && STATES[state] ? state : null };
+/** How close two "City, ST" names read without a map: 0 is the same city, 1 the
+ *  same state, 2 neither. */
+export function placeGap(from: string, to: string): 0 | 1 | 2 {
+  const [here, there] = [parsePlace(from), parsePlace(to)];
+  const sameState = here.state === there.state;
+  if (cityKey(here.city) === cityKey(there.city) && (sameState || !here.state)) return 0;
+  return here.state && sameState ? 1 : 2;
 }
 
-function abbreviation(name: string | undefined): string | null {
-  return name ? (ABBREVIATIONS[name.toLowerCase()] ?? null) : null;
+/** "Saint Louis" and "St. Louis" are one city. */
+function cityKey(city: string): string {
+  const short: Record<string, string> = { saint: "st", fort: "ft", mount: "mt" };
+  return city.toLowerCase().replace(/\./g, "").replace(/\b(saint|fort|mount)\b/g, (word) => short[word] ?? word);
+}
+
+/** The state a "City, ST" names, if it names one. */
+export function placeState(place: string): string | undefined {
+  return parsePlace(place).state ?? undefined;
+}
+
+/** "Houston, Texas, USA" is "Houston, TX". */
+export function tidyPlace(place: string): string {
+  return parsePlace(place).text;
+}
+
+export function stateName(state: string): string {
+  return STATES[state] ?? state;
+}
+
+/** The state is the last part that names one, and the city is the part before it:
+ *  "Georgetown, Washington, DC" is in DC, not Washington. */
+function parsePlace(place: string): { city: string; state: string | null; text: string } {
+  const parts = place.split(",").map((part) => part.trim());
+  for (let i = parts.length - 1; i > 0; i -= 1) {
+    const state = abbreviation((parts[i] ?? "").replace(/\s+\d{5}(-\d{4})?$/, "").replace(/\./g, "").trim());
+    if (state) return { city: parts[i - 1] ?? "", state, text: [...parts.slice(0, i), state].join(", ") };
+  }
+  return { city: parts[0] ?? "", state: null, text: place };
+}
+
+/** A state's two letters, from its name or the letters themselves. */
+export function abbreviation(state: string | undefined): string | null {
+  const letters = state?.toUpperCase() ?? "";
+  return STATES[letters] ? letters : (ABBREVIATIONS[letters.toLowerCase()] ?? null);
 }
 
 function toPoint(row: GeoRow | undefined): Point | null {
@@ -126,7 +168,7 @@ async function search(name: string, deps: PlaceGeoDeps): Promise<GeoRow[]> {
   const url = `${GEOCODE_URL}?name=${encodeURIComponent(name)}&count=10&language=en&format=json&countryCode=US`;
   const response = await doFetch(url, { signal: AbortSignal.timeout(deps.timeoutMs ?? TIMEOUT_MS) });
   if (!response.ok) return [];
-  const data = (await response.json()) as { results?: GeoRow[] };
+  const data = (await readJsonCapped(response)) as { results?: GeoRow[] };
   return data.results ?? [];
 }
 

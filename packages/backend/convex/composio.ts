@@ -1,14 +1,17 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
+  internalAction,
   internalMutation,
   internalQuery,
+  type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { isAdminIdentity, requireAdmin } from "./admin";
-import { action, query } from "./membership/guard";
+import { isAdminIdentity, requireAdmin } from "./adminIdentity";
+import { readTextCapped } from "./inference/urlSafety";
+import { action, assertStillAllowed, query } from "./membership/guard";
 
 // Admin-curated Composio extensions. Rather than exposing Composio's entire
 // catalog to users, an admin hand-picks toolkits from the console's
@@ -36,12 +39,22 @@ const MAX_APPROVED_SCAN = 200;
 const MAX_NAME_LENGTH = 60;
 const MAX_DESCRIPTION_LENGTH = 240;
 
+/** Waits before each new try of a delete at Composio, over a day in all. */
+const DELETE_RETRY_DELAYS_MS = [1, 10, 60, 6 * 60, 24 * 60].map(
+  (minutes) => minutes * 60_000,
+);
+
+// Every error here is a ConvexError: Convex shows the console any other kind
+// as "Server Error" in production.
+const UNREACHABLE = "Couldn't reach Composio. Try again in a moment.";
+const ALREADY_ADDED = "That toolkit is already in the store.";
+
 // --- Composio HTTP client ----------------------------------------------------
 
 function composioApiKey(): string {
   const key = process.env.COMPOSIO_API_KEY;
   if (!key) {
-    throw new Error(
+    throw new ConvexError(
       "Composio isn't configured. Set the COMPOSIO_API_KEY environment variable on the Convex deployment.",
     );
   }
@@ -49,36 +62,51 @@ function composioApiKey(): string {
 }
 
 /** Minimal JSON client for Composio's v3 API. Throws with Composio's own
- * error message where it offers one, so admins see "why" not just "no". */
+ * error message where it offers one, so admins see "why" not just "no".
+ * Deleting something that's already gone is a success. */
 async function composioFetch(
   path: string,
   init?: { method?: string; body?: unknown },
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(`${COMPOSIO_API_BASE}${path}`, {
-    method: init?.method ?? "GET",
-    headers: {
-      "x-api-key": composioApiKey(),
-      ...(init?.body !== undefined
-        ? { "Content-Type": "application/json" }
-        : {}),
-    },
-    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
-  });
-  const text = await res.text();
+  const apiKey = composioApiKey();
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(`${COMPOSIO_API_BASE}${path}`, {
+      method: init?.method ?? "GET",
+      headers: {
+        "x-api-key": apiKey,
+        ...(init?.body !== undefined
+          ? { "Content-Type": "application/json" }
+          : {}),
+      },
+      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+      redirect: "manual",
+    });
+    text = await readTextCapped(res);
+  } catch (error) {
+    console.warn("[composio] No answer:", error);
+    throw new ConvexError(UNREACHABLE);
+  }
   let json: Record<string, unknown> = {};
   try {
     json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
   } catch {
     // Non-JSON body — fall through to the status check below.
   }
-  if (!res.ok) {
+  const alreadyGone = init?.method === "DELETE" && res.status === 404;
+  if (!res.ok && !alreadyGone) {
     const detail =
       firstString(
         json.message,
         json.error,
         (json.error as Record<string, unknown> | undefined)?.message,
       ) ?? `HTTP ${res.status}`;
-    throw new Error(`Composio said no: ${detail}`);
+    if (res.status === 429 || res.status >= 500) {
+      console.warn(`[composio] ${res.status} ${detail}`);
+      throw new ConvexError(UNREACHABLE);
+    }
+    throw new ConvexError(`Composio said no: ${detail}`);
   }
   return json;
 }
@@ -260,11 +288,6 @@ export const listAddedSlugs = internalQuery({
   },
 });
 
-export const getListing = internalQuery({
-  args: { id: v.id("integrations") },
-  handler: async (ctx, args) => ctx.db.get(args.id),
-});
-
 // --- Catalog search ---------------------------------------------------------
 
 /**
@@ -321,35 +344,43 @@ function rejectedToolSlugs(error: unknown, allowed: string[]): Set<string> {
   return new Set(mentioned.filter((slug) => allowedSet.has(slug)));
 }
 
-/** Composio MCP server names allow 4-30 chars: alphanumeric, space, hyphen. */
+/**
+ * Composio MCP server names allow 4-30 chars (alphanumeric, space, hyphen),
+ * each once per project. The random end keeps a new server clear of another
+ * admin's and of one that is still waiting to be deleted.
+ */
 function composioServerName(slug: string): string {
   const cleaned = `whirl ${slug}`
     .replace(/[^a-zA-Z0-9 -]/g, "-")
-    .slice(0, 30)
+    .slice(0, 21)
     .trim();
-  return cleaned.length >= 4 ? cleaned : `whirl srv`;
+  return `${cleaned} ${crypto.randomUUID().slice(0, 8)}`;
 }
+
+// Servers are created under /mcp/servers but read and deleted under /mcp
+// (https://docs.composio.dev/reference/v3/api-reference/mcp).
+const mcpServerPath = (id: string) => `/api/v3/mcp/${encodeURIComponent(id)}`;
+const authConfigPath = (id: string) =>
+  `/api/v3/auth_configs/${encodeURIComponent(id)}`;
 
 /**
  * Add one Composio toolkit to the integration store. Provisions the Composio
  * side first (managed auth config, then a single-toolkit MCP server), and
- * only then writes the listing — with best-effort remote cleanup if a later
- * step trips, so a failed add doesn't strand half a setup in Composio.
+ * only then writes the listing. If a later step trips, what was made is
+ * deleted again, so a failed add doesn't strand half a setup in Composio.
  */
 export const addToolkit = action({
   args: { slug: v.string() },
   handler: async (ctx, args): Promise<{ id: Id<"integrations"> }> => {
     await requireAdmin(ctx);
     const slug = args.slug.trim().toLowerCase();
-    if (!slug) throw new Error("Pick a toolkit first.");
+    if (!slug) throw new ConvexError("Pick a toolkit first.");
 
     const addedSlugs: string[] = await ctx.runQuery(
       internal.composio.listAddedSlugs,
       {},
     );
-    if (addedSlugs.includes(slug)) {
-      throw new Error("That toolkit is already in the store.");
-    }
+    if (addedSlugs.includes(slug)) throw new ConvexError(ALREADY_ADDED);
 
     // Toolkit metadata for the listing's branding.
     const toolkit = await composioFetch(
@@ -407,7 +438,7 @@ export const addToolkit = action({
       authJson.id,
     );
     if (!authConfigId) {
-      throw new Error("Composio didn't return an auth config id.");
+      throw new ConvexError("Composio didn't return an auth config id.");
     }
 
     let mcpServerId: string | undefined;
@@ -452,16 +483,14 @@ export const addToolkit = action({
 
       mcpServerId = firstString(serverJson.id, serverJson.uuid);
       if (!mcpServerId) {
-        throw new Error("Composio didn't return an MCP server id.");
+        throw new ConvexError("Composio didn't return an MCP server id.");
       }
 
       // Prefer the URL Composio hands back; fall back to fetching the server,
       // then to the documented URL shape as a last resort.
       let mcpUrl = firstString(serverJson.mcp_url, serverJson.url);
       if (!mcpUrl) {
-        const detail = await composioFetch(
-          `/api/v3/mcp/servers/${encodeURIComponent(mcpServerId)}`,
-        );
+        const detail = await composioFetch(mcpServerPath(mcpServerId));
         mcpUrl = firstString(detail.mcp_url, detail.url);
       }
       if (!mcpUrl) {
@@ -484,17 +513,10 @@ export const addToolkit = action({
       );
       return result;
     } catch (error) {
-      // Roll back the Composio side so a failed add leaves nothing behind.
-      if (mcpServerId) {
-        await composioFetch(
-          `/api/v3/mcp/servers/${encodeURIComponent(mcpServerId)}`,
-          { method: "DELETE" },
-        ).catch(() => {});
-      }
-      await composioFetch(
-        `/api/v3/auth_configs/${encodeURIComponent(authConfigId)}`,
-        { method: "DELETE" },
-      ).catch(() => {});
+      await ctx.scheduler.runAfter(0, internal.composio.deleteFromComposio, {
+        authConfigId,
+        mcpServerId,
+      });
       throw error;
     }
   },
@@ -521,6 +543,13 @@ export const insertListing = internalMutation({
   handler: async (ctx, args): Promise<{ id: Id<"integrations"> }> => {
     await requireAdmin(ctx);
     const identity = await ctx.auth.getUserIdentity();
+    // addToolkit checked these before its Composio calls. Since then their
+    // access may have ended, or someone else may have added the toolkit.
+    await assertStillAllowed(ctx, identity!.subject);
+    const added = await addedComposioRows(ctx);
+    if (added.some((row) => row.composio!.slug === args.slug)) {
+      throw new ConvexError(ALREADY_ADDED);
+    }
     const now = Date.now();
     const id = await ctx.db.insert("integrations", {
       userId: identity!.subject,
@@ -561,9 +590,9 @@ export const insertListing = internalMutation({
 });
 
 /**
- * Remove a Composio extension: best-effort teardown of the Composio-side
- * server + auth config, then the listing itself. Existing user installs keep
- * their (now dead) server rows, exactly like deleting any other listing —
+ * Remove a Composio extension. The listing goes at once, and the Composio-side
+ * server + auth config right after, in the background. Existing user installs
+ * keep their (now dead) server rows, exactly like deleting any other listing —
  * users tidy those from their own integrations page.
  */
 export const removeToolkit = action({
@@ -574,20 +603,18 @@ export const removeToolkit = action({
       internal.composio.getListing,
       { id: args.id },
     );
-    if (!row?.composio) {
-      throw new Error("That listing isn't a Composio extension.");
+    if (row && !row.composio) {
+      throw new ConvexError("That listing isn't a Composio extension.");
     }
-    await composioFetch(
-      `/api/v3/mcp/servers/${encodeURIComponent(row.composio.mcpServerId)}`,
-      { method: "DELETE" },
-    ).catch(() => {});
-    await composioFetch(
-      `/api/v3/auth_configs/${encodeURIComponent(row.composio.authConfigId)}`,
-      { method: "DELETE" },
-    ).catch(() => {});
     await ctx.runMutation(internal.composio.removeListing, { id: args.id });
     return null;
   },
+});
+
+export const getListing = internalQuery({
+  args: { id: v.id("integrations") },
+  handler: (ctx, args): Promise<Doc<"integrations"> | null> =>
+    ctx.db.get(args.id),
 });
 
 export const removeListing = internalMutation({
@@ -595,11 +622,65 @@ export const removeListing = internalMutation({
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
     const row = await ctx.db.get(args.id);
-    if (!row) return null;
-    // Its logo and banner keep their bytes (uploads/ownership.ts,
-    // convex-standard section 8): the files may be another listing's,
-    // field's, chat's or queued turn's too.
-    await ctx.db.delete(args.id);
+    if (row) await deleteListing(ctx, row);
+    return null;
+  },
+});
+
+/**
+ * Delete a listing, and in the background what it has at Composio. Its logo
+ * and banner keep their bytes (uploads/ownership.ts, convex-standard section
+ * 8): the files may be another listing's, field's, chat's or queued turn's too.
+ */
+export async function deleteListing(
+  ctx: MutationCtx,
+  row: Doc<"integrations">,
+): Promise<void> {
+  if (row.composio) {
+    const { authConfigId, mcpServerId } = row.composio;
+    await ctx.scheduler.runAfter(0, internal.composio.deleteFromComposio, {
+      authConfigId,
+      mcpServerId,
+    });
+  }
+  await ctx.db.delete(row._id);
+}
+
+/**
+ * Delete an extension's server and auth config at Composio, trying again
+ * later when that fails. The next try is scheduled before the first request,
+ * so a run that dies halfway is made up for.
+ */
+export const deleteFromComposio = internalAction({
+  args: {
+    authConfigId: v.string(),
+    mcpServerId: v.optional(v.string()),
+    attempt: v.optional(v.number()),
+  },
+  handler: async (ctx, { attempt = 0, ...ids }): Promise<null> => {
+    const delay = DELETE_RETRY_DELAYS_MS[attempt];
+    const nextTry: Id<"_scheduled_functions"> | null =
+      delay === undefined
+        ? null
+        : await ctx.scheduler.runAfter(
+            delay,
+            internal.composio.deleteFromComposio,
+            { ...ids, attempt: attempt + 1 },
+          );
+    try {
+      if (ids.mcpServerId) {
+        await composioFetch(mcpServerPath(ids.mcpServerId), {
+          method: "DELETE",
+        });
+      }
+      await composioFetch(authConfigPath(ids.authConfigId), {
+        method: "DELETE",
+      });
+    } catch (error) {
+      if (!nextTry) console.error("[composio] Couldn't delete", ids, error);
+      return null;
+    }
+    if (nextTry) await ctx.scheduler.cancel(nextTry);
     return null;
   },
 });

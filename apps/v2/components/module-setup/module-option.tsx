@@ -4,21 +4,25 @@ import {
   IconCircleCheckFilled,
   IconClipboardListFilled,
   IconPackage,
+  IconPuzzleFilled,
+  IconRobotFace,
   type Icon,
 } from "@tabler/icons-react";
 
-import { MODULE_COPY, type ModuleKey } from "@/lib/module-preferences";
+import { MODULES, type ModuleKey } from "@/lib/module-preferences";
 import { cn } from "@/lib/utils";
 
 export const MODULE_ICONS: Record<ModuleKey, Icon> = {
   /* Same glyphs the sidebar rows wear, so the choice and the row match. */
+  integrations: IconPuzzleFilled,
+  agents: IconRobotFace,
   orders: IconPackage,
   requests: IconClipboardListFilled,
 };
 
 /* One module as a pressable card: icon, name, an honest line about what it
-   does, and a check when it's in. A toggle button, so either, both or
-   neither can be on. */
+   does, and a check when it's in. A toggle button, so any of them, all of
+   them or none can be on. */
 export function ModuleOption({
   module,
   selected,
@@ -30,7 +34,7 @@ export function ModuleOption({
   disabled?: boolean;
   onToggle: () => void;
 }) {
-  const { label, description } = MODULE_COPY[module];
+  const { label, description } = MODULES[module];
   const ModuleIcon = MODULE_ICONS[module];
   return (
     <button

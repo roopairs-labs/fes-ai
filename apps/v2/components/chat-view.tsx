@@ -32,12 +32,15 @@ import {
   takeComposerPrefill,
 } from "@/lib/composer-prefill";
 import { registerQuoteInsert } from "@/lib/composer-ingest";
+import { isStarter } from "@/lib/fes-starters";
 import { claimSharedText } from "@/lib/share-target";
 import {
   latchIncognitoThread,
+  sweepsDone,
   useIncognitoActions,
   useIncognitoState,
 } from "@/lib/incognito";
+import { errorText } from "@/lib/integrations-data";
 import {
   forgetKey,
   keySessionOf,
@@ -58,6 +61,7 @@ import {
 } from "@/lib/messages";
 import { useModelPref } from "@/lib/model-pref";
 import { EASE_OUT, pinRasterPath, SHED_BLUR } from "@/lib/motion";
+import { overlayOpen } from "@/lib/open-overlay";
 import {
   findPendingQuestion,
   type QuestionAnswer,
@@ -67,6 +71,7 @@ import { runMutation as run, showToast } from "@/lib/toasts";
 import { uploadErrorMessage } from "@/lib/upload-errors";
 import { cn } from "@/lib/utils";
 import { useView } from "@/lib/view";
+import { TopicEvents } from "@/lib/topic-events";
 import { useThreadActions, useThreadExists, type ThreadSummary } from "@/lib/threads";
 import { ChatComposer } from "./chat-composer";
 import type {
@@ -88,7 +93,12 @@ import { SectionErrorBoundary } from "./errors/section-error-boundary";
 import { ThreadToolbar } from "./thread/thread-toolbar";
 import { AgentPicker } from "./agents/agent-picker";
 import { setNextChatAgent, useChatAgent } from "@/lib/agents";
-import { ThreadErrorBoundary, ThreadNotFound, ThreadView } from "./thread/thread-view";
+import {
+  messageRows,
+  ThreadErrorBoundary,
+  ThreadNotFound,
+  ThreadView,
+} from "./thread/thread-view";
 import {
   chatSubmitBlock,
   mayOpenSentThread,
@@ -210,11 +220,13 @@ export function ChatView({
   const knownLocked = useKnownLocked(threadId);
   const isLocked = activeThread ? activeThread.locked === true : knownLocked;
   const lockIsOpen = useIsThreadOpen(isLocked ? threadId : null);
-  /* Where the composer is right now, for a locked send that fails after
-     the user moved on (lockedDraftAfterFailedSend). */
+  /* Where the composer is right now: the only chat it listens to
+     (handleMessages), and for a locked send that fails after the user moved
+     on (lockedDraftAfterFailedSend). A layout effect, so it's set before the
+     chat on screen first reports. */
   const { userId: signedInUserId } = useAuth();
   const composerPlaceRef = useRef<ComposerPlace>({ threadId: null, userId: null });
-  useEffect(() => {
+  useLayoutEffect(() => {
     composerPlaceRef.current = { threadId, userId: signedInUserId };
   }, [threadId, signedInUserId]);
   /* A locked chat's draft lives in its own slot, scoped to this user, this
@@ -324,7 +336,8 @@ export function ChatView({
   const [isGenerating, setIsGenerating] = useState(false);
   /* The newest unanswered askUserQuestion form, if the thread's latest
      reply raised one — the composer morphs into it. Keyed by message so
-     re-renders (and streamed phase patches) never reset the form. */
+     re-renders (and streamed phase patches) never reset the form, and by
+     stream because a retry asks a new question in the same message. */
   const [pendingQuestion, setPendingQuestion] = useState<{
     key: string;
     threadId: string;
@@ -335,8 +348,13 @@ export function ChatView({
     threadId: string;
     model?: string;
   }>({ threadId: "" });
+  /* Only the open chat is listened to. One you leave stays mounted while it
+     fades out, and its reply can still start or end in that time. Each chat
+     gets a handler of its own, so one you come back to before it's gone
+     reports again. */
   const handleMessages = useCallback(
     (forThreadId: string, messages: ChatMessage[] | undefined) => {
+      if (composerPlaceRef.current.threadId !== threadId) return;
       messagesRef.current = { threadId: forThreadId, messages };
       const generating = computeIsGenerating(messages);
       setIsGenerating((current) =>
@@ -346,7 +364,7 @@ export function ChatView({
       setPendingQuestion((current) => {
         const next = question
           ? {
-              key: `${forThreadId}:${question.messageId}`,
+              key: `${forThreadId}:${question.messageId}:${question.streamId ?? ""}`,
               threadId: forThreadId,
               messageId: question.messageId,
               questions: question.questions,
@@ -370,14 +388,15 @@ export function ChatView({
          for this visit, then reads back as Auto (lib/model-pref.ts). */
       if (model) setModelRef.current(model, { explicit: false });
     },
-    [],
+    [threadId],
   );
 
   /* Type anywhere, land in the composer: focusing during keydown makes
      the browser deliver the keystroke to the textarea itself. Stays out
      of the way whenever a real input has focus (model search, ⌘K modal),
      any popup or dialog is up, or a focused button is being activated
-     with space. */
+     with space. A form keeps its keys too: when FES AI asks something, the
+     composer takes a moment to go, and focus put in it then would be lost. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -393,7 +412,8 @@ export function ChatView({
         active instanceof HTMLInputElement ||
         active instanceof HTMLTextAreaElement ||
         active instanceof HTMLSelectElement ||
-        (active instanceof HTMLElement && active.isContentEditable)
+        (active instanceof HTMLElement && active.isContentEditable) ||
+        active?.closest("form")
       )
         return;
       if (
@@ -402,12 +422,7 @@ export function ChatView({
           active instanceof HTMLAnchorElement)
       )
         return;
-      if (
-        document.querySelector(
-          "[data-popup-open], [role='dialog'], [role='menu']",
-        )
-      )
-        return;
+      if (overlayOpen()) return;
       /* This face can be the shell's hidden side (settings open) — never
          steal keystrokes into an invisible composer. */
       const composer = composerRef.current;
@@ -467,6 +482,9 @@ export function ChatView({
       showToast("Sign in to start chatting");
       throw new Error("Not signed in");
     }
+    /* A quick first message can beat home's idle warm-up (app-shell.tsx):
+       fetch what draws the chat while the message is on its way. */
+    messageRows.warm();
     /* Never post to a routed id that is missing or not yet confirmed.
        Throwing keeps the composer's draft for when it can go. */
     const blocked = chatSubmitBlock(routeState);
@@ -543,11 +561,7 @@ export function ChatView({
         });
       } catch (error) {
         /* Nothing was cleared, so the text is still in the box. */
-        showToast(
-          error instanceof Error
-            ? error.message
-            : "That message didn't send. Try again?",
-        );
+        showToast(errorText(error, "That message didn't send. Try again?"));
         throw error;
       }
       /* Cleared only if it is still this unlock and nothing was typed since
@@ -560,9 +574,12 @@ export function ChatView({
        a slow send must not wipe what the user typed since, or a locked
        chat's draft they moved to. */
     try {
+      if (incognito.enabled && !threadId) await sweepsDone();
       const targetThreadId = await actions.send({
         threadId: threadId ?? undefined,
         text,
+        /* An answer to a form comes through here too, and isn't the draft. */
+        typed: capture.fromDraft || isStarter(text),
         model,
         attachments,
         search: gates.search,
@@ -617,6 +634,7 @@ export function ChatView({
       await queueActions.queue({
         threadId,
         text,
+        typed: capture.fromDraft,
         model,
         attachments,
         search: gates.search,
@@ -675,6 +693,10 @@ export function ChatView({
   /* The toolbar (files/share) belongs to routed threads only; the ghost
      toggle owns the same corner everywhere else. */
   const inRoutedThread = routeThreadId !== null;
+  /* Both keep pills in the top-right corner of a chat, so its transcript
+     starts below them and no row or button ever scrolls underneath. A
+     locked chat has none (thread-toolbar.tsx). */
+  const hasPills = inThread && !isLocked;
 
   /* Hopping threads (or heading home) drops the artifact panel — it
      belongs to the conversation that opened it. */
@@ -715,7 +737,19 @@ export function ChatView({
       >
         {/* The transcript lives behind the dock; keyed by thread so hopping
           between chats swaps cleanly (and the error boundary resets). */}
-        <div className="chat-transcript min-h-0 flex-1">
+        <div
+          className={cn(
+            "chat-transcript relative min-h-0 flex-1",
+            hasPills && "pt-[calc(3rem+env(safe-area-inset-top))]",
+          )}
+        >
+          {/* Rows dissolve as they reach the strip that holds the pills. */}
+          {hasPills && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-[calc(3rem+env(safe-area-inset-top))] z-1 h-3 bg-linear-to-b from-surface to-transparent"
+            />
+          )}
           <AnimatePresence mode="popLayout" initial={false}>
             {inThread && (
               <motion.div
@@ -726,7 +760,9 @@ export function ChatView({
                 {threadMissing ? (
                   <ThreadNotFound onBackHome={openHome} />
                 ) : (
-                  <ThreadErrorBoundary onBackHome={openHome}>
+                  <ThreadErrorBoundary
+                    onBackHome={incognito.enabled ? undefined : openHome}
+                  >
                     {isLocked ? (
                       <LockedThread
                         key={threadId}
@@ -751,8 +787,8 @@ export function ChatView({
           </AnimatePresence>
         </div>
 
-        {/* The toolbar floats over the transcript's top-right corner —
-          files and sharing for the open thread. */}
+        {/* The toolbar sits in the strip above the transcript: files and
+          sharing for the open thread. */}
         <AnimatePresence initial={false}>
           {inRoutedThread && isAuthenticated && threadKnown && (
             <motion.div
@@ -866,7 +902,7 @@ export function ChatView({
                         ? "Ask anything (locked chat)"
                         : "Unlock this chat to keep going"
                       : incognito.enabled
-                        ? "Ask anything (off the record)"
+                        ? "Ask incognito"
                         : undefined
                   }
                   question={composerQuestion}
@@ -884,7 +920,7 @@ export function ChatView({
                   {...TRIM_FADE}
                   className="pointer-events-auto"
                 >
-                  {/* Signed-in members who never picked their sidebar get
+                  {/* Signed-in members who never picked their menu get
                       one quiet chip here; it never stands in the composer's
                       way and is gone for good once they choose. */}
                   {chatFaceOffersSetup({
@@ -892,7 +928,7 @@ export function ChatView({
                     incognito: incognito.enabled,
                     signedIn: isAuthenticated,
                   }) && (
-                    <SectionErrorBoundary label="Sidebar setup" variant="compact">
+                    <SectionErrorBoundary label="Menu setup" variant="compact">
                       <ModuleSetupOffer />
                     </SectionErrorBoundary>
                   )}
@@ -999,7 +1035,7 @@ const LiveThread = memo(function LiveThread({
   if (authReady && !isAuthenticated) {
     return (
       <div className="flex h-full items-center justify-center px-6 text-[15px]/5 font-medium text-muted-foreground">
-        Sign in to see this thread.
+        Sign in to see this chat.
       </div>
     );
   }
@@ -1014,21 +1050,20 @@ const LiveThread = memo(function LiveThread({
   }
 
   return (
-    <ThreadView
-      messages={messages}
-      /* Clears the floating Files/Share pills with room to breathe, so the
-         first message never opens underneath them. Their own top offset
-         yields to the status bar on a notched phone, so this one has to
-         as well — otherwise the transcript starts under the pills there
-         and nowhere else. */
-      contentClassName="pt-[calc(3.5rem+env(safe-area-inset-top))]"
-      onRetryMessage={handleRetry}
-      onEditMessage={handleEdit}
-      /* No branching an incognito chat — the copy would outlive the
-         original, which defeats the whole disappearing act. */
-      onBranchMessage={ephemeral ? undefined : handleBranch}
-      onRollbackMessage={handleRollback}
-      older={older}
-    />
+    <TopicEvents.Provider value={!ephemeral}>
+      <ThreadView
+        messages={messages}
+        /* The strip above already clears the pills; this only keeps the
+           first message out of its fade. */
+        contentClassName="pt-3"
+        onRetryMessage={handleRetry}
+        onEditMessage={handleEdit}
+        /* No branching an incognito chat — the copy would outlive the
+           original, which defeats the whole disappearing act. */
+        onBranchMessage={ephemeral ? undefined : handleBranch}
+        onRollbackMessage={handleRollback}
+        older={older}
+      />
+    </TopicEvents.Provider>
   );
 });

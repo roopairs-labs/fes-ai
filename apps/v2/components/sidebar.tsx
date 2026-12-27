@@ -10,7 +10,7 @@ import {
   IconClipboardList,
   IconRobotFace,
   IconSearch,
-  IconUsersGroup,
+  type Icon,
 } from "@tabler/icons-react";
 
 import { useIncognitoState } from "@/lib/incognito";
@@ -20,6 +20,7 @@ import {
   SIDEBAR_MIN_WIDTH,
   useSidebar,
 } from "@/lib/sidebar";
+import { MODULE_KEYS, MODULES, type ModuleKey } from "@/lib/module-preferences";
 import { useNavModules } from "@/lib/module-preferences-data";
 import { useView } from "@/lib/view";
 import { DialogTrigger } from "@/components/ui/dialog";
@@ -44,6 +45,10 @@ import { FesLogo } from "./fes-logo";
 const GLIDE =
   "transition-[translate,width,padding,opacity,visibility] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)]";
 
+/* A nav row's hit area: half of each 2px seam, and the last row, whichever
+   that is, also takes the gap below it. */
+const NAV_ROW = "before:-top-px before:-bottom-px last:before:-bottom-1";
+
 /* Owns the palette's open state so toggling it re-renders this row alone —
    not the whole sidebar, whose thread list is a heavy commit to drop right
    as the entrance animation starts. The row is a real DialogTrigger, so
@@ -64,7 +69,7 @@ function SearchRow() {
             <SidebarRow
               icon={IconSearch}
               label="Search"
-              className="before:-top-px before:-bottom-px"
+              className={NAV_ROW}
             />
           }
         />
@@ -92,25 +97,36 @@ export function Sidebar() {
     integrationsOpen,
     ordersOpen,
     agentsOpen,
-    teamOpen,
     requestsOpen,
     openHome,
     openIntegrations,
     openOrders,
     openAgents,
-    openTeam,
     openRequests,
   } = useView();
-  /* Team beta rows: only for people on a team (or the platform admin, who
-     decides access requests from the Team page). Orders and Requests also
-     follow the member's module choice; until they make one, both show. */
+  /* Orders and Service requests are only for people on a team. Module rows
+     also follow the member's choice; until they make one, every module they
+     may use shows. */
   const nav = useNavModules();
+  const expiredIntegrations = useExpiredIntegrations();
+  const moduleRows: Record<ModuleKey, { icon: Icon; active: boolean; alert?: boolean; onClick: () => void }> = {
+    integrations: {
+      icon: IconPuzzleFilled,
+      active: integrationsOpen,
+      /* The only place an expired sign-in shows on the chats face. It costs
+         the user working tools, so it earns the dot. */
+      alert: expiredIntegrations.length > 0,
+      onClick: openIntegrations,
+    },
+    agents: { icon: IconRobotFace, active: agentsOpen, onClick: openAgents },
+    orders: { icon: IconPackage, active: ordersOpen, onClick: openOrders },
+    requests: { icon: IconClipboardList, active: requestsOpen, onClick: openRequests },
+  };
   /* Incognito tucks the whole rail away: width glides to a slim gutter
      (so the main pane keeps its 8px inset) while the contents fade, and
      `invisible` lands at the curve's end to drop it from the tab order.
      Nothing here unmounts — leaving glides it right back. */
   const { enabled: incognito } = useIncognitoState();
-  const expiredIntegrations = useExpiredIntegrations();
 
   return (
     /* An even 8px beat between blocks; New and the nav rows tighten onto
@@ -193,50 +209,14 @@ export function Sidebar() {
                 New exactly like the rows stack under each other. */}
             <nav className="-mt-1.5 flex flex-col gap-0.5">
               <SearchRow />
-              <SidebarRow
-                icon={IconPuzzleFilled}
-                label="Integrations"
-                active={integrationsOpen}
-                /* The only place an expired sign-in shows on the chats face.
-                   It costs the user working tools, so it earns the dot. */
-                alert={expiredIntegrations.length > 0}
-                onClick={openIntegrations}
-                className="before:-top-px before:-bottom-px"
-              />
-              <SidebarRow
-                icon={IconRobotFace}
-                label="Agents"
-                active={agentsOpen}
-                onClick={openAgents}
-                className={nav.team ? "before:-top-px before:-bottom-px" : "before:-top-px before:-bottom-1"}
-              />
-              {nav.orders && (
+              {MODULE_KEYS.filter((module) => nav[module]).map((module) => (
                 <SidebarRow
-                  icon={IconPackage}
-                  label="Orders"
-                  active={ordersOpen}
-                  onClick={openOrders}
-                  className="before:-top-px before:-bottom-px"
+                  key={module}
+                  {...moduleRows[module]}
+                  label={MODULES[module].label}
+                  className={NAV_ROW}
                 />
-              )}
-              {nav.requests && (
-                <SidebarRow
-                  icon={IconClipboardList}
-                  label="Requests"
-                  active={requestsOpen}
-                  onClick={openRequests}
-                  className="before:-top-px before:-bottom-px"
-                />
-              )}
-              {nav.team && (
-                <SidebarRow
-                  icon={IconUsersGroup}
-                  label="Team"
-                  active={teamOpen}
-                  onClick={openTeam}
-                  className="before:-top-px before:-bottom-1"
-                />
-              )}
+              ))}
             </nav>
             {/* w-auto: the base w-full ignores the mx inset and skews right. */}
             <Separator className="sidebar-glide mx-1.5 transition-[margin] data-horizontal:w-auto sidebar-collapsed:mx-0" />

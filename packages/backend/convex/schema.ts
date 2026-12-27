@@ -8,6 +8,9 @@ import { procurementTables } from "./procurement/tables";
 import { agentTables } from "./agentKit/tables";
 import { membershipTables } from "./membership/tables";
 import { sharingTables } from "./sharing/tables";
+import { guestTables } from "./guests/tables";
+import { adminReadTables } from "./adminRead/tables";
+import { workspaceEventTables } from "./workspaceEvents/tables";
 import { uploadTables } from "./uploads/tables";
 import { threadAudienceValidator } from "./sharing/validators";
 import { serviceRequestTables } from "./serviceRequests/tables";
@@ -28,6 +31,7 @@ import {
   integrationMentionValidator,
   messageStatusValidator,
   modelCapabilitiesValidator,
+  oauthClientFields,
   phaseValidator,
   sendOptionsValidator,
   skillMentionValidator,
@@ -45,6 +49,9 @@ export default defineSchema({
   ...procurementTables,
   ...membershipTables,
   ...sharingTables,
+  ...guestTables,
+  ...adminReadTables,
+  ...workspaceEventTables,
   ...uploadTables,
   ...serviceRequestTables,
   ...modulePreferenceTables,
@@ -193,6 +200,11 @@ export default defineSchema({
     // The queued row this turn was sent from, kept with clientSendId so a
     // repeated enqueue can name it after the drain deleted it.
     queuedFrom: v.optional(v.id("queuedMessages")),
+    // The person wrote this in the message box and sent it. False on their
+    // answers to a form, which repeat its questions and options. Absent when
+    // the app or somebody else wrote the text, and on rows from before this
+    // field.
+    typed: v.optional(v.boolean()),
     // Retry keys of phases already added to this (assistant) message, so a
     // retried addAssistantPhase can't add the same phase twice. Capped.
     phaseKeys: v.optional(v.array(v.string())),
@@ -241,6 +253,10 @@ export default defineSchema({
     // prompt side that's genuinely the user's, sans system prompt and tool
     // schemas. The usage tab shows this instead of the provider's lump.
     promptContentTokens: v.optional(v.number()),
+    // Copied from a shared chat when this chat's owner continued it
+    // (threads.forkSharedThread). Absent on the owner's own messages and the
+    // replies to them.
+    fromSharedChat: v.optional(v.boolean()),
     // This row's `content` is a sealed envelope, not readable text — the row
     // belongs to a locked thread (see threads.lock). Nothing server-side may
     // treat it as prose: no title model, no memory extraction, no compaction,
@@ -262,9 +278,12 @@ export default defineSchema({
     .index("by_thread_created_at", ["threadId", "createdAt"])
     .index("by_thread_role", ["threadId", "role"])
     .index("by_stream_id", ["streamId"])
-    // Powers the stuck-turn watchdog: only the (tiny) in-flight statuses are
-    // ever queried through this.
+    // Nothing reads this since the watchdog moved to the index below. It stays
+    // for a release, in case that one has to be rolled back.
     .index("by_status", ["status"])
+    // Powers the stuck-turn watchdog: only the unfinished replies that have
+    // gone quiet are ever read through this.
+    .index("by_status_and_heartbeatAt", ["status", "heartbeatAt"])
     .index("by_user_created_at", ["userId", "createdAt"])
     .index("by_user_role_created_at", ["userId", "role", "createdAt"])
     // Powers the searchChatHistory tool: BM25 over message bodies, scoped to
@@ -292,6 +311,8 @@ export default defineSchema({
     userName: v.optional(v.string()),
     // The sending tab's id for this enqueue (turns.ts findSentTurn).
     clientSendId: v.optional(v.string()),
+    // Becomes messages.typed when this is sent.
+    typed: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_thread_created_at", ["threadId", "createdAt"])
@@ -320,6 +341,8 @@ export default defineSchema({
     fileName: v.optional(v.string()),
     language: v.optional(v.string()),
     createdByMessageId: v.optional(v.id("messages")),
+    // Copied from a chat another person shared, like messages.fromSharedChat.
+    fromSharedChat: v.optional(v.boolean()),
     // "streaming" while whirl is still writing the body (the panel renders it
     // live + read-only); "complete" once the tool call finishes. Optional so
     // any row written before this field existed still validates.
@@ -350,6 +373,8 @@ export default defineSchema({
     threadId: v.id("threads"),
     userId: v.string(),
     createdByMessageId: v.optional(v.id("messages")),
+    // Copied from a chat another person shared, like messages.fromSharedChat.
+    fromSharedChat: v.optional(v.boolean()),
     kind: v.union(v.literal("inline"), v.literal("full")),
     // How the body is rendered. Absent means "html" — the original runtime,
     // where the body IS the markup. "react" bodies are a JSX module compiled
@@ -526,7 +551,7 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
 
-  // Free-text personalization written by the user in general settings. One row
+  // Free-text instructions the user writes in Settings > Preferences. One row
   // per user; injected verbatim into the model's system prompt as explicit
   // user preferences (see convex/prompts.ts).
   userPreferences: defineTable({
@@ -546,11 +571,8 @@ export default defineSchema({
     sourceMessageId: v.optional(v.id("messages")),
   }).index("by_user", ["userId"]),
 
-  // The two home-screen starters, the batch they were drawn from, and what
-  // the user has already turned down. This lives in the database rather than
-  // the browser because it decides when a user pays for a generation: a
-  // cleared localStorage must never be able to bill someone for a batch they
-  // already have. The client's cache is only there to paint the first frame.
+  // Each person's starters on the old home screen. Nothing reads or writes
+  // these rows any more.
   homeSuggestions: defineTable({
     userId: v.string(),
     // What the two cards show, in order.
@@ -604,9 +626,9 @@ export default defineSchema({
   // Auto-captured device context (IANA timezone + locale), one row per user.
   // Reported silently by the client on load — the user is never asked — and
   // used to tell the model the user's local time and approximate whereabouts.
-  // Precise coordinates are only ever filled in when the browser geolocation
-  // permission is already granted (read silently) or the user explicitly opts
-  // in via the weather widget; otherwise location stays timezone-coarse.
+  // Precise coordinates are only ever filled in when the user presses the
+  // location button on a weather card; otherwise location stays
+  // timezone-coarse. They are dropped when the device changes timezone.
   userContext: defineTable({
     userId: v.string(),
     timeZone: v.string(),
@@ -663,19 +685,13 @@ export default defineSchema({
         }),
       ),
     ),
-    // OAuth state for `authMode: "oauth"`. Endpoints + client are filled in by
-    // Dynamic Client Registration when the user starts the flow; the tokens are
-    // filled in by the callback. All secret material (`*Cipher`) is AES-GCM
-    // encrypted at rest and never returned to the client.
+    // OAuth state for `authMode: "oauth"`: the client a sign-in was made with
+    // and its tokens. Filled in when the sign-in is finished; until then the
+    // client waits in `mcpOAuthFlows`. All secret material (`*Cipher`) is
+    // AES-GCM encrypted at rest and never returned to the client.
     oauth: v.optional(
       v.object({
-        clientId: v.string(),
-        clientSecretCipher: v.optional(v.string()),
-        authorizationEndpoint: v.string(),
-        tokenEndpoint: v.string(),
-        registrationEndpoint: v.optional(v.string()),
-        scope: v.optional(v.string()),
-        resource: v.optional(v.string()),
+        ...oauthClientFields,
         accessTokenCipher: v.optional(v.string()),
         refreshTokenCipher: v.optional(v.string()),
         expiresAt: v.optional(v.number()),
@@ -716,6 +732,13 @@ export default defineSchema({
     state: v.string(),
     codeVerifier: v.string(),
     redirectUri: v.string(),
+    // The sign-in server this person was sent to, and whether it sends its
+    // name back.
+    issuer: v.optional(v.string()),
+    returnsIssuer: v.optional(v.boolean()),
+    // The client FES AI registered for this sign-in. It moves to the server's
+    // row once the sign-in is finished, so the one saved there works until then.
+    client: v.optional(v.object(oauthClientFields)),
     createdAt: v.number(),
   })
     .index("by_state", ["state"])
@@ -989,6 +1012,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_user", ["userId"])
+    // Counts one person's skills waiting for review.
+    .index("by_userId_and_status", ["userId", "status"])
     // Lets the admin approvals queue list pending requests across all users.
     .index("by_status", ["status"]),
 
@@ -1038,6 +1063,10 @@ export default defineSchema({
     clientSecretCipher: v.optional(v.string()),
     tokenEndpoint: v.string(),
     resource: v.optional(v.string()),
+    // The sign-in server this person was sent to, and whether it sends its
+    // name back.
+    issuer: v.optional(v.string()),
+    returnsIssuer: v.optional(v.boolean()),
     status: v.union(
       v.literal("pending"),
       v.literal("connected"),

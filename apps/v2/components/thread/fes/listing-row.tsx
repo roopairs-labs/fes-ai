@@ -9,7 +9,7 @@ import { RequestServiceButton } from "@/components/requests/request-service-butt
 import type { RequestPrefill } from "@/components/requests/request-service-form";
 import { cn } from "@/lib/utils";
 import { CoveragePill } from "./coverage-pill";
-import { evidenceText, formatMiles, hoursLine, telHref } from "./fes-format";
+import { evidenceText, formatMiles, formatPhone, hoursLine, telHref } from "./fes-format";
 import { FesPill } from "./fes-ui";
 
 /* One Service Company in the short results list: number (matching its map
@@ -47,7 +47,6 @@ export function ListingRow({
   onSelect: () => void;
   onOpenProfile: () => void;
 }) {
-  const tel = telHref(card.phone);
   const meta = [card.place, formatMiles(card.miles), hoursLine(card.hours)].filter(Boolean).join(" · ");
   const claims = (card.evidence ?? []).filter(
     (evidence) => !card.listedBy.some((brand) => evidence.label === `Listed by ${brand}`),
@@ -92,7 +91,7 @@ export function ListingRow({
       }
       actions={
         <>
-          <CallAction phone={card.phone} tel={tel} />
+          <CallAction phone={card.phone} />
           <RequestServiceButton
             savedPhase={savedPhase}
             companyId={card.slug}
@@ -113,6 +112,7 @@ export function ListingRow({
             className={ICON_ACTION}
           >
             <IconBuildingStore size={16} />
+            <span className="sr-only">Profile</span>
           </button>
         </>
       }
@@ -121,7 +121,15 @@ export function ListingRow({
 }
 
 /* The row shell every short results list shares (FES Directory listings and
-   public locator rows), so both read the same and both drive the map. */
+   public locator rows), so both read the same and both drive the map. The
+   actions are icons at the end of the row, named on hover. On a narrow or
+   touch screen they sit under the company instead and show their names.
+
+   A map opened beside the chat in a mid-size window leaves the list little
+   room. In a row under 22rem the icons go under the company too, instead of
+   taking a third of its width. Under 16rem the text also stops at two lines,
+   or every row would turn into a tall strip of letters, and under 9rem the
+   icons need the indent's width. */
 export function ResultRow({
   rowKey,
   name,
@@ -163,7 +171,7 @@ export function ResultRow({
       data-slug={rowKey}
       data-selected={selected}
       className={cn(
-        "group/row relative flex items-start gap-1 rounded-xl transition-colors duration-150",
+        "group/row @container relative flex flex-wrap items-start gap-x-1 rounded-xl transition-colors duration-150",
         selected ? "bg-foreground/[0.06]" : "hover:bg-foreground/[0.03]",
       )}
     >
@@ -171,7 +179,7 @@ export function ResultRow({
         type="button"
         onClick={onSelect}
         aria-pressed={selected}
-        className="flex min-w-0 flex-1 items-start gap-2.5 rounded-xl py-2.5 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 basis-40 items-start gap-2.5 rounded-xl py-2.5 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:pr-2.5 coarse:pr-2.5 @min-[9rem]:@max-[22rem]:pr-2.5"
       >
         <span
           className={cn(
@@ -182,10 +190,12 @@ export function ResultRow({
           {index}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="line-clamp-1 text-[14px]/5 font-medium tracking-tight" title={name}>
+          <span className="text-[14px]/5 font-medium tracking-tight break-words md:@max-3xs:line-clamp-2" title={name}>
             {name}
           </span>
-          {meta && <span className="line-clamp-2 text-[12.5px]/4 text-muted-foreground">{meta}</span>}
+          {meta && (
+            <span className="text-[12.5px]/4 break-words text-muted-foreground md:@max-3xs:line-clamp-2">{meta}</span>
+          )}
           {lookupFailed ? (
             <span className="flex items-center gap-1 text-[12px]/4 text-muted-foreground">
               <IconMapPinOff size={13} className="shrink-0" />
@@ -203,7 +213,14 @@ export function ResultRow({
         </span>
       </button>
 
-      <span className="flex shrink-0 items-center gap-0.5 py-1.5 pr-1.5">
+      <span
+        className={cn(
+          "flex flex-wrap items-center gap-0.5 py-1.5 pr-1.5",
+          "@min-[9rem]:@max-[22rem]:-mt-0.5 @min-[9rem]:@max-[22rem]:basis-full @min-[9rem]:@max-[22rem]:pt-0 @min-[9rem]:@max-[22rem]:pl-8",
+          "max-md:-mt-0.5 max-md:basis-full max-md:pt-0 max-md:pl-8 max-md:[&_:is(a,button)_.sr-only]:not-sr-only",
+          "coarse:@3xs:-mt-0.5 coarse:@3xs:basis-full coarse:@3xs:pt-0 coarse:@3xs:pl-8 coarse:@3xs:[&_:is(a,button)_.sr-only]:not-sr-only",
+        )}
+      >
         {lookupFailed && onRetry && (
           <button
             type="button"
@@ -222,15 +239,22 @@ export function ResultRow({
   );
 }
 
-export function CallAction({ phone, tel }: { phone: string | null; tel: string | null }) {
+/** The call link, or the number itself when it can't be dialed from a link. */
+export function CallAction({ phone }: { phone: string | null }) {
+  const number = phone && formatPhone(phone);
+  if (!number) return <span className="sr-only">No phone on file</span>;
+  const tel = telHref(phone);
   return tel ? (
-    <a href={tel} aria-label={`Call ${phone}`} title={`Call ${phone}`} className={ICON_ACTION}>
+    <a href={tel} aria-label={`Call ${number}`} title={`Call ${number}`} className={ICON_ACTION}>
       <IconPhoneFilled size={15} />
+      <span className="sr-only">Call</span>
     </a>
   ) : (
-    <span className="sr-only">No phone on file</span>
+    <span className="px-2 text-[12.5px]/4 text-muted-foreground">{number}</span>
   );
 }
 
+/** One action on a row: an icon, then its name in an `sr-only` span, which
+ *  ResultRow shows where there is no hover. */
 export const ICON_ACTION =
-  "flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.07] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-full text-[12.5px]/4 text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.07] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:px-2 coarse:px-2";

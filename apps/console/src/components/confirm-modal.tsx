@@ -2,10 +2,13 @@ import { useState } from "react";
 
 import { Modal } from "~/components/modal";
 import { Spinner } from "~/components/spinner";
+import { userErrorMessage } from "~/lib/errors";
 
 /**
  * A yes/no confirmation with an async confirm action. The destructive variant
  * paints the confirm button red; errors from `onConfirm` surface inline.
+ * While it works the button only looks disabled: a disabled one would lose
+ * the focus, and Enter should try again after an error.
  */
 export function ConfirmModal({
   open,
@@ -43,7 +46,10 @@ export function ConfirmModal({
           {body}
         </p>
         {error && (
-          <p className="mt-3 rounded-lg bg-red-500/[0.08] px-3 py-2 text-[12.5px] text-red-700 dark:bg-red-500/[0.12] dark:text-red-300">
+          <p
+            role="alert"
+            className="mt-3 rounded-lg bg-red-500/[0.08] px-3 py-2 text-[12.5px] text-red-700 dark:bg-red-500/[0.12] dark:text-red-300"
+          >
             {error}
           </p>
         )}
@@ -58,20 +64,21 @@ export function ConfirmModal({
           </button>
           <button
             type="button"
-            disabled={busy}
+            aria-disabled={busy}
             onClick={async () => {
+              if (busy) return;
               setBusy(true);
               setError(null);
               try {
                 await onConfirm();
                 onClose();
               } catch (e) {
-                setError(e instanceof Error ? e.message : "Something went wrong.");
+                setError(userErrorMessage(e, "Something went wrong."));
               } finally {
                 setBusy(false);
               }
             }}
-            className={`inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-[13px] font-medium text-white transition disabled:opacity-60 ${
+            className={`inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-[13px] font-medium text-white transition aria-disabled:opacity-60 ${
               destructive
                 ? "bg-red-600 hover:bg-red-500"
                 : "bg-blue-600 hover:bg-blue-500"

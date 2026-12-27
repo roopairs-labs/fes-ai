@@ -1,8 +1,7 @@
 "use client";
 
-import { useCustomer } from "autumn-js/react";
 
-import { Skeleton } from "@/components/ui/skeleton";
+import { useCustomer } from "@/lib/billing";
 import { readExtraUsage } from "@/lib/extra-usage";
 import { formatUsd } from "@/lib/money";
 import {
@@ -14,30 +13,16 @@ import { PlanBadge } from "../../plan-badge";
 import { UsageMeter } from "../../usage-meter";
 import { SettingsCard } from "../settings-rows";
 import { UsageMultiplierBadge } from "../../system-status";
+import { MeterCardSkeleton } from "./meter-card-skeleton";
 
 /* The usage tab's headline: how much of the plan pool is left, when it
    refills, and the extra-usage balance waiting behind it (paid customers
    who've topped up only). */
 export function UsagePoolCard() {
-  const { customer, isLoading } = useCustomer();
+  const { customer } = useCustomer();
 
-  if (!customer && isLoading) {
-    return (
-      <SettingsCard>
-        <div className="p-4">
-          <div className="flex items-center justify-between">
-            <Skeleton className="h-3.5 w-20" />
-            <Skeleton className="h-3 w-10" />
-          </div>
-          <Skeleton className="mt-3 h-1.5 w-full rounded-full" />
-          <div className="mt-2 flex items-center justify-between">
-            <Skeleton className="h-2.5 w-24" />
-            <Skeleton className="h-2.5 w-12" />
-          </div>
-        </div>
-      </SettingsCard>
-    );
-  }
+  /* No customer yet is a plan we don't know, not a free one. */
+  if (!customer) return <MeterCardSkeleton />;
 
   const usage = readUsageSummary(customer);
   const extra = readExtraUsage(customer);
@@ -79,7 +64,7 @@ export function UsagePoolCard() {
           </>
         ) : usage.unlimited ? (
           <p className="mt-1 text-[13px]/[18px] text-muted-foreground">
-            Unlimited. There&apos;s no bar to run down.
+            Unlimited
           </p>
         ) : (
           <>
@@ -98,7 +83,7 @@ export function UsagePoolCard() {
         )}
         {showExtra && (
           <div className="mt-3 flex items-center justify-between gap-4 border-t border-border pt-3 text-[13px]/[18px]">
-            <span className="text-muted-foreground">Extra usage on deck</span>
+            <span className="text-muted-foreground">Extra usage balance</span>
             <span className="shrink-0 font-medium tabular-nums whitespace-nowrap text-foreground">
               {formatUsd(extra.balance)}
             </span>
