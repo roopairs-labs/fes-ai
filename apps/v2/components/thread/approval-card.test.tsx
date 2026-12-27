@@ -69,7 +69,7 @@ describe("while the answer is being sent", () => {
 
   test("the button that was pressed spins, and neither can be pressed again", () => {
     for (const busy of ["approved", "denied"] as const) {
-      const [approve, deny] = buttons(busy);
+      const [approve = "", deny = ""] = buttons(busy);
       expect(approve.includes("animate-spin")).toBe(busy === "approved");
       expect(deny.includes("animate-spin")).toBe(busy === "denied");
       expect(approve).toContain('disabled=""');
