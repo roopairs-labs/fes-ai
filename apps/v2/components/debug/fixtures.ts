@@ -799,6 +799,11 @@ export function buildScenarios(): DebugScenario[] {
           status: "error",
           updatedAt: Date.now(),
         }),
+        user("And one for the team?"),
+        assistant("__FREE_CAP__:workspace", {
+          status: "error",
+          updatedAt: Date.now(),
+        }),
         user("Is it tomorrow yet?"),
         assistant("__FREE_CAP__:user", { status: "error" }),
       ],

@@ -5,22 +5,30 @@ import {
   internalMutation,
   type DatabaseReader,
   type MutationCtx,
+  type QueryCtx,
 } from "../_generated/server";
 import { MODEL_IDS } from "../inference/billing";
 import { readTierOverride } from "../models";
 import {
   decideFreeCap,
+  poolLimit,
   readFreeTierConfig,
   utcDay,
   type FreeModelKey,
+  type FreePool,
 } from "./policy";
-import { isStillAllowed, query } from "../membership/guard";
+import { activeMembershipFor, isStillAllowed, query } from "../membership/guard";
 
-/* The free tier's counters (rules in ./policy.ts). One mutation checks and
-   bumps both the user's and the global count, so two tabs racing can't both
-   take the last message: Convex reruns the loser against the new count. */
+/* The free tier's counters (rules in ./policy.ts). Each user has their own
+   count, and a workspace's is its active members' added up, so nothing has to
+   be moved when someone joins or leaves. One mutation checks and bumps the
+   user's and the global count, so two people racing can't both take the last
+   message: Convex reruns the loser against the new count. */
 
 const GLOBAL_COUNTER = "global";
+/* Members read for one pool. A team this size runs into the limit for the
+   whole deployment (2,000 by default) long before its own. */
+const POOL_MEMBERS_MAX = 500;
 const KEEP_DAYS = 7;
 const PRUNE_BATCH = 256;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -54,11 +62,41 @@ async function addToCounter(
   else await ctx.db.insert("freeUsageDaily", { day, counter, count });
 }
 
+/** The pool `userId` draws on: their workspace's, or their own without a seat. */
+async function readPool(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+  day: string,
+): Promise<FreePool> {
+  const seat = await activeMembershipFor(ctx, userId);
+  const seats = seat
+    ? await ctx.db
+        .query("memberships")
+        .withIndex("by_workspace_status_role", (q) =>
+          q.eq("workspaceId", seat.workspaceId).eq("status", "active"),
+        )
+        .take(POOL_MEMBERS_MAX)
+    : [];
+  const members = new Set([userId, ...seats.map((row) => row.userId)]);
+  const counts = await Promise.all(
+    [...members].map((id) => readCounter(ctx.db, day, userCounter(id))),
+  );
+  return {
+    members: members.size,
+    used: counts.reduce((sum, row) => sum + (row?.count ?? 0), 0),
+  };
+}
+
 const claimResult = v.union(
   v.object({ ok: v.literal(true), used: v.number() }),
   v.object({
     ok: v.literal(false),
-    reason: v.union(v.literal("user"), v.literal("global"), v.literal("access")),
+    reason: v.union(
+      v.literal("user"),
+      v.literal("workspace"),
+      v.literal("global"),
+      v.literal("access"),
+    ),
   }),
 );
 
@@ -83,13 +121,12 @@ export const claimFreeMessage = internalMutation({
       return { ok: false as const, reason: "access" as const };
     }
     const day = utcDay(args.now);
-    const [userRow, globalRow] = await Promise.all([
-      readCounter(ctx.db, day, userCounter(args.userId)),
+    const [pool, globalRow] = await Promise.all([
+      readPool(ctx, args.userId, day),
       readCounter(ctx.db, day, GLOBAL_COUNTER),
     ]);
-    const userUsed = userRow?.count ?? 0;
     const decision = decideFreeCap({
-      userUsed,
+      pool,
       globalUsed: globalRow?.count ?? 0,
       dailyLimit: args.dailyLimit,
       globalDailyLimit: args.globalDailyLimit,
@@ -105,7 +142,7 @@ export const claimFreeMessage = internalMutation({
         day,
       });
     }
-    return { ok: true as const, used: userUsed + 1 };
+    return { ok: true as const, used: pool.used + 1 };
   },
 });
 
@@ -178,6 +215,9 @@ export type FreeTierStatus =
       modelKey: FreeModelKey;
       /** The OpenRouter model that actually serves free turns. */
       slug: string;
+      /** How many people share these messages: the workspace's active
+       *  members, or 1. The counts below are for all of them together. */
+      members: number;
       dailyLimit: number;
       used: number;
       remaining: number;
@@ -202,18 +242,19 @@ export const status = query({
     if (ownKey?.status === "valid") return { active: false };
 
     const config = readFreeTierConfig();
-    const [override, counter] = await Promise.all([
+    const [override, pool] = await Promise.all([
       readTierOverride(ctx.db, config.modelKey),
-      readCounter(ctx.db, day, userCounter(identity.subject)),
+      readPool(ctx, identity.subject, day),
     ]);
-    const used = counter?.count ?? 0;
+    const dailyLimit = poolLimit(config.dailyLimit, pool.members);
     return {
       active: true,
       modelKey: config.modelKey,
       slug: override?.slug ?? MODEL_IDS[config.modelKey],
-      dailyLimit: config.dailyLimit,
-      used,
-      remaining: Math.max(0, config.dailyLimit - used),
+      members: pool.members,
+      dailyLimit,
+      used: pool.used,
+      remaining: Math.max(0, dailyLimit - pool.used),
     };
   },
 });
