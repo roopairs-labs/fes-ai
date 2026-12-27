@@ -118,6 +118,7 @@ test("every module key has a switch in both module tables", async () => {
     orders: boolean;
     requests: boolean;
   };
+  expect(Object.keys(off)).toEqual(["orders", "requests", "agents", "integrations"]);
   await t.run(async (ctx) => {
     await ctx.db.insert("workspaceModules", { workspaceId: acme, userId: "alice", ...off, updatedBy: "owner", updatedAt: 1 });
     await ctx.db.insert("modulePreferences", { workspaceId: acme, userId: "alice", ...off, updatedAt: 1 });

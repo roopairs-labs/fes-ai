@@ -615,6 +615,23 @@ export const continueAfterApproval = internalMutation({
   },
 });
 
+/** Whether an approved call with no result on its card may have been sent, or
+ *  may still be. A copy of that card (threads.ts branchThread) is never told
+ *  the outcome, so it must not say nothing was sent while this is true. */
+export async function approvedCallMayBeSent(
+  ctx: MutationCtx,
+  approvalId: string | undefined,
+): Promise<boolean> {
+  const id = approvalId ? ctx.db.normalizeId("agentApprovals", approvalId) : null;
+  const row = id ? await ctx.db.get(id) : null;
+  // Used means it reached the call. A row pruned with no result was used too:
+  // pruning marks the cards of unused ones expired.
+  if (!row || row.status === "used") return true;
+  if (row.status !== "approved") return false;
+  // Not used yet: only the reply it waits for, or started, can still use it.
+  return row.continuation === "queued" || (await isThreadRunning(ctx, row.threadId));
+}
+
 /** Every approval row in a thread goes when the thread is deleted, purged
  *  or locked: they hold plaintext tool arguments. */
 export async function deleteApprovalsForThread(

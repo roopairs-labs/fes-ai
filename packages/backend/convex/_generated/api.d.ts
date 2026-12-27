@@ -243,7 +243,11 @@ import type * as usageLedger from "../usageLedger.js";
 import type * as userContext from "../userContext.js";
 import type * as userMemory from "../userMemory.js";
 import type * as validators from "../validators.js";
+import type * as workspaceEvents_record from "../workspaceEvents/record.js";
+import type * as workspaceEvents_tables from "../workspaceEvents/tables.js";
+import type * as workspaceEvents_validators from "../workspaceEvents/validators.js";
 import type * as workspaceModules from "../workspaceModules.js";
+import type * as workspaceModules_registry from "../workspaceModules/registry.js";
 import type * as workspaceModules_tables from "../workspaceModules/tables.js";
 import type * as zeroRetention from "../zeroRetention.js";
 
@@ -489,7 +493,11 @@ declare const fullApi: ApiFromModules<{
   userContext: typeof userContext;
   userMemory: typeof userMemory;
   validators: typeof validators;
+  "workspaceEvents/record": typeof workspaceEvents_record;
+  "workspaceEvents/tables": typeof workspaceEvents_tables;
+  "workspaceEvents/validators": typeof workspaceEvents_validators;
   workspaceModules: typeof workspaceModules;
+  "workspaceModules/registry": typeof workspaceModules_registry;
   "workspaceModules/tables": typeof workspaceModules_tables;
   zeroRetention: typeof zeroRetention;
 }>;
