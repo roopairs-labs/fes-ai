@@ -332,8 +332,12 @@ export type ApprovalGateDeps = {
   ) => Promise<string | null | { accessDenied: true }>;
   /** Put an approval card in the chat for this call (it takes the place of
    *  the call's pending tool chip). `{ cancelled: true }` when none went up
-   *  because the approval this reply was started for has been cancelled. */
-  requestApproval: (action: GatedAction) => Promise<void | { cancelled: true }>;
+   *  because the approval this reply was started for has been cancelled, and
+   *  `{ refused }` when the chat can't ask right now, with the reason in
+   *  words the user can read. */
+  requestApproval: (
+    action: GatedAction,
+  ) => Promise<void | { cancelled: true } | { refused: string }>;
   /** Record on the approval whether the approved call worked, or, when
    *  access ended, whether it was never sent or its outcome is unknown. */
   recordOutcome?: (
@@ -360,6 +364,13 @@ export function approvalPendingMessage(action: GatedAction): string {
 
 export function approvalCancelledRefusal(action: { integration: string; tool: string }): string {
   return `Not run: the approval this reply was started for has been cancelled, so "${action.tool}" on ${action.integration} was not sent, nothing was changed and no new approval card is up. Do not call it again in this reply. Tell the user in one short sentence that it was cancelled.`;
+}
+
+export function cannotAskRefusal(
+  action: { integration: string; tool: string },
+  reason: string,
+): string {
+  return `Blocked: "${action.tool}" on ${action.integration} can't be put to the user for approval right now, so it was not run, nothing was changed and no approval card is up. Do not call it again in this reply. Tell the user this reason: ${reason}`;
 }
 
 export function argumentsTooLongRefusal(action: { integration: string; tool: string }): string {
@@ -454,10 +465,13 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
           : {}),
       };
     }
-    const cancelled = await deps.requestApproval(action);
+    const noCard = await deps.requestApproval(action);
+    if (noCard && "refused" in noCard) {
+      return block("Blocked: not allowed right now", cannotAskRefusal(named, noCard.refused));
+    }
     return {
       allow: false,
-      message: cancelled ? approvalCancelledRefusal(named) : approvalPendingMessage(action),
+      message: noCard ? approvalCancelledRefusal(named) : approvalPendingMessage(action),
     };
   };
 }

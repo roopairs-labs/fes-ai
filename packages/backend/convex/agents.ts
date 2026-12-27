@@ -94,16 +94,28 @@ export async function resolveAgentBinding(
   return { agent, revision: await agentRevision(agent, row.updatedAt) };
 }
 
+/** Says why a lookup found no agent. */
+async function refuseMissingAgent(ctx: QueryCtx | MutationCtx, userId: string): Promise<never> {
+  await refuseWhenTurnedOff(ctx, userId, "agents");
+  throw new ConvexError("That agent doesn't exist anymore.");
+}
+
 /** Same as resolveAgentForUser, but a miss is the caller's error. */
 export async function requireAgentForUser(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   key: string,
 ): Promise<ResolvedAgent> {
-  const agent = await resolveAgentForUser(ctx, userId, key);
-  if (agent) return agent;
-  await refuseWhenTurnedOff(ctx, userId, "agents");
-  throw new ConvexError("That agent doesn't exist anymore.");
+  return (await resolveAgentForUser(ctx, userId, key)) ?? (await refuseMissingAgent(ctx, userId));
+}
+
+/** Same as resolveAgentBinding, but a miss is the caller's error. */
+export async function requireAgentBinding(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+  key: string,
+): Promise<{ agent: ResolvedAgent; revision: string }> {
+  return (await resolveAgentBinding(ctx, userId, key)) ?? (await refuseMissingAgent(ctx, userId));
 }
 
 async function requireOwnedAgent(

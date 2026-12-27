@@ -183,7 +183,9 @@ function ScopedSetupOffer({ scope, state, allowed }: { scope: string; state: Mod
     setPending(true);
     setError(null);
     try {
-      await save({ kind: "setup", ...choice });
+      /* A tool an admin has turned off wasn't offered, so nobody chose to hide
+         it. It's in the menu once it's on again. */
+      await save({ kind: "setup", ...perModule((module) => !allowed[module] || choice[module]) });
       /* The saved choice arrives through the query and this offer leaves. */
       if (mounted.current) showToast(savedMessage(choice));
     } catch (failure) {

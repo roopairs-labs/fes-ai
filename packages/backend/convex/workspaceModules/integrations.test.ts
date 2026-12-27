@@ -251,14 +251,17 @@ for (const mode of ["public", "invite_only"] as const) {
           userId: "alice", threadId: s.threadId, agentKey: PLAIN_CHAT_APPROVAL_KEY, serverId: s.orders,
           serverRevision: call.serverRevision, tool: "create_work_order", arguments: '{"site":"Main St"}',
         };
-        const approvalId = await s.t.mutation(internal.agentApprovals.requestApproval, {
-          ...action, integration: "Work Orders", assistantId: call.assistantId,
-        });
+        const ask = () =>
+          s.t.mutation(internal.agentApprovals.requestApproval, {
+            ...action, integration: "Work Orders", assistantId: call.assistantId,
+          });
+        const approvalId = await ask();
         const answer = (decision: "approved" | "denied") =>
           s.as("alice").mutation(api.agentApprovals.decideApproval, { approvalId, decision });
         const use = () => s.t.mutation(internal.agentApprovals.consumeApproval, { ...action, approvalId });
         const stillBound = () => s.t.mutation(internal.agentApprovals.approvalStillBound, { approvalId, userId: "alice" });
-        return { ...s, answer, use, stillBound };
+        const cards = async () => (await s.t.run((ctx) => ctx.db.query("agentApprovals").collect())).length;
+        return { ...s, ask, answer, use, stillBound, cards };
       }
 
       test("goes out while Integrations is on", async () => {
@@ -266,6 +269,15 @@ for (const mode of ["public", "invite_only"] as const) {
         expect(await answer("approved")).toEqual({ status: "approved" });
         expect(await use()).not.toBeNull();
         expect(await stillBound()).toBeNull();
+      });
+
+      test("isn't put to them if it's turned off while the reply is still running", async () => {
+        const { turn, ask, cards } = await asked();
+        await ask();
+        expect(await cards()).toBe(2);
+        await turn(false);
+        expect(await refusal(ask())).toBe(OFF);
+        expect(await cards()).toBe(2);
       });
 
       test("is cancelled if they approve it after it was turned off", async () => {

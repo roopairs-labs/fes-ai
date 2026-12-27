@@ -3,6 +3,7 @@ import type {
   FunctionReturnType,
   OptionalRestArgs,
 } from "convex/server";
+import { ConvexError } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -101,9 +102,16 @@ export function createChatApprovalGate(options: {
           approvalContinuation: startedFor,
         });
       } catch (error) {
-        if (!isAccessDenial(error)) throw error;
-        options.onAccessDenied();
-        return;
+        if (isAccessDenial(error)) {
+          options.onAccessDenied();
+          return;
+        }
+        // Its own refusals are plain sentences. Thrown on, one would reach
+        // the model as an "Uncaught ConvexError" with a file path.
+        if (error instanceof ConvexError && typeof error.data === "string") {
+          return { refused: error.data };
+        }
+        throw error;
       }
       if (startedFor && approvalId === startedFor) return { cancelled: true };
       options.onApprovalRequested();

@@ -43,6 +43,7 @@ const ANSWERS_WHILE_OFF = new Set([
   // agents.test.ts checks what each of them says.
   "agents:getAgent",
   "agents:listAgents",
+  "agents:requireAgentBinding",
   "agents:requireAgentForUser",
   "agents:resolveAgentBinding",
   "agents:resolveAgentForUser",

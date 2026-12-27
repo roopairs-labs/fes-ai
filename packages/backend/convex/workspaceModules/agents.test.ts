@@ -189,7 +189,7 @@ for (const mode of ["public", "invite_only"] as const) {
         await ask();
         expect(await cards()).toBe(2);
         await turn(false);
-        expect(await refusal(ask())).not.toBeNull();
+        expect(await refusal(ask())).toBe(OFF);
         expect(await cards()).toBe(2);
       });
 

@@ -29,7 +29,8 @@ export function KeptConnections() {
   const leaving = all.filter((item) => !item.connection && item.reminders.length > 0);
 
   return (
-    <>
+    // One box, or the page's own gap would add to the space under each group.
+    <div>
       {connected.length > 0 && (
         <CardGroup
           title="Still connected"
@@ -44,6 +45,6 @@ export function KeptConnections() {
       )}
       {overview && <HiddenReminders hidden={overview.hiddenRevocations} />}
       <PageDialogs dialog={dialog} listing={null} onClose={() => setDialog(null)} />
-    </>
+    </div>
   );
 }
