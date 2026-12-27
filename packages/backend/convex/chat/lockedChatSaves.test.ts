@@ -9,7 +9,8 @@ import schema from "../schema";
 
 /* A locked chat holds only what its owner's tab sealed. So putting the lock on
    or taking it off waits for every reply that is still being written, and
-   putting it on waits for queued messages too. */
+   putting it on waits for queued messages too. A tab's key opens one lock, and
+   once the chat has another one, nothing sealed with that key is saved. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
@@ -209,5 +210,78 @@ describe("taking the lock off a chat", () => {
     const rows = await transcript(t, threadId);
     expect(rows.map((row) => row.content)).toEqual(rows.map(() => "Opened."));
     expect(rows.filter((row) => row.sealed)).toEqual([]);
+  });
+});
+
+describe("a chat that was locked again", () => {
+  type Write = (t: T, chat: Chat, lockId?: string) => Promise<unknown>;
+
+  /** Every way a tab saves something its key has to open later. */
+  const WRITES: Record<string, Write> = {
+    "a new message": (t, { threadId }, lockId) =>
+      asBob(t).mutation(api.lockedThreads.sendLockedMessage, {
+        threadId,
+        content: SEALED,
+        model: "Fast",
+        thinking: false,
+        attempts: true,
+        lockId,
+      }),
+    "an edited message": async (t, { threadId }, lockId) => {
+      const [prompt, reply] = await transcript(t, threadId);
+      return await asBob(t).mutation(api.lockedThreads.editLockedMessage, {
+        threadId,
+        messageId: prompt!._id,
+        content: SEALED,
+        attempts: true,
+        transcriptRevision: (await threadRow(t, threadId))!.transcriptRevision,
+        promptUpdatedAt: prompt!.updatedAt,
+        replyId: reply!._id,
+        replyUpdatedAt: reply!.updatedAt,
+        lockId,
+      });
+    },
+    "a reply asked for again": async (t, { threadId, newestId }, lockId) =>
+      asBob(t).mutation(api.lockedThreads.resetLockedTurn, {
+        threadId,
+        assistantId: newestId,
+        attempts: true,
+        transcriptRevision: (await threadRow(t, threadId))!.transcriptRevision,
+        lockId,
+      }),
+    "a new name": (t, { threadId }, lockId) =>
+      asBob(t).mutation(api.lockedThreads.setLockedTitle, { threadId, lockedTitle: SEALED, lockId }),
+    "a new password": (t, { threadId }, lockId) =>
+      asBob(t).mutation(api.lockedThreads.setLockEnvelope, {
+        threadId,
+        lock: { ...LOCK, passwordWrapped: "aXY.bmV3" },
+        lockId,
+      }),
+  };
+
+  const lockedChat = async (t: T) => {
+    const chat = await seedChat(t);
+    await lock(t, chat.threadId);
+    return chat;
+  };
+
+  test.each(Object.keys(WRITES))("takes %s only with the key to its lock", async (write) => {
+    const t = setup();
+    const chat = await lockedChat(t);
+
+    await expectRefused(t, () => WRITES[write](t, chat, "b2xk"), "This chat was locked again. Unlock it first.");
+    await WRITES[write](t, chat, LOCK.salt);
+  });
+
+  test.each(Object.keys(WRITES))("takes %s from a tab that doesn't name its lock yet", async (write) => {
+    const t = setup();
+    await WRITES[write](t, await lockedChat(t));
+  });
+
+  test("a new password keeps the lock's other tabs open", async () => {
+    const t = setup();
+    const chat = await lockedChat(t);
+    await WRITES["a new password"](t, chat, LOCK.salt);
+    await WRITES["a new message"](t, chat, LOCK.salt);
   });
 });
