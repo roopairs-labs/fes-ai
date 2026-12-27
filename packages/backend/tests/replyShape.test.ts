@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
+import { withAgentPrompt } from "../convex/agentKit/policy";
+import { STARTER_AGENTS } from "../convex/agentKit/starters";
 import { BUILTIN_SKILLS, withBuiltinSkills } from "../convex/builtinSkills";
+import { createAskUserQuestionTool } from "../convex/inference/askQuestion";
 import {
   ANSWER_SHAPE,
   buildLockedSystemPrompt,
@@ -42,6 +45,12 @@ const SEARCHING_MODES: Record<string, string> = {
 const MODES: Record<string, string> = {
   ...SEARCHING_MODES,
   locked: buildLockedSystemPrompt("Pat"),
+  ...Object.fromEntries(
+    STARTER_AGENTS.map((agent) => [
+      `${agent.name} agent`,
+      withAgentPrompt(buildSystemPrompt(signedIn), agent),
+    ]),
+  ),
 };
 
 const PLAYBOOKS = BUILTIN_SKILLS.filter((skill) =>
@@ -53,37 +62,37 @@ const COUNT = `(?:\\d+|${COUNT_WORDS.join("|")})`;
 const CAP = new RegExp(`\\b(?:${COUNT} to|up to|at most|more than) (${COUNT})\\b`, "gi");
 
 /** The top of every range or cap: "three to five" gives 5, "up to 4" gives 4. */
-function caps(sentence: string): number[] {
-  return [...sentence.matchAll(CAP)].map(([, count]) => {
+function caps(clause: string): number[] {
+  return [...clause.matchAll(CAP)].map(([, count]) => {
     const word = COUNT_WORDS.indexOf(count!.toLowerCase());
     return word >= 0 ? word : Number(count);
   });
 }
 
-/** Sentences that allow more than the reply shape does, or forbid asking for a place. */
+/** Clauses that allow more than the reply shape does, or forbid asking for a place. */
 function contradictions(prompt: string): string[] {
   const limits: [RegExp, number][] = [
     [/\bquestions?\b/i, ANSWER_SHAPE.maxQuestions],
     [/\bchecks\b/i, ANSWER_SHAPE.maxChecks],
     [/\b(companies|picks?|options|list)\b/i, ANSWER_SHAPE.maxPicks],
   ];
-  return prompt.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => {
-    if (/never ask[^.]*\b(location|ZIP|city)\b/i.test(sentence)) return true;
-    const topic = limits.find(([noun]) => noun.test(sentence));
-    return topic !== undefined && caps(sentence).some((cap) => cap > topic[1]);
+  return prompt.split(/(?<=[.!?,;:])\s+|\n+/).filter((clause) => {
+    if (/never ask.*\b(location|ZIP|city)\b/i.test(clause)) return true;
+    const topic = limits.find(([noun]) => noun.test(clause));
+    return topic !== undefined && caps(clause).some((cap) => cap > topic[1]);
   });
 }
 
-test("the contradiction check catches the wordings that used to ship", () => {
-  for (const sentence of [
+test("the contradiction check catches wordings like the ones that shipped", () => {
+  for (const wording of [
     "Ask up to 4 crisp questions in one call.",
     "Never claim to know exactly where they are, and never ask the user for their location.",
     "Reply with a short list (three to five) with the most relevant first.",
-    "Give at most seven checks.",
+    "Give at most seven checks, most likely first.",
   ]) {
-    expect(contradictions(sentence)).toEqual([sentence]);
+    expect({ wording, found: contradictions(wording).length }).toEqual({ wording, found: 1 });
   }
-  expect(contradictions("Pick the best 1 to 3. Give 3 to 5 checks. Ask at most one question.")).toEqual([]);
+  expect(contradictions("Pick the best 1 to 3. Give 3 to 5 checks, and ask at most one question.")).toEqual([]);
 });
 
 test("the shape is one to three picks and one question", () => {
@@ -116,15 +125,21 @@ for (const [mode, prompt] of Object.entries(SEARCHING_MODES)) {
     expect(prompt).toMatch(/ask for the ZIP or city/i);
   });
 
-  test(`${mode}: the pick rule covers locator cards and leaves the search limit alone`, () => {
+  test(`${mode}: the pick rule covers locator cards and never shrinks the search`, () => {
     expect(prompt).toMatch(/manufacturer locator results show as cards/i);
     expect(prompt).toMatch(/pick from the top/i);
-    expect(prompt).toMatch(/leave a tool's limit alone/i);
+    expect(prompt).toMatch(/never lower a tool's limit to match/i);
   });
 }
 
 test("a timezone is never used as the place for a company search", () => {
   expect(SEARCHING_MODES["signed in"]).toMatch(/timezone[\s\S]*never use it as the place for a company search/i);
+});
+
+test("the question form asks one question unless there is something to make", () => {
+  const { description } = createAskUserQuestionTool({ onResult: async () => {} });
+  expect(description).toMatch(/^Ask the user a question/);
+  expect(contradictions(String(description))).toEqual([]);
 });
 
 test("troubleshooting playbooks ask for the checks that fit, not the whole list", () => {
