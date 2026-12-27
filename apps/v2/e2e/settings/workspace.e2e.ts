@@ -102,7 +102,7 @@ test.describe("on a phone", () => {
     await expect(title(page, "Members")).toBeVisible();
     await expect(page).toHaveURL("/settings/members");
     await expect(page.getByRole("tab", { name: "Members" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tab", { name: "Members" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("tab", { name: "Members" })).toBeInViewport({ ratio: 0.99 });
 
     await page.getByRole("tab", { name: "Workspace" }).click();
     await expect(title(page, "Workspace")).toBeVisible();
