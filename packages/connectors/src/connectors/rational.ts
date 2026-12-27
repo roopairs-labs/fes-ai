@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Connector, ConnectorContext } from "../connector";
+import { SourceFormatError } from "../core/errors";
 import { looseNumber, looseString, parseWith } from "../core/parse";
 import { clean, joinAddress, toCoordinate, toPhone, toWebsite } from "../core/text";
 import type { Listing } from "../types";
@@ -53,8 +54,15 @@ export function normalizeRational(rows: RationalRow[], seenAt: string): Listing[
   });
 }
 
+/** The list is worldwide and some of its points are wrong: on 2026-12-27 a company in Japan was
+ *  placed in Massachusetts. A US search needs the US and its neighbors. */
+const COUNTRIES = ["US", "CA", "MX"];
+
 async function loadAll(ctx: ConnectorContext): Promise<Listing[]> {
-  return normalizeRational(parseRational(await ctx.http.json(RATIONAL_DATA_URL)), ctx.seenAt);
+  const rows = parseRational(await ctx.http.json(RATIONAL_DATA_URL));
+  const kept = rows.filter(({ country }) => COUNTRIES.includes(country ?? ""));
+  if (kept.length === 0) throw new SourceFormatError(SOURCE, `no partner in ${COUNTRIES.join(", ")}`);
+  return normalizeRational(kept, ctx.seenAt);
 }
 
 export const rational: Connector = {

@@ -37,6 +37,7 @@ export {
   PoliteHttp,
   USER_AGENT,
   memoryGate,
+  retryAfterMs,
   type HostGate,
   type Transport,
   type PoliteHttpOptions,

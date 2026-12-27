@@ -228,6 +228,39 @@ describe("Rational", () => {
     );
     expect(row).toMatchObject({ phone: "(415) 555-0100", website: null });
   });
+
+  const clientWith = (partner: unknown[]) => {
+    const { transport } = fixtureTransport([
+      (u) => (u.pathname.endsWith("/servicepartnerjson.json") ? Response.json({ partner }) : null),
+    ]);
+    return createConnectorClient({ transport, sleep: noSleep });
+  };
+
+  test("only partners in the US, Canada and Mexico are near a US location", async () => {
+    // On 2026-12-27 Rational's list placed a company in Aichi, Japan, in Northampton, MA. The names are made up.
+    const client = clientWith([
+      { name: "Aichi Oven Service", country: "JP", location: { lat: "42.32148", lng: "-72.62725" } },
+      { name: "Springfield Oven Service", country: "US", location: { lat: "42.1015", lng: "-72.5898" } },
+      { name: "Montreal Oven Service", country: "CA", location: { lat: "45.5017", lng: "-73.5673" } },
+      { name: "Tijuana Oven Service", country: "MX", location: { lat: "32.5149", lng: "-117.0382" } },
+    ]);
+    const near = async (lat: number, lng: number) => {
+      const { results } = await client.search({ lat, lng, brand: "Rational", radiusMiles: 250 });
+      return results.map((row) => row.name);
+    };
+    const northampton = await near(42.3223, -72.6312);
+    const sanDiego = await near(32.7157, -117.1611);
+    expect(northampton).toEqual(["Springfield Oven Service", "Montreal Oven Service"]);
+    expect(sanDiego).toEqual(["Tijuana Oven Service"]);
+  });
+
+  test("a list with nobody in those countries is a failed source, not an empty answer", async () => {
+    const client = clientWith([
+      { name: "Springfield Oven Service", country: "United States", location: { lat: "42.1015", lng: "-72.5898" } },
+    ]);
+    const { sources } = await client.search({ lat: 42.3223, lng: -72.6312, brand: "Rational" });
+    expect(sources.find((s) => s.source === "rational")?.status).toBe("error");
+  });
 });
 
 describe("Ice-O-Matic", () => {
