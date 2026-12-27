@@ -17,11 +17,11 @@ import { SettingsRow } from "../settings-rows";
    Convex document, so progress ticks in live — no polling. */
 
 const SOFT_REASONS: Record<string, string> = {
-  paid: "Syncing past chats is available on paid plans.",
-  running: "A sync is already running.",
-  cooldown: "You can sync your past chats once a day.",
-  empty: "Nothing new to sync. Memory is already up to date.",
-  disabled: "Turn memory on first, then sync.",
+  paid: "This needs a paid plan.",
+  running: "FES AI is already reading your chats.",
+  cooldown: "You can do this once a day.",
+  empty: "FES AI has already read all your chats.",
+  disabled: 'Turn on "Use memory" first.',
 };
 
 export function MemorySyncRow({ onSynced }: { onSynced: () => void }) {
@@ -47,13 +47,13 @@ export function MemorySyncRow({ onSynced }: { onSynced: () => void }) {
 
   const description = running
     ? lastRun && lastRun.totalThreads > 0
-      ? `Syncing ${lastRun.processedThreads} of ${lastRun.totalThreads} chats…`
-      : "Starting the sync…"
+      ? `Reading ${lastRun.processedThreads} of ${lastRun.totalThreads} chats…`
+      : "Starting…"
     : lastRun?.status === "failed"
-      ? "The last sync didn't finish. Try again."
+      ? "Last time didn't finish. Try again."
       : cooldownEnds
-        ? `Synced ${lastRun?.finishedAt ? formatRelative(lastRun.finishedAt) : "recently"}. Once a day.`
-        : "Hand your older chats to memory in one pass.";
+        ? `Last done ${lastRun?.finishedAt ? formatRelative(lastRun.finishedAt) : "recently"}. You can do this once a day.`
+        : "Save memories from the chats FES AI hasn't read yet.";
 
   const run = async () => {
     if (starting || running) return;
@@ -62,11 +62,11 @@ export function MemorySyncRow({ onSynced }: { onSynced: () => void }) {
       const result = await start({});
       if (!result.started) {
         showToast(
-          SOFT_REASONS[result.reason ?? ""] ?? "Couldn't start the sync.",
+          SOFT_REASONS[result.reason ?? ""] ?? "Couldn't start reading your chats.",
         );
       }
     } catch (error) {
-      showToast(errorText(error, "Couldn't start the sync. Try again."));
+      showToast(errorText(error, "Couldn't start reading your chats. Try again."));
     } finally {
       setStarting(false);
     }
@@ -74,7 +74,7 @@ export function MemorySyncRow({ onSynced }: { onSynced: () => void }) {
 
   return (
     <SettingsRow
-      title="Sync past chats"
+      title="Read past chats"
       description={description}
       control={
         <Button
@@ -84,7 +84,7 @@ export function MemorySyncRow({ onSynced }: { onSynced: () => void }) {
           disabled={starting || running || !!cooldownEnds}
           onClick={() => void run()}
         >
-          {starting || running ? <Spinner /> : "Sync now"}
+          {starting || running ? <Spinner /> : "Read now"}
         </Button>
       }
     />

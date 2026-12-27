@@ -4,11 +4,11 @@ import { AgentBadge } from "@/components/agents/agent-badge";
 import { ThreadFilesMenu } from "./thread-files-menu";
 import { ThreadShare } from "./thread-share";
 
-/* The floating cluster in a thread's top-right corner: the files menu
-   (documents, visualizations, attachments) and the share control. It
-   floats over the transcript the way the composer dock does — translucent
-   pills, no chrome bar behind them. Mounted by chat-view.tsx only while a
-   thread is open and the viewer is signed in.
+/* The cluster in a thread's top-right corner: the files menu (documents,
+   visualizations, attachments) and the share control. It sits in the strip
+   chat-view.tsx keeps clear above the transcript, so no row ever scrolls
+   under it. Mounted there only while a thread is open and the viewer is
+   signed in.
 
    A locked thread has neither pill and the corner stays empty: it can hold
    no artifacts (nothing may write them in the clear) and can't be shared at
