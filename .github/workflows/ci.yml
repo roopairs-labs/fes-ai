@@ -135,6 +135,16 @@ jobs:
           E2E_SKIP_TYPECHECK: 1
         run: bun run test:e2e --project=${{ matrix.engine }} --shard=${{ matrix.part }}
 
+      # invite-email.e2e.ts needs a backend that emails its invites. That switch
+      # is for the whole backend, so the run above skips the file.
+      - name: Test invite emails in the browser
+        if: startsWith(matrix.part, '1/')
+        working-directory: apps/v2
+        env:
+          E2E_SKIP_BUILD: 1
+          E2E_INVITE_EMAIL: "on"
+        run: bun run test:e2e invite-email --project=${{ matrix.engine }}
+
   secrets-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 10

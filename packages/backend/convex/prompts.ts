@@ -266,7 +266,7 @@ function buildUserContextSection({
 // need the exact current text to anchor, so we'd rather show full docs — but a
 // thread with several large docs shouldn't blow up every prompt, so we budget,
 // newest-first, flag any doc whose tail got cut, and name the ones left out.
-const DOCUMENT_CONTEXT_BUDGET = 48_000;
+export const DOCUMENT_CONTEXT_BUDGET = 48_000;
 
 /**
  * Names what the budget left out. The record of earlier replies has these ids
@@ -343,7 +343,7 @@ function buildDocumentSection(
 // than documents. Newest-first; a doc whose tail got cut is flagged so editHtml
 // re-anchors against the live content the tool returns on a miss, and one that
 // got no room at all is named.
-const HTML_CONTEXT_BUDGET = 60_000;
+export const HTML_CONTEXT_BUDGET = 60_000;
 
 /**
  * The HTML-tools instruction, plus the current html of any artifacts already in
