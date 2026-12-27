@@ -1,3 +1,5 @@
+import { chartMarkdown } from "@/lib/chart-markdown";
+import type { ChartSpec } from "@/lib/chart-spec";
 import type { MessageAttachment } from "@/lib/messages";
 import { documentPath, visualPath } from "@/lib/share";
 
@@ -26,6 +28,8 @@ export type SharedThreadPayload = {
     createdAt: number;
     artifacts: SharedArtifactRef[];
     images: string[];
+    /** Missing from a backend older than this field. */
+    charts?: { chart: ChartSpec; contentOffset: number | null }[];
     /** The photos and files sent with a question: that each was there, and
      *  nothing else about it. Missing from a backend older than this field. */
     attachments?: MessageAttachment[];
@@ -160,14 +164,18 @@ export function buildThreadTranscript(
       parts.push(`*${name}. ${skippedReason}.*`);
     }
 
-    const blocks = message.artifacts
-      .map((ref) => ({
+    const blocks = [
+      ...message.artifacts.map((ref) => ({
         offset: ref.contentOffset,
         text: artifactBlock(thread, ref, origin),
-      }))
-      .filter((block): block is { offset: number | null; text: string } =>
-        Boolean(block.text),
-      );
+      })),
+      ...(message.charts ?? []).map(({ chart, contentOffset }) => ({
+        offset: contentOffset,
+        text: chartMarkdown(chart),
+      })),
+    ].filter((block): block is { offset: number | null; text: string } =>
+      Boolean(block.text),
+    );
 
     let body = weave(message.content?.trim() ?? "", blocks);
     const imageUrls = message.images ?? [];
