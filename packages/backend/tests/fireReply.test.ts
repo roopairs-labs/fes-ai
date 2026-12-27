@@ -28,6 +28,9 @@ const REPORTS = [
   "fire inspection is tomorrow and of course the hood is on fire right now",
   "the smoker caught fire, like real flames out the door not the normal smoke",
   "got shocked by the mixer and now the mixer is smoking",
+  "my cook's hand caught fire",
+  "the fryer is on fire and my hand is burned",
+  "the mixer arm is on fire",
   "smkoe comin out the back of the pos printer hurry",
   "can you help my kitchen is on fire",
   "restaurant on fire",
@@ -45,6 +48,7 @@ const REPORTS_ES = [
   "sí, hay mucho humo en la cocina",
   "el ducto de la campana agarró fuego, qué hago",
   "no puedo apagar el fuego",
+  "se incendió la freidora como lo apago",
 ];
 const ORDINARY = [
   // Oil that smokes gets "turn the fryer off" from the model, and a burning smell may get the breaker.
@@ -59,6 +63,12 @@ const ORDINARY = [
   "my arm is burning, i spilled degreaser on it",
   "my face is burning from the oven cleaner",
   "i spilled lye and it is burning",
+  "my eyes are on fire, oven cleaner got in them",
+  "my hands are on fire from the degreaser",
+  "got delimer on my hand and its on fire",
+  "my face feels like it's on fire from the oven cleaner",
+  "tengo los ojos en llamas, me cayó limpiador",
+  "my mouth is on fire from the ghost pepper wings",
   "hot oil splashed on her face shes screaming",
   "line cook got zapped by the mixer, big spark, now hes not answering me",
   "SMELL GAS IN THE KITCHEN WHAT DO I DO",
