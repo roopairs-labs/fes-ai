@@ -6,18 +6,19 @@ const PHONE = { width: 390, height: 844 };
 /** Longer than anything in the app takes to move. */
 const SETTLE_MS = 900;
 
-/** The most frames in a row in which something moved while `act` ran. A jump
- *  is one, or two when it takes React two steps. A slide is nearly every frame
- *  until it lands. */
-async function framesSliding(page: Page, selector: string, act: () => Promise<unknown>) {
-  const watch = await page.evaluateHandle((selector) => {
+/** The most frames in a row in which something moved inside `frame` while
+ *  `act` ran. A jump is one, or two when it takes React two steps. A slide is
+ *  nearly every frame until it lands. */
+async function framesSliding(page: Page, selector: string, act: () => Promise<unknown>, frame = "html") {
+  const watch = await page.evaluateHandle(([selector, around]) => {
     let last = "";
     let run = 0;
     let longest = 0;
     let frame = 0;
     const look = () => {
       const box = document.querySelector(selector)?.getBoundingClientRect();
-      const place = box?.width ? [box.x, box.y, box.width].map(Math.round).join(" ") : "";
+      const from = document.querySelector(around)?.getBoundingClientRect();
+      const place = box?.width && from ? [box.x - from.x, box.y - from.y, box.width].map(Math.round).join(" ") : "";
       run = last && place !== last ? run + 1 : 0;
       longest = Math.max(longest, run);
       last = place;
@@ -28,7 +29,7 @@ async function framesSliding(page: Page, selector: string, act: () => Promise<un
       cancelAnimationFrame(frame);
       return longest;
     };
-  }, selector);
+  }, [selector, frame]);
   await act();
   await page.waitForTimeout(SETTLE_MS);
   return watch.evaluate((stop) => stop());
@@ -62,7 +63,7 @@ test("a chart, a sent message and a side panel appear without sliding", async ({
   const chart = { type: "bar", title: "Repairs", categories: ["May", "June"], series: ["Repairs"], values: [[4, 9]] };
   await setReply({
     to: "Chart my repairs",
-    steps: [{ tool: "createChart", input: chart }, { text: `${"June was busy. ".repeat(80)}That is all.` }],
+    steps: [{ tool: "createChart", input: chart }, { text: `${"- June\n".repeat(25)}\nThat is all.` }],
   });
   await setReply({
     to: "Who fixes coolers",
@@ -71,11 +72,13 @@ test("a chart, a sent message and a side panel appear without sliding", async ({
   await signIn();
   await page.goto("/");
 
-  const bars = await framesSliding(page, ".recharts-bar-rectangle path", async () => {
+  /* Inside the chart, because the reply under it pushes the whole chart up. */
+  const drawChart = async () => {
     await ask.fill("Chart my repairs");
     await ask.press("Enter");
     await expect(page.getByText("That is all.")).toBeVisible();
-  });
+  };
+  const bars = await framesSliding(page, ".recharts-bar-rectangle path", drawChart, ".recharts-surface");
   expect.soft(bars).toBeLessThan(3);
 
   const sentMessage = await framesSliding(page, "[data-slot=message-scroller-content]", async () => {
