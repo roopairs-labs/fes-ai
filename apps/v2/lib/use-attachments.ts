@@ -32,14 +32,19 @@ export type AttachmentDraft = {
   status: "uploading" | "reading" | "ready" | "error";
   /** Upload progress, 0..1. Sits at 1 once ready. */
   progress: number;
-  /** Object URL for image previews — revoked on remove, clear and leaving. */
+  /** Object URL for image previews — revoked as the draft leaves the tray. */
   previewUrl?: string;
   error?: string;
   upload?: AttachmentUpload;
 };
 
-/** One file on its way: `done` settles when it lands, fails or is stopped. */
-type PendingUpload = { done: Promise<void>; controller: AbortController };
+/** A tray file's way to storage: what it becomes, how to stop it, and whether
+ *  a send is waiting on it. */
+type Upload = {
+  result: Promise<AttachmentUpload>;
+  controller: AbortController;
+  sending: boolean;
+};
 
 /** `work`, or a rejection the moment `signal` aborts. Some stages (reading a
  *  document) can't be cancelled, and nobody should wait for them. */
@@ -50,29 +55,24 @@ function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-function freePreviews(drafts: AttachmentDraft[]) {
-  for (const { previewUrl } of drafts) {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-  }
-}
-
 export function useAttachments({
   /* Locked chats have nowhere to upload to: their files go from this tab
      straight into the turn, so there's no storage round trip and no
      progress to report. See prepareDirectAttachment. */
   direct = false,
-}: { direct?: boolean } = {}) {
+  /* What the files are for, when that can change while the composer stays:
+     the question form's files go when its question does. */
+  owner,
+}: { direct?: boolean; owner?: string } = {}) {
   const generateUploadUrl = useMutation(
     api.messages.generateAttachmentUploadUrl,
   );
   const convertDocument = useAction(api.attachmentMarkdown.convert);
   const [drafts, setDrafts] = useState<AttachmentDraft[]>([]);
-  /* The tray as of now, written ahead of the render: resolve() reads it right
-     after its wait, even when the composer is gone by then. Beside it, the
-     in-flight uploads it waits for, and whether it is waiting. */
+  /* The tray as of now, written ahead of its render, plus the upload behind
+     each draft. */
   const draftsRef = useRef<AttachmentDraft[]>([]);
-  const pendingRef = useRef(new Map<string, PendingUpload>());
-  const sendingRef = useRef(false);
+  const uploadsRef = useRef(new Map<string, Upload>());
 
   const commit = useCallback(
     (updater: (prev: AttachmentDraft[]) => AttachmentDraft[]) => {
@@ -116,30 +116,33 @@ export function useAttachments({
 
         const controller = new AbortController();
         const { signal } = controller;
-        const done = (async () => {
-          try {
-            const work = direct
-              ? prepareDirectAttachment(file)
-              : prepareAttachment({
-                  file,
-                  signal,
-                  getUploadUrl: () => generateUploadUrl(),
-                  /* The converter is also the stage boundary: it only ever
-                     runs once the bytes have landed, so flipping the chip
-                     here saves threading a second callback through
-                     prepareAttachment. */
-                  convertDocument: ({ storageId, name }) => {
-                    patch(id, { status: "reading", progress: 1 });
-                    return convertDocument({
-                      storageId: storageId as Id<"_storage">,
-                      name,
-                    });
-                  },
-                  onProgress: (fraction) => patch(id, { progress: fraction }),
-                });
-            const upload = await untilStopped(work, signal);
-            /* Compression can shrink and rename an image — keep the chip
-               honest about what will actually send. */
+        const result = untilStopped(
+          direct
+            ? prepareDirectAttachment(file)
+            : prepareAttachment({
+                file,
+                signal,
+                getUploadUrl: () => generateUploadUrl(),
+                /* The converter is also the stage boundary: it only ever
+                   runs once the bytes have landed, so flipping the chip
+                   here saves threading a second callback through
+                   prepareAttachment. */
+                convertDocument: ({ storageId, name }) => {
+                  patch(id, { status: "reading", progress: 1 });
+                  return convertDocument({
+                    storageId: storageId as Id<"_storage">,
+                    name,
+                  });
+                },
+                onProgress: (fraction) => patch(id, { progress: fraction }),
+              }),
+          signal,
+        );
+        uploadsRef.current.set(id, { result, controller, sending: false });
+        result.then(
+          /* Compression can shrink and rename an image — keep the chip
+             honest about what will actually send. */
+          (upload) =>
             patch(id, {
               status: "ready",
               progress: 1,
@@ -147,18 +150,15 @@ export function useAttachments({
               name: upload.name,
               size: upload.size,
               type: upload.type,
-            });
-          } catch (error) {
+            }),
+          (error: unknown) => {
             if (signal.aborted) return;
             if (!(error instanceof AttachmentError)) {
               console.error("Attachment failed.", error);
             }
             patch(id, { status: "error", error: attachmentErrorText(error) });
-          } finally {
-            pendingRef.current.delete(id);
-          }
-        })();
-        pendingRef.current.set(id, { done, controller });
+          },
+        );
       }
     },
     [commit, patch, direct, generateUploadUrl, convertDocument],
@@ -167,46 +167,58 @@ export function useAttachments({
   /* Nothing can send a file that left the tray, so its upload stops too. */
   const drop = useCallback(
     (leaves: (draft: AttachmentDraft) => boolean) => {
-      const leaving = draftsRef.current.filter(leaves);
-      for (const { id } of leaving) pendingRef.current.get(id)?.controller.abort();
-      freePreviews(leaving);
+      for (const { id, previewUrl } of draftsRef.current.filter(leaves)) {
+        uploadsRef.current.get(id)?.controller.abort();
+        uploadsRef.current.delete(id);
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+      }
       commit((prev) => prev.filter((draft) => !leaves(draft)));
     },
     [commit],
   );
+
   const remove = useCallback(
     (id: string) => drop((draft) => draft.id === id),
     [drop],
   );
-  const clear = useCallback(() => drop(() => true), [drop]);
 
-  /* Leaving the page empties the tray, unless a send is waiting on it: that
-     message still needs its files. */
-  useEffect(
-    () => () => {
-      if (sendingRef.current) freePreviews(draftsRef.current);
-      else clear();
-    },
-    [clear],
+  /** Empties the tray, or takes out only the files that were just sent:
+   * anything attached since then is for the next message. */
+  const clear = useCallback(
+    (sent?: readonly AttachmentUpload[]) =>
+      drop(({ upload }) => !sent || (!!upload && sent.includes(upload))),
+    [drop],
   );
 
-  /** Waits for every in-flight upload, then hands over the tray in order. A
-   * file that didn't make it holds the send: it stays on screen with its
-   * reason, and no message leaves without it. */
-  const resolve = useCallback(async (): Promise<AttachmentUpload[]> => {
-    sendingRef.current = true;
-    while (pendingRef.current.size > 0) {
-      await Promise.allSettled(
-        [...pendingRef.current.values()].map(({ done }) => done),
-      );
+  /* The composer, or what the files were for, is going away. Uploads a send
+     is waiting on belong to that message now and carry on. */
+  const leave = useCallback(() => {
+    for (const [id, { sending }] of uploadsRef.current) {
+      if (sending) uploadsRef.current.delete(id);
     }
-    sendingRef.current = false;
-    const uploads = draftsRef.current.flatMap(({ upload }) => upload ?? []);
-    if (uploads.length < draftsRef.current.length) {
+    drop(() => true);
+  }, [drop]);
+  useEffect(() => leave, [leave, owner]);
+
+  /** Waits for the files in the tray right now and hands them over in order.
+   * One that failed holds the send: it stays on screen with its reason, and
+   * no message leaves without it. One taken out meanwhile is left out. */
+  const resolve = useCallback(async (): Promise<AttachmentUpload[]> => {
+    const sending = [...uploadsRef.current.values()];
+    for (const upload of sending) upload.sending = true;
+    const settled = await Promise.allSettled(
+      sending.map(({ result }) => result),
+    );
+    const kept = settled.filter(
+      (_, index) => !sending[index].controller.signal.aborted,
+    );
+    if (kept.some(({ status }) => status === "rejected")) {
       showToast("That didn't send. A file didn't upload.");
       throw new Error("An attachment didn't upload.");
     }
-    return uploads;
+    return kept.flatMap((file) =>
+      file.status === "fulfilled" ? [file.value] : [],
+    );
   }, []);
 
   return { drafts, addFiles, remove, clear, resolve };

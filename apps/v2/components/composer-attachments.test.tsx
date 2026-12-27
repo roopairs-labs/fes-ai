@@ -17,17 +17,18 @@ const photo: AttachmentDraft = {
 };
 const manual: AttachmentDraft = { ...photo, name: "manual.pdf", type: "application/pdf", previewUrl: undefined };
 
-/** What someone reads in the tray, without hovering anything. */
-const read = (draft: AttachmentDraft, rejection: string | null = null) =>
+/** The reasons on screen, without hovering anything; a screen reader says them too. */
+const reasons = (draft: AttachmentDraft, rejection: string | null = null) =>
   renderToStaticMarkup(
     <ComposerAttachments drafts={[draft]} rejectionFor={() => rejection} onRemove={() => {}} />,
-  ).replace(/<[^>]*>/g, " ");
+  ).match(/(?<=role="alert"[^>]*>)[^<]*/g);
 
 test.each([["a photo", photo], ["a document", manual]])(
   "%s that can't be sent says why, in the tray",
   (_kind: string, draft: AttachmentDraft) => {
     const failed: AttachmentDraft = { ...draft, status: "error", error: "Too many uploads in the last hour." };
-    expect(read(failed)).toContain("Too many uploads in the last hour.");
-    expect(read(draft, "Fast doesn't read images.")).toContain("Fast doesn&#x27;t read images.");
+    expect(reasons(failed)).toEqual(["Too many uploads in the last hour."]);
+    expect(reasons(draft, "Fast only reads text.")).toEqual(["Fast only reads text."]);
+    expect(reasons(draft)).toBeNull();
   },
 );

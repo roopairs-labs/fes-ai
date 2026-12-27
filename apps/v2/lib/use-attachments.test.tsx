@@ -94,23 +94,21 @@ type Tray = ReturnType<typeof useAttachments>;
 let tray: Tray;
 let toasts: string[];
 let leave: () => void;
-function Composer({ onRender }: { onRender: (tray: Tray, toasts: string[]) => void }) {
-  onRender(useAttachments(), useToasts().map((toast) => toast.message));
+/** Shows the composer with the files of one question. */
+let ask: (question: string) => void;
+function Composer({ owner, onRender }: { owner: string; onRender: (tray: Tray, toasts: string[]) => void }) {
+  onRender(useAttachments({ owner }), useToasts().map((toast) => toast.message));
   return null;
 }
 function openComposer() {
   const root = createRoot(inert(1, { ownerDocument: page, tagName: "DIV" }) as never);
+  const onRender = (nextTray: Tray, nextToasts: string[]) => {
+    tray = nextTray;
+    toasts = nextToasts;
+  };
   leave = () => act(() => root.unmount());
-  act(() =>
-    root.render(
-      <Composer
-        onRender={(nextTray, nextToasts) => {
-          tray = nextTray;
-          toasts = nextToasts;
-        }}
-      />,
-    ),
-  );
+  ask = (question) => act(() => root.render(<Composer owner={question} onRender={onRender} />));
+  ask("q1");
 }
 
 const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 1))));
@@ -119,6 +117,8 @@ const attach = async (...files: File[]) => {
   await settle();
 };
 const chip = (name: string) => tray.drafts.find((draft) => draft.name === name);
+const inTray = () => tray.drafts.map((draft) => draft.name);
+const ids = (files: { storageId: string }[]) => files.map((file) => file.storageId);
 const note = (name: string) => new File(["compressor log"], name, { type: "text/plain" });
 const pdf = new File(["%PDF"], "manual.pdf", { type: "application/pdf" });
 const photo = new File(["pixels"], "plate.png", { type: "image/png" });
@@ -142,7 +142,7 @@ describe("taking a file out of the tray", () => {
 
     const sending = tray.resolve();
     UploadRequest.sent["two.txt"].answer(200, { storageId: "s2" });
-    expect((await sending).map((file) => file.storageId)).toEqual(["s2"]);
+    expect(ids(await sending)).toEqual(["s2"]);
   });
 
   test("before its upload link arrives, sends nothing", async () => {
@@ -155,6 +155,18 @@ describe("taking a file out of the tray", () => {
     expect(UploadRequest.sent).toEqual({});
   });
 
+  test("before a photo is shrunk, asks for no upload link", async () => {
+    let open: (image: unknown) => void = () => {};
+    openImage = () => new Promise((resolve) => (open = resolve));
+    let asked = 0;
+    uploadUrl = async () => `https://upload.test/${(asked += 1)}`;
+    await attach(photo);
+    act(() => tray.remove(chip("plate.png")!.id));
+    open({ width: 1, height: 1, close() {} });
+    await settle();
+    expect(asked).toBe(0);
+  });
+
   test("while it is being read, lets a waiting send go without it", async () => {
     readDocument = () => new Promise(() => {});
     await attach(pdf);
@@ -163,6 +175,29 @@ describe("taking a file out of the tray", () => {
     const sending = tray.resolve();
     act(() => tray.remove(chip("manual.pdf")!.id));
     expect(await sending).toEqual([]);
+  });
+});
+
+describe("after Send", () => {
+  test("a file attached meanwhile waits for the next message", async () => {
+    await attach(note("one.txt"));
+    const sending = tray.resolve();
+    await attach(note("two.txt"));
+    await act(async () => UploadRequest.sent["one.txt"].answer(200, { storageId: "s1" }));
+    const sent = await sending;
+    expect(ids(sent)).toEqual(["s1"]);
+    act(() => tray.clear(sent));
+    expect(inTray()).toEqual(["two.txt"]);
+    expect(UploadRequest.sent["two.txt"].state).toBe("open");
+  });
+
+  test("a file taken out meanwhile stays out, even one that had landed", async () => {
+    await attach(note("one.txt"), note("two.txt"));
+    await act(async () => UploadRequest.sent["one.txt"].answer(200, { storageId: "s1" }));
+    const sending = tray.resolve();
+    act(() => tray.remove(chip("one.txt")!.id));
+    UploadRequest.sent["two.txt"].answer(200, { storageId: "s2" });
+    expect(ids(await sending)).toEqual(["s2"]);
   });
 });
 
@@ -185,7 +220,26 @@ describe("leaving the page", () => {
     expect(await opens(preview)).toBe(false);
     UploadRequest.sent["one.txt"].answer(200, { storageId: "s2" });
     UploadRequest.sent["plate.png"].answer(200, { storageId: "s1" });
-    expect((await sending).map((file) => file.storageId)).toEqual(["s1", "s2"]);
+    expect(ids(await sending)).toEqual(["s1", "s2"]);
+  });
+});
+
+describe("another question in the same composer", () => {
+  test("starts with an empty tray, so nothing left behind can hold its answer", async () => {
+    await attach(note("one.txt"), note("two.txt"));
+    await act(async () => UploadRequest.sent["one.txt"].answer(500));
+    ask("q2");
+    expect(inTray()).toEqual([]);
+    expect(UploadRequest.sent["two.txt"].state).toBe("stopped");
+    expect(await tray.resolve()).toEqual([]);
+  });
+
+  test("leaves an answer already on its way its files", async () => {
+    await attach(note("one.txt"));
+    const sending = tray.resolve();
+    ask("q2");
+    UploadRequest.sent["one.txt"].answer(200, { storageId: "s1" });
+    expect(ids(await sending)).toEqual(["s1"]);
   });
 });
 
