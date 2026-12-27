@@ -3,24 +3,15 @@ import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
 import { action, requireMember } from "./membership/guard";
 import { searchCatalog, type Product } from "./procurement/catalog";
-import { text } from "./procurement/policy";
+import { takeSearches, TOO_MANY_SEARCHES } from "./storeSearch/quota";
+import { askStores } from "./storeSearch/stores";
+import { checkTerm } from "./storeSearch/term";
 
 export const takeSearch = internalMutation({
   args: { userId: v.string() },
   handler: async (ctx, { userId }) => {
-    const last = await ctx.db
-      .query("storeSearchQuota")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .unique();
-    const now = Date.now();
-    const fresh = !last || now - last.start >= 60_000;
-    if (last && !fresh && last.count >= 12)
-      throw new ConvexError("Too many searches. Please wait a minute.");
-    const window = fresh
-      ? { start: now, count: 1 }
-      : { start: last.start, count: last.count + 1 };
-    if (last) await ctx.db.patch(last._id, window);
-    else await ctx.db.insert("storeSearchQuota", { userId, ...window });
+    if (!(await takeSearches(ctx, userId, 1)))
+      throw new ConvexError(TOO_MANY_SEARCHES);
   },
 });
 
@@ -35,18 +26,35 @@ export const products = action({
   },
   handler: async (ctx, args): Promise<Product[]> => {
     const { userId } = await requireMember(ctx);
-    const term = text(args.term, "search term", 120);
-    if (term.length < 2 || /@|https?:\/\//i.test(term))
-      throw new ConvexError(
-        "Search by keyword or model number, not a link or email.",
-      );
+    const check = checkTerm(args.term);
+    if (!check.ok) throw new ConvexError(check.message);
     await ctx.runMutation(internal.storeSearch.takeSearch, { userId });
     try {
-      return await searchCatalog(term, args.store);
+      return await searchCatalog(check.term, args.store);
     } catch {
       throw new ConvexError(
         "Store search is unavailable. Try again or paste a product link in Orders.",
       );
     }
+  },
+});
+
+/** Runs the search a card in a chat is waiting on, once the person presses
+ *  Search, and saves the stores' answers on that card. */
+export const fromCard = action({
+  args: { messageId: v.id("messages"), waitingFor: v.string(), term: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args): Promise<null> => {
+    const { userId } = await requireMember(ctx);
+    const check = checkTerm(args.term);
+    if (!check.ok) throw new ConvexError(check.message);
+    const card = { messageId: args.messageId, waitingFor: args.waitingFor, userId };
+    await ctx.runMutation(internal.storeSearch.card.start, card);
+    const stores = await askStores(check.term);
+    if (stores.every(({ status }) => status === "failed")) {
+      throw new ConvexError("None of the stores answered. Try again in a minute.");
+    }
+    await ctx.runMutation(internal.storeSearch.card.fill, { ...card, term: check.term, stores });
+    return null;
   },
 });

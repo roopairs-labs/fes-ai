@@ -17,6 +17,7 @@ import type { AttachmentUpload } from "./attachments";
 import type { ChartSpec } from "./chart-spec";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
+import type { StoreSearchResult } from "@whirl/backend/convex/storeSearch/types";
 import type { MessagePhaseKind } from "./phase-kinds";
 import {
   useCachedThreadMessages,
@@ -168,8 +169,9 @@ export type MessagePhase = {
   expiresAt?: number;
   /* FES Directory results (fes_* kinds): the parsed tool result, typed by
      the backend contract (convex/fes/schemas.ts). fes_locator carries a
-     manufacturer_locator result instead (convex/fes/locatorTypes.ts). */
-  fes?: FesResult | LocatorResult;
+     manufacturer_locator result instead (convex/fes/locatorTypes.ts), and
+     fes_products a store search (convex/storeSearch/types.ts). */
+  fes?: FesResult | LocatorResult | StoreSearchResult;
 };
 
 export type ChatMessage = {
