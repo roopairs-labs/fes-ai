@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import { internalMutation, type MutationCtx } from "./_generated/server";
-import { assertOpenAttempt, attemptStreamId } from "./inference/replyAttempt";
+import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import {
   applyFindReplaceEdits,
   findReplaceEditValidator,
@@ -318,9 +318,12 @@ export const applyDocumentEdits = internalMutation({
     // Optional only for a reply that was already running when this shipped:
     // its call names no chat, so it is refused rather than failing validation.
     threadId: v.optional(v.id("threads")),
+    /** The reply making the edits, and its run. */
+    assistantId: v.optional(v.id("messages")),
+    streamId: attemptStreamId,
     edits: v.array(documentEditValidator),
   },
-  handler: async (ctx, { documentId, userId, threadId, edits }) => {
+  handler: async (ctx, { documentId, userId, threadId, assistantId, streamId, edits }) => {
     const doc = await ctx.db.get(documentId);
     if (
       !doc ||
@@ -333,6 +336,16 @@ export const applyDocumentEdits = internalMutation({
         applied: 0,
         failed: [{ find: "", reason: "document not found in this chat" }],
         title: "",
+        content: "",
+      };
+    }
+    const reply = assistantId ? await ctx.db.get(assistantId) : null;
+    if (reply && !isOpenAttempt(reply, streamId)) {
+      return {
+        ok: false as const,
+        applied: 0,
+        failed: [{ find: "", reason: "the reply was stopped" }],
+        title: doc.title,
         content: "",
       };
     }

@@ -3,7 +3,8 @@ import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api, components } from "../_generated/api";
+import { api, components, internal } from "../_generated/api";
+import { readDocumentBody, readHtmlBody } from "../artifactContent";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import schema from "../schema";
@@ -508,4 +509,65 @@ describe("a picture painted while the reply goes on", () => {
     expect(pictures(end)).toEqual([expect.objectContaining({ ok: true, count: 1 })]);
     expect(await keptFiles(chat)).toBe(1);
   });
+});
+
+/* ---- a document or page the reply edits ----------------------------- */
+
+describe("something the chat already has, edited by the reply", () => {
+  const BODY = "Check the fan first.";
+  const EDITS = [{ find: "first", replace: "last" }];
+
+  /** A chat with a document or page in it, and a reply about to edit it. */
+  async function editing(kind: "document" | "page") {
+    let call!: [tool: string, input: unknown];
+    const chat = await sent({
+      answer: (request) =>
+        usedTool(request)
+          ? streamed(sentences("It's changed. Have a look."), "stop", request.signal)
+          : toolCall(...call, request.signal),
+      ends: "complete",
+    });
+    const made = { threadId: chat.threadId, userId: "bob", title: "Checklist", content: BODY, updatedAt: 1 };
+    await chat.t.run(async (ctx) => {
+      call =
+        kind === "document"
+          ? ["editDocument", { documentId: await ctx.db.insert("documents", made), edits: EDITS }]
+          : ["editHtml", { htmlId: await ctx.db.insert("htmlArtifacts", { ...made, kind: "inline", status: "complete" }), edits: EDITS }];
+    });
+    const body = () =>
+      chat.t.run(async (ctx) =>
+        kind === "document"
+          ? await readDocumentBody(ctx, (await ctx.db.query("documents").first())!)
+          : await readHtmlBody(ctx, (await ctx.db.query("htmlArtifacts").first())!),
+      );
+    return { ...chat, body };
+  }
+
+  test.each(["document", "page"] as const)("a %s isn't changed once Stop is pressed", async (kind) => {
+    let atStop = "";
+    const lost: string[] = [];
+    const undisturbed = await atEveryWrite(
+      () => editing(kind),
+      async (chat) => {
+        await pressStop(chat);
+        atStop = await chat.body();
+      },
+      async (chat, when) => {
+        if ((await chat.body()) !== atStop) lost.push(when);
+      },
+    );
+    expect(lost).toEqual([]);
+    expect(await undisturbed.body()).toBe("Check the fan last.");
+  }, 60_000);
+});
+
+test("Try again on an old reply isn't taken for a stuck one", async () => {
+  const chat = await sent(TURNS["a plain reply"]!);
+  await settle(chat.t);
+  vi.setSystemTime(Date.now() + 60 * 60_000);
+  await tryAgain(chat);
+  // The check for stuck replies runs every minute, so it can come before the new turn has begun.
+  await chat.t.mutation(internal.streamWatchdog.sweepStuckAssistantTurns, {});
+  await settle(chat.t);
+  expect((await replyOf(chat)).status).toBe("complete");
 });

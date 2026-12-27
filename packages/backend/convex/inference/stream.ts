@@ -2697,6 +2697,7 @@ export async function runAssistantTurn(
             editDocument: createEditDocumentTool({
               applyEdits: async ({ documentId, edits }) =>
                 runMutation(internal.documents.applyDocumentEdits, {
+                  ...attempt,
                   documentId,
                   userId: customerId,
                   threadId: requestInfo.threadId,
@@ -2758,6 +2759,7 @@ export async function runAssistantTurn(
                   editHtml: createEditHtmlTool({
                     applyEdits: async ({ htmlId, edits }) =>
                       runMutation(internal.html.applyHtmlEdits, {
+                        ...attempt,
                         htmlId,
                         userId: customerId,
                         threadId: requestInfo.threadId,

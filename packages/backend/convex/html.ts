@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import { internalMutation, type MutationCtx } from "./_generated/server";
-import { assertOpenAttempt, attemptStreamId } from "./inference/replyAttempt";
+import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import {
   applyFindReplaceEdits,
   findReplaceEditValidator,
@@ -285,9 +285,12 @@ export const applyHtmlEdits = internalMutation({
     // Optional only for a reply that was already running when this shipped:
     // its call names no chat, so it is refused rather than failing validation.
     threadId: v.optional(v.id("threads")),
+    /** The reply making the edits, and its run. */
+    assistantId: v.optional(v.id("messages")),
+    streamId: attemptStreamId,
     edits: v.array(findReplaceEditValidator),
   },
-  handler: async (ctx, { htmlId, userId, threadId, edits }) => {
+  handler: async (ctx, { htmlId, userId, threadId, assistantId, streamId, edits }) => {
     const row = await ctx.db.get(htmlId);
     if (
       !row ||
@@ -302,6 +305,17 @@ export const applyHtmlEdits = internalMutation({
         title: "",
         content: "",
         kind: "inline" as const,
+      };
+    }
+    const reply = assistantId ? await ctx.db.get(assistantId) : null;
+    if (reply && !isOpenAttempt(reply, streamId)) {
+      return {
+        ok: false as const,
+        applied: 0,
+        failed: [{ find: "", reason: "the reply was stopped" }],
+        title: row.title,
+        content: "",
+        kind: row.kind,
       };
     }
     if (!(await isStillAllowed(ctx, userId))) {
