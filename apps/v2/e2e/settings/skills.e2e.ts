@@ -4,8 +4,9 @@ test("a skill is written, changed and switched off by keyboard", async ({ page, 
   await signIn();
   await page.goto("/settings/skills");
   const newSkill = page.getByRole("button", { name: "New skill" });
-  const name = page.getByLabel("Name", { exact: true });
-  const instructions = page.getByLabel("Instructions");
+  /* What's missing becomes part of a field's name. */
+  const name = page.getByRole("textbox", { name: /^Name/ });
+  const instructions = page.getByRole("textbox", { name: /^Instructions/ });
 
   await newSkill.press("Enter");
   await expect(name).toBeFocused();
@@ -14,7 +15,7 @@ test("a skill is written, changed and switched off by keyboard", async ({ page, 
 
   await newSkill.press("Enter");
   await page.getByRole("button", { name: "Add skill" }).press("Enter");
-  await expect(page.getByRole("alert")).toHaveText([
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText([
     "Give the skill a name.",
     "Write what chats should do.",
   ]);
