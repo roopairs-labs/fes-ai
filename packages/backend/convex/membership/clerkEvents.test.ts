@@ -257,9 +257,10 @@ describe("what a delivery may contain", () => {
       { ...pat, primaryEmailVerified: false },
     ],
     ["no address at all", { primary_email_address_id: null, email_addresses: [] }, { ...pat, ...noEmail }],
-    ["no primary address, so the others don't count", { primary_email_address_id: null }, { ...pat, ...noEmail }],
+    ["addresses but no primary one", { primary_email_address_id: null }, { ...pat, ...noEmail }],
     ["no last name", { last_name: null }, { ...pat, name: "Pat" }],
     ["blank names", { first_name: " ", last_name: "" }, { ...pat, name: undefined }],
+    ["stray spaces in their name", { first_name: " Pat ", last_name: " Lee " }, pat],
   ])("a user with %s", async (_label, data, expected) => {
     const t = setup();
     const res = await deliver(t, { ...known, data: { ...known.data, ...data } }, { id: "msg_1" });
@@ -272,14 +273,14 @@ describe("what a delivery may contain", () => {
     ["a body that isn't JSON", "{"],
     ["null", null],
     ["a list", []],
-    ["no type", { timestamp: 2000, data: later.data }],
-    ["no data", { type: "user.updated", timestamp: 2000 }],
+    ["an event without a type", { timestamp: 2000, data: later.data }],
+    ["an event without data", { type: "user.updated", timestamp: 2000 }],
     ["a user without an id", { ...later, data: { ...later.data, id: undefined } }],
     ["a user without an address list", { ...later, data: { ...later.data, email_addresses: undefined } }],
     ["an address without its text", { ...later, data: { ...later.data, email_addresses: [{ id: "idn_primary" }] } }],
     ["a user with nothing to order it by", { ...later, timestamp: undefined, data: { ...later.data, updated_at: undefined } }],
     ["a deletion without an id", { type: "user.deleted", timestamp: 2000, data: { deleted: true } }],
-  ])("not %s: it's refused, so Clerk shows the failure and nothing changes", async (_label, event) => {
+  ])("%s is refused, so Clerk shows the failure and nothing changes", async (_label, event) => {
     const t = setup();
     await deliver(t, known, { id: "msg_known" });
     const before = await mirrorRow(t, "user_1");
