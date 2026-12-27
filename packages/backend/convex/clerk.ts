@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { httpAction as publicHttpAction, internalAction, internalQuery } from "./_generated/server";
 import { readClerkEvent } from "./membership/clerkEvents";
-import { mirroredPrimaryEmail } from "./membership/guard";
+import { accessMode, mirroredPrimaryEmail } from "./membership/guard";
 import { captureServerEvent } from "./posthog";
 import { checkSvixRequest, svixKey } from "./svix";
 
@@ -42,11 +42,13 @@ export const clerkWebhook = publicHttpAction(async (ctx, req) => {
 const RESEND_RETRY_DELAYS_MS = [60_000, 10 * 60_000, 60 * 60_000];
 const RESEND_TIMEOUT_MS = 15_000;
 
-/** Internal: the address addResendContact may use: verified, and the account still there. */
+/** Internal: the address addResendContact may use: verified, the account still
+ *  there, and the product still open to everyone. */
 export const contactEmail = internalQuery({
   args: { subject: v.string() },
   returns: v.union(v.string(), v.null()),
-  handler: (ctx, { subject }) => mirroredPrimaryEmail(ctx, subject),
+  handler: async (ctx, { subject }) =>
+    accessMode() === "public" ? await mirroredPrimaryEmail(ctx, subject) : null,
 });
 
 /**
