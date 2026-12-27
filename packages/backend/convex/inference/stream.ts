@@ -156,6 +156,7 @@ import { wholeText } from "./wholeText";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
+import { productAskedFor } from "../storeSearch/askedFor";
 import { chatStoreSearch } from "../storeSearch/tool";
 import { STORE_SEARCH_TOOL_NAME } from "../storeSearch/types";
 import {
@@ -3768,6 +3769,21 @@ export async function runAssistantTurn(
             }),
           );
           await appendVisibleText(repair.text);
+        }
+
+        // Someone who asked for a product gets the stores, even from a model
+        // that only asked something back. Agents don't have the store search.
+        const product = activeAgent ? null : productAskedFor(requestInfo.imageRequest.prompt);
+        if (product) {
+          await bestEffort(
+            "store search offer",
+            runMutation(internal.storeSearch.claim.offer, {
+              ...attempt,
+              userId: customerId,
+              contentOffset: text.length,
+              product,
+            }),
+          );
         }
 
         // Persist the terminal chat state before usage, analytics, memory, or

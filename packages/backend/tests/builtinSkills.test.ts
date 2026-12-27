@@ -169,6 +169,12 @@ test("finding a part takes one question at a time, and none when the part is alr
   expect(part).toMatch(/photo of the old part that shows any number printed on it\? If they can't, ask what the part does\.$/);
 });
 
+test("asked for a part by name, the stores come first and the one question goes under them", () => {
+  const [before, steps] = findBuiltinSkill("Finding parts")!.instructions.split("Steps:\n");
+  expect(before).toMatch(/ask to find, price or buy a part they name[^.]*start with step 6 and the words they typed\. Then ask your one question[^.]*under the results\./);
+  expect(steps).toMatch(/^6\. When they want to find, price or buy the part, search the stores\./m);
+});
+
 test("the prompt lists the built-ins and tells the model when to load them", () => {
   const prompt = buildSystemPrompt({ search: false, now: 0, skills: withBuiltinSkills([]) });
   for (const name of EXPECTED_SKILLS) expect(prompt).toContain(`- ${name}: `);
