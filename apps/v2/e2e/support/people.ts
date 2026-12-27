@@ -28,6 +28,14 @@ export type Person = {
 };
 
 export const PLATFORM_ADMIN_ID = "user_e2e_platform_admin";
+/** One of our own staff. Every test shares this person. */
+export const STAFF: Person = {
+  id: PLATFORM_ADMIN_ID,
+  firstName: "Alex",
+  lastName: "Staff",
+  email: "alex.staff@example.com",
+  workspaceId: null,
+};
 export const WEBHOOK_SECRET = `whsec_${randomBytes(24).toString("base64")}`;
 
 /** Makes a new person the way production does: Clerk's webhook announces them,

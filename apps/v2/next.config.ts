@@ -73,6 +73,8 @@ const nextConfig: NextConfig = {
     },
     { source: "/settings/connectors", destination: "/integrations", permanent: false },
     { source: "/settings/integrations", destination: "/integrations", permanent: false },
+    /* Team was a page of its own until it moved into Settings. */
+    { source: "/team", destination: "/settings/members", permanent: false },
     {
       source: "/integrations",
       has: [{ type: "query", key: "s" }],

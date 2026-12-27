@@ -552,7 +552,7 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
 
-  // Free-text personalization written by the user in general settings. One row
+  // Free-text instructions the user writes in Settings > Preferences. One row
   // per user; injected verbatim into the model's system prompt as explicit
   // user preferences (see convex/prompts.ts).
   userPreferences: defineTable({

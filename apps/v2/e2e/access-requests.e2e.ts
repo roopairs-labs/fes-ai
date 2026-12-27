@@ -1,8 +1,6 @@
-import type { BrowserContext, Locator } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 
-import { PERSON_COOKIE, personCookie } from "./support/clerk-browser";
 import { expect, test } from "./support/fixtures";
-import { PLATFORM_ADMIN_ID } from "./support/people";
 import { baseURL } from "./support/server";
 
 /** An element's letters from left to right, line by line, the way the eye
@@ -27,16 +25,11 @@ const asDrawn = (element: Locator) =>
       .join("");
   });
 
-/** Our own staff, in the same browser from here on. */
-const becomeStaff = (context: BrowserContext) => {
-  const staff = { id: PLATFORM_ADMIN_ID, firstName: "Pat", lastName: "Lee", email: "pat@example.com", workspaceId: null };
-  return context.addCookies([{ name: PERSON_COOKIE, value: personCookie(staff), url: baseURL }]);
-};
-
 test("someone waiting is offered their invite once our staff approve, and joins with one press", async ({
   browser,
   page,
   signIn,
+  signInAsStaff,
 }) => {
   const { email } = await signIn({ seat: "none", firstName: "Dana", lastName: "Ortiz" });
   await page.goto("/");
@@ -46,11 +39,11 @@ test("someone waiting is offered their invite once our staff approve, and joins 
   await expect(page.getByRole("heading", { name: "Request received" })).toBeVisible();
 
   const office = await browser.newContext({ baseURL });
-  await becomeStaff(office);
-  const team = await office.newPage();
-  await team.goto("/team");
-  const card = team.locator(`[data-request="${email}"]`);
-  const row = team.getByRole("listitem").filter({ hasText: email });
+  await signInAsStaff(office);
+  const requests = await office.newPage();
+  await requests.goto("/settings/access-requests");
+  const card = requests.locator(`[data-request="${email}"]`);
+  const row = requests.getByRole("listitem").filter({ hasText: email });
   await card.getByRole("button", { name: "Approve as owner" }).click();
   await expect(card).toBeHidden();
   await expect(row).toContainText("Dana's Diner");
@@ -70,7 +63,7 @@ test("someone waiting is offered their invite once our staff approve, and joins 
   await office.close();
 });
 
-test("an address reads as it's written, next to a name in any alphabet", async ({ context, page, signIn }) => {
+test("an address reads as it's written, next to a name in any alphabet", async ({ page, signIn, signInAsStaff }) => {
   const { email } = await signIn({ seat: "none", firstName: "24dana", lastName: "Ortiz" });
   await page.goto("/");
   const form = page.getByRole("form", { name: "Request access" });
@@ -78,8 +71,8 @@ test("an address reads as it's written, next to a name in any alphabet", async (
   await form.getByRole("button", { name: "Request access" }).click();
   await expect(page.getByRole("heading", { name: "Request received" })).toBeVisible();
 
-  await becomeStaff(context);
-  await page.goto("/team");
+  await signInAsStaff();
+  await page.goto("/settings/access-requests");
   const card = page.locator(`[data-request="${email}"]`);
   await expect(card).toBeVisible();
   expect(await asDrawn(card)).toContain(email);
