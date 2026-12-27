@@ -15,6 +15,7 @@ const clerk = { ...(await import("@clerk/nextjs")) };
 mock.module("@clerk/nextjs", () => ({
   ...clerk,
   useClerk: () => (active ? { __internal_environment: environment } : clerk.useClerk()),
+  useSignIn: () => (active ? { signIn: {} } : clerk.useSignIn()),
   useSignUp: () => (active ? { signUp: {} } : clerk.useSignUp()),
 }));
 const convex = { ...(await import("convex/react")) };

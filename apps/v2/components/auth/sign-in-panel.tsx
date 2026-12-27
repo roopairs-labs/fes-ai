@@ -14,6 +14,7 @@ import {
   ErrorNote,
   failureOf,
   GoogleButton,
+  isSignedInAlready,
   ResendCode,
   StepTitle,
   stepMotion,
@@ -28,16 +29,14 @@ import { codeSubtitle, nextStep, resendCode, verifyCode, type CodeFactor } from 
 
 type Step = "start" | "email-code" | "verify-2fa" | "forgot-email" | "forgot-reset";
 
-/* Whether Clerk says no because the person signed in from another tab. Clerk
-   doesn't tell this one, so it has to reload to find out. */
-function isSignedInAlready(error: unknown): boolean {
-  return !!error && isClerkAPIResponseError(error) && error.errors[0]?.code === "session_exists";
-}
-
 export function SignInPanel({
+  invitedEmail,
   onSwitch,
   onDone,
 }: {
+  /** From a team invite: the one address it works for, so it's filled in and
+   *  locked, as on the sign-up form. */
+  invitedEmail?: string;
   onSwitch: () => void;
   onDone: () => void;
 }) {
@@ -49,7 +48,7 @@ export function SignInPanel({
   const [step, setStep] = useState<Step>("start");
 
   const emailField = useRef<HTMLInputElement>(null);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(invitedEmail ?? "");
   const [password, setPassword] = useState("");
   const [factor, setFactor] = useState<CodeFactor>("totp");
   /* Device Trust: a new device confirms a delivered code before the
@@ -152,7 +151,7 @@ export function SignInPanel({
     setError(null);
     setBusy(true);
     const { error } = await send().catch((error: unknown) => ({ error }));
-    if (isSignedInAlready(error)) {
+    if (isSignedInAlready(error as Error | null)) {
       window.location.reload();
       return false;
     }
@@ -277,7 +276,8 @@ export function SignInPanel({
               value={email}
               onChange={setEmail}
               required
-              autoFocus
+              readOnly={!!invitedEmail}
+              autoFocus={!invitedEmail}
             />
             <PasswordField
               autoComplete="current-password"
@@ -285,6 +285,7 @@ export function SignInPanel({
               value={password}
               onChange={setPassword}
               required
+              autoFocus={!!invitedEmail}
             />
             <div className="-mt-0.5 flex">
               {emailCode && (
@@ -387,7 +388,9 @@ export function SignInPanel({
             subtitle={
               leaked
                 ? "Your password was found in an online data breach, so it can't be used anymore. We'll email you a code to set a new one."
-                : "Enter the email tied to your account and we'll send a code."
+                : invitedEmail
+                  ? "We'll email you a code to set a new one."
+                  : "Enter the email tied to your account and we'll send a code."
             }
             subtitleId={hintId}
           />
@@ -401,6 +404,7 @@ export function SignInPanel({
               value={email}
               onChange={setEmail}
               required
+              readOnly={!!invitedEmail}
               autoFocus
             />
             <ErrorNote message={error} />
