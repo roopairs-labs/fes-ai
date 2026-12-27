@@ -73,8 +73,8 @@ export function LocatorResults({
       className="mb-2 flex w-full max-w-xl flex-col gap-2"
       aria-label={heading}
     >
-      <div className="flex items-center gap-2">
-        <p className="min-w-0 flex-1 text-[12.5px]/4 break-words text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="min-w-0 flex-1 basis-40 text-[12.5px]/4 break-words text-muted-foreground">
           {heading} · {failed ? "search not completed" : rows.length === 0 ? "no matches" : plural(rows.length, "Service Company", "Service Companies")}
           {" · "}from public locators, not FES Directory
         </p>

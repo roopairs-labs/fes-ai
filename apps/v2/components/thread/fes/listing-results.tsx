@@ -72,8 +72,8 @@ export function ListingResults({
     >
       {(live || mapOpen) && cards.length > 0 && <LocateCompanies view={view} />}
 
-      <div className="flex items-center gap-2">
-        <p className="min-w-0 flex-1 text-[12.5px]/4 break-words text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="min-w-0 flex-1 basis-40 text-[12.5px]/4 break-words text-muted-foreground">
           {heading} · {cards.length === 0 ? "no matches" : countLabel(view.companies)}
         </p>
         {cards.length > 0 && <MapToggle view={view} open={mapOpen} />}
