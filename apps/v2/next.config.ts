@@ -84,7 +84,7 @@ const nextConfig: NextConfig = {
      frame documents, which send a policy of their own. */
   headers: async () => [
     {
-      source: "/((?!_next/|artifact-frame|mermaid-frame).*)",
+      source: "/((?!_next/|artifact-frame$|mermaid-frame$).*)",
       headers: [
         {
           key: "Content-Security-Policy",

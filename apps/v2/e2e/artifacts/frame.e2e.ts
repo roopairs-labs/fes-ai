@@ -68,3 +68,18 @@ test("a frame goes only where the page lets it", async ({ page }) => {
   await artifact.getByRole("button", { name: "Go" }).click();
   expect(await Promise.race([opened, refused])).toBe("refused by frame-src");
 });
+
+test("a frame opens when the session has gone stale", async ({ request }) => {
+  const statusOf = async (path: string) => {
+    const response = await request.get(path, {
+      headers: { "Sec-Fetch-Dest": "iframe", Cookie: "__client_uat=1" },
+      maxRedirects: 0,
+    });
+    return response.status();
+  };
+  expect(await statusOf("/artifact-frame")).toBe(200);
+  expect(await statusOf("/mermaid-frame")).toBe(200);
+  // Those two only: an address that starts the same way still stops at Clerk.
+  expect(await statusOf("/artifact-frame-x")).toBe(307);
+  expect(await statusOf("/mermaid-frame/x")).toBe(307);
+});

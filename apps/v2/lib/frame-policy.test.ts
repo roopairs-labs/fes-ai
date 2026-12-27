@@ -26,6 +26,9 @@ describe("where a frame may go", () => {
   test("the two frame documents keep the stricter policy they send themselves", async () => {
     expect(await policyFor("/artifact-frame")).toBeUndefined();
     expect(await policyFor("/mermaid-frame")).toBeUndefined();
+    // Those two only, not an address that starts the same way.
+    expect(await policyFor("/artifact-frame-x")).toBeDefined();
+    expect(await policyFor("/mermaid-frame/x")).toBeDefined();
   });
 
   test("only a preview deployment lets in Vercel's toolbar", () => {
