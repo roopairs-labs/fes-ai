@@ -386,7 +386,7 @@ export const setOutcome = mutation({
     if (order.status !== expectedStatus)
       throw appError(
         "ORDER_CHANGED",
-        `Someone changed this order while you had it open, and it's now ${order.status}. If that's wrong, pick what happened and save again.`,
+        `Someone changed this order while you had it open, and it's now ${order.status}. If you still need to change it, pick what happened and save again.`,
       );
     if (order.status !== "ordered" && order.status !== "shipped") requireRoom(order);
     await ctx.db.patch(id, {
