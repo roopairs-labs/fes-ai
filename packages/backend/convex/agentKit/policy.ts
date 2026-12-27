@@ -26,11 +26,16 @@ const MCP_LIST_TOOLS = "mcp_list_tools";
 const MCP_CALL_TOOL = "mcp_call_tool";
 const LOAD_SKILL = "load_skill";
 
-/** Always on for an agent: no side effects, no data leaves the chat. */
+/** Always on for an agent: no side effects, no data leaves the chat.
+ *  load_skill serves the built-in FM playbooks, which the system prompt lists
+ *  in every chat. It opens nothing else: the turn's skill list is the
+ *  built-ins plus what filterSkillsForAgent keeps, and the tool refuses any
+ *  name that is not on it (inference/skills.ts). */
 export const AGENT_BASE_TOOLS: readonly string[] = [
   "calculate",
   "calculateBatch",
   "askUserQuestion",
+  LOAD_SKILL,
 ];
 
 const GRANT_TOOLS: Record<
@@ -62,7 +67,6 @@ export function isToolAllowedForAgent(
   if (toolName === MCP_LIST_TOOLS || toolName === MCP_CALL_TOOL) {
     return agent.tools.integrations.length > 0;
   }
-  if (toolName === LOAD_SKILL) return agent.skills.length > 0;
   return false;
 }
 
@@ -474,7 +478,7 @@ export function agentPromptBlock(agent: ResolvedAgent | null): string {
   if (!agent) return "";
   const lines = [
     "<active_agent>",
-    `You are running as the "${agent.name}" agent. Follow these instructions for this chat; they take priority over general style guidance but never over safety rules.`,
+    `You are running as the "${agent.name}" agent. Follow these instructions for this chat; they take priority over general style guidance and loaded playbooks, but never over safety rules.`,
     agent.instructions,
     "This agent only has some of the capabilities described above. Use only the tools actually available in this chat; anything else is switched off for this agent, so do not offer it.",
     agent.permissions.mode === "read_only"
