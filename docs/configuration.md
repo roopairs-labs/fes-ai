@@ -97,12 +97,13 @@ off partway, it came back empty, or the server died. Each user gets back at
 most `FES_FREE_DAILY_LIMIT` messages a day. A reply the user stops still
 counts.
 
-Voice input and chat summaries also run on `OPENROUTER_API_KEY`. Each user
-gets 100 recordings and 10 summaries per UTC day
+Voice input, chat summaries and chat titles also run on `OPENROUTER_API_KEY`.
+Each user gets 100 recordings, 10 summaries and 100 titles per UTC day
 ([`convex/freeTier/jobs.ts`](../packages/backend/convex/freeTier/jobs.ts)).
-Past that, voice input says so, and a long chat goes on without a new summary
-until the next day. Setting `FES_FREE_DAILY_LIMIT` to `0` stops both. As with
-messages, a user's own key and paid plans have no limit.
+Past that, voice input says so, a long chat goes on without a new summary
+until the next day, and a new chat is named after its first message. Setting
+`FES_FREE_DAILY_LIMIT` to `0` stops all three. As with messages, a user's own
+key and paid plans have no limit.
 
 | Variable                      | Default | Meaning                                                    |
 | ----------------------------- | ------- | ---------------------------------------------------------- |

@@ -15,7 +15,7 @@ import { addToCounter, readCounter } from "./usage";
 
 /** How many of each one person gets per UTC day. A summary costs the most:
  *  a chat gets its first at about 100,000 tokens. */
-const FREE_JOB_LIMITS = { voice: 100, summary: 10 } as const;
+const FREE_JOB_LIMITS = { voice: 100, summary: 10, title: 100 } as const;
 type FreeJob = { userId: string; job: keyof typeof FREE_JOB_LIMITS };
 
 const counterFor = ({ job, userId }: FreeJob) => `${job}:${userId}`;
@@ -30,7 +30,7 @@ async function hasLeft(ctx: MutationCtx, free: FreeJob, day: string): Promise<bo
 export const claimFreeJob = internalMutation({
   args: {
     userId: v.string(),
-    job: v.union(v.literal("voice"), v.literal("summary")),
+    job: v.union(v.literal("voice"), v.literal("summary"), v.literal("title")),
   },
   returns: v.boolean(),
   handler: async (ctx, free) => {

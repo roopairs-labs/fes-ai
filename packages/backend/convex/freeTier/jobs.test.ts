@@ -7,9 +7,9 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 
-/* Voice input and chat summaries also run on the shared key. Each stops at a
-   daily limit per person, so nobody can spend the key's budget for everyone.
-   Someone's own key and a paid plan have no limit. */
+/* Voice input, chat summaries and chat titles also run on the shared key. Each
+   stops at a daily limit per person, so nobody can spend the key's budget for
+   everyone. Someone's own key and a paid plan have no limit. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
@@ -22,8 +22,10 @@ const NOON = Date.UTC(2026, 11, 23, 12);
 const NEXT_DAY = Date.UTC(2026, 11, 24);
 const VOICE_A_DAY = 100;
 const SUMMARIES_A_DAY = 10;
+const TITLES_A_DAY = 100;
 
 const HEARD = "the walk-in is warm";
+const WRITTEN = "Warm walk-in cooler";
 const NO_MORE_VOICE = {
   code: "MODEL_KEY",
   message:
@@ -53,7 +55,7 @@ function outside({ paid = false } = {}) {
     return Response.json({
       id: "gen-1",
       model: "test/model",
-      choices: [{ index: 0, message: { role: "assistant", content: "A summary." }, finish_reason: "stop" }],
+      choices: [{ index: 0, message: { role: "assistant", content: WRITTEN }, finish_reason: "stop" }],
     });
   });
   return used;
@@ -112,6 +114,18 @@ async function summarize(t: T, options: Parameters<typeof chat>[1] = {}) {
 
 async function summarizeMany(t: T, times: number) {
   for (let i = 0; i < times; i++) expect(await summarize(t)).toBe("ready");
+}
+
+/** Names a new chat from its first message, as sending it does. */
+async function nameChat(t: T, who = "bob") {
+  const threadId = await chat(t, { who });
+  await t.action(internal.inference.generateThreadTitle, { threadId, prompt: "Why is our walk-in cooler warm?" });
+  return (await t.run((ctx) => ctx.db.get(threadId)))?.title;
+}
+const FROM_FIRST_MESSAGE = "Why Is Our Walk-in Cooler";
+
+async function nameMany(t: T, times: number) {
+  for (let i = 0; i < times; i++) expect(await nameChat(t)).toBe(WRITTEN);
 }
 
 /** A chat long enough to be summarized on its own after its next reply. */
@@ -226,24 +240,76 @@ describe("chat summaries", () => {
   });
 });
 
+describe("chat titles", () => {
+  test("stop at the daily limit, and a new chat is named after its first message", async () => {
+    const t = setup();
+    const used = outside();
+    await nameMany(t, TITLES_A_DAY);
+
+    expect(await nameChat(t)).toBe(FROM_FIRST_MESSAGE);
+    expect(used).toHaveLength(TITLES_A_DAY);
+    expect(await nameChat(t, "ann")).toBe(WRITTEN);
+
+    vi.setSystemTime(NEXT_DAY);
+    expect(await nameChat(t)).toBe(WRITTEN);
+  });
+
+  test("a chat asked for a new title past the limit keeps the one it has", async () => {
+    const t = setup();
+    const used = outside();
+    await nameMany(t, TITLES_A_DAY);
+    const threadId = await chat(t);
+    await t.action(internal.inference.regenerateThreadTitle, { threadId, userId: "bob" });
+
+    expect(await t.run((ctx) => ctx.db.get(threadId))).toMatchObject({ title: "Warm cooler", titleStatus: "ready" });
+    expect(used).toHaveLength(TITLES_A_DAY);
+  });
+
+  test.each([
+    ["beside a shared key", SHARED_KEY],
+    ["without a shared key", ""],
+  ])("a new chat's title runs on the person's own key, %s", async (_name, shared) => {
+    vi.stubEnv("OPENROUTER_API_KEY", shared);
+    const t = setup();
+    const used = outside();
+    await addOwnKey(t);
+    expect(await nameChat(t)).toBe(WRITTEN);
+    expect(used).toEqual([OWN_KEY]);
+  });
+
+  test("with billing on, every plan gets titles, and a paid one goes on past the limit", async () => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", AUTUMN_KEY);
+    const t = setup();
+    outside();
+    await nameMany(t, TITLES_A_DAY);
+    expect(await nameChat(t)).toBe(FROM_FIRST_MESSAGE);
+
+    outside({ paid: true });
+    expect(await nameChat(t)).toBe(WRITTEN);
+  });
+});
+
 test("someone's own key has no limit", async () => {
   const t = setup();
   const used = outside();
   await dictateMany(t, VOICE_A_DAY);
   await summarizeMany(t, SUMMARIES_A_DAY);
+  await nameMany(t, TITLES_A_DAY);
   await addOwnKey(t);
   used.length = 0;
 
   await dictateMany(t, 2);
   await summarizeMany(t, 2);
-  expect(used).toEqual([OWN_KEY, OWN_KEY, OWN_KEY, OWN_KEY]);
+  await nameMany(t, 2);
+  expect(used).toEqual(Array(6).fill(OWN_KEY));
 });
 
-test("while the free tier is closed, neither runs on the shared key", async () => {
+test("while the free tier is closed, none of them runs on the shared key", async () => {
   vi.stubEnv("FES_FREE_DAILY_LIMIT", "0");
   const t = setup();
   const used = outside();
   expect((await dictate(t)).heard).toEqual(NO_MORE_VOICE);
   expect(await summarize(t)).toBe("idle");
+  expect(await nameChat(t)).toBe(FROM_FIRST_MESSAGE);
   expect(used).toEqual([]);
 });
