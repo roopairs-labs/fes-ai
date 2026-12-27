@@ -23,8 +23,9 @@ const OWN: Message[] = [
   { role: "assistant", content: "Start with the coil fins." },
 ];
 
-/** What the model is asked when ann's chat is summarized. */
-async function summaryRequest(messages: Message[]) {
+/** What the model is asked when ann's chat is summarized, again if it has a
+ *  prior summary. */
+async function summaryRequest(messages: Message[], priorSummary?: string) {
   const t = convexTest(schema, modules);
   streaming.register(t);
   const threadId = await t.run(async (ctx) => {
@@ -36,6 +37,7 @@ async function summaryRequest(messages: Message[]) {
       createdAt: now,
       updatedAt: now,
     });
+    if (priorSummary) await ctx.db.insert("threadCompaction", { threadId, summary: priorSummary });
     for (const [index, message] of messages.entries()) {
       await ctx.db.insert("messages", {
         threadId,
@@ -91,6 +93,13 @@ test("so is a copied question nobody has answered", async () => {
 
   expect(prompt.match(QUOTE)![0]).toContain("Is the door seal torn?");
   expect(prompt.replace(QUOTE, "(quote)")).toBe("Messages to incorporate:\nUser: (quote)");
+});
+
+test("what an earlier summary says is another person's stays theirs in the next one", async () => {
+  const { rules, prompt } = await summaryRequest(OWN, "Another person's walk-in cooler is warm.");
+
+  expect(prompt).toMatch(/^Prior summary:\nAnother person's walk-in cooler is warm\.\n\nMessages to incorporate:\nUser: Which part/);
+  expect(rules).toContain("What a prior summary says is another person's stays that person's.");
 });
 
 test("a chat with nothing copied is summarized as it is", async () => {

@@ -463,3 +463,33 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-40 (fes-ai#196): A member with their own OpenRouter key still adds 30. Their replies run on their key, so those 30 go to the rest of the team.
 - 2026-12-27 FESA-17 (fes-ai#90): The $5 and $500 limits now live in both `autumn.ts` and `apps/v2/lib/extra-usage.ts`, because the backend doesn't import from the web app.
 - 2026-12-27 FESA-17 (fes-ai#90): Each refusal carries a code (`PLAN_UNAVAILABLE`, `TOPUP_AMOUNT` or `PLATINUM_CLOSED`) and a sentence, so the screens can show the reason later.
+- 2026-12-27 FESA-45 (fes-ai#271): Motion stays at 12.42.2. The newest is three major versions on and would touch every animation in the app. This fix doesn't need it.
+- 2026-12-27 FESA-31 (fes-ai#253): The words are taken out instead of marked as old. Why: chat can't repeat what it doesn't read, and it still has the published hours and the current time.
+- 2026-12-27 FESA-46 (fes-ai#212): The rule is in the tray, not in the composer, because the tray is what the unit tests cover.
+- 2026-12-27 FESA-46 (fes-ai#212): One set of files, not one per chat: it takes two chats with open questions to notice, and typed answers don't survive that either.
+- 2026-12-27 FESA-46 (fes-ai#212): A retry that asks for a photo again starts empty, as it does today: the new question can be about something else.
+- 2026-12-27 FESA-46 (fes-ai#212): Files of a question that's answered in another tab stay in memory, out of sight, until the next question. It's one set at most, and they don't go out.
+- 2026-12-27 crew (fes-ai#276): A number on the card, not its place in the list: cards come and go while a reply runs, so a place can shift.
+- 2026-12-27 crew (fes-ai#276): `prompt` stays an optional argument of the job for one release: a job queued before the deploy runs on the new code with its old arguments. It can go in the release after.
+- 2026-12-27 FESA-36 (fes-ai#240): No button for companies the directory lists only as something else, because the form asks for a repair. A company with no type on file still gets it.
+- 2026-12-27 FESA-36 (fes-ai#240): The company's name is the card's button now, stretched over the whole card. A button can't sit inside another button. Screen readers hear the name as the button and the facts as text after it.
+- 2026-12-27 FESA-18 (fes-ai#215): 7.15.3 rather than 7.10.2, because the Clerk packages it needs would come in at their newest versions either way. This way they are a set that Clerk released together.
+- 2026-12-27 FESA-54 (fes-ai#292): An admin we have no Clerk record for stays an admin. Otherwise a message that never arrived would lock us out.
+- 2026-12-27 FESA-24 (fes-ai#268): Say it, and leave the integrations pickable: people pick from top to bottom, so they often add an integration before they reach Permissions. Hiding the list would also hide what a saved agent already has.
+- 2026-12-27 FESA-24 (fes-ai#268): The line says "each time", because today every call to an integration asks first, even one that only looks something up. If that changes, this line has to change with it.
+- 2026-12-27 FESA-35 (fes-ai#249): The photo comes first, before what the part does. A number printed on the part settles which one it is.
+- 2026-12-27 FESA-35 (fes-ai#249): It doesn't also ask where the part sits. That would be two questions again.
+- 2026-12-27 FESA-19 (fes-ai#232): 8 seconds, the same as a tool call to an integration.
+- 2026-12-27 FESA-19 (fes-ai#232): No second try after a 429, because asking again right away adds to the load we were just asked to reduce.
+- 2026-12-27 FESA-19 (fes-ai#232): The error never quotes the link, because the link holds the person's location. The old errors didn't show it in the logs either.
+- 2026-12-27 FESA-20 (fes-ai#311): The locator itself, not a page for each company. Neither maker's list names a page for a single company.
+- 2026-12-27 FESA-20 (fes-ai#311): How to Buy for Alto-Shaam, because that's where its list of companies is.
+- 2026-12-27 FESA-36 (fes-ai#296): The profile remembers its own request, apart from the card in the chat. If you record a request from the card, the form in the profile starts empty and doesn't mention it. Two cards for the same company already work this way, and a repeat has to be typed again in full. To link them, the profile would need to know which card opened it, and it isn't always a card.
+- 2026-12-27 FESA-20 (fes-ai#282): The lookup itself still counts as failed, so the model isn't told that a list is on screen when it isn't.
+- 2026-12-27 FESA-64 (fes-ai#259): No Save button. Every switch here saves by itself, so the text boxes do too, and the instructions box now says so.
+- 2026-12-27 FESA-64 (fes-ai#259): Names don't save while you type. Your team sees them, so a half-typed one shouldn't show. They save when you leave the box or the window.
+- 2026-12-27 FESA-64 (fes-ai#259): Escape leaves the text box before it closes Settings. Closing at once would hide whether your text was saved.
+- 2026-12-27 FESA-64 (fes-ai#259): Leaving with unsaved text doesn't stop you with a question. The text is kept, and the pop-up says where.
+- 2026-12-27 FESA-28 (fes-ai#256): This differs from the fix suggested in review in one way: an unanswered check no longer refreshes "checked just now" on a working key, because nothing was checked.
+- 2026-12-27 FESA-28 (fes-ai#256): The person's own refused message still says "We couldn't check your OpenRouter key yet", even if another check has just answered. Sending it again works.
+- 2026-12-27 crew (fes-ai#198): With billing on, this changes what is charged. A reply deleted while it's being written now closes the way a stopped one does, so the steps that had finished are charged. The same goes for a Stop or a delete that lands just as the model fails. It never costs more than a Stop at the same moment, and nobody is charged twice. FESA-19 measured this in its review. It follows the rule already in the code that stopping doesn't refund.

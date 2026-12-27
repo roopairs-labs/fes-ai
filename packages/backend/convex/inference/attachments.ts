@@ -256,9 +256,9 @@ export type HistoryEventOptions = {
 };
 
 /** Results are sent again on every turn, so only the newest ones in a chat
- *  stay listed: a company list runs to 500 to 1,100 tokens, a check on one
- *  company to about 150. They are counted apart, so checking companies never
- *  pushes out the list they were picked from. */
+ *  stay listed: a company list runs to 500 to 1,100 tokens, one company's or
+ *  brand's profile to about 400. They are counted apart, so checking companies
+ *  never pushes out the list they were picked from. */
 const LISTS_KEPT = 3;
 const CHECKS_KEPT = 6;
 
@@ -270,6 +270,9 @@ export function recentLookups(messages: { phases?: AssistantHistoryPhase[] }[]):
     ...lookups.filter((lookup) => !isList(lookup)).slice(-CHECKS_KEPT),
   ]);
 }
+
+/** "(now closed)" in a comparison, "(closed now)" in a profile. */
+const OPEN_OR_CLOSED_NOW = / \((?:now (?:open|closed)\b[^()]*|(?:open|closed) now)\)/g;
 
 /** What a lookup found, as the model read it the first time: in card order,
  *  with the slugs its tools take. */
@@ -390,15 +393,18 @@ export function assistantHistoryEvents(
     );
   }
   // Company lookups. The user points at the cards ("compare the first two",
-  // "what about the third one?"), and the reply only names its picks.
+  // "what about the third one?"), and the reply only names its picks. The
+  // question can come hours later, so who was open back then is left out.
   for (const phase of message.phases ?? []) {
     if (!isFesPhaseKind(phase.kind) || phase.pending || !phase.fes) continue;
     const isListed = options?.lookups?.has(phase) ?? true;
-    const results = isListed ? lookupResults(phase.fes) : null;
+    const results = isListed ? lookupResults(phase.fes)?.replace(OPEN_OR_CLOSED_NOW, "") : null;
     const asked = `${phase.fes.tool} ${JSON.stringify(phase.fes.input)}`.replace(/[<>]/g, "");
+    const since =
+      phase.fes.tool === "search_companies" && phase.fes.input.openNow ? " Who was open may have changed since." : "";
     events.push(
       results
-        ? `whirl ran ${asked} for the reply above. The user sees the results as cards, in this order:\n${results}`
+        ? `whirl ran ${asked} for the reply above.${since} The user sees the results as cards, in this order:\n${results}`
         : `whirl ran ${asked} for the reply above. The results are no longer listed here; run it again if the user refers to them.`,
     );
   }
