@@ -24,7 +24,16 @@ export function ExtensionsPage() {
   const [removeTarget, setRemoveTarget] = useState<ComposioExtension | null>(
     null,
   );
-  const [toggleError, setToggleError] = useState<string | null>(null);
+  const [toggleError, setToggleError] = useState<{
+    id: ComposioExtension["id"];
+    enabled: boolean;
+    message: string;
+  } | null>(null);
+  // It goes once somebody else has made that change or removed the extension.
+  const stillWrong = added?.some(
+    ({ id, enabled }) =>
+      id === toggleError?.id && enabled !== toggleError.enabled,
+  );
 
   const toggle = async (extension: ComposioExtension, enabled: boolean) => {
     setToggleError(null);
@@ -36,7 +45,11 @@ export function ExtensionsPage() {
       });
     } catch (error) {
       const reason = userErrorMessage(error, "Try again.");
-      setToggleError(`Couldn't update ${extension.name}. ${reason}`);
+      setToggleError({
+        id: extension.id,
+        enabled,
+        message: `Couldn't update ${extension.name}. ${reason}`,
+      });
     }
   };
 
@@ -61,12 +74,12 @@ export function ExtensionsPage() {
           Your extensions
         </h2>
         <div className="mt-3 flex flex-col gap-3">
-          {toggleError && (
+          {toggleError && stillWrong && (
             <p
               role="alert"
               className="rounded-xl bg-red-500/[0.08] px-4 py-3 text-[12.5px] text-red-700 dark:bg-red-500/[0.12] dark:text-red-300"
             >
-              {toggleError}
+              {toggleError.message}
             </p>
           )}
           <AddedExtensions

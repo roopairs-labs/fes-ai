@@ -148,6 +148,8 @@ export type InvitePreview = {
   email: string;
   role: TeamRole;
   status: string;
+  /** The link came from the email itself, so whoever opened it reads that inbox. */
+  emailProven?: boolean;
   /** Who is looking, by the email Clerk confirmed to the server. That email
    *  arrives a moment after a new account does: "confirming" until then. */
   viewer: "signed_out" | "confirming" | "invited" | "other";
