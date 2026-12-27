@@ -35,6 +35,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -125,6 +126,42 @@ describe("pruneFreeUsage", () => {
     await t.mutation(internal.freeTier.usage.pruneFreeUsage, { now: DAY_1 });
     const claims = await t.run((ctx) => ctx.db.query("freeMessageClaims").collect());
     expect(claims.map((row) => row.streamId)).toEqual(["new"]);
+  });
+
+  test("a busy day's records all go, however many there are", async () => {
+    vi.useFakeTimers();
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 600; i++) {
+        await ctx.db.insert("freeMessageClaims", { streamId: `old-${i}`, userId: "alice", day: "2026-12-13" });
+      }
+    });
+    await t.mutation(internal.freeTier.usage.pruneFreeUsage, { now: DAY_1 });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await t.run((ctx) => ctx.db.query("freeMessageClaims").collect())).toEqual([]);
+  });
+});
+
+describe("returnForStream", () => {
+  test("gives a message back once, to the day it was taken", async () => {
+    const t = convexTest(schema, modules);
+    await claim(t, "alice", DAY_1);
+    await t.mutation(internal.freeTier.usage.claimFreeMessage, {
+      userId: "alice",
+      streamId: "failed-after-midnight",
+      now: DAY_1_LAST_MS,
+      dailyLimit: 3,
+      globalDailyLimit: 100,
+    });
+    await claim(t, "alice", DAY_2);
+    for (let i = 0; i < 2; i++) {
+      await t.mutation(internal.freeTier.usage.returnForStream, { streamId: "failed-after-midnight" });
+    }
+    const rows = await t.run((ctx) => ctx.db.query("freeUsageDaily").collect());
+    expect(rows.filter((row) => row.counter === "user:alice").map((row) => [row.day, row.count])).toEqual([
+      ["2026-12-23", 1],
+      ["2026-12-24", 1],
+    ]);
   });
 });
 

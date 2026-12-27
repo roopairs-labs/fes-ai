@@ -88,9 +88,9 @@ on the reader's own clock. Past the cap the reply says the same, or to add a
 key in Settings > Models. Once the count has reset, it offers a retry.
 
 A reply that fails gives its message back: the provider refused it, it broke
-off partway, it came back empty, or the server died. Each user gets back at
-most `FES_FREE_DAILY_LIMIT` messages a day. A reply the user stops still
-counts.
+off or went silent partway, it came back empty, or the server died. Each user
+gets back at most `FES_FREE_DAILY_LIMIT` messages a day. A reply the user
+stops still counts, unless the model hadn't been asked yet.
 
 | Variable                      | Default | Meaning                                                    |
 | ----------------------------- | ------- | ---------------------------------------------------------- |

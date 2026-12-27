@@ -4,13 +4,53 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
+import type { ActionCtx } from "../_generated/server";
 import { freeCapSentinel } from "../freeTier/policy";
+import { STALLED_TURN_MESSAGE } from "../inference/turnErrors";
 import schema from "../schema";
 
 /* What a failed reply does to the free tier's daily count. A reply that fails
-   gives its message back, once. A reply that answered, or that the person
-   stopped, keeps it. Most tests run the real turn against a fake model
-   provider and read the counts afterwards. */
+   gives its message back, once. A reply that answered keeps it, and so does
+   one the person stopped after the model was asked. Most tests run the real
+   turn against a fake model provider and read the counts afterwards. */
+
+/** Runs around every write a turn makes. A throw from `before` is a failed write. */
+const turnWrites = vi.hoisted(() => ({
+  before: (_args: object): void => {},
+  after: async (_args: object): Promise<void> => {},
+}));
+vi.mock("/convex/inference/stream.ts", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../inference/stream")>();
+  const runAssistantTurn: typeof original.runAssistantTurn = async (ctx, args) => {
+    const runMutation: ActionCtx["runMutation"] = async (mutation, ...rest) => {
+      turnWrites.before(rest[0] ?? {});
+      const result = await ctx.runMutation(mutation, ...rest);
+      await turnWrites.after(rest[0] ?? {});
+      return result;
+    };
+    await original.runAssistantTurn({ ...ctx, runMutation }, args);
+  };
+  return { ...original, runAssistantTurn };
+});
+
+/** The write that takes a free message: the only one told the limits. */
+const takesMessage = (args: object) => "dailyLimit" in args;
+/** The write that saves why a reply failed. */
+const savesFailure = (args: object) => "streamId" in args && "content" in args && !("assistantId" in args);
+
+/** Makes the first write that `matches` fail the way Convex fails one that
+ *  kept colliding with other people's. */
+function collideOnce(matches: (args: object) => boolean) {
+  let collided = false;
+  turnWrites.before = (args) => {
+    if (collided || !matches(args)) return;
+    collided = true;
+    throw new Error(
+      'Documents read from or written to the "freeUsageDaily" table changed while this mutation was being run and on every subsequent retry.',
+    );
+  };
+  return () => collided;
+}
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
@@ -42,22 +82,52 @@ const refuses = () =>
 const breaksOff = () =>
   events([says("Check the condenser fan."), { error: { code: 502, message: "Upstream disconnected" } }]);
 const comesBackEmpty = () => events([ends]);
+/** A connection that ends early, with neither a reason nor the closing line. */
+const closes = () =>
+  new Response(`data: ${JSON.stringify(says("Check the condenser fan."))}\n\n`, {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+  });
+const givesUp = () =>
+  events([says("Check the condenser fan."), { ...CHUNK, choices: [{ index: 0, delta: {}, finish_reason: "error" }] }]);
 
-/** Serves the chat model's requests; titles are refused and never counted. */
-function provide(reply: () => Response) {
+/** Says `text`, if any, and then nothing more until the request is given up. */
+const goesSilent = (text?: string) => (signal?: AbortSignal | null) => {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      signal?.addEventListener("abort", () => controller.error(signal.reason));
+      if (text) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(says(text))}\n\n`));
+    },
+  });
+  return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+};
+
+type Answer = (signal?: AbortSignal | null) => Response | Promise<Response>;
+
+/** Serves the chat model's requests. Titles are refused and never counted, and
+ *  so is the second try at an empty reply unless `repair` answers it. */
+function provide(reply: Answer, repair: Answer = refuses) {
   vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean };
-    return body.stream === true ? reply() : refuses();
+    return await (body.stream === true ? reply : repair)(init?.signal);
   });
 }
 
 // One millisecond a step: a retry's turn is scheduled just past the frozen clock.
-const settle = (t: T) => t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
+const settle = (t: T, step = 1) => t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(step));
 
-async function send(t: T, content: string) {
+async function send(t: T, content: string, step?: number) {
   await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content });
-  await settle(t);
+  await settle(t, step);
   return await lastReply(t);
+}
+
+/** What the app sends when Bob presses Stop on the reply being written. */
+async function pressStop(t: T) {
+  const { threadId, _id: messageId, streamId } = await lastReply(t);
+  await t
+    .withIdentity(BOB)
+    .mutation(api.messages.updateAssistantMessage, { threadId, messageId, streamId, content: "", status: "stopped" });
 }
 
 const lastReply = (t: T) =>
@@ -106,6 +176,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  turnWrites.before = () => {};
+  turnWrites.after = async () => {};
   vi.stubEnv("FES_ACCESS_MODE", "public");
   vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT_KEY);
   vi.stubEnv("FES_FREE_DAILY_LIMIT", "3");
@@ -138,6 +210,36 @@ describe("a reply that fails", () => {
     provide(comesBackEmpty);
     const reply = await send(t, "why is the walk-in warm");
     expect(reply.status).toBe("complete");
+    expect(await used(t)).toEqual({ bob: 0, everyone: 0 });
+  });
+
+  test.each([
+    ["went silent", goesSilent("Check the condenser fan.")],
+    ["lost its connection", closes],
+    ["was given up on without a reason", givesUp],
+  ])("%s partway: what it wrote stays, as cut short, and the message comes back", async (_how, breaks) => {
+    const t = setup();
+    provide(breaks);
+    const reply = await send(t, "why is the walk-in warm", 5_000);
+    expect(reply).toMatchObject({ status: "stopped", content: "Check the condenser fan." });
+    expect(await used(t)).toEqual({ bob: 0, everyone: 0 });
+  });
+
+  test("went silent before its first word: it says so, and the message comes back", async () => {
+    const t = setup();
+    provide(goesSilent());
+    const reply = await send(t, "why is the walk-in warm", 5_000);
+    expect(reply).toMatchObject({ status: "error", content: STALLED_TURN_MESSAGE });
+    expect(await used(t)).toEqual({ bob: 0, everyone: 0 });
+  });
+
+  test("failed while many others did: it still says why, and the message comes back", async () => {
+    const t = setup();
+    provide(refuses);
+    const collided = collideOnce(savesFailure);
+    const reply = await send(t, "why is the walk-in warm", 250);
+    expect(collided()).toBe(true);
+    expect(reply).toMatchObject({ status: "error", content: "AI provider error: The model is unavailable" });
     expect(await used(t)).toEqual({ bob: 0, everyone: 0 });
   });
 
@@ -178,7 +280,51 @@ describe("a reply that fails", () => {
   });
 });
 
+test("a reply stopped before the model was asked anything gives its message back", async () => {
+  const t = setup();
+  let asked = 0;
+  provide(() => {
+    asked += 1;
+    return answers("Check the condenser fan.")();
+  });
+  turnWrites.after = async (args) => {
+    if (takesMessage(args)) await pressStop(t);
+  };
+  const reply = await send(t, "why is the walk-in warm");
+  expect(reply.status).toBe("stopped");
+  expect(asked).toBe(0);
+  expect(await used(t)).toEqual({ bob: 0, everyone: 0 });
+});
+
+test("a reply sent while many others were is answered, and uses one message", async () => {
+  const t = setup();
+  provide(answers("Check the condenser fan."));
+  const collided = collideOnce(takesMessage);
+  expect((await send(t, "why is the walk-in warm", 250)).status).toBe("complete");
+  expect(collided()).toBe(true);
+  expect(await used(t)).toEqual({ bob: 1, everyone: 1 });
+});
+
 describe("a reply that keeps its message", () => {
+  test("one the person stopped once the model was at work", async () => {
+    const t = setup();
+    provide(async (signal) => {
+      await pressStop(t);
+      return goesSilent("Check the condenser fan.")(signal);
+    });
+    expect((await send(t, "why is the walk-in warm", 1_000)).status).toBe("stopped");
+    expect(await used(t)).toEqual({ bob: 1, everyone: 1 });
+  });
+
+  test("one that came back empty and was answered on the second try", async () => {
+    const t = setup();
+    provide(comesBackEmpty, () =>
+      Response.json({ ...CHUNK, object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", content: "Check the condenser fan." }, finish_reason: "stop" }] }),
+    );
+    expect(await send(t, "why is the walk-in warm")).toMatchObject({ status: "complete", content: "Check the condenser fan." });
+    expect(await used(t)).toEqual({ bob: 1, everyone: 1 });
+  });
+
   test("one the person stopped, even when it then fails", async () => {
     const t = setup();
     await abandonedReply(t, "stopped");
