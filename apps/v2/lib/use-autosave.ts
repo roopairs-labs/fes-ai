@@ -23,6 +23,8 @@ export function useAutosave(
   const [saves, setSaves] = useState(0);
   /* Typed, and not yet confirmed by the server. */
   const unsaved = useRef<string | null>(null);
+  /** Counts edits: going back to an earlier text is still a newer edit. */
+  const edits = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sending = useRef(false);
   const open = useRef(false);
@@ -34,9 +36,10 @@ export function useAutosave(
     const text = unsaved.current;
     if (text === null || (sending.current && !typedSince)) return;
     sending.current = true;
+    const sent = edits.current;
     const settle = (didFail: boolean) => {
       /* A newer edit has taken over, and its own save will answer for it. */
-      if (unsaved.current !== text) return;
+      if (edits.current !== sent) return;
       sending.current = false;
       if (!didFail) unsaved.current = null;
       if (!open.current) {
@@ -66,6 +69,7 @@ export function useAutosave(
   const change = useCallback(
     (text: string, saved: string) => {
       if (text === saved && unsaved.current === null) return;
+      edits.current += 1;
       unsaved.current = text;
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(send, SAVE_DELAY_MS);

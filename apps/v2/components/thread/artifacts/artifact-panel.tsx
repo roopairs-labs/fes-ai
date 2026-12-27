@@ -194,13 +194,20 @@ function DocumentPanelBody({
 
   const streaming = doc?.status === "streaming";
   const isCode = doc?.format === "code";
-  const { text: displayValue, setText, highlightEdits, edit, failed, retry } =
-    useDocumentText({
-      content: doc === undefined ? undefined : (doc?.content ?? ""),
-      streaming,
-      save,
-      onLost: tellEditLost,
-    });
+  const {
+    text: displayValue,
+    setText,
+    revision,
+    highlightEdits,
+    edit,
+    failed,
+    retry,
+  } = useDocumentText({
+    content: doc === undefined ? undefined : (doc?.content ?? ""),
+    streaming,
+    save,
+    onLost: tellEditLost,
+  });
 
   /* New documents get their public share token at creation; rows from
      before tokens existed get one minted on first open, so the copy-link
@@ -285,6 +292,7 @@ function DocumentPanelBody({
             ) : (
               <MarkdownEditor
                 value={displayValue}
+                revision={revision}
                 onChange={edit}
                 editable={!streaming && !fixtures}
                 onEditorReady={setEditor}

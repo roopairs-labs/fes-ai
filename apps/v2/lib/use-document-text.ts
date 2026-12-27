@@ -24,6 +24,10 @@ export function useDocumentText({
 }) {
   const { change, hasUnsaved, saves, failed, retry } = useAutosave(save, onLost);
   const [text, setText] = useState<string | null>(null);
+  /* Goes up with each FES AI revision. One that undoes what the person typed
+     brings back the text the editor was given last, so `text` alone wouldn't
+     show it. */
+  const [revision, setRevision] = useState(0);
   /* Tells the editor to flash the changed region on the *next* swap. On
      only for genuine FES AI revisions, never during streaming or the swap
      that lands the final body. */
@@ -59,6 +63,7 @@ export function useDocumentText({
     lastTyped.current = null;
     setHighlightEdits(!justFinishedStreaming);
     setText(content);
+    setRevision((count) => count + 1);
   }, [content, text, streaming, hasUnsaved, saves]);
 
   const edit = (next: string) => {
@@ -66,5 +71,5 @@ export function useDocumentText({
     change(next, serverText.current);
   };
 
-  return { text, setText, highlightEdits, edit, failed, retry };
+  return { text, setText, revision, highlightEdits, edit, failed, retry };
 }

@@ -123,3 +123,14 @@ test("closing with a failed save tries once more, then says it was lost", async 
   await answer(1, "fail");
   expect(lost).toBe(1);
 });
+
+test("a letter taken back on a slow connection is saved too", async () => {
+  type("a");
+  pause();
+  type("ab");
+  pause();
+  type("a");
+  await answer(0, "ok");
+  pause();
+  expect(sent).toEqual(["a", "ab", "a"]);
+});

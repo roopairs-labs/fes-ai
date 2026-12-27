@@ -87,6 +87,17 @@ test("a revision shows once the person's own edit is saved", async () => {
   expect(seen.text).toBe("Freezer fine");
 });
 
+test("a revision that undoes the person's edit shows too", async () => {
+  server("Freezer");
+  type("Freezer fine");
+  pause();
+  server("Freezer fine");
+  await saved(0);
+  const { revision } = seen;
+  server("Freezer");
+  expect(seen).toMatchObject({ text: "Freezer", revision: revision + 1 });
+});
+
 test("a revision that lands together with the person's save still shows", async () => {
   server("Freezer");
   type("Freezer fine");
