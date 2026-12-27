@@ -1,3 +1,7 @@
+"use client";
+
+import { motion } from "motion/react";
+
 import type { ComingSoonItem } from "@/lib/integration-list";
 import { GroupHeading } from "./card-group";
 import { ItemLogoTile } from "./integration-card";
@@ -5,7 +9,7 @@ import { ItemLogoTile } from "./integration-card";
 /** Apps we plan to connect. Names only: there is nothing to press yet. */
 export function ComingSoon({ items }: { items: readonly ComingSoonItem[] }) {
   return (
-    <section className="mb-7">
+    <motion.section layout="position" className="mb-7">
       <GroupHeading title="Coming soon" />
       <ul className="flex flex-wrap gap-2">
         {items.map((item) => (
@@ -18,6 +22,6 @@ export function ComingSoon({ items }: { items: readonly ComingSoonItem[] }) {
           </li>
         ))}
       </ul>
-    </section>
+    </motion.section>
   );
 }

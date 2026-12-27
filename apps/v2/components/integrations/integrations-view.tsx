@@ -145,7 +145,7 @@ export function IntegrationsView() {
           pb-16 lands mid-content, clipping the last group's bottom edge. */}
       <div className="mx-auto h-fit w-full max-w-3xl pt-[max(1rem,env(safe-area-inset-top))] pb-10 md:pt-10 md:pb-16">
         <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1 basis-80">
             <h1 className="text-xl font-semibold tracking-tight">Integrations</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Connect the apps you already use, so chats can work with them. Only you can use what
@@ -162,7 +162,7 @@ export function IntegrationsView() {
             onChange={setFilter}
             tabs={[
               { value: "all", label: "All" },
-              { value: "connected", label: "Connected", count: mine.length },
+              { value: "connected", label: "Connected", count: mine.length || undefined },
             ]}
           />
         )}

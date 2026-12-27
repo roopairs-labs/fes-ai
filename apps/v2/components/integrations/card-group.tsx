@@ -21,7 +21,9 @@ export function CardGroup({
   actions: CardActions;
 }) {
   return (
-    <section className="mb-7">
+    // Position only: a card that grows a line would otherwise stretch its text
+    // on the way. The group moves too, so its heading keeps up with its cards.
+    <motion.section layout="position" className="mb-7">
       <GroupHeading title={title} description={description} />
       <motion.ul
         variants={listStagger}
@@ -33,13 +35,19 @@ export function CardGroup({
             filters the others out. */}
         <AnimatePresence mode="popLayout" initial={false}>
           {items.map((item) => (
-            <motion.li key={item.id} layout variants={listItem} exit={listExit} className="min-w-0">
+            <motion.li
+              key={item.id}
+              layout="position"
+              variants={listItem}
+              exit={listExit}
+              className="min-w-0"
+            >
               <IntegrationCard item={item} busy={busy === item.id} actions={actions} />
             </motion.li>
           ))}
         </AnimatePresence>
       </motion.ul>
-    </section>
+    </motion.section>
   );
 }
 

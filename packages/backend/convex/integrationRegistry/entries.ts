@@ -200,7 +200,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
         { key: "Limble-Client-Secret", label: "Client Secret" },
       ],
     },
-    note: "Paste the Client ID and Client Secret of a Limble API key (a Limble Super User creates these).",
+    note: "Needs an API key. A Limble Super User can create one.",
   },
   {
     id: "ecotrak",

@@ -40,7 +40,7 @@ export function KeyDialog({ item, onClose }: { item: IntegrationItem | null; onC
             {replacing ? `Replace the keys for ${shown.name}` : `Connect ${shown.name}`}
           </DialogTitle>
           <DialogDescription>
-            {shown.keys.help ?? `Paste the keys from your ${shown.name} account.`}
+            Paste the keys from your {shown.name} account. {shown.keys.help}
           </DialogDescription>
         </DialogHeader>
         <KeyForm
