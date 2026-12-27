@@ -55,7 +55,8 @@ export function useAttachments({
      progress to report. See prepareDirectAttachment. */
   direct = false,
   /* What the files are for, when that can change while the composer stays:
-     the question form's files go when its question does. */
+     the question form's files go once another question takes over. With no
+     question on screen they stay, so a look at another page loses none. */
   owner,
 }: { direct?: boolean; owner?: string } = {}) {
   const generateUploadUrl = useMutation(
@@ -192,7 +193,9 @@ export function useAttachments({
     }
     drop(() => true);
   }, [drop]);
-  useEffect(() => leave, [leave, owner]);
+  const [filesFor, setFilesFor] = useState(owner);
+  if (owner && owner !== filesFor) setFilesFor(owner);
+  useEffect(() => leave, [leave, filesFor]);
 
   /** The files in the tray right now, in order, once every one has landed. A
    * message goes with exactly these or not at all: one that fails, or is

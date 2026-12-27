@@ -27,6 +27,7 @@ const ROWS: Record<string, unknown> = {
   "modelFavorites:get": ["Max", "openai/gpt-6"],
   "composerGates:get": { search: false, thinking: "high" },
   "zeroRetention:lockedModels": { tiers: ["Fast"], slugs: [], known: true },
+  "messageQueue:listForThread": [{ id: "q1", content: "And the walk-in?", createdAt: 1, attachments: [] }],
 };
 
 let active = false;
@@ -68,6 +69,7 @@ mock.module("./toasts", () => ({
 
 const { useSearchPref, useThinkingPref } = await import("./composer-gates");
 const { useModelFavorites } = await import("./model-favorites");
+const { useQueuedMessages } = await import("./message-queue");
 const { lockedSendRejection, useLockedModelPolicy, useLockedModels } = await import("./locked/locked-models");
 
 /** Runs a hook once and hands back what it returned. */
@@ -136,6 +138,13 @@ describe.each(Object.entries(TAPS))("%s", (_name: string, tap: () => void) => {
     expect(saved).toEqual([]);
     expect(told).toEqual([]);
   });
+});
+
+test("the messages waiting to be sent never take the chat down with them", () => {
+  const waiting = () => run(() => useQueuedMessages("j57c4w0x1n8sd2z9q0r1m3k5v7b9h2fe", true));
+  expect(waiting()).toHaveLength(1);
+  failing = true;
+  expect(waiting()).toEqual([]);
 });
 
 describe("the models a locked chat may run", () => {
