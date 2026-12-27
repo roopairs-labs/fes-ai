@@ -8,8 +8,6 @@ import { showToast } from "@/lib/toasts";
 export function useLogOut() {
   const { signOut } = useClerk();
   return () => {
-    signOut().catch(() =>
-      showToast("Couldn't log you out. Check your connection and try again."),
-    );
+    signOut().catch(() => showToast("Couldn't log you out. Try again."));
   };
 }

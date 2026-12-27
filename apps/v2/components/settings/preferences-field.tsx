@@ -40,7 +40,7 @@ export function PreferencesField() {
           box.type(event.target.value.slice(0, MAX_PREFERENCES_LENGTH))
         }
         onBlur={() => void box.leave()}
-        disabled={stored === undefined}
+        disabled={!box.ready}
         rows={5}
         maxLength={MAX_PREFERENCES_LENGTH}
         placeholder="For example: I run three restaurants. Keep answers short and tell me who to call."

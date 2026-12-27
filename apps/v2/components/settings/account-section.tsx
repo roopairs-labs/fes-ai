@@ -50,7 +50,11 @@ function NameRow({
         <div className="relative">
           <Input
             value={box.value}
-            onChange={(event) => box.type(event.target.value)}
+            onChange={(event) => {
+              box.type(event.target.value);
+              /* Autofill writes both names while the cursor is in one. */
+              if (event.target !== document.activeElement) void box.leave();
+            }}
             onBlur={() => void box.leave()}
             onKeyDown={(event) => {
               if (event.key === "Enter") event.currentTarget.blur();

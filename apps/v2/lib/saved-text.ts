@@ -37,6 +37,9 @@ type TextSaver = {
 };
 
 export type SavedText = {
+  /** False until it's known what's stored, so nobody types over text they
+   *  can't see. */
+  ready: boolean;
   value: string;
   status: TypedText["status"] | "untouched";
   problem: string | null;
@@ -193,6 +196,7 @@ export function useSavedText({
   }, [run, leave]);
 
   return {
+    ready: box !== undefined || stored !== undefined,
     value: box?.text ?? stored ?? "",
     status: box?.status ?? (saved ? "saved" : "untouched"),
     problem: box?.problem ?? null,
