@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
@@ -223,6 +223,19 @@ describe("the workspace audit log", () => {
     await t.run((ctx) => recordWorkspaceEvent(ctx, { workspaceId: acme, userId: "bob" },
       { kind: "module_switched", userId: "cy", module: "orders", on: false }));
     expect(await lines(t, acme)).toMatchObject([{ actorName: "bob.new@acme.test", event: { name: "cy@acme.test" } }]);
+  });
+
+  test("someone with no name who deletes their account goes by the last address they had", async () => {
+    const t = setup();
+    const acme = await workspace(t, "Acme");
+    await seat(t, acme, "cy");
+    const { recordClerkUser } = internal.membership.emailVerification;
+    await t.mutation(recordClerkUser, {
+      subject: "cy", primaryEmail: "cy.new@acme.test", primaryEmailVerified: true, deleted: false, eventAt: 1,
+    });
+    await t.mutation(recordClerkUser, { subject: "cy", primaryEmail: null, primaryEmailVerified: false, deleted: true, eventAt: 2 });
+    await t.run((ctx) => recordWorkspaceEvent(ctx, { workspaceId: acme }, { kind: "member_removed", userId: "cy", role: "member" }));
+    expect((await lines(t, acme))[0]!.event).toMatchObject({ kind: "member_removed", name: "cy.new@acme.test" });
   });
 
   test("someone who came back goes by the seat they have now, and a seat with no address gives no name", async () => {
