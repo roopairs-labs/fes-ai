@@ -596,3 +596,25 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-17 (fes-ai#200): Closing the tab halfway through a reply still costs the whole reply, because the model writes to the end and is paid for it. Stop costs nothing if it reaches the model before the answer is done, because the price only comes with the end of an answer. If the model finishes anyway, that answer is paid for, so it is charged once.
 - 2026-12-27 FESA-17 (fes-ai#200): The key is new for each run, not the attempt's id. One attempt can be sent twice, and then both answers are paid for.
 - 2026-12-27 FESA-17 (fes-ai#200): A reply on someone's own OpenRouter key still counts against their plan, as in normal chats. Whether it should is a separate question.
+- 2026-12-27 FESA-33 (fes-ai#365): An answer with no question above it counts as the other person's. A copy made before fes-ai#345 leaves out a question that was only a photo. If you continue a chat of your own that starts that way, its first answer is found in the original chat, but not in the copy.
+- 2026-12-27 FESA-18 (fes-ai#364): 14.3.4, not 14.4 or 15: it's the smallest step that has the fixes we want. `tiptap-markdown`, which brings the package in, only accepts 14.
+- 2026-12-27 FESA-27 (fes-ai#355): Only the top line changes. Everywhere else the button stays above the text, where people already look for it.
+- 2026-12-27 FESA-27 (fes-ai#355): Under the text it can cover the start of the next line, the way it covers the line above in its usual place.
+- 2026-12-27 FESA-54 (fes-ai#350): It shows a command, not a button. Making someone the owner of a customer's workspace stays with people who can use our Convex deployment.
+- 2026-12-27 FESA-54 (fes-ai#350): Workspaces with nobody in them aren't in the section, because there's nobody to appoint. That goes for one everybody left and for a company nobody has joined yet. They are in the list for access requests, so someone who comes back can be approved into theirs. From then on it shows up here.
+- 2026-12-27 FESA-39 (fes-ai#347): Space and the arrow keys pick an answer, and Enter moves on, as in any web form. Enter used to pick the answer you were on.
+- 2026-12-27 FESA-39 (fes-ai#347): A choice puts focus on the question, not on its first answer. Someone still typing could otherwise pick an answer by accident.
+- 2026-12-27 FESA-39 (fes-ai#347): With the arrow keys, "Something else…" doesn't jump into its box, or nobody could get past it. Clicking it does.
+- 2026-12-27 FESA-39 (fes-ai#347): Next and Done can still be reached while they're dimmed. A button that switches off drops focus, so a failed send would lose your place.
+- 2026-12-27 FESA-39 (fes-ai#347): Browsers are asked not to save the answers. Firefox would otherwise offer them again for other questions.
+- 2026-12-27 FESA-33 (fes-ai#345): Links people have already shared show the label too. The share page reads the chat live, so there is no separate version for older links.
+- 2026-12-27 FESA-33 (fes-ai#345): Chats people already continued stay as they are. Only new copies get the label.
+- 2026-12-27 FESA-33 (fes-ai#345): The label says "Photo" or "File", not the kind of file, such as PDF.
+- 2026-12-27 FESA-33 (fes-ai#345): Each photo gets its own label. An answer that mentions "the second photo" still makes sense.
+- 2026-12-27 FESA-33 (fes-ai#345): Locking a continued chat removes the label, as it removes your own photos and files.
+- 2026-12-27 FESA-39 (fes-ai#340): It lets nobody new in. Clerk already takes these codes on the live site, and whoever can read the email could already get in by resetting the password.
+- 2026-12-27 FESA-39 (fes-ai#340): The password stays first. The code is a small link beside "Forgot password?", so the form looks the same for everyone who knows their password.
+- 2026-12-27 FESA-39 (fes-ai#340): An unknown address is told so. Clerk's setting that hides whether an address has an account is off on the live site, so the password form says the same.
+- 2026-12-27 FESA-39 (fes-ai#340): A sign-in from another tab reloads the page. Clerk allows one session per browser on the live site and doesn't tell the open tab about it, so reloading is the only way to find out.
+- 2026-12-27 FESA-18 (fes-ai#190): prosemirror-view 1.42.9 rather than 1.45.0: it has been out for two months, and 1.45.0 for five days.
+- 2026-12-27 FESA-18 (fes-ai#190): `@clerk/clerk-react` stays on version 5. Clerk has retired that package in favour of `@clerk/react`, and moving to it is a separate change.
