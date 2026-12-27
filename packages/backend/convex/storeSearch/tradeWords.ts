@@ -55,9 +55,12 @@ const UNITS = `
 
 const JOINING = "for with without and or of to by on per fits";
 
-export const TRADE_WORDS: ReadonlySet<string> = new Set(
-  [PARTS, EQUIPMENT, QUALITIES, UNITS, JOINING].join(" ").split(/\s+/).filter(Boolean),
-);
+const wordsOf = (...lists: string[]): ReadonlySet<string> =>
+  new Set(lists.join(" ").split(/\s+/).filter(Boolean));
+
+export const TRADE_WORDS = wordsOf(PARTS, EQUIPMENT, QUALITIES, UNITS, JOINING);
+export const THINGS = wordsOf(PARTS, EQUIPMENT);
+export const DESCRIPTIONS = wordsOf(QUALITIES, UNITS);
 
 /** A word as it is, and with its plural ending added or removed. */
 export function spellings(word: string): string[] {

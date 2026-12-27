@@ -35,6 +35,34 @@ test("a search in the person's own words shows products, and one fills in a purc
   await expect(page.getByLabel("Quantity")).toHaveValue("2");
 });
 
+test("a reply that only asks something back ends with the search, one press away", async ({ page, setReply, signIn }) => {
+  const question = "Find a Vulcan fryer thermostat";
+  const answer = "Is your fryer electric or gas?";
+  await setReply({ to: question, steps: [{ text: answer }] });
+  await signIn();
+  await page.goto("/");
+
+  await ask(page, question);
+  await expect(page.getByText(answer)).toBeVisible();
+  const search = page.getByRole("search", { name: "Store search" });
+  await expect(search.getByLabel("Product name or model number")).toHaveValue("Vulcan fryer thermostat");
+  await search.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByText(found("Vulcan fryer thermostat"))).toBeVisible();
+});
+
+test("a reply about a company has no store search under it", async ({ page, setReply, signIn }) => {
+  const question = "Find a technician for my Vulcan fryer";
+  const answer = "What's your ZIP code?";
+  await setReply({ to: question, steps: [{ text: answer }] });
+  await signIn();
+  await page.goto("/");
+
+  await ask(page, question);
+  await expect(page.getByText(answer)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy" }).last()).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Store search/ })).toHaveCount(0);
+});
+
 test("words the person didn't type wait for Search, and can go again after it", async ({ page, setReply, signIn }) => {
   const question = "Find a thermostat for the fryer in the photo";
   const next = "And a gasket for the same fryer";

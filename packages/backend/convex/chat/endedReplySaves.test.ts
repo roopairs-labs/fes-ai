@@ -169,6 +169,7 @@ const SAVES: Record<string, (ids: Ids) => Record<string, unknown>> = {
     product: "door gasket",
     quantity: 1,
   }),
+  "storeSearch/claim:offer": () => ({ userId: "bob", contentOffset: 0, product: "door gasket" }),
 };
 
 /** These still go through for a reply's own run after it has ended. They
