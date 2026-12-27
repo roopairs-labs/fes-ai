@@ -8,11 +8,10 @@ Every request the backend sends to someone else's server: how long it may take, 
 
 **Still open, most useful first:**
 
-1. **A locked chat's reply that reaches its five minute limit.** What it has so far is saved as if it were finished, so half an answer looks like the whole one.
-2. **The chat tools that are off until a key is set:** web search, the page reader and memory. A tool that hangs holds the whole reply. The chat's own two-minute limit doesn't end it: the AI SDK (7.0.22) only acts on that limit when the next piece of the reply arrives, and none does while a tool hangs. Before weather had a time limit, a silent weather server kept a reply in the browser waiting for more than 135 seconds.
-3. **What chat hears about an app from Composio that needs reconnecting.** A reply isn't given such an app at all, so chat can't say so. For an integration with its own sign-in server, it can.
-4. **Composio in the admin console.** Its requests have no time limit yet. The requests for connecting an app stop after 20 seconds.
-5. **Analytics,** which is off until a key is set too.
+1. **The chat tools that are off until a key is set:** web search, the page reader and memory. A tool that hangs holds the whole reply. The chat's own two-minute limit doesn't end it: the AI SDK (7.0.22) only acts on that limit when the next piece of the reply arrives, and none does while a tool hangs. Before weather had a time limit, a silent weather server kept a reply in the browser waiting for more than 135 seconds.
+2. **What chat hears about an app from Composio that needs reconnecting.** A reply isn't given such an app at all, so chat can't say so. For an integration with its own sign-in server, it can.
+3. **Composio in the admin console.** Its requests have no time limit yet. The requests for connecting an app stop after 20 seconds.
+4. **Analytics,** which is off until a key is set too.
 
 ## Rules for a new call
 
@@ -40,7 +39,7 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 | Weather (`inference/openMeteo.ts`) | 8 s to find the place, then 8 s for the forecast | Once, after a dropped or cut-off answer, a 408 or a 5xx | A 429 is not repeated. No cache | The model is told the weather service isn't working, and not to guess. No card shows |
 | Chat replies (`inference/stream.ts`) | Ends after 120 s of silence from the model. A tool that hangs is not covered | Model retries | Follows the provider's retry headers | "The model stopped responding, so I ended this reply instead of leaving you waiting." |
 | Repair of an empty reply (`inference/replyRepair.ts`) | 60 s for each repair, retries included | Model retries | None | The reply ends with the provider's error |
-| Locked chats (`lockedInference.ts`) | 5 min for the reply. The browser gives up after 90 s without a word | Model retries | None | After 90 s of silence: "The model stopped responding. Try again." At the 5 minute limit, the text so far is saved as if it were finished |
+| Locked chats (`lockedInference.ts`) | 5 min for the reply. The browser gives up after 90 s without a word | Model retries | None | The text so far stays and says "Stopped". With no text, after 90 s of silence: "The model stopped responding. Try again." At the 5 minute limit: "This reply took too much time. FES AI stopped it." When the model breaks off: "FES AI couldn't finish this reply. Try again." |
 | A picture asked for in a chat reply (`imageWorker.ts`) | 5 min | No | None | "Couldn't make that image". If the job dies, the card says so about a minute later |
 | A picture from the Image model (`inference/image.ts`) | 5 min | No | None | The provider's error, or "This image took too long, so I stopped waiting for it. Try again." It isn't charged |
 | Pictures fetched by link: an old attachment, or a made picture that comes back as a link (`inference/image.ts`) | 30 s for an attachment. A made picture shares the limit of the request that made it | No | Attachments over 8 MiB and made pictures over 16 MiB are not read | "Couldn't be downloaded" for an attachment. A made picture is left out |

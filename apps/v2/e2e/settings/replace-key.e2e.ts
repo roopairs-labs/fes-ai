@@ -5,6 +5,7 @@ import { expect, test } from "../support/fixtures";
 /* Swapping a working OpenRouter key for another one, in Settings > Models >
    Advanced. What OpenRouter says about a key is in the key (support/model.ts). */
 
+const advanced = (page: Page) => page.getByRole("button", { name: "Advanced" });
 const field = (page: Page) => page.getByLabel("OpenRouter API key");
 const replace = (page: Page) => page.getByRole("button", { name: "Replace OpenRouter key" });
 const submit = (page: Page) => page.getByRole("button", { name: "Replace key", exact: true });
@@ -13,7 +14,7 @@ const popUps = (page: Page) => page.getByRole("region", { name: "Notifications" 
 test.beforeEach(async ({ page, signIn }) => {
   await signIn();
   await page.goto("/settings/models");
-  await page.getByRole("button", { name: "Advanced" }).click();
+  await advanced(page).click();
   await field(page).fill("first-key-0001");
   await page.getByRole("button", { name: "Save key" }).click();
   await expect(page.getByText("Ends in 0001 · Working")).toBeVisible();
@@ -77,7 +78,11 @@ test("a key that was typed but not saved goes when Settings closes", async ({ pa
   await expect(page.getByPlaceholder("Ask anything")).toBeVisible();
   await expect(page.locator("input[type=password]")).toHaveCount(0);
 
+  /* The Models page fades out first. Once it's gone, it comes back as new,
+     with Advanced closed. */
+  await expect(page.getByText("Ends in 0001")).toHaveCount(0);
   await page.goBack();
+  await advanced(page).click();
   await expect(replace(page)).toBeVisible();
   await expect(field(page)).toBeHidden();
 });

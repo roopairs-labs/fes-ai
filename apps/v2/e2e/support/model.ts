@@ -1,3 +1,5 @@
+import { answerPictures } from "./pictures";
+
 /* OpenRouter's side of a chat: replies a test wrote, streamed the way
    OpenRouter streams them. It also says whether a key works. */
 
@@ -32,6 +34,7 @@ type ChatRequest = {
 export async function answerModel(request: Request): Promise<Response> {
   const { pathname } = new URL(request.url);
   if (pathname === "/api/v1/key") return checkKey(request.headers.get("authorization") ?? "");
+  if (pathname === "/api/v1/images") return answerPictures(request);
   if (pathname !== "/api/v1/chat/completions") return refusal(404, "No stand-in for this.");
 
   const { model, stream, messages }: ChatRequest = await request.json();

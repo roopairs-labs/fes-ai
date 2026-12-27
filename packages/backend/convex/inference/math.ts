@@ -1,23 +1,12 @@
 import { tool } from "ai";
-import { all, create } from "mathjs";
 
 import { checkedSchema } from "./checkedSchema";
+import type { MathEngine } from "./mathEngine";
 
-// A locked-down mathjs instance. `import` and `createUnit` can mutate the
-// instance's global state, so we stub them out; everything else (algebra,
-// calculus, units, statistics, big numbers) stays available for the model.
-const math = create(all, {});
-math.import(
-  {
-    import: function disabledImport() {
-      throw new Error("import is disabled");
-    },
-    createUnit: function disabledCreateUnit() {
-      throw new Error("createUnit is disabled");
-    },
-  },
-  { override: true },
-);
+// Convex runs a file's imports again on every call, and mathjs is the slowest
+// import of a chat turn. Most turns calculate nothing, so it loads with the
+// first calculation. That works in actions only, which is where tools run.
+const loadMath = async () => (await import("./mathEngine")).math;
 
 // Hard caps so a prompt-injected or runaway call can't wedge the action.
 const MAX_EXPRESSION_LENGTH = 1000;
@@ -48,7 +37,7 @@ export type CalcPhasePayload = {
 };
 
 /** Format whatever mathjs returns into a clean, precise string. */
-function formatValue(value: unknown): string {
+function formatValue(math: MathEngine, value: unknown): string {
   if (value === undefined || value === null) {
     throw new Error("the expression did not produce a value");
   }
@@ -69,7 +58,7 @@ function expressionNeedsLatex(expression: string): boolean {
   return !/^[\d\s+\-*/.,()%]+$/.test(expression);
 }
 
-function safeToTex(expression: string): string | undefined {
+function safeToTex(math: MathEngine, expression: string): string | undefined {
   try {
     return math
       .parse(expression)
@@ -79,7 +68,7 @@ function safeToTex(expression: string): string | undefined {
   }
 }
 
-function resultToTex(resultText: string): string | undefined {
+function resultToTex(math: MathEngine, resultText: string): string | undefined {
   try {
     return math.parse(resultText).toTex();
   } catch {
@@ -88,10 +77,10 @@ function resultToTex(resultText: string): string | undefined {
 }
 
 /** Evaluate one expression into a CalcItem (errors captured, never thrown). */
-function evaluateItem(expression: string, label?: string): CalcItem {
+function evaluateItem(math: MathEngine, expression: string, label?: string): CalcItem {
   const trimmedLabel = label?.trim() || undefined;
   try {
-    const result = formatValue(math.evaluate(expression));
+    const result = formatValue(math, math.evaluate(expression));
     const needsLatex = expressionNeedsLatex(expression);
     return {
       expression,
@@ -100,8 +89,8 @@ function evaluateItem(expression: string, label?: string): CalcItem {
       ...(trimmedLabel ? { label: trimmedLabel } : {}),
       ...(needsLatex
         ? {
-            expressionTex: safeToTex(expression),
-            resultTex: resultToTex(result),
+            expressionTex: safeToTex(math, expression),
+            resultTex: resultToTex(math, result),
           }
         : {}),
     };
@@ -154,7 +143,7 @@ export function createCalculatorTool({
       additionalProperties: false,
     }),
     execute: async ({ expression, label }) => {
-      const item = evaluateItem(expression, label);
+      const item = evaluateItem(await loadMath(), expression, label);
       await onResult({
         callIdx: callIndex++,
         expression: item.expression,
@@ -219,10 +208,11 @@ export function createBatchCalculatorTool({
       additionalProperties: false,
     }),
     execute: async ({ items, label }) => {
+      const math = await loadMath();
       const evaluated = items
         .slice(0, MAX_BATCH_ITEMS)
         .map(({ expression, label: itemLabel }) =>
-          evaluateItem(expression, itemLabel),
+          evaluateItem(math, expression, itemLabel),
         );
       await onResult({
         callIdx: callIndex++,
