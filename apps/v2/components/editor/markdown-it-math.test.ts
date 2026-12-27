@@ -78,6 +78,7 @@ test("a formula in a list item is still there after a save", () => {
 
   expect(opened(saved("Q\n+ b"))).toBe("<ol><li>[Q + b]<br>where Q is heat</li></ol>");
   expect(opened(saved("Q % heat\n= b"))).toBe("<ol><li>[Q % heat\n= b]<br>where Q is heat</li></ol>");
+  expect(opened(saved("a \\\\% first\nb"))).toBe("<ol><li>[a \\\\% first\nb]<br>where Q is heat</li></ol>");
 });
 
 test("a formula after Shift+Enter stays in its paragraph", () => {
@@ -93,6 +94,10 @@ test("a formula that never closes is text, and the next one is still a formula",
 test("price marks are text", () => {
   expect(opened("$$ mid-range\n$$$ expensive")).toBe("<p>$$ mid-range</p><p>$$$ expensive</p>");
   expect(opened("- $$\n- $$$$")).toBe("<ul><li>$$</li><li>$$$$</li></ul>");
+  expect(opened("$$ mid-range\n$$$ expensive\n$$$$ luxury")).toBe(
+    "<p>$$ mid-range</p><p>$$$ expensive</p><p>$$$$ luxury</p>",
+  );
+  expect(opened("$$ mid-range\n$$$$ luxury")).toBe("<p>$$ mid-range</p><p>$$$$ luxury</p>");
 });
 
 test("a long document of formulas that never close is read about once", () => {

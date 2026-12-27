@@ -73,6 +73,9 @@ function mathBlock(
   pos += 2;
 
   let firstLine = state.src.slice(pos, max);
+  // `$$$` and `$$$$` are price marks. A line that begins with them is text of
+  // its own, so it can't close a `$$` on the line above.
+  if (firstLine.startsWith("$")) return silent;
   if (hasEarlierDollars(firstLine)) return false;
   // Shift+Enter saves as a `\` at the end of the line, and the paragraph goes on.
   if (startLine > 0 && firstLine.trim().endsWith("$$") && state.src[state.eMarks[startLine - 1] - 1] === "\\") return false;

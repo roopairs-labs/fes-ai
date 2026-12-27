@@ -38,7 +38,7 @@ const latexAttribute = {
 /** A line break is a space in LaTeX, except after a `%` comment. In a document
  *  it's more than that: a line that starts with "+" or "-" would open as a list. */
 function onOneLine(latex: string): string {
-  return /(^|[^\\])%/.test(latex) ? latex : latex.replace(/\s*\n\s*/g, " ");
+  return /(^|[^\\])(\\\\)*%/.test(latex) ? latex : latex.replace(/\s*\n\s*/g, " ");
 }
 
 /** Inline `$$…$$` math: an atomic, selectable inline node carrying raw LaTeX. */
