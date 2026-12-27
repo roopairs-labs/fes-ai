@@ -170,7 +170,7 @@ export const removeSkill = mutation({
  * The user's enabled custom skills for a chat turn — the bring-your-own half
  * of the prompt's "Installed skills" list. A plain helper (not a Convex
  * function) so inference.ts can fold it into its single query, mirroring
- * skillStore.listRuntimeSkills.
+ * runtimeSkills.listRuntimeSkills.
  */
 export async function listRuntimeCustomSkills(
   ctx: QueryCtx,

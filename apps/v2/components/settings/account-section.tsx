@@ -10,8 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSavedText } from "@/lib/saved-text";
+import { useSignOut } from "@/lib/team-context";
 import { showToast } from "@/lib/toasts";
-import { useLogOut } from "@/lib/use-log-out";
 import { SaveMark, SaveProblem } from "./save-status";
 import { SettingsCard, SettingsHeader, SettingsRow } from "./settings-rows";
 
@@ -74,7 +74,7 @@ function NameRow({
 
 export function AccountSection() {
   const clerk = useClerk();
-  const logOut = useLogOut();
+  const signOut = useSignOut();
   const { user, isLoaded } = useUser();
   const [authOpen, setAuthOpen] = useState(false);
 
@@ -234,7 +234,7 @@ export function AccountSection() {
               title="Log out"
               description="Log out of FES AI on this device."
               control={
-                <Button variant="destructive" onClick={logOut}>
+                <Button variant="destructive" onClick={signOut}>
                   <IconLogout size={16} />
                   Log out
                 </Button>

@@ -27,6 +27,7 @@ import {
   readDocumentPanelWidth,
   snapDocumentPanelWidth,
 } from "@/lib/document-panel";
+import { showToast } from "@/lib/toasts";
 
 /* The right-hand artifact panel shell, shared by the document and HTML
    panels (only one is ever open at a time). On desktop it's a
@@ -308,7 +309,7 @@ export function CopyLinkButton({ url, label }: { url: string; label: string }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {
-      // Clipboard may be blocked; ignore.
+      showToast("Couldn't copy the link.");
     }
   };
 

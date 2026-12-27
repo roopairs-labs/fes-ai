@@ -167,7 +167,7 @@ export async function scheduleAssistantTurn(
     userName,
   }: { streamId: string; userId: string; userName?: string },
 ) {
-  await ctx.scheduler.runAfter(0, internal.inference.runAssistantTurn, {
+  await ctx.scheduler.runAfter(0, internal.replyJobs.runAssistantTurn, {
     streamId,
     userId,
     ...(userName !== undefined ? { userName } : {}),

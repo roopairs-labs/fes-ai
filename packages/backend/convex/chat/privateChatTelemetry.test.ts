@@ -34,9 +34,11 @@ const PIXEL =
 const ASKED = "our walk-in at 94538 is warm";
 const EDITED = "our reach-in at 94539 is warm";
 const ANSWERED = "Check the condenser coil first.";
+// Without the period, as a chat named after the answer has it.
+const NAMED = ANSWERED.replace(/\.$/, "");
 const LOOKED_UP = "compressor invoices";
 const PLACE = "Fremont";
-const WORDS = [ASKED, EDITED, ANSWERED, LOOKED_UP, PLACE, PIXEL];
+const WORDS = [ASKED, EDITED, NAMED, LOOKED_UP, PLACE, PIXEL];
 
 const LOCK = { version: 1, salt: "c2FsdA", iterations: 1, passwordWrapped: "aXY.d3JhcA", recoveryWrapped: "aXY.d3JhcA" };
 
@@ -74,7 +76,7 @@ type ModelRequest = {
   tools?: { function: { name: string; parameters: Schema } }[];
 };
 type Schema = { type?: string; enum?: unknown[]; properties?: Record<string, Schema>; items?: Schema };
-type Answer = (request: ModelRequest) => Response;
+type Answer = (request: ModelRequest) => Response | Promise<Response>;
 
 const completion = { id: "gen-1", created: 1, model: "test/model" };
 const usage = { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30, cost: 0.001 };
@@ -279,6 +281,45 @@ test("an ordinary chat's pictures each land on their own card and are measured, 
   expect(cards).toContainEqual(expect.objectContaining({ prompt: label, ok: false }));
   expect(posthogEvents().filter(({ event }) => event === "image_generated")).toHaveLength(2);
   expect(logged.filter((line) => line.startsWith("paintImage failed") && holdsWords(line))).toHaveLength(1);
+});
+
+test("an ordinary chat's words, its name included, stay out of the server log", async () => {
+  // The job that names a new chat uses the deployment's key.
+  vi.stubEnv("OPENROUTER_API_KEY", KEY);
+  const { t, threadId } = await chat({ incognito: false });
+
+  expect(await t.run((ctx) => ctx.db.get(threadId))).toMatchObject({ title: NAMED });
+  expect(logged.filter((line) => line.startsWith("Thread title generation finished."))).toHaveLength(1);
+  expect(logged.filter(holdsWords)).toEqual([]);
+});
+
+test("a new name that arrives after the chat was locked isn't reported", async () => {
+  const { t, bob, threadId } = await chat({ incognito: false });
+  let release = () => {};
+  const locked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  answer = async () => {
+    await locked;
+    return written(ANSWERED);
+  };
+  asked = [];
+  sent = [];
+
+  await bob.mutation(api.threads.regenerateTitle, { threadId });
+  await vi.waitFor(() => expect(asked).toHaveLength(1));
+  const rows = await t.run((ctx) => ctx.db.query("messages").collect());
+  await bob.mutation(api.lockedThreads.lockThread, {
+    threadId,
+    lock: LOCK,
+    lockedTitle: "wlk1.aXY.c2VhbGVk",
+    bodies: rows.map((row) => ({ messageId: row._id, content: "wlk1.aXY.c2VhbGVk", updatedAt: row.updatedAt })),
+  });
+  release();
+  await settle(t);
+
+  expect(posthogEvents()).toEqual([]);
+  expect(logged.filter(holdsWords)).toEqual([]);
 });
 
 describe("an incognito chat reports its tokens, cost and timings, and nothing it was about", () => {
