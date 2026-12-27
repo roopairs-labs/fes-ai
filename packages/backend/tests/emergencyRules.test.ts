@@ -63,12 +63,17 @@ for (const [mode, prompt] of Object.entries(MODES)) {
   test(`${mode}: someone who isn't breathing gets CPR and an AED, and a choking person gets back blows first`, () => {
     const text = rule(prompt, "Someone is badly injured");
     expect(text).toMatch(/not responding and not breathing, or only gasping: start CPR and send someone for an AED/i);
-    expect(text).toMatch(/choking[^.]*: 5 back blows, then 5 abdominal thrusts \(chest thrusts for a baby under 1\), and repeat/i);
+    expect(text).toMatch(/choking[^.]*: 5 back blows, then 5 abdominal thrusts, and repeat\. Use chest thrusts instead of abdominal thrusts for a baby under 1, or for someone who is pregnant or too large to reach around/i);
   });
 
   test(`${mode}: when the air or a fire could hurt the helper too, everyone gets out before first aid`, () => {
     const text = rule(prompt, "Someone is badly injured");
-    expect(text).toMatch(/if gas, refrigerant, fire or carbon monoxide could still be a danger there[^.]*first aid waits until everyone is out\. Otherwise the first line must be: Call 911 now\./i);
+    expect(text).toMatch(/if there is a sign that gas, refrigerant, fire or carbon monoxide is still a danger there[^.]*first aid waits until everyone is out\. Otherwise the first line must be: Call 911 now\./i);
+  });
+
+  test(`${mode}: a collapse with no sign of gas gets 911 and CPR at once, and is told when to get out first`, () => {
+    const text = rule(prompt, "Someone is badly injured");
+    expect(text).toMatch(/no such sign mentioned: add that if they smell gas, hear hissing or an alarm, or anyone else feels ill, everyone gets out first\. Not responding and not breathing, or only gasping: start CPR/i);
   });
 
   test(`${mode}: no troubleshooting after any emergency first line`, () => {
