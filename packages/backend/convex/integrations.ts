@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { isAdminIdentity, requireAdmin } from "./admin";
+import { isAdminIdentity, requireAdmin } from "./adminIdentity";
 import { decryptSecret } from "./inference/crypto";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
 import { assertSafeFetchUrl } from "./inference/urlSafety";

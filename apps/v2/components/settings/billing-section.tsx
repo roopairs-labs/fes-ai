@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { useUser } from "@clerk/nextjs";
 import { IconArrowUpRight, IconLogin2 } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UpgradeDialog } from "@/components/pricing/upgrade-dialog";
+import { useCustomer } from "@/lib/billing";
 import { billingAnswer, UnconfirmedError } from "@/lib/billing-answer";
 import { useBillingState } from "@/lib/deployment-features";
 import { NO_PAID_PLANS } from "@/lib/free-tier";

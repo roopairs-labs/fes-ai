@@ -136,6 +136,16 @@ describe("an app's error", () => {
     expect(ours).toMatch(FAILURES["an HTTP 502"].advice);
   });
 
+  test("a call whose tool list fails says why too, and that it was never sent", async () => {
+    const app = connect({ list: FAILURES["an HTTP 502"].reply });
+    const [first, ...rest] = (await app.call()).split("\n");
+    expect(first).toBe("Couldn't read the list of tools from Work Orders, so the call was not made:");
+    const [block, ours] = split(rest.join("\n"));
+    expect(inside(block, "integration_data")).toContain(PAST_DATE);
+    expect(ours).toBe("Retry once the integration is reachable; no provider action was sent.");
+    expect(JSON.parse(app.chips[0] ?? "").error).toMatchObject({ reason: PAST_DATE, retry: { guidance: ours } });
+  });
+
   for (const [label, input] of Object.entries({
     "an app that isn't connected": { integration: "Other App" },
     "a tool the app doesn't have": { tool: "delete_order" },

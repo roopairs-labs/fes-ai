@@ -3,11 +3,11 @@
 import { useState } from "react";
 import { useUser } from "@clerk/nextjs";
 import { IconCoinFilled, IconLogin2 } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCustomer } from "@/lib/billing";
 import { useBillingState } from "@/lib/deployment-features";
 import { readExtraUsage } from "@/lib/extra-usage";
 import { NO_PAID_PLANS } from "@/lib/free-tier";
