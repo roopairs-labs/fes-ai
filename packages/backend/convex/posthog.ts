@@ -1,3 +1,5 @@
+import { readJsonCapped } from "./inference/urlSafety";
+
 // Server-side PostHog capture for the Convex runtime.
 //
 // We hit PostHog's HTTP capture API directly with `fetch` rather than reaching
@@ -74,7 +76,7 @@ export async function fetchFreeUserDailyCost(): Promise<number | null> {
       body: JSON.stringify({}),
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as { results?: unknown; result?: unknown };
+    const data = (await readJsonCapped(res)) as { results?: unknown; result?: unknown };
     // Prefer the conventional `results` block; fall back to the whole payload.
     return (
       firstFiniteNumber(data.results) ??

@@ -111,11 +111,13 @@ function Fade({
   );
 }
 
+/** A card has no button for an action that's left out. While Integrations is
+ *  off for someone, disconnecting is all they can do. */
 export type CardActions = {
-  connect: (item: IntegrationItem) => void;
+  connect?: (item: IntegrationItem) => void;
   /** Sign in again, finish a sign-in, or replace keys. */
-  reconnect: (item: IntegrationItem) => void;
-  setEnabled: (item: IntegrationItem, enabled: boolean) => void;
+  reconnect?: (item: IntegrationItem) => void;
+  setEnabled?: (item: IntegrationItem, enabled: boolean) => void;
   disconnect: (item: IntegrationItem, revoke: boolean) => void;
   dismiss: (reminder: Revocation) => void;
 };
@@ -131,6 +133,7 @@ export function IntegrationCard({
   actions: CardActions;
 }) {
   const { connection, logo, reminders, name } = item;
+  const { connect, reconnect } = actions;
   const account = connection?.account ?? "";
   const line = connectorStatusLine({
     name,
@@ -161,20 +164,20 @@ export function IntegrationCard({
 
       <div className="flex shrink-0 items-center gap-1 self-center">
         {connection === undefined && <Skeleton className="h-7 w-[84px] rounded-full" />}
-        {connection === null && (
+        {connection === null && connect && (
           <Button
             variant="secondary"
             size="sm"
             disabled={busy}
             aria-label={`Connect ${name}`}
-            onClick={() => actions.connect(item)}
+            onClick={() => connect(item)}
           >
             <IconPlug size={13} stroke={2} />
             Connect
           </Button>
         )}
-        {connection && owed && connection.signIn && (
-          <Button size="sm" disabled={busy} onClick={() => actions.reconnect(item)}>
+        {connection && owed && connection.signIn && reconnect && (
+          <Button size="sm" disabled={busy} onClick={() => reconnect(item)}>
             {connection.signIn === "keys" ? (
               <IconKey size={13} stroke={2} />
             ) : (
@@ -234,7 +237,9 @@ function ConnectionMenu({
   actions: CardActions;
 }) {
   const { status, signIn } = connection;
-  const canPause = status === "connected" || status === "paused";
+  const { disconnect } = actions;
+  const setEnabled = status === "connected" || status === "paused" ? actions.setEnabled : undefined;
+  const signInAgain = signIn && !owed ? actions.reconnect : undefined;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -244,25 +249,25 @@ function ConnectionMenu({
         <IconDots size={16} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={4} className="w-60 p-1">
-        {canPause && (
-          <DropdownMenuItem onClick={() => actions.setEnabled(item, status === "paused")}>
+        {setEnabled && (
+          <DropdownMenuItem onClick={() => setEnabled(item, status === "paused")}>
             {status === "paused" ? <IconPlayerPlay size={15} /> : <IconPlayerPause size={15} />}
             {status === "paused" ? "Resume" : "Pause"}
           </DropdownMenuItem>
         )}
-        {signIn && !owed && (
-          <DropdownMenuItem onClick={() => actions.reconnect(item)}>
+        {signInAgain && (
+          <DropdownMenuItem onClick={() => signInAgain(item)}>
             {signIn === "keys" ? <IconKey size={15} /> : <IconPlugConnected size={15} />}
             {signIn === "keys" ? "Replace keys" : "Sign in again"}
           </DropdownMenuItem>
         )}
-        {(canPause || (signIn && !owed)) && <DropdownMenuSeparator />}
-        <DropdownMenuItem variant="destructive" onClick={() => actions.disconnect(item, false)}>
+        {(setEnabled || signInAgain) && <DropdownMenuSeparator />}
+        <DropdownMenuItem variant="destructive" onClick={() => disconnect(item, false)}>
           <IconPlugConnectedX size={15} />
           Disconnect
         </DropdownMenuItem>
         {offersRevoke(connection) && (
-          <DropdownMenuItem variant="destructive" onClick={() => actions.disconnect(item, true)}>
+          <DropdownMenuItem variant="destructive" onClick={() => disconnect(item, true)}>
             <IconShieldX size={15} />
             Disconnect and revoke access
           </DropdownMenuItem>

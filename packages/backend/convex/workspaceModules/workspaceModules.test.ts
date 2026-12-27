@@ -16,7 +16,7 @@ const who = (subject: string) => ({
   emailVerified: true,
 });
 
-const FULL = { agents: true, orders: true, requests: true };
+const FULL = { integrations: true, agents: true, orders: true, requests: true };
 
 type T = ReturnType<typeof convexTest>;
 type Client = ReturnType<T["withIdentity"]>;
@@ -312,7 +312,7 @@ describe("workspace module access", () => {
     expect(await code(as("admin").mutation(api.workspaceModules.setMember, setArgs(s, "admin", "admin", "orders", false))))
       .toBe("FULL_ACCESS_ROLE");
     await expect(as("owner").mutation(api.workspaceModules.setMember, setArgs(s, "owner", "admin", "orders", false)))
-      .rejects.toThrow("Owners and admins always have Agents, Orders and Service requests.");
+      .rejects.toThrow("Owners and admins always have Integrations, Agents, Orders and Service requests.");
     expect(await as("owner").query(api.workspaceModules.member, { membershipId: s.seats.admin })).toMatchObject({
       workspaceId: s.acme,
       userId: "owner",

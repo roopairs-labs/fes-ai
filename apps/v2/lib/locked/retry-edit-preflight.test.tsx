@@ -72,7 +72,7 @@ const snapshot = (messages: ChatMessage[]) => ({ messages, revision: 4 });
 beforeAll(async () => {
   active = true;
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  holdKey(threadId, key);
+  holdKey(threadId, key, "lock-1");
   renderToStaticMarkup(
     <Capture
       onActions={(value) => {

@@ -23,3 +23,31 @@ test("an incognito chat is still there after its code was missing once", async (
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText(question)).toBeVisible();
 });
+
+test("a chat started right after going incognito stays", async ({ browserName, page, setReply, signIn }) => {
+  const first = `Which gasket fits a True T-49F? Asked in ${browserName}.`;
+  const second = `How do I fit it? Asked in ${browserName}.`;
+  await setReply({ to: first, steps: [{ text: "Part 810803 fits it." }] });
+  await setReply({ to: second, steps: [{ text: "Press it into the groove, corners first." }] });
+  await signIn();
+  // On a busy machine, the answer to which chats are open can come late.
+  await page.addInitScript(() => {
+    const { query } = LockManager.prototype;
+    LockManager.prototype.query = async function () {
+      const answer = await query.call(this);
+      await new Promise((done) => setTimeout(done, 500));
+      return answer;
+    };
+  });
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Go incognito" }).click();
+  const messageBox = page.getByPlaceholder("Ask incognito");
+  await messageBox.fill(first);
+  await messageBox.press("Enter");
+  await expect(page.getByText("Part 810803 fits it.")).toBeVisible();
+
+  await messageBox.fill(second);
+  await messageBox.press("Enter");
+  await expect(page.getByText("Press it into the groove, corners first.")).toBeVisible();
+});

@@ -27,6 +27,8 @@ export type AccessMe = {
     role: TeamRole;
     email: string;
   };
+  /** Their latest access request: "pending", "denied", "invited" (approved, with
+   *  an invite to join), "invite_ended" (that invite no longer works) or "approved". */
   pendingRequest: null | { status: string; createdAt: number };
   /** Their confirmed address, or null until Clerk's webhook has confirmed one.
    *  An older backend sends neither this nor the invites. */
@@ -163,6 +165,7 @@ export type InviteState =
   | "wrong_email"
   | "other_workspace"
   | "seat_taken"
+  | "other_account"
   | "expired"
   | "used"
   | "revoked"
@@ -175,6 +178,7 @@ const ACCEPT_ERROR_STATES: Record<string, InviteState> = {
   INVITE_EMAIL_MISMATCH: "wrong_email",
   ALREADY_IN_WORKSPACE: "other_workspace",
   EMAIL_SEAT_TAKEN: "seat_taken",
+  INVITE_OTHER_ACCOUNT: "other_account",
   INVITE_USED: "used",
   INVITE_REVOKED: "revoked",
   INVITE_REPLACED: "replaced",
@@ -278,6 +282,11 @@ const INVITE_FACES: Record<InviteFaceState, InviteFace> = {
     title: "This email already has a seat",
     body: "Another account with your email is in this workspace. Switch to it, or ask an admin to remove it and try again.",
     action: "switch_account",
+  },
+  other_account: {
+    title: "This invite is for another account",
+    body: "It was sent to a different FES AI account with this email. Open FES AI to ask for access yourself.",
+    action: "home",
   },
   sign_out_failed: {
     title: "Couldn't sign you out",

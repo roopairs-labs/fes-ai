@@ -98,7 +98,11 @@ describe("request access form", () => {
 
   test("a denied request does not promise pending review", () => {
     const out = text(renderToStaticMarkup(
-      <RequestAccessScreen me={me({ pendingRequest: { status: "denied", createdAt: 1 } })} onSubmit={async () => {}} />,
+      <RequestAccessScreen
+        me={me({ pendingRequest: { status: "denied", createdAt: 1 } })}
+        onSubmit={async () => {}}
+        onAskAgain={async () => {}}
+      />,
     ));
     expect(out).toContain("Your request wasn't approved");
     expect(out).not.toContain(PENDING_COPY);
@@ -107,7 +111,11 @@ describe("request access form", () => {
   test("a pending request shows the thanks line, not the form", () => {
     const out = text(
       renderToStaticMarkup(
-        <RequestAccessScreen me={me({ pendingRequest: { status: "pending", createdAt: 1 } })} onSubmit={async () => {}} />,
+        <RequestAccessScreen
+          me={me({ pendingRequest: { status: "pending", createdAt: 1 } })}
+          onSubmit={async () => {}}
+          onAskAgain={async () => {}}
+        />,
       ),
     );
     expect(out).toContain(PENDING_COPY);

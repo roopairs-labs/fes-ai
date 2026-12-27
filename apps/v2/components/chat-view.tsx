@@ -36,9 +36,11 @@ import { isStarter } from "@/lib/fes-starters";
 import { claimSharedText } from "@/lib/share-target";
 import {
   latchIncognitoThread,
+  sweepsDone,
   useIncognitoActions,
   useIncognitoState,
 } from "@/lib/incognito";
+import { errorText } from "@/lib/integrations-data";
 import {
   forgetKey,
   keySessionOf,
@@ -559,11 +561,7 @@ export function ChatView({
         });
       } catch (error) {
         /* Nothing was cleared, so the text is still in the box. */
-        showToast(
-          error instanceof Error
-            ? error.message
-            : "That message didn't send. Try again?",
-        );
+        showToast(errorText(error, "That message didn't send. Try again?"));
         throw error;
       }
       /* Cleared only if it is still this unlock and nothing was typed since
@@ -576,6 +574,7 @@ export function ChatView({
        a slow send must not wipe what the user typed since, or a locked
        chat's draft they moved to. */
     try {
+      if (incognito.enabled && !threadId) await sweepsDone();
       const targetThreadId = await actions.send({
         threadId: threadId ?? undefined,
         text,

@@ -8,6 +8,7 @@ import { identifyCustomer } from "../autumn";
 import schema from "../schema";
 import { accessMode } from "./guard";
 import { hashInviteToken, newInviteToken } from "./invites";
+import { takeOffer } from "./invites.fixtures";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 
@@ -381,6 +382,8 @@ describe("access requests", () => {
       decision: "approve",
       placement: { kind: "new_workspace", name: "Elsewhere Mechanical" },
     });
+    expect(await code(asStranger.query(api.threads.listForCurrentUser, {}))).toBe("NOT_A_MEMBER");
+    await takeOffer(t, "zed");
     expect(await asStranger.query(api.threads.listForCurrentUser, {})).toEqual([]);
     expect((await asStranger.query(api.membership.access.me, {})).member).toMatchObject({
       workspaceName: "Elsewhere Mechanical",
@@ -423,6 +426,7 @@ describe("access requests", () => {
       decision: "approve",
       placement: { kind: "existing_workspace", workspaceId, role: "member" },
     });
+    await takeOffer(t, "dee");
     expect((await t.withIdentity(dee).query(api.membership.access.me, {})).member).toMatchObject({ workspaceId, role: "member" });
     await t.withIdentity(DAVID).mutation(api.membership.access.decideRequest, { requestId: evesId, decision: "deny" });
     expect(await code(t.withIdentity(eve).query(api.threads.listForCurrentUser, {}))).toBe("NOT_A_MEMBER");

@@ -27,6 +27,7 @@ import { closeOAuthFlows } from "./mcpOAuthFlow";
 import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, isStillAllowed, mutation, query } from "./membership/guard";
 import { removeRowWithProviderCleanup } from "./connectors/rows";
+import { refuseWhenTurnedOff } from "./workspaceModules";
 
 // Caps so a user can't bloat a single row. Headers are small pairs (e.g.
 // `Authorization: Bearer …`), so 10 is plenty.
@@ -321,6 +322,7 @@ export const addServer = mutation({
     { name, url, authMode, headers },
   ): Promise<Id<"mcpServers">> => {
     const userId = await requireUserId(ctx);
+    await refuseWhenTurnedOff(ctx, userId, "integrations");
     const existing = await ctx.db
       .query("mcpServers")
       .withIndex("by_user", (q) => q.eq("userId", userId))
@@ -358,6 +360,7 @@ export const updateServer = mutation({
   },
   handler: async (ctx, { id, name, url, headers }) => {
     const userId = await requireUserId(ctx);
+    await refuseWhenTurnedOff(ctx, userId, "integrations");
     const row = await ctx.db.get(id);
     if (!row || row.userId !== userId) throw new ConvexError(SERVER_GONE_MESSAGE);
     if (row.composio !== undefined && (url !== undefined || headers !== undefined)) {
@@ -427,6 +430,7 @@ export const setServerEnabled = mutation({
   args: { id: v.id("mcpServers"), enabled: v.boolean() },
   handler: async (ctx, { id, enabled }) => {
     const userId = await requireUserId(ctx);
+    if (enabled) await refuseWhenTurnedOff(ctx, userId, "integrations");
     const row = await ctx.db.get(id);
     if (!row || row.userId !== userId) throw new ConvexError(SERVER_GONE_MESSAGE);
     await ctx.db.patch(id, { enabled, updatedAt: Date.now() });
@@ -614,6 +618,7 @@ export const testConnection = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
     const customerId = identity.subject;
+    await refuseWhenTurnedOff(ctx, customerId, "integrations");
 
     const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
     if (autumnSecretKey) {

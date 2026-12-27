@@ -83,7 +83,8 @@ export function AttachMenu({
   integrations: MentionTarget[];
   onMention: (name: string) => void;
   onFiles: (files: FileList) => void;
-  /** Absent where dictation can't run (no recorder, or signed out). */
+  /** Absent where dictation isn't offered (no recorder, signed out, or a
+   *  locked chat). */
   onVoice?: () => void;
 }) {
   const skills = useMentionableSkills();
@@ -93,7 +94,11 @@ export function AttachMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label="Attach files, dictate, or mention an integration"
+        aria-label={
+          onVoice
+            ? "Attach files, dictate, or mention an integration"
+            : "Attach files or mention an integration"
+        }
         className="raised group flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-muted-foreground transition-[background-color,color,scale] duration-150 hover:text-foreground data-popup-open:text-foreground active:scale-95"
       >
         <IconPlus

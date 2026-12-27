@@ -16,12 +16,17 @@ export const orders = defineArea({
   files: ["procurement"],
 
   async seed(ctx, { tag, workspaceId, me }) {
-    const add = (status: Doc<"purchaseOrders">["status"], orderNumber?: string) =>
+    const add = (
+      status: Doc<"purchaseOrders">["status"], orderNumber?: string, requestKey = `po_${status}_${tag}`,
+    ) =>
       ctx.db.insert("purchaseOrders", {
-        ...DETAILS, workspaceId, requestKey: `po_${status}_${tag}`, requestedBy: me.userId, requesterName: me.name,
+        ...DETAILS, workspaceId, requestKey, requestedBy: me.userId, requesterName: me.name,
         buyerId: me.userId, status, orderNumber, history: [{ at: NOW, by: me.name, status }],
       });
+    const chatKey = `chat_${Buffer.from(tag).toString("hex").padEnd(64, "0")}`;
+    await add("declined", undefined, chatKey);
     return {
+      chatKey,
       orderKey: `po_requested_${tag}`,
       requested: await add("requested"),
       approved: await add("approved"),
@@ -45,6 +50,9 @@ export const orders = defineArea({
     on.query(api.procurement.orderById, (side) => ({ workspaceId: side.workspaceId, id: side.approved })),
     on.query(api.procurement.manualReceipt, (side) => ({
       workspaceId: side.workspaceId, expectedActorUserId: side.me.userId, requestKey: side.orderKey,
+    })),
+    on.query(api.procurement.chatReceipt, (side) => ({
+      workspaceId: side.workspaceId, expectedActorUserId: side.me.userId, requestKey: side.chatKey,
     })),
     on.mutation(
       api.procurement.request,

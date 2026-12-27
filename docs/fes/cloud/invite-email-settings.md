@@ -1,6 +1,6 @@
 # Invite emails: what turns them on
 
-Workspace invites can be emailed. Production sends none until every setting below is in place. Until then an invite still works, and its link is copied and passed on by hand.
+Workspace invites can be emailed, and so can the ones people get when our staff approve their request for access. Production sends none until every setting below is in place. Until then an invite still works, and its link is copied and passed on by hand.
 
 This lists names and places only, never values. Turning it on needs access to the Resend account and to Convex production.
 
@@ -13,7 +13,7 @@ Open Settings > Members on the live site as an owner or admin. Go on once people
 1. **Verify the sending domain**, or a subdomain just for this kind of email.
 2. **Leave click tracking off for that domain.** It's off by default. Tracking rewrites every link to pass through a tracking address, so that address would see working invite links.
 3. **Make a key with `sending_access`.** It can send email and nothing else.
-4. **Keep the Resend team small.** Everyone on it can open a sent email and read it, working invite link included.
+4. **Keep the Resend team small.** Everyone on it can open a sent email and read it, working invite link included. A new person who opens that link isn't asked for a code, so someone else could make their account with it.
 5. **Check the plan.** The free plan sends 100 emails a day for the whole account. We allow each workspace 100 invite emails in 24 hours, so one busy workspace could use all of it. Resend refuses the rest, and those invites are marked as not sent.
 
 ## On Convex production

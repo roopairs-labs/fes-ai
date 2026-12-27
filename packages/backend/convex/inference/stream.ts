@@ -166,8 +166,8 @@ import {
   decideToolStep,
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
-import { fireReply } from "./fireGuard";
-import { createPlainDashes } from "./plainDashes";
+import { createFireGuard, fireReply } from "./fireGuard";
+import { createPlainDashes, withPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
   fetchSupermemoryPromptContext,
@@ -884,6 +884,23 @@ export async function runAssistantTurn(
       };
 
       let plainDashes = createPlainDashes();
+      // One of each for the whole turn: a sentence can start before a tool
+      // call and end after it (inference/fireGuard.ts).
+      const replyGuard = createFireGuard(requestInfo.said);
+      const thoughtGuard = createFireGuard(requestInfo.said, { silent: true });
+      const showText = async (visible: string) => {
+        if (!visible) return;
+        if (text.length === 0) {
+          await runMutation(internal.inference.setAssistantStatus, {
+            ...attempt,
+            status: "streaming",
+          });
+        }
+        text += visible;
+        await append(visible);
+      };
+      /** Shows what the guard still holds, when no more text comes for now. */
+      const showWaitingText = () => showText(replyGuard.end());
       const appendVisibleText = async (delta: string) => {
         if (!delta) return;
         if (!firstTextDeltaSeen) {
@@ -891,15 +908,7 @@ export async function runAssistantTurn(
           timings.mark("firstTextDelta");
         }
         await endReasoning();
-        if (text.length === 0) {
-          await runMutation(internal.inference.setAssistantStatus, {
-            ...attempt,
-            status: "streaming",
-          });
-        }
-        const visible = plainDashes(delta);
-        text += visible;
-        await append(visible);
+        await showText(replyGuard.push(plainDashes(delta)));
       };
 
       // Reasoning is streamed as its own block (before/between text). We open a
@@ -926,6 +935,7 @@ export async function runAssistantTurn(
       const endReasoning = async () => {
         if (!reasoningActive) return;
         reasoningActive = false;
+        reasoningText += thoughtGuard.end();
         await runMutation(internal.inference.finalizeLastPendingThought, {
           ...attempt,
           durationMs: Date.now() - reasoningStart,
@@ -1343,13 +1353,18 @@ export async function runAssistantTurn(
       const docStreams = new Map<string, DocStream>();
       const finishedDocCreates = new Map<string, Id<"documents">>();
 
+      /** A code file is kept as written. In the rest no em dash is ever shown. */
+      const shownDoc = ({ format, title, content }: DocStream) => ({
+        title: withPlainDashes(title),
+        content: format === "code" ? content : withPlainDashes(content),
+      });
+
       const flushDocStream = async (s: DocStream) => {
         if (!s.documentId) return; // row not inserted yet; finalize writes it
         s.lastFlush = Date.now();
         await runMutation(internal.documents.patchStreamingContent, {
           documentId: s.documentId,
-          title: s.title,
-          content: s.content,
+          ...shownDoc(s),
           ...(s.format === "code"
             ? { fileName: s.fileName, language: s.language }
             : {}),
@@ -1529,10 +1544,11 @@ export async function runAssistantTurn(
         // A row the insert refused (access ended) has nothing to settle.
         const documentId = await openStream.ready.catch(() => null);
         if (!documentId) return;
+        const { title, content } = shownDoc(openStream);
         await runMutation(internal.documents.finalizeDocument, {
           documentId,
-          title: openStream.title || "Untitled",
-          content: openStream.content,
+          title: title || "Untitled",
+          content,
           format: openStream.format,
           ...(openStream.format === "code"
             ? {
@@ -1542,13 +1558,13 @@ export async function runAssistantTurn(
             : {}),
         });
         finishedDocCreates.set(toolCallId, documentId);
-        if (openStream.content.trim()) {
+        if (content.trim()) {
           await runMutation(internal.inference.finalizeLastPendingDocument, {
             ...attempt,
             contentOffset: text.length,
             op: "create",
             documentId,
-            title: openStream.title || "Untitled",
+            title: title || "Untitled",
             ok: true,
           });
         } else {
@@ -2450,6 +2466,7 @@ export async function runAssistantTurn(
         hasLocation:
           ctxLatitude !== undefined || Boolean(ctxTimeZone),
         memoryContext,
+        integrationsOff: requestInfo.integrationsOff,
         mcpIntegrations:
           mcpIntegrations.length > 0 ? mcpIntegrations : undefined,
         mcpMentionedIntegrations:
@@ -2709,25 +2726,31 @@ export async function runAssistantTurn(
               // mismatch back for a retry instead of shipping an empty chart.
               readBinding: readIntegrationSource,
             }),
-            // The integration store's shop window. Always on: the model
+            // The integration store's shop window. On unless a workspace
+            // admin turned Integrations off: the model
             // searches listings when the user needs an app that isn't
             // connected, and matches render as inline install cards. The
             // install flow itself carries the auth + paid gates, so free
             // users still get the discovery (and the upgrade path).
-            suggestIntegrations: createSuggestIntegrationsTool({
-              search: (query) =>
-                ctx.runQuery(internal.integrationStore.searchForSuggestion, {
-                  userId: customerId,
-                  query,
+            ...(requestInfo.integrationsOff
+              ? {}
+              : {
+                  suggestIntegrations: createSuggestIntegrationsTool({
+                    search: (query) =>
+                      ctx.runQuery(internal.integrationStore.searchForSuggestion, {
+                        userId: customerId,
+                        query,
+                      }),
+                    onResult: persistIntegrationSuggestion,
+                  }),
                 }),
-              onResult: persistIntegrationSuggestion,
-            }),
             // The clarifying-question form. Always on: when a decision
             // genuinely needs the user's call, the model raises an
             // interactive form (choices, short text, or a file request)
             // that the composer morphs into; answers come back as the next
             // user message.
             [ASK_QUESTION_TOOL_NAME]: createAskUserQuestionTool({
+              said: requestInfo.said,
               onResult: persistAskQuestion,
             }),
             // The user's own archives. Always on: with memory active the
@@ -3010,11 +3033,6 @@ export async function runAssistantTurn(
             toolCallCount = decision.totalToolCalls;
             // Once a question form is up, the turn must end so the user can
             // answer it — cut tools and have the model sign off in a line.
-            const askedThisTurn = steps.some((step) =>
-              step.toolCalls.some(
-                (call) => call?.toolName === ASK_QUESTION_TOOL_NAME,
-              ),
-            );
             // Same for an approval card: the user has to answer it first.
             if (approvalRequested) {
               return {
@@ -3024,7 +3042,9 @@ export async function runAssistantTurn(
                 system: `${systemPrompt}\n\n${APPROVAL_WRAPUP_INSTRUCTION}`,
               };
             }
-            if (askedThisTurn) {
+            // Only a form that is really up: after one that couldn't be shown
+            // the model asks in text.
+            if (askedUserQuestion) {
               return {
                 ...replay,
                 activeTools: [] as never[],
@@ -3095,8 +3115,10 @@ export async function runAssistantTurn(
               // the only place the per-step cost is ever visible.
               meter.recordStep(part);
               cutShort = endedCutShort(part);
-              if (!protectStepText) break;
-              await appendVisibleText(stepOutput.finish(part.finishReason));
+              if (protectStepText) {
+                await appendVisibleText(stepOutput.finish(part.finishReason));
+              }
+              await showWaitingText();
               break;
             }
             // When the thinking toggle is off, drop reasoning parts entirely:
@@ -3109,7 +3131,7 @@ export async function runAssistantTurn(
             case "reasoning-delta":
               if (!requestInfo.thinking) break;
               if (!reasoningActive) await startReasoning();
-              reasoningText += part.text;
+              reasoningText += thoughtGuard.push(part.text);
               break;
             case "reasoning-end":
               if (!requestInfo.thinking) break;
@@ -3121,6 +3143,7 @@ export async function runAssistantTurn(
               // reasoning and, only for tools that have a visible indicator,
               // show it immediately so it doesn't flicker off mid-call.
               await endReasoning();
+              await showWaitingText();
               // createDocument streams its body in as the tool-call input. Open
               // the row up front (empty, "streaming") so the inline card + panel
               // can latch on and watch it fill in; the tool-input-delta case
@@ -3430,6 +3453,7 @@ export async function runAssistantTurn(
             }
             case "tool-call": {
               stepOutput.markToolCall();
+              await showWaitingText();
               // Some providers deliver a createDocument call complete, without
               // ever emitting tool-input-start/delta. Open the row + pending
               // phase here so its progress bar still shows while execute writes
@@ -3593,6 +3617,8 @@ export async function runAssistantTurn(
         // reasoning-only step); finalize it so it doesn't stay pending.
         timings.mark("providerDone");
         await endReasoning();
+        // A stopped reply keeps only what was on screen.
+        if (!stopped) await showWaitingText();
 
         // An empty reply is repaired with one or two more model requests.
         // Re-read access first; a denial ends the turn here as a stop.
@@ -3776,6 +3802,7 @@ export async function runAssistantTurn(
             }),
           );
           await appendVisibleText(repair.text);
+          await showWaitingText();
         }
 
         // Someone who asked for a product gets the stores, even from a model

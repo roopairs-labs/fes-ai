@@ -10,6 +10,7 @@ import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/a
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { ALL_MODULES } from "@/lib/module-preferences";
 import { WorkspaceModulesContext } from "@/lib/workspace-modules";
 
 /* Some test files replace convex/react's hooks for the rest of the run, in
@@ -110,7 +111,7 @@ function openPage() {
         <AppRouterContext.Provider value={{} as AppRouterInstance}>
           <PathnameContext.Provider value="/requests">
             <WorkspaceModulesContext.Provider
-              value={{ kind: "ready", userId: "u1", workspaceId: "w1", role: "member", agents: true, orders: false, requests: true }}
+              value={{ kind: "ready", userId: "u1", workspaceId: "w1", role: "member", ...ALL_MODULES, orders: false }}
             >
               <RequestsView />
             </WorkspaceModulesContext.Provider>

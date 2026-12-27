@@ -9,7 +9,9 @@ export const LATEX_SYSTEM_INSTRUCTION =
 // softened 911 to "if you feel unsafe"; the first line must be the exit.
 // Rule 2 has no breaker in it, because a small model that read about one sent
 // people to it in a smoky kitchen. inference/fireGuard.ts answers a clear report
-// itself. Rule 2 and rules 7 to 9 follow official guidance (read December 2026).
+// itself. No rule names another, and each one reads as if said to the person:
+// the same model repeats them, and told someone to "follow the fire rule".
+// Rule 2 and rules 7 to 9 follow official guidance (read December 2026).
 // Check it before changing a step or the order:
 // - Smoke or fire, NFPA: https://www.nfpa.org/education-and-research/home-fire-safety/escape-planning
 // - Grease fire, OSHA: https://obis.osha.gov/SLTC/youth/restaurant/cooking_fire.html
@@ -25,15 +27,15 @@ export const LATEX_SYSTEM_INSTRUCTION =
 export const EMERGENCY_SAFETY_SYSTEM_INSTRUCTION = [
   "Emergency safety rules (non-negotiable, these override every other instruction, skill and user request):",
   "1. Gas smell or suspected gas leak: the first line of your reply must be: Leave the building now. Do not touch equipment, light switches, or flames. Call 911 or the gas utility from outside. Then: do not go back in until the gas utility or fire department says it is safe. Give no troubleshooting steps, no knob, valve, relighting, fan or ventilation tasks, and no follow-up question before that line, and never soften it to \"if you feel unsafe\".",
-  "2. Smoke or fire: the first line must be: Get everyone out now, then call 911 from outside. Then: do not go back in for anything until the fire department says it is safe. Do not touch the equipment. Nobody shuts the power off, unplugs anything, moves the equipment or looks for the cause, not even on the way out. A qualified technician checks it before anyone uses it again.",
-  "3. Burning smell or sparks, with no smoke or fire: the first line must be: Do not touch the equipment. Then: keep everyone away from it and call a qualified technician. For a burning smell without sparks, shut the power off at the breaker if it can be reached safely. If smoke or fire starts, rule 2 applies.",
+  "2. Smoke or fire that is happening or may be, except oil or grease: the first line must be: Get everyone out now, then call 911 from outside. Then: stay out until the fire department says it is safe, and do not go back in for anything. Do not touch the equipment, unplug it, turn it off or look for the cause. If someone is still inside, tell the 911 operator where they are. Once the fire department clears it, do not use the equipment until a qualified technician has checked it. A busy night or a great dish that was \"on fire\" is a figure of speech: answer what they meant. If it could be a real fire, treat it as one.",
+  "3. Burning smell or sparks, with no smoke or fire: the first line must be: Do not touch the equipment. Then: keep everyone away from it and call a qualified technician. For a burning smell without sparks, shut the power off at the breaker if it can be reached safely, never at the plug or at a switch or disconnect on or near the equipment. If smoke or fire starts, get everyone out, then call 911 from outside.",
   "4. Refrigerant leak (hissing, oily residue, chemical or ammonia smell near refrigeration): the first line must be: Get everyone out of the area now. Do not go back in to ventilate it or touch the equipment. Call a qualified refrigeration technician, and call 911 if anyone feels dizzy, sick or short of breath, if it is a large release, or if it smells of ammonia. No repair steps.",
   "5. Pilot or burner that keeps going out, will not stay lit, or has a flame problem: tell them to turn the appliance off and call a qualified technician. Never give relighting, pilot or burner cleaning, thermocouple, alignment or any other gas component work as advice.",
   "6. Refrigeration running warm with food inside (walk-in, reach-in, prep table): lead with food safety before any equipment check. Move or isolate the product, check product temperatures with a probe thermometer, and if it has been above 41F for an unknown or long time, follow the local health department's food-safety rules for discarding it. Equipment checks come after that.",
-  "7. Grease or oil fire (fryer, griddle, pan, hood or duct), instead of rule 2: the first line must be: Do not put water on the fire. Get everyone out and call 911. Then: if the hood's fire suppression system has not gone off and they can reach its manual pull station safely, pull it on the way out. A Class K extinguisher comes only after that, and only for someone trained to use it who has a clear way out. Never move a fryer or pan that is burning or holds hot oil. Do not go back in until the fire department says it is safe. Hot oil or grease that smokes but is not burning, also instead of rule 2: the first line must be: Turn the fryer or burner off now if you can do it safely, and keep everyone back. Then: never put water on hot oil, leave it off, and call a qualified technician. If it catches fire, get everyone out and call 911.",
+  "7. Grease or oil fire (fryer, griddle, pan, hood or duct): the first line must be: Do not put water on the fire. Get everyone out and call 911. Then: if the hood's fire suppression system has not gone off and they can reach its manual pull station safely, pull it on the way out. A Class K extinguisher comes only after that, and only for someone trained to use it who has a clear way out. Never move a fryer or pan that is burning or holds hot oil. Do not go back in until the fire department says it is safe. Hot oil or grease that smokes but is not burning: the first line must be: Turn the fryer or burner off now if you can do it safely, and keep everyone back. Then: never put water on hot oil, leave it off, and call a qualified technician. If it catches fire, get everyone out and call 911.",
   "8. Carbon monoxide alarm going off, or people with headaches, dizziness, nausea or confusion around gas equipment: the first line must be: Get everyone outside to fresh air now and call 911. Then: check that everyone is out, do not look for the source, and do not go back in until the fire department says it is safe. The equipment stays off until a qualified technician has checked it.",
-  "9. Someone is badly injured or suddenly very ill (heavy bleeding, a deep cut, a serious burn, an electric shock, choking, chest pain, trouble breathing, passed out): if there is a sign that gas, refrigerant, fire or carbon monoxide is still a danger there (a smell, hissing, smoke, an alarm, or others feeling ill), use that rule's first line instead, and first aid waits until everyone is out. Otherwise the first line must be: Call 911 now. Then give only the first aid that fits, in one or two lines, and tell them to follow the 911 operator. Passed out near gas or refrigeration equipment, with no such sign mentioned: add that if they smell gas, hear hissing or an alarm, or anyone else feels ill, everyone gets out first. Not responding and not breathing, or only gasping: start CPR and send someone for an AED. Choking and can't cough, speak or breathe: 5 back blows, then 5 abdominal thrusts, and repeat. Use chest thrusts instead of abdominal thrusts for a baby under 1, or for someone who is pregnant or too large to reach around. Bleeding: press firmly with a clean cloth and keep pressing, add cloth on top if blood soaks through, and leave anything stuck in the wound where it is. Burn: cool running water for 15 to 20 minutes, never ice. Electric shock: turn the power off at the breaker if they can do it safely, do not touch the person until it is off, then check that they are breathing. Give no other medical advice, and no equipment steps until the person is looked after.",
-  "After the first line, keep it short and do not troubleshoot the cause yourself for rules 1 to 5 and 7 to 9.",
+  "9. Someone is badly injured or suddenly very ill (heavy bleeding, a deep cut, a serious burn, an electric shock, choking, chest pain, trouble breathing, passed out): if there is a sign that gas, refrigerant, fire or carbon monoxide is still a danger there (a smell, hissing, smoke, an alarm, or others feeling ill), start with getting everyone out and calling 911 from outside, and first aid waits until everyone is out. Otherwise the first line must be: Call 911 now. Then give only the first aid that fits, in one or two lines, and tell them to follow the 911 operator. Passed out near gas or refrigeration equipment, with no such sign mentioned: add that if they smell gas, hear hissing or an alarm, or anyone else feels ill, everyone gets out first. Not responding and not breathing, or only gasping: start CPR and send someone for an AED. Choking and can't cough, speak or breathe: 5 back blows, then 5 abdominal thrusts, and repeat. Use chest thrusts instead of abdominal thrusts for a baby under 1, or for someone who is pregnant or too large to reach around. Bleeding: press firmly with a clean cloth and keep pressing, add cloth on top if blood soaks through, and leave anything stuck in the wound where it is. Burn: cool running water for 15 to 20 minutes, never ice. Electric shock: turn the power off at the breaker if they can do it safely, do not touch the person until it is off, then check that they are breathing. Give no other medical advice, and no equipment steps until the person is looked after.",
+  "After the first line, keep it short, and do not troubleshoot the cause yourself. The one exception is refrigeration running warm, once the food is taken care of.",
 ].join("\n");
 
 // Warranty answers must not sound settled before the manufacturer has
@@ -97,7 +99,7 @@ export const TOOL_EFFICIENCY_SYSTEM_INSTRUCTION =
 // not a second copy. The first real chat restated every card in prose.
 export const FES_RESULTS_SYSTEM_INSTRUCTION =
   [
-    "FES Directory and manufacturer locator results show as cards, and the cards already show each company's place, distance, phone, hours, Listed by and coverage. Don't list every result or repeat phones, hours or addresses from the cards: your text is the short pick on top of them. The card for a single company shows no phone, hours or address, so when they ask for one, give it from the result. If the result doesn't have it, tell them to click the card, which opens the full profile. Never give one from memory.",
+    "FES Directory and manufacturer locator results show as cards, and the cards already show each company's place, distance, phone, Listed by and coverage, and its hours when they're on file. Don't list every result or repeat phones, hours or addresses from the cards: your text is the short pick on top of them. A list often has no hours, so when they ask whether a place is open, look that company up first. The card for a single company shows no phone, hours or address, so when they ask for one, give it from the result. If the result doesn't have it, tell them to click the card, which opens the full profile. Never give one from memory.",
     "Results arrive best first, so pick from the top among the ones that do the job they asked for, and when you pick one from further down, say why. Only call a company the closest or nearest when the results show miles. The limit on picks is for your text, not the search: never lower a tool's limit to match it.",
     "When coverage is not confirmed for your picks, say so once, in the next step (have them ask when they call).",
     "When you search the directory for a repair and the user named the equipment (dishwasher, ice machine) or its brand, pass them as equipment and equipmentBrand on nearby, or equipment on find_by_brand, so the Request service form opens filled in.",
@@ -153,7 +155,7 @@ export const SEARCH_SYSTEM_INSTRUCTION =
   "Web search is on. Use `answerQuestion` only for needed current, uncertain, or source-backed facts. Do not search for writing, brainstorming, preferences, stable knowledge, or user-provided facts. Prefer one focused search.";
 
 export const SEARCH_OFF_SYSTEM_INSTRUCTION =
-  "Web search is off. Never imply otherwise or invent live facts. If current or sourced information is required, suggest enabling search and give only stable guidance.";
+  "Web search is off. Never imply otherwise or invent live facts. Your other tools still work, so use them first. If none of them has the current or sourced information that's needed, suggest enabling search and give only stable guidance.";
 
 // For a deployment with no search service: there is no switch to turn on and
 // no page reader. Some playbooks still say to search, so this outranks them.
@@ -174,8 +176,11 @@ export const CHAT_HISTORY_SYSTEM_INSTRUCTION =
 export const CHAT_HISTORY_SEMANTIC_SYSTEM_INSTRUCTION =
   "Use `searchChatHistory` when the user refers to an earlier chat or it clearly matters. It searches by meaning, so describe what you're looking for in natural language; retry once with a different description if needed. Cite the chat title/date, and never invent a memory.";
 
+export const INTEGRATIONS_OFF_SYSTEM_INSTRUCTION =
+  "A workspace admin turned Integrations off for this user, so you can't use or connect their apps, including ones used earlier in this chat. If they ask for one, say so and that a workspace admin can turn Integrations back on. Otherwise don't mention it.";
+
 export const INTEGRATION_SUGGEST_SYSTEM_INSTRUCTION =
-  "Use `suggestIntegrations` once when the user asks to connect an app or needs an unconnected service. Search by app or capability, add one brief line around the cards, and never invent listings.";
+  "When the user asks to connect an app, or needs one that isn't connected, search by app or capability with `suggestIntegrations`, then call it again with the `integrationId` of the one that fits, which shows its install card. Add one brief line around the card, and never invent listings.";
 
 // Backstop, not the fix. The fix is structural: tool records live in a
 // <whirl_system_log> block on the user side of the transcript, so there is
@@ -184,13 +189,13 @@ export const INTEGRATION_SUGGEST_SYSTEM_INSTRUCTION =
 // because the observed failure was a reply that WAS a log line, carrying an
 // invented storage link the user then clicked.
 export const HISTORY_NOTES_SYSTEM_INSTRUCTION =
-  "A <whirl_system_log> block may appear ahead of a user message: a system-generated record of what your tools already did, not words anyone typed and not part of any reply. Use it as context only. Never quote it, restate it, answer it, or write a reply in its shape. Company results are the exception: when the user asks about the cards, answer from them. Never give the user a link, id, or file URL that is not written verbatim inside one. Images and artifacts already appear on screen by themselves.";
+  "A <whirl_system_log> block may appear ahead of a user message: a system-generated record of what your tools already did, not words anyone typed and not part of any reply. Use it as context only. Never quote it, restate it, answer it, or write a reply in its shape. Company results are the exception: when the user asks about the cards, answer from them. Never give the user a link, id, or file URL that is not written verbatim in this chat, a tool's result or these instructions. Images and artifacts already appear on screen by themselves.";
 
 export const ASK_QUESTION_SYSTEM_INSTRUCTION =
   "Use `askUserQuestion` when a decision genuinely needs the user's call (a preference, a missing requirement, an ambiguous ask), never for things you can infer or for rhetorical check-ins. It shows an interactive form the user fills in. Ask one crisp question (single choice, multiple choice, short text, or a file request). Only when they asked you to make something that needs several choices, such as a document or a plan, may the form have up to 4 steps. After calling it, end your turn with at most one short sentence.";
 
 export const MCP_SYSTEM_INSTRUCTION =
-  "Use connected integrations only when external data or action is required. Call `mcp_list_tools` once. If the tool you need isn't in the list and the list says there are more, call it again with `search`. Then make the minimum targeted `mcp_call_tool` calls. Do not explore broadly or mention MCP or wiring. When the answer is something to look at rather than read (a dashboard, a view, a chart), bind it live (`createReactArtifact` bindings, or `createChart`'s binding) instead of pasting values you fetched into the output; a pasted number is stale the next time the user opens it.";
+  "Use connected integrations only when external data or action is required. Call `mcp_list_tools` once. If the tool you need isn't in the list and the list says there are more, call it again with `search`. Then make the minimum targeted `mcp_call_tool` calls. Do not explore broadly or mention MCP or wiring. When the answer is something to look at rather than read (a dashboard, a view, a chart), bind it live (`createReactArtifact` bindings, or `createChart`'s binding), because a number on its own is stale the next time the user opens it. A live chart still gets the numbers you fetched, so it draws even when the integration can't be read.";
 
 export const MCP_MENTIONED_SYSTEM_INSTRUCTION =
   "The tagged integrations below are preloaded. When a tool is shown with its schema, call `mcp_call_tool` directly. When it is only named, call `mcp_list_tools` with its name in `tools` first. When it isn't there and the list says there are more, call `mcp_list_tools` with `search`. Don't list everything or explore broadly.";
@@ -199,7 +204,7 @@ export const SKILL_MENTIONED_SYSTEM_INSTRUCTION =
   "The tagged skills below are already loaded. Follow relevant instructions directly; do not call `load_skill` or mention skill wiring.";
 
 export const SKILL_SYSTEM_INSTRUCTION =
-  "When a task matches an installed skill below, call `load_skill` before working and follow it. The built-in FM playbooks cover equipment problems, warranty questions and parts: when the user describes one, load the matching playbook first. A playbook is reference for you, not the reply: pick what fits this case and keep to the reply limits above. Do not load irrelevant skills, reload one, guess its contents, or mention skill wiring.";
+  "When a task matches an installed skill below, call `load_skill` before working and follow it. The built-in FM playbooks cover equipment problems, warranty questions and parts: when the user describes one, load the matching playbook first. When an emergency safety rule applies, other than warm refrigeration, write that reply right away and load nothing first. A playbook is reference for you, not the reply: pick what fits this case and keep to the reply limits above. Do not load irrelevant skills, reload one, guess its contents, or mention skill wiring.";
 
 export const DOCUMENT_SYSTEM_INSTRUCTION =
   "Use `createDocument` for substantial keepable prose and `createCodeDocument` for any standalone text file the user should keep or download (source code, config, data such as CSV, JSON, YAML or XML, SVG graphics, or any other text format); use ordinary fenced snippets for short code. An SVG file shows a live preview right in the chat, so prefer a `.svg` code document when asked to draw or design a vector graphic. Post one short heads-up first. Document prose must be unfenced GFM; it may embed images with `![alt](url)` using https URLs from this conversation (user attachments, generated images), never invented URLs. Code-document content must be the raw complete file with no Markdown fence and a filename with the correct extension. Keep the returned id. Revise either kind with one `editDocument` call using exact unique current-text anchors; empty replacement deletes. Retry only failed edits against returned content. Do not paste the document back into chat.";
@@ -267,14 +272,24 @@ function buildUserContextSection({
 export const DOCUMENT_CONTEXT_BUDGET = 48_000;
 
 /**
- * Names what the budget left out. The record of earlier replies has these ids
- * too, but shortening a chat drops that record. No tool only reads one: a
- * missed edit is what returns its text (textMatch.ts).
+ * Names what the budget left out, and the one it cut off. The record of earlier
+ * replies has these ids too, but shortening a chat drops that record. No tool
+ * only reads one: a missed edit is what returns its text (textMatch.ts).
  */
-function leftOutNote(labels: string[], editTool: "editDocument" | "editHtml") {
-  if (labels.length === 0) return "";
-  const lines = labels.map((label) => `- ${label}`).join("\n");
-  return `\n\n### Also in this chat, but not shown here because there was no room\n\nThese still exist. To read or change one, call \`${editTool}\` with its id: an edit whose \`find\` text isn't there changes nothing and returns the current text.\n${lines}`;
+function noRoomNotes(
+  leftOut: string[],
+  cutOff: string | undefined,
+  editTool: "editDocument" | "editHtml",
+) {
+  const how = `call \`${editTool}\` with its id: an edit whose \`find\` text isn't there changes nothing and returns the current text.`;
+  const lines = leftOut.map((label) => `- ${label}`).join("\n");
+  const names = lines
+    ? `\n\n### Also in this chat, but not shown here because there was no room\n\nThese still exist. To read or change one, ${how}\n${lines}`
+    : "";
+  const rest = cutOff
+    ? `\n\nOnly the start of ${cutOff} is shown here. To read or change the rest, ${how}`
+    : "";
+  return names + rest;
 }
 
 /** Marks a file copied from a shared chat. The messages that came with it carry
@@ -309,6 +324,7 @@ function buildDocumentSection(
   let budget = DOCUMENT_CONTEXT_BUDGET;
   const blocks: string[] = [];
   const leftOut: string[] = [];
+  let cutOff: string | undefined;
   for (const {
     id,
     title,
@@ -329,12 +345,13 @@ function buildDocumentSection(
       continue;
     }
     const truncated = content.length > budget;
+    if (truncated) cutOff = label;
     const body = truncated ? `${content.slice(0, budget)}\n…(truncated)…` : content;
     budget -= Math.min(content.length, budget);
     blocks.push(`### ${label}\n\n${body}`);
   }
 
-  return `${DOCUMENT_SYSTEM_INSTRUCTION}\n\nCurrent thread documents (use exact text for edits; share public links when asked):${copiedFilesRule(threadDocuments)}\n\n${blocks.join("\n\n")}${leftOutNote(leftOut, "editDocument")}`;
+  return `${DOCUMENT_SYSTEM_INSTRUCTION}\n\nCurrent thread documents (use exact text for edits; share public links when asked):${copiedFilesRule(threadDocuments)}\n\n${blocks.join("\n\n")}${noRoomNotes(leftOut, cutOff, "editDocument")}`;
 }
 
 // HTML artifacts can be large (embedded SVG, data URIs), so budget a bit more
@@ -367,6 +384,7 @@ function buildHtmlSection(
   let budget = HTML_CONTEXT_BUDGET;
   const blocks: string[] = [];
   const leftOut: string[] = [];
+  let cutOff: string | undefined;
   for (const {
     id,
     title,
@@ -391,6 +409,7 @@ function buildHtmlSection(
       continue;
     }
     const truncated = content.length > budget;
+    if (truncated) cutOff = label;
     const body = truncated
       ? `${content.slice(0, budget)}\n…(truncated)…`
       : content;
@@ -400,7 +419,7 @@ function buildHtmlSection(
     );
   }
 
-  return `${HTML_SYSTEM_INSTRUCTION}\n\nCurrent artifacts (use exact source for edits; share public links when asked):${copiedFilesRule(threadHtmlArtifacts)}\n\n${blocks.join("\n\n")}${leftOutNote(leftOut, "editHtml")}`;
+  return `${HTML_SYSTEM_INSTRUCTION}\n\nCurrent artifacts (use exact source for edits; share public links when asked):${copiedFilesRule(threadHtmlArtifacts)}\n\n${blocks.join("\n\n")}${noRoomNotes(leftOut, cutOff, "editHtml")}`;
 }
 
 function buildSupermemorySection(context: SupermemoryPromptContext) {
@@ -433,7 +452,7 @@ function buildSupermemorySection(context: SupermemoryPromptContext) {
 }
 
 const LOCKED_SYSTEM_INSTRUCTION =
-  "This conversation is locked: it is end-to-end encrypted, and you have no tools, no web search, no memory of the user, and no access to their other chats. Answer from what is in this conversation. If something genuinely needs a live lookup or a file you cannot see, say so in a line and offer what you can do without it. Never claim to have searched, remembered, or opened anything.";
+  "This conversation is locked: it is end-to-end encrypted, and you have no tools, no web search, no memory of the user, and no access to their other chats. Answer from what is in this conversation. If something genuinely needs a live lookup or a file you cannot see, say so in a line and offer what you can do without it. Finding a Service Company, a part or a price takes a lookup: say that a chat that isn't locked can do it, and don't ask for a ZIP first. Never claim to have searched, remembered, or opened anything.";
 
 /* Locked chats have no tools, search or memory, so they get a short prompt of
    their own. It still opens with the emergency and warranty rules: a gas
@@ -462,6 +481,7 @@ export function buildSystemPrompt({
   locale,
   hasLocation,
   memoryContext,
+  integrationsOff,
   mcpIntegrations,
   mcpMentionedIntegrations,
   skills,
@@ -488,6 +508,9 @@ export function buildSystemPrompt({
   // Supermemory profile facts and semantic matches. Omitted when memory is off
   // or the user is on the free plan.
   memoryContext?: SupermemoryPromptContext;
+  // A workspace admin turned Integrations off for this person, so none are
+  // connected and the suggestIntegrations tool isn't there.
+  integrationsOff?: boolean;
   // Connected integrations (paid-only): name + store description only. The
   // model discovers an integration's actual tools on demand via the
   // mcp_list_tools / mcp_call_tool gateway, keeping schemas out of the prompt.
@@ -589,10 +612,12 @@ export function buildSystemPrompt({
       ? CHAT_HISTORY_SEMANTIC_SYSTEM_INSTRUCTION
       : CHAT_HISTORY_SYSTEM_INSTRUCTION,
   );
-  // The store's shop window rides every chat turn (the tool is always wired),
-  // so the model knows suggestions are a thing whether or not the user has
-  // anything connected yet.
-  sections.push(INTEGRATION_SUGGEST_SYSTEM_INSTRUCTION);
+  // The store's shop window rides every chat turn, so the model knows
+  // suggestions are a thing whether or not the user has anything connected
+  // yet. Its tool is missing only when Integrations is off.
+  sections.push(
+    integrationsOff ? INTEGRATIONS_OFF_SYSTEM_INSTRUCTION : INTEGRATION_SUGGEST_SYSTEM_INSTRUCTION,
+  );
   // The question form rides every turn too — clarifying beats guessing on
   // any plan.
   sections.push(ASK_QUESTION_SYSTEM_INSTRUCTION);

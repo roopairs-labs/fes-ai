@@ -62,7 +62,7 @@ test("a connected app can be tagged in a chat, but not in a locked one", async (
 
   await page.goto("/");
   const message = page.getByPlaceholder("Ask anything");
-  const plus = page.getByRole("button", { name: "Attach files, dictate, or mention an integration" });
+  const plus = page.getByRole("button", { name: /^Attach files/ });
   const limble = page.getByRole("menuitem", { name: "Limble" });
   const integrations = page.getByRole("menuitem", { name: "Integrations" });
   /* Too low for the whole list to fit above the message box. */

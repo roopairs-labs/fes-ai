@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readTextCapped } from "../inference/urlSafety";
 import { parseProductUrl } from "./productUrl";
 
 const response = z.object({
@@ -89,7 +90,7 @@ export async function searchCatalog(
       }),
     });
     if (!res.ok) throw new Error("Catalog unavailable");
-    return readCatalog(await res.text(), store);
+    return readCatalog(await readTextCapped(res), store);
   } finally {
     clearTimeout(timer);
     stop?.removeEventListener("abort", cancel);

@@ -94,6 +94,10 @@ const RULES: readonly Rule[] = [
       "membership/admin:listWithoutOwnerPage",
       "membership/admin:listWorkspaces",
       "membership/admin:listWorkspacesPage",
+      "membership/approvals:cancel",
+      "membership/approvals:copyLink",
+      "membership/approvals:list",
+      "membership/approvals:resend",
     ],
   },
   {

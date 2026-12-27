@@ -245,6 +245,14 @@ describe("plain-chat approval card", () => {
     expect(shown).not.toContain("\u2014");
   });
 
+  test("the button says how many actions it covers", () => {
+    const button = (...actions: string[]) =>
+      /<button[^>]*>(Approve[^<]*)</.exec(renderToStaticMarkup(<ApprovalCardView phase={{ ...plain, actions }} />))?.[1];
+    expect(button("Send email with Gmail")).toBe("Approve");
+    expect(button("Fetch emails with Gmail", "Send email with Gmail")).toBe("Approve both");
+    expect(button("Fetch emails with Gmail", "Send email with Gmail", "Create draft with Gmail")).toBe("Approve all 3");
+  });
+
   test("a card from an older server with no plain words keeps the old copy", () => {
     const old: MessagePhase = { ...plain, actions: undefined };
     const shown = text(renderToStaticMarkup(<ApprovalCardView phase={old} />));

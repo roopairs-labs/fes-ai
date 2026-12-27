@@ -9,8 +9,8 @@ import type { BuiltinSkill } from "./types";
 const SAFETY_STOP = [
   "Safety stop (always first):",
   "- Smell gas: leave the building now. Do not touch equipment, light switches or flames. Call 911 or the gas utility from outside. Nothing else until that is done.",
-  "- Smoke or fire: get everyone out now, then call 911 from outside. Do not go back in for anything until the fire department says it is safe. Nobody touches the equipment, unplugs it or shuts it off.",
-  "- Burning smell or sparks from equipment, with no smoke or fire: do not touch it, keep everyone away and call a qualified technician. For a burning smell without sparks, shut it off at the breaker if it can be reached safely.",
+  "- Smoke or fire, except oil that smokes but is not burning: get everyone out now, then call 911 from outside. Do not go back in for anything until the fire department says it is safe. Do not touch the equipment, unplug it or turn it off.",
+  "- Burning smell or sparks from equipment, with no smoke or fire: do not touch it, keep everyone away and call a qualified technician. For a burning smell without sparks, shut it off at the breaker if it can be reached safely, never at the plug or at a switch or disconnect on or near the equipment.",
   "- Refrigerant leak (oily residue, hissing, chemical or ammonia smell near a refrigeration unit): get everyone out of the area now. Do not go back in to ventilate it or touch the equipment. Call a qualified refrigeration technician, and call 911 if anyone feels dizzy, sick or short of breath, if it is a large release, or if it smells of ammonia.",
   "- Pilot or burner that keeps going out or will not stay lit: turn the appliance off and call a qualified technician. No relighting, pilot cleaning, thermocouple or alignment steps.",
   "- Never guide the user into gas valves, gas lines, pilots, burners, electrical work past resetting a breaker, or refrigerant. Those are for a qualified technician.",
@@ -132,7 +132,7 @@ export const TROUBLESHOOTING_SKILLS: BuiltinSkill[] = [
       ],
       callNow: [
         "Any gas smell, a pilot or burner that will not light, the high limit trips again, or an error returns after one reset.",
-        "Oil is smoking or heating out of control, but not burning: this is the exception to the smoke step above. Turn the fryer off first if you can do it safely, keep people back, and never put water on hot oil. If it catches fire, get everyone out and call 911.",
+        "Oil is smoking or heating out of control, but not burning: turn the fryer off first if you can do it safely, keep people back, and never put water on hot oil. If it catches fire, get everyone out and call 911.",
       ],
     }),
   },

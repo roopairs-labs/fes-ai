@@ -16,7 +16,7 @@ mock.module("convex/react", () => ({
       : before.useMutation(ref as never),
 }));
 
-const { latchIncognitoThread, openIncognitoChats, useIncognitoActions } =
+const { latchIncognitoThread, openIncognitoChats, sweepsDone, useIncognitoActions } =
   await import("./incognito");
 
 /** The browser's lock list, shared by every tab. */
@@ -87,4 +87,21 @@ test("a browser without Web Locks sweeps everything, as before", async () => {
   await settle();
 
   expect(purges).toEqual([{ keep: [] }]);
+});
+
+test("a new chat can wait for a sweep that is still asking which chats are open", async () => {
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  const locks = browserLocks();
+  giveLocks({ ...locks, query: () => asked.then(locks.query) });
+  const order: string[] = [];
+
+  tab().enter();
+  const waited = sweepsDone().then(() => order.push(`after ${purges.length} sweep`));
+  await settle();
+  expect(order).toEqual([]);
+
+  answer();
+  await waited;
+  expect(order).toEqual(["after 1 sweep"]);
 });

@@ -8,6 +8,7 @@ import {
   type DatabaseReader,
 } from "./_generated/server";
 import { isAdminIdentity, requireAdmin } from "./adminIdentity";
+import { readTextCapped } from "./inference/urlSafety";
 import { modelCapabilitiesValidator } from "./validators";
 import { action, mutation, query } from "./membership/guard";
 
@@ -119,7 +120,7 @@ async function detectFromOpenRouter(rawSlug: string): Promise<DetectedModel> {
     );
   }
 
-  const text = await res.text();
+  const text = await readTextCapped(res);
   let json: OpenRouterEndpointsResponse = {};
   try {
     json = text ? (JSON.parse(text) as OpenRouterEndpointsResponse) : {};

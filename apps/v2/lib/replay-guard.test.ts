@@ -1,12 +1,15 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 /* posthog-js is a browser module, so the guard is tested against a stand-in
    that records what it was asked to do. What matters is the sequencing —
    when recording stops, when it resumes, and the cases where it must not
-   resume at all — and none of that needs a real recorder. */
+   resume at all — and none of that needs a real recorder. In one process Bun
+   keeps a stand-in for the files that come after, so this one is only here
+   for its own tests. */
 
+let active = false;
 let running = false;
 let loaded = true;
 let waiting: (() => void)[] = [];
@@ -27,7 +30,8 @@ const posthog = { ...(await import("./posthog")) };
 mock.module("./posthog", () => ({
   ...posthog,
   withPostHog: (report: (posthog: typeof recorder) => void) => {
-    if (loaded) report(recorder);
+    if (!active) posthog.withPostHog(report as never);
+    else if (loaded) report(recorder);
     else waiting.push(() => report(recorder));
   },
 }));
@@ -43,6 +47,12 @@ const { suppressReplay, MASK_TEXT, NO_CAPTURE } = await import(
   "./replay-guard",
 );
 
+beforeAll(() => {
+  active = true;
+});
+afterAll(() => {
+  active = false;
+});
 beforeEach(() => {
   running = true;
   loaded = true;

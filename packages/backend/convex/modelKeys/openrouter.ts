@@ -1,3 +1,5 @@
+import { readJsonCapped } from "../inference/urlSafety";
+
 /* Ask OpenRouter whether a key works, without spending anything. The key is
    only ever placed in the Authorization header; nothing here logs it or
    returns it. */
@@ -19,7 +21,7 @@ export async function checkOpenRouterKey(apiKey: string): Promise<KeyCheck> {
   }
   if (response.status === 401 || response.status === 403) return "invalid";
   if (!response.ok) return "unreachable";
-  const body = (await response.json().catch(() => null)) as {
+  const body = (await readJsonCapped(response).catch(() => null)) as {
     data?: { is_management_key?: boolean };
   } | null;
   // A management key can create keys but can't run a model.

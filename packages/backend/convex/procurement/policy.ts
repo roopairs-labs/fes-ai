@@ -20,6 +20,11 @@ const transitions = {
   deliver: { from: ["ordered", "shipped"], to: "delivered" },
 } satisfies Record<Event, { from: Order["status"][]; to: Order["status"] }>;
 
+/** Still waiting for approval, being bought or on its way. */
+export function isOpen({ status }: Order): boolean {
+  return status === "requested" || status === "approved" || status === "ordered" || status === "shipped";
+}
+
 export function nextStatus(
   order: Order,
   event: Event,

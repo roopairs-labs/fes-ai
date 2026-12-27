@@ -2,7 +2,7 @@
 
 How the add-your-own list works: what a person can add, what is refused, and where the code is. Written December 27, 2026 (UTC). Owner: custom-mcp (FESA-58). Setup and the operator's check are in section 6 of [connectors-config.md](../connectors-config.md).
 
-**Short answer.** Anyone with a seat can add the address of a remote MCP server, with headers or an OAuth sign-in. Its tools then join their chats. A server belongs to the person who added it, and up to 25 fit per person, counting store installs and connectors.
+**Short answer.** Anyone with a seat can add the address of a remote MCP server, with headers or an OAuth sign-in, unless an admin turned Integrations off for them. Its tools then join their chats. A server belongs to the person who added it, and up to 25 fit per person, counting store installs and connectors.
 
 ## What is refused, and why
 
@@ -56,4 +56,4 @@ A URL or a name that stays the same is not checked again, so a stricter check ne
 | Which addresses may be called | `packages/backend/convex/inference/urlSafety.ts` |
 | The list and the form | `servers-card.tsx` and `mcp-server-form.tsx` in `apps/v2/components/settings/integrations/` |
 
-Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess`, `connectionReasons` and `mcpServerCap` in `packages/backend/convex/membership/`, and `servers-card.test.tsx`, `mcp-server-form.test.tsx` and `connection-result.test.tsx` next to the form.
+Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess`, `connectionReasons` and `mcpServerCap` in `packages/backend/convex/membership/`, and `servers-card.test.tsx`, `mcp-server-form.test.tsx` and `connection-result.test.tsx` next to the form. `apps/v2/e2e/custom-servers.e2e.ts` goes through it in a browser: adding a server with a key and using it in a chat, and signing in to one.
