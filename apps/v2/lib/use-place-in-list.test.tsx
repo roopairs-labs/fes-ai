@@ -106,6 +106,27 @@ test("someone who has gone on by then isn't pulled back, and keeps their new pla
   await page.unmount();
 });
 
+test("someone who left before it moved isn't pulled back later either", async () => {
+  const page = await visit(["Ann", "Bo", "Cy"]);
+  await page.focus("Deny Ann");
+  await page.show(["Bo", "Cy"]);
+  await page.focus("Settings");
+  await page.pass(MOVE_AFTER_MS);
+  page.blur();
+  await page.settle(["Cy"]);
+  expect(page.focused()).toBeNull();
+  await page.unmount();
+});
+
+test("leaving the page before it moves stops it", async () => {
+  const page = await visit(["Ann", "Bo"]);
+  await page.focus("Deny Ann");
+  await page.show(["Bo"]);
+  expect(jest.getTimerCount()).toBe(1);
+  await page.unmount();
+  expect(jest.getTimerCount()).toBe(0);
+});
+
 test("you stay where you are if you've left the list, or another row goes", async () => {
   const page = await visit(["Ann", "Bo", "Cy"]);
   await page.focus("Deny Ann");

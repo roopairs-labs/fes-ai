@@ -146,6 +146,8 @@ describe("invites and access requests", () => {
       /role="group" aria-labelledby="([^"]+)" tabindex="-1"[^>]*><div id="\1"[^>]*><bdi>Nia<\/bdi> <bdi[^>]*>nia@bayco\.com<\/bdi><\/div>/,
     );
 
+    expect(renderToStaticMarkup(panel())).toMatch(/tabindex="-1"[^>]*><p>No requests waiting\./);
+
     jest.useFakeTimers();
     const page = await mountInTest(panel("Nia", "Omar"));
     const decide = async (next: ReturnType<typeof panel>) => {
