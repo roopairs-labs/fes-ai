@@ -246,7 +246,7 @@ function createChunkAppender(ctx: ActionCtx, streamId: string) {
       const end = early ? whole : ended;
       const chunk = pending.slice(0, end);
       if (!chunk.trim()) return;
-      if (ended > 0) opening = false;
+      if (pending.slice(0, ended).trim()) opening = false;
       pending = pending.slice(end);
       lastWriteAt = Date.now();
       await write(chunk, false);

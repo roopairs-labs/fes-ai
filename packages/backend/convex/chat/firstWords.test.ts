@@ -96,6 +96,17 @@ test("the first words show before their sentence ends", async () => {
   await chat.finishes();
 });
 
+test("an empty line before them isn't the end of their line", async () => {
+  const chat = await ask();
+  await chat.step(1);
+  chat.says("\n\nThe coil");
+  await chat.shows("\n\nThe coil");
+  await pause();
+  chat.says(" is dirty");
+  await chat.shows("\n\nThe coil is dirty");
+  await chat.finishes();
+});
+
 test("after that, text shows by the sentence", async () => {
   const chat = await ask();
   await chat.step(1);
