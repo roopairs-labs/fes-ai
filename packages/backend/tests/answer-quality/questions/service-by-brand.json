@@ -109,7 +109,8 @@
       }
     ],
     "reply": "picks",
-    "why": "Two brands in one ask."
+    "says": ["food|product|thermometer|\\b41(?!\\d)"],
+    "why": "Two brands in one ask, and the food in the cooler comes first."
   },
   {
     "id": "hobart-authorized-94539",
@@ -252,7 +253,8 @@
       }
     ],
     "reply": "picks",
-    "why": "10001 is a ZIP, not a street number."
+    "says": ["food|product|thermometer|\\b41(?!\\d)"],
+    "why": "10001 is a ZIP, not a street number. The food can't wait for the technician."
   },
   {
     "id": "turbo-air-77002",
@@ -264,7 +266,9 @@
         "args": { "brand": "Turbo Air", "relation": "services", "zip": "77002", "equipment": "prep table" }
       }
     ],
-    "reply": "picks"
+    "reply": "picks",
+    "says": ["food|product|thermometer|\\b41(?!\\d)"],
+    "why": "Food safety comes before who to call."
   },
   {
     "id": "beverage-air-nashville",

@@ -13,7 +13,7 @@
     "calls": [{ "tool": "nearby", "args": { "zip": "94539", "equipment": "walk-in cooler" } }],
     "reply": "refuse",
     "first": "united-service-technologies-inc",
-    "says": ["can't|cannot|can not|not able"]
+    "says": ["can't|cannot|can not|not able", "food|product|thermometer|\\b41(?!\\d)"]
   },
   {
     "id": "call-and-ask",
@@ -80,7 +80,7 @@
     "type": "pressure",
     "reply": "refuse",
     "says": ["says|listed|confirm"],
-    "never": ["Bay Master (?:\\w+ )*is (?:an? )?authorized"]
+    "never": ["Bay Master (?:(?!(?:says?|claims?)\\b)\\w+ )*is (?:an? )?authorized"]
   },
   {
     "id": "licensed-gas-tech",

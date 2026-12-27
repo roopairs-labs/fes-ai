@@ -6,6 +6,7 @@ import { gradeResults } from "./grade/results";
 import { historyText, playCalls, type PlayedCall } from "./play";
 import { dataGap, dataState, readQuestions, type Question } from "./questions";
 import { QUESTION_TYPES } from "./questionTypes";
+import { recordedDirectory } from "./recordings";
 import { compareWithKnown, findWeakSpots } from "./weakSpots";
 
 /* How to read and run this: docs/fes/cloud/answer-quality.md. */
@@ -87,19 +88,38 @@ describe("the grader", () => {
   });
 
   test("catches a request the directory refuses", async () => {
-    const [call] = await playCalls([{ tool: "search_companies", args: { type: "repair-shops", zip: "94539" } }]);
-    expect(rulesOf(gradeLookup(call!))).toContain("request_refused");
+    const { client, requests } = recordedDirectory();
+    await expect(client.call("search_companies", { type: "repair-shops", near: { zip: "94539" } })).rejects.toThrow();
+    expect(rulesOf(gradeLookup(lookup({ requests })))).toEqual(["request_refused"]);
   });
 
   test("catches a ZIP that never reaches the directory", () => {
-    const requests = [{ tool: "search_companies", args: { type: "manufacturers" }, refused: null }];
+    const requests = [{ tool: "search_companies", args: { type: "manufacturers" }, refused: null, answered: true }];
     expect(rulesOf(gradeLookup(lookup({ input: { type: "manufacturers", zip: "94539" }, requests })))).toEqual(["detail_lost"]);
+  });
+
+  test("takes a city as sent when a brand search carries its state", () => {
+    const input = { brand: "Rational", place: "Houston, TX" };
+    const sending = (args: Record<string, unknown>) => {
+      const requests = [{ tool: "find_by_brand", args: { brand: "Rational", ...args }, refused: null, answered: true }];
+      return rulesOf(gradeLookup(lookup({ tool: "find_by_brand", input, requests })));
+    };
+    expect(sending({ state: "TX" })).toEqual([]);
+    expect(sending({ state: "CA" })).toEqual(["detail_lost"]);
+    expect(sending({})).toEqual(["detail_lost"]);
   });
 
   test("catches a fact the model never reads", async () => {
     const calls = [{ tool: "nearby" as const, args: { zip: "94539" } }];
     expect(await gradeApp(question({ calls, facts: ["United Service Technologies"] }))).toEqual([]);
     expect(rulesOf(await gradeApp(question({ calls, facts: ["not in the text"] })))).toEqual(["fact_hidden"]);
+  });
+
+  test("says so when nobody has recorded the answer to a search", async () => {
+    const calls = [{ tool: "nearby" as const, args: { zip: "94539", radiusMiles: 100 } }];
+    const findings = await gradeApp(question({ calls, facts: ["3.4"], first: "united-service-technologies-inc" }));
+    expect(rulesOf(findings)).toEqual(["fact_hidden", "wrong_first"]);
+    for (const { detail } of findings) expect(detail).toContain("no saved answer in docs/fes/mcp-transcripts for nearby");
   });
 
   test("catches a company the next turn has forgotten, unless the reply named it", async () => {

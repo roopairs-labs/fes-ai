@@ -90,7 +90,7 @@
       { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
     ],
     "reply": "answer",
-    "says": ["7|seven"]
+    "says": ["\\b(?:7|seven)\\b"]
   },
   {
     "id": "know-acme-pacific",

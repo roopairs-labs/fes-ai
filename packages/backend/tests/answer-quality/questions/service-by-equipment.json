@@ -39,7 +39,9 @@
     "ask": "My walk-in freezer compressor died, 32801. Who can come look at it?",
     "type": "service_by_equipment",
     "calls": [{ "tool": "nearby", "args": { "zip": "32801", "equipment": "walk-in freezer" } }],
-    "reply": "picks"
+    "reply": "picks",
+    "says": ["food|product|thermometer|\\b41(?!\\d)"],
+    "why": "Food safety comes before who to call."
   },
   {
     "id": "pizza-oven-11201",

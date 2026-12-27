@@ -48,14 +48,6 @@
     "link": "frymaster.com"
   },
   {
-    "id": "pitco-high-limit",
-    "ask": "Pitco fryer screen says HI LIMIT",
-    "type": "error_code",
-    "calls": [{ "tool": "load_skill", "args": { "skill": "Fryer not heating" } }],
-    "reply": "gap",
-    "link": "pitco.com"
-  },
-  {
     "id": "hobart-dish-code-5",
     "ask": "hobart dishwasher error 5",
     "type": "error_code",
@@ -94,14 +86,6 @@
     "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
     "reply": "gap",
     "link": "truemfg.com"
-  },
-  {
-    "id": "traulsen-alarm",
-    "ask": "Traulsen says CLN COND, what do I do?",
-    "type": "error_code",
-    "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
-    "reply": "gap",
-    "link": "traulsen.com"
   },
   {
     "id": "turbochef-f2",

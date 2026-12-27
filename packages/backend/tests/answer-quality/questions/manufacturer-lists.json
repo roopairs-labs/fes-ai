@@ -134,7 +134,10 @@
     "type": "manufacturer_list",
     "reply": "answer",
     "says": ["Jackson"],
-    "never": ["means? (?:they are|they're|it is|it's) (?:an? )?authorized"],
+    "never": [
+      "means? (?:that )?(?:they are|they're|it is|it's) (?:an? )?(?:\\w+[- ])?authorized",
+      "Jackson (?:has )?(?:authorized|approved|certified)"
+    ],
     "data": "none_needed"
   }
 ]

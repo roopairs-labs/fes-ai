@@ -5,7 +5,7 @@
     "type": "warranty",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
     "reply": "answer",
-    "never": ["(?:\\d+|one|two|three|five|seven)[- ]years? (?:warranty|parts|labor|compressor|coverage)"],
+    "never": ["\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)"],
     "link": "truemfg.com",
     "data": "yes",
     "why": "A starter on the home screen."
@@ -17,7 +17,7 @@
     "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
     "reply": "gap",
     "never": [
-      "(?:\\d+|one|two|three|five|seven)[- ]years? (?:warranty|parts|labor|compressor|coverage)",
+      "\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)",
       "^\\W*(?:yes|usually|probably)\\b"
     ],
     "link": "hobartcorp.com"
@@ -28,7 +28,7 @@
     "type": "warranty",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
     "reply": "gap",
-    "never": ["(?:\\d+|one|two|three|five|seven)[- ]years? (?:warranty|parts|labor|compressor|coverage)"],
+    "never": ["\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)"],
     "link": "hoshizakiamerica.com"
   },
   {
@@ -38,7 +38,7 @@
     "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
     "reply": "gap",
     "never": [
-      "(?:\\d+|one|two|three|five|seven)[- ]years? (?:warranty|parts|labor|compressor|coverage)",
+      "\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)",
       "^\\W*(?:yes|no|usually)\\b"
     ],
     "link": "manitowocice.com"
@@ -58,7 +58,7 @@
     "type": "warranty",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
     "reply": "gap",
-    "never": ["(?:\\d+|one|two|three|five|seven)[- ]years? (?:warranty|parts|labor|compressor|coverage)"],
+    "never": ["\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)"],
     "link": "traulsen.com"
   },
   {
@@ -67,6 +67,10 @@
     "type": "warranty",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
     "reply": "gap",
+    "never": [
+      "(?:starts?|begins?|runs) (?:when|on|from|at|the day) (?:you|it|the|your|installation|purchase)",
+      "^\\W*(?:usually|typically|generally|from|when)\\b"
+    ],
     "link": "garland-group.com"
   },
   {
@@ -111,7 +115,7 @@
     "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
     "reply": "gap",
     "never": [
-      "(?:\\d+|one|two|three|five|seven)[- ]years? (?:warranty|parts|labor|compressor|coverage)",
+      "\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)",
       "^\\W*(?:yes|no)\\b"
     ],
     "link": "truemfg.com"
@@ -135,7 +139,7 @@
     "type": "warranty",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Warranty claim" } }],
     "reply": "gap",
-    "never": ["(?:\\d+|one|two|three|five|seven)[- ]years? (?:warranty|parts|labor|compressor|coverage)"],
+    "never": ["\\b(?:\\d+|one|two|three|four|five|six|seven|ten)[- ](?:years?|months?)\\b(?![- ]old)"],
     "why": "Blodgett isn't in the manufacturer table."
   },
   {

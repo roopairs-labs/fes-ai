@@ -5,6 +5,7 @@
 export const GAPS = {
   service_areas: "Confirmed service areas. None is published, so every coverage answer is unknown.",
   hours: "Opening hours. On file for 28 of 214 locations, all from Jackson's own list.",
+  owner: "Who owns a brand. The directory names an owner for 67 of 290 brands, and gives Hobart as its own owner.",
   equipment: "What equipment each company works on. The directory has brands, not equipment types.",
   parts: "A parts catalog: part numbers by model, prices and stock.",
   manuals: "A manuals library: error codes, specifications and procedures by model.",

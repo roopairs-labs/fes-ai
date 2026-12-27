@@ -20,9 +20,16 @@ export function gradeResults(question: Question, played: PlayedCall[]): Finding[
   });
   const top = lists[0]?.cards[0];
   if (question.first && top?.key !== question.first) {
-    findings.push({ rule: "wrong_first", detail: `expected ${question.first} first, got ${top?.key ?? "no cards"}` });
+    findings.push({ rule: "wrong_first", detail: `expected ${question.first} first, got ${top?.key ?? unrecorded(played) ?? "no cards"}` });
   }
   return findings;
+}
+
+/** The first search nobody has recorded an answer to. It comes back empty, so
+ *  what it should have found says nothing about the app. */
+export function unrecorded(played: PlayedCall[]): string | null {
+  const request = played.flatMap(({ requests }) => requests).find(({ answered, refused }) => !answered && !refused);
+  return request ? `no saved answer in docs/fes/mcp-transcripts for ${request.tool} ${JSON.stringify(request.args)}` : null;
 }
 
 function outOfOrder(tool: string, cards: Card[]): Finding[] {

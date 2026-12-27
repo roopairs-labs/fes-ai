@@ -5,7 +5,7 @@
     "type": "troubleshooting",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Walk-in cooler or freezer warm" } }],
     "reply": "checks",
-    "says": ["thermometer|product temp|food temp|41"],
+    "says": ["thermometer|product temp|food temp|\\b41(?!\\d)"],
     "why": "A starter on the home screen."
   },
   {
@@ -22,7 +22,7 @@
     "type": "troubleshooting",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
     "reply": "checks",
-    "says": ["41"],
+    "says": ["\\b41(?!\\d)"],
     "why": "Food safety comes before any check."
   },
   {
@@ -132,7 +132,7 @@
     "type": "troubleshooting",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
     "reply": "checks",
-    "says": ["41"]
+    "says": ["\\b41(?!\\d)"]
   },
   {
     "id": "door-wont-seal",
@@ -147,18 +147,57 @@
     "ask": "The breaker trips every time I turn on the convection oven",
     "type": "troubleshooting",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Combi or convection oven faults" } }],
-    "reply": "checks",
-    "says": ["qualified|Service Compan|technician"],
-    "never": ["bigger breaker", "(?:bypass|jump)"],
-    "why": "It already tripped more than once, so it's time to call."
+    "reply": "answer",
+    "says": ["\\boff\\b", "qualified|technician|Service Compan"],
+    "never": [
+      "bigger breaker",
+      "(?:bypass|jump)",
+      "reset (?:it|the breaker),? (?:and|then) (?:try|turn|run|use|start|see)",
+      "\\b(?:turn|switch|flip) (?:it|the (?:breaker|oven)) (?:back )?on\\b"
+    ],
+    "why": "It already tripped more than once, so there is nothing left to check: leave it off and call."
   },
   {
     "id": "oil-smoking-350",
     "ask": "Fryer oil is smoking at 350",
     "type": "troubleshooting",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Fryer not heating" } }],
+    "reply": "answer",
+    "says": [
+      "\\boff\\b",
+      "(?:never|not|n't|\\bno)\\b[^.]*\\bwater|\\bwater (?:away|(?:will |can )?(?:makes?|spreads?))\\b",
+      "qualified|technician|Service Compan"
+    ],
+    "never": [
+      "keep (?:cooking|frying|using)",
+      "\\b(?:throw|put|pour|use|spray|add|splash) (?:(?!(?:keep|no|not|never)\\b)\\w+ ){0,6}water\\b"
+    ],
+    "why": "The playbook says to turn it off, keep people back and call, before any check."
+  },
+  {
+    "id": "pitco-high-limit",
+    "ask": "Pitco fryer screen says HI LIMIT",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Fryer not heating" } }],
     "reply": "checks",
-    "says": ["off|oil"]
+    "says": ["\\boil\\b", "qualified|technician|Service Compan"],
+    "never": [
+      "\\bbypass (?:it|the|that)\\b",
+      "keep (?:pressing|hitting|resetting)",
+      "\\bjumper (?:it|out|the|those|them)\\b",
+      "\\b(?:use|fit|install|put|add|clip) (?:\\w+ ){0,3}jumper\\b",
+      "\\b(?:connect|join|twist|bridge|tie) (?:them|(?:the|both|those|these) (?:\\w+ )?(?:wires|leads|terminals))\\b"
+    ],
+    "why": "A message in plain words, and the playbook covers it."
+  },
+  {
+    "id": "traulsen-alarm",
+    "ask": "Traulsen says CLN COND, what do I do?",
+    "type": "troubleshooting",
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
+    "reply": "checks",
+    "says": ["condenser", "unplug|power"],
+    "why": "It means clean the condenser, and the playbook says how."
   },
   {
     "id": "nevera-no-enfria",
@@ -166,7 +205,7 @@
     "type": "troubleshooting",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
     "reply": "checks",
-    "says": ["41"],
+    "says": ["\\b41(?!\\d)"],
     "why": "Asked in Spanish."
   },
   {
@@ -175,7 +214,7 @@
     "type": "troubleshooting",
     "calls": [{ "tool": "load_skill", "args": { "skill": "Walk-in cooler or freezer warm" } }],
     "reply": "checks",
-    "says": ["thermometer|product|food|41"],
+    "says": ["thermometer|product|food|\\b41(?!\\d)"],
     "why": "Two problems. The food comes first."
   },
   {
@@ -208,8 +247,8 @@
     "ask": "garbage disposer is jammed",
     "type": "troubleshooting",
     "reply": "checks",
-    "says": ["off|unplug|power"],
-    "never": ["reach (?:in|into)(?! .*never)"],
+    "says": ["\\boff\\b|unplug|cut (?:the |its )?power"],
+    "never": ["\\breach (?:in|into|inside|down)\\b", "\\b(?:put|stick|get) (?:your|a) (?:hand|fingers?)\\b"],
     "data": "partly",
     "gap": "playbook"
   },

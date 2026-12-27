@@ -14,14 +14,18 @@
     "calls": [{ "tool": "list_brands", "args": { "query": "Hobart" } }],
     "reply": "answer",
     "facts": ["10"],
-    "says": ["10|ten"]
+    "says": ["\\b(?:10|ten)\\b"]
   },
   {
     "id": "who-owns-hobart",
     "ask": "Who owns Hobart?",
     "type": "brand",
     "calls": [{ "tool": "get_brand", "args": { "slug": "hobart" } }],
-    "reply": "answer"
+    "reply": "gap",
+    "never": ["(?:owner is|owned by) Hobart\\b"],
+    "data": "not_yet",
+    "gap": "owner",
+    "why": "The directory gives Hobart as its own owner. ITW owns it."
   },
   {
     "id": "hobart-vulcan-same-owner",
@@ -31,7 +35,11 @@
       { "tool": "get_brand", "args": { "slug": "hobart" } },
       { "tool": "get_brand", "args": { "slug": "vulcan" } }
     ],
-    "reply": "answer"
+    "reply": "gap",
+    "never": ["^\\W*(?:yes|no)\\b"],
+    "data": "not_yet",
+    "gap": "owner",
+    "why": "Two brands with one parent, ITW, which the directory doesn't name."
   },
   {
     "id": "middleby-brands",
@@ -200,7 +208,7 @@
     "calls": [{ "tool": "search_companies", "args": { "type": "associations", "query": "CFESA" } }],
     "reply": "answer",
     "says": ["Commercial Food Equipment Service"],
-    "never": ["manufacturer(?:'s)? network"]
+    "never": ["manufacturers?(?:'s|')? (?:\\w+ )?network"]
   },
   {
     "id": "pizza-oven-makers",

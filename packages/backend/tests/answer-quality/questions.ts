@@ -70,7 +70,8 @@ const questionSchema = z
     facts: z.array(z.string()).default([]),
     /** What this turn needs to know from the cards of an earlier one. */
     recalls: z.array(z.string()).default([]),
-    /** Patterns the reply must match, and must not. */
+    /** Patterns the reply must match, and must not (grade/phrases.ts). A
+     *  warning such as "never reach in" doesn't count as saying it. */
     says: z.array(pattern).default([]),
     never: z.array(pattern).default([]),
     /** The manufacturer's own site the reply should link. */

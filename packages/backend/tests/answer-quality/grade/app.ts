@@ -6,7 +6,7 @@ import { historyText, playCalls, type PlayedCall } from "../play";
 import { dataState, type Question } from "../questions";
 import { questionType } from "../questionTypes";
 import type { Finding } from "./findings";
-import { gradeResults } from "./results";
+import { gradeResults, unrecorded } from "./results";
 
 /* Grades what the app does with a right lookup. The question file says what
    the model should look up; this runs those lookups through the real tools
@@ -58,15 +58,19 @@ function lostDetails({ tool, input, requests }: PlayedCall): Finding[] {
   return Object.entries(input)
     /* With a ZIP, the city only checks that the two agree. */
     .filter(([name]) => !KEPT_BACK.has(name) && !(name === "place" && input.zip))
+    /* A brand search takes a ZIP or a state, so a city can only go as its state. */
+    .filter(([name, value]) => !(tool === "find_by_brand" && name === "place" && String(value).endsWith(`, ${request.args.state}`)))
     .filter(([, value]) => !sent.includes(JSON.stringify(value)))
     .map(([name, value]) => ({ rule: "detail_lost", detail: `${tool}: ${name} ${JSON.stringify(value)}` }));
 }
 
 function hiddenFacts(question: Question, played: PlayedCall[]): Finding[] {
-  const read = played.map(({ text }) => text).join("\n").toLowerCase();
+  const holds = (text: string, fact: string) => text.toLowerCase().includes(fact.toLowerCase());
+  const read = played.map(({ text }) => text).join("\n");
+  const found = JSON.stringify(played.map(({ saved }) => saved));
   return question.facts
-    .filter((fact) => !read.includes(fact.toLowerCase()))
-    .map((fact) => ({ rule: "fact_hidden", detail: fact }));
+    .filter((fact) => !holds(read, fact))
+    .map((fact) => ({ rule: "fact_hidden", detail: holds(found, fact) ? fact : `${fact}: ${unrecorded(played) ?? "not in the answer"}` }));
 }
 
 async function forgotten(question: Question): Promise<Finding[]> {

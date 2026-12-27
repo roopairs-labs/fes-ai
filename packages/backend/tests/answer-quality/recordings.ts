@@ -14,6 +14,8 @@ export type DirectoryRequest = {
   args: Args;
   /** Why the contract refuses this request, or null when it is valid. */
   refused: string | null;
+  /** Whether a recording holds the answer. */
+  answered: boolean;
 };
 
 function contractIssue(tool: string, args: Args): string | null {
@@ -87,8 +89,8 @@ export function recordedDirectory(): { client: FesClient; requests: DirectoryReq
     if (message.method !== "tools/call") return reply({});
     const { name, arguments: args } = message.params as { name: string; arguments: Args };
     const refused = contractIssue(name, args);
-    requests.push({ tool: name, args, refused });
     const answer = refused ? null : recordedAnswer(name, args);
+    requests.push({ tool: name, args, refused, answered: answer !== null });
     return reply(answer ? { content: [], structuredContent: answer } : { content: [], isError: true });
   };
   return {

@@ -112,7 +112,7 @@
     ],
     "reply": "answer",
     "facts": ["M - F 7:00a - 4:00p"],
-    "says": ["7", "4"],
+    "says": ["\\b7(?::00)? ?a", "\\b4(?::00)? ?p"],
     "data": "yes"
   },
   {
@@ -140,10 +140,10 @@
     "id": "sunday-night-60614",
     "ask": "Anyone open Sunday night near 60614?",
     "type": "hours",
-    "calls": [{ "tool": "search_companies", "args": { "zip": "60614", "openNow": true } }],
+    "calls": [{ "tool": "search_companies", "args": { "zip": "60614" } }],
     "reply": "gap",
     "says": ["hours"],
-    "why": "The search can only ask who is open now, not on Sunday."
+    "why": "The search can ask who is open now, but not who is open on Sunday."
   },
   {
     "id": "nine-pm-94539",
