@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import { internalMutation, type MutationCtx } from "./_generated/server";
+import { plainDashesAfter } from "./inference/plainDashes";
 import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import {
   applyFindReplaceEdits,
@@ -363,6 +364,7 @@ export const applyDocumentEdits = internalMutation({
     const { ok, applied, failed, content } = applyFindReplaceEdits(
       await readDocumentBody(ctx, doc),
       edits,
+      doc.format === "code" ? undefined : plainDashesAfter,
     );
 
     if (applied > 0) {

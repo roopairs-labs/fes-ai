@@ -14,6 +14,7 @@ import {
   tracedGeneration,
   tracedGenerateText,
 } from "../braintrust";
+import { withPlainDashes } from "./plainDashes";
 import { wholeText } from "./wholeText";
 
 export const TITLE_MODEL_ID = "google/gemini-2.5-flash-lite";
@@ -24,7 +25,7 @@ const TITLE_FALLBACK_WORDS = 5;
 const TITLE_FALLBACK_MIN_CHARS = 4;
 
 export function sanitizeTitle(raw: string) {
-  let cleaned = raw.trim();
+  let cleaned = withPlainDashes(raw).trim();
   if (cleaned.startsWith('"') && cleaned.endsWith('"') && cleaned.length >= 2) {
     cleaned = cleaned.slice(1, -1).trim();
   }
