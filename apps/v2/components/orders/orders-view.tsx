@@ -334,7 +334,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
               store&apos;s site by hand.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={() => openSettings("connectors")}>
               <IconSearch data-icon="inline-start" />
               Find products
@@ -342,7 +342,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
             {!signedOut && (
               <Button disabled={!overview} onClick={openNew}>
                 <IconPlus data-icon="inline-start" />
-                New request
+                New purchase request
               </Button>
             )}
           </div>
@@ -370,7 +370,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
             action={
               <Button size="sm" onClick={openNew}>
                 <IconPlus data-icon="inline-start" />
-                New request
+                New purchase request
               </Button>
             }
           />
