@@ -242,9 +242,9 @@ export function openBraintrustSpan(
 }
 
 /**
- * Run a single-shot generation inside its own span — thread titles, home
- * suggestions, compaction, store categorization. The model call nests under it,
- * a throw is recorded on it, and the span closes either way.
+ * Run a single-shot generation inside its own span — thread titles,
+ * compaction, store categorization. The model call nests under it, a throw is
+ * recorded on it, and the span closes either way.
  */
 export async function tracedGeneration<T>(
   context: BraintrustSpanContext,
