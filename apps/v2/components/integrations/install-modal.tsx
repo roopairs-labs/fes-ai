@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useAction } from "convex/react";
 import { IconArrowLeft, IconKeyFilled, IconTool } from "@tabler/icons-react";
 
@@ -17,6 +17,8 @@ import {
 } from "@/lib/integrations-data";
 import { useModelAccess } from "@/lib/model-access";
 import { ensureInstalled, needsSignInFlow } from "@/lib/store-install";
+import { useLatched } from "@/lib/use-latched";
+import { useOpening } from "@/lib/use-opening";
 import { useView } from "@/lib/view";
 import {
   CopyLinkButton,
@@ -36,16 +38,35 @@ import {
    inline on the step they belong to, never in a toast you might miss. */
 type Step = "details" | "apiKey" | "oauth" | "done";
 
+type WindowProps = {
+  onClose: () => void;
+  /** Signed-out mode: set to intercept installs with the sign-in modal. */
+  onRequireAuth?: () => void;
+};
+
+/** Every opening gets a window of its own. An app can take seconds to answer,
+ *  and an answer that comes after its window was closed must not show up in
+ *  the next app's. */
 export function IntegrationInstallModal({
   integration,
+  ...props
+}: WindowProps & { integration: StoreIntegration | null }) {
+  // The exit animation still shows the listing after the caller nulls it.
+  const listing = useLatched(integration);
+  const opening = useOpening(integration?.id ?? null);
+  return (
+    listing && (
+      <InstallWindow key={opening} listing={listing} open={integration !== null} {...props} />
+    )
+  );
+}
+
+function InstallWindow({
+  listing,
+  open,
   onClose,
-  /** Signed-out mode: set to intercept installs with the sign-in modal. */
   onRequireAuth,
-}: {
-  integration: StoreIntegration | null;
-  onClose: () => void;
-  onRequireAuth?: () => void;
-}) {
+}: WindowProps & { listing: StoreIntegration; open: boolean }) {
   const install = useAction(api.integrationStore.install);
   const startOAuth = useAction(api.mcpOAuthFlow.startOAuth);
   const startComposio = useAction(api.integrationStore.startComposioConnect);
@@ -58,29 +79,6 @@ export function IntegrationInstallModal({
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [serverId, setServerId] = useState<Id<"mcpServers"> | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const open = integration !== null;
-  /* The dialog's exit animation still shows content after the caller nulls
-     the listing — latch the last one so the card never blanks mid-close.
-     Latched on commit, not during render: the latch is only ever read once
-     `integration` has gone null, which is at least a commit later, so an
-     effect is early enough — and a render React discards can't leave the
-     wrong listing behind to flash on the way out. */
-  const lastRef = useRef<StoreIntegration | null>(null);
-  useEffect(() => {
-    if (integration) lastRef.current = integration;
-  }, [integration]);
-  const listing = integration ?? lastRef.current;
-
-  // Fresh slate whenever a different listing opens.
-  useEffect(() => {
-    if (!open) return;
-    setStep("details");
-    setBusy(false);
-    setSecrets({});
-    setServerId(null);
-    setError(null);
-  }, [open, integration?.id]);
 
   // The OAuth popup posts back through its opener; while the waiting step
   // is up, that message is ours.
@@ -97,7 +95,7 @@ export function IntegrationInstallModal({
       // flow; everything else runs MCP-spec OAuth. Same popup, same
       // callback dialect.
       await openAuthPopup(async () =>
-        listing?.composioConnect
+        listing.composioConnect
           ? (await startComposio({ id })).redirectUrl
           : (await startOAuth({ id })).authorizationUrl,
       );
@@ -106,7 +104,7 @@ export function IntegrationInstallModal({
   );
 
   const onInstall = async () => {
-    if (!listing || busy) return;
+    if (busy) return;
     if (onRequireAuth) {
       onRequireAuth();
       return;
@@ -139,7 +137,7 @@ export function IntegrationInstallModal({
   };
 
   const onSubmitSecrets = async () => {
-    if (!listing || busy) return;
+    if (busy) return;
     const filled = listing.authFields.map((field) => ({
       key: field.key,
       value: (secrets[field.key] ?? "").trim(),
@@ -159,8 +157,6 @@ export function IntegrationInstallModal({
       setBusy(false);
     }
   };
-
-  if (!listing) return null;
 
   const installed = listing.installedConnected;
   // An install that never finished connecting: offer to pick it up.
