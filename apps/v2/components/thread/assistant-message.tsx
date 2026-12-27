@@ -38,6 +38,7 @@ import { freeCapCopy, freeResetAt, resetTimeLabel } from "@/lib/free-tier";
 import { buildMessageRenderPlan } from "@/lib/message-render-plan";
 import { useIsImageModelKey } from "@/lib/model-catalog";
 import { isCompactPhase } from "@/lib/phase-activity";
+import { withoutUnfinishedTable } from "@/lib/unfinished-table";
 import { useClock } from "@/lib/use-clock";
 import { useTypewriter } from "@/lib/use-typewriter";
 import { useView } from "@/lib/view";
@@ -211,7 +212,8 @@ export function AssistantMessage({
   }, []);
 
   const streamingNow = !terminal && !error;
-  const showText = !error && text.length > 0;
+  const shown = streamingNow || !caughtUp ? withoutUnfinishedTable(text) : text;
+  const showText = !error && shown.length > 0;
   /* Replies from painting models — the Image tier or an imageOutput
      catalog model — land in the attachment slot; its shimmer square holds
      the space, so the pending verb below stays quiet. */
@@ -250,7 +252,7 @@ export function AssistantMessage({
     showText,
     richerActivityWorking,
   });
-  const renderableText = error ? "" : text;
+  const renderableText = error ? "" : shown;
   const renderPlan = useMemo(
     () => buildMessageRenderPlan(renderableText, message.phases ?? []),
     [message.phases, renderableText],

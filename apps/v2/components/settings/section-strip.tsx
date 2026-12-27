@@ -1,11 +1,11 @@
 "use client";
 
 import { StoreTabs } from "@/components/integrations/store-tabs";
-import { SETTINGS_SECTIONS } from "@/lib/settings-sections";
 import { useSettingsSections } from "@/lib/deployment-features";
+import { SECTION_LABELS } from "@/lib/settings-sections";
 import { useView } from "@/lib/view";
 
-/* Section navigation for a phone. On a desktop the nine sections are rows in
+/* Section navigation for a phone. On a desktop the sections are rows in
    the rail; there is no rail here, and the tab bar's Settings tab can only
    land you in one of them — so the rest have to be reachable from inside.
  *
@@ -13,19 +13,6 @@ import { useView } from "@/lib/view";
  * section one tap away instead of two, it's the control the store already
  * uses, and it doesn't need a back affordance invented for it. The strip
  * keeps the selected chip in view itself. */
-
-const LABELS: Record<(typeof SETTINGS_SECTIONS)[number], string> = {
-  general: "General",
-  personalization: "Personalization",
-  memory: "Memory",
-  models: "Models",
-  connectors: "Connectors",
-  integrations: "Integrations",
-  account: "Account",
-  billing: "Billing",
-  usage: "Usage",
-  "extra-usage": "Extra usage",
-};
 
 export function SectionStrip() {
   const { section, setSection } = useView();
@@ -35,7 +22,7 @@ export function SectionStrip() {
     <StoreTabs
       value={section}
       onChange={setSection}
-      tabs={sections.map((key) => ({ value: key, label: LABELS[key] }))}
+      tabs={sections.map((key) => ({ value: key, label: SECTION_LABELS[key] }))}
       glide={false}
       /* Bleeds into the pane's px-4 so the row of chips runs edge to edge
          and reads as scrollable, with the padding restored inside. */

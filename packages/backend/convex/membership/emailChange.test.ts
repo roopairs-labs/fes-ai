@@ -99,6 +99,16 @@ describe("changing address while waiting for beta access", () => {
     expect(await t.run((ctx) => ctx.db.query("workspaces").collect())).toEqual([]);
   });
 
+  test("nor can one asked for with such an address, once they have moved off it", async () => {
+    const t = setup();
+    const pat = t.withIdentity(person("pat"));
+    await useAddress(t, "pat", "staff@roopairs.test");
+    const { requestId } = await pat.mutation(requestAccess, { name: "Pat", company: "Shop HVAC" });
+    await useAddress(t, "pat", "pat.new@shop.test");
+    const approval = t.withIdentity(person("staff")).mutation(decideRequest, { requestId, decision: "approve" });
+    expect(await code(approval)).toBe("PLATFORM_ADMIN_EMAIL");
+  });
+
   test("refused at the address they use now, they are told so, and our staff still see that address", async () => {
     const { pat, staff, requestId } = await askThenChange(setup());
     await staff.mutation(decideRequest, { requestId, decision: "deny" });
@@ -118,6 +128,28 @@ describe("changing address while waiting for beta access", () => {
 
     await useAddress(t, "pat", "pat.new@shop.test");
     expect((await pat.query(me, {})).pendingRequest).toMatchObject({ status: "denied" });
+  });
+
+  test("asking again after a refusal, then changing address, they still see that they are waiting", async () => {
+    const t = setup();
+    const { pat, staff, requestId } = await askThenChange(t);
+    await staff.mutation(decideRequest, { requestId, decision: "deny" });
+    await useAddress(t, "pat", "pat.home@shop.test");
+    await pat.mutation(requestAccess, { name: "Pat" });
+    await useAddress(t, "pat", "pat.third@shop.test");
+    expect((await pat.query(me, {})).pendingRequest).toMatchObject({ status: "pending" });
+  });
+
+  test("our staff see the confirmed address while one is waiting, and the one they decided on after that", async () => {
+    const t = setup();
+    const { staff, requestId } = await askThenChange(t);
+    await useAddress(t, "pat", "pat.typo@shop.test", false);
+    expect(await staff.query(listRequests, { status: "pending" })).toMatchObject([{ email: "pat.old@shop.test" }]);
+
+    await useAddress(t, "pat", "pat.new@shop.test");
+    await staff.mutation(decideRequest, { requestId, decision: "approve" });
+    await useAddress(t, "pat", "pat.home@shop.test");
+    expect(await staff.query(listRequests, { status: "approved" })).toMatchObject([{ email: "pat.new@shop.test" }]);
   });
 
   test("a refusal stays with the address it was for, so they can ask from the new one", async () => {
@@ -234,7 +266,7 @@ describe("an address a teammate has stopped using", () => {
     const t = setup();
     await seedAcme(t);
     await useAddress(t, "bob", "bob@acme.test", false);
-    expect(await code(joinAsOffice(t, "cy"))).toBe("EMAIL_SEAT_TAKEN");
+    expect(await code(joinAsOffice(t, "cy"))).toBe("ALREADY_A_MEMBER");
   });
 
   test("stays taken while anyone who joined with it may still use it", async () => {
@@ -242,7 +274,7 @@ describe("an address a teammate has stopped using", () => {
     await seedAcme(t);
     await useAddress(t, "bob", "bob@acme.test");
     await joinAsOffice(t, "cy");
-    expect(await code(joinAsOffice(t, "dee"))).toBe("EMAIL_SEAT_TAKEN");
+    expect(await code(joinAsOffice(t, "dee"))).toBe("ALREADY_A_MEMBER");
   });
 });
 

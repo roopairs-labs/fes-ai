@@ -17,6 +17,7 @@ import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
 import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
 import { createTurnUsageMeter } from "./turnUsage";
+import { OutboundTimeoutError } from "../outbound/call";
 import { chargeUsage } from "../usageLedger";
 import { buildSystemPrompt } from "../prompts";
 import {
@@ -148,15 +149,19 @@ import {
   turnErrorMessage,
   turnFailure,
 } from "./turnErrors";
+import { wholeText } from "./wholeText";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
+import { chatStoreSearch } from "../storeSearch/tool";
+import { STORE_SEARCH_TOOL_NAME } from "../storeSearch/types";
 import {
   ASK_QUESTION_WRAPUP_INSTRUCTION,
   buildRepeatedCallsInstruction,
   decideToolStep,
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
+import { createPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
   fetchSupermemoryPromptContext,
@@ -181,8 +186,8 @@ const MEMORY_LOOKUP_TIMEOUT_MS = 5_000;
 const SERVER_LOAD_REFRESH_AFTER_MS = 60_000;
 const SLOW_STREAM_LOG_THRESHOLD_MS = 2_000;
 // Per-call bounds for directory and locator lookups (toolDeadline.ts). The FES
-// client gives each request 10 s and a call can take two (session + call);
-// a locator may queue up to 30 s behind its host gate before fetching.
+// client ends a whole lookup after 10 s, its second try included; a locator
+// may queue up to 30 s behind its host gate before fetching.
 const FES_TOOL_DEADLINE_MS = 30_000;
 const LOCATOR_TOOL_DEADLINE_MS = 45_000;
 // Longest silence allowed between stream parts, tool time included.
@@ -206,9 +211,9 @@ function addStreamCorsHeaders(response: Response) {
 
 // --- Server-driven stream plumbing -----------------------------------------
 // The component's stream() helper needs a live HTTP Response to pump; these
-// replicate its database half (the status state machine + sentence-batched
-// chunk writes) for the scheduled-action path, where nobody holds a
-// connection open.
+// replicate its database half (the status state machine + batched chunk
+// writes) for the scheduled-action path, where nobody holds a connection
+// open.
 
 // Claim the stream before generating. Flipping pending → streaming up front
 // (rather than on the first token) closes the window where a stale legacy
@@ -231,20 +236,22 @@ function createChunkAppender(ctx: ActionCtx, streamId: string) {
   const write = (text: string, final: boolean) =>
     ctx.runMutation(components.persistentTextStreaming.lib.addChunk, {
       streamId,
-      text,
+      text: wholeText(text),
       final,
     });
   return {
-    // Buffer deltas and land them at sentence boundaries — the same cadence
-    // the component's own HTTP wrapper used, so reactive readers see the
-    // rhythm they always have.
+    // Buffer deltas and land them as each sentence or line ends. Lines count
+    // too because a list or a table can have no full stop in it, and readers
+    // see nothing until it lands. Half an emoji at the end waits for the rest.
     append: async (text: string) => {
       pending += text;
-      if (text.includes(".") || text.includes("!") || text.includes("?")) {
-        const chunk = pending;
-        pending = "";
-        await write(chunk, false);
-      }
+      const end = /[.!?]/.test(text)
+        ? pending.replace(/\p{Surrogate}$/u, "").length
+        : pending.lastIndexOf("\n") + 1;
+      const chunk = pending.slice(0, end);
+      if (!chunk.trim()) return;
+      pending = pending.slice(end);
+      await write(chunk, false);
     },
     // Flush the tail and mark the stream done.
     finish: async () => {
@@ -583,6 +590,19 @@ export async function runAssistantTurn(
       gate: UPLOAD_GATE,
     });
   }
+  // One from earlier in the chat doesn't end it (someone who left a paid plan
+  // keeps their chats): the model reads a note in its place.
+  if (!isPaid && requestInfo.hasOversizedHistory) {
+    const withoutBigFiles = await retryTransient(() =>
+      ctx.runQuery(internal.inference.getRequestForStream, {
+        streamId,
+        userId,
+        userName,
+        freePlan: true,
+      }),
+    );
+    requestInfo.messages = withoutBigFiles.messages;
+  }
 
   // Image turns never think or search — the composer forces both toggles off,
   // and a hand-crafted request shouldn't trip those gates on a tier where the
@@ -811,6 +831,16 @@ export async function runAssistantTurn(
         terminalStatusWritten = true;
       };
 
+      /** Whether the reply was stopped, started over or deleted. */
+      const isReplyOver = async () => {
+        try {
+          return (await ctx.runQuery(internal.inference.getAssistantStatus, attempt)) === "stopped";
+        } catch {
+          return false;
+        }
+      };
+
+      let plainDashes = createPlainDashes();
       const appendVisibleText = async (delta: string) => {
         if (!delta) return;
         if (!firstTextDeltaSeen) {
@@ -824,8 +854,9 @@ export async function runAssistantTurn(
             status: "streaming",
           });
         }
-        text += delta;
-        await append(delta);
+        const visible = plainDashes(delta);
+        text += visible;
+        await append(visible);
       };
 
       // Reasoning is streamed as its own block (before/between text). We open a
@@ -986,6 +1017,9 @@ export async function runAssistantTurn(
         ? withToolDeadlines(createFesTools({
             client: createFesClient(fesConfig),
             onPhase: async (write) => {
+              // A reply that has ended clears its own pending cards. A lookup
+              // that was cut short with it is not the directory's failure.
+              if (stopped) return;
               if ("duplicateOf" in write || "skipped" in write) {
                 await runMutation(internal.fes.phases.drop, {
                   ...attempt,
@@ -1030,6 +1064,16 @@ export async function runAssistantTurn(
           });
         },
       }), { ms: LOCATOR_TOOL_DEADLINE_MS });
+
+      // Store search (convex/storeSearch): never in an incognito chat, and
+      // storeSearch/claim.ts decides which words may leave.
+      const storeSearchTool = chatStoreSearch({
+        incognito: requestInfo.incognito,
+        attempt,
+        userId: customerId,
+        runMutation,
+        contentOffset: () => text.length,
+      });
 
       // Write a validated chart spec onto the message's chart phase, filling
       // the pending one opened on tool-input-start so the card draws. Specs
@@ -1811,6 +1855,7 @@ export async function runAssistantTurn(
           const inputReferences = await resolveImageReferences({
             storage: ctx.storage,
             references: referenceSources,
+            abortSignal: abortController.signal,
           });
           timings.mark("imageReferences");
           if (!(await access.allowed())) throw new AccessEndedError();
@@ -1995,7 +2040,9 @@ export async function runAssistantTurn(
               // provider's fault — say what actually went wrong.
               error instanceof ImageReferenceError
                 ? `Image generation failed: ${error.message}.`
-                : await failureReply(error),
+                : error instanceof OutboundTimeoutError
+                  ? "This image took too long, so I stopped waiting for it. Try again."
+                  : await failureReply(error),
           });
           // Finalize never runs on the error path, so capture the failed
           // generation here — mirroring the chat pipeline's error capture.
@@ -2345,6 +2392,7 @@ export async function runAssistantTurn(
       // the base prompt (agentKit/policy.ts), leaving prompts.ts alone.
       const systemPrompt = withAgentPrompt(buildSystemPrompt({
         search: searchEnabled,
+        webEnabled: exaApiKey !== undefined,
         compactionSummary: requestInfo.compactionSummary,
         userPreferences: ctxPreferences,
         userName: ctxUserName,
@@ -2588,6 +2636,7 @@ export async function runAssistantTurn(
             }),
             ...fesTools,
             [LOCATOR_TOOL_NAME]: locatorTool,
+            ...storeSearchTool,
             // Charts. Always on: the model writes a spec, the client draws
             // it, so a chart costs a few hundred tokens instead of a
             // hand-authored SVG — and comes out in the app's own palette,
@@ -2987,6 +3036,7 @@ export async function runAssistantTurn(
           switch (part.type) {
             case "start-step":
               stepOutput.start();
+              plainDashes = createPlainDashes();
               break;
             case "finish-step": {
               // Each step is its own priced request to OpenRouter — this is
@@ -3108,6 +3158,13 @@ export async function runAssistantTurn(
                         : part.toolName === LOCATOR_TOOL_NAME
                           ? ({
                               kind: "fes_locator" as const,
+                              contentOffset: text.length,
+                              pending: true,
+                              toolCallId: part.id,
+                            })
+                        : part.toolName === STORE_SEARCH_TOOL_NAME
+                          ? ({
+                              kind: "fes_products" as const,
                               contentOffset: text.length,
                               pending: true,
                               toolCallId: part.id,
@@ -3360,7 +3417,10 @@ export async function runAssistantTurn(
                 const input = part.input as
                   | { integration?: string; tool?: string }
                   | undefined;
-                if (!described && input?.integration) {
+                // A call with the wrong input is refused, so it names no app.
+                const refused =
+                  part.invalid || typeof input?.integration !== "string";
+                if (!described && !refused && input?.integration) {
                   const toolName =
                     part.toolName === MCP_CALL_TOOL_NAME
                       ? input.tool
@@ -3411,7 +3471,9 @@ export async function runAssistantTurn(
                   ? part.error.message
                   : String(part.error);
               console.error(
-                `tool call failed (${part.toolName})`,
+                privacy.isPrivate
+                  ? "tool call failed"
+                  : `tool call failed (${part.toolName})`,
                 errorForLog(part.error, privacy),
               );
               // A document/html create whose input broke mid-flight (usually a
@@ -3428,7 +3490,8 @@ export async function runAssistantTurn(
               }
               if (
                 part.toolName === "createInlineHtml" ||
-                part.toolName === "createHtmlPage"
+                part.toolName === "createHtmlPage" ||
+                part.toolName === "createReactArtifact"
               ) {
                 await settleOpenHtmlStream(part.toolCallId);
                 break;
@@ -3687,8 +3750,13 @@ export async function runAssistantTurn(
         // A guarded write (membership re-read in its own transaction) or the
         // gate itself refused: the turn ends like a stop, with the notice.
         if (isAccessDenial(error)) access.deny();
-        // A write found the reply stopped or started over before the poll did.
-        if (isReplyEnded(error)) stopped = true;
+        // A write can find the reply over before the poll does: refused, or
+        // failing because a deleted reply's stream is gone with it. Nothing has
+        // cancelled the model's request yet.
+        if (!stopped && !terminalStatusWritten && (isReplyEnded(error) || (await isReplyOver()))) {
+          stopped = true;
+          abortController.abort();
+        }
         await finalizeOpenDocStreams();
         await finalizeOpenHtmlStreams();
         if (stopped || abortController.signal.aborted) {

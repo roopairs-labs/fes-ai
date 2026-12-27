@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { IconQuote } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
-import { insertComposerQuote } from "@/lib/composer-ingest";
+import { insertComposerQuote, quoted } from "@/lib/composer-ingest";
 import { ANALYTICS_EVENTS, captureEvent } from "@/lib/posthog";
 
 const QUOTABLE_SELECTOR = "[data-quotable]";
@@ -90,11 +90,7 @@ export function QuoteSelectionPopover() {
 
   const handleQuote = useCallback(() => {
     if (!target) return;
-    const quote = target.text
-      .split("\n")
-      .map((line) => `> ${line}`)
-      .join("\n");
-    if (insertComposerQuote(quote)) {
+    if (insertComposerQuote(quoted(target.text))) {
       captureEvent(ANALYTICS_EVENTS.messageQuoted, {
         role: target.role,
         selection_length: target.text.length,

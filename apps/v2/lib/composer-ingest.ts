@@ -13,6 +13,15 @@ export function registerQuoteInsert(fn: QuoteInsertFn | null) {
   insertFn = fn;
 }
 
+/** Selected text as quoted lines. The text box turns a carriage return into a
+ *  new line, so every kind of line break starts a quoted line of its own. */
+export function quoted(text: string): string {
+  return text
+    .split(/\r\n?|[\n\u2028\u2029]/)
+    .map((line) => `> ${line}`)
+    .join("\n");
+}
+
 /** Insert an already-formatted message quote into the mounted composer. */
 export function insertComposerQuote(quote: string): boolean {
   return insertFn?.(quote) ?? false;
@@ -38,7 +47,7 @@ export function addDocumentSelection({
   const quote = [
     `Selection from the document "${title}" (document id: ${documentId}):`,
     "",
-    ...trimmed.split("\n").map((line) => `> ${line}`),
+    quoted(trimmed),
     "",
     "",
   ].join("\n");

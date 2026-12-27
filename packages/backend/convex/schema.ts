@@ -10,6 +10,7 @@ import { membershipTables } from "./membership/tables";
 import { sharingTables } from "./sharing/tables";
 import { guestTables } from "./guests/tables";
 import { adminReadTables } from "./adminRead/tables";
+import { workspaceEventTables } from "./workspaceEvents/tables";
 import { uploadTables } from "./uploads/tables";
 import { threadAudienceValidator } from "./sharing/validators";
 import { serviceRequestTables } from "./serviceRequests/tables";
@@ -49,6 +50,7 @@ export default defineSchema({
   ...sharingTables,
   ...guestTables,
   ...adminReadTables,
+  ...workspaceEventTables,
   ...uploadTables,
   ...serviceRequestTables,
   ...modulePreferenceTables,
@@ -197,6 +199,9 @@ export default defineSchema({
     // The queued row this turn was sent from, kept with clientSendId so a
     // repeated enqueue can name it after the drain deleted it.
     queuedFrom: v.optional(v.id("queuedMessages")),
+    // The person wrote this in the message box and sent it. Absent when the
+    // app or somebody else wrote the text, and on rows from before this field.
+    typed: v.optional(v.boolean()),
     // Retry keys of phases already added to this (assistant) message, so a
     // retried addAssistantPhase can't add the same phase twice. Capped.
     phaseKeys: v.optional(v.array(v.string())),
@@ -273,6 +278,13 @@ export default defineSchema({
     // Powers the stuck-turn watchdog: only the (tiny) in-flight statuses are
     // ever queried through this.
     .index("by_status", ["status"])
+    // Will let the watchdog read only the replies that have gone quiet. Staged:
+    // messages is large, so the index backfills without blocking the push and
+    // is enabled in a later deploy. Nothing queries it yet.
+    .index("by_status_and_heartbeatAt", {
+      fields: ["status", "heartbeatAt"],
+      staged: true,
+    })
     .index("by_user_created_at", ["userId", "createdAt"])
     .index("by_user_role_created_at", ["userId", "role", "createdAt"])
     // Powers the searchChatHistory tool: BM25 over message bodies, scoped to
@@ -300,6 +312,8 @@ export default defineSchema({
     userName: v.optional(v.string()),
     // The sending tab's id for this enqueue (turns.ts findSentTurn).
     clientSendId: v.optional(v.string()),
+    // Becomes messages.typed when this is sent.
+    typed: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_thread_created_at", ["threadId", "createdAt"])
@@ -558,11 +572,8 @@ export default defineSchema({
     sourceMessageId: v.optional(v.id("messages")),
   }).index("by_user", ["userId"]),
 
-  // The two home-screen starters, the batch they were drawn from, and what
-  // the user has already turned down. This lives in the database rather than
-  // the browser because it decides when a user pays for a generation: a
-  // cleared localStorage must never be able to bill someone for a batch they
-  // already have. The client's cache is only there to paint the first frame.
+  // Each person's starters on the old home screen. Nothing reads or writes
+  // these rows any more.
   homeSuggestions: defineTable({
     userId: v.string(),
     // What the two cards show, in order.
@@ -616,9 +627,9 @@ export default defineSchema({
   // Auto-captured device context (IANA timezone + locale), one row per user.
   // Reported silently by the client on load — the user is never asked — and
   // used to tell the model the user's local time and approximate whereabouts.
-  // Precise coordinates are only ever filled in when the browser geolocation
-  // permission is already granted (read silently) or the user explicitly opts
-  // in via the weather widget; otherwise location stays timezone-coarse.
+  // Precise coordinates are only ever filled in when the user presses the
+  // location button on a weather card; otherwise location stays
+  // timezone-coarse. They are dropped when the device changes timezone.
   userContext: defineTable({
     userId: v.string(),
     timeZone: v.string(),

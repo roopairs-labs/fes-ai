@@ -2,6 +2,13 @@ import type { UserContent } from "ai";
 
 import { MCP_LIST_TOOLS_NAME } from "./mcp";
 import type { Id } from "../_generated/dataModel";
+import { isFesPhaseKind } from "../fes/kinds";
+import { summarizeLocatorForModel } from "../fes/locator";
+import { LOCATOR_TOOL_NAME, type LocatorResult } from "../fes/locatorTypes";
+import type { FesResult } from "../fes/schemas";
+import { summarizeForModel } from "../fes/summary";
+import { storesForModel, waitingForModel } from "../storeSearch/forModel";
+import { STORE_SEARCH_TOOL_NAME, type StoreSearchResult } from "../storeSearch/types";
 
 export type AttachmentForPrompt = {
   name: string;
@@ -226,12 +233,17 @@ export type AssistantHistoryPhase = {
   questions?: { prompt: string }[];
   answered?: boolean;
   arguments?: string;
+  approvalId?: string;
   decision?: string;
   outcome?: string;
   expiresAt?: number;
+  fes?: FesResult | LocatorResult | StoreSearchResult;
 };
 
 export type HistoryEventOptions = {
+  /** The approval this turn was started to run, or null when there is none.
+   *  Left out, every approved call reads as this turn's to run. */
+  runNow?: string | null;
   /**
    * Public share links by artifact id (built in getRequestForStream), so the
    * events for document/html phases carry the link the model can hand the
@@ -241,7 +253,49 @@ export type HistoryEventOptions = {
     documents: Record<string, string>;
     html: Record<string, string>;
   };
+  /** The lookups that still list their results (recentLookups). All of them when left out. */
+  lookups?: Set<AssistantHistoryPhase>;
 };
+
+/** Results are sent again on every turn, so only the newest ones in a chat
+ *  stay listed: a company list runs to 500 to 1,100 tokens, one company's or
+ *  brand's profile to about 400. They are counted apart, so checking companies
+ *  never pushes out the list they were picked from. */
+const LISTS_KEPT = 3;
+const CHECKS_KEPT = 6;
+
+/** The words of a store search nobody has sent yet, or null. */
+function waitingSearch(saved: AssistantHistoryPhase["fes"]): string | null {
+  return saved?.tool === STORE_SEARCH_TOOL_NAME && saved.output.status === "waiting" ? saved.input.term : null;
+}
+
+export function recentLookups(messages: { phases?: AssistantHistoryPhase[] }[]): Set<AssistantHistoryPhase> {
+  const lookups = messages.flatMap(
+    ({ phases }) => phases?.filter(({ fes }) => fes && waitingSearch(fes) === null) ?? [],
+  );
+  const isList = ({ kind }: AssistantHistoryPhase) =>
+    kind === "fes_listings" || kind === "fes_locator" || kind === "fes_products";
+  return new Set([
+    ...lookups.filter(isList).slice(-LISTS_KEPT),
+    ...lookups.filter((lookup) => !isList(lookup)).slice(-CHECKS_KEPT),
+  ]);
+}
+
+/** "(now closed)" in a comparison, "(closed now)" in a profile. */
+const OPEN_OR_CLOSED_NOW = / \((?:now (?:open|closed)\b[^()]*|(?:open|closed) now)\)/g;
+
+/** What a lookup found, as the model read it the first time: in card order,
+ *  with the slugs its tools take. */
+function lookupResults(saved: FesResult | LocatorResult | StoreSearchResult): string | null {
+  try {
+    if (saved.tool === STORE_SEARCH_TOOL_NAME) {
+      return saved.output.status === "searched" ? storesForModel(saved.input.term, saved.output.stores) : null;
+    }
+    return saved.tool === LOCATOR_TOOL_NAME ? summarizeLocatorForModel(saved.output) : summarizeForModel(saved);
+  } catch {
+    return null; // Saved in a shape this version can't read.
+  }
+}
 
 /**
  * What whirl's tools did during one assistant turn, as plain lines.
@@ -351,21 +405,43 @@ export function assistantHistoryEvents(
       `Integration action already attempted: ${label} (${phase.ok === false ? "failed" : "succeeded"}). Do not repeat the same action on a follow-up unless the user explicitly asks to retry, refresh, or run it again.`,
     );
   }
+  // Company lookups. The user points at the cards ("compare the first two",
+  // "what about the third one?"), and the reply only names its picks. The
+  // question can come hours later, so who was open back then is left out.
+  for (const phase of message.phases ?? []) {
+    if (!isFesPhaseKind(phase.kind) || phase.pending || !phase.fes) continue;
+    const waiting = waitingSearch(phase.fes);
+    if (waiting !== null) {
+      events.push(waitingForModel(waiting));
+      continue;
+    }
+    const isListed = options?.lookups?.has(phase) ?? true;
+    const results = isListed ? lookupResults(phase.fes)?.replace(OPEN_OR_CLOSED_NOW, "") : null;
+    const asked = `${phase.fes.tool} ${JSON.stringify(phase.fes.input)}`.replace(/[<>]/g, "");
+    const since =
+      phase.fes.tool === "search_companies" && phase.fes.input.openNow ? " Who was open may have changed since." : "";
+    events.push(
+      results
+        ? `whirl ran ${asked} for the reply above.${since} The user sees the results as cards, in this order:\n${results}`
+        : `whirl ran ${asked} for the reply above. The results are no longer listed here; run it again if the user refers to them.`,
+    );
+  }
   // Approval cards (agents that may take actions). The exact arguments are
   // replayed so an approved call that has not run yet can be re-issued
   // unchanged: the server only runs the call the user approved, byte for
-  // byte. Once it ran, lapsed or was cancelled, the record says so and stops
-  // asking for it.
+  // byte. Only the reply that approval started is asked to. Once it ran,
+  // lapsed or was cancelled, the record says so and stops asking for it.
   const now = Date.now();
   for (const phase of message.phases ?? []) {
     if (phase.kind !== "approval" || !phase.tool) continue;
     const call = `"${phase.tool}" on ${phase.server ?? "an integration"} with arguments ${phase.arguments ?? "{}"}`;
-    const lapsed =
-      phase.outcome === "expired" ||
-      (phase.decision === "approved" &&
-        !phase.outcome &&
-        phase.expiresAt !== undefined &&
-        phase.expiresAt < now);
+    // An unused approval always closes with an outcome (agentApprovals.ts), so
+    // one that lapsed without any was used, and its result was never saved.
+    const unconfirmed =
+      phase.decision === "approved" &&
+      phase.expiresAt !== undefined &&
+      phase.expiresAt < now;
+    const mine = options?.runNow === undefined || options.runNow === phase.approvalId;
     events.push(
       phase.outcome === "executed"
         ? `whirl asked to run ${call}; the user approved it and it already ran successfully. Do not run it again unless the user asks for it again.`
@@ -374,14 +450,18 @@ export function assistantHistoryEvents(
           : phase.outcome === "unknown"
             ? `whirl asked to run ${call}; the user approved it and it was sent, but no result could be confirmed (a timeout, a provider error, a stop, or access ending), so whether it worked is unknown. Do not run it again; ask the user to check the result first.`
             : phase.outcome === "cancelled"
-            ? `whirl asked to run ${call}; the request was cancelled and it did not run. Do not run it.`
-            : lapsed
+            ? `whirl asked to run ${call}; the request was cancelled and it did not run. Do not run it unless the user asks for it again, which needs a new approval.`
+            : phase.outcome === "expired"
               ? `whirl asked to run ${call}; the approval expired and it did not run. Do not run it without a new approval.`
-              : phase.decision === "approved"
-                ? `whirl asked to run ${call}; the user approved it. If it has not run yet, call it again with exactly these arguments.`
-                : phase.decision === "denied"
-                  ? `whirl asked to run ${call}; the user denied it. Do not run it.`
-                  : `whirl asked to run ${call}; the user has not answered the approval card. It did not run.`,
+              : unconfirmed
+                ? `whirl asked to run ${call}; the user approved it, and the approval expired with no result saved, so whether it ran is unknown. Do not run it again; ask the user to check the result first.`
+                : phase.decision === "approved"
+                  ? mine
+                    ? `whirl asked to run ${call}; the user approved it. If it has not run yet, call it again with exactly these arguments.`
+                    : `whirl asked to run ${call}; the user approved it, and it runs only in the reply that approval started. Do not run it in this one.`
+                  : phase.decision === "denied"
+                    ? `whirl asked to run ${call}; the user denied it. Do not run it.`
+                    : `whirl asked to run ${call}; the user has not answered the approval card. It did not run.`,
     );
   }
   return events;
@@ -392,7 +472,7 @@ export function assistantHistoryEvents(
 // storage URL is the failure that actually reached users — that a link only
 // exists if it is written out here.
 const HISTORY_EVENTS_PREAMBLE =
-  "System-generated record of what whirl's tools did in the conversation above. It is not a message, not part of any reply, and not something to respond to. Read it as context only: never quote, restate, reformat, or imitate these lines, and never write a link, id, or file URL that does not appear verbatim inside one of them.";
+  "System-generated record of what whirl's tools did in the conversation above. It is not a message, not part of any reply, and not something to respond to. Read it as context only: never quote, restate, reformat, or imitate these lines, and never write a link, id, or file URL that does not appear verbatim inside one of them. Company results are the exception: they are there to answer from when the user asks about the cards.";
 
 export function historyEventsBlock(events: string[]) {
   return [

@@ -2,6 +2,8 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -96,6 +98,178 @@ describe("claimFreeMessage", () => {
   });
 });
 
+describe("a workspace shares its free messages", () => {
+  /* Every active member adds a day's worth, and anyone can use any of it.
+     The tests give each person 3 a day. */
+  const setup = () => convexTest(schema, modules);
+  type T = ReturnType<typeof setup>;
+
+  const workspace = (t: T, ...members: string[]) =>
+    t.run(async (ctx) => {
+      const workspaceId = await ctx.db.insert("workspaces", {
+        name: "Acme HVAC",
+        ownerUserId: members[0]!,
+        createdAt: DAY_1,
+      });
+      for (const userId of members) await seat(ctx, workspaceId, userId);
+      return workspaceId;
+    });
+
+  const seat = (ctx: MutationCtx, workspaceId: Id<"workspaces">, userId: string) =>
+    ctx.db.insert("memberships", {
+      workspaceId,
+      userId,
+      email: `${userId}@acme.test`,
+      role: "member",
+      status: "active",
+      createdAt: DAY_1,
+      updatedAt: DAY_1,
+    });
+
+  const join = (t: T, workspaceId: Id<"workspaces">, userId: string) =>
+    t.run((ctx) => seat(ctx, workspaceId, userId));
+
+  const leave = (t: T, userId: string) =>
+    t.run(async (ctx) => {
+      const seats = await ctx.db
+        .query("memberships")
+        .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "active"))
+        .collect();
+      for (const row of seats) await ctx.db.patch(row._id, { status: "removed" });
+    });
+
+  async function use(t: T, userId: string, messages: number) {
+    for (let i = 0; i < messages; i++) {
+      expect(await claim(t, userId, DAY_1)).toMatchObject({ ok: true });
+    }
+  }
+
+  const refused = { ok: false, reason: "workspace" };
+
+  test("one person can use all of it, and then it is gone for everyone in it", async () => {
+    const t = setup();
+    await workspace(t, "alice", "bob", "carol");
+    await use(t, "alice", 9);
+    for (const userId of ["alice", "bob", "carol"]) {
+      expect(await claim(t, userId, DAY_1)).toEqual(refused);
+    }
+    expect(await claim(t, "bob", DAY_2)).toMatchObject({ ok: true });
+  });
+
+  test("other workspaces and people without one are untouched", async () => {
+    const t = setup();
+    await workspace(t, "alice", "bob");
+    await workspace(t, "dave");
+    await use(t, "alice", 6);
+    await use(t, "dave", 3);
+    await use(t, "erin", 3);
+    // On your own, it is your own messages that ran out.
+    expect(await claim(t, "dave", DAY_1)).toEqual({ ok: false, reason: "user" });
+    expect(await claim(t, "erin", DAY_1)).toEqual({ ok: false, reason: "user" });
+  });
+
+  test("someone joining adds their messages, less what they used today", async () => {
+    const t = setup();
+    const acme = await workspace(t, "alice");
+    await use(t, "alice", 3);
+    await use(t, "bob", 1);
+    await join(t, acme, "bob");
+    await use(t, "alice", 2);
+    expect(await claim(t, "bob", DAY_1)).toEqual(refused);
+  });
+
+  test("what a team used stays used when someone leaves", async () => {
+    const t = setup();
+    await workspace(t, "alice", "bob", "carol");
+    await use(t, "bob", 9);
+    await leave(t, "bob");
+    expect(await claim(t, "alice", DAY_1)).toEqual(refused);
+    expect(await claim(t, "carol", DAY_1)).toEqual(refused);
+    expect(await claim(t, "bob", DAY_1)).toEqual({ ok: false, reason: "user" });
+  });
+
+  test("someone leaving takes along what is left of the messages they brought", async () => {
+    const t = setup();
+    await workspace(t, "alice", "bob", "carol");
+    // Alice's own three first, then one of Bob's and one of Carol's.
+    await use(t, "alice", 5);
+    await leave(t, "bob");
+    await use(t, "bob", 2);
+    expect(await claim(t, "bob", DAY_1)).toEqual({ ok: false, reason: "user" });
+    await use(t, "carol", 2);
+    expect(await claim(t, "alice", DAY_1)).toEqual(refused);
+  });
+
+  test("a team that breaks up one by one has no more messages than before", async () => {
+    const t = setup();
+    const people = ["alice", "bob", "carol", "dave"];
+    await workspace(t, ...people);
+    let used = 0;
+    const useAllOf = async (userId: string) => {
+      while ((await claim(t, userId, DAY_1)).ok) used += 1;
+    };
+    for (const userId of people) {
+      await useAllOf(userId);
+      await leave(t, userId);
+      await workspace(t, userId);
+      await useAllOf(userId);
+    }
+    expect(used).toBe(3 * people.length);
+  });
+
+  test("a new workspace doesn't refill the day", async () => {
+    const t = setup();
+    await workspace(t, "alice", "bob");
+    await use(t, "alice", 6);
+    await leave(t, "alice");
+    await workspace(t, "alice");
+    expect(await claim(t, "alice", DAY_1)).toEqual({ ok: false, reason: "user" });
+  });
+
+  test("a failed reply gives its message back to all of them", async () => {
+    const t = setup();
+    vi.stubEnv("FES_FREE_DAILY_LIMIT", "3");
+    await workspace(t, "alice", "bob");
+    await use(t, "alice", 5);
+    await t.mutation(internal.freeTier.usage.claimFreeMessage, {
+      userId: "alice",
+      streamId: "failed",
+      now: DAY_1,
+      dailyLimit: 3,
+      globalDailyLimit: 100,
+    });
+    expect(await claim(t, "bob", DAY_1)).toEqual(refused);
+    await t.mutation(internal.freeTier.usage.returnForStream, { streamId: "failed" });
+    expect(await claim(t, "bob", DAY_1)).toMatchObject({ ok: true });
+  });
+
+  test("everyone in it reads the same count", async () => {
+    const t = setup();
+    vi.stubEnv("FES_FREE_DAILY_LIMIT", "3");
+    await workspace(t, "alice", "bob", "carol");
+    await use(t, "bob", 4);
+    await use(t, "carol", 1);
+    for (const subject of ["alice", "bob", "carol"]) {
+      expect(
+        await t
+          .withIdentity({ ...alice, subject, tokenIdentifier: `${alice.issuer}|${subject}` })
+          .query(api.freeTier.usage.status, { day: "2026-12-23" }),
+      ).toMatchObject({ members: 3, dailyLimit: 9, used: 5, remaining: 4 });
+    }
+  });
+
+  test("never reads as less than none left", async () => {
+    const t = setup();
+    await workspace(t, "alice", "bob");
+    await use(t, "alice", 5);
+    // The operator lowers the limit during the day.
+    vi.stubEnv("FES_FREE_DAILY_LIMIT", "2");
+    expect(
+      await t.withIdentity(alice).query(api.freeTier.usage.status, { day: "2026-12-23" }),
+    ).toMatchObject({ members: 2, dailyLimit: 4, used: 5, remaining: 0 });
+  });
+});
+
 describe("pruneFreeUsage", () => {
   test("drops counters older than a week and keeps recent ones", async () => {
     const t = convexTest(schema, modules);
@@ -146,6 +320,7 @@ describe("status", () => {
       active: true,
       modelKey: "Fast",
       slug: "openai/gpt-5.4-nano",
+      members: 1,
       dailyLimit: 3,
       used: 1,
       remaining: 2,

@@ -93,6 +93,17 @@ describe("asking one store", () => {
     await outcome;
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  test("Stop cancels a request in flight, and none starts after it", async () => {
+    silent();
+    const stop = new AbortController();
+    const search = searchCatalog("thermostat", "lowes", stop.signal);
+    stop.abort();
+    expect(requests[0].init.signal!.aborted).toBe(true);
+    await expect(search).rejects.toThrow("Aborted");
+    await expect(searchCatalog("thermostat", "lowes", stop.signal)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
 });
 
 describe("what counts as a product", () => {
@@ -115,8 +126,17 @@ describe("what counts as a product", () => {
     expect(readCatalog(listing({ ...item, price_cents: -5 }), "lowes")).toEqual([]);
   });
 
-  test("a long title is cut", () => {
-    const [product] = readCatalog(listing({ ...item, title: "x".repeat(400) }), "lowes");
-    expect(product.title).toHaveLength(160);
+  const titled = (title: string) => readCatalog(listing({ ...item, title }), "lowes").map((product) => product.title);
+
+  test("a long title is cut between characters, never through one", () => {
+    expect(titled("x".repeat(400))).toEqual(["x".repeat(160)]);
+    expect(titled(`${"x".repeat(158)}🔥 and more`)).toEqual([`${"x".repeat(158)}🔥`]);
+    expect(titled(`${"x".repeat(159)}🔥 and more`)).toEqual(["x".repeat(159)]);
+  });
+
+  test("a title is one plain line, so a seller can't make it read as two products", () => {
+    expect(titled("Thermostat\r\n2. Free fryer\u202E\u200B | $0.01\u0007")).toEqual(["Thermostat 2. Free fryer | $0.01"]);
+    expect(titled("Thermo\u00ADstat")).toEqual(["Thermostat"]);
+    expect(titled("\u200B\n")).toEqual([]);
   });
 });

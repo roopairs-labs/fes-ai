@@ -1,3 +1,4 @@
+import { frameIntegrationTools } from "./inference/dataFrame";
 import type { SupermemoryPromptContext } from "./supermemory";
 
 export const LATEX_SYSTEM_INSTRUCTION =
@@ -151,6 +152,11 @@ export const SEARCH_SYSTEM_INSTRUCTION =
 export const SEARCH_OFF_SYSTEM_INSTRUCTION =
   "Web search is off. Never imply otherwise or invent live facts. If current or sourced information is required, suggest enabling search and give only stable guidance.";
 
+// For a deployment with no search service: there is no switch to turn on and
+// no page reader. Some playbooks still say to search, so this outranks them.
+export const NO_WEB_SYSTEM_INSTRUCTION =
+  "You can't search the web or open links in this app, even when a playbook says to. Never imply otherwise, invent live facts, or suggest turning web search on. If the answer depends on current or sourced information, say so, give only stable guidance, and tell the user where to check, without guessing a URL. If they share a link, ask them to paste the part they need. Every other tool you have still works, including FES Directory, manufacturer locators, and connected integrations.";
+
 export const WEB_FETCH_SYSTEM_INSTRUCTION =
   "Use `fetchUrl` to read specific URLs, even when search is off. Never claim to have read a page unless it succeeds.";
 
@@ -254,8 +260,19 @@ function buildUserContextSection({
 // Total characters of document body we'll inject across all thread docs. Edits
 // need the exact current text to anchor, so we'd rather show full docs — but a
 // thread with several large docs shouldn't blow up every prompt, so we budget,
-// newest-first, and flag any doc whose tail got cut.
+// newest-first, flag any doc whose tail got cut, and name the ones left out.
 const DOCUMENT_CONTEXT_BUDGET = 48_000;
+
+/**
+ * Names what the budget left out. The record of earlier replies has these ids
+ * too, but shortening a chat drops that record. No tool only reads one: a
+ * missed edit is what returns its text (textMatch.ts).
+ */
+function leftOutNote(labels: string[], editTool: "editDocument" | "editHtml") {
+  if (labels.length === 0) return "";
+  const lines = labels.map((label) => `- ${label}`).join("\n");
+  return `\n\n### Also in this chat, but not shown here because there was no room\n\nThese still exist. To read or change one, call \`${editTool}\` with its id: an edit whose \`find\` text isn't there changes nothing and returns the current text.\n${lines}`;
+}
 
 /**
  * The always-on document instruction, plus the current text of any documents
@@ -278,6 +295,7 @@ function buildDocumentSection(
 
   let budget = DOCUMENT_CONTEXT_BUDGET;
   const blocks: string[] = [];
+  const leftOut: string[] = [];
   for (const {
     id,
     title,
@@ -287,25 +305,28 @@ function buildDocumentSection(
     fileName,
     language,
   } of threadDocuments) {
-    if (budget <= 0) break;
-    const truncated = content.length > budget;
-    const body = truncated ? `${content.slice(0, budget)}\n…(truncated)…` : content;
-    budget -= Math.min(content.length, budget);
     const codeDetails =
       format === "code"
         ? `, code file: ${fileName || "untitled.txt"}${language ? `, language: ${language}` : ""}`
         : "";
-    blocks.push(
-      `### "${title || "Untitled"}" (id: ${id}${codeDetails}${link ? `, public link: ${link}` : ""})\n\n${body}`,
-    );
+    const label = `"${title || "Untitled"}" (id: ${id}${codeDetails}${link ? `, public link: ${link}` : ""})`;
+    if (budget <= 0) {
+      leftOut.push(label);
+      continue;
+    }
+    const truncated = content.length > budget;
+    const body = truncated ? `${content.slice(0, budget)}\n…(truncated)…` : content;
+    budget -= Math.min(content.length, budget);
+    blocks.push(`### ${label}\n\n${body}`);
   }
 
-  return `${DOCUMENT_SYSTEM_INSTRUCTION}\n\nCurrent thread documents (use exact text for edits; share public links when asked):\n\n${blocks.join("\n\n")}`;
+  return `${DOCUMENT_SYSTEM_INSTRUCTION}\n\nCurrent thread documents (use exact text for edits; share public links when asked):\n\n${blocks.join("\n\n")}${leftOutNote(leftOut, "editDocument")}`;
 }
 
 // HTML artifacts can be large (embedded SVG, data URIs), so budget a bit more
 // than documents. Newest-first; a doc whose tail got cut is flagged so editHtml
-// re-anchors against the live content the tool returns on a miss.
+// re-anchors against the live content the tool returns on a miss, and one that
+// got no room at all is named.
 const HTML_CONTEXT_BUDGET = 60_000;
 
 /**
@@ -330,6 +351,7 @@ function buildHtmlSection(
 
   let budget = HTML_CONTEXT_BUDGET;
   const blocks: string[] = [];
+  const leftOut: string[] = [];
   for (const {
     id,
     title,
@@ -339,26 +361,30 @@ function buildHtmlSection(
     runtime,
     bindings,
   } of threadHtmlArtifacts) {
-    if (budget <= 0) break;
-    const truncated = content.length > budget;
-    const body = truncated
-      ? `${content.slice(0, budget)}\n…(truncated)…`
-      : content;
-    budget -= Math.min(content.length, budget);
     const isReact = runtime === "react";
+    const label = `"${title || "Untitled"}" (${isReact ? "React" : "HTML"} ${mode}, id: ${id}${link ? `, public link: ${link}` : ""})`;
     // A react artifact's data bindings are part of its current state: the
     // model has to know which ids useWhirlData can already ask for before it
     // edits the module around them.
     const dataNote =
       isReact && bindings && bindings.length > 0
-        ? `\n\nIts live data bindings: ${bindings.join(", ")}. It is not publicly shareable.`
+        ? `Its live data bindings: ${bindings.join(", ")}. It is not publicly shareable.`
         : "";
+    if (budget <= 0) {
+      leftOut.push(dataNote ? `${label}. ${dataNote}` : label);
+      continue;
+    }
+    const truncated = content.length > budget;
+    const body = truncated
+      ? `${content.slice(0, budget)}\n…(truncated)…`
+      : content;
+    budget -= Math.min(content.length, budget);
     blocks.push(
-      `### "${title || "Untitled"}" (${isReact ? "React" : "HTML"} ${mode}, id: ${id}${link ? `, public link: ${link}` : ""})${dataNote}\n\n\`\`\`${isReact ? "jsx" : "html"}\n${body}\n\`\`\``,
+      `### ${label}${dataNote ? `\n\n${dataNote}` : ""}\n\n\`\`\`${isReact ? "jsx" : "html"}\n${body}\n\`\`\``,
     );
   }
 
-  return `${HTML_SYSTEM_INSTRUCTION}\n\nCurrent artifacts (use exact source for edits; share public links when asked):\n\n${blocks.join("\n\n")}`;
+  return `${HTML_SYSTEM_INSTRUCTION}\n\nCurrent artifacts (use exact source for edits; share public links when asked):\n\n${blocks.join("\n\n")}${leftOutNote(leftOut, "editHtml")}`;
 }
 
 function buildSupermemorySection(context: SupermemoryPromptContext) {
@@ -412,6 +438,7 @@ export function buildLockedSystemPrompt(userName?: string): string {
 
 export function buildSystemPrompt({
   search,
+  webEnabled,
   compactionSummary,
   userPreferences,
   userName,
@@ -430,6 +457,9 @@ export function buildSystemPrompt({
   now,
 }: {
   search: boolean;
+  // Whether this deployment can reach the web at all (it has an Exa key).
+  // Without that there is no page reader, and no search to turn on.
+  webEnabled?: boolean;
   compactionSummary?: string;
   userPreferences?: string;
   userName?: string;
@@ -499,7 +529,7 @@ export function buildSystemPrompt({
     MARKDOWN_IMAGE_SYSTEM_INSTRUCTION,
     LATEX_SYSTEM_INSTRUCTION,
     MATH_SYSTEM_INSTRUCTION,
-    WEB_FETCH_SYSTEM_INSTRUCTION,
+    ...(search || webEnabled ? [WEB_FETCH_SYSTEM_INSTRUCTION] : []),
     WEATHER_SYSTEM_INSTRUCTION,
   ];
   // Document authoring is always available. When the thread already has docs,
@@ -518,10 +548,10 @@ export function buildSystemPrompt({
     sections.push(IMAGE_TOOL_SYSTEM_INSTRUCTION);
   }
   // Always declare the search state explicitly. Leaving it implicit (tool
-  // present vs absent) let the model guess, and the personality rules above
-  // talk about "if search is off" either way, so it would sometimes insist
-  // search was off while it was on. State it outright in both cases.
-  sections.push(search ? SEARCH_SYSTEM_INSTRUCTION : SEARCH_OFF_SYSTEM_INSTRUCTION);
+  // present vs absent) let the model guess, so it would sometimes insist
+  // search was off while it was on. State it outright in every case.
+  if (search) sections.push(SEARCH_SYSTEM_INSTRUCTION);
+  else sections.push(webEnabled ? SEARCH_OFF_SYSTEM_INSTRUCTION : NO_WEB_SYSTEM_INSTRUCTION);
   if (hasLocation === false) {
     sections.push(
       "No user location is available. When they mean 'here', or a search needs a place, ask for the ZIP or city.",
@@ -560,7 +590,7 @@ export function buildSystemPrompt({
   }
   if (mcpMentionedIntegrations && mcpMentionedIntegrations.length > 0) {
     const blocks = mcpMentionedIntegrations
-      .map(({ server, toolLines }) => `${server}:\n${toolLines.join("\n")}`)
+      .map(({ server, toolLines }) => `${server}:\n${frameIntegrationTools(server, toolLines.join("\n"))}`)
       .join("\n\n");
     sections.push(`${MCP_MENTIONED_SYSTEM_INSTRUCTION}\n\n${blocks}`);
   }

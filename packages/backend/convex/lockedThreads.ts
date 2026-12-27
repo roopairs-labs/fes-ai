@@ -102,6 +102,7 @@ async function reopenReply(
   await ctx.db.patch(reply._id, {
     content: "",
     sealed: undefined,
+    fromSharedChat: undefined,
     status: reply.thinking ? "thinking" : "streaming",
     phases: [],
     usageCost: 0,
@@ -142,6 +143,9 @@ export async function bumpIfLocked(ctx: any, threadId: string) {
  *  (another tab edited, retried or sent). Nothing is written. */
 export const LOCKED_CHAT_CHANGED =
   "This chat changed in another tab. Reload to continue.";
+
+/** What a failed reply says when its tab sent no reason. */
+const LOCKED_REPLY_FAILED = "This reply did not complete.";
 
 function newAttemptId(): string {
   return crypto.randomUUID();
@@ -365,8 +369,10 @@ export const lockThread = mutationGeneric({
       // The row still has to be drawable without the key.
       title: LOCKED_THREAD_TITLE,
       titleStatus: "ready",
-      // A public link would outlive the lock entirely.
+      // A public link or an audience would outlive the lock entirely.
       shareId: undefined,
+      audience: undefined,
+      teamId: undefined,
       // The summary is a plaintext retelling of the conversation.
       compactionBoundary: undefined,
       compactionMarkers: undefined,
@@ -600,14 +606,16 @@ export const finishLockedTurn = mutationGeneric({
   args: {
     threadId: v.id("threads"),
     assistantId: v.id("messages"),
-    /** The reply, sealed. Empty means nothing was generated. */
+    /** The reply, sealed, or the reason it failed, sealed too. Empty means
+     *  there is neither. */
     content: v.string(),
     status: v.union(
       v.literal("complete"),
       v.literal("stopped"),
       v.literal("error"),
     ),
-    /** Plain text, ours not the model's — an error we wrote ourselves. */
+    /** Accepted from older tabs and never stored: a reason is kept only
+     *  sealed, in `content`. */
     errorMessage: v.optional(v.string()),
     outputTokens: v.optional(v.number()),
     durationMs: v.optional(v.number()),
@@ -622,7 +630,6 @@ export const finishLockedTurn = mutationGeneric({
       assistantId,
       content,
       status,
-      errorMessage,
       outputTokens,
       durationMs,
       attemptId,
@@ -647,15 +654,13 @@ export const finishLockedTurn = mutationGeneric({
     assertSealedFits(content);
 
     const now = Date.now();
-    const failed = status === "error";
+    const sealed = content.length > 0;
     await ctx.db.patch(assistantId, {
-      // An error message is our own copy, so it rides in the clear and the
-      // client renders it verbatim (nothing sealed to open).
-      content: failed ? (errorMessage ?? "This reply did not complete.") : content,
+      content: status === "error" && !sealed ? LOCKED_REPLY_FAILED : content,
       // Only a body that actually holds ciphertext is flagged sealed — a
       // stopped turn that produced nothing has an empty one, and claiming
       // otherwise would send the client looking for an envelope.
-      sealed: !failed && content.length > 0 ? true : undefined,
+      sealed: sealed ? true : undefined,
       status,
       updatedAt: now,
       heartbeatAt: undefined,
@@ -733,7 +738,7 @@ export const editLockedMessage = mutationGeneric({
     // The whole row as it will be saved, held to the send limit if it grows.
     const tooBig = editedRowProblem(message, { ...message, content, sealed: true, updatedAt: now });
     if (tooBig) throw new ConvexError(tooBig);
-    await ctx.db.patch(messageId, { content, sealed: true, updatedAt: now });
+    await ctx.db.patch(messageId, { content, sealed: true, fromSharedChat: undefined, updatedAt: now });
     if (!reply) {
       await ctx.db.patch(threadId, { updatedAt: now });
       const revision = await bumpTranscriptRevision(ctx, threadId, thread);
@@ -924,8 +929,8 @@ export const beat = internalMutation({
 
 /**
  * Settle a locked turn that failed before the tab could seal anything —
- * a gate rejection, a provider error, a missing key, ended access. Written
- * in the clear because it's our copy, not the conversation.
+ * a gate rejection, a missing key, ended access. Written in the clear
+ * because it's our copy, not the conversation.
  *
  * Only onto the same live attempt (lockedAttemptId) in a thread that is
  * still locked. A row

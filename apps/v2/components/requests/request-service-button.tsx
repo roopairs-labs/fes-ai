@@ -11,10 +11,12 @@ import { useMutation } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { ICON_ACTION } from "@/components/thread/fes/listing-row";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { threadIdFromPath } from "@/lib/team-access";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { useTeamMember } from "@/lib/team-context";
+import { draftFor, dropDraft, keepDraft } from "./request-drafts";
 import { forgetSave, saveFor, showingCard, subscribeToSaves, trackSave, type Save } from "./request-saves";
 import { RequestRecorded, RequestServiceForm, StillSaving, type RequestPrefill } from "./request-service-form";
 
@@ -31,15 +33,17 @@ export function newRequestKey(): string {
 }
 
 type Card = { company: ServiceRequestCompany; prefill?: RequestPrefill; savedPhase?: string; companyId?: string };
+/** `labelled` writes the name out. Without it the button is an icon, as in a results row. */
+type ButtonProps = Card & { labelled?: boolean };
 type Opened = { workspaceId: string; path: string; card: string };
 
-export function RequestServiceButton(props: Card) {
+export function RequestServiceButton(props: ButtonProps) {
   const access = useWorkspaceModules();
   if (access.kind !== "ready" || !access.requests) return null;
   return <GrantedRequestServiceButton {...props} />;
 }
 
-function GrantedRequestServiceButton({ company, prefill, savedPhase, companyId }: Card) {
+function GrantedRequestServiceButton({ company, prefill, savedPhase, companyId, labelled }: ButtonProps) {
   const member = useTeamMember();
   const [opened, setOpened] = useState<Opened | null>(null);
   const card = JSON.stringify([savedPhase, company.source, companyId]);
@@ -50,18 +54,23 @@ function GrantedRequestServiceButton({ company, prefill, savedPhase, companyId }
   // No workspace yet means nothing to bind a request to.
   const current = member?.workspaceId ?? null;
   if (current === null) return null;
+  const trigger = {
+    onClick: () => setOpened({ workspaceId: current, path: window.location.pathname, card }),
+    "aria-label": `Request service from ${company.name}`,
+  };
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpened({ workspaceId: current, path: window.location.pathname, card })}
-        aria-label={`Request service from ${company.name}`}
-        title="Request service"
-        className={ICON_ACTION}
-      >
-        <IconTool size={16} />
-        <span className="sr-only">Request service</span>
-      </button>
+      {labelled ? (
+        <Button {...trigger} variant="outline" className="self-start px-3">
+          <IconTool />
+          Request service
+        </Button>
+      ) : (
+        <button {...trigger} type="button" title="Request service" className={ICON_ACTION}>
+          <IconTool size={16} />
+          <span className="sr-only">Request service</span>
+        </button>
+      )}
       {opened && workspaceId !== null && opened.card === card && (
         <RequestServiceDialog
           key={workspaceId}
@@ -161,7 +170,11 @@ function CardDialog(props: DialogProps & { creator: string }) {
         if (!next && (!saving || slow)) close();
       }}
     >
-      <DialogContent className="top-[8vh] max-h-[84vh] max-w-md overflow-y-auto p-5">
+      {/* z-75: in front of the company profile, which covers a phone's screen at z-70. */}
+      <DialogContent
+        className="top-[8vh] z-75 max-h-[84vh] max-w-md overflow-y-auto p-5"
+        backdropClassName="z-75"
+      >
         <DialogHeader className="mb-3">
           <DialogTitle>Request service</DialogTitle>
           <DialogDescription>Record a service request for your team.</DialogDescription>
@@ -244,10 +257,15 @@ function CardJob({
       company={company}
       prefill={prefill}
       defaultContactName={ownName}
+      draft={draftFor(card)}
       refused={job.refused}
       saving={saving}
       slow={slow}
-      onCancel={onClose}
+      onType={(fields) => keepDraft(card, fields)}
+      onCancel={() => {
+        if (!saving) dropDraft(card);
+        onClose();
+      }}
       onSubmit={async (value) => {
         if (window.location.pathname !== path) {
           onClose();
@@ -264,6 +282,7 @@ function CardJob({
           });
           trackSave(card, { key: job.key, sent: value }, sending, () => clerk.user?.id === creator);
           await sending;
+          dropDraft(card);
           setJob({ receipt: true, key: job.key });
         } finally {
           setSaving(false);

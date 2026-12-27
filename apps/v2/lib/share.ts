@@ -4,6 +4,11 @@ export function threadSharePath(shareId: string): string {
   return `/share/${shareId}`;
 }
 
+/** The same conversation as one plain text page, to copy or download. */
+export function threadTranscriptPath(shareId: string): string {
+  return `${threadSharePath(shareId)}/raw`;
+}
+
 /** The absolute, shareable URL for a conversation (origin + path). */
 export function threadShareUrl(shareId: string): string {
   const origin = typeof window !== "undefined" ? window.location.origin : "";

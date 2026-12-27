@@ -19,6 +19,10 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { recordWorkspaceEvent } from "../workspaceEvents/record";
+import { roleAtLeast, type Role } from "./permissions";
+
+export { roleAtLeast, type Role };
 
 /* Team beta access control.
 
@@ -49,7 +53,6 @@ import {
    *Generic variants) wrap every public function outside this folder, so
    enforcement never depends on each handler remembering to call a helper. */
 
-export type Role = "owner" | "admin" | "member";
 export type AccessMode = "public" | "invite_only";
 export type MembershipErrorCode = "NOT_SIGNED_IN" | "NOT_A_MEMBER" | "FORBIDDEN";
 
@@ -70,12 +73,6 @@ type DbCtx = QueryCtx | MutationCtx;
 type AnyCtx = QueryCtx | MutationCtx | ActionCtx;
 
 export const PLATFORM_WORKSPACE_NAME = "Roopairs";
-
-const ROLE_RANK: Record<Role, number> = { member: 1, admin: 2, owner: 3 };
-
-export function roleAtLeast(role: Role, min: Role): boolean {
-  return ROLE_RANK[role] >= ROLE_RANK[min];
-}
 
 export function accessMode(): AccessMode {
   return process.env.FES_ACCESS_MODE === "public" ? "public" : "invite_only";
@@ -199,6 +196,37 @@ export async function seatStillUses(
 }
 
 /**
+ * A seat is what they were asking for, so nothing of theirs is left waiting.
+ * Requests from before asking needed an account are found by their address.
+ * What closes takes the seat's address, as when our staff decide one: with an
+ * older one, a refusal at the seat's address would be their latest answer.
+ */
+async function closeOpenRequests(
+  ctx: MutationCtx,
+  { userId, email }: { userId: string; email: string },
+  now: number,
+): Promise<void> {
+  const theirs = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
+    .take(20);
+  const withoutAccount = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user_email", (q) => q.eq("userId", undefined).eq("email", email))
+    .order("desc")
+    .take(20);
+  for (const request of [...theirs, ...withoutAccount]) {
+    if (request.status !== "pending") continue;
+    await ctx.db.patch(request._id, {
+      status: "approved",
+      decidedAt: now,
+      email: email || request.email,
+    });
+  }
+}
+
+/**
  * The single writer for active seats. Runs inside the caller's mutation, so
  * the check and the write commit together (Convex mutations are
  * serializable). Reuses only a seat with the same subject in the same
@@ -212,6 +240,8 @@ export async function activateSeat(
     email: string;
     name?: string;
     role: Role;
+    /** Who seated them, when they didn't join themselves. */
+    by?: string;
   },
 ): Promise<Doc<"memberships">> {
   const now = Date.now();
@@ -241,20 +271,24 @@ export async function activateSeat(
       );
     }
   }
-  const prior = sameEmail.find((row) => row.userId === seat.userId);
-  if (prior) {
-    await ctx.db.patch(prior._id, { role: seat.role, status: "active", updatedAt: now });
-    return (await ctx.db.get(prior._id))!;
+  await closeOpenRequests(ctx, { userId: seat.userId, email }, now);
+  let membershipId = sameEmail.find((row) => row.userId === seat.userId)?._id;
+  if (membershipId) {
+    await ctx.db.patch(membershipId, { role: seat.role, status: "active", updatedAt: now });
+  } else {
+    membershipId = await ctx.db.insert("memberships", {
+      workspaceId: seat.workspaceId,
+      userId: seat.userId,
+      email,
+      ...(seat.name ? { name: seat.name } : {}),
+      role: seat.role,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
   }
-  const membershipId = await ctx.db.insert("memberships", {
-    workspaceId: seat.workspaceId,
-    userId: seat.userId,
-    email,
-    ...(seat.name ? { name: seat.name } : {}),
-    role: seat.role,
-    status: "active",
-    createdAt: now,
-    updatedAt: now,
+  await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId, userId: seat.by ?? seat.userId }, {
+    kind: "member_joined", userId: seat.userId, role: seat.role,
   });
   return (await ctx.db.get(membershipId))!;
 }
@@ -293,6 +327,23 @@ export async function mirroredName(ctx: DbCtx, subject: string): Promise<string 
     .first();
   if (!row || row.deleted) return undefined;
   return row.name?.trim() || undefined;
+}
+
+/** Whether Clerk has told us this account was deleted. */
+export async function isAccountDeleted(
+  ctx: { db: QueryCtx["db"] },
+  subject: string,
+): Promise<boolean> {
+  const row = await ctx.db
+    .query("clerkUsers")
+    .withIndex("by_subject", (q) => q.eq("subject", subject))
+    .first();
+  return row?.deleted === true;
+}
+
+/** Whether this is one of our own admins, with an account that still exists. */
+async function isActivePlatformAdmin(ctx: DbCtx, userId: string): Promise<boolean> {
+  return isPlatformAdminUserId(userId) && !(await isAccountDeleted(ctx, userId));
 }
 
 /**
@@ -346,7 +397,7 @@ export async function resolveIdentity(
   // created with. A token email, even one marked verified, never outranks
   // them (convex-standard R9); the token is only ever compared against the
   // mirror (confirmedEmailFor).
-  const platformAdmin = isPlatformAdmin(identity);
+  const platformAdmin = await isActivePlatformAdmin(ctx, userId);
   const membership = await activeMembershipFor(ctx, userId);
   if (membership) {
     return {
@@ -394,6 +445,8 @@ export async function ensureOwnerSeat(
   if (!isPlatformAdminUserId(user.userId)) throw membershipError("FORBIDDEN");
   const existing = await activeMembershipFor(ctx, user.userId);
   if (existing) return existing;
+  // A session token outlives its account by up to a minute.
+  if (await isAccountDeleted(ctx, user.userId)) throw membershipError("FORBIDDEN");
   let workspace = await platformWorkspace(ctx);
   if (!workspace) {
     const workspaceId = await ctx.db.insert("workspaces", {
@@ -524,7 +577,7 @@ export const ACCESS_ENDED_NOTICE =
  */
 export async function isStillAllowed(ctx: DbCtx, userId: string): Promise<boolean> {
   if (accessMode() === "public") return true;
-  if (isPlatformAdminUserId(userId)) return true;
+  if (await isActivePlatformAdmin(ctx, userId)) return true;
   return (await activeMembershipFor(ctx, userId)) !== null;
 }
 
@@ -533,16 +586,13 @@ export async function assertStillAllowed(ctx: DbCtx, userId: string): Promise<vo
   if (!(await isStillAllowed(ctx, userId))) throw membershipError("NOT_A_MEMBER");
 }
 
-/** Requires a Clerk subject in FES_PLATFORM_ADMIN_USER_IDS. */
+/** Requires a Clerk subject in FES_PLATFORM_ADMIN_USER_IDS whose account still exists. */
 export async function requirePlatformAdmin(
-  ctx: AnyCtx,
+  ctx: DbCtx,
 ): Promise<{ userId: string; email: string }> {
-  const identity = await requireIdentity(ctx);
-  if (!isPlatformAdmin(identity)) throw membershipError("FORBIDDEN");
-  const email = isActionCtx(ctx)
-    ? null
-    : await mirroredPrimaryEmail(ctx, identity.subject);
-  return { userId: identity.subject, email: email ?? "" };
+  const { subject } = await requireIdentity(ctx);
+  if (!(await isActivePlatformAdmin(ctx, subject))) throw membershipError("FORBIDDEN");
+  return { userId: subject, email: (await mirroredPrimaryEmail(ctx, subject)) ?? "" };
 }
 
 /**

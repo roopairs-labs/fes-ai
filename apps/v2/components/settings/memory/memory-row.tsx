@@ -61,7 +61,10 @@ export function MemoryRow({
 
   if (editing) {
     return (
-      <li className="flex flex-col gap-2 px-4 py-3">
+      <li
+        className="flex flex-col gap-2 px-4 py-3"
+        data-unsaved={canSave || undefined}
+      >
         <MemoryTextarea
           value={draft}
           onChange={setDraft}

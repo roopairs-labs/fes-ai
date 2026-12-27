@@ -9,10 +9,10 @@ import {
   registerServerFiles,
   storeServerFile,
 } from "./uploads/ownership";
-import { hasFileOver } from "./uploads/storedSize";
+import { hasFileOver, leaveOutFilesOver } from "./uploads/storedSize";
 import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
-import { PAINT_CHECK_MS } from "./imageWorker";
+import { cardKeyArgs, isWaitingCard, PAINT_CHECK_MS } from "./imageWorker";
 import { readCompactionSummary } from "./threadCompaction";
 import {
   httpAction as publicHttpAction,
@@ -27,6 +27,7 @@ import {
   historyEventsBlock,
   hydrateAttachmentUrls,
   messageContentForModel,
+  recentLookups,
   toContentParts,
   withHistoryEvents,
   type AttachmentStorage,
@@ -54,9 +55,11 @@ import { settleFailedTurn } from "./inference/settleFailedTurn";
 import { accessGateFor, createAccessGate } from "./membership/accessGate";
 import { regenerateThreadTitleFromThread } from "./inference/titleRegen";
 import { generateThreadTitleForPrompt } from "./inference/titles";
+import { wholeText } from "./inference/wholeText";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
 import { documentShareLink, visualShareLink } from "./shareLinks";
+import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import { isComposioReady } from "./connectors/state";
 import { reviewedListing } from "./integrationListing";
 import {
@@ -101,7 +104,7 @@ function messageTextForSupermemory(message: {
     const text = attachment.text?.trim();
     if (!text || budget <= 0) continue;
     const body =
-      text.length > budget ? `${text.slice(0, budget)}\n[truncated]` : text;
+      text.length > budget ? `${wholeText(text.slice(0, budget))}\n[truncated]` : text;
     parts.push(`Attachment: ${attachment.name}\n${body}`);
     budget -= Math.min(text.length, budget);
   }
@@ -120,8 +123,11 @@ export const getRequestForStream = internalQuery({
     // the scheduled action calling in has no ctx.auth of its own.
     userId: v.string(),
     userName: v.optional(v.string()),
+    // For a free plan: files over its cap read as a note. The plan is only
+    // known after this first runs (inference/stream.ts).
+    freePlan: v.optional(v.boolean()),
   },
-  handler: async (ctx, { streamId, userId, userName }) => {
+  handler: async (ctx, { streamId, userId, userName, freePlan }) => {
     const assistant = await ctx.db
       .query("messages")
       .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
@@ -216,29 +222,50 @@ export const getRequestForStream = internalQuery({
     // turn with the owner check, so a deleted agent simply stops applying.
     // Its integration and skill grants narrow what the turn can reach.
     const agent = await resolveAgentForUser(ctx, userId, thread.agentId);
-    // A turn that continues an approved action only gets integrations while
-    // that approval is still bound to this chat's agent, or to the chat
-    // staying plain for a PLAIN_CHAT_APPROVAL_KEY approval (agentApprovals.ts).
-    // If the agent was removed, swapped or edited since, the turn runs with
-    // no integrations at all rather than as an ungated chat. The approval's
-    // id rides along so the gate can use it in this turn and no other, and
-    // only on the stream the continuation was started with: a retried or
-    // edited reply runs on a new stream and gets no integrations from it.
+    // A turn that continues an approved action (agentApprovals.ts) gets
+    // integrations in two cases:
+    // - Its approval is live: this is the stream it started, and the chat's
+    //   agent (or having none) and the integration are as they were. The id
+    //   rides along so the gate can use it in this turn and no other.
+    // - Its approval closed unused, and this is a redone reply, not the one
+    //   the approval started: nothing was sent. The same agent may ask again,
+    //   and with no id every action raises a fresh card.
+    // Otherwise the call may have run, or the chat changed under it, and the
+    // turn gets no integrations at all.
     const latestUserMessage = messages.findLast(
       (message) => message.role === "user",
     );
     let integrationsAllowed = true;
     let approvalContinuation: Id<"agentApprovals"> | undefined;
     if (latestUserMessage?.approvalContinuation) {
-      const approval = await ctx.db.get(latestUserMessage.approvalContinuation);
-      integrationsAllowed =
+      const approvalId = latestUserMessage.approvalContinuation;
+      const approval = await ctx.db.get(approvalId);
+      const sameAgent =
         approval !== null &&
         approval.threadId === thread._id &&
+        (agent?.key ?? PLAIN_CHAT_APPROVAL_KEY) === approval.agentKey;
+      if (
+        sameAgent &&
         approval.status === "approved" &&
         approval.continuationStreamId === streamId &&
-        (agent?.key ?? PLAIN_CHAT_APPROVAL_KEY) === approval.agentKey &&
-        (await approvalBindingProblem(ctx, approval)) === null;
-      if (integrationsAllowed) approvalContinuation = latestUserMessage.approvalContinuation;
+        (await approvalBindingProblem(ctx, approval)) === null
+      ) {
+        approvalContinuation = approvalId;
+      }
+      // Rows are deleted after a day; the card still says how it ended.
+      const closedUnused = approval
+        ? sameAgent &&
+          approval.status === "revoked" &&
+          approval.continuationStreamId !== streamId
+        : messages.some((message) =>
+            message.phases?.some(
+              (phase) =>
+                phase.kind === "approval" &&
+                phase.approvalId === approvalId &&
+                (phase.outcome === "cancelled" || phase.outcome === "expired"),
+            ),
+          );
+      integrationsAllowed = approvalContinuation !== undefined || closedUnused;
     }
     const agentSkillNames = new Set(
       (agent?.skills ?? []).map((name) => name.trim().toLowerCase()),
@@ -415,7 +442,9 @@ export const getRequestForStream = internalQuery({
       ...message,
       attachments: await hydrateAttachmentUrls(
         attachmentStorage,
-        message.attachments,
+        freePlan && message.role === "user"
+          ? await leaveOutFilesOver(ctx, message.attachments, FREE_MAX_FILE_BYTES)
+          : message.attachments,
       ),
     }));
 
@@ -457,10 +486,13 @@ export const getRequestForStream = internalQuery({
       modelMessages.push({ role: "user", content });
     };
 
+    const lookups = recentLookups(hydratedHistory);
     let pendingEvents: string[] = [];
-    for (const message of hydratedHistory) {
+    for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
       if (message.role === "assistant") {
-        pendingEvents.push(...assistantHistoryEvents(message, { shareLinks }));
+        pendingEvents.push(
+          ...assistantHistoryEvents(message, { shareLinks, lookups, runNow: approvalContinuation ?? null }),
+        );
         const prose = message.content.trim();
         // A failed reply's text is our error, not something the model said.
         if (prose && message.status !== "error") {
@@ -493,6 +525,13 @@ export const getRequestForStream = internalQuery({
     const hasOversizedAttachment = await hasFileOver(
       ctx,
       lastUserMessage?.attachments,
+      FREE_MAX_FILE_BYTES,
+    );
+    const hasOversizedHistory = await hasFileOver(
+      ctx,
+      hydratedHistory.flatMap((message) =>
+        message.role === "user" ? (message.attachments ?? []) : [],
+      ),
       FREE_MAX_FILE_BYTES,
     );
     const latestUserText = lastUserMessage
@@ -583,6 +622,7 @@ export const getRequestForStream = internalQuery({
       // The approval this turn continues, when it may still run (above).
       approvalContinuation,
       hasOversizedAttachment,
+      hasOversizedHistory,
       compactionSummary: await readCompactionSummary(ctx, thread),
       userPreferences: preferences?.text,
       userName,
@@ -599,7 +639,8 @@ export const getRequestForStream = internalQuery({
         userImages: latestUserImages,
         lastGeneratedImage,
       },
-      memoryEnabled: memorySettings?.enabled ?? true,
+      // Another person's question must not be saved as something the user said.
+      memoryEnabled: (memorySettings?.enabled ?? true) && !lastUserMessage?.fromSharedChat,
       agent,
       mcpServers,
       installedSkills,
@@ -618,7 +659,7 @@ export const getAssistantStatus = internalQuery({
   handler: async (ctx, { assistantId, streamId }) => {
     const message = await ctx.db.get(assistantId);
     // Whatever ended the reply, to its turn that reads as stopped.
-    if (message && !isOpenAttempt(message, streamId)) return "stopped";
+    if (!isOpenAttempt(message, streamId)) return "stopped";
     return message?.status ?? null;
   },
 });
@@ -635,7 +676,7 @@ export const setAssistantStatus = internalMutation({
   returns: v.boolean(),
   handler: async (ctx, { assistantId, streamId, status, content }) => {
     const reply = await ctx.db.get(assistantId);
-    if (reply && !isOpenAttempt(reply, streamId)) return false;
+    if (!isOpenAttempt(reply, streamId)) return false;
     const patch: Record<string, unknown> = {
       status,
       updatedAt: Date.now(),
@@ -806,7 +847,7 @@ export const setAssistantStats = internalMutation({
     },
   ) => {
     const reply = await ctx.db.get(assistantId);
-    if (reply && !isCurrentAttempt(reply, streamId)) return;
+    if (!reply || !isCurrentAttempt(reply, streamId)) return;
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
     if (typeof outputTokens === "number") patch.outputTokens = outputTokens;
     if (typeof durationMs === "number") patch.durationMs = durationMs;
@@ -1403,10 +1444,11 @@ export const dropLastPendingIntegrationSuggestion = internalMutation({
 });
 
 // Kicks off a background paint for a generateImage tool call: stamps the
-// prompt onto the pending `image` phase opened on tool-input-start (or opens
-// one when the provider delivered the call in one shot), then schedules the
-// worker — atomically, so a stamped phase always has a job in flight and
-// clearPendingPhases can tell an orphaned phase (no prompt) from a live one.
+// prompt and the call's number onto the pending `image` phase opened on
+// tool-input-start (or opens one when the provider delivered the call in one
+// shot), then schedules the worker — atomically, so a stamped phase always has
+// a job in flight and clearPendingPhases can tell an orphaned phase (no prompt)
+// from a live one. The worker gets the number and reads the prompt off the card.
 // checkPaint goes with it: the worker is an action, and one that dies never
 // settles its phase.
 export const beginImageGeneration = internalMutation({
@@ -1449,13 +1491,13 @@ export const beginImageGeneration = internalMutation({
     for (let i = phases.length - 1; i >= 0; i -= 1) {
       const phase = phases[i];
       if (phase.kind === "image" && phase.pending && !phase.prompt) {
-        phases[i] = { ...phase, prompt };
+        phases[i] = { ...phase, prompt, callIdx };
         stamped = true;
         break;
       }
     }
     if (!stamped) {
-      phases.push({ kind: "image", prompt, contentOffset, pending: true });
+      phases.push({ kind: "image", prompt, callIdx, contentOffset, pending: true });
     }
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
 
@@ -1463,7 +1505,6 @@ export const beginImageGeneration = internalMutation({
       assistantId,
       threadId,
       userId,
-      prompt,
       callIdx,
       streamId,
       billingKey,
@@ -1473,16 +1514,15 @@ export const beginImageGeneration = internalMutation({
 });
 
 // Settles the `image` phase once its background paint resolves: the worker
-// hands back the stored pictures' URLs (or an error) and this fills the
-// matching pending phase. Matched by prompt first — parallel paints each have
-// their own stamped phase — with last-pending and append fallbacks. Tolerant
+// hands back the stored pictures' URLs (or an error) and this fills the card
+// that waits for it (isWaitingCard), or adds one when there is none. Tolerant
 // of a vanished reply: the job can outlive a retry, in which case the message
 // carries a fresh streamId (or is gone entirely) and the stale paint is
 // dropped instead of spliced into the new attempt.
 export const finalizeLastPendingImage = internalMutation({
   args: {
     assistantId: v.id("messages"),
-    prompt: v.optional(v.string()),
+    ...cardKeyArgs,
     count: v.optional(v.number()),
     images: v.optional(v.array(v.string())),
     ok: v.optional(v.boolean()),
@@ -1501,6 +1541,7 @@ export const finalizeLastPendingImage = internalMutation({
     ctx,
     {
       assistantId,
+      callIdx,
       prompt,
       count,
       images,
@@ -1524,15 +1565,15 @@ export const finalizeLastPendingImage = internalMutation({
     if (thread?.lock) return;
 
     const phases = [...(assistant.phases ?? [])];
-    const buildPhase = (offset: number | undefined) => ({
+    const buildPhase = (card: { prompt?: string; contentOffset?: number }) => ({
       kind: "image" as const,
-      ...(prompt !== undefined ? { prompt } : {}),
+      ...(card.prompt !== undefined ? { prompt: card.prompt } : {}),
       ...(count !== undefined ? { count } : {}),
       ...(images !== undefined ? { images } : {}),
       ...(images !== undefined && ok && storageIds?.length ? { storageIds } : {}),
       ...(ok !== undefined ? { ok } : {}),
       ...(error !== undefined ? { error } : {}),
-      ...(offset !== undefined ? { contentOffset: offset } : {}),
+      ...(card.contentOffset !== undefined ? { contentOffset: card.contentOffset } : {}),
     });
 
     // Kept, and recorded on this chat so a lock or purge elsewhere keeps
@@ -1541,30 +1582,16 @@ export const finalizeLastPendingImage = internalMutation({
       if (storageIds && ownerUserId) await markAttached(ctx, ownerUserId, storageIds);
       if (storageIds) await recordFileThreads(ctx, assistant.threadId, storageIds);
     };
-    const settle = async (index: number) => {
-      phases[index] = buildPhase(phases[index].contentOffset);
-      await keepFiles();
-      await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
-    };
 
-    if (prompt !== undefined) {
-      for (let i = phases.length - 1; i >= 0; i -= 1) {
-        const phase = phases[i];
-        if (phase.kind === "image" && phase.pending && phase.prompt === prompt) {
-          return await settle(i);
-        }
-      }
+    const index = phases.findLastIndex((phase) => isWaitingCard(phase, { callIdx, prompt }));
+    const card = phases[index];
+    if (card?.kind === "image") {
+      phases[index] = buildPhase(card);
+    } else {
+      // Its card is gone: Stop took it off, or the reply ended without one.
+      if (!isOpenAttempt(assistant, expectedStreamId)) return;
+      phases.push(buildPhase({ prompt, contentOffset }));
     }
-
-    for (let i = phases.length - 1; i >= 0; i -= 1) {
-      if (phases[i].kind === "image" && phases[i].pending) {
-        return await settle(i);
-      }
-    }
-
-    // Its card is gone: Stop took it off, or the reply ended without one.
-    if (!isOpenAttempt(assistant, expectedStreamId)) return;
-    phases.push(buildPhase(contentOffset));
     await keepFiles();
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
   },
@@ -1958,6 +1985,24 @@ export const runAssistantTurn = internalAction({
 export const finalizeAssistantTurn = internalAction({
   args: finalizeAssistantTurnArgs,
   handler: finalizeAssistantTurnHandler,
+});
+
+// What memory may keep of a reply once it has ended, or null for nothing: the
+// reply was removed, failed or asked for again, or its chat was locked. Only a
+// lock takes the stream off a reply, so one without it was locked since.
+export const replyForMemory = internalQuery({
+  args: { assistantId: v.id("messages"), streamId: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ stopped: v.boolean(), content: v.string() }),
+  ),
+  handler: async (ctx, { assistantId, streamId }) => {
+    const reply = await ctx.db.get(assistantId);
+    if (!reply || reply.streamId !== streamId || reply.status === "error") return null;
+    const thread = await ctx.db.get(reply.threadId);
+    if (!thread || thread.lock) return null;
+    return { stopped: reply.status === "stopped", content: reply.content };
+  },
 });
 
 export const setThreadTitle = internalMutation({
