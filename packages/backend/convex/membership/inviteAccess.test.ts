@@ -381,9 +381,9 @@ describe("invites made before this", () => {
         });
       }
     });
+    // It reads 300, and half of those are for people who are already here.
     const rows = await listed(t, "p0");
-    expect(rows).toHaveLength(300);
-    expect(rows.filter((row) => row.status === "valid")).toHaveLength(MAX_OPEN_INVITES);
-    expect(rows.some((row) => row.alreadyMember)).toBe(true);
+    expect(rows).toHaveLength(150);
+    expect(rows.filter((row) => row.status === "valid")).toHaveLength(MAX_OPEN_INVITES / 2);
   });
 });

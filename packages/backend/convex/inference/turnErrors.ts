@@ -39,6 +39,12 @@ export class ReplyCutShortError extends Error {
   }
 }
 
+/** Whether a step ended without the model saying it was done. OpenRouter gives
+ *  every finished answer a reason of its own. */
+export function endedCutShort(step: { finishReason: string; rawFinishReason?: string }): boolean {
+  return step.finishReason === "other" && (step.rawFinishReason ?? "error") === "error";
+}
+
 /** What an `error` stream part throws: an Error as it came (judged by its
  *  name below), the provider's own data as a ProviderStreamError. */
 export function providerStreamError(raw: unknown): Error {
@@ -105,6 +111,13 @@ function isStallTimeout(error: unknown): boolean {
   );
 }
 
+/** Why something failed and where. On Convex an error's stack has only the where. */
+function wordsAndFrames(error: unknown): string {
+  const words = String(error);
+  const stack = (error instanceof Error && error.stack) || "";
+  return stack.includes(words) ? stack : `${words}\n${stack}`.trim();
+}
+
 /** A failure as the server log keeps it: why, where it came from and the
  *  provider's status, never the request. The words of an error can quote the
  *  chat (a provider repeating the message it refused, a tool its input), so an
@@ -116,9 +129,8 @@ export function errorForLog(error: unknown, { isPrivate }: { isPrivate: boolean 
     status?: number;
     statusCode?: number;
   };
-  const words = error instanceof Error ? (error.stack ?? String(error)) : String(error);
   return {
-    error: isPrivate ? (name ?? typeof error) : words,
+    error: isPrivate ? (name ?? typeof error) : wordsAndFrames(error),
     ...(statusCode !== undefined ? { statusCode } : {}),
   };
 }

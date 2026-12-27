@@ -1,12 +1,13 @@
 import type { Id, TableNames } from "../../../convex/_generated/dataModel";
 import { hashInviteToken } from "../../../convex/membership/invites";
 import schema from "../../../convex/schema";
-import { emailOf, PEOPLE, type Backend, type PersonName } from "./backend";
+import { emailOf, PEOPLE, type ActorName, type Backend, type PersonName } from "./backend";
 
 /* The fixture every authz test starts from.
 
    By hand: the workspaces and the seats, request and invite that define
-   each person in PEOPLE.
+   each person in PEOPLE. Their names and addresses are markers too, and so
+   are the workspaces' names (markersIn).
 
    From the schema: one row in every other table, owned by the victim (an
    active member of Acme) wherever the table names an owner, with a marker
@@ -17,8 +18,21 @@ import { emailOf, PEOPLE, type Backend, type PersonName } from "./backend";
    the optional ones too (a locked chat with a share link, a file with its
    extracted text), which reaches different code. */
 
-const SENTINEL = "authz-sentinel:";
+export const SENTINEL = "authz-sentinel:";
 export const INVITE_TOKEN = "authz-open-invite-token";
+
+const nameOf = (person: PersonName) => `${SENTINEL}people.${person}`;
+
+/** Where each person has a seat. The workspace's name is no secret to them. */
+const WORKSPACE_OF: Partial<Record<ActorName, "acme" | "beta" | "roopairs">> = {
+  member: "acme",
+  admin: "acme",
+  owner: "acme",
+  victim: "acme",
+  outsider: "beta",
+  staff: "roopairs",
+  platformAdmin: "roopairs",
+};
 
 /** String fields that name a person. The victim's subject goes in them. */
 const PERSON_FIELDS = new Set([
@@ -97,19 +111,19 @@ export async function seedWorld(t: Backend, { full = false } = {}): Promise<Worl
   return await t.run(async (ctx) => {
     const now = NOW();
     const acme = await ctx.db.insert("workspaces", {
-      name: "Acme HVAC",
+      name: `${SENTINEL}workspaces.acme`,
       ownerUserId: PEOPLE.owner.subject,
       createdAt: now,
       kind: "company",
     });
     const beta = await ctx.db.insert("workspaces", {
-      name: "Beta Refrigeration",
+      name: `${SENTINEL}workspaces.beta`,
       ownerUserId: PEOPLE.outsider.subject,
       createdAt: now,
       kind: "company",
     });
     const roopairs = await ctx.db.insert("workspaces", {
-      name: "Roopairs",
+      name: `${SENTINEL}workspaces.roopairs`,
       ownerUserId: PEOPLE.platformAdmin.subject,
       createdAt: now,
       kind: "platform",
@@ -125,7 +139,7 @@ export async function seedWorld(t: Backend, { full = false } = {}): Promise<Worl
         workspaceId,
         userId: PEOPLE[person].subject,
         email: emailOf(person),
-        name: person,
+        name: nameOf(person),
         role,
         status,
         createdAt: now,
@@ -147,7 +161,7 @@ export async function seedWorld(t: Backend, { full = false } = {}): Promise<Worl
         subject: PEOPLE[person].subject,
         primaryEmail: emailOf(person),
         primaryEmailVerified: true,
-        name: person,
+        name: nameOf(person),
         eventAt: now,
         updatedAt: now,
       });
@@ -155,8 +169,9 @@ export async function seedWorld(t: Backend, { full = false } = {}): Promise<Worl
 
     const request = await ctx.db.insert("accessRequests", {
       email: emailOf("pending"),
-      name: "Pending Person",
-      company: "Gamma Mechanical",
+      name: nameOf("pending"),
+      company: `${SENTINEL}accessRequests.company`,
+      note: `${SENTINEL}accessRequests.note`,
       userId: PEOPLE.pending.subject,
       status: "pending",
       createdAt: now,
@@ -171,7 +186,12 @@ export async function seedWorld(t: Backend, { full = false } = {}): Promise<Worl
       createdAt: now,
     });
 
-    const rows: Record<string, string> = { workspaces: acme };
+    const rows: Record<string, string> = {
+      workspaces: acme,
+      memberships: seats.victim,
+      accessRequests: request,
+      invites: invite,
+    };
     const building = new Set<string>();
 
     /** False for an optional id that would need a row still being built. */
@@ -248,31 +268,37 @@ export async function seedWorld(t: Backend, { full = false } = {}): Promise<Worl
       .sort((a, b) => requiredTables(tableJson(a)).size - requiredTables(tableJson(b)).size);
     for (const table of tables) await rowFor(table);
 
-    rows.memberships = seats.victim;
-    rows.accessRequests = request;
-    rows.invites = invite;
+    // Both modules are on, so the orders and requests behind them can be reached.
+    await ctx.db.patch(rows.workspaceModules as Id<"workspaceModules">, { orders: true, requests: true });
+    // The file the victim uploaded.
+    rows._storage = (await ctx.db.get(rows.uploads as Id<"uploads">))!.storageId;
     return { acme, beta, roopairs, seats, request, invite, rows };
   });
 }
 
-/** Every marker in a value (or an error's text), as "table.field". */
-export function markersIn(value: unknown, found = new Set<string>()): Set<string> {
-  if (typeof value === "string") {
-    let from = value.indexOf(SENTINEL);
-    while (from >= 0) {
-      const rest = value.slice(from + SENTINEL.length);
-      found.add(rest.match(/^[\w.]+/)?.[0] ?? "?");
-      from = value.indexOf(SENTINEL, from + SENTINEL.length);
-    }
-  } else if (Array.isArray(value)) {
-    for (const item of value) markersIn(item, found);
-  } else if (value && typeof value === "object") {
-    for (const [key, item] of Object.entries(value)) {
-      markersIn(key, found);
-      markersIn(item, found);
-    }
-  }
-  return found;
+const MARKER = new RegExp(`${SENTINEL}([\\w.]*)`, "g");
+const ADDRESS = /([\w.+-]+)@authz\.test\b/g;
+
+/**
+ * Every marker in a value (or an error), as "table.field". Anyone's name or
+ * address reads "people.<who>". Given the caller, their own name, address and
+ * workspace are left out.
+ */
+export function markersIn(value: unknown, caller?: ActorName): Set<string> {
+  const text = stable(value) ?? "";
+  const own = caller ? [`people.${caller}`, `workspaces.${WORKSPACE_OF[caller]}`] : [];
+  const found = [
+    ...[...text.matchAll(MARKER)].map(([, name]) => name || "?"),
+    ...[...text.matchAll(ADDRESS)].map(([, who]) => `people.${who}`),
+  ];
+  return new Set(found.filter((name) => !own.includes(name)));
+}
+
+/** Whether text names the victim: their subject or address, or one of their
+ *  rows. The workspace's own id doesn't count: every coworker's rows carry it. */
+export function namesVictim(text: string, world: World): boolean {
+  const ids = Object.values(world.rows).filter((id) => id !== world.acme);
+  return [PEOPLE.victim.subject, emailOf("victim"), ...ids].some((key) => text.includes(key));
 }
 
 /** Every table's rows as stable text, keyed by id, to see what a call changed. */
@@ -288,14 +314,15 @@ export async function snapshot(t: Backend): Promise<Map<string, string>> {
       out.push([`_storage/${row._id}`, row.sha256]);
     }
     for (const row of await ctx.db.system.query("_scheduled_functions").collect()) {
-      out.push([`_scheduled_functions/${row._id}`, row.name]);
+      out.push([`_scheduled_functions/${row._id}`, stable([row.name, row.args])]);
     }
     return out;
   });
   return new Map(entries);
 }
 
-function stable(value: unknown): string {
+/** A value as JSON with its keys in order. Undefined has no JSON. */
+export function stable(value: unknown): string {
   return JSON.stringify(value, (_key, item) => {
     if (typeof item === "bigint") return `${item}n`;
     if (item instanceof ArrayBuffer) return `bytes:${item.byteLength}`;
@@ -310,24 +337,19 @@ function stable(value: unknown): string {
  * What differs between two snapshots, one line per table and kind:
  * "table: changed" and "table: removed" for rows that existed before (every
  * one of them was seeded), "table: added" for new rows, and
- * "table: added (names the victim)" when a new row carries the victim's
- * subject or the id of one of their rows. The workspace's own id does not
- * count: every coworker's rows carry it.
+ * "table: added (names the victim)" when a new row does.
  */
 export function changes(
   before: Map<string, string>,
   after: Map<string, string>,
   world?: World,
 ): string[] {
-  const victimKeys = world
-    ? [PEOPLE.victim.subject, ...Object.values(world.rows).filter((id) => id !== world.acme)]
-    : [];
   const out = new Set<string>();
   for (const [key, text] of after) {
     const table = key.split("/")[0]!;
     if (!before.has(key)) {
-      const namesVictim = victimKeys.some((value) => text.includes(`"${value}"`));
-      out.add(namesVictim ? `${table}: added (names the victim)` : `${table}: added`);
+      const about = world && namesVictim(text, world);
+      out.add(about ? `${table}: added (names the victim)` : `${table}: added`);
     } else if (before.get(key) !== text) {
       out.add(`${table}: changed`);
     }

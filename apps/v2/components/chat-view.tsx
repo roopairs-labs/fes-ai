@@ -386,7 +386,8 @@ export function ChatView({
      the browser deliver the keystroke to the textarea itself. Stays out
      of the way whenever a real input has focus (model search, ⌘K modal),
      any popup or dialog is up, or a focused button is being activated
-     with space. */
+     with space. A form keeps its keys too: when FES AI asks something, the
+     composer takes a moment to go, and focus put in it then would be lost. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -402,7 +403,8 @@ export function ChatView({
         active instanceof HTMLInputElement ||
         active instanceof HTMLTextAreaElement ||
         active instanceof HTMLSelectElement ||
-        (active instanceof HTMLElement && active.isContentEditable)
+        (active instanceof HTMLElement && active.isContentEditable) ||
+        active?.closest("form")
       )
         return;
       if (
@@ -752,7 +754,9 @@ export function ChatView({
                 {threadMissing ? (
                   <ThreadNotFound onBackHome={openHome} />
                 ) : (
-                  <ThreadErrorBoundary onBackHome={openHome}>
+                  <ThreadErrorBoundary
+                    onBackHome={incognito.enabled ? undefined : openHome}
+                  >
                     {isLocked ? (
                       <LockedThread
                         key={threadId}
