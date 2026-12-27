@@ -1,3 +1,6 @@
+"use client"
+
+import { useState } from "react"
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 
@@ -11,7 +14,7 @@ const buttonVariants = cva(
      including the paddings the has-icon variants flip. That made an icon
      appearing animate the button's layout. `translate` is spelled out
      because Tailwind v4 emits it as its own property, not via transform. */
-  "group/button inline-flex shrink-0 items-center justify-center rounded-full border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,text-decoration-color,translate] outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-full border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,text-decoration-color,translate] outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -52,12 +55,32 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  disabled = false,
+  onClick,
+  onKeyDown,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  /* The browser takes the keyboard focus away from a button that turns off, and
+     whoever pressed it loses their place. So one that has been on is only marked
+     as off: it keeps the focus, and pressing it does nothing. Base UI has
+     focusableWhenDisabled for this, but that also stops every other key except
+     Tab, so Escape wouldn't leave the page and the arrows wouldn't scroll. */
+  const [hasBeenOn, setHasBeenOn] = useState(!disabled)
+  if (!disabled && !hasBeenOn) setHasBeenOn(true)
+  const keepsFocus = disabled && hasBeenOn
+
   return (
     <ButtonPrimitive
       data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
+      disabled={disabled && !keepsFocus}
+      {...(keepsFocus && { "aria-disabled": true })}
+      onClick={keepsFocus ? (event) => event.preventDefault() : onClick}
+      onKeyDown={(event) => {
+        // Held down, Enter would press it again as soon as it's back on.
+        if (event.key === "Enter" && event.repeat) event.preventDefault()
+        onKeyDown?.(event)
+      }}
       {...props}
     />
   )

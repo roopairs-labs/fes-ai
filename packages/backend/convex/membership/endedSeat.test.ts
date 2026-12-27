@@ -6,6 +6,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { activateSeat } from "./guard";
+import { takeOffer } from "./invites.fixtures";
 
 /* Someone whose seat ended is told which workspace it was, until they ask for
    access again. It reads the same whether an admin removed them or they left:
@@ -181,6 +182,7 @@ test("let in through a request, removed, asks again: waiting like anyone else", 
     decision: "approve",
     placement: { kind: "existing_workspace", workspaceId: acme, role: "member" },
   });
+  await takeOffer(t, "sam");
   await endSamsSeat(t, "ann");
   expect((await sam.query(me, {})).endedSeat).toMatchObject({ workspaceName: "Acme HVAC" });
 

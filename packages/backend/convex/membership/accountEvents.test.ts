@@ -6,6 +6,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { deliver, userDeleted, userEvent, WEBHOOK_SECRET } from "./clerkWebhook.fixtures";
+import { takeOffer } from "./invites.fixtures";
 
 /* What a deleted Clerk account leaves behind. Clerk only tells us afterwards,
    so nobody can be asked to hand over first. */
@@ -260,6 +261,14 @@ describe("when someone deletes their account", () => {
     expect(errors).toHaveBeenCalledExactlyOnceWith("workspace_without_owner", { workspaceId });
   });
 
+  test("a member who is left counts, also when an admin listed before them has no account", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", bob: "admin", cat: "member" });
+    await deletedEarlier(t, "bob");
+    await deleteAccount(t, "ann");
+    expect(errors).toHaveBeenCalledExactlyOnceWith("workspace_without_owner", { workspaceId });
+  });
+
   test("nothing is reported when nobody with an account is left to take over", async () => {
     const t = setup();
     const { seats } = await company(t, { ann: "owner", bob: "admin", cat: "member" });
@@ -449,9 +458,37 @@ describe("appointing an owner", () => {
     const { requestId } = await as(t, "sue").mutation(api.membership.access.requestAccess, { name: "Sue" });
     const placement = { kind: "existing_workspace" as const, workspaceId, role: "admin" as const };
     await as(t, "ops").mutation(api.membership.access.decideRequest, { requestId, decision: "approve", placement });
+    await takeOffer(t, "sue");
     const seats = await t.run((ctx) => ctx.db.query("memberships").collect());
     expect(await appoint(t, seats.find((seat) => seat.userId === "sue")!._id)).toBe("ok");
     expect(await roster(t, workspaceId)).toEqual({ ann: "removed", cat: "member", sue: "owner" });
+  });
+
+  /** Our own workspace, whose owner's account is gone. */
+  async function ourOwn(t: T, people: Record<string, Role>) {
+    const { workspaceId, seats } = await company(t, { ann: "owner", ...people });
+    await t.run((ctx) => ctx.db.patch(workspaceId, { kind: "platform" }));
+    await deleteAccount(t, "ann");
+    return { workspaceId, seats };
+  }
+
+  test("in our own workspace is only for platform admins, and one without a seat gets it by using the app", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await ourOwn(t, { bob: "admin" });
+    expect(await appoint(t, seats.bob!)).toBe("PLATFORM_WORKSPACE");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "admin" });
+
+    await invite(t, "ops", "new@fes.test");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "admin", ops: "owner" });
+  });
+
+  test("in our own workspace works for a platform admin who joined it as something else", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await ourOwn(t, { ops: "admin" });
+    await invite(t, "ops", "new@fes.test");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", ops: "admin" });
+    expect(await appoint(t, seats.ops!)).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", ops: "owner" });
   });
 
   test("needs an active seat and an account", async () => {

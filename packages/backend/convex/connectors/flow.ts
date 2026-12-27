@@ -11,12 +11,13 @@ import {
   requireComposioClient,
   type ComposioClient,
 } from "./composioApi";
-import { isTransient, SIGN_IN_NOT_FINISHED, userFacing } from "./errors";
+import { isTransient, SIGN_IN_NOT_FINISHED, SIGN_IN_OVER, userFacing } from "./errors";
 import { takeOrRefuse } from "./quota";
 import { type CleanupItem, type ConnectConfig, type PinConfig } from "./rows";
 import { accessGateFor } from "../membership/accessGate";
 import { SERVER_LIMIT_MESSAGE } from "../mcpServers";
 import { action, membershipError } from "../membership/guard";
+import { refuseWhenTurnedOff } from "../workspaceModules";
 
 // Connect and disconnect. Connecting never waits for OAuth inside the action
 // (it can outlast the action time limit): it mints a hosted link and returns,
@@ -267,6 +268,20 @@ async function requireUserId(ctx: ActionCtx): Promise<string> {
   return identity.subject;
 }
 
+/** What it takes to connect one of this person's own rows. */
+async function ownConnectConfig(
+  ctx: ActionCtx,
+  userId: string,
+  serverId: Id<"mcpServers">,
+): Promise<ConnectConfig> {
+  const config: ConnectConfig | null = await ctx.runQuery(
+    internal.connectors.rows.connectConfig,
+    { serverId, userId },
+  );
+  if (!config) throw new ConvexError("That connector isn't yours to connect.");
+  return config;
+}
+
 export function newAttemptId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -291,13 +306,8 @@ async function beginConnect(
   client: ComposioClient,
   userId: string,
   serverId: Id<"mcpServers">,
+  config: ConnectConfig,
 ): Promise<{ redirectUrl: string | null }> {
-  const config: ConnectConfig | null = await ctx.runQuery(
-    internal.connectors.rows.connectConfig,
-    { serverId, userId },
-  );
-  if (!config) throw new ConvexError("That connector isn't yours to connect.");
-
   const siteUrl = process.env.CONVEX_SITE_URL;
   if (!siteUrl) throw new ConvexError("CONVEX_SITE_URL is not configured.");
 
@@ -419,9 +429,11 @@ export async function startConnect(
   userId: string,
   serverId: Id<"mcpServers">,
 ): Promise<{ redirectUrl: string | null }> {
+  await refuseWhenTurnedOff(ctx, userId, "integrations");
+  const config = await ownConnectConfig(ctx, userId, serverId);
   await takeOrRefuse(ctx, userId, "connect");
   try {
-    return await beginConnect(ctx, requireComposioClient(), userId, serverId);
+    return await beginConnect(ctx, requireComposioClient(), userId, serverId, config);
   } catch (error) {
     throw userFacing(error, CONNECT_REFUSED);
   }
@@ -435,6 +447,7 @@ export const connect = action({
     args,
   ): Promise<{ serverId: Id<"mcpServers">; redirectUrl: string | null }> => {
     const userId = await requireUserId(ctx);
+    await refuseWhenTurnedOff(ctx, userId, "integrations");
     const toolkit = normalizeToolkitSlug(args.toolkit);
     if (!toolkit) throw new ConvexError("Pick a connector first.");
     // Refuse a new row past the per-user server cap before any Composio call
@@ -460,7 +473,8 @@ export const connect = action({
         internal.connectors.rows.ensureConnectorRow,
         { userId, toolkit, name },
       );
-      const { redirectUrl } = await beginConnect(ctx, client, userId, serverId);
+      const config = await ownConnectConfig(ctx, userId, serverId);
+      const { redirectUrl } = await beginConnect(ctx, client, userId, serverId, config);
       return { serverId, redirectUrl };
     } catch (error) {
       throw userFacing(error, CONNECT_REFUSED);
@@ -488,7 +502,13 @@ export const completeVerifiedAuth = action({
     if (!callbackVerifierEnabled()) {
       throw new ConvexError("Sign-in verification isn't turned on for connectors.");
     }
-    await takeOrRefuse(ctx, userId, "finish");
+    // With none waiting, the page was opened again or the app was disconnected
+    // meanwhile. Composio settles every link that comes back, so it is asked
+    // either way; only the count and the words differ.
+    const waiting: boolean = await ctx.runQuery(internal.connectors.rows.signInUnderWay, {
+      userId,
+    });
+    await takeOrRefuse(ctx, userId, waiting ? "finish" : "revisit");
     try {
       const client = requireComposioClient();
       // Re-checked right before the redeem, not just at the action's entry:
@@ -513,7 +533,9 @@ export const completeVerifiedAuth = action({
         connectedAccountId,
       });
       if (!match) {
-        throw new ConvexError("This sign-in doesn't match a connection you started.");
+        throw new ConvexError(
+          waiting ? "This sign-in doesn't match a connection you started." : SIGN_IN_OVER,
+        );
       }
       // If the seat ended during sign-in, markConnected spends the attempt,
       // queues cleanup of its account and fails the row closed in its own
@@ -540,7 +562,7 @@ export const completeVerifiedAuth = action({
       // markConnected itself.
       return { name: match.name };
     } catch (error) {
-      throw userFacing(error, SIGN_IN_NOT_FINISHED);
+      throw userFacing(error, waiting ? SIGN_IN_NOT_FINISHED : SIGN_IN_OVER);
     }
   },
 });

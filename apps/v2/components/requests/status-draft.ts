@@ -1,16 +1,24 @@
 import type { ServiceRequestStatus } from "@whirl/backend/convex/serviceRequests/validators";
 
-/* The status choice and note someone is writing on an open request, pinned
-   to the request version they started from. A live update to the row never
-   moves that pin: a change made while they were writing has to be seen and
-   acknowledged before anything is sent (requests.ts checks the same version
-   again when the change lands). */
+/* The status choice and note someone is writing on an open request, or the
+   question whether to cancel it, pinned to the request version they started
+   from. A live update to the row never moves that pin: a change made while
+   they were writing has to be seen and acknowledged before anything is sent
+   (requests.ts checks the same version again when the change lands). */
 
-export type StatusDraft = { next: ServiceRequestStatus | ""; note: string; basis: number | null };
+export type StatusDraft = {
+  next: ServiceRequestStatus | "";
+  note: string;
+  /** Being asked whether to cancel the request. */
+  cancelling?: boolean;
+  basis: number | null;
+};
+
+export type StatusEdit = Partial<Omit<StatusDraft, "basis">>;
 
 export const EMPTY_DRAFT: StatusDraft = { next: "", note: "", basis: null };
 
-const writing = (draft: StatusDraft) => draft.next !== "" || draft.note !== "";
+const writing = (draft: StatusDraft) => draft.next !== "" || draft.note !== "" || !!draft.cancelling;
 
 /** The version a send would be checked against. */
 export function draftBasis(draft: StatusDraft, revision: number): number {
@@ -18,11 +26,7 @@ export function draftBasis(draft: StatusDraft, revision: number): number {
 }
 
 /** Starting a draft pins the version on screen; editing one keeps its pin. */
-export function editDraft(
-  draft: StatusDraft,
-  patch: Partial<Pick<StatusDraft, "next" | "note">>,
-  revision: number,
-): StatusDraft {
+export function editDraft(draft: StatusDraft, patch: StatusEdit, revision: number): StatusDraft {
   return { ...draft, ...patch, basis: draftBasis(draft, revision) };
 }
 

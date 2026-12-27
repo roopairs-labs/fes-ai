@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 
+import { mapViewFromListings } from "@/components/thread/fes/map/map-view";
 import { FES_FIXTURES } from "@/test/fixtures/fes";
 import { LOCATOR_FIXTURES } from "@/test/fixtures/fes-locator";
 import { listingRequestPrefill, locatorRequestPrefill } from "./request-prefill";
@@ -71,6 +72,12 @@ describe("request prefill from the search", () => {
       const result = { ...listing(id), input } as FesResultFor<"fes_listings">;
       expect(listingRequestPrefill(result)).toEqual({ brand: "Hobart", zip: "94538" });
     }
+  });
+
+  test("a profile opened from the list or its map gets the same details as the rows", () => {
+    const hobart = { ...listing("listings-brand"), input: { brand: "Hobart", zip: "94538" } } as FesResultFor<"fes_listings">;
+    expect(mapViewFromListings(hobart, "map").requestPrefill).toEqual({ brand: "Hobart", zip: "94538" });
+    expect(mapViewFromListings(listing("listings-search"), "map").requestPrefill).toBeUndefined();
   });
 
   test("a place or free-text search gives no ZIP and no equipment", () => {

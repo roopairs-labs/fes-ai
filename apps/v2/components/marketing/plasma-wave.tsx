@@ -253,17 +253,16 @@ export function PlasmaWave({
       resolution[1] = height * renderer.dpr;
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     };
-    const resizeObserver = new ResizeObserver(resize);
-    resizeObserver.observe(container);
-    resize();
-
+    const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const startTime = performance.now();
     let animationFrame = 0;
     const update = (now: number) => {
       const current = settingsRef.current;
       offset[0] = current.xOffset;
       offset[1] = current.yOffset;
-      program.uniforms.iTime.value = (now - startTime) * 0.001;
+      /* One still picture for people who ask their device for less motion. */
+      const still = lessMotion.matches;
+      program.uniforms.iTime.value = still ? 0 : (now - startTime) * 0.001;
       program.uniforms.uRotation.value =
         (current.rotationDeg * Math.PI) / 180;
       program.uniforms.uFocalLength.value = current.focalLength;
@@ -275,12 +274,24 @@ export function PlasmaWave({
       program.uniforms.uColor1.value = hexToRgb(current.colors[0]);
       program.uniforms.uColor2.value = hexToRgb(current.colors[1]);
       renderer.render({ scene, camera });
+      if (!still) animationFrame = requestAnimationFrame(update);
+    };
+    const draw = () => {
+      cancelAnimationFrame(animationFrame);
       animationFrame = requestAnimationFrame(update);
     };
-    animationFrame = requestAnimationFrame(update);
+    lessMotion.addEventListener("change", draw);
+
+    /* A new size empties the canvas, so a still picture is drawn again. */
+    const resizeObserver = new ResizeObserver(() => {
+      resize();
+      draw();
+    });
+    resizeObserver.observe(container);
 
     return () => {
       cancelAnimationFrame(animationFrame);
+      lessMotion.removeEventListener("change", draw);
       resizeObserver.disconnect();
       if (gl.canvas.parentNode === container) {
         container.removeChild(gl.canvas);

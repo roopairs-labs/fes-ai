@@ -13,6 +13,7 @@ import {
   type TeamRole,
 } from "@whirl/backend/convex/serviceRequests/validators";
 
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import type { LogRow, StatusFilter } from "./log-pages";
 import { cn } from "@/lib/utils";
@@ -28,6 +29,7 @@ import {
   planSend,
   rebaseDraft,
   type StatusDraft,
+  type StatusEdit,
 } from "./status-draft";
 
 /* The Requests page's pieces, presentational so tests render them. */
@@ -201,11 +203,12 @@ export function RequestDetail({
   const [draft, setDraft] = useState<StatusDraft>(EMPTY_DRAFT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The version this person's last change made.
+  const [saved, setSaved] = useState<number | null>(null);
   const { next, note } = draft;
   // Our own change lands before the mutation resolves; that is not someone else's edit.
   const changed = !busy && isStale(draft, revision);
-  const edit = (patch: Partial<Pick<StatusDraft, "next" | "note">>) =>
-    setDraft((current) => editDraft(current, patch, revision));
+  const edit = (patch: StatusEdit) => setDraft((current) => editDraft(current, patch, revision));
 
   const apply = async (status: ServiceRequestStatus) => {
     const plan = planSend(draft, revision);
@@ -218,9 +221,11 @@ export function RequestDetail({
     }
     setBusy(true);
     setError(null);
+    setSaved(null);
     try {
       await onUpdate(status, note.trim() || undefined, plan.expectedRevision);
       setDraft(EMPTY_DRAFT);
+      setSaved(plan.expectedRevision + 1);
     } catch (err) {
       const conflict = conflictRevision(err);
       if (conflict) setDraft(rebaseDraft(draft, conflict.revision ?? plan.expectedRevision));
@@ -295,7 +300,7 @@ export function RequestDetail({
               Update
             </Button>
             {options.includes("cancelled") && (
-              <Button variant="ghost" disabled={busy} onClick={() => void apply("cancelled")}>
+              <Button variant="ghost" disabled={busy} onClick={() => edit({ cancelling: true })}>
                 Cancel request
               </Button>
             )}
@@ -309,11 +314,6 @@ export function RequestDetail({
             onChange={(event) => edit({ note: event.target.value })}
             className="h-9 rounded-lg bg-transparent px-3 text-[13px] ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
-          {changed && (
-            <p role="status" className="text-[13px] text-muted-foreground">
-              Someone changed this request while you were editing. Check its history before you save.
-            </p>
-          )}
           {error && (
             <p role="alert" className="text-[13px] text-destructive">
               {error}
@@ -323,6 +323,22 @@ export function RequestDetail({
       ) : (
         <LockedStatus status={row.status} mine={row.mine} note={note} error={error} />
       )}
+      {/* Here from the start: a screen reader only reads out what changes in a line it knows. */}
+      <p role="status" className="text-[13px] text-muted-foreground">
+        {changed
+          ? "Someone changed this request while you were editing. Check its history before you save."
+          : saved === revision && `Status changed to ${STATUS_LABELS[row.status]}.`}
+      </p>
+      <ConfirmDialog
+        open={!!draft.cancelling}
+        onOpenChange={(cancelling) => edit({ cancelling })}
+        title="Cancel this request?"
+        message="It stays in your team’s log, and only an admin can reopen it. FES AI does not contact the Service Company, so call them if a visit is planned."
+        confirmLabel="Cancel request"
+        cancelLabel="Keep request"
+        destructive
+        onConfirm={() => void apply("cancelled")}
+      />
     </div>
   );
 }

@@ -14,9 +14,9 @@ import { voidOpenApprovalsForThread } from "./agentApprovals";
 import { agentRevision } from "./agentKit/binding";
 import { STARTER_AGENTS, findStarterAgent } from "./agentKit/starters";
 import { agentInputFields } from "./agentKit/validators";
-import { activeMembershipFor, mutation, query } from "./membership/guard";
+import { mutation, query } from "./membership/guard";
 import { canUseThread } from "./sharing/threadAccess";
-import { rightsFor, turnedOffText } from "./workspaceModules";
+import { isTurnedOff, refuseWhenTurnedOff } from "./workspaceModules";
 
 /* Agents: saved recipes a chat can run "as" (agentKit/spec.ts). Starter
    agents are code constants everyone shares; a user's own agents are rows
@@ -29,23 +29,11 @@ import { rightsFor, turnedOffText } from "./workspaceModules";
    as the plain assistant, and changes are refused. Nothing is deleted, so it
    all comes back when Agents is turned on again. */
 
-/** False for anyone without a seat: no admin decides for them. */
-async function agentsTurnedOff(ctx: QueryCtx | MutationCtx, userId: string): Promise<boolean> {
-  const seat = await activeMembershipFor(ctx, userId);
-  return seat !== null && !(await rightsFor(ctx, seat)).agents;
-}
-
-// Plain text, unlike requireModule: the chat and the Agents page show the
-// words of an error only when they are all it holds.
-async function refuseWhenTurnedOff(ctx: QueryCtx | MutationCtx, userId: string): Promise<void> {
-  if (await agentsTurnedOff(ctx, userId)) throw new ConvexError(turnedOffText("agents"));
-}
-
 /** Whoever is about to change an agent, or which one a chat runs as. */
 async function requireAgentsUser(ctx: MutationCtx): Promise<string> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new ConvexError("Sign in to use agents.");
-  await refuseWhenTurnedOff(ctx, identity.subject);
+  await refuseWhenTurnedOff(ctx, identity.subject, "agents");
   return identity.subject;
 }
 
@@ -75,7 +63,7 @@ export async function resolveAgentForUser(
   userId: string,
   key: string | undefined,
 ): Promise<ResolvedAgent | null> {
-  if (!key || (await agentsTurnedOff(ctx, userId))) return null;
+  if (!key || (await isTurnedOff(ctx, userId, "agents"))) return null;
   if (isStarterKey(key)) return findStarterAgent(key);
   const id = ctx.db.normalizeId("agents", key);
   if (!id) return null;
@@ -93,7 +81,7 @@ export async function resolveAgentBinding(
   userId: string,
   key: string | undefined,
 ): Promise<{ agent: ResolvedAgent; revision: string } | null> {
-  if (!key || (await agentsTurnedOff(ctx, userId))) return null;
+  if (!key || (await isTurnedOff(ctx, userId, "agents"))) return null;
   if (isStarterKey(key)) {
     const agent = findStarterAgent(key);
     return agent ? { agent, revision: await agentRevision(agent) } : null;
@@ -106,16 +94,28 @@ export async function resolveAgentBinding(
   return { agent, revision: await agentRevision(agent, row.updatedAt) };
 }
 
+/** Says why a lookup found no agent. */
+async function refuseMissingAgent(ctx: QueryCtx | MutationCtx, userId: string): Promise<never> {
+  await refuseWhenTurnedOff(ctx, userId, "agents");
+  throw new ConvexError("That agent doesn't exist anymore.");
+}
+
 /** Same as resolveAgentForUser, but a miss is the caller's error. */
 export async function requireAgentForUser(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   key: string,
 ): Promise<ResolvedAgent> {
-  const agent = await resolveAgentForUser(ctx, userId, key);
-  if (agent) return agent;
-  await refuseWhenTurnedOff(ctx, userId);
-  throw new ConvexError("That agent doesn't exist anymore.");
+  return (await resolveAgentForUser(ctx, userId, key)) ?? (await refuseMissingAgent(ctx, userId));
+}
+
+/** Same as resolveAgentBinding, but a miss is the caller's error. */
+export async function requireAgentBinding(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+  key: string,
+): Promise<{ agent: ResolvedAgent; revision: string }> {
+  return (await resolveAgentBinding(ctx, userId, key)) ?? (await refuseMissingAgent(ctx, userId));
 }
 
 async function requireOwnedAgent(
@@ -153,7 +153,7 @@ export const listAgents = query({
   args: {},
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (identity && (await agentsTurnedOff(ctx, identity.subject))) return { starters: [], mine: [] };
+    if (identity && (await isTurnedOff(ctx, identity.subject, "agents"))) return { starters: [], mine: [] };
     const mine = identity
       ? (await listOwnRows(ctx, identity.subject))
           .sort((a, b) => b.createdAt - a.createdAt)

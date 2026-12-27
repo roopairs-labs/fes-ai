@@ -26,6 +26,8 @@ test("Log out in Account says so when it fails, and works the next time", async 
 test("Log out in the account menu says so when it fails, and they can stay", async ({ page, signIn }) => {
   await signIn();
   await page.goto("/");
+  const box = page.getByPlaceholder("Ask anything");
+  await box.fill("Half a question");
   const menu = page.getByRole("button", { name: /Sam Rivera/ });
   await menu.click();
   await failOnce(page);
@@ -34,4 +36,31 @@ test("Log out in the account menu says so when it fails, and they can stay", asy
   await saysTheyAreStillSignedIn(page);
   await page.getByRole("button", { name: "Stay signed in" }).click();
   await expect(menu).toBeVisible();
+  await expect(box).toHaveValue("Half a question");
+});
+
+test("Log out without a connection says so without asking, and they can carry on", async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await signIn();
+  await page.goto("/");
+  const box = page.getByPlaceholder("Ask anything");
+  await box.fill("Half a question");
+  const menu = page.getByRole("button", { name: /Sam Rivera/ });
+  await menu.click();
+  let asked = 0;
+  await page.route("**/sign-out", (route) => {
+    asked += 1;
+    return route.continue();
+  });
+  await context.setOffline(true);
+
+  await page.getByRole("menuitem", { name: "Log out" }).click();
+  await saysTheyAreStillSignedIn(page);
+  expect(asked).toBe(0);
+  await page.getByRole("button", { name: "Stay signed in" }).click();
+  await expect(menu).toBeVisible();
+  await expect(box).toHaveValue("Half a question");
 });

@@ -26,6 +26,7 @@ import { toContentParts } from "./inference/attachments";
 import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
+import { createFireGuard, fireReply } from "./inference/fireGuard";
 import { createPlainDashes } from "./inference/plainDashes";
 import {
   endedCutShort,
@@ -395,6 +396,17 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     return withCors(new Response(line(event), { status: 409 }));
   }
 
+  // Smoke or fire gets our own words and no model, ahead of the key and plan
+  // checks below. The tab seals them like any other reply.
+  const emergency = fireReply(messages.at(-1)?.content ?? "");
+  if (emergency) {
+    const events: TurnEvent[] = [
+      { t: "delta", v: emergency },
+      { t: "done", outputTokens: 0, durationMs: 0 },
+    ];
+    return withCors(new Response(events.map(line).join(""), { status: 200 }));
+  }
+
   // Anything that stops the turn before it starts settles the message row
   // too, so the thread never sits shimmering at a reply that will never come.
   const fail = async (message: string, status: number) => {
@@ -629,6 +641,13 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       const plainDashes = createPlainDashes();
       // Whether the model quit before saying its answer was done.
       let cutShort = false;
+      const said = messages.flatMap(({ role, content }) => (role === "user" ? [content] : []));
+      const replyGuard = createFireGuard(said);
+      const thoughtGuard = createFireGuard(said, { silent: true });
+      /** Sends what a guard still holds, when no more of that text comes for now. */
+      const emitWaiting = async (t: "delta" | "reasoning", v: string) => {
+        if (v) await emit({ t, v });
+      };
       for await (const part of result.fullStream) {
         if (accessEnded) throw new AccessEndedError();
         if (Date.now() - lastAccessPollAt >= ACCESS_POLL_INTERVAL_MS) {
@@ -645,11 +664,16 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
             if (!(await access.allowed())) throw new AccessEndedError();
             break;
           case "reasoning-delta":
-            if (thinking) await emit({ t: "reasoning", v: part.text });
+            // Goes out even when the guard holds it all back: the tab gives up
+            // on a turn it hasn't heard from in a while.
+            if (thinking) await emit({ t: "reasoning", v: thoughtGuard.push(part.text) });
+            break;
+          case "reasoning-end":
+            await emitWaiting("reasoning", thoughtGuard.end());
             break;
           case "text-delta":
             produced = true;
-            await emit({ t: "delta", v: plainDashes(part.text) });
+            await emit({ t: "delta", v: replyGuard.push(plainDashes(part.text)) });
             break;
           case "error":
             throw providerStreamError(part.error);
@@ -663,6 +687,8 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       }
 
       if (accessEnded || access.denied) throw new AccessEndedError();
+      await emitWaiting("reasoning", thoughtGuard.end());
+      await emitWaiting("delta", replyGuard.end());
       // Half an answer isn't a finished one, and neither is an empty one.
       if (cutShort || !produced) throw new ReplyCutShortError();
       log("stream_finished", {

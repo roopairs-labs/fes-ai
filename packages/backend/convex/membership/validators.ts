@@ -21,7 +21,7 @@ export const membershipStatusValidator = v.union(
 
 export const accessRequestStatusValidator = v.union(
   v.literal("pending"),
-  // Approved, with an invite they haven't used yet. Nothing writes it so far.
+  // Approved, with an invite they haven't used yet.
   v.literal("invited"),
   v.literal("approved"),
   v.literal("denied"),

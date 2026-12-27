@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { type ActionCtx } from "./_generated/server";
 import { AI_COST_FEATURE_ID } from "./inference/billing";
+import { readJsonCapped, readTextCapped } from "./inference/urlSafety";
 import { mayRunFreeJob } from "./freeTier/jobs";
 import { chargeUsage } from "./usageLedger";
 import { rejectedKeyProblem } from "./modelKeys/rejection";
@@ -158,7 +159,7 @@ export const transcribe = action({
           });
 
           if (!response.ok) {
-            const detail = await response.text().catch(() => "");
+            const detail = await readTextCapped(response).catch(() => "");
             console.error(
               `Transcription failed (${response.status}): ${detail.slice(0, 500)}`,
             );
@@ -173,7 +174,7 @@ export const transcribe = action({
             );
           }
 
-          return (await response.json()) as {
+          return (await readJsonCapped(response)) as {
             text?: string;
             usage?: { cost?: number };
           };

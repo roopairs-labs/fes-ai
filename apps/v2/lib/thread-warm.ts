@@ -32,7 +32,8 @@ import { inReadingOrder } from "./paged-lists";
    costs one redundant read. */
 const MAX_TRACKED = 400;
 const warmed = new Map<string, number>();
-const inFlight = new Set<string>();
+/* The reads under way, per client: one that closes leaves them unanswered. */
+const inFlight = new WeakMap<ConvexReactClient, Set<string>>();
 
 /* One shared timer for hover intent: sweeping the pointer down the sidebar
    should not fire a query per row it crosses. */
@@ -54,8 +55,9 @@ export async function warmThread(
   threadId: string,
   updatedAt: number,
 ): Promise<void> {
-  if (isThreadWarm(threadId, updatedAt) || inFlight.has(threadId)) return;
-  inFlight.add(threadId);
+  const reading = inFlight.get(convex) ?? new Set();
+  if (isThreadWarm(threadId, updatedAt) || reading.has(threadId)) return;
+  inFlight.set(convex, reading.add(threadId));
   try {
     /* The newest page is what a cold open paints first; older pages load
        on scroll-up there, so warming them would be wasted reads. */
@@ -74,7 +76,7 @@ export async function warmThread(
     /* A thread deleted mid-sweep, or a connection that dropped. The next
        hover (or the next listing change) tries again. */
   } finally {
-    inFlight.delete(threadId);
+    reading.delete(threadId);
   }
 }
 

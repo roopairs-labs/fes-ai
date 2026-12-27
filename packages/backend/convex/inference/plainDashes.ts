@@ -104,6 +104,23 @@ export function createPlainDashes(): (delta: string) => string {
   };
 }
 
+/** The same for text that is shown whole: a document, a title, a chart label. */
+export const withPlainDashes = (text: string): string => createPlainDashes()(text);
+
+/**
+ * The same for text that goes in after `before`, which stays as it is. Of the
+ * lines above the last one, only those that can open or close a code block
+ * matter, and reading all of a long document for each edit takes too long.
+ */
+export function plainDashesAfter(before: string, text: string): string {
+  if (!text.includes(EM_DASH)) return text;
+  const lines = before.split("\n");
+  const last = lines.pop();
+  const plainDashes = createPlainDashes();
+  plainDashes([...lines.filter((line) => /`{3}|~{3}/.test(line)), last].join("\n"));
+  return plainDashes(text);
+}
+
 function marksLength(line: string): number {
   return LINE_MARKS.exec(line)?.[0].length ?? 0;
 }

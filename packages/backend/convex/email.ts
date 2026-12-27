@@ -1,3 +1,5 @@
+import { readTextCapped } from "./inference/urlSafety";
+
 /**
  * Transactional email, sent straight through Resend's REST API. The same
  * `RESEND_API_KEY` the Clerk webhook uses for audience contacts (convex/clerk.ts)
@@ -93,7 +95,7 @@ export async function sendEmail({
     return { ok: false, error: `Couldn't reach Resend: ${detail}`, maybeSent: true };
   }
 
-  const body = await response.text().catch(() => "");
+  const body = await readTextCapped(response).catch(() => "");
   if (!response.ok) {
     return { ok: false, error: describeFailure(response.status, body), maybeSent: response.status >= 500 };
   }

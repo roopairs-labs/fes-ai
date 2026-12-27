@@ -281,7 +281,8 @@ export function listIntegrations({
       reminders: [],
     });
   }
-  for (const item of installed ?? []) {
+  // Its card is the listing's, so it waits until we know which one that is.
+  for (const item of store ? (installed ?? []) : []) {
     const listing = listingByServer.get(item.serverId);
     const server = serverById.get(item.serverId);
     apps.push({
@@ -386,6 +387,30 @@ export function ownServers(
 ): McpServer[] {
   const onCards = new Set(apps.map((app) => app.connection?.serverId));
   return (servers ?? []).filter((server) => !server.fromStore && !onCards.has(server.id));
+}
+
+/** One of the person's own servers as a card, for when its list isn't there. */
+export function ownServerItem(server: McpServer): IntegrationItem {
+  const { id, name, authMode, headers } = server;
+  return {
+    id: `server:${id}`,
+    name,
+    description: "",
+    category: FALLBACK_CATEGORY,
+    logo: { url: null },
+    verified: false,
+    connect: null,
+    connection: {
+      serverId: id,
+      status: serverStatus(server, authMode !== "oauth" || server.oauthConnected),
+      error: server.lastError ?? null,
+      connectedAt: server.lastConnectedAt ?? null,
+      account: null,
+      signIn: authMode === "oauth" ? "oauth" : headers.length > 0 ? "keys" : null,
+      canRevoke: false,
+    },
+    reminders: [],
+  };
 }
 
 /** Connections that worked once and don't now. */

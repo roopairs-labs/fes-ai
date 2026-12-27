@@ -107,6 +107,11 @@ export const revoke = (t: T, sender: string, inviteId: Id<"invites">) =>
 export const copyLink = async (t: T, sender: string, inviteId: Id<"invites">) =>
   tokenOf((await as(t, sender).mutation(api.membership.invites.copyLink, { inviteId })).inviteUrl);
 export const me = (t: T, subject: string) => as(t, subject).query(api.membership.access.me, {});
+/** Joins with the invite they're offered when they open the app. */
+export async function takeOffer(t: T, subject: string) {
+  const [offer] = (await me(t, subject)).invites;
+  return await accept(t, subject, { inviteId: offer!.inviteId });
+}
 /** The seats at Acme HVAC whose holder uses this address, as ann sees them. */
 export const seatsOf = async (t: T, email: string) =>
   (await as(t, "ann").query(api.membership.members.list, {})).filter((seat) => seat.email === email);

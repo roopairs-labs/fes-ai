@@ -52,9 +52,9 @@ function newBackend() {
 type T = ReturnType<typeof newBackend>;
 
 /** A work order app, with `who` signed in to it. */
-async function addApp(t: T, who = alice) {
+async function addApp(t: T, who = alice, name = "Work Orders") {
   const serverId = await t.withIdentity(who).mutation(api.mcpServers.addServer, {
-    name: "Work Orders",
+    name,
     url: "https://orders.example.com/mcp",
     authMode: "oauth",
   });
@@ -130,7 +130,7 @@ function ask({ t, request }: AskingChat, changed: Partial<AskingChat["request"]>
 /** The same chat with its card up. */
 async function cardUp() {
   const chat = await askingChat();
-  return { ...chat, approvalId: await ask(chat) };
+  return { ...chat, approvalId: (await ask(chat)) as Id<"agentApprovals"> };
 }
 type Chat = Awaited<ReturnType<typeof cardUp>>;
 
@@ -342,7 +342,7 @@ describe("an approval", () => {
       "another chat",
       async ({ t, call }) => ({ threadId: (await addChat(t, call.agentKey)).threadId }),
     ],
-    ["another connection to the same address", ({ t }) => addApp(t)],
+    ["another connection to the same address", ({ t }) => addApp(t, alice, "Work Orders 2")],
   ];
   test.each(others)("doesn't cover %s", async (_who, other) => {
     const chat = await cardUp();

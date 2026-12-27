@@ -82,13 +82,14 @@ export function findPendingQuestion(
 }
 
 /** One question's answer as prose — selections joined, free text appended,
- * attachment steps describing what rode along on the message. */
+ * attachment steps describing what rode along on the message. File names stay
+ * on one line, which is how a shared chat finds them to leave them out. */
 function answerText(question: QuestionSpec, answer?: QuestionAnswer): string {
   const parts: string[] = [];
   if (answer?.selected?.length) parts.push(answer.selected.join(", "));
   if (answer?.text?.trim()) parts.push(answer.text.trim());
   if (question.type === "attachment") {
-    const names = answer?.attachments ?? [];
+    const names = (answer?.attachments ?? []).map((name) => name.replaceAll("\n", " "));
     parts.push(
       names.length > 0
         ? `(attached: ${names.join(", ")})`

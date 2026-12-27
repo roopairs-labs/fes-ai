@@ -32,8 +32,9 @@ export const PLATFORM_ADMIN_ID = "user_e2e_platform_admin";
 export const WEBHOOK_SECRET = `whsec_${randomBytes(24).toString("base64")}`;
 
 /** Makes a new person the way production does: Clerk's webhook announces them,
- *  they ask for access, and a platform admin approves it. Everyone gets an
- *  account of their own, so tests that run side by side never share data. */
+ *  they ask for access, a platform admin approves it, and they join. Everyone
+ *  gets an account of their own, so tests that run side by side never share
+ *  data. */
 export async function createPerson({
   seat = "owner",
   workspaceId,
@@ -46,13 +47,8 @@ export async function createPerson({
     await announce(pat);
     return { ...pat, workspaceId: null };
   }
-  const key = randomUUID().slice(0, 8);
-  const person = {
-    id: `user_e2e_${key}`,
-    firstName,
-    lastName,
-    email: `${firstName}.${lastName}.${key}@example.com`.toLowerCase(),
-  };
+  const email = `${firstName}.${lastName}.${randomUUID().slice(0, 8)}@example.com`.toLowerCase();
+  const person = { id: idOf(email), firstName, lastName, email };
   await announce(person);
   if (seat === "none") return { ...person, workspaceId: null };
 
@@ -68,8 +64,13 @@ export async function createPerson({
         ? { kind: "new_workspace", name: `${lastName} Restaurants` }
         : { kind: "existing_workspace", workspaceId: team as Id<"workspaces">, role: seat },
   });
+  const token = decided.inviteUrl!.split("/invite/")[1]!;
+  await convexAs(person.id).mutation(api.membership.invites.accept, { token });
   return { ...person, workspaceId: decided.workspaceId };
 }
+
+/** The account an address belongs to, read off the key they share. */
+export const idOf = (email: string) => `user_e2e_${email.split("@")[0].split(".").at(-1)}`;
 
 function convexAs(userId: string): ConvexHttpClient {
   const client = new ConvexHttpClient(CONVEX_URL);

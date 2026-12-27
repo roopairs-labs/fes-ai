@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { motion } from "motion/react";
+import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import {
   IconArrowsDiagonal,
   IconArrowsDiagonalMinimize2,
@@ -18,7 +18,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 
-import { toggleArtifactFullscreen } from "@/lib/artifact-panel";
+import { toggleArtifactFullscreen, useArtifactPanel } from "@/lib/artifact-panel";
 import { modalStack, trapFocus } from "@/lib/modal-stack";
 import {
   DOCUMENT_PANEL_DEFAULT_WIDTH,
@@ -27,46 +27,91 @@ import {
   readDocumentPanelWidth,
   snapDocumentPanelWidth,
 } from "@/lib/document-panel";
+import { isFocusOutside, usePanelCoversChat, usePanelRowWidth, widestBesideChat } from "@/lib/panel-room";
 import { showToast } from "@/lib/toasts";
+import { cn } from "@/lib/utils";
 
 /* The right-hand artifact panel shell, shared by the document and HTML
    panels (only one is ever open at a time). On desktop it's a
    drag-to-resize pane that squeezes the chat aside and can morph to
-   fullscreen; on mobile it's a full-screen overlay. Both panels share one
-   persisted width. Only width and layout ever animate — never transforms
-   or opacity around the pane — so the sandboxed iframes inside can't hit
-   Chromium's frozen-iframe compositing bug (see html-frame-view.tsx). */
+   fullscreen, or takes the chat's place where the two don't fit side by side
+   (lib/panel-room.ts); on mobile it's a full-screen overlay. Both panels
+   share one persisted width. Only width and layout ever animate — never
+   transforms or opacity around the pane — so the sandboxed iframes inside
+   can't hit Chromium's frozen-iframe compositing bug (see
+   html-frame-view.tsx). */
 
 type ShellProps = {
+  /** What a screen reader calls the panel. */
+  label: string;
   onClose: () => void;
   /** Desktop: fill the content area (chat hidden). Ignored by the overlay. */
   fullscreen?: boolean;
   children: ReactNode;
 };
 
-/** Desktop: an inline, drag-to-resize pane that shares the row with the chat. */
+const GLIDE = {
+  type: "tween",
+  duration: 0.32,
+  ease: [0.32, 0.72, 0, 1],
+} as const;
+const AT_ONCE = { duration: 0 };
+
+/** Desktop: an inline, drag-to-resize pane that shares the row with the chat,
+ *  or covers the chat where the two don't fit. */
 export function EmbeddedPanel({
+  label,
   onClose,
   fullscreen = false,
   children,
 }: ShellProps) {
+  /** What the person asked for. The row may have less to give. */
   const [width, setWidth] = useState(readDocumentPanelWidth);
   const [isResizing, setIsResizing] = useState(false);
-  /* The width the pane grows to in fullscreen = the whole content region
-     (its flex parent), which the chat shares. Animating to a real px width
-     (rather than a transform) makes the pane reflow as it morphs. The
-     chat, as a flex sibling with min-w-0, is squeezed to zero as we grow. */
+  const reduceMotion = useReducedMotion();
+  /* The pane fills the whole row in fullscreen and while it covers the chat.
+     Animating to a real px width (rather than a transform) makes the pane
+     reflow as it morphs. */
+  const rowWidth = usePanelRowWidth();
+  const widest = widestBesideChat(rowWidth);
+  const covers = widest === null;
+  const paneWidth = covers ? rowWidth : Math.min(width, widest);
+
+  /* When the window or the sidebar changes size, the pane goes along at once.
+     If it glided, it would trail behind and squeeze the chat. */
+  const [last, setLast] = useState({ rowWidth, width, fullscreen, glides: true });
+  if (last.rowWidth !== rowWidth || last.width !== width || last.fullscreen !== fullscreen) {
+    setLast({ rowWidth, width, fullscreen, glides: last.rowWidth === rowWidth });
+  }
+  const transition = isResizing || !last.glides ? AT_ONCE : GLIDE;
+
+  /* Over the chat, a pane that another one replaces stays put while the new
+     one opens across it, so the chat doesn't flash up between the two. */
+  const isPresent = useIsPresent();
+  const { target } = useArtifactPanel();
+  const isReplaced = !isPresent && target !== null;
+
+  /* The button that opened the panel is out of reach under it, so the focus
+     moves to the part that scrolls, where Page Down works at once. It can be
+     focused only until someone clicks or moves on: a click on plain text would
+     bring the focus back to it, and the browser then scrolls nothing else. */
   const asideRef = useRef<HTMLElement>(null);
-  const [fillWidth, setFillWidth] = useState(0);
   useEffect(() => {
-    const parent = asideRef.current?.parentElement;
-    if (!parent) return;
-    const measure = () => setFillWidth(parent.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(parent);
-    return () => observer.disconnect();
-  }, []);
+    const aside = asideRef.current;
+    if (!covers || !aside || aside.contains(document.activeElement)) return;
+    if (isFocusOutside(aside.parentElement)) return;
+    const target = aside.querySelector<HTMLElement>("[data-panel-scroll]") ?? aside;
+    const release = () => target.removeAttribute("tabindex");
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.addEventListener("pointerdown", release);
+    target.addEventListener("blur", release);
+    return () => {
+      target.removeEventListener("pointerdown", release);
+      target.removeEventListener("blur", release);
+      release();
+    };
+  }, [covers]);
 
   /* The pane overlays the content region while fullscreen — and must stay
      an overlay through the *exit* morph too, only re-docking once the
@@ -94,7 +139,9 @@ export function EmbeddedPanel({
   const onResizePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLButtonElement>) => {
       event.preventDefault();
-      resizeStartRef.current = { x: event.clientX, width };
+      if (widest === null) return;
+      const clamp = (next: number) => Math.min(widest, clampDocumentPanelWidth(next));
+      resizeStartRef.current = { x: event.clientX, width: paneWidth };
       setIsResizing(true);
       document.body.style.cursor = "col-resize";
       document.body.style.userSelect = "none";
@@ -102,7 +149,7 @@ export function EmbeddedPanel({
       const onMove = (ev: PointerEvent) => {
         const start = resizeStartRef.current;
         if (!start) return;
-        setWidth(clampDocumentPanelWidth(start.width + (start.x - ev.clientX)));
+        setWidth(clamp(start.width + (start.x - ev.clientX)));
       };
 
       const cleanup = () => {
@@ -119,9 +166,9 @@ export function EmbeddedPanel({
         resizeStartRef.current = null;
         setIsResizing(false);
         cleanup();
-        if (start) {
+        if (start && start.x !== ev.clientX) {
           const next = snapDocumentPanelWidth(
-            start.width + (start.x - ev.clientX),
+            clamp(start.width + (start.x - ev.clientX)),
           );
           setWidth(next);
           persistDocumentPanelWidth(next);
@@ -133,7 +180,7 @@ export function EmbeddedPanel({
       document.addEventListener("pointerup", onEnd);
       document.addEventListener("pointercancel", onEnd);
     },
-    [width],
+    [paneWidth, widest],
   );
 
   const onResizeDoubleClick = useCallback(() => {
@@ -141,41 +188,51 @@ export function EmbeddedPanel({
     persistDocumentPanelWidth(DOCUMENT_PANEL_DEFAULT_WIDTH);
   }, []);
 
-  const transition = isResizing
-    ? { duration: 0 }
-    : {
-        type: "tween" as const,
-        duration: 0.32,
-        ease: [0.32, 0.72, 0, 1] as [number, number, number, number],
-      };
+  const morphing = overlay && !covers;
 
   return (
     <motion.aside
       ref={asideRef}
-      initial={{ width: 0 }}
-      animate={{ width }}
-      exit={{ width: 0 }}
+      aria-label={label}
+      /* Without the slide, a pane that starts at nothing lets the chat fill
+         the row for one frame whenever it takes over from another pane. */
+      initial={reduceMotion ? false : { width: 0 }}
+      animate={{ width: paneWidth }}
+      exit={{ width: 0, transition: GLIDE }}
       transition={transition}
+      /* Holds from the first frame. The width above arrives one later. */
+      style={covers ? undefined : { maxWidth: widest }}
       /* The aside is a flex item with a z-index, so IT is the stacking
          context — the inner pane's z-30 never escapes it. While overlaying
-         (fullscreen) it must outrank the chat column's composer dock (z-10)
-         and the transcript's reveal layer (z-2), or the thread paints
-         straight through the pane. */
-      className={`hidden h-full shrink-0 md:block ${
-        overlay ? "z-20" : "relative z-0"
-      }`}
+         (fullscreen, or over the chat) it must outrank the chat column's
+         composer dock (z-10) and the transcript's reveal layer (z-2), or the
+         thread paints straight through the pane. Beside the chat the pane
+         rides on the edge between the two, and slides in and out with it.
+         Over the chat it is out of the row, so the chat underneath keeps its
+         width and its place. Its edge then moves across content that is
+         already in place, and it clips without being a scroll box. Otherwise a
+         Tab press in the first moments would scroll the whole page sideways. */
+      className={cn(
+        "hidden h-full shrink-0 outline-none",
+        covers ? "absolute inset-y-0 z-20 border-l border-border md:flex" : "md:block",
+        covers && (isReplaced ? "left-0 justify-start" : "right-0 justify-end overflow-clip"),
+        !covers && (overlay ? "z-20" : "relative z-0"),
+      )}
     >
       <motion.div
-        animate={{ width: fullscreen ? Math.max(fillWidth, 0) : width }}
+        initial={covers ? false : undefined}
+        animate={{ width: fullscreen ? rowWidth : paneWidth }}
         transition={transition}
         onAnimationComplete={() => {
           if (!fullscreen) setOverlay(false);
         }}
-        className={`flex flex-col overflow-hidden border-l border-border bg-surface ${
-          overlay ? "absolute inset-y-0 right-0" : "relative h-full"
-        }`}
+        className={cn(
+          "flex shrink-0 flex-col overflow-hidden bg-surface",
+          !covers && "border-l border-border",
+          morphing ? "absolute inset-y-0 right-0" : "relative h-full",
+        )}
       >
-        {!overlay && (
+        {!overlay && !covers && (
           <button
             type="button"
             aria-label="Resize panel"
@@ -194,7 +251,7 @@ export function EmbeddedPanel({
 }
 
 /** Mobile: a full-screen overlay that slides up over the chat. */
-export function OverlayPanel({ onClose, children }: ShellProps) {
+export function OverlayPanel({ label, onClose, children }: ShellProps) {
   /* Portaled into its own body-level host, so the shared modal stack
      (lib/modal-stack.ts) can make the chat and any overlay still animating
      out inert, own the scroll lock, and keep focus inside the top one. */
@@ -241,6 +298,7 @@ export function OverlayPanel({ onClose, children }: ShellProps) {
       ref={panelRef}
       role="dialog"
       aria-modal="true"
+      aria-label={label}
       tabIndex={-1}
       initial={{ y: "100%" }}
       animate={{ y: 0 }}
@@ -277,11 +335,11 @@ export function useArtifactShell() {
 
 /**
  * Desktop-only toggle that expands the panel to fill the content area
- * (hiding the chat) and back.
+ * (hiding the chat) and back. Gone where the panel covers the chat anyway.
  */
 export function FullscreenToggle({ fullscreen }: { fullscreen: boolean }) {
-  const minMd = useMinMd();
-  if (!minMd) return null;
+  const covers = usePanelCoversChat();
+  if (covers) return null;
   const Glyph = fullscreen ? IconArrowsDiagonalMinimize2 : IconArrowsDiagonal;
   return (
     <button

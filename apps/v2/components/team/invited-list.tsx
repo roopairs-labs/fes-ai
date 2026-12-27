@@ -13,20 +13,23 @@ import { InviteLinkResult } from "./invite-form";
 import { PersonRow, RowNote } from "./person-row";
 import { RolePicker } from "./role-picker";
 
-type Context = {
+type Context<Row extends InviteRow> = {
   /** The viewer's own role. */
   role: TeamRole;
   /** Whether invites can be emailed here at all. */
   emailOn: boolean;
-  /** Each rejects when the server refused, after the caller showed why. */
-  onSetRole: (invite: InviteRow, role: InviteRole) => Promise<unknown>;
-  onResend: (invite: InviteRow) => Promise<unknown>;
-  onCancel: (invite: InviteRow) => Promise<unknown>;
-  getLink: (invite: InviteRow) => Promise<string>;
+  /** What to call someone, and what to say under it. Just their address if left out. */
+  about?: (invite: Row) => { name: string; lines: string[] };
+  /** Each rejects when the server refused, after the caller showed why. Without
+   *  onSetRole the role is only shown. */
+  onSetRole?: (invite: Row, role: InviteRole) => Promise<unknown>;
+  onResend: (invite: Row) => Promise<unknown>;
+  onCancel: (invite: Row) => Promise<unknown>;
+  getLink: (invite: Row) => Promise<string>;
 };
 
 /** People who were invited and haven't joined, under the members. */
-export function InvitedList({ invites, ...rest }: { invites: InviteRow[] } & Context) {
+export function InvitedList<Row extends InviteRow>({ invites, ...rest }: { invites: Row[] } & Context<Row>) {
   return (
     <ul className="divide-y divide-border">
       {invites.map((invite) => (
@@ -36,21 +39,23 @@ export function InvitedList({ invites, ...rest }: { invites: InviteRow[] } & Con
   );
 }
 
-function InvitedRow({
+function InvitedRow<Row extends InviteRow>({
   invite,
   role,
   emailOn,
+  about,
   onSetRole,
   onResend,
   onCancel,
   getLink,
-}: { invite: InviteRow } & Context) {
+}: { invite: Row } & Context<Row>) {
   const [saving, setSaving] = useState<InviteRole | null>(null);
   const [busy, setBusy] = useState<"resend" | "cancel" | null>(null);
   const [blockedLink, setBlockedLink] = useState<string | null>(null);
 
   const line = inviteLine(invite, emailOn);
   const can = inviteActions(role, invite, emailOn);
+  const { name, lines } = about?.(invite) ?? { name: invite.email, lines: [] };
 
   const run = (what: "resend" | "cancel", change: Promise<unknown>) => {
     setBusy(what);
@@ -60,11 +65,18 @@ function InvitedRow({
 
   return (
     <PersonRow
-      name={invite.email}
+      name={name}
       badge={line.badge}
-      detail={<Standing line={line} />}
+      detail={
+        <>
+          {lines.map((text, index) => (
+            <div key={index}>{text}</div>
+          ))}
+          <Standing line={line} />
+        </>
+      }
       role={
-        can.roles.length > 0 ? (
+        onSetRole && can.roles.length > 0 ? (
           <RolePicker
             label={`Role for ${invite.email}`}
             value={saving ?? invite.role}

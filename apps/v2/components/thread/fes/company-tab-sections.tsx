@@ -18,19 +18,19 @@ import {
   telHref,
   uniqueSources,
 } from "./fes-format";
-import { GREEN_TEXT, SectionHead, WELL } from "./fes-ui";
+import { GREEN_TEXT, SectionHead, TAP_AREA, WELL } from "./fes-ui";
 
 const PREVIEW = 4;
 
 function MoreLink({ to, label, onNavigate }: { to: CompanyTabId; label: string; onNavigate: CompanyTabProps["onNavigate"] }) {
   return (
-    <button type="button" onClick={() => onNavigate(to)} className={cn("mt-2 text-[12.5px]/4", GREEN_TEXT)}>
+    <button type="button" onClick={() => onNavigate(to)} className={cn(TAP_AREA, "mt-2 text-[12.5px]/4 coarse:before:-top-2", GREEN_TEXT)}>
       {label} →
     </button>
   );
 }
 
-export function OverviewTab({ profile, onNavigate }: CompanyTabProps) {
+export function OverviewTab({ profile, requestPrefill, onNavigate }: CompanyTabProps) {
   const { company, brands, locations, memberships, serviceAreas, sources } = profile;
   const serviceCompany = profileCompany(profile);
   const listedBy = brands.filter(isManufacturerListing);
@@ -50,7 +50,13 @@ export function OverviewTab({ profile, onNavigate }: CompanyTabProps) {
         {company.description ?? <span className="text-muted-foreground">No description on file.</span>}
       </p>
       {serviceCompany && (
-        <RequestServiceButton labelled company={serviceCompany} savedPhase="profile" companyId={company.slug} />
+        <RequestServiceButton
+          labelled
+          company={serviceCompany}
+          prefill={requestPrefill}
+          savedPhase="profile"
+          companyId={company.slug}
+        />
       )}
       <div className="grid grid-cols-1 gap-2 @lg:grid-cols-3">
         {glance.map(([to, label, value]) => (

@@ -1,6 +1,8 @@
 import { Autumn, type Customer } from "autumn-js";
 import { ConvexError } from "convex/values";
 
+import { readJsonCapped } from "../inference/urlSafety";
+
 export function slotBillingClient() {
   const secretKey = process.env.AUTUMN_SECRET_KEY;
   if (!secretKey)
@@ -68,7 +70,7 @@ export async function grantPlan(
   }
   let body: unknown;
   try {
-    body = await response.json();
+    body = await readJsonCapped(response);
   } catch {
     throw new UnconfirmedPlanGrant(
       "Billing returned an incomplete confirmation. Contact support with your prize ID.",

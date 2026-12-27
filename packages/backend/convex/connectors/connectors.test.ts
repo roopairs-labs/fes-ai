@@ -141,11 +141,10 @@ function fakeComposio(
       }
       if (reply === "no-id") return json({ revoked_tokens: full, connected_account: { status: "REVOKED" } });
       if (reply === "201" || reply === "204") {
-        // A valid body, but not the documented 200. (A real Response can't
-        // carry a body with 204, so this hands the client the same fields.)
-        const body = JSON.stringify({ revoked_tokens: full, connected_account: { id, status: "REVOKED" } });
-        const status = Number(reply);
-        return { ok: true, status, text: async () => body } as unknown as Response;
+        // A valid body, but not the documented 200. (A Response can't be made
+        // with a body and a 204, so it gets its status afterwards.)
+        const answer = json({ revoked_tokens: full, connected_account: { id, status: "REVOKED" } });
+        return Object.defineProperty(answer, "status", { value: Number(reply) });
       }
       return json({
         revoked_tokens: reply ?? ["access_token", "refresh_token"],
@@ -1452,6 +1451,17 @@ describe("callback identity verifier", () => {
     expect(result).toEqual({ name: "Gmail" });
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_1" });
+  });
+
+  test("a finished link that's opened again says so, and the connection stays", async () => {
+    const t = convexTest(schema, modules);
+    const { serverId } = await startGmail(t);
+    const finish = () => t.withIdentity(alice).action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "su_1" });
+    await finish();
+    const connected = await t.run((ctx) => ctx.db.get(serverId));
+
+    await expect(finish()).rejects.toThrow("This sign-in already finished or was cancelled. Check the connection in Integrations.");
+    expect(await t.run((ctx) => ctx.db.get(serverId))).toEqual(connected);
   });
 
   test("someone else finishing the link can't attach their account", async () => {
