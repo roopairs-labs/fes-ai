@@ -31,21 +31,22 @@ export type RequestSession = {
   another?: RequestSession;
 };
 
-/* Keyed by form owner (workspace and person, see form-owner.ts), the last one
-   touched at the end. A request leaves when it's filed or cancelled, or when
-   its owner signs out. */
-const unfiled = new Map<string, RequestSession[]>();
+/* The last one touched at the end, for one form owner at a time (workspace and
+   person, see form-owner.ts). A request leaves when it's filed or cancelled,
+   when its owner signs out, or when someone else starts one: whoever signs out
+   from a chat has no Orders page open to clear it. */
+let unfiled: { owner: string; requests: RequestSession[] } | null = null;
 
-const unfiledBy = (owner: string) => unfiled.get(owner) ?? [];
+const unfiledBy = (owner: string) => (unfiled?.owner === owner ? unfiled.requests : []);
 
 function remember(owner: string, session: RequestSession) {
-  unfiled.set(owner, [...unfiledBy(owner).filter((item) => item.requestKey !== session.requestKey), session]);
+  const others = unfiledBy(owner).filter((item) => item.requestKey !== session.requestKey);
+  unfiled = { owner, requests: [...others, session] };
 }
 
 function forget(owner: string, session: RequestSession) {
-  const rest = unfiledBy(owner).filter((item) => item !== session);
-  if (rest.length > 0) unfiled.set(owner, rest);
-  else unfiled.delete(owner);
+  if (unfiled?.owner !== owner) return;
+  unfiled = { owner, requests: unfiled.requests.filter((item) => item !== session) };
 }
 
 export function newSession(prefill?: RequestPrefill & { rejectedUrl: boolean }): RequestSession {
@@ -178,7 +179,7 @@ export function unfiledRequest(owner: string, requestKey: string): RequestSessio
 
 /** Drops everything remembered for an owner who is no longer signed in. */
 export function forgetSends(owner: string): void {
-  unfiled.delete(owner);
+  if (unfiled?.owner === owner) unfiled = null;
 }
 
 export function afterConfirmation(current: RequestSession | null, requestKey: string) {

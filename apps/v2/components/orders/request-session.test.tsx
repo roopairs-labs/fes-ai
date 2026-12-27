@@ -190,6 +190,14 @@ describe("a request that isn't filed yet", () => {
     expect(told).toEqual([]);
   });
 
+  test("whoever starts a request next on a shared tablet clears what the last person left", () => {
+    keepTyped(ANN, newSession(), DRILL);
+    keepTyped(BEN, newSession(), { ...DRILL, title: "Door gasket" });
+    expect(openRequest(BEN).draft.title).toBe("Door gasket");
+    expect(openRequest(ANN).draft).toEqual(EMPTY_DRAFT);
+    forgetSends(BEN);
+  });
+
   test("how it went is told once, unless its own form is there to show it", async () => {
     const told: string[] = [];
     const send = async (key: string, settleIt: (sent: ReturnType<typeof deferred>) => void) => {
