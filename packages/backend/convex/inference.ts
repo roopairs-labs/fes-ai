@@ -37,7 +37,7 @@ import {
   MODEL_ACCEPTS_NATIVE_FILES,
   resolveModelKey,
 } from "./inference/billing";
-import { readBodies, readChatHistory, roomForChat, START_LEFT_OUT } from "./inference/chatHistory";
+import { readChatHistory, readUpTo, roomForChat, START_LEFT_OUT } from "./inference/chatHistory";
 import {
   finalizeAssistantTurn as finalizeAssistantTurnHandler,
   finalizeAssistantTurnArgs,
@@ -388,51 +388,51 @@ export const getRequestForStream = internalQuery({
     // Bounded by take(); prompt-side budgeting caps how much text is injected.
     // Bodies live in side rows now, so this is the one read path that still
     // pays for them — editDocument can't anchor on text it hasn't been shown.
-    const documentRows = threadDocumentRows
-      .filter((doc) => doc.status !== "streaming")
-      .sort(changedLastFirst);
-    const documentBodies = await readBodies(
-      documentRows,
-      (doc) => readDocumentBody(ctx, doc),
-      DOCUMENT_CONTEXT_BUDGET,
+    const readDocument = readUpTo(DOCUMENT_CONTEXT_BUDGET, (doc: Doc<"documents">) =>
+      readDocumentBody(ctx, doc),
     );
-    const threadDocuments = documentRows.map((doc, at) => ({
-      id: doc._id,
-      title: doc.title,
-      content: documentBodies[at]!,
-      format: doc.format ?? "markdown",
-      ...(doc.fileName ? { fileName: doc.fileName } : {}),
-      ...(doc.language ? { language: doc.language } : {}),
-      ...(doc.shortId ? { link: documentShareLink(doc.shortId) } : {}),
-    }));
+    const threadDocuments = await Promise.all(
+      threadDocumentRows
+        .filter((doc) => doc.status !== "streaming")
+        .sort(changedLastFirst)
+        .map(async (doc) => ({
+          id: doc._id,
+          title: doc.title,
+          content: await readDocument(doc),
+          format: doc.format ?? "markdown",
+          ...(doc.fileName ? { fileName: doc.fileName } : {}),
+          ...(doc.language ? { language: doc.language } : {}),
+          ...(doc.shortId ? { link: documentShareLink(doc.shortId) } : {}),
+        })),
+    );
 
     // HTML artifacts (paid-only) whirl has finished in this thread, with their
     // CURRENT html, so editHtml can target one by id and copy exact anchors.
     // Only completed ones — a viz still streaming or a page still generating
     // this turn isn't editable yet. Budgeted prompt-side like documents.
-    const htmlRows = threadHtmlArtifactRows
-      .filter((row) => row.status === "complete")
-      .sort(changedLastFirst);
-    const htmlBodies = await readBodies(
-      htmlRows,
-      (row) => readHtmlBody(ctx, row),
-      HTML_CONTEXT_BUDGET,
+    const readHtml = readUpTo(HTML_CONTEXT_BUDGET, (row: Doc<"htmlArtifacts">) =>
+      readHtmlBody(ctx, row),
     );
-    const threadHtmlArtifacts = htmlRows.map((row, at) => ({
-      id: row._id,
-      title: row.title,
-      mode: row.kind,
-      runtime: row.runtime ?? ("html" as const),
-      content: htmlBodies[at]!,
-      ...((row.bindings?.length ?? 0) > 0
-        ? { bindings: (row.bindings ?? []).map((b) => b.id) }
-        : {}),
-      // A react artifact that reads live data is withheld from public
-      // share links, so it must not be offered one here either.
-      ...(row.shortId && (row.bindings?.length ?? 0) === 0
-        ? { link: visualShareLink(row.shortId) }
-        : {}),
-    }));
+    const threadHtmlArtifacts = await Promise.all(
+      threadHtmlArtifactRows
+        .filter((row) => row.status === "complete")
+        .sort(changedLastFirst)
+        .map(async (row) => ({
+          id: row._id,
+          title: row.title,
+          mode: row.kind,
+          runtime: row.runtime ?? ("html" as const),
+          content: await readHtml(row),
+          ...((row.bindings?.length ?? 0) > 0
+            ? { bindings: (row.bindings ?? []).map((b) => b.id) }
+            : {}),
+          // A react artifact that reads live data is withheld from public
+          // share links, so it must not be offered one here either.
+          ...(row.shortId && (row.bindings?.length ?? 0) === 0
+            ? { link: visualShareLink(row.shortId) }
+            : {}),
+        })),
+    );
 
     // id → public share link, for the history breadcrumbs on artifact
     // phases (messageContentForModel) — so the model can hand the user a

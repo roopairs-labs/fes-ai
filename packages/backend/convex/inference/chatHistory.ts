@@ -134,19 +134,18 @@ export async function readChatHistory(
   return { messages: messages.reverse(), startLeftOut: false };
 }
 
-/** Reads bodies in order until they hold `limit` characters. The prompt shows
- *  no more than that, so the rest stay unread and come back empty. */
-export async function readBodies<Row>(
-  rows: Row[],
-  read: (row: Row) => Promise<string>,
-  limit: number,
-): Promise<string[]> {
-  const bodies: string[] = [];
-  let characters = 0;
-  for (const row of rows) {
-    const body = characters < limit ? await read(row) : "";
-    characters += body.length;
-    bodies.push(body);
-  }
-  return bodies;
+/** Reads bodies one after another, in the order they are asked for, until they
+ *  hold `limit` characters. The prompt shows no more than that, so the rest
+ *  stay unread and come back empty. */
+export function readUpTo<Row>(limit: number, read: (row: Row) => Promise<string>) {
+  let left = limit;
+  let latest = Promise.resolve("");
+  return (row: Row): Promise<string> => {
+    latest = latest.then(async () => {
+      const body = left > 0 ? await read(row) : "";
+      left -= body.length;
+      return body;
+    });
+    return latest;
+  };
 }
