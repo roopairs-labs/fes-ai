@@ -38,6 +38,10 @@ const INLINE_APP_HEIGHT = 480;
  * stays hidden until the srcdoc reports its height. Only the wrapper's
  * `height` ever animates — a pure layout property, driven per-frame in JS,
  * which never promotes a compositor surface.
+ *
+ * It's also told the color scheme its document declares: browsers put an
+ * opaque backdrop behind a frame whose scheme differs from its document's,
+ * and the inline card is meant to show through.
  */
 export function HtmlFrameView({
   html,
@@ -171,7 +175,10 @@ export function HtmlFrameView({
             onPointerEnter={grabFocus}
             onPointerLeave={releaseFocus}
             className="block h-full w-full max-w-full border-0 bg-transparent"
-            style={ready ? undefined : { visibility: "hidden" }}
+            style={{
+              colorScheme: dark ? "dark" : "light",
+              visibility: ready ? undefined : "hidden",
+            }}
           />
         )}
       </motion.div>
