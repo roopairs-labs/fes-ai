@@ -11,6 +11,8 @@ mock.module("convex/react", () => ({
   ...realConvexReact,
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: false }),
   useQuery: () => undefined,
+  // Optional reads (lib/use-optional-query.ts) come through here.
+  useQueries: () => ({}),
 }));
 
 const { AssistantMessage } = await import("./assistant-message");
