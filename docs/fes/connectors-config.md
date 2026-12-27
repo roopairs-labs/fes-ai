@@ -59,7 +59,7 @@ A native chat tool that asks public manufacturer service locators when FES Direc
 
 - **Needs:** nothing. ZIP lookups use a keyless public service; results are cached in Convex tables.
 - **Verify:** ask chat for a service agent for an enabled brand near a ZIP that FES Directory doesn't cover. Answers carry "Listed by <manufacturer>".
-- **When a maker's site turns the app away:** the other sources still answer, and the card says that maker's own locator could not be reached and what to do instead. The app asks that host again after an hour. Bullseye, which serves Pitco and Southbend, did this to a cloud machine on 2026-12-27.
+- **When a maker's site turns the app away:** the other sources still answer, and the card says that maker's own locator could not be reached and what to do instead. The app asks that host again after an hour, or after a minute if it only said to slow down. Bullseye, which serves Pitco and Southbend, did this to a cloud machine on 2026-12-27.
 - **By design:** sources with unclear terms stay off until their terms are re-checked.
 
 ## 5. Facility software presets (Settings > Integrations)
@@ -86,4 +86,5 @@ A user adds any MCP URL with headers or OAuth.
 
 - **Needs:** `MCP_ENCRYPTION_KEY`. Rotating it forces every user to reconnect.
 - **Verify:** add a public MCP server, press Test, then use it in chat.
+- **Changing an address:** a saved header value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and a server that uses OAuth has to be connected again.
 - **Limits:** a paid feature.

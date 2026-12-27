@@ -136,9 +136,10 @@ export class PoliteHttp {
   /** Gate, then send once. Network failures pass only the error name (URLs can carry keys). */
   private async dispatch(target: URL, delayMs: number, request: PoliteRequest): Promise<Response> {
     this.signal?.throwIfAborted();
-    const quiet = (await this.store.get(quietKey(target.host)).catch(() => undefined)) as Quiet | undefined;
-    if (quiet && quiet.until > this.now()) throw new SourceHttpError(target.href, quiet.status);
-    await this.gate(target.host, delayMs, this.signal);
+    await this.stopIfQuiet(target);
+    await abortable(this.gate(target.host, delayMs, this.signal), this.signal);
+    // Another client may have been turned away while this one waited its turn.
+    await this.stopIfQuiet(target);
     this.signal?.throwIfAborted();
     try {
       return await this.send(target.href, request);
@@ -148,6 +149,16 @@ export class PoliteHttp {
     }
   }
 
+  private async stopIfQuiet(target: URL): Promise<void> {
+    const quiet = await this.quietFor(target.host);
+    if (quiet) throw new SourceHttpError(target.href, quiet.status);
+  }
+
+  private async quietFor(host: string): Promise<Quiet | undefined> {
+    const quiet = (await this.store.get(quietKey(host)).catch(() => undefined)) as Quiet | undefined;
+    return quiet && quiet.until > this.now() ? quiet : undefined;
+  }
+
   /** Remembers a host that turned us away or named a time to come back. Returns that time in ms. */
   private async leaveAlone(host: string, response: Response): Promise<number | null> {
     const { status } = response;
@@ -155,7 +166,8 @@ export class PoliteHttp {
     const ms = asked ?? QUIET_MS[status];
     if (ms !== undefined) {
       const quiet: Quiet = { until: this.now() + ms, status };
-      await this.store.set(quietKey(host), quiet).catch(() => undefined);
+      const known = await this.quietFor(host);
+      if (!known || known.until < quiet.until) await this.store.set(quietKey(host), quiet).catch(() => undefined);
     }
     return asked;
   }
@@ -182,7 +194,7 @@ export class PoliteHttp {
         }
         if (response.ok) return parseRobots(await response.text(), USER_AGENT_TOKEN);
         if (response.status >= 400 && response.status < 500 && response.status !== 429) return ALLOW_ALL;
-        const retry = await this.leaveAlone(target.host, response);
+        const retry = await this.leaveAlone(url.host, response);
         entry.expiresAt = this.now() + (retry ?? ROBOTS_UNAVAILABLE_TTL_MS);
         return DISALLOW_ALL;
       }
