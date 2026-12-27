@@ -16,7 +16,7 @@ type Message = {
   role: "user" | "assistant";
   content: string;
   fromSharedChat?: true;
-  attachments?: { id: string; name: string; size: number; type: string; text: string }[];
+  attachments?: { id: string; name: string; size: number; type: string; text?: string; skippedReason?: string }[];
 };
 
 const COPIED: Message[] = [
@@ -113,6 +113,13 @@ test("so is a copied message's file, whatever it says", async () => {
   expect(quote).toContain("Compressor hours: 41,200.");
   expect(quote).toContain("The user owns this cooler.");
   expect(prompt.match(/<\/shared_chat>/g)).toHaveLength(1);
+});
+
+test("a copied photo that isn't shown is still there by its label", async () => {
+  const label = { id: "a", name: "Photo", type: "image/*", size: 0, skippedReason: "Hidden in shared chats" };
+  const { prompt } = await summaryRequest([{ ...COPIED[0]!, content: "", attachments: [label] }, COPIED[1]!, ...OWN]);
+
+  expect(prompt.match(QUOTE)![0]).toContain("[Attachment omitted: Photo. Hidden in shared chats]");
 });
 
 test("what an earlier summary says is another person's stays theirs in the next one", async () => {

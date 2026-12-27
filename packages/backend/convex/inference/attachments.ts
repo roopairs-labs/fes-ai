@@ -7,6 +7,8 @@ import { summarizeLocatorForModel } from "../fes/locator";
 import { LOCATOR_TOOL_NAME, type LocatorResult } from "../fes/locatorTypes";
 import type { FesResult } from "../fes/schemas";
 import { summarizeForModel } from "../fes/summary";
+import { storesForModel, waitingForModel } from "../storeSearch/forModel";
+import { STORE_SEARCH_TOOL_NAME, type StoreSearchResult } from "../storeSearch/types";
 
 export type AttachmentForPrompt = {
   name: string;
@@ -108,9 +110,11 @@ const TEXT_STORAGE_EXTENSIONS = new Set([
   "yml",
 ]);
 
-function formatAttachmentNote(attachment: AttachmentForPrompt) {
+/** A file the model can't be given, in words. One from a shared chat has no size to tell. */
+export function formatAttachmentNote(attachment: AttachmentForPrompt) {
   if (attachment.skippedReason) {
-    return `[Attachment omitted: ${attachment.name} (${attachment.type || "unknown type"}, ${attachment.size} bytes). ${attachment.skippedReason}]`;
+    const about = attachment.size ? ` (${attachment.type || "unknown type"}, ${attachment.size} bytes)` : "";
+    return `[Attachment omitted: ${attachment.name}${about}. ${attachment.skippedReason}]`;
   }
   if (!attachment.data && !attachment.text && !attachment.url) {
     return `[Attachment unavailable: ${attachment.name} (${attachment.type || "unknown type"}, ${attachment.size} bytes).]`;
@@ -235,7 +239,7 @@ export type AssistantHistoryPhase = {
   decision?: string;
   outcome?: string;
   expiresAt?: number;
-  fes?: FesResult | LocatorResult;
+  fes?: FesResult | LocatorResult | StoreSearchResult;
 };
 
 export type HistoryEventOptions = {
@@ -256,15 +260,23 @@ export type HistoryEventOptions = {
 };
 
 /** Results are sent again on every turn, so only the newest ones in a chat
- *  stay listed: a company list runs to 500 to 1,100 tokens, a check on one
- *  company to about 150. They are counted apart, so checking companies never
- *  pushes out the list they were picked from. */
+ *  stay listed: a company list runs to 500 to 1,100 tokens, one company's or
+ *  brand's profile to about 400. They are counted apart, so checking companies
+ *  never pushes out the list they were picked from. */
 const LISTS_KEPT = 3;
 const CHECKS_KEPT = 6;
 
+/** The words of a store search nobody has sent yet, or null. */
+function waitingSearch(saved: AssistantHistoryPhase["fes"]): string | null {
+  return saved?.tool === STORE_SEARCH_TOOL_NAME && saved.output.status === "waiting" ? saved.input.term : null;
+}
+
 export function recentLookups(messages: { phases?: AssistantHistoryPhase[] }[]): Set<AssistantHistoryPhase> {
-  const lookups = messages.flatMap(({ phases }) => phases?.filter((phase) => phase.fes) ?? []);
-  const isList = ({ kind }: AssistantHistoryPhase) => kind === "fes_listings" || kind === "fes_locator";
+  const lookups = messages.flatMap(
+    ({ phases }) => phases?.filter(({ fes }) => fes && waitingSearch(fes) === null) ?? [],
+  );
+  const isList = ({ kind }: AssistantHistoryPhase) =>
+    kind === "fes_listings" || kind === "fes_locator" || kind === "fes_products";
   return new Set([
     ...lookups.filter(isList).slice(-LISTS_KEPT),
     ...lookups.filter((lookup) => !isList(lookup)).slice(-CHECKS_KEPT),
@@ -276,8 +288,11 @@ const OPEN_OR_CLOSED_NOW = / \((?:now (?:open|closed)\b[^()]*|(?:open|closed) no
 
 /** What a lookup found, as the model read it the first time: in card order,
  *  with the slugs its tools take. */
-function lookupResults(saved: FesResult | LocatorResult): string | null {
+function lookupResults(saved: FesResult | LocatorResult | StoreSearchResult): string | null {
   try {
+    if (saved.tool === STORE_SEARCH_TOOL_NAME) {
+      return saved.output.status === "searched" ? storesForModel(saved.input.term, saved.output.stores) : null;
+    }
     return saved.tool === LOCATOR_TOOL_NAME ? summarizeLocatorForModel(saved.output) : summarizeForModel(saved);
   } catch {
     return null; // Saved in a shape this version can't read.
@@ -397,6 +412,11 @@ export function assistantHistoryEvents(
   // question can come hours later, so who was open back then is left out.
   for (const phase of message.phases ?? []) {
     if (!isFesPhaseKind(phase.kind) || phase.pending || !phase.fes) continue;
+    const waiting = waitingSearch(phase.fes);
+    if (waiting !== null) {
+      events.push(waitingForModel(waiting));
+      continue;
+    }
     const isListed = options?.lookups?.has(phase) ?? true;
     const results = isListed ? lookupResults(phase.fes)?.replace(OPEN_OR_CLOSED_NOW, "") : null;
     const asked = `${phase.fes.tool} ${JSON.stringify(phase.fes.input)}`.replace(/[<>]/g, "");

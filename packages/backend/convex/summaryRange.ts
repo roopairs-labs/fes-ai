@@ -4,10 +4,10 @@ import { messageContentForModel } from "./inference/attachments";
 import {
   type ChatMessage,
   estimateTokens,
-  fitFile,
   hasReadOver,
   holdAtLeast,
   MAX_BYTES_READ,
+  startOf,
 } from "./inference/chatHistory";
 import { lastFailedAt } from "./threadCompaction";
 import { LIVE_ASSISTANT_STATUSES } from "./turns";
@@ -21,6 +21,7 @@ import { LIVE_ASSISTANT_STATUSES } from "./turns";
 const SUMMARY_TOKENS = 600_000;
 /** How much of each attached file a summary reads. */
 const FILE_START_TOKENS = 4_000;
+const FILE_CUT = "\n\n...[cut here: only the start of this file is given]";
 /** How much a turn has to leave out before that part gets a summary. */
 const LEFT_OUT_TOKENS = 20_000;
 
@@ -56,11 +57,11 @@ function upToReply<Message extends ChatMessage>(messages: Message[], next: ChatM
 
 /** What a message says, with its files' names and how each one starts. */
 function withFiles({ role, content, attachments }: Doc<"messages">): string {
-  const files = attachments?.map(({ name, size, type, text }) =>
-    text
-      ? fitFile({ name, size, type, text }, FILE_START_TOKENS).file
-      : { name, size, type, skippedReason: "Only its name is given here." },
-  );
+  const files = attachments?.map(({ name, size, type, text, skippedReason }) => {
+    if (skippedReason || !text) return { name, size, type, skippedReason: skippedReason ?? "Only its name is given here." };
+    const start = startOf(text, FILE_START_TOKENS);
+    return { name, size, type, text: start === text ? text : start + FILE_CUT };
+  });
   const parts = messageContentForModel({ role, content, attachments: files });
   if (typeof parts === "string") return parts;
   return parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");

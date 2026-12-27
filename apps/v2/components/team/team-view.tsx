@@ -12,12 +12,14 @@ import { isTeamAdmin, teamErrorText, type AccessMode, type TeamRole } from "@/li
 import { teamApi, type AccessRequestRow, type Placement } from "@/lib/team-api";
 import { useTeamAccess } from "@/lib/team-context";
 import { showToast } from "@/lib/toasts";
+import { useOptionalQuery } from "@/lib/use-optional-query";
 import { InvitedList } from "./invited-list";
 import { InviteForm, InviteLinkResult } from "./invite-form";
 import { memberDisplayName } from "./member-access-model";
 import { MembersList } from "./members-list";
 import { PeopleSkeleton } from "./person-row";
 import { AccessRequestsPanel, OWNER_RULES, TeamPageFrame } from "./team-parts";
+import { WorkspacesWithoutOwner } from "./workspaces-without-owner";
 import { YourSeat } from "./your-seat";
 
 /* Matches the server's per-page cap (membership/admin.ts). */
@@ -42,7 +44,6 @@ export function TeamView() {
   const member = access?.member ?? null;
   const platformAdmin = access?.platformAdmin === true;
   const admin = isTeamAdmin(member?.role);
-  const [cancelled, setCancelled] = useState<Id<"invites"> | null>(null);
 
   return (
     <TeamPageFrame
@@ -53,7 +54,7 @@ export function TeamView() {
       {!member && !platformAdmin && (
         <p className="text-sm text-muted-foreground">You&apos;re not on a team yet.</p>
       )}
-      {admin && <NewInvite cancelled={cancelled} />}
+      {admin && <NewInvite />}
       {member && (
         <section>
           <SettingsGroupHeader title="Members" description={admin ? OWNER_RULES : "The people on your team."} />
@@ -63,7 +64,7 @@ export function TeamView() {
             </SectionErrorBoundary>
             {admin && (
               <SectionErrorBoundary label="Invites" variant="inline">
-                <Invites role={member.role} onCancelled={setCancelled} />
+                <Invites role={member.role} />
               </SectionErrorBoundary>
             )}
           </SettingsCard>
@@ -76,6 +77,7 @@ export function TeamView() {
           <Seat role={member.role} workspaceName={member.workspaceName} mode={access?.mode ?? "invite_only"} />
         </SectionErrorBoundary>
       )}
+      {platformAdmin && <WorkspacesWithoutOwner />}
       {platformAdmin && <AccessRequests />}
     </TeamPageFrame>
   );
@@ -121,7 +123,7 @@ function useInviteLink() {
     (await copyLink({ inviteId }).catch(sayAndReject("Couldn't copy the link."))).inviteUrl;
 }
 
-function Invites({ role, onCancelled }: { role: TeamRole; onCancelled: (inviteId: Id<"invites">) => void }) {
+function Invites({ role }: { role: TeamRole }) {
   const invites = useQuery(teamApi.listInvites, {});
   const { inviteEmail } = useDeploymentFeatures();
   const setRole = useMutation(teamApi.setInviteRole);
@@ -138,23 +140,22 @@ function Invites({ role, onCancelled }: { role: TeamRole; onCancelled: (inviteId
         setRole({ inviteId, role: next }).catch(sayAndReject("Couldn't change that role."))
       }
       onResend={({ inviteId }) => resend({ inviteId }).catch(sayAndReject("Couldn't send that invite again."))}
-      onCancel={({ inviteId }) =>
-        cancel({ inviteId }).then(() => onCancelled(inviteId), sayAndReject("Couldn't cancel that invite."))
-      }
+      onCancel={({ inviteId }) => cancel({ inviteId }).catch(sayAndReject("Couldn't cancel that invite."))}
       getLink={({ inviteId }) => getLink(inviteId)}
     />
   );
 }
 
-function NewInvite({ cancelled }: { cancelled: Id<"invites"> | null }) {
+function NewInvite() {
   const { inviteEmail } = useDeploymentFeatures();
+  const invites = useOptionalQuery(teamApi.listInvites, {}, "invite form");
   const create = useMutation(teamApi.createInvite);
   const resend = useMutation(teamApi.resendInvite);
   const getLink = useInviteLink();
   return (
     <InviteForm
       emailOn={inviteEmail}
-      cancelled={cancelled}
+      openInvites={invites?.filter((invite) => invite.status === "valid").map((invite) => invite.inviteId)}
       onCreate={create}
       onResend={(inviteId) => resend({ inviteId })}
       getLink={getLink}

@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 import { assertNoDemoUserInProduction } from "./lib/demo-mode";
+import { framePolicy } from "./lib/frame-policy";
 
 /* Fail the build, so it never goes live, when the shared demo user is set on
    the production deployment. */
@@ -77,6 +78,19 @@ const nextConfig: NextConfig = {
       has: [{ type: "query", key: "s" }],
       destination: "/settings/skills",
       permanent: false,
+    },
+  ],
+  /* The pages' frame rules (lib/frame-policy.ts). Not on the two frame
+     documents, which send a policy of their own. */
+  headers: async () => [
+    {
+      source: "/((?!_next/|artifact-frame$|mermaid-frame$).*)",
+      headers: [
+        {
+          key: "Content-Security-Policy",
+          value: framePolicy(process.env.VERCEL_ENV),
+        },
+      ],
     },
   ],
 };

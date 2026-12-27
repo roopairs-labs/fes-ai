@@ -1,3 +1,4 @@
+import type { MessageAttachment } from "@/lib/messages";
 import { documentPath, visualPath } from "@/lib/share";
 
 /* Serializes a shared thread into one copy-paste-able markdown document —
@@ -25,6 +26,9 @@ export type SharedThreadPayload = {
     createdAt: number;
     artifacts: SharedArtifactRef[];
     images: string[];
+    /** The photos and files sent with a question: that each was there, and
+     *  nothing else about it. Missing from a backend older than this field. */
+    attachments?: MessageAttachment[];
   }>;
   documents: Record<
     string,
@@ -143,8 +147,8 @@ export function buildThreadTranscript(
   options?: { origin?: string },
 ): string {
   /* Links come out absolute: the browser pages pass nothing and ride
-     their own origin, the raw.md route (fetched by terminal agents with
-     no base URL to resolve against) passes the request's. */
+     their own origin, the raw.md route (read by programs, which have no
+     page to resolve them against) passes the request's. */
   const origin =
     options?.origin ??
     (typeof window !== "undefined" ? window.location.origin : "");
@@ -152,6 +156,9 @@ export function buildThreadTranscript(
 
   for (const message of thread.messages) {
     parts.push(message.role === "user" ? "## User" : "## FES AI");
+    for (const { name, skippedReason } of message.attachments ?? []) {
+      parts.push(`*${name}. ${skippedReason}.*`);
+    }
 
     const blocks = message.artifacts
       .map((ref) => ({

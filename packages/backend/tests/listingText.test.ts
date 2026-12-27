@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { shownLine, shownText } from "../convex/listingText";
+import { plainLine, shownLine, shownText } from "../convex/listingText";
 
 /* Store listings are saved as text an admin can see on the approval page. */
 
@@ -37,6 +37,21 @@ describe("listing text", () => {
     for (const text of ["Café & Söhne: 24/7 HVAC (50%)", "冷蔵庫の修理", "تكييف", "Réfrigération 🧊"]) {
       expect(shownLine(text)).toBe(text);
       expect(shownText(text)).toBe(text);
+    }
+  });
+});
+
+describe("a name", () => {
+  test("is one line without the marks that set which way text runs", () => {
+    expect(plainLine("  Dana\r\n\u2028 Ortiz \u202E")).toBe("Dana Ortiz");
+    for (const mark of "\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069") {
+      expect(plainLine(`Acme${mark} HVAC${mark}`)).toBe("Acme HVAC");
+    }
+  });
+
+  test("keeps the unseen characters it is spelled with", () => {
+    for (const name of ["דנה אורטיז", "علی\u200Cرضا", "ශ්\u200Dරී", "Acme \u2744\uFE0F \u{1F469}\u200D\u{1F527}"]) {
+      expect(plainLine(name)).toBe(name);
     }
   });
 });

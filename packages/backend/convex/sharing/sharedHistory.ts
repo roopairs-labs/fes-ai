@@ -1,6 +1,7 @@
 import type { Doc } from "../_generated/dataModel";
 import {
   assistantHistoryEvents,
+  formatAttachmentNote,
   type AttachmentForPrompt,
   type AssistantHistoryPhase,
   type HistoryEventOptions,
@@ -29,7 +30,10 @@ function plain(text: string) {
 
 function quote(copied: HistoryMessage[], options?: HistoryEventOptions) {
   const entries = copied.map((message) => {
-    if (message.role === "user") return `They wrote:\n${message.content}`;
+    if (message.role === "user") {
+      const sent = (message.attachments ?? []).map(formatAttachmentNote);
+      return ["They wrote:", message.content, ...sent].filter(Boolean).join("\n");
+    }
     const files = assistantHistoryEvents(message, options).map((event) => `- ${event}`);
     return ["FES AI answered them:", message.content, ...files].join("\n");
   });

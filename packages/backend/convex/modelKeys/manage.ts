@@ -114,7 +114,7 @@ export const settings = query({
 /** Check a pasted key with OpenRouter, then save it encrypted. A key
  *  OpenRouter turns down is never saved, so a typo can't replace a working
  *  key. If OpenRouter can't be reached the key is saved as unverified and
- *  gets checked on first use. */
+ *  gets checked on first use, unless there's a working key to keep. */
 export const save = action({
   args: { provider: modelKeyProvider, apiKey: v.string() },
   handler: async (ctx, { provider, apiKey }): Promise<ModelKeyView> => {
@@ -128,13 +128,19 @@ export const save = action({
         "OpenRouter didn't accept that key. Copy a fresh one from openrouter.ai/keys.",
       );
     }
-    return await ctx.runMutation(internal.modelKeys.manage.storeKey, {
+    const saved = await ctx.runMutation(internal.modelKeys.manage.storeKey, {
       userId,
       provider,
       keyCipher: await encryptSecret(key, "modelKeys"),
       last4: key.slice(-4),
       status: check === "valid" ? "valid" : "unverified",
     });
+    if (!saved) {
+      throw new ConvexError(
+        "Couldn't reach OpenRouter to check that key, so we kept your current one. Try again in a moment.",
+      );
+    }
+    return saved;
   },
 });
 
@@ -205,7 +211,8 @@ export const keyForResolver = internalQuery({
   },
 });
 
-/** Insert or replace the user's key for a provider (one row per pair). */
+/** Insert or replace the user's key for a provider (one row per pair). Null,
+ *  and nothing saved, when an unverified key would replace a working one. */
 export const storeKey = internalMutation({
   args: {
     userId: v.string(),
@@ -214,14 +221,15 @@ export const storeKey = internalMutation({
     last4: v.string(),
     status: modelKeyStatus,
   },
-  handler: async (ctx, args): Promise<ModelKeyView> => {
+  handler: async (ctx, args): Promise<ModelKeyView | null> => {
+    const existing = await findKey(ctx, args.userId, args.provider);
+    if (args.status === "unverified" && existing?.status === "valid") return null;
     const now = Date.now();
     const fields = {
       ...args,
       verifiedAt: args.status === "unverified" ? undefined : now,
       createdAt: now,
     };
-    const existing = await findKey(ctx, args.userId, args.provider);
     if (existing) {
       await ctx.db.replace(existing._id, fields);
     } else {
@@ -232,18 +240,28 @@ export const storeKey = internalMutation({
 });
 
 /** Record a check result, unless the key was replaced or removed mid-check.
- *  No status means OpenRouter didn't answer: the row keeps the one it has. */
+ *  No status means OpenRouter didn't answer: the row keeps the one it has, so
+ *  a slow check can't undo a newer answer. The exception is a "valid" from
+ *  before `refusedAt`, when OpenRouter refused a request made with this key:
+ *  that goes back to unverified. Only this mutation can tell which came
+ *  first, because another check can land after the caller read the row. */
 export const recordCheck = internalMutation({
   args: {
     id: v.id("userModelKeys"),
     keyCipher: v.string(),
     status: v.optional(modelKeyStatus),
+    refusedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { id, keyCipher, ...check }) => {
+  handler: async (ctx, { id, keyCipher, refusedAt, ...check }) => {
     const row = await ctx.db.get(id);
     if (!row || row.keyCipher !== keyCipher) return null;
-    const status = check.status ?? row.status;
-    const verifiedAt = status === "unverified" ? row.verifiedAt : Date.now();
+    const doubted =
+      row.status === "valid" &&
+      refusedAt !== undefined &&
+      (row.verifiedAt ?? 0) <= refusedAt;
+    const status = check.status ?? (doubted ? "unverified" : row.status);
+    const verifiedAt =
+      check.status || status === "invalid" ? Date.now() : row.verifiedAt;
     await ctx.db.patch(id, { status, verifiedAt });
     return toView({ ...row, status, verifiedAt });
   },

@@ -14,8 +14,8 @@ import schema from "../schema";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const ANN = { subject: "ann", tokenIdentifier: "test|ann" };
-/** Tokens. Two manuals fit, and part of a third. */
-const ROOM = 50_000;
+/** Tokens. What was typed and answered in three of the turns below fits. */
+const ROOM = 24_000;
 
 type Row = Partial<Doc<"messages">> & Pick<Doc<"messages">, "role" | "content">;
 type Asked = { model: string; stream?: boolean; messages: { role: string; content: string | { text: string }[] }[] };
@@ -71,12 +71,14 @@ afterEach(() => {
 
 const file = (name: string, text: string) => ({ id: name, name, size: text.length, type: "text/plain", text });
 /** A little over 20,000 tokens, 96,000 characters. */
-const manual = (n: number) => file(`manual-${n}.txt`, `This is manual ${n}. ${"check the fan motor and ".repeat(4_000)}`);
+const manual = (n: number) => file(`manual-${n}.txt`, `This is manual ${n}. ${words(4_000)}`);
 const question = (content: string, ...attachments: ReturnType<typeof file>[]): Row => ({ role: "user", content, attachments });
 const reply = (content: string): Row => ({ role: "assistant", content, status: "complete" });
-/** Questions with a manual each, and their replies. */
+/** About 5 tokens each. */
+const words = (count: number) => "check the fan motor and ".repeat(count);
+/** Questions with a manual each, and replies of about 5,000 tokens. */
 const turns = (count: number): Row[] =>
-  Array.from({ length: count }, (_, i) => [question(`question ${i + 1}.`, manual(i + 1)), reply(`answer ${i + 1}.`)]).flat();
+  Array.from({ length: count }, (_, i) => [question(`question ${i + 1}.`, manual(i + 1)), reply(`answer ${i + 1}. ${words(1_000)}`)]).flat();
 
 /** Ann's chat. Each message comes a millisecond after the one before it. */
 async function chat(rows: Row[], thread: Partial<Doc<"threads">> = {}) {
@@ -154,7 +156,7 @@ describe("the part of a chat its model isn't sent", () => {
         modelName: "Small",
         tier: "Fast",
         enabled: true,
-        capabilities: { vision: false, files: false, audio: false, reasoning: false, tools: true, imageOutput: false, contextLength: 80_000 },
+        capabilities: { vision: false, files: false, audio: false, reasoning: false, tools: true, imageOutput: false, contextLength: 37_000 },
         createdAt: 1,
         updatedAt: 1,
       }),
@@ -169,7 +171,7 @@ describe("the part of a chat its model isn't sent", () => {
   });
 
   test("isn't summarized before it holds 20,000 tokens", async () => {
-    const { summarize } = await chat([question("Hello."), reply("Hi."), ...turns(3)]);
+    const { summarize } = await chat([question("Hello."), reply("Hi."), question(`Hear me out. ${words(600)}`), reply("Go on."), ...turns(3)]);
     expect(await summarize()).toEqual({ scheduled: false });
   });
 
@@ -178,8 +180,9 @@ describe("the part of a chat its model isn't sent", () => {
     expect(await afterReply()).toEqual({ scheduled: false });
   });
 
-  test("is empty while a file still goes in part, so that file stays in the chat", async () => {
-    const { summarize } = await chat([question("Read this.", file("manual.txt", manual(1).text.repeat(4))), reply("Read it."), question("Which fuse?"), reply("F2.")]);
+  test("is empty while only files give way, because what was typed with them still goes", async () => {
+    const rows = Array.from({ length: 5 }, (_, i) => [question(`question ${i + 1}.`, manual(i + 1)), reply(`answer ${i + 1}.`)]).flat();
+    const { summarize } = await chat(rows);
     expect(await summarize()).toEqual({ scheduled: false });
   });
 
@@ -195,7 +198,7 @@ describe("the part of a chat its model isn't sent", () => {
 
   test("is summarized in steps when it's more than one read can take, with nothing skipped", async () => {
     const at = Date.now() - 30_000;
-    const long = Array.from({ length: 20 }, (_, i) => [question(`question ${i + 1}.`, file(`manual-${i + 1}.txt`, "check the fan motor and ".repeat(41_000))), reply(`answer ${i + 1}.`)])
+    const long = Array.from({ length: 20 }, (_, i) => [question(`question ${i + 1}.`, file(`manual-${i + 1}.txt`, words(41_000))), reply(`answer ${i + 1}.`)])
       .flat()
       // The first step can't end at answer 8: question 9 came at the same moment.
       .map((row, i) => ({ ...row, createdAt: at + (i > 15 ? i - 1 : i) }));
@@ -203,16 +206,18 @@ describe("the part of a chat its model isn't sent", () => {
 
     while ((await summarize()).scheduled) expect(asked.length).toBeLessThan(5);
 
-    expect(await end()).toBe(37);
+    // The newest 8 manuals fit in one read, so the first 11 turns are summarized.
+    expect(await end()).toBe(21);
     const covered = asked.flatMap(({ prompt }) => [...prompt.matchAll(/question (\d+)\./g)].map((match) => Number(match[1])));
-    expect(covered).toEqual(Array.from({ length: 19 }, (_, i) => i + 1));
+    expect(covered).toEqual(Array.from({ length: 11 }, (_, i) => i + 1));
+    expect(asked.length).toBeGreaterThan(1);
     expect(asked.at(-1)!.prompt).toContain(`Prior summary:\nsummary ${asked.length - 1}`);
   });
 });
 
 describe("a chat with 100,000 tokens of text", () => {
   const typed = (count: number, chars: number): Row[] =>
-    Array.from({ length: count }, (_, i) => [question(`question ${i + 1}. ${"check the fan motor and ".repeat(chars / 24)}`), reply(`answer ${i + 1}.`)]).flat();
+    Array.from({ length: count }, (_, i) => [question(`question ${i + 1}. ${words(chars / 24)}`), reply(`answer ${i + 1}.`)]).flat();
 
   test("is still summarized whole", async () => {
     const { summarize, end } = await chat(typed(5, 96_000));
@@ -237,9 +242,9 @@ describe("what a summary reads of a file", () => {
     const [{ rules, prompt }] = asked as [{ rules: string; prompt: string }];
     expect(prompt).toContain("manual-1.txt");
     expect(prompt).toContain("This is manual 1.");
-    expect(prompt).toContain("the rest of this file is left out");
-    // Two files of 96,000 characters each went in.
-    expect(prompt.length).toBeLessThan(50_000);
+    expect(prompt).toContain("only the start of this file is given");
+    // Two files of 96,000 characters each went in, and two replies of 24,000.
+    expect(prompt.length).toBeLessThan(100_000);
     expect(rules).toContain("attached again");
   });
 
@@ -252,7 +257,7 @@ describe("what a summary reads of a file", () => {
 
   // The two put the emojis one character apart, so a cut by length splits one.
   test.each(["", "x"])("never half an emoji, which Convex refuses (after %j)", async (start) => {
-    const { summarize } = await chat([question("Read this.", file("log.txt", start + "🔧".repeat(25_000))), reply("Read it."), ...turns(3)]);
+    const { summarize } = await chat([question("Read this.", file("log.txt", start + "🔧".repeat(25_000))), reply("Read it."), ...turns(4)]);
     await summarize();
     expect(asked[0]!.prompt).toContain("🔧");
     // JSON writes half of one as an escape, and a whole one as it is.
@@ -264,12 +269,11 @@ describe("a summary of that part loses no message", () => {
   // The two replies are written side by side, and their times can be the same.
   test.each([0, 1])("when two questions were sent at the same moment (replies %i ms apart)", async (apart) => {
     const at = Date.now() - 30_000;
-    const long = "check the fan motor and ".repeat(5_000);
     const { summarize, end, ask } = await chat([
       ...turns(2),
       { ...question("question A."), createdAt: at },
       { ...question("question B."), createdAt: at },
-      { ...reply(`answer A. ${long}`), createdAt: at + 1 },
+      { ...reply(`answer A. ${words(5_000)}`), createdAt: at + 1 },
       { ...reply("answer B."), createdAt: at + 1 + apart },
       ...turns(2).map((row, i) => ({ ...row, createdAt: at + 3 + i })),
     ]);
@@ -283,7 +287,7 @@ describe("a summary of that part loses no message", () => {
   });
 
   test("when a question was never answered", async () => {
-    const { summarize, end } = await chat([...turns(2), question("Hello?"), ...turns(3)]);
+    const { summarize, end } = await chat([...turns(2), question(`Hello? ${words(600)}`), ...turns(3)]);
     await summarize();
     // At the reply before it, where the line in the chat belongs.
     expect(await end()).toBe(3);

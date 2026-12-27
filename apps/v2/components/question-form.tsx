@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   IconArrowLeft,
   IconCheck,
@@ -96,6 +96,23 @@ export function QuestionForm({
   const draft = drafts[current.id] ?? EMPTY_DRAFT;
   const multiStep = questions.length > 1;
   const lastStep = step === questions.length - 1;
+  const questionId = `${useId()}${current.id}`;
+
+  /* Each question takes focus as it appears, so a screen reader reads it and
+     nobody is left on a control that has just gone. Someone typing outside the
+     composer keeps their place. Found by id, not ref: Back can bring a step in
+     again while it is still sliding out, and nothing mounts then. */
+  useEffect(() => {
+    const target = document.getElementById(questionId);
+    const focused = document.activeElement;
+    const inComposer = target?.closest(".chat-dock")?.contains(focused);
+    /* A caret left in a box that goes away lands on whatever is near it, and
+       the Orca screen reader then reads the question's name twice. */
+    if (inComposer) getSelection()?.removeAllRanges();
+    if (inComposer || focused === document.body) {
+      target?.focus({ preventScroll: true });
+    }
+  }, [questionId]);
 
   const patchDraft = (id: string, updates: Partial<StepDraft>) =>
     setDrafts((prev) => ({
@@ -186,7 +203,15 @@ export function QuestionForm({
     : (current.header ?? "Quick question");
 
   return (
-    <div className="p-3">
+    <form
+      /* Or the browser would offer old answers to new questions. */
+      autoComplete="off"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void advance();
+      }}
+      className="p-3"
+    >
       <div className="flex items-center justify-between pb-1 pl-1">
         <span className="text-[12.5px]/4 font-medium text-muted-foreground">
           {stepLabel}
@@ -216,33 +241,40 @@ export function QuestionForm({
           exit="exit"
           transition={STEP_TRANSITION}
           transformTemplate={pinRasterPath}
+          /* The question goes inside its group, so that someone who arrows on
+             from it with a screen reader reaches the first answer. */
+          {...(current.type !== "text" && {
+            id: questionId,
+            tabIndex: -1,
+            role: current.type === "single" ? "radiogroup" : "group",
+            "aria-label": current.prompt,
+          })}
+          className="outline-none"
         >
           <p className="px-1 pb-2.5 text-[15px]/6 font-medium text-foreground">
             {current.prompt}
           </p>
 
           {(current.type === "single" || current.type === "multi") && (
-            <div
-              role={current.type === "single" ? "radiogroup" : "group"}
-              aria-label={current.prompt}
-              className="flex flex-col gap-1"
-            >
+            <div className="flex flex-col gap-1">
               {(current.options ?? []).map((option) => (
                 <ChoiceRow
                   key={option.label}
                   type={current.type as "single" | "multi"}
+                  name={current.id}
                   label={option.label}
                   description={option.description}
                   selected={draft.selected.includes(option.label)}
-                  onClick={() => chooseOption(option.label)}
+                  onChange={() => chooseOption(option.label)}
                 />
               ))}
               {current.allowOther !== false && (
                 <ChoiceRow
                   type={current.type as "single" | "multi"}
+                  name={current.id}
                   label="Something else…"
                   selected={draft.otherOn}
-                  onClick={() =>
+                  onChange={() =>
                     current.type === "single"
                       ? patchDraft(current.id, {
                           selected: [],
@@ -251,26 +283,24 @@ export function QuestionForm({
                       : patchDraft(current.id, { otherOn: !draft.otherOn })
                   }
                 >
-                  {draft.otherOn && (
-                    <input
-                      autoFocus
-                      value={draft.otherText}
-                      placeholder="Tell FES AI what you have in mind"
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={(event) =>
-                        patchDraft(current.id, {
-                          otherText: event.target.value,
-                        })
-                      }
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          void advance();
+                  {(clicked) =>
+                    draft.otherOn && (
+                      <input
+                        /* Not from the keyboard, or nobody could arrow past
+                           the option. */
+                        autoFocus={clicked}
+                        aria-label="Something else…"
+                        value={draft.otherText}
+                        placeholder="Tell FES AI what you have in mind"
+                        onChange={(event) =>
+                          patchDraft(current.id, {
+                            otherText: event.target.value,
+                          })
                         }
-                      }}
-                      className="mt-1 w-full bg-transparent text-sm caret-foreground outline-none placeholder:text-muted-foreground"
-                    />
-                  )}
+                        className="relative -mx-1.5 mt-0.5 -mb-0.5 box-content w-full rounded-md bg-transparent px-1.5 py-0.5 text-sm caret-foreground outline-none transition-shadow placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    )
+                  }
                 </ChoiceRow>
               )}
             </div>
@@ -278,19 +308,14 @@ export function QuestionForm({
 
           {current.type === "text" && (
             <input
-              autoFocus
+              id={questionId}
+              aria-label={current.prompt}
               value={draft.text}
               placeholder={current.placeholder ?? "Type your answer"}
               onChange={(event) =>
                 patchDraft(current.id, { text: event.target.value })
               }
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  void advance();
-                }
-              }}
-              className="w-full rounded-xl px-3 py-2.5 text-[15px]/6 caret-foreground shadow-[inset_0_0_0_1px_var(--well-outline)] outline-none transition-shadow duration-150 placeholder:text-muted-foreground focus:shadow-[inset_0_0_0_1px_var(--border)]"
+              className="w-full rounded-xl px-3 py-2.5 text-[15px]/6 caret-foreground shadow-[inset_0_0_0_1px_var(--well-outline)] outline-none transition-shadow duration-150 placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
             />
           )}
 
@@ -326,7 +351,11 @@ export function QuestionForm({
                   <ComposerAttachments
                     drafts={attachments.drafts}
                     rejectionFor={rejectionFor}
-                    onRemove={attachments.remove}
+                    onRemove={(id) => {
+                      attachments.remove(id);
+                      /* The button just pressed goes with its file. */
+                      document.getElementById(questionId)?.focus();
+                    }}
                   />
                 </div>
               )}
@@ -349,51 +378,48 @@ export function QuestionForm({
           <IconArrowLeft size={15} stroke={2.5} />
           Back
         </button>
+        {/* Off with aria-disabled, not disabled: that would drop the focus of
+            whoever pressed it, and a failed send would leave them nowhere. */}
         <SquishButton
-          onClick={() => void advance()}
-          disabled={!canAdvance || submitting}
-          className="h-9 rounded-full px-4 py-0 text-[13.5px]/4 disabled:cursor-default disabled:opacity-40"
+          type="submit"
+          aria-disabled={!canAdvance || submitting}
+          className="h-9 rounded-full px-4 py-0 text-[13.5px]/4 aria-disabled:scale-100 aria-disabled:cursor-default aria-disabled:bg-primary aria-disabled:opacity-40"
         >
           {submitting ? "Sending…" : lastStep ? "Done" : "Next"}
           {!submitting && lastStep && <IconCheck size={15} stroke={2.5} />}
         </SquishButton>
       </div>
-    </div>
+    </form>
   );
 }
 
 /** One selectable row: a radio dot or checkbox, the label, an optional
- * clarifying line, and (for "Something else…") an inline text input. */
+ * clarifying line, and (for "Something else…") a text input under them. */
 function ChoiceRow({
   type,
+  name,
   label,
   description,
   selected,
-  onClick,
+  onChange,
   children,
 }: {
   type: "single" | "multi";
+  name: string;
   label: string;
   description?: string;
   selected: boolean;
-  onClick: () => void;
-  children?: React.ReactNode;
+  onChange: () => void;
+  /** Told whether a mouse or a finger chose the row, rather than a key. */
+  children?: (clicked: boolean) => React.ReactNode;
 }) {
+  const id = useId();
+  /* The click count of whatever last chose the row, which is 0 for a key. */
+  const [clicks, setClicks] = useState<number>();
   return (
     <div
-      role={type === "single" ? "radio" : "checkbox"}
-      aria-checked={selected}
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          if (event.target !== event.currentTarget) return;
-          event.preventDefault();
-          onClick();
-        }
-      }}
       className={cn(
-        "flex w-full cursor-pointer items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-[background-color] duration-150",
+        "relative flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-[background-color] duration-150",
         /* Selection is a quiet tint — the primary ink lives in the radio
            dot / checkbox, never a full-row fill. */
         selected
@@ -401,6 +427,22 @@ function ChoiceRow({
           : "hover:bg-[color-mix(in_oklch,var(--well),var(--foreground)_4%)]",
       )}
     >
+      {/* See-through and as big as the row, so a click anywhere lands on it
+          and its focus ring goes round the row. */}
+      <input
+        type={type === "single" ? "radio" : "checkbox"}
+        name={name}
+        aria-labelledby={id}
+        checked={selected}
+        onClick={(event) => setClicks(event.detail)}
+        onChange={onChange}
+        className={cn(
+          "absolute inset-0 size-full cursor-pointer appearance-none rounded-xl ring-ring outline-none focus-visible:ring-2",
+          /* Safari leaves :focus-visible off when an arrow key moves from one
+             radio button to the next. */
+          clicks === 0 && "focus:ring-2",
+        )}
+      />
       {type === "single" ? (
         <span
           aria-hidden
@@ -429,15 +471,19 @@ function ChoiceRow({
         </span>
       )}
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium text-foreground">
-          {label}
-        </span>
-        {description && (
-          <span className="mt-0.5 block text-[12.5px]/4 text-muted-foreground">
-            {description}
+        {/* Hidden, because a screen reader has already read it as the name of
+            the option. */}
+        <span id={id} aria-hidden className="block">
+          <span className="block text-sm font-medium text-foreground">
+            {label}
           </span>
-        )}
-        {children}
+          {description && (
+            <span className="mt-0.5 block text-[12.5px]/4 text-muted-foreground">
+              {description}
+            </span>
+          )}
+        </span>
+        {children?.(Boolean(clicks))}
       </span>
     </div>
   );
