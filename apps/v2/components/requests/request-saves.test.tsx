@@ -1,6 +1,6 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { ConvexError } from "convex/values";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -26,6 +26,9 @@ const save = { key: "job_1", sent: built.value };
 const told = spyOn(toasts, "showToast").mockImplementation(() => {});
 afterEach(() => {
   told.mockClear();
+});
+afterAll(() => {
+  told.mockRestore();
 });
 
 const send = (card: string, stillSignedIn = true) => {

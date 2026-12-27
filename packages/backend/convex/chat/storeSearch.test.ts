@@ -57,16 +57,18 @@ function sse(chunks: unknown[]): Response {
 }
 
 let calls = 0;
-/** One model step that searches the stores. */
-function searchStep(product: string, quantity?: number): Response {
+/** One model step that calls a tool. */
+function toolStep(name: string, input: object): Response {
   calls += 1;
-  const input = JSON.stringify({ product, ...(quantity ? { quantity } : {}) });
-  const call = { index: 0, id: `call_${calls}`, type: "function", function: { name: "search_stores", arguments: input } };
+  const call = { index: 0, id: `call_${calls}`, type: "function", function: { name, arguments: JSON.stringify(input) } };
   return sse([
     { ...chunk, choices: [{ index: 0, delta: { role: "assistant", tool_calls: [call] }, finish_reason: null }] },
     { ...chunk, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }], usage },
   ]);
 }
+
+const searchStep = (product: string, quantity?: number) =>
+  toolStep("search_stores", { product, ...(quantity ? { quantity } : {}) });
 
 function textStep(content: string): Response {
   return sse([
@@ -90,7 +92,7 @@ function products(store: string): Response {
 type ModelRequest = { stream?: boolean; tools?: { function: { name: string } }[]; messages: unknown[] };
 
 /** Stands in for the model and for Zinc, and keeps everything they were sent. */
-function fakeNetwork(steps: Array<() => Response>, answer: (store: string) => Response | Promise<Response> = products) {
+function fakeNetwork(steps: Array<() => Response | Promise<Response>>, answer: (store: string) => Response | Promise<Response> = products) {
   const sent: { query: string; store: string }[] = [];
   const bodies: string[] = [];
   const unexpected: string[] = [];
@@ -109,7 +111,7 @@ function fakeNetwork(steps: Array<() => Response>, answer: (store: string) => Re
       if (request.stream === true) {
         const step = steps[model.length] ?? (() => textStep("Done."));
         model.push(request);
-        return step();
+        return await step();
       }
     } else {
       unexpected.push(url);
@@ -128,7 +130,7 @@ const lastReply = async (t: T) =>
 async function send(
   t: T,
   content: string,
-  extra: { threadId?: Id<"threads">; incognito?: boolean; agentId?: string } = {},
+  extra: { threadId?: Id<"threads">; incognito?: boolean; agentId?: string; typed?: true } = {},
 ) {
   await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, { content, typed: true, ...extra });
   await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0));
@@ -371,6 +373,139 @@ describe("a chat that searches the stores", () => {
       "https://www.homedepot.com/p/Fryer-Thermostat/301234567",
       "https://www.lowes.com/pd/1000123456",
     ]);
+  });
+});
+
+describe("a reply that never searched the stores", () => {
+  const ASK = "Find a Vulcan fryer thermostat";
+  const asksBack = () => textStep("Is it electric or gas?");
+  const box = (term: string) => ({
+    pending: undefined,
+    error: undefined,
+    result: { tool: "search_stores", input: { term, quantity: 1 }, output: { status: "waiting", notTyped: [] } },
+  });
+
+  test("ends with the person's words in the search box, after its question, and nothing is sent", async () => {
+    const t = setup();
+    await seat(t);
+    const { sent } = fakeNetwork([asksBack]);
+
+    const reply = await send(t, ASK);
+
+    expect(reply).toMatchObject({ status: "complete", content: "Is it electric or gas?" });
+    expect(cards(reply)).toEqual([box("Vulcan fryer thermostat")]);
+    expect(reply.phases!.at(-1)).toMatchObject({ kind: "fes_products", contentOffset: reply.content.length });
+    expect(sent).toEqual([]);
+  });
+
+  test("one press of Search fills that card with products", async () => {
+    const t = setup();
+    await seat(t);
+    const { sent } = fakeNetwork([asksBack]);
+    const { _id } = await send(t, ASK);
+
+    const words = "Vulcan fryer thermostat";
+    await t.withIdentity(as("ann")).action(api.storeSearch.fromCard, { messageId: _id, waitingFor: words, term: words });
+
+    expect(sent).toEqual(STORES.map((store) => ({ query: words, store })));
+    expect(cards(await lastReply(t))).toMatchObject([{ result: { output: { status: "searched", stores: [{ status: "ok" }, { status: "ok" }, { status: "ok" }] } } }]);
+  });
+
+  test("leaves names, places and phone numbers out of the box", async () => {
+    const t = setup();
+    await seat(t);
+    fakeNetwork([asksBack]);
+
+    const reply = await send(t, "Find a door gasket for a True T-49 for Maria's kitchen on Main Street, 510-555-0142");
+
+    expect(cards(reply)).toEqual([box("door gasket for True T-49")]);
+  });
+
+  test("keeps the question form it raised", async () => {
+    const t = setup();
+    await seat(t);
+    const questions = [{ question: "Electric or gas?", type: "single", options: [{ label: "Electric" }, { label: "Gas" }] }];
+    fakeNetwork([() => toolStep("askUserQuestion", { questions }), () => textStep("Pick one.")]);
+
+    const reply = await send(t, ASK);
+
+    expect(reply.phases!.map(({ kind }) => kind)).toEqual(["question", "fes_products"]);
+    expect(cards(reply)).toEqual([box("Vulcan fryer thermostat")]);
+  });
+
+  test("gets the box when the assistant's own search was refused and it gave up", async () => {
+    const t = setup();
+    await seat(t);
+    const { sent } = fakeNetwork([() => searchStep("https://example.test/thermostat"), asksBack]);
+
+    expect(cards(await send(t, ASK))).toEqual([box("Vulcan fryer thermostat")]);
+    expect(sent).toEqual([]);
+  });
+
+  test("gets the box when the person has no searches left this minute, to press later", async () => {
+    const t = setup();
+    await seat(t);
+    await t.run((ctx) => ctx.db.insert("storeSearchQuota", { userId: "ann", start: Date.now(), count: 12 }));
+    vi.setSystemTime(Date.now() + 1000);
+    const { sent } = fakeNetwork([() => searchStep("Vulcan fryer thermostat"), asksBack]);
+
+    const [refused, waiting, ...more] = cards(await send(t, ASK));
+
+    expect(refused.error).toContain("Too many searches");
+    expect(waiting).toEqual(box("Vulcan fryer thermostat"));
+    expect([...more, ...sent]).toEqual([]);
+  });
+
+  test("gets no second box after a search, or beside one that waits already", async () => {
+    for (const product of ["Vulcan thermostat", "Vulcan thermostat Maria"]) {
+      const t = setup();
+      await seat(t);
+      fakeNetwork([() => searchStep(product), asksBack]);
+      expect(cards(await send(t, ASK)).map(({ result }) => result.input.term)).toEqual([product]);
+    }
+  });
+
+  test.each([
+    ["a company", "Find a technician for my Vulcan fryer"],
+    ["sellers near a place", "Where can I buy a True refrigerator near 94122?"],
+    ["troubleshooting", "My Vulcan fryer won't heat. What should I check?"],
+    ["a warranty", "Is the thermostat on my Vulcan fryer under warranty?"],
+    ["a mention", "The thermostat on my Vulcan fryer is broken"],
+    ["an emergency", "I smell gas. Find a gas valve for my Vulcan fryer"],
+  ])("gets no box for %s", async (_what, message) => {
+    const t = setup();
+    await seat(t);
+    fakeNetwork([asksBack]);
+    expect(cards(await send(t, message))).toEqual([]);
+  });
+
+  test("gets no box in an incognito chat, or in one that runs as an agent", async () => {
+    const t = setup();
+    await seat(t);
+    fakeNetwork([asksBack]);
+    expect(cards(await send(t, ASK, { incognito: true }))).toEqual([]);
+
+    const [starter] = await t.withIdentity(as("ann")).query(api.agents.listAgents, {}).then((agents) => agents.starters);
+    fakeNetwork([asksBack]);
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(cards(await send(t, ASK, { agentId: starter.key }))).toEqual([]);
+  });
+
+  test("gets no box once the chat is locked, or when nobody typed the message", async () => {
+    const t = setup();
+    await seat(t);
+    fakeNetwork([
+      async () => {
+        const { threadId } = await lastReply(t);
+        await t.run((ctx) => ctx.db.patch(threadId, { lock: LOCK }));
+        return asksBack();
+      },
+    ]);
+    expect(cards(await send(t, ASK))).toEqual([]);
+
+    fakeNetwork([asksBack]);
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(cards(await send(t, ASK, { typed: undefined }))).toEqual([]);
   });
 });
 
