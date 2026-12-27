@@ -141,9 +141,9 @@ export function SkillsCard() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      aria-label={`Uninstall ${item.name}`}
+                      aria-label={`Remove ${item.name}`}
                       onClick={() => setConfirming({ kind: "install", item })}
-                      className="text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100"
+                      className="text-muted-foreground opacity-0 group-hover/row:opacity-100 coarse:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100"
                     >
                       <IconTrash size={14} stroke={2} />
                     </Button>
@@ -175,11 +175,11 @@ export function SkillsCard() {
                           <Button
                             variant="ghost"
                             size="icon-sm"
-                            aria-label={`Delete ${item.name}`}
+                            aria-label={`Remove ${item.name}`}
                             onClick={() =>
                               setConfirming({ kind: "custom", item })
                             }
-                            className="text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100"
+                            className="text-muted-foreground opacity-0 group-hover/row:opacity-100 coarse:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100"
                           >
                             <IconTrash size={14} stroke={2} />
                           </Button>

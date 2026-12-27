@@ -115,7 +115,7 @@ export function SkillInstallModal({
             chips={
               <ListingChip>
                 <IconBulbFilled size={12} />
-                Skill: instructions FES AI picks up mid-chat
+                Skill: instructions chats can follow
               </ListingChip>
             }
           />
@@ -137,7 +137,7 @@ export function SkillInstallModal({
                 onClick={() => void onInstall()}
               >
                 {busy && <Spinner />}
-                {listing.installed ? "Installed" : "Install"}
+                {listing.installed ? "Added" : "Add skill"}
               </Button>
             )}
             {error ? (
@@ -145,18 +145,16 @@ export function SkillInstallModal({
             ) : locked ? (
               <StepHint>Skills are part of the paid plan.</StepHint>
             ) : listing.installed ? (
-              <StepHint>
-                FES AI studies up whenever a chat calls for it.
-              </StepHint>
+              <StepHint>Chats use it when it fits the question.</StepHint>
             ) : (
-              <StepHint>No setup. One click and FES AI knows it.</StepHint>
+              <StepHint>Nothing to set up.</StepHint>
             )}
           </div>
         </div>
       ) : (
         <SuccessStep
-          title={`${listing.name} is in!`}
-          body="FES AI will study up whenever a chat calls for it. Manage it any time in Settings > Skills."
+          title={`${listing.name} added`}
+          body="Chats use it when it fits the question. You can pause or remove it any time in Settings > Skills."
           onDone={onClose}
         />
       )}
