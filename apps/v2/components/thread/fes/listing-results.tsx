@@ -25,13 +25,13 @@ import { countLabel, mapViewFromListings, summarizeListings } from "./map/map-vi
 import { useCompanyPoints } from "./map/use-company-points";
 import { useShortList } from "./use-short-list";
 
-const WIDE_SCREEN = "(min-width: 768px)";
+const WIDE_SCREEN = "(min-width: 1024px)";
 
 /* The short results list for search_companies, nearby and find_by_brand,
    with a map of everybody in the side panel. A fresh search opens the map
-   on wide screens; on a phone the Map button opens it. Server notes (filters
-   the data couldn't answer) sit under the list instead of silently dropping
-   results. */
+   where the list stays readable beside it; on a smaller screen the Map button
+   opens it. Server notes (filters the data couldn't answer) sit under the
+   list instead of silently dropping results. */
 export function ListingResults({
   result,
   animate,
@@ -73,7 +73,7 @@ export function ListingResults({
       {(live || mapOpen) && cards.length > 0 && <LocateCompanies view={view} />}
 
       <div className="flex items-center gap-2">
-        <p className="min-w-0 flex-1 text-[12.5px]/4 text-muted-foreground">
+        <p className="min-w-0 flex-1 text-[12.5px]/4 break-words text-muted-foreground">
           {heading} · {cards.length === 0 ? "no matches" : countLabel(view.companies)}
         </p>
         {cards.length > 0 && <MapToggle view={view} open={mapOpen} />}

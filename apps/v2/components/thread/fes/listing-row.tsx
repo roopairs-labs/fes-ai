@@ -124,7 +124,11 @@ export function ListingRow({
 /* The row shell every short results list shares (FES Directory listings and
    public locator rows), so both read the same and both drive the map. The
    actions are icons at the end of the row, named on hover. On a narrow or
-   touch screen they sit under the company instead and show their names. */
+   touch screen they sit under the company instead and show their names.
+
+   A map opened beside the chat in a mid-size window can leave the list under
+   16rem. There the icons drop under the company and the text stops at two
+   lines, or every row would turn into a tall strip of letters. */
 export function ResultRow({
   rowKey,
   name,
@@ -166,7 +170,7 @@ export function ResultRow({
       data-slug={rowKey}
       data-selected={selected}
       className={cn(
-        "group/row relative flex flex-wrap items-start gap-x-1 rounded-xl transition-colors duration-150",
+        "group/row @container relative flex flex-wrap items-start gap-x-1 rounded-xl transition-colors duration-150",
         selected ? "bg-foreground/[0.06]" : "hover:bg-foreground/[0.03]",
       )}
     >
@@ -174,7 +178,7 @@ export function ResultRow({
         type="button"
         onClick={onSelect}
         aria-pressed={selected}
-        className="flex min-w-0 flex-1 items-start gap-2.5 rounded-xl py-2.5 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:pr-2.5 coarse:pr-2.5"
+        className="flex min-w-0 flex-1 basis-40 items-start gap-2.5 rounded-xl py-2.5 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:pr-2.5 coarse:pr-2.5"
       >
         <span
           className={cn(
@@ -185,10 +189,12 @@ export function ResultRow({
           {index}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-[14px]/5 font-medium tracking-tight break-words" title={name}>
+          <span className="text-[14px]/5 font-medium tracking-tight break-words md:@max-3xs:line-clamp-2" title={name}>
             {name}
           </span>
-          {meta && <span className="text-[12.5px]/4 break-words text-muted-foreground">{meta}</span>}
+          {meta && (
+            <span className="text-[12.5px]/4 break-words text-muted-foreground md:@max-3xs:line-clamp-2">{meta}</span>
+          )}
           {lookupFailed ? (
             <span className="flex items-center gap-1 text-[12px]/4 text-muted-foreground">
               <IconMapPinOff size={13} className="shrink-0" />
@@ -209,8 +215,8 @@ export function ResultRow({
       <span
         className={cn(
           "flex items-center gap-0.5 py-1.5 pr-1.5",
-          "max-md:-mt-2 max-md:basis-full max-md:flex-wrap max-md:pl-8 max-md:[&_:is(a,button)_.sr-only]:not-sr-only",
-          "coarse:-mt-2 coarse:basis-full coarse:flex-wrap coarse:pl-8 coarse:[&_:is(a,button)_.sr-only]:not-sr-only",
+          "max-md:-mt-0.5 max-md:basis-full max-md:flex-wrap max-md:pt-0 max-md:pl-8 max-md:[&_:is(a,button)_.sr-only]:not-sr-only",
+          "coarse:@3xs:-mt-0.5 coarse:@3xs:basis-full coarse:@3xs:flex-wrap coarse:@3xs:pt-0 coarse:@3xs:pl-8 coarse:@3xs:[&_:is(a,button)_.sr-only]:not-sr-only",
         )}
       >
         {lookupFailed && onRetry && (
