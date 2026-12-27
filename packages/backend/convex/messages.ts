@@ -689,8 +689,8 @@ export const sendUserMessage = mutationGeneric({
      *  `sending` flag stops that one. Optional: older tabs send none and
      *  behave as before. */
     clientSendId: v.optional(v.string()),
-    /** The person wrote this in the message box (messages.typed). Left out
-     *  for an answer to a form, and by older tabs. */
+    /** The person wrote this in the message box (messages.typed). False for
+     *  the answers to a form, and left out by older tabs. */
     typed: v.optional(v.boolean()),
   },
   handler: async (
@@ -820,7 +820,7 @@ export const sendUserMessage = mutationGeneric({
     );
 
     if (scheduleTitleFor !== null) {
-      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.replyJobs.generateThreadTitle, {
         threadId: resolvedThreadId,
         prompt: scheduleTitleFor,
       });
@@ -921,7 +921,7 @@ export const updateUserMessage = mutationGeneric({
         titleStatus: "generating",
         updatedAt: now,
       });
-      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.replyJobs.generateThreadTitle, {
         threadId,
         prompt: titlePrompt,
       });

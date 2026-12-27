@@ -15,7 +15,7 @@ let billingOn: boolean;
 
 const realConvexReact = await import("convex/react");
 const realClerk = await import("@clerk/nextjs");
-const realAutumn = await import("autumn-js/react");
+const realBilling = await import("@/lib/billing");
 mock.module("convex/react", () => ({
   ...realConvexReact,
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
@@ -26,7 +26,7 @@ mock.module("@clerk/nextjs", () => ({
   useClerk: () => ({ signOut: async () => {} }),
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: OLIVIA }),
 }));
-mock.module("autumn-js/react", () => ({ ...realAutumn, useCustomer: () => billing }));
+mock.module("@/lib/billing", () => ({ ...realBilling, useCustomer: () => billing }));
 mock.module("@/components/auth/auth-modal", () => ({ AuthModal: () => null }));
 
 const { UserButton } = await import("./user-button");

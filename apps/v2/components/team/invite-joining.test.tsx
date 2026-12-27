@@ -152,6 +152,13 @@ describe("joining", () => {
     expect(asked).toEqual([["accept", { token: "tok" }], ["replace", "/"]]);
   });
 
+  test("only the link from the email makes an account without a code", async () => {
+    await open({ preview: invite("signed_out", { emailProven: false }) });
+    expect(form?.makeAccount).toBeUndefined();
+    await now({ preview: invite("signed_out", { emailProven: true }) });
+    expect(form?.makeAccount).toBeDefined();
+  });
+
   test("someone who signs in here is asked first", async () => {
     await open({ preview: invite("signed_out") });
     await now({ user: DEE, preview: invite("invited") });

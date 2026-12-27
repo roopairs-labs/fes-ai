@@ -1,18 +1,20 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
-import { SettingsCard, SettingsGroupHeader } from "@/components/settings/settings-rows";
+import { SettingsCard } from "@/components/settings/settings-rows";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AccessRequestRow, Placement, WorkspaceOption } from "@/lib/team-api";
 import { INVITE_ROLES } from "@/lib/team-list";
+import { usePlaceInList } from "@/lib/use-place-in-list";
 import { RolePicker, SELECT } from "./role-picker";
 
-/* The Team page's pieces, presentational so tests render them directly.
-   team-view.tsx wires them to Convex. Workspaces are per Service Company:
-   owners and admins manage their own people here; access requests from new
-   people are the platform admin's call. */
+/* Pieces of Settings > Members and > Access requests, presentational so tests
+   render them directly. members-section.tsx and access-requests-section.tsx
+   wire them to Convex. Workspaces are per Service Company: owners and admins
+   manage their own people; access requests from new people are the platform
+   admin's call. */
 
 export const OWNER_RULES =
   "Owners and admins can invite people and change roles. Only an owner can change or remove another owner. Nobody can change their own role here.";
@@ -45,6 +47,7 @@ export function AccessRequestCard({
   /** Present while the server has more workspaces than are loaded. */
   onLoadMoreWorkspaces?: () => void;
 }) {
+  const personId = useId();
   const [mode, setMode] = useState<"new" | "existing">("new");
   const [name, setName] = useState(request.company ?? "");
   const companies = companyChoices(workspaces);
@@ -54,9 +57,15 @@ export function AccessRequestCard({
   const canApprove = mode === "new" ? name.trim().length > 0 : Boolean(chosen);
 
   return (
-    <div className="p-4" data-request={request.email}>
+    <div
+      role="group"
+      aria-labelledby={personId}
+      tabIndex={-1}
+      className="p-4 outline-none first:rounded-t-lg last:rounded-b-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      data-request={request.email}
+    >
       {/* Apart from each other: a name can be in a script that runs the other way. */}
-      <div className="text-sm font-medium">
+      <div id={personId} className="text-sm font-medium">
         <bdi>{request.name}</bdi>{" "}
         <bdi className="font-normal text-muted-foreground">{request.email}</bdi>
       </div>
@@ -146,17 +155,14 @@ export function AccessRequestsPanel({
   onDecide: (request: AccessRequestRow, decision: "approve" | "deny", placement?: Placement) => void;
   onLoadMoreWorkspaces?: () => void;
 }) {
+  const place = usePlaceInList<HTMLDivElement>();
   return (
-    <section>
-      <SettingsGroupHeader
-        title="Access requests"
-        description="New people asking to join the beta. Approve as a new company (they become its owner) or add them to an existing workspace."
-      />
-      <SettingsCard>
+    <SettingsCard>
+      <div {...place} className="divide-y divide-border">
         {!requests?.length ? (
-          <p className="p-4 text-[13px] text-muted-foreground">
-            {requests ? "No requests waiting." : "Loading requests"}
-          </p>
+          <div tabIndex={-1} className="p-4 text-[13px] text-muted-foreground outline-none">
+            <p>{requests ? "No requests waiting." : "Loading requests"}</p>
+          </div>
         ) : (
           requests.map((request) => (
             <AccessRequestCard
@@ -168,8 +174,8 @@ export function AccessRequestsPanel({
             />
           ))
         )}
-      </SettingsCard>
-    </section>
+      </div>
+    </SettingsCard>
   );
 }
 

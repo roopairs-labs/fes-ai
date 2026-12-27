@@ -11,3 +11,10 @@ test("someone who has not been let in asks for access and never sees the app", a
   await page.getByRole("button", { name: "Request access" }).click();
   await expect(page.getByRole("heading", { name: "Request received" })).toBeVisible();
 });
+
+test("asking by keyboard ends on the word that the request was received", async ({ page, signIn }) => {
+  await signIn({ seat: "none" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Request access" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Request received" })).toBeFocused();
+});

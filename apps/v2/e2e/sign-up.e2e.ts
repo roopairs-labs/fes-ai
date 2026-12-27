@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { api } from "@whirl/backend/convex/_generated/api";
+import { getFunctionName, type FunctionReturnType } from "convex/server";
 
+import type { InvitedAccount } from "@/lib/invited-account";
 import { visitSignedOut } from "./support/signed-out";
 
 const EMAIL = "dana@example.com";
@@ -17,6 +20,15 @@ type ClerkWindow = {
   Clerk: {
     __internal_environment?: unknown;
     __internal_state: { signUpSignal: () => { signUp: SignUp } };
+  };
+};
+
+type InviteWindow = {
+  Clerk: {
+    __internal_state: {
+      signInSignal: () => { signIn: { asked: unknown[]; status?: string } };
+      signUpSignal: () => { signUp: object };
+    };
   };
 };
 
@@ -173,4 +185,77 @@ test("someone who signed in from another tab isn't told to sign in again", async
   await name.fill("Dana Ortiz");
   await Promise.all([page.waitForEvent("load"), submit.click()]);
   await expect(dialog).toBeHidden();
+});
+
+const INVITE: FunctionReturnType<typeof api.membership.invites.preview> = {
+  workspaceName: "Acme Kitchens",
+  inviterName: "Olive Owner",
+  email: EMAIL,
+  role: "member",
+  status: "valid",
+  emailProven: true,
+  viewer: "signed_out",
+};
+const INVITE_TOKEN = "sample_invite_".padEnd(43, "x");
+
+/** Opens the invite we emailed and presses Create account, with our server
+ *  answering `account`. Clerk takes its ticket and knows no password yet. */
+async function signUpFromInvite(page: Page, account: InvitedAccount) {
+  await visitSignedOut(page, { [getFunctionName(api.membership.invites.preview)]: INVITE });
+  const sent: unknown[] = [];
+  await page.route("**/invite/account", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: account });
+  });
+  await page.goto(`/invite/${INVITE_TOKEN}`);
+  const password = page.getByLabel("Password", { exact: true });
+  await password.waitFor();
+  await page.evaluate(() => {
+    const { signInSignal, signUpSignal } = (window as unknown as InviteWindow).Clerk.__internal_state;
+    const asked: unknown[] = [];
+    const accept = async () => ({ error: null });
+    const { signIn } = signInSignal();
+    Object.assign(signIn, {
+      asked,
+      ticket(params: unknown) {
+        asked.push(params);
+        signIn.status = "complete";
+        return accept();
+      },
+      password: async () => ({ error: { message: "Couldn't find your account." } }),
+      finalize() {
+        asked.push("finalize");
+        return accept();
+      },
+    });
+    Object.assign(signUpSignal().signUp, { create: accept, verifications: { sendEmailCode: accept } });
+  });
+  await password.fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  return {
+    sent,
+    error: page.locator("form").getByRole("alert"),
+    verify: page.getByRole("heading", { name: "Verify your email" }),
+    asked: () =>
+      page.evaluate(() => (window as unknown as InviteWindow).Clerk.__internal_state.signInSignal().signIn.asked),
+  };
+}
+
+test("from the invite we emailed, our server makes the account and nobody types a code", async ({ page }) => {
+  const { sent, asked, verify } = await signUpFromInvite(page, { userId: "user_dana", ticket: "the-ticket" });
+  await expect.poll(asked).toEqual([{ ticket: "the-ticket" }, "finalize"]);
+  expect(sent).toEqual([{ token: INVITE_TOKEN, password: PASSWORD }]);
+  await expect(verify).toBeHidden();
+});
+
+test("when our server can't make it, they get the code and no error", async ({ page }) => {
+  const { verify, error } = await signUpFromInvite(page, null);
+  await expect(verify).toBeVisible();
+  await expect(error).toBeEmpty();
+});
+
+test("a password Clerk won't take is said on the form", async ({ page }) => {
+  const { verify, error } = await signUpFromInvite(page, { refused: "Found in a data breach." });
+  await expect(error).toHaveText("Found in a data breach.");
+  await expect(verify).toBeHidden();
 });
