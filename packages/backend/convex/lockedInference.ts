@@ -3,7 +3,7 @@ import type { ModelMessage } from "ai";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { httpAction as publicHttpAction } from "./_generated/server";
-import { tracedStreamText } from "./braintrust";
+import { untracedStreamText } from "./braintrust";
 import {
   AI_COST_FEATURE_ID,
   createBillingClient,
@@ -548,7 +548,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     let lastAccessPollAt = Date.now();
 
     try {
-      const result = tracedStreamText({
+      const result = untracedStreamText({
         model: language,
         system: buildLockedSystemPrompt(userName),
         messages: toModelMessages(messages),

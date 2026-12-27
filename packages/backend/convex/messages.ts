@@ -879,6 +879,9 @@ export const updateUserMessage = mutationGeneric({
       });
     }
 
+    // An incognito chat keeps its fixed name; no model reads it to pick one.
+    if (thread.incognito) return null;
+
     // Only the thread's first user message matters here, so walk the index
     // from the start and stop at it instead of reading the whole thread.
     let firstUserMessage: any = null;

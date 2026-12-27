@@ -58,18 +58,8 @@ import {
   UPLOAD_GATE,
   USAGE_GATE,
 } from "./billing";
-import {
-  captureAiGeneration,
-  captureServerEvent,
-} from "../posthog";
-// The chat's `streamText`/`generateText` come from the Braintrust wrapper rather
-// than straight from `ai`: same functions, plus trace + tool-span capture. With
-// no API key configured they *are* the plain AI SDK functions.
-import {
-  flushBraintrust,
-  openBraintrustSpan,
-  tracedStreamText,
-} from "../braintrust";
+import { flushBraintrust } from "../braintrust";
+import { turnTelemetry } from "./turnTelemetry";
 import { captureBackendPerformance } from "../performance";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
 import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
@@ -172,8 +162,8 @@ import { searchSupermemoryConversations } from "../supermemorySearch";
 import type { ChatHistoryMatch } from "../historySearch";
 import {
   buildAnalyticsInput,
-  capForFinalize,
   estimatePromptContentTokens,
+  finalizeWords,
 } from "./finalize";
 
 // Replayed live 2026-08-09: a warm /v4/profile answers in ~1.4s and a cold
@@ -415,6 +405,12 @@ export async function runAssistantTurn(
   });
   const runMutation = createMutationQueue(ctx);
   timings.mark("requestInfo");
+  const {
+    captureAiGeneration,
+    captureServerEvent,
+    openBraintrustSpan,
+    streamText,
+  } = turnTelemetry(requestInfo.incognito);
 
   const customerId = userId;
   timings.mark("identity");
@@ -1928,9 +1924,12 @@ export async function runAssistantTurn(
               search: false,
               latencyMs: generationDurationMs,
               cost: billedCost,
-              text: "",
-              latestUserText: capForFinalize(requestInfo.latestUserText),
-              analyticsInput: [{ role: "user", content: prompt }],
+              ...finalizeWords({
+                incognito: requestInfo.incognito,
+                text: "",
+                latestUserText: requestInfo.latestUserText,
+                analyticsInput: [{ role: "user", content: prompt }],
+              }),
               performance: timings.snapshot(),
             },
           );
@@ -2433,12 +2432,15 @@ export async function runAssistantTurn(
               // 1MB limit, and a long reply on top of a pasted document could
               // blow past it — taking the whole finalize, billing included,
               // down with it.
-              text: capForFinalize(text),
-              latestUserText: capForFinalize(requestInfo.latestUserText),
-              analyticsInput: buildAnalyticsInput(
-                systemPrompt,
-                requestInfo.messages,
-              ),
+              ...finalizeWords({
+                incognito: requestInfo.incognito,
+                text,
+                latestUserText: requestInfo.latestUserText,
+                analyticsInput: buildAnalyticsInput(
+                  systemPrompt,
+                  requestInfo.messages,
+                ),
+              }),
               performance: timings.snapshot(),
             },
           );
@@ -2538,7 +2540,7 @@ export async function runAssistantTurn(
       turn.enter();
 
       try {
-        const result = tracedStreamText({
+        const result = streamText({
           model,
           abortSignal: abortController.signal,
           // No indefinite Thinking: a model or tool that goes silent this
@@ -3545,6 +3547,7 @@ export async function runAssistantTurn(
               step.toolCalls.flatMap((call) => call?.toolName ?? []),
             ),
             trace: {
+              incognito: requestInfo.incognito,
               userId: customerId,
               assistantId: requestInfo.assistantId,
               threadId: requestInfo.threadId,

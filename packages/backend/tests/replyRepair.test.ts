@@ -8,6 +8,7 @@ import {
 } from "../convex/inference/replyRepair";
 
 const TRACE = {
+  incognito: false,
   userId: "user_1",
   assistantId: "assistant_1",
   threadId: "thread_1",

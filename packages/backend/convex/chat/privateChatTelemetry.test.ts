@@ -1,0 +1,350 @@
+/// <reference types="vite/client" />
+import streaming from "@convex-dev/persistent-text-streaming/test";
+import { convexTest } from "convex-test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { api } from "../_generated/api";
+import { flushBraintrust } from "../braintrust";
+import { MODEL_IDS } from "../inference/billing";
+import schema from "../schema";
+
+/* What locked and incognito chats tell the vendors that watch us: Braintrust
+   (traces), PostHog (analytics) and Axiom (timings). All three are switched on
+   with made-up keys, and a fake network writes down what each one receives.
+   An ordinary chat goes first, to show the words would be caught. */
+
+vi.hoisted(() => {
+  // The senders read their keys as they load, so these come before any import.
+  Object.assign(process.env, {
+    BRAINTRUST_API_KEY: "made-up",
+    POSTHOG_PROJECT_TOKEN: "made-up",
+    AXIOM_TOKEN: "made-up",
+    AXIOM_DATASET: "made-up",
+  });
+});
+
+const modules = import.meta.glob("/convex/**/*.ts");
+const ISSUER = "https://test.fes.ai";
+const BOB = { subject: "bob", issuer: ISSUER, tokenIdentifier: `${ISSUER}|bob` };
+// Fake, split so the secret scan doesn't read it as a real key.
+const KEY = "sk-or-" + "test-0001";
+const PIXEL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+const ASKED = "our walk-in at 94538 is warm";
+const EDITED = "our reach-in at 94539 is warm";
+const ANSWERED = "Check the condenser coil first.";
+const LOOKED_UP = "compressor invoices";
+const PLACE = "Fremont";
+const WORDS = [ASKED, EDITED, ANSWERED, LOOKED_UP, PLACE, PIXEL];
+
+const POSTHOG = "us.i.posthog.com";
+const BRAINTRUST = "api.braintrust.dev";
+
+/** Enough of Braintrust's answers for it to go on and send a trace. */
+const BRAINTRUST_SETUP = {
+  org_info: [{ id: "org", name: "org", api_url: `https://${BRAINTRUST}`, proxy_url: `https://${BRAINTRUST}` }],
+  project: { id: "project", name: "FES AI" },
+  signedUrl: `https://${BRAINTRUST}/upload`,
+  headers: {},
+};
+
+const FORECAST = {
+  timezone: "America/Los_Angeles",
+  current: {
+    time: "2026-12-27T09:00",
+    temperature_2m: 12,
+    relative_humidity_2m: 60,
+    apparent_temperature: 11,
+    is_day: 1,
+    precipitation: 0,
+    weather_code: 1,
+    wind_speed_10m: 5,
+  },
+  hourly: { time: ["2026-12-27T09:00"], temperature_2m: [12], weather_code: [1] },
+  daily: { time: ["2026-12-27"], weather_code: [1], temperature_2m_max: [15], temperature_2m_min: [7] },
+};
+
+type ModelRequest = { stream?: boolean; messages?: { role: string }[] };
+type Answer = (request: ModelRequest) => Response;
+
+const completion = { id: "gen-1", created: 1, model: "test/model" };
+const usage = { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30, cost: 0.001 };
+
+function streamed(delta: Record<string, unknown>, finishReason: string): Response {
+  const chunks = [
+    { index: 0, delta: { role: "assistant", ...delta }, finish_reason: null },
+    { index: 0, delta: {}, finish_reason: finishReason },
+  ].map((choice, i) => ({
+    ...completion,
+    object: "chat.completion.chunk",
+    choices: [choice],
+    ...(i === 1 ? { usage } : {}),
+  }));
+  const body = `${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`;
+  return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+}
+
+const written = (content: string) =>
+  Response.json({
+    ...completion,
+    object: "chat.completion",
+    choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+    usage,
+  });
+
+const refused = () => Response.json({ error: { code: 400, message: "Bad request." } }, { status: 400 });
+
+const toolCalls = (calls: Record<string, unknown>) =>
+  streamed(
+    {
+      tool_calls: Object.entries(calls).map(([name, input], index) => ({
+        index,
+        id: `call_${index}`,
+        type: "function",
+        function: { name, arguments: JSON.stringify(input) },
+      })),
+    },
+    "tool_calls",
+  );
+
+const answers: Answer = ({ stream }) => (stream ? streamed({ content: ANSWERED }, "stop") : written(ANSWERED));
+
+const usesTools: Answer = (request) =>
+  request.stream && !request.messages?.some(({ role }) => role === "tool")
+    ? toolCalls({
+        suggestIntegrations: { query: LOOKED_UP },
+        searchChatHistory: { query: LOOKED_UP },
+        getWeather: { location: PLACE },
+      })
+    : answers(request);
+
+/* One network for the whole file, because Braintrust's client keeps the first
+   `fetch` it finds. The model, the key check and the weather service answer;
+   everyone else is written down in `sent`. */
+let answer: Answer = answers;
+let asked: ModelRequest[] = [];
+let sent: { host: string; body: string }[] = [];
+/** The server's log, with every field of a logged error written out. */
+let logged: string[] = [];
+
+async function network(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const { hostname, pathname } = new URL(input instanceof Request ? input.url : String(input));
+  const body = String(init?.body ?? "");
+  if (hostname === "openrouter.ai") {
+    if (pathname.endsWith("/key")) return Response.json({ data: { label: "test" } });
+    const request = JSON.parse(body) as ModelRequest;
+    asked.push(request);
+    return answer(request);
+  }
+  if (hostname === "geocoding-api.open-meteo.com") {
+    return Response.json({ results: [{ name: PLACE, latitude: 37.5, longitude: -121.9 }] });
+  }
+  if (hostname === "api.open-meteo.com") return Response.json(FORECAST);
+  sent.push({ host: hostname, body });
+  return Response.json(BRAINTRUST_SETUP);
+}
+
+const holdsWords = (text: string) => WORDS.some((word) => text.includes(word));
+/** Which vendors were sent something with the chat's words in it. */
+const toldWords = () => [
+  ...new Set(sent.filter(({ body }) => holdsWords(body)).map(({ host }) => host)),
+];
+const posthogEvents = () =>
+  sent
+    .filter(({ host }) => host === POSTHOG)
+    .map(({ body }) => JSON.parse(body) as { event: string; properties: Record<string, unknown> });
+
+/** Bob, with his own OpenRouter key: a locked chat and the picture model need one. */
+async function setup() {
+  const t = convexTest(schema, modules);
+  streaming.register(t);
+  const bob = t.withIdentity(BOB);
+  await bob.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey: KEY });
+  return { t, bob };
+}
+type T = Awaited<ReturnType<typeof setup>>["t"];
+
+/** Runs every scheduled function, moving the fake clock when one waits on it. */
+const settle = (t: T) => t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(20));
+
+/** One message and everything it sets off, in a new chat. */
+async function chat({ incognito, model = "Fast" }: { incognito: boolean; model?: string }) {
+  const { t, bob } = await setup();
+  const ids = await bob.mutation(api.messages.sendUserMessage, {
+    content: ASKED,
+    incognito,
+    options: { model, thinking: false, search: false },
+  });
+  await settle(t);
+  return {
+    ...ids,
+    t,
+    bob,
+    reply: await t.run((ctx) => ctx.db.get(ids.assistantId)),
+    // Convex keeps a finished job, arguments included, for days.
+    jobs: () => t.run(async (ctx) => JSON.stringify(await ctx.db.system.query("_scheduled_functions").collect())),
+  };
+}
+
+// Load the turns' module graph once, before the fake clock starts.
+beforeAll(async () => {
+  const entries = ["/convex/messages.ts", "/convex/inference.ts", "/convex/lockedInference.ts"];
+  await Promise.all(entries.map((path) => modules[path]!()));
+}, 120_000);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", network);
+  answer = answers;
+  asked = [];
+  sent = [];
+  logged = [];
+  for (const level of ["log", "info", "warn", "error"] as const) {
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      // convex-test prints a failed job's error whole; Convex prints its message.
+      if (String(args[0]).startsWith("Error when running scheduled function")) return;
+      logged.push(args.map((arg) => `${String(arg)} ${JSON.stringify(arg)}`).join(" "));
+    });
+  }
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  vi.stubEnv("MODEL_KEY_ENCRYPTION_KEY", btoa(String.fromCharCode(...bytes)));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+test("an ordinary chat is traced and measured, words included", async () => {
+  answer = usesTools;
+  const { reply, jobs } = await chat({ incognito: false });
+
+  expect(reply).toMatchObject({ status: "complete", content: ANSWERED });
+  expect(toldWords().sort()).toEqual([BRAINTRUST, POSTHOG]);
+  expect(posthogEvents().map(({ event }) => event)).toEqual(
+    expect.arrayContaining(["weather_fetched", "chat_history_searched", "integrations_suggested"]),
+  );
+  expect(holdsWords(await jobs())).toBe(true);
+});
+
+describe("an incognito chat reports its tokens, cost and timings, and nothing it was about", () => {
+  test.each([
+    { name: "a reply that uses tools", answer: usesTools, status: "complete" },
+    {
+      name: "a reply that comes back empty and is asked for again",
+      answer: (request: ModelRequest) => (request.stream ? streamed({}, "stop") : answers(request)),
+      status: "complete",
+    },
+    { name: "a reply that fails", answer: refused, status: "error" },
+    {
+      name: "a picture",
+      model: "Image",
+      answer: () => Response.json({ data: [{ b64_json: PIXEL }], usage: { cost: 0.01 } }),
+      status: "complete",
+    },
+    { name: "a picture that fails", model: "Image", answer: refused, status: "error" },
+  ])("$name", async ({ answer: turnAnswer, model, status }) => {
+    answer = turnAnswer;
+    const { reply, jobs } = await chat({ model, incognito: true });
+
+    expect(reply?.status).toBe(status);
+    expect(toldWords()).toEqual([]);
+    expect(holdsWords(await jobs())).toBe(false);
+    expect(logged.filter(holdsWords)).toEqual([]);
+    expect(sent.map(({ host }) => host)).not.toContain(BRAINTRUST);
+
+    const events = posthogEvents();
+    expect(events.map(({ event }) => event).sort()).toEqual([
+      "$ai_generation",
+      "backend_performance",
+      "first_chat_sent",
+    ]);
+    const generation = events.find(({ event }) => event === "$ai_generation")!.properties;
+    expect(generation).not.toHaveProperty("$ai_input");
+    expect(generation).not.toHaveProperty("$ai_output_choices");
+    if (status === "complete") expect(generation.$ai_total_cost_usd).toBeGreaterThan(0);
+  });
+
+  test("editing its first message doesn't get it named", async () => {
+    const { t, bob, jobs, threadId, userMessageId } = await chat({ incognito: true });
+    asked = [];
+
+    await bob.mutation(api.messages.updateUserMessage, { threadId, messageId: userMessageId, content: EDITED });
+    await settle(t);
+
+    expect(asked).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.get(threadId))).toMatchObject({
+      title: "Incognito chat",
+      titleStatus: "ready",
+    });
+    expect(toldWords()).toEqual([]);
+    expect(holdsWords(await jobs())).toBe(false);
+  });
+});
+
+describe("a locked reply", () => {
+  /** A locked chat with a reply under way, and what its tab sends for it. */
+  async function lockedReply() {
+    vi.useRealTimers();
+    const { t, bob } = await setup();
+    const now = Date.now();
+    const ids = await t.run(async (ctx) => {
+      await ctx.db.insert("zeroRetentionModels", { slugs: [MODEL_IDS.Fast], updatedAt: now });
+      const threadId = await ctx.db.insert("threads", {
+        userId: "bob",
+        title: "Locked chat",
+        titleStatus: "ready",
+        createdAt: now,
+        updatedAt: now,
+        lock: { version: 1, salt: "c2FsdA", iterations: 1, passwordWrapped: "aXY.d3JhcA", recoveryWrapped: "aXY.d3JhcA" },
+      });
+      const assistantId = await ctx.db.insert("messages", {
+        threadId,
+        userId: "bob",
+        role: "assistant",
+        content: "",
+        createdAt: now,
+        updatedAt: now,
+        status: "streaming",
+        phases: [],
+        model: "Fast",
+        thinking: false,
+        search: false,
+        heartbeatAt: now,
+        lockedAttemptId: "attempt-1",
+      });
+      return { threadId, assistantId };
+    });
+    const response = await bob.fetch("/locked-stream", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...ids,
+        attemptId: "attempt-1",
+        model: "Fast",
+        thinking: false,
+        messages: [{ role: "user", content: ASKED, images: [`data:image/png;base64,${PIXEL}`] }],
+      }),
+    });
+    const lines = (await response.text()).split("\n").filter(Boolean);
+    // The books settle after the body closes; then anything held back goes out.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await flushBraintrust();
+    return lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+  }
+
+  test("reaches no vendor but the model", async () => {
+    expect(await lockedReply()).toMatchObject([{ t: "delta", v: ANSWERED }, { t: "done" }]);
+    expect(sent).toEqual([]);
+    expect(logged.filter(holdsWords)).toEqual([]);
+  });
+
+  test("ends with its error when the model call is refused", async () => {
+    answer = refused;
+    expect(await lockedReply()).toEqual([{ t: "error", message: "Bad request." }]);
+    expect(sent).toEqual([]);
+    expect(logged.filter(holdsWords)).toEqual([]);
+  });
+});

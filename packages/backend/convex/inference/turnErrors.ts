@@ -92,17 +92,25 @@ function isStallTimeout(error: unknown): boolean {
   );
 }
 
+/** The server log's record of a failed turn: the reason, where it came from and
+ *  the provider's status, never the request. */
+function logTurnFailure(error: unknown) {
+  const { statusCode } = (error ?? {}) as { statusCode?: number };
+  console.error("assistant_turn_failed", {
+    error: error instanceof Error ? (error.stack ?? String(error)) : String(error),
+    ...(statusCode !== undefined ? { statusCode } : {}),
+  });
+}
+
 export function turnErrorMessage(error: unknown): string {
   if (isTransientConvexError(error)) return BUSY_TURN_MESSAGE;
   if (isStallTimeout(error)) return STALLED_TURN_MESSAGE;
   if (isProviderError(error)) {
-    // An invalid prompt is usually ours (a message we built), so keep it in
-    // the logs too.
-    if (error.name === "AI_InvalidPromptError") console.error("assistant_turn_failed", error);
+    logTurnFailure(error);
     return `AI provider error: ${clipProviderText(error.message) || PROVIDER_ERROR_FALLBACK}`;
   }
-  // Full detail for us, a plain sentence for the user.
-  console.error("assistant_turn_failed", error);
+  // The reason for us, a plain sentence for the user.
+  logTurnFailure(error);
   return TURN_FAILED_MESSAGE;
 }
 

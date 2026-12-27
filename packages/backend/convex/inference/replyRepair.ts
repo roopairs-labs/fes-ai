@@ -13,7 +13,7 @@
 
 import type { LanguageModel, ModelMessage } from "ai";
 
-import { tracedGenerateText, tracedGeneration } from "../braintrust";
+import { turnTelemetry } from "./turnTelemetry";
 import { reportedCostUsd } from "./turnUsage";
 
 /** Metadata tag for the failure this module exists to make visible. */
@@ -129,6 +129,7 @@ function retryRouting(failedProvider: string | undefined) {
 }
 
 export type ReplyRepairTrace = {
+  incognito: boolean;
   userId: string;
   assistantId: string;
   threadId: string;
@@ -153,6 +154,7 @@ async function runRepairPass(params: {
   usage: RepairUsage;
 }> {
   const { model, system, messages, routing, attempt, trace } = params;
+  const { generateText, tracedGeneration } = turnTelemetry(trace.incognito);
   return tracedGeneration(
     {
       userId: trace.userId,
@@ -172,7 +174,7 @@ async function runRepairPass(params: {
       },
     },
     async () => {
-      const result = await tracedGenerateText({
+      const result = await generateText({
         model,
         system: `${system}\n\n${REPAIR_INSTRUCTION}`,
         messages,
