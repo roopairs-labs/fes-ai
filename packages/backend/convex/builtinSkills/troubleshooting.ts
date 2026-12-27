@@ -49,7 +49,7 @@ function playbook(lines: {
     "",
     CALL_A_PRO,
     "",
-    "Keep the reply short: lead with the most likely cause, give the checks, and ask at most one question (usually brand and model).",
+    "Keep the reply short: lead with the most likely cause, give the 3 to 5 checks that fit this case, and ask at most one question (usually brand and model).",
   ].join("\n");
 }
 
