@@ -142,6 +142,7 @@ const SAVES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   "inference:dropLastPendingWeather": () => ({}),
   "inference:dropPendingDocumentPhase": () => ({ op: "create" }),
   "inference:dropPendingHtmlPhase": () => ({ op: "create" }),
+  "inference:dropPendingToolPhase": () => ({ opened: { kind: "calc", pending: true } }),
   "inference:finalizeLastPendingCalc": () => ({ expression: "1 + 1", result: "2" }),
   "inference:finalizeLastPendingChart": () => ({ chart: { type: "bar", title: "Temperatures", series: [] } }),
   "inference:finalizeLastPendingDocument": ({ documentId }) => ({ op: "create", documentId, ok: true }),
@@ -169,6 +170,7 @@ const SAVES: Record<string, (ids: Ids) => Record<string, unknown>> = {
     product: "door gasket",
     quantity: 1,
   }),
+  "storeSearch/claim:offer": () => ({ userId: "bob", contentOffset: 0, product: "door gasket" }),
 };
 
 /** These still go through for a reply's own run after it has ended. They
@@ -182,6 +184,7 @@ const TIDY_UP = new Set([
   "inference:dropLastPendingWeather",
   "inference:dropPendingDocumentPhase",
   "inference:dropPendingHtmlPhase",
+  "inference:dropPendingToolPhase",
   "inference:finalizeLastPendingDocument",
   "inference:finalizeLastPendingHtml",
   "inference:finalizeLastPendingImage",

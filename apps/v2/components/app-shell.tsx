@@ -47,7 +47,6 @@ import {
 const importSettings = () => import("./settings/settings-view");
 const importIntegrations = () => import("./integrations/integrations-view");
 const importAgents = () => import("./agents/agents-view");
-const importTeam = () => import("./team/team-view");
 const importRequests = () => import("./requests/requests-view");
 
 /* Only ever seen by someone who opened a settings URL cold, before the warm
@@ -77,10 +76,6 @@ const AgentsView = dynamic(
   () => importAgents().then((module) => module.AgentsView),
   { loading: AwayFaceLoading },
 );
-const TeamView = dynamic(
-  () => importTeam().then((module) => module.TeamView),
-  { loading: AwayFaceLoading },
-);
 const RequestsView = dynamic(
   () => importRequests().then((module) => module.RequestsView),
   { loading: AwayFaceLoading },
@@ -107,7 +102,7 @@ function useWarmAwayFace() {
 }
 
 /** Everything that isn't the chat: they share the page slide's second face. */
-type AwayFaceName = "settings" | "integrations" | "agents" | "history" | "team" | "requests" | "orders";
+type AwayFaceName = "settings" | "integrations" | "agents" | "history" | "requests" | "orders";
 
 const AWAY_LABELS: Record<AwayFaceName, string> = {
   settings: "Settings",
@@ -115,7 +110,6 @@ const AWAY_LABELS: Record<AwayFaceName, string> = {
   agents: "Agents",
   history: "Your chats",
   orders: "Orders",
-  team: "Team",
   requests: "Service requests",
 };
 
@@ -179,8 +173,6 @@ function AwayFace({ target }: { target: AwayFaceName | null }) {
             <AgentsView />
           ) : face === "orders" ? (
             <OrdersView />
-          ) : face === "team" ? (
-            <TeamView />
           ) : face === "requests" ? (
             <RequestsView />
           ) : (
@@ -220,7 +212,6 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
     historyOpen,
     agentsOpen,
     ordersOpen,
-    teamOpen,
     requestsOpen,
     section,
     threadId,
@@ -237,11 +228,9 @@ function ShellFrame({ children }: { children?: React.ReactNode }) {
           ? "orders"
           : historyOpen
             ? "history"
-            : teamOpen
-              ? "team"
-              : requestsOpen
-                ? "requests"
-                : null;
+            : requestsOpen
+              ? "requests"
+              : null;
   useWarmAwayFace();
   const { isAuthenticated } = useConvexAuth();
   useDeviceContextReport(isAuthenticated);

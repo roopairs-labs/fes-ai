@@ -257,7 +257,7 @@ describe("which links a reply may open", () => {
       let replyId!: Id<"messages">;
       for (const row of [...rows, { role: "assistant" as const, content: "" }]) {
         at += 1;
-        replyId = await ctx.db.insert("messages", { ...row, threadId, userId, createdAt: at, updatedAt: at });
+        replyId = await ctx.db.insert("messages", { createdAt: at, updatedAt: at, ...row, threadId, userId });
       }
       return { threadId, replyId };
     });
@@ -338,6 +338,7 @@ describe("which links a reply may open", () => {
   const form = (recorded: boolean): Row => ({
     role: "assistant",
     content: "",
+    ...(recorded ? { updatedAt: 9_000 } : {}),
     phases: [
       {
         kind: "question",
@@ -360,9 +361,11 @@ describe("which links a reply may open", () => {
   const FORM_LINKS = ["header", "prompt", "one", "two", "site"].map(other);
 
   test.each([
-    ["recorded", true],
-    ["not recorded yet", false],
-  ])("a form's own questions and options don't count, a typed answer does (answers %s)", async (_state, recorded) => {
+    ["recorded", true, undefined],
+    ["not recorded yet", false, undefined],
+    ["recorded, and marked as answers", true, false],
+    ["not recorded yet, and marked as answers", false, false],
+  ])("a form's own questions and options don't count, a typed answer does (answers %s)", async (_state, recorded, typed) => {
     const t = setup();
     const { replyId } = await chat(t, [
       { role: "user", content: "Help me pick a guide." },
@@ -370,6 +373,7 @@ describe("which links a reply may open", () => {
       {
         role: "user",
         content: `${other("header")}: ${other("one")}, ${other("two")}\nWhich page of ${other("site")}?: this one: ${PERSON}`,
+        typed,
       },
     ]);
     const open = await opener(t, replyId);
@@ -378,6 +382,33 @@ describe("which links a reply may open", () => {
     for (const link of FORM_LINKS) {
       for (const ending of ["", ",", ":", "?", "?:"]) expect(open(link + ending), link + ending).toBeNull();
     }
+  });
+
+  const LATER: Row = {
+    ...form(false),
+    phases: [{ kind: "question", questions: [{ id: "q1", prompt: `Which page of ${other("later")}?`, type: "text" }] }],
+    updatedAt: 9_000,
+  };
+
+  test.each<[string, Row]>([
+    ["has no form", { role: "assistant", content: "Pick one.", phases: [{ kind: "fetch", sources: 0, items: [] }] }],
+    ["asked something else afterwards", LATER],
+  ])("a form's answers don't count under a reply that %s", async (_state, reply) => {
+    const t = setup();
+    const { replyId } = await chat(t, [reply, { role: "user", content: `${other("one")}; this one: ${PERSON}`, typed: false }]);
+    const open = await opener(t, replyId);
+
+    expect(open(other("one"))).toBeNull();
+    expect(open(PERSON)).toBeNull();
+  });
+
+  test("a link pasted into the message box counts, even one the form above shows", async () => {
+    const t = setup();
+    const { replyId } = await chat(t, [form(false), { role: "user", content: `Read ${other("site")}.`, typed: true }]);
+    const open = await opener(t, replyId);
+
+    expect(open(other("site"))).toBe(other("site"));
+    expect(open(other("one"))).toBeNull();
   });
 
   test("a link typed instead of answering the form counts, on the form's own site too", async () => {

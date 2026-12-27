@@ -86,7 +86,7 @@ export function ModuleSetupOfferView({
             What do you want in your menu?
           </h2>
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
-            Chat is always here and Team stays put. Add the tools you use, or keep it chat only.
+            Chat is always here. Add the tools you use, or keep it chat only.
           </p>
           {/* Two to a row; an odd one out fills its own. */}
           <div

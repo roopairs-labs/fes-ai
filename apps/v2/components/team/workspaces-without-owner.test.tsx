@@ -48,7 +48,7 @@ describe("workspaces without an owner", () => {
     const { markup, text } = panel([person(), person({ membershipId: "m2" as never, name: null, email: "cat@acme.test", role: "member" })]);
     expect(text).toContain("Acme HVAC No owner 2 people");
     expect(markup).toContain('aria-label="New owner of Acme HVAC"');
-    expect(text).toContain("Choose the new owner Bob Lee (bob@acme.test), Admin cat@acme.test, Member");
+    expect(text).toContain("Choose the new owner bob@acme.test, Admin (Bob Lee) cat@acme.test, Member");
     // The command is for one person, so it waits until one is chosen.
     expect(text).not.toContain("Copy command");
   });
@@ -59,8 +59,8 @@ describe("workspaces without an owner", () => {
   });
 
   test("someone without a name or an address can still be told apart by what we have", () => {
-    expect(personLabel(person({ email: null }))).toBe("Bob Lee, Admin");
-    expect(personLabel(person({ name: null, email: null, role: "member" }))).toBe("Name not known, Member");
+    expect(personLabel(person({ email: null }))).toBe("Email not known, Admin (Bob Lee)");
+    expect(personLabel(person({ name: null, email: null, role: "member" }))).toBe("Email not known, Member");
   });
 
   test("the command names the function, the seat and this deployment", () => {
