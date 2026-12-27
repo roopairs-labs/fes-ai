@@ -19,7 +19,7 @@ import { join, relative } from "node:path";
    MIGRATE    must move to decideThreadAccess before FES_THREAD_AUDIENCES
               can be turned on (design doc, section 4.2)
    OWNER      owner only on purpose (queue, locks, usage, memory, search,
-              suggestions, folders, live bindings)
+              folders, live bindings)
    RESOURCE   a per-user resource that is not chat data (connectors, MCP
               servers, skills, memories, seats)
 
@@ -72,7 +72,6 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "userMemory.ts": { tag: "OWNER", compare: 1, threadUserId: 1 },
   "memoryIndex.ts": { tag: "OWNER", compare: 1, threadUserId: 1, threadsByUser: 1 },
   "historySearch.ts": { tag: "OWNER", compare: 1, threadUserId: 1 },
-  "suggestions/generate.ts": { tag: "OWNER", threadsByUser: 1 },
   "folders.ts": { tag: "OWNER", compare: 1 },
   "serviceRequests/requests.ts": { tag: "OWNER", threadUserId: 1 }, // links a request to the creator's own chat
 

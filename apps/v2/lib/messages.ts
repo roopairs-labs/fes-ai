@@ -181,6 +181,8 @@ export type ChatMessage = {
    *  (lib/locked/use-locked-thread.ts), never rendered as-is. */
   content: string;
   sealed?: boolean;
+  /** Copied from a chat another person shared. */
+  fromSharedChat?: boolean;
   createdAt: number;
   /** Last write to the row (server rows only). */
   updatedAt?: number;
