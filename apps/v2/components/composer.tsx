@@ -407,7 +407,10 @@ export function Composer({
   /* A locked chat's files never reach our storage — they're read here and
      handed straight to the model with the turn. */
   const attachments = useAttachments({ direct: isLocked });
-  const questionAttachments = useAttachments({ direct: isLocked });
+  const questionAttachments = useAttachments({
+    direct: isLocked,
+    owner: question?.key,
+  });
   const { isPaid, locked } = useModelAccess();
   const allModels = useComposerModels();
   /* A locked chat can only be served by a model that keeps nothing, and
@@ -524,7 +527,7 @@ export function Composer({
         mentions,
         draftAtDispatch,
       );
-      attachments.clear();
+      attachments.clear(files);
     } catch {
       /* The handler already surfaced the failure (toast); the draft and
          tray stay put for another go. */
@@ -568,7 +571,7 @@ export function Composer({
       draftAtDispatch,
     );
     onQuestionAnswered?.(answers);
-    questionAttachments.clear();
+    questionAttachments.clear(files);
   };
 
   /* Big-paste choice: past the threshold (and while the pref says to ask)

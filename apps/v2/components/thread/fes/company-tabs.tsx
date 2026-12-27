@@ -3,6 +3,7 @@ import type { FesToolOutput } from "@whirl/backend/convex/fes/schemas";
 
 import { BrandsTab } from "./company-tab-brands";
 import { CoverageTab, CredentialsTab, CompanyTab, OverviewTab } from "./company-tab-sections";
+import { isManufacturerListing } from "./fes-format";
 
 export type CompanyProfile = FesToolOutput<"get_company">;
 export type CompanyTabId = "overview" | "brands" | "coverage" | "credentials" | "company";
@@ -25,7 +26,7 @@ export const COMPANY_TABS: {
   {
     id: "credentials",
     label: "Credentials",
-    count: (p) => p.memberships.length + p.credentials.length,
+    count: (p) => p.memberships.length + p.brands.filter(isManufacturerListing).length + p.credentials.length,
     Body: CredentialsTab,
   },
   { id: "company", label: "Company", Body: CompanyTab },

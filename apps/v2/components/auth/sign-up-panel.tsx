@@ -16,6 +16,7 @@ import {
   describeError,
   Divider,
   ErrorNote,
+  failureOf,
   GoogleButton,
   ResendCode,
   StepTitle,
@@ -83,9 +84,12 @@ export function SignUpPanel({
     setBusy(true);
     captureEvent(ANALYTICS_EVENTS.signupStarted, { method: "email" });
 
-    const created = await signUp.password({ emailAddress: email, password, ...nameParts(name) });
-    if (created.error) {
-      setError(describeError(created.error));
+    /* Not signUp.password: that updates an attempt left at the code step, and
+       keeps whatever this one doesn't mention, like the last name. */
+    const created = await signUp.create({ emailAddress: email, password, ...nameParts(name) });
+    const refused = failureOf(created.error);
+    if (refused) {
+      setError(refused);
       setBusy(false);
       return;
     }
@@ -94,8 +98,9 @@ export function SignUpPanel({
       await finalize();
     } else {
       const { error } = await signUp.verifications.sendEmailCode();
-      if (error) {
-        setError(describeError(error));
+      const unsent = failureOf(error);
+      if (unsent) {
+        setError(unsent);
       } else {
         setStep("verify-email");
       }
@@ -110,8 +115,9 @@ export function SignUpPanel({
     setBusy(true);
 
     const { error } = await signUp.verifications.verifyEmailCode({ code });
-    if (error) {
-      setError(describeError(error));
+    const unverified = failureOf(error);
+    if (unverified) {
+      setError(unverified);
     } else if (signUp.status === "complete") {
       await finalize();
     } else {
@@ -124,8 +130,9 @@ export function SignUpPanel({
     if (!signUp || busy) return false;
     setError(null);
     const { error } = await signUp.verifications.sendEmailCode();
-    if (error) setError(describeError(error));
-    return !error;
+    const failure = failureOf(error);
+    setError(failure);
+    return !failure;
   };
 
   const handleGoogle = async () => {
@@ -186,7 +193,8 @@ export function SignUpPanel({
                 autoComplete="name"
                 label="Name"
                 value={name}
-                onChange={setName}
+                /* So a name of only spaces counts as empty. */
+                onChange={(value) => setName(value.trimStart())}
                 required
               />
             )}

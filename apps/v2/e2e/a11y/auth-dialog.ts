@@ -143,7 +143,7 @@ function standInForClerk({
 
   const { signUp } = Clerk.__internal_state.signUpSignal();
   Object.assign(signUp, {
-    password: ({ emailAddress }: { emailAddress: string }) =>
+    create: ({ emailAddress }: { emailAddress: string }) =>
       answer(emailAddress.startsWith("taken") ? new Refusal(refused.email) : null),
     verifications: { sendEmailCode: sendCode },
   });

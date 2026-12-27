@@ -86,9 +86,11 @@ export const QUEUE_SCAN_MAX_ROWS = 500;
 /**
  * Whether this build deletes files by reference at all: a lock or purge
  * (releaseThreadFiles) and the last released queue hold (releaseQueueHold).
- * False only in the prepared rollback build (fes/upload-lifecycle-rollback),
- * which keeps every tracking write. Raw reverts to older code are not a
- * supported rollback (convex-standard section 8).
+ * Always true on main. To stop these deletes in an incident, set
+ * FES_UPLOAD_REFERENCE_DELETES=off, which needs no deploy. The rollback build
+ * that set this to false (fes/upload-lifecycle-rollback) must not be deployed:
+ * Convex refuses it over main's data (convex-standard section 8, Upload
+ * fallback). Raw reverts to older code are not a supported rollback either.
  */
 export const REFERENCE_DELETES_IN_THIS_BUILD = true;
 

@@ -37,6 +37,13 @@ export function describeError(
   );
 }
 
+/** Why a Clerk call didn't go through, or null when it did. With no
+ *  connection Clerk reports no error at all, so the browser is asked too. */
+export function failureOf(error: Parameters<typeof describeError>[0]): string | null {
+  if (navigator.onLine === false) return "You're offline. Check your connection and try again.";
+  return error ? describeError(error) : null;
+}
+
 export function Spinner({ size = 16 }: { size?: number }) {
   return <IconLoader2 size={size} className="animate-spin" />;
 }
