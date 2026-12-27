@@ -1015,6 +1015,9 @@ export async function runAssistantTurn(
         ? withToolDeadlines(createFesTools({
             client: createFesClient(fesConfig),
             onPhase: async (write) => {
+              // A reply that has ended clears its own pending cards. A lookup
+              // that was cut short with it is not the directory's failure.
+              if (stopped) return;
               if ("duplicateOf" in write || "skipped" in write) {
                 await runMutation(internal.fes.phases.drop, {
                   ...attempt,
