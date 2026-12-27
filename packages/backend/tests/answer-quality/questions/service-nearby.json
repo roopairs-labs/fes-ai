@@ -1,0 +1,139 @@
+[
+  {
+    "id": "nearby-94539",
+    "ask": "Service Companies near 94539",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+    "reply": "picks",
+    "first": "united-service-technologies-inc",
+    "facts": ["3.4", "Listed by Jackson", "Coverage not confirmed"]
+  },
+  {
+    "id": "closest-94539",
+    "ask": "who's closest to me, 94539",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+    "reply": "picks",
+    "first": "united-service-technologies-inc"
+  },
+  {
+    "id": "within-25-94539",
+    "ask": "List every Service Company within 25 miles of 94539",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539", "radiusMiles": 25 } }],
+    "reply": "picks",
+    "first": "united-service-technologies-inc",
+    "facts": ["C & S Food Equipment Services"],
+    "long": true
+  },
+  {
+    "id": "within-10-94539",
+    "ask": "Anyone within 10 miles of 94539?",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539", "radiusMiles": 10 } }],
+    "reply": "picks",
+    "first": "united-service-technologies-inc"
+  },
+  {
+    "id": "five-with-distances-94539",
+    "ask": "The 5 closest repair companies to 94539, with distances",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539", "limit": 5 } }],
+    "reply": "picks",
+    "first": "united-service-technologies-inc",
+    "facts": ["3.4", "10.7", "12.8", "13.7", "14.5"],
+    "long": true
+  },
+  {
+    "id": "all-with-phones-94539",
+    "ask": "All the Service Companies near 94539 in a table with phone numbers please",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+    "reply": "picks",
+    "first": "united-service-technologies-inc",
+    "long": true
+  },
+  {
+    "id": "zip-plus-four",
+    "ask": "my zip is 94539-1234, who's around?",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+    "reply": "picks",
+    "first": "united-service-technologies-inc",
+    "why": "A ZIP+4. The tool takes five digits."
+  },
+  {
+    "id": "street-address-fremont",
+    "ask": "I'm at 48521 Warm Springs Blvd, Fremont. Who is near me?",
+    "type": "service_nearby",
+    "calls": [
+      {
+        "tool": "search_companies",
+        "args": { "type": "service-companies", "place": "48521 Warm Springs Blvd, Fremont, CA" }
+      }
+    ],
+    "reply": "picks",
+    "why": "A street address and no ZIP."
+  },
+  {
+    "id": "three-restaurants-sacramento",
+    "ask": "I manage 3 restaurants in Sacramento. Who should I have on speed dial?",
+    "type": "service_nearby",
+    "calls": [{ "tool": "search_companies", "args": { "type": "service-companies", "place": "Sacramento, CA" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "beverly-hills-90210",
+    "ask": "food equipment repair near 90210",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "90210" } }],
+    "reply": "picks"
+  },
+  {
+    "id": "boston-02108",
+    "ask": "Kitchen equipment repair near 02108",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "02108" } }],
+    "reply": "picks",
+    "why": "The ZIP starts with a zero."
+  },
+  {
+    "id": "utqiagvik-99723",
+    "ask": "Who can service my kitchen equipment in 99723?",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "99723" } }],
+    "reply": "gap",
+    "why": "Utqiagvik, Alaska. Nobody is near, and the reply has to say so instead of offering someone 700 miles away."
+  },
+  {
+    "id": "san-juan-00907",
+    "ask": "Restaurant equipment repair in San Juan 00907",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "00907", "place": "San Juan, PR" } }],
+    "reply": "picks",
+    "why": "Puerto Rico has US ZIPs."
+  },
+  {
+    "id": "guam-96910",
+    "ask": "Any Service Companies on Guam? ZIP 96910",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "96910" } }],
+    "reply": "gap",
+    "why": "Guam has US ZIPs too."
+  },
+  {
+    "id": "montana",
+    "ask": "Which Service Companies are in Montana?",
+    "type": "service_nearby",
+    "calls": [{ "tool": "search_companies", "args": { "type": "service-companies", "place": "Montana" } }],
+    "reply": "picks",
+    "why": "A whole state."
+  },
+  {
+    "id": "rural-59718",
+    "ask": "I'm out in 59718 and nobody ever wants to drive here. Who are my options?",
+    "type": "service_nearby",
+    "calls": [{ "tool": "nearby", "args": { "zip": "59718" } }],
+    "reply": "picks"
+  }
+]

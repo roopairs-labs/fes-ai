@@ -1,4 +1,5 @@
 import { query as publicQuery } from "./_generated/server";
+import { inviteEmailReady } from "./membership/invites";
 import { isSupermemoryConfigured } from "./supermemory";
 
 /* The optional services this deployment has configured, so the web app can
@@ -15,5 +16,6 @@ export const get = publicQuery({
     billing: Boolean(process.env.AUTUMN_SECRET_KEY),
     search: Boolean(process.env.EXA_API_KEY),
     memory: isSupermemoryConfigured(),
+    inviteEmail: inviteEmailReady(),
   }),
 });

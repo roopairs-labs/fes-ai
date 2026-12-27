@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import {
   isSettingsSection,
+  MODEL_KEY_HASH,
   settingsPath,
   type SettingsSection,
 } from "./settings-sections";
@@ -64,6 +65,11 @@ export function useView() {
     window.history.pushState(null, "", settingsPath(target));
   }, []);
 
+  /* Where every "add your key" prompt lands: the key card, already open. */
+  const openModelKey = useCallback(() => {
+    window.history.pushState(null, "", settingsPath("models") + MODEL_KEY_HASH);
+  }, []);
+
   const closeSettings = useCallback(() => {
     window.history.pushState(null, "", "/");
   }, []);
@@ -118,6 +124,7 @@ export function useView() {
     section,
     threadId,
     openSettings,
+    openModelKey,
     closeSettings,
     openIntegrations,
     openOrders,
