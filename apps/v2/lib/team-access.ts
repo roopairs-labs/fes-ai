@@ -8,6 +8,15 @@
 export type TeamRole = "owner" | "admin" | "member";
 export type AccessMode = "public" | "invite_only";
 
+/** An invite someone can take without its link. */
+export type OpenInvite = {
+  inviteId: string;
+  workspaceName: string;
+  inviterName: string | null;
+  role: TeamRole;
+  expiresAt: number;
+};
+
 export type AccessMe = {
   signedIn: boolean;
   mode: AccessMode;
@@ -19,9 +28,14 @@ export type AccessMe = {
     email: string;
   };
   pendingRequest: null | { status: string; createdAt: number };
+  /** Their confirmed address, or null until Clerk's webhook has confirmed one.
+   *  An older backend sends neither this nor the invites. */
+  email?: string | null;
+  /** Open invites to that address, last sent first. None for someone with a seat. */
+  invites?: OpenInvite[];
 };
 
-export type GateState = "loading" | "error" | "open" | "sign_in" | "request_access";
+export type GateState = "loading" | "error" | "open" | "sign_in" | "invited" | "request_access";
 
 /* Shell paths that stay reachable while the app is invite only. Everything
    outside the shell (/connect, /invite/<token>, /about, /pricing, sign-in
@@ -34,7 +48,8 @@ export function isGateExempt(pathname: string): boolean {
   return GATE_EXEMPT.test(pathname);
 }
 
-/** How long `me` may take before the gate says it couldn't check. */
+/** How long the gate waits for `me` before it says it couldn't check, and for
+ *  a new account's address before it shows the request form anyway. */
 export const ME_TIMEOUT_MS = 10_000;
 
 /** What the shell shows. Fails closed: nothing but a loading or retry
@@ -51,7 +66,12 @@ export function accessGate(
   if (me === undefined || authLoading) return failed || timedOut ? "error" : "loading";
   if (me.mode === "public") return "open";
   if (!me.signedIn) return "sign_in";
-  return me.member ? "open" : "request_access";
+  if (me.member) return "open";
+  if (me.invites?.length) return "invited";
+  /* For a moment after sign-up nobody has confirmed their address, so an invite
+     to it can't show yet and the server refuses a request for access. */
+  if (me.email === null && !timedOut) return "loading";
+  return "request_access";
 }
 
 /** The sign-up dialog's subtitle. Until the mode is known it reads as
@@ -89,14 +109,13 @@ export type TeamMemberRow = {
 };
 
 /** Roles the actor may give this member, or [] when the row is locked. Only
- *  owners and admins change roles, and only to admin or member (the backend's
- *  grantable roles; ownership isn't handed out from this table). Only an
- *  owner touches another owner, and nobody edits their own row here, so the
- *  last owner can't demote themself by accident. */
+ *  owners and admins change roles, and only an owner makes or touches another
+ *  owner. Nobody edits their own row here, so the last owner can't demote
+ *  themself by accident. */
 export function assignableRoles(actor: { userId: string; role: TeamRole }, target: TeamMemberRow): TeamRole[] {
   if (!isTeamAdmin(actor.role) || actor.userId === target.userId) return [];
   if (target.role === "owner" && actor.role !== "owner") return [];
-  return ["admin", "member"];
+  return actor.role === "owner" ? ["owner", "admin", "member"] : ["admin", "member"];
 }
 
 export function canRemoveMember(actor: { userId: string; role: TeamRole }, target: TeamMemberRow): boolean {
@@ -119,6 +138,15 @@ export function maskEmail(email: string): string {
   const local = email.slice(0, at);
   const shown = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
   return `${shown}***${email.slice(at)}`;
+}
+
+const AS_ROLE: Record<TeamRole, string> = { owner: "an owner", admin: "an admin", member: "a member" };
+
+/** Who asked and as what: "Dana Ortiz invited you to join as a member." */
+export function inviteLine(inviterName: string | null | undefined, role: TeamRole): string {
+  return inviterName
+    ? `${inviterName} invited you to join as ${AS_ROLE[role]}.`
+    : `You're invited to join as ${AS_ROLE[role]}.`;
 }
 
 export type InvitePreview = {

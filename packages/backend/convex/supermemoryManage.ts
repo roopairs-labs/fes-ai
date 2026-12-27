@@ -319,11 +319,24 @@ export async function listSupermemorySources({
   };
 }
 
-export async function deleteSupermemoryDocument(id: string) {
-  await supermemoryRequest({
-    path: `/v3/documents/${encodeURIComponent(id)}`,
+/** Remove one document from this user's memory. The id resolves only inside
+ *  their own container (a "namespace" in the v5 API). The call can answer 200
+ *  with nothing removed, so the count decides. */
+export async function deleteSupermemoryDocument({
+  containerTag,
+  id,
+}: {
+  containerTag: string;
+  id: string;
+}) {
+  const response = await supermemoryRequest<unknown>({
+    path: `/ns/${encodeURIComponent(containerTag)}/document`,
     method: "DELETE",
+    body: { ids: [id] },
   });
+  if (asCount(asRecord(response)?.count, 0) === 0) {
+    throw new Error("Supermemory removed no document");
+  }
 }
 
 /** Drop the user's whole container: every document and every memory. */

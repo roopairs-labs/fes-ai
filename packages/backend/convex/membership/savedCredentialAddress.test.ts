@@ -214,7 +214,7 @@ describe("testing a connector", () => {
     const result = await asBob(t).action(api.mcpServers.testConnection, { id, url: MCP_URL });
     expect(result).toMatchObject({
       ok: false,
-      error: "Connectors manage their own address and sign-in. Reconnect it from Settings > Connectors instead.",
+      error: "This app manages its own address and sign-in. Reconnect it from Integrations instead.",
     });
     expect(sent).toEqual([]);
   });
