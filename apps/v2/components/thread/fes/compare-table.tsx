@@ -16,7 +16,8 @@ import { mapViewFromCompare } from "./map/map-view";
 /* compare_companies as a table: one row per field, one column per company.
    What the directory doesn't know stays muted so real differences stand out.
    Scrolls sideways inside its card on a phone rather than squeezing four
-   columns. */
+   columns. The width grows with the columns, so a phone shows the edge of
+   the next one. */
 export function CompareTable({
   result,
   animate,
@@ -49,7 +50,10 @@ export function CompareTable({
         </div>
       )}
       <div className={cn(WELL, "w-full overflow-x-auto px-1 py-1")}>
-        <table className="w-full min-w-[32rem] border-collapse text-left text-[13px]/5">
+        <table
+          className="w-full border-collapse text-left text-[13px]/5"
+          style={{ minWidth: `${(width + 1) * 8}rem` }}
+        >
           <thead>
             <tr>
               <th className="w-32 px-3 py-2.5 font-normal text-muted-foreground" scope="col">
