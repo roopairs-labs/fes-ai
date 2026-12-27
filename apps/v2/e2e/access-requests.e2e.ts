@@ -24,7 +24,7 @@ const asDrawn = (element: Locator) =>
       .join("");
   });
 
-test("an address reads as it's written, next to a name in any alphabet", async ({ page, signIn, signInAsStaff }) => {
+test("an address reads as it's written, next to a name in any alphabet", async ({ page, signIn }) => {
   const { email } = await signIn({ seat: "none", firstName: "24dana", lastName: "Ortiz" });
   await page.goto("/");
   const form = page.getByRole("form", { name: "Request access" });
@@ -32,7 +32,7 @@ test("an address reads as it's written, next to a name in any alphabet", async (
   await form.getByRole("button", { name: "Request access" }).click();
   await expect(page.getByRole("heading", { name: "Request received" })).toBeVisible();
 
-  await signInAsStaff();
+  await signIn({ seat: "platform-admin" });
   await page.goto("/settings/access-requests");
   const card = page.locator(`[data-request="${email}"]`);
   await expect(card).toBeVisible();

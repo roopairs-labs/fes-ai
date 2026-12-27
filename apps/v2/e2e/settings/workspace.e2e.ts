@@ -77,12 +77,12 @@ test("Invite people in the account menu opens Members, for owners and admins", a
   await expect(page.getByRole("menuitem", { name: "Invite people" })).toHaveCount(0);
 });
 
-test("our own staff decide who gets in, under Access requests", async ({ page, signIn, signInAsStaff }) => {
+test("our own staff decide who gets in, under Access requests", async ({ page, signIn }) => {
   const asker = await signIn({ seat: "none", firstName: "Nia", lastName: "Bay" });
   const asAsker = await elsewhere(asker);
   await asAsker.mutation(api.membership.access.requestAccess, { name: "Nia Bay", company: "Bay Kitchens" });
 
-  await signInAsStaff();
+  await signIn({ seat: "platform-admin" });
   await page.goto("/settings");
   await group(page, "FES AI staff").filter({ hasText: "Access requests" }).click();
   const request = page.locator(`[data-request="${asker.email}"]`);

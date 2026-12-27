@@ -1,6 +1,6 @@
 "use client";
 
-import { formatChartValue, type ChartSpec } from "@/lib/chart-spec";
+import { formatChartValue, forX, type ChartSpec } from "@/lib/chart-spec";
 
 /* The hover readout, as a Recharts tooltip. It enhances the chart, it never
    gates it — every value here is also reachable through the table view (the
@@ -37,13 +37,13 @@ export function ChartTooltip({
           key: "x",
           label: spec.xLabel ?? "x",
           color: payload[0]?.color,
-          value: Number(payload[0]?.payload?.x ?? 0),
+          value: formatChartValue(Number(payload[0]?.payload?.x ?? 0), forX(spec)),
         },
         {
           key: "y",
           label: spec.yLabel ?? "y",
           color: payload[0]?.color,
-          value: Number(payload[0]?.payload?.y ?? 0),
+          value: formatChartValue(Number(payload[0]?.payload?.y ?? 0), spec),
         },
       ]
     : payload
@@ -52,7 +52,7 @@ export function ChartTooltip({
           key: `${entry.dataKey ?? index}`,
           label: String(entry.name ?? entry.dataKey ?? ""),
           color: entry.color,
-          value: Number(entry.value),
+          value: formatChartValue(Number(entry.value), spec),
         }));
 
   if (rows.length === 0) return null;
@@ -64,7 +64,7 @@ export function ChartTooltip({
   return (
     <div className="pointer-events-none rounded-xl bg-popover px-2.5 py-2 text-[12px]/4 shadow-[0_0_0_1px_var(--border)]">
       {title && (
-        <div className="mb-1 max-w-45 truncate font-medium">{title}</div>
+        <div className="mb-1 max-w-45 font-medium wrap-anywhere">{title}</div>
       )}
       <ul className="space-y-0.5">
         {rows.map((row) => (
@@ -74,12 +74,10 @@ export function ChartTooltip({
               className="size-1.5 shrink-0 rounded-full"
               style={{ backgroundColor: row.color }}
             />
-            <span className="max-w-28 truncate text-muted-foreground">
+            <span className="max-w-28 wrap-anywhere text-muted-foreground">
               {row.label}
             </span>
-            <span className="ml-auto shrink-0 tabular-nums">
-              {formatChartValue(row.value, spec)}
-            </span>
+            <span className="ml-auto shrink-0 tabular-nums">{row.value}</span>
           </li>
         ))}
       </ul>

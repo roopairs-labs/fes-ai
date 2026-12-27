@@ -12,6 +12,7 @@ import { showToast } from "@/lib/toasts";
 import { say } from "./failure-toasts";
 import { InviteLinkResult } from "./invite-form";
 import { AccessRequestsPanel } from "./team-parts";
+import { WorkspacesWithoutOwner } from "./workspaces-without-owner";
 
 /* Matches the server's per-page cap (membership/admin.ts). */
 const WORKSPACE_PAGE_SIZE = 50;
@@ -54,6 +55,7 @@ export function AccessRequestsSection() {
             </div>
           </section>
         )}
+        <WorkspacesWithoutOwner />
         <SectionErrorBoundary label="Access requests" variant="inline">
           <WaitingRequests onDecide={decide} />
         </SectionErrorBoundary>
