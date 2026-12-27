@@ -844,6 +844,8 @@ export const getStreamBody = queryGeneric({
     if (!message || message.userId !== userId) {
       throw new Error("Stream not found");
     }
+    // A sealed reply reads only from its row.
+    if (message.sealed) return { text: "", status: "done" as const };
 
     return await persistentTextStreaming.getStreamBody(
       ctx,
