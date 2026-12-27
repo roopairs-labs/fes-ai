@@ -16,6 +16,7 @@ import { ANALYTICS_EVENTS, captureEvent } from "../posthog";
 import { isSealed, open, seal } from "./crypto";
 import {
   keySessionOf,
+  readHeldKey,
   readKey,
   readPlaintext,
   rememberPlaintext,
@@ -55,7 +56,7 @@ export { snapshotLockedEdit, type LockedEditSnapshot, type LockedSnapshot };
        stream buffer (lib/locked/stream.ts), and gets merged onto its
        message row on the way past. */
 
-const UNREADABLE = "_Whirl cannot decrypt this message._";
+const UNREADABLE = "FES AI can't unlock this message.";
 
 /**
  * The thread's messages, opened. `undefined` until the first pass finishes,
@@ -487,8 +488,9 @@ export function useLockedMessageActions() {
       history,
       session,
     }: LockedSendArgs) => {
-      const key = readKey(threadId);
-      if (!key) throw new Error("This chat is locked. Unlock it first.");
+      const held = readHeldKey(threadId);
+      if (!held) throw new Error("This chat is locked. Unlock it first.");
+      const { key, lockId } = held;
       /* The server refuses the same (lockedInference.ts): the image caps,
          then the whole request, opened transcript and framing included, the
          way the server measures it. Checked here so nothing is sealed or
@@ -523,6 +525,7 @@ export function useLockedMessageActions() {
             thinking,
             // Ask for an attempt id: the seal and the stream are tied to it.
             attempts: true,
+            lockId,
           }),
       });
       // Its revision arrives with its rows in the next snapshot.
@@ -567,8 +570,9 @@ export function useLockedMessageActions() {
       /** The snapshot the Retry button was rendered from. */
       snapshot: LockedSnapshot,
     ) => {
-      const key = readKey(threadId);
-      if (!key) throw new Error("This chat is locked. Unlock it first.");
+      const held = readHeldKey(threadId);
+      if (!held) throw new Error("This chat is locked. Unlock it first.");
+      const { key, lockId } = held;
       if (snapshot.revision === undefined) throw new Error(LOCKED_HISTORY_LOADING);
       const history = snapshot.messages;
       // Everything up to (not including) the reply being regenerated.
@@ -597,6 +601,7 @@ export function useLockedMessageActions() {
         assistantId: message.id as Id<"messages">,
         attempts: true,
         transcriptRevision: snapshot.revision,
+        lockId,
       });
       await drive({
         threadId,
@@ -622,8 +627,9 @@ export function useLockedMessageActions() {
       /** What the tab rendered when the editor opened (snapshotLockedEdit). */
       opened?: LockedEditSnapshot,
     ) => {
-      const key = readKey(threadId);
-      if (!key) throw new Error("This chat is locked. Unlock it first.");
+      const held = readHeldKey(threadId);
+      if (!held) throw new Error("This chat is locked. Unlock it first.");
+      const { key, lockId } = held;
       const history = snapshot.messages;
       const index = history.findIndex((row) => row.id === messageId);
       const seen = opened ?? snapshotLockedEdit(snapshot, messageId);
@@ -661,6 +667,7 @@ export function useLockedMessageActions() {
         messageId: messageId as Id<"messages">,
         content: await seal(key, content),
         attempts: true,
+        lockId,
         transcriptRevision: seen.transcriptRevision,
         replyId: seen.replyId as Id<"messages"> | null,
         ...(seen.promptUpdatedAt !== undefined

@@ -267,14 +267,24 @@ function buildUserContextSection({
 export const DOCUMENT_CONTEXT_BUDGET = 48_000;
 
 /**
- * Names what the budget left out. The record of earlier replies has these ids
- * too, but shortening a chat drops that record. No tool only reads one: a
- * missed edit is what returns its text (textMatch.ts).
+ * Names what the budget left out, and the one it cut off. The record of earlier
+ * replies has these ids too, but shortening a chat drops that record. No tool
+ * only reads one: a missed edit is what returns its text (textMatch.ts).
  */
-function leftOutNote(labels: string[], editTool: "editDocument" | "editHtml") {
-  if (labels.length === 0) return "";
-  const lines = labels.map((label) => `- ${label}`).join("\n");
-  return `\n\n### Also in this chat, but not shown here because there was no room\n\nThese still exist. To read or change one, call \`${editTool}\` with its id: an edit whose \`find\` text isn't there changes nothing and returns the current text.\n${lines}`;
+function noRoomNotes(
+  leftOut: string[],
+  cutOff: string | undefined,
+  editTool: "editDocument" | "editHtml",
+) {
+  const how = `call \`${editTool}\` with its id: an edit whose \`find\` text isn't there changes nothing and returns the current text.`;
+  const lines = leftOut.map((label) => `- ${label}`).join("\n");
+  const names = lines
+    ? `\n\n### Also in this chat, but not shown here because there was no room\n\nThese still exist. To read or change one, ${how}\n${lines}`
+    : "";
+  const rest = cutOff
+    ? `\n\nOnly the start of ${cutOff} is shown here. To read or change the rest, ${how}`
+    : "";
+  return names + rest;
 }
 
 /** Marks a file copied from a shared chat. The messages that came with it carry
@@ -309,6 +319,7 @@ function buildDocumentSection(
   let budget = DOCUMENT_CONTEXT_BUDGET;
   const blocks: string[] = [];
   const leftOut: string[] = [];
+  let cutOff: string | undefined;
   for (const {
     id,
     title,
@@ -329,12 +340,13 @@ function buildDocumentSection(
       continue;
     }
     const truncated = content.length > budget;
+    if (truncated) cutOff = label;
     const body = truncated ? `${content.slice(0, budget)}\n…(truncated)…` : content;
     budget -= Math.min(content.length, budget);
     blocks.push(`### ${label}\n\n${body}`);
   }
 
-  return `${DOCUMENT_SYSTEM_INSTRUCTION}\n\nCurrent thread documents (use exact text for edits; share public links when asked):${copiedFilesRule(threadDocuments)}\n\n${blocks.join("\n\n")}${leftOutNote(leftOut, "editDocument")}`;
+  return `${DOCUMENT_SYSTEM_INSTRUCTION}\n\nCurrent thread documents (use exact text for edits; share public links when asked):${copiedFilesRule(threadDocuments)}\n\n${blocks.join("\n\n")}${noRoomNotes(leftOut, cutOff, "editDocument")}`;
 }
 
 // HTML artifacts can be large (embedded SVG, data URIs), so budget a bit more
@@ -367,6 +379,7 @@ function buildHtmlSection(
   let budget = HTML_CONTEXT_BUDGET;
   const blocks: string[] = [];
   const leftOut: string[] = [];
+  let cutOff: string | undefined;
   for (const {
     id,
     title,
@@ -391,6 +404,7 @@ function buildHtmlSection(
       continue;
     }
     const truncated = content.length > budget;
+    if (truncated) cutOff = label;
     const body = truncated
       ? `${content.slice(0, budget)}\n…(truncated)…`
       : content;
@@ -400,7 +414,7 @@ function buildHtmlSection(
     );
   }
 
-  return `${HTML_SYSTEM_INSTRUCTION}\n\nCurrent artifacts (use exact source for edits; share public links when asked):${copiedFilesRule(threadHtmlArtifacts)}\n\n${blocks.join("\n\n")}${leftOutNote(leftOut, "editHtml")}`;
+  return `${HTML_SYSTEM_INSTRUCTION}\n\nCurrent artifacts (use exact source for edits; share public links when asked):${copiedFilesRule(threadHtmlArtifacts)}\n\n${blocks.join("\n\n")}${noRoomNotes(leftOut, cutOff, "editHtml")}`;
 }
 
 function buildSupermemorySection(context: SupermemoryPromptContext) {
