@@ -12,6 +12,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { createLevelReader, SPEECH_PEAK_FLOOR } from "./audio-level";
+import { modelKeyErrorMessage } from "./model-key";
 
 /* Dictation, composer-side. This hook owns the whole lifecycle — permission,
    the mic stream, the recorder, the analyser the visualizer paints from, and
@@ -38,7 +39,9 @@ export type VoiceStatus =
   | "recording"
   | "processing"
   /** A failure worth reading, with the recording already thrown away. */
-  | "error";
+  | "error"
+  /** The same, over the OpenRouter key: the way out is in Settings. */
+  | "key";
 
 /* Long enough for a rambling thought, short enough that a mic left open by
    accident can't bill a novel. Recording stops itself here. */
@@ -149,7 +152,7 @@ function errorMessage(error: unknown, fallback: string) {
 
 export type VoiceInput = {
   status: VoiceStatus;
-  /** Set while `status` is "error" or "denied". */
+  /** Set while `status` is "error", "key" or "denied". */
   error: string | null;
   /** Milliseconds recorded so far, for the timer next to the waveform. */
   elapsedMs: number;
@@ -270,10 +273,12 @@ export function useVoiceInput({
         setError(null);
       } catch (caught) {
         if (!liveRef.current) return;
+        const keyMessage = modelKeyErrorMessage(caught);
         setError(
-          errorMessage(caught, "Voice input couldn't transcribe that. Try again?"),
+          keyMessage ??
+            errorMessage(caught, "Voice input couldn't transcribe that. Try again?"),
         );
-        setStatus("error");
+        setStatus(keyMessage ? "key" : "error");
       }
     },
     [onTranscript, transcribe, uploadUrl],

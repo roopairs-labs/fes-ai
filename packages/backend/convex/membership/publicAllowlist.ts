@@ -28,7 +28,7 @@ export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
   "connectors/http:composioWebhook": "Composio webhook, verified by its signature.",
   "connectors/http:composioCallback": "OAuth redirect back from Composio; bound to state from a guarded start action.",
   "mcpOAuthFlow:mcpOAuthCallback": "OAuth redirect back from an MCP server; bound to state from a guarded start action, stores nothing, and sends the browser on to the signed-in page that finishes it.",
-  "integrationScan:integrationScanCallback": "OAuth redirect for a tool scan; bound to state from a guarded start action.",
+  "integrationScan:integrationScanCallback": "OAuth redirect for a tool scan; bound to state from a guarded start action, stores no token, and sends the browser on to the signed-in page that finishes it.",
   "deployment:vercelDeployHook": "Vercel deploy webhook, verified by its secret.",
 
   // The membership flow itself: reachable before someone is a member.
@@ -43,9 +43,6 @@ export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
    says where. */
 export const GATED_IN_IMPLEMENTATION: Readonly<Record<string, string>> = {
   "autumn:createCustomer": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
-  "autumn:attach": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
-  "autumn:checkout": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
-  "autumn:cancel": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
   "autumn:billingPortal": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
   "autumn:listProducts": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
 };

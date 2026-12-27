@@ -5,10 +5,9 @@
 export const SETTINGS_SECTIONS = [
   "general",
   "personalization",
+  "skills",
   "memory",
   "models",
-  "connectors",
-  "integrations",
   "account",
   "billing",
   "usage",
@@ -27,10 +26,9 @@ export function isSettingsSection(value: string): value is SettingsSection {
 export const SECTION_TITLES: Record<SettingsSection, string> = {
   general: "Settings",
   personalization: "Personalization settings",
+  skills: "Skills",
   memory: "Memory settings",
   models: "Model settings",
-  connectors: "Connector settings",
-  integrations: "Integration settings",
   account: "Account settings",
   billing: "Billing settings",
   usage: "Usage",

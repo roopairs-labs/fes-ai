@@ -59,7 +59,7 @@ const RECONNECT_MESSAGE =
 // A connector's URL is the session Composio minted and its key is attached at
 // call time; neither is the user's to edit or test here.
 const CONNECTOR_MESSAGE =
-  "Connectors manage their own address and sign-in. Reconnect it from Settings > Connectors instead.";
+  "This app manages its own address and sign-in. Reconnect it from Integrations instead.";
 
 /** A header as the client sends it: a value of `undefined` means "keep the
  * existing one" (used when editing without re-typing a masked secret). */

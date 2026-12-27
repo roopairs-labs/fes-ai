@@ -22,7 +22,7 @@ import {
 } from "./member-access-model";
 import { MemberAccessPanel } from "./member-access-panel";
 import { pendingSave, runSave, watchSave } from "./member-access-saves";
-import { MembersTable } from "./team-parts";
+import { MembersList } from "./members-list";
 
 /* What per-member Access promises: only a seated owner or admin sees it,
    only on another ordinary member; the dialog never shows a switch for an
@@ -77,7 +77,7 @@ describe("the members table mount", () => {
         <WorkspaceModulesContext.Provider value={subject ? workspaceModuleState(subject, "ws_1", {
           workspaceId: "ws_1", userId: subject, role: actor.role, orders: true, requests: true,
         }) : { kind: "ineligible" }}>
-          <MembersTable members={members} actor={actor} onSetRole={noop} onRemove={noop} />
+          <MembersList members={members} actor={actor} onSetRole={noop} onRemove={noop} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
     );
