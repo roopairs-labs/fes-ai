@@ -89,7 +89,7 @@ const EVENT_TOASTS: Record<OrderEvent, string> = {
 const ACTION_FALLBACK = "Couldn't update that order. Try again.";
 const SENT = "Sent for approval.";
 /* For someone who has moved on since, so it stays up longer than most. */
-const NOT_SENT = "Your purchase request wasn't sent. New purchase request still has your details.";
+const NOT_SENT = "Your purchase request wasn't sent. Open New purchase request to try again.";
 const NOT_SENT_MS = 10_000;
 
 type OrderTarget = { workspaceId: Id<"workspaces">; expectedActorUserId: string; id: Id<"purchaseOrders"> };

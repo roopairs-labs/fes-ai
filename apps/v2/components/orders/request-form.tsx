@@ -87,11 +87,12 @@ export function RequestForm({
     setWaiting(false);
     setSaving(false);
   }, []);
-  /* The note pushes the buttons down, which can be out of sight on a phone. */
+  /* What became of the send stands above the buttons and pushes them down. On
+     a phone that's out of sight, also when the form opens with it. */
   const footer = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (waiting) footer.current?.scrollIntoView({ block: "nearest" });
-  }, [waiting]);
+    if (waiting || failure) footer.current?.scrollIntoView({ block: "nearest" });
+  }, [waiting, failure]);
 
   /* A reopened send stays locked until it settles. Success closes the form;
      a failure filed nothing, so the fields open up again. */
@@ -240,13 +241,12 @@ export function RequestForm({
 
       <ManualCheckoutNote />
 
-      {failure && (
-        <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
-          {failure}
-        </p>
-      )}
-
       <div ref={footer} className="scroll-mb-4">
+        {failure && (
+          <p role="alert" className="mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
+            {failure}
+          </p>
+        )}
         <div role="status">
           {waiting && (
             <p className="mb-4 rounded-lg bg-well px-3 py-2 text-[12.5px]/5 text-muted-foreground shadow-[inset_0_0_0_1px_var(--well-outline)]">
@@ -255,7 +255,7 @@ export function RequestForm({
             </p>
           )}
         </div>
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {waiting && onStartAnother && (
             <Button type="button" variant="outline" size="sm" className={`mr-auto ${TOUCH_BUTTON}`} onClick={onStartAnother}>
               Start another request
