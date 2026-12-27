@@ -395,7 +395,7 @@ export function IntegrationInstallModal({
       {step === "done" && (
         <SuccessStep
           title={`${listing.name} is in!`}
-          body="FES AI can now use its tools in any chat. Manage it anytime from the Installed tab."
+          body="FES AI can now use its tools in any chat. You can pause or disconnect it any time in Integrations."
           onDone={onClose}
         />
       )}

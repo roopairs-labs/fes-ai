@@ -46,3 +46,11 @@ export function useModelKey() {
     removeKey: () => remove(PROVIDER),
   };
 }
+
+/** The server's words when a call failed over the OpenRouter key
+ *  (convex/modelKeys/resolve.ts), or null for any other error. The way out is
+ *  Settings > Models: trying again only fails again. */
+export function modelKeyErrorMessage(error: unknown): string | null {
+  const data = (error as { data?: { code?: unknown; message?: unknown } } | null)?.data;
+  return data?.code === "MODEL_KEY" && typeof data.message === "string" ? data.message : null;
+}

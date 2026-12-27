@@ -76,6 +76,7 @@ export const SETTINGS: Record<string, string> = {
   FES_THREAD_AUDIENCES: "on",
   FES_PLATFORM_ADMIN_USER_IDS: platformAdmin.userId,
   FES_OWNER_EMAILS: platformAdmin.email,
+  OPENROUTER_API_KEY: "placeholder-not-a-key",
   SITE_URL: "https://fes.test",
   FES_INVITE_EMAIL: "on",
   RESEND_API_KEY: "made-up",
@@ -199,7 +200,7 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
   // A chat belongs to whoever wrote it, so theirs went with them.
   for (const { side } of left) acmeIds.delete(side.thread);
 
-  const { beta, leftBehind, seats, platform, secondStay } = await t.run(async (ctx) => {
+  const { beta, leftBehind, seats, platform, secondStays } = await t.run(async (ctx) => {
     const platform = await ctx.db.insert("workspaces", {
       name: "Roopairs", ownerUserId: platformAdmin.userId, createdAt: NOW, kind: "platform",
     });
@@ -215,11 +216,15 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
     const memberSeat = await seat(ctx, side.workspaceId, LEFT_BETA, "admin", "removed");
     await mirrorEmail(ctx, LEFT_BETA);
     const leftBehind = await fill(ctx, { ...side, tag: "beta-former-admin", me: LEFT_BETA, member: LEFT_BETA, memberSeat });
-    // One of them went back to Acme for a while, so their newest seat is not the one they hold.
-    const secondStay = await seat(ctx, acme.side.workspaceId, LEFT_ACME[1].caller, "admin", "removed");
-    return { beta, leftBehind, seats, platform, secondStay };
+    // Both went back to Acme for a while, under another name, so their newest seat is not the one they hold.
+    const secondStays: Id<"memberships">[] = [];
+    for (const { caller } of LEFT_ACME) {
+      const again = { ...caller, name: `${caller.name} back at Acme` };
+      secondStays.push(await seat(ctx, acme.side.workspaceId, again, "admin", "removed"));
+    }
+    return { beta, leftBehind, seats, platform, secondStays };
   });
-  acmeIds.add(secondStay);
+  for (const id of secondStays) acmeIds.add(id);
 
   return {
     t,

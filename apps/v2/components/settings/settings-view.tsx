@@ -10,24 +10,22 @@ import { settingsPath } from "@/lib/settings-sections";
 import { useView } from "@/lib/view";
 import { AccountSection } from "./account-section";
 import { BillingSection } from "./billing-section";
-import { ConnectorsSection } from "./connectors/connectors-section";
 import { ExtraUsageSection } from "./extra-usage/extra-usage-section";
 import { GeneralSection } from "./general-section";
-import { IntegrationsSection } from "./integrations/integrations-section";
 import { MemorySection } from "./memory/memory-section";
 import { ModelsSection } from "./models-section";
 import { PersonalizationSection } from "./personalization-section";
 import { SectionStrip } from "./section-strip";
+import { SkillsSection } from "./skills/skills-section";
 import { UsageSection } from "./usage/usage-section";
 import { SectionErrorBoundary } from "../errors/section-error-boundary";
 
 const SECTION_VIEWS = {
   general: GeneralSection,
   personalization: PersonalizationSection,
+  skills: SkillsSection,
   memory: MemorySection,
   models: ModelsSection,
-  connectors: ConnectorsSection,
-  integrations: IntegrationsSection,
   account: AccountSection,
   billing: BillingSection,
   usage: UsageSection,

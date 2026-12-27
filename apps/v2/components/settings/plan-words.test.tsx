@@ -64,6 +64,7 @@ const ON_FREE: FreeTierStatus = {
   active: true,
   modelKey: "Fast",
   slug: "openai/gpt-5.4-nano",
+  members: 1,
   dailyLimit: 30,
   used: 3,
   remaining: 27,
@@ -101,12 +102,26 @@ describe("billing off", () => {
     expect(usage).not.toMatch(/unlimited|plan\b|included|cost|1 message/i);
   });
 
+  test("Usage in a team says who shares the count and where it comes from", () => {
+    status = { ...ON_FREE, members: 3, dailyLimit: 90, used: 35, remaining: 55 };
+    const usage = words(<UsageSection />);
+    expect(usage).toContain("Free messages 55 of 90 left Shared by 3 people, resets at 4:00 PM");
+    expect(usage).toContain("Each person on your team adds 30 a day.");
+  });
+
   test("Usage on someone's own key says there is no daily limit", () => {
     status = { active: false };
     const usage = words(<UsageSection />);
     expect(usage).toContain("Your own OpenRouter key");
     expect(usage).toContain("no daily limit from FES AI");
     expect(usage).not.toMatch(/unlimited|free messages/i);
+  });
+
+  test("Usage with free messages turned off points to your own key", () => {
+    status = { ...ON_FREE, dailyLimit: 0, used: 0, remaining: 0 };
+    const usage = words(<UsageSection />);
+    expect(usage).toContain("Replies run on the key you add in Settings > Models.");
+    expect(usage).not.toMatch(/0 of 0|free messages/i);
   });
 
   test("Usage says so when the count can't be read", () => {

@@ -4,10 +4,8 @@
 
    Role checks read this table, so changing a value here changes what people
    can do. permissions.test.ts tries every cell through the public functions,
-   so the table can't say one thing while the server does another. Two places
-   still name roles themselves: membership/invites.ts, which the test holds to
-   the team rows below, and Orders (procurement/policy.ts), which has no rows
-   here yet.
+   so the table can't say one thing while the server does another. Orders
+   (procurement/policy.ts) still names roles itself and has no rows here yet.
 
    Whether a member may use Orders or Requests at all is a separate switch
    (workspaceModules.ts). Plain data, so the web app can import it too. */
@@ -35,6 +33,7 @@ export const PERMISSIONS = {
     invite: "admin",
     changeRole: "admin",
     remove: "admin",
+    renameWorkspace: "admin",
     /** Invite, promote, demote or remove an owner. */
     manageOwners: "owner",
     /** Turn Orders or Requests on or off for a member. */
