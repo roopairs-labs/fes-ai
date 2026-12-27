@@ -9,6 +9,7 @@ import {
 import { components, internal } from "./_generated/api";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
+import { isCurrentAttempt } from "./inference/replyAttempt";
 import { isApproved } from "./integrationListing";
 import { drainQueuedMessages } from "./messageQueue";
 import {
@@ -30,6 +31,7 @@ import {
 import {
   attachmentValidator,
   integrationMentionValidator,
+  type MessagePhase,
   questionAnswerValidator,
   sendOptionsValidator,
   skillMentionValidator,
@@ -1097,24 +1099,35 @@ export const answerQuestionPhase = mutationGeneric({
   },
 });
 
+const isUnpaintedPicture = (phase: MessagePhase) =>
+  phase.kind === "image" && phase.pending === true;
+
 /**
  * Stop a running reply: the one thing a client writes to an assistant row.
  * Every web bundle since the fork sends exactly {threadId, messageId,
- * content, status: "stopped"} (stopAssistant in apps/v2/lib/messages.ts);
- * the retired legacy app sent the same without content. Phases (image
- * phases name stored files) and every other status are server-owned, so the
+ * content, status: "stopped"} (stopAssistant in apps/v2/lib/messages.ts),
+ * and streamId since Stop began naming the run it was pressed on; the
+ * retired legacy app sent the same without content. Phases (image phases
+ * name stored files) and every other status are server-owned, so the
  * validator refuses them outright rather than accepting and filtering.
+ *
+ * This write is the end of the reply. The turn behind it runs on for a
+ * moment, and everything it still tries to save is refused
+ * (inference/replyAttempt.ts).
  */
 export const updateAssistantMessage = mutationGeneric({
   args: {
     threadId: v.id("threads"),
     messageId: v.id("messages"),
-    /** The text the tab had painted when Stop was pressed. */
+    /** The run Stop was pressed on. */
+    streamId: v.optional(v.string()),
+    /** The text the tab had painted when Stop was pressed. Left out by a tab
+     *  that hadn't loaded the reply yet. */
     content: v.optional(v.string()),
     status: v.literal("stopped"),
   },
   handler: async (ctx, args) => {
-    const { threadId, messageId, content, status } = args;
+    const { threadId, messageId, streamId, status } = args;
     const now = Date.now();
 
     // A locked reply is written only through lockedThreads.ts (sealed, and
@@ -1130,15 +1143,36 @@ export const updateAssistantMessage = mutationGeneric({
     if (!(message.status && LIVE_ASSISTANT_STATUSES.has(message.status))) {
       return null;
     }
+    // Another tab has pressed Try again since: this Stop, and the text that
+    // came with it, belong to the run before.
+    if (!isCurrentAttempt(message, streamId)) return null;
+
+    let { content } = args;
     if (content !== undefined && messageByteLength(content) > MAX_MESSAGE_BYTES) {
       throw new ConvexError("This reply is too long to save. Reload FES AI to see it.");
+    }
+    // A tab that hadn't loaded the reply can't say what had been shown, and
+    // neither can one from before Stop named its run (it may have been
+    // retyping the reply from the top). Keep everything streamed so far.
+    if (message.streamId && (content === undefined || streamId === undefined)) {
+      const streamed = await persistentTextStreaming.getStreamBody(ctx, message.streamId as StreamId);
+      if (streamed.text.length > (content ?? "").length) content = streamed.text;
     }
 
     await ctx.db.patch(messageId, {
       status,
       updatedAt: now,
       ...(content !== undefined ? { content } : {}),
+      // The turn settles its own cards as it winds down. A picture is painted
+      // by a job that outlives the turn, so its empty card comes off here.
+      ...(message.phases?.some(isUnpaintedPicture)
+        ? { phases: message.phases.filter((phase: MessagePhase) => !isUnpaintedPicture(phase)) }
+        : {}),
     });
+    // An approved action this run hadn't started yet doesn't run.
+    if (message.streamId) {
+      await voidUnusedContinuation(ctx, threadId, { streamId: message.streamId });
+    }
     await ctx.db.patch(threadId, {
       updatedAt: now,
     });

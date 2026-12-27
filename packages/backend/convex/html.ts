@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import { internalMutation, type MutationCtx } from "./_generated/server";
+import { assertOpenAttempt, attemptStreamId } from "./inference/replyAttempt";
 import {
   applyFindReplaceEdits,
   findReplaceEditValidator,
@@ -135,6 +136,7 @@ export const createStreamingHtml = internalMutation({
     kind: v.union(v.literal("inline"), v.literal("full")),
     runtime: v.optional(v.union(v.literal("html"), v.literal("react"))),
     createdByMessageId: v.optional(v.id("messages")),
+    streamId: attemptStreamId,
   },
   handler: async (ctx, args) => {
     // Streamed straight off the model, outside any tool call: the seat is
@@ -147,6 +149,7 @@ export const createStreamingHtml = internalMutation({
       if (!message || message.threadId !== args.threadId) {
         throw new ConvexError("Assistant message not found");
       }
+      assertOpenAttempt(message, args.streamId);
     }
     // Incognito chats get no share token: nothing in them opens by link.
     const incognito = parent.incognito === true;

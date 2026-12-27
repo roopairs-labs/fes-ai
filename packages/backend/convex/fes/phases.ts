@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { internalMutation } from "../_generated/server";
+import { attemptStreamId, isCurrentAttempt, isOpenAttempt } from "../inference/replyAttempt";
 import { FES_PHASE_KINDS } from "./kinds";
 
 /* Fill the pending FES phase the stream opened on tool-input-start for this
@@ -11,6 +12,7 @@ import { FES_PHASE_KINDS } from "./kinds";
 export const finalize = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     toolCallId: v.string(),
     kind: v.union(...FES_PHASE_KINDS.map((kind) => v.literal(kind))),
     fes: v.optional(v.any()),
@@ -20,10 +22,11 @@ export const finalize = internalMutation({
   },
   handler: async (
     ctx,
-    { assistantId, toolCallId, kind, fes, error, contentOffset },
+    { assistantId, streamId, toolCallId, kind, fes, error, contentOffset },
   ) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) throw new Error("Assistant message not found");
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     const payload = {
@@ -58,10 +61,11 @@ export const finalize = internalMutation({
 /* A repeated lookup reuses the first call's cards; take away the pending
    card its own tool-input-start opened so only one result group shows. */
 export const drop = internalMutation({
-  args: { assistantId: v.id("messages"), toolCallId: v.string() },
-  handler: async (ctx, { assistantId, toolCallId }) => {
+  args: { assistantId: v.id("messages"), streamId: attemptStreamId, toolCallId: v.string() },
+  handler: async (ctx, { assistantId, streamId, toolCallId }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) throw new Error("Assistant message not found");
+    if (!isCurrentAttempt(assistant, streamId)) return;
     const phases = assistant.phases ?? [];
     const kept = phases.filter(
       (phase) =>

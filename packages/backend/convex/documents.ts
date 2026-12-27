@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import { internalMutation, type MutationCtx } from "./_generated/server";
+import { assertOpenAttempt, attemptStreamId } from "./inference/replyAttempt";
 import {
   applyFindReplaceEdits,
   findReplaceEditValidator,
@@ -171,6 +172,7 @@ export const openStreamingDocument = internalMutation({
     threadId: v.id("threads"),
     userId: v.string(),
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     format: v.union(v.literal("markdown"), v.literal("code")),
     contentOffset: v.optional(v.number()),
   },
@@ -184,6 +186,7 @@ export const openStreamingDocument = internalMutation({
     if (!assistant || assistant.threadId !== args.threadId) {
       throw new Error("Assistant message not found");
     }
+    assertOpenAttempt(assistant, args.streamId);
 
     // Incognito chats get no share token: nothing in them opens by link.
     const incognito = parent.incognito === true;

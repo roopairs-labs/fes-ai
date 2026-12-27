@@ -13,6 +13,7 @@ import {
   PLAIN_CHAT_APPROVAL_KEY,
   PLAIN_CHAT_APPROVER_NAME,
 } from "./agentKit/policy";
+import { assertOpenAttempt, attemptStreamId } from "./inference/replyAttempt";
 import type { MessagePhase } from "./validators";
 import { resolveAgentBinding, resolveAgentForUser } from "./agents";
 import { drainQueuedMessages } from "./messageQueue";
@@ -156,6 +157,7 @@ export const requestApproval = internalMutation({
     userId: v.string(),
     threadId: v.id("threads"),
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     agentKey: v.string(),
     serverId: v.id("mcpServers"),
     serverRevision: v.string(),
@@ -194,6 +196,7 @@ export const requestApproval = internalMutation({
     ) {
       throw new Error("Assistant message not found");
     }
+    assertOpenAttempt(assistant, args.streamId);
     const canonical = canonicalArguments(args.arguments);
     if (canonical === null) throw new ConvexError("Those arguments aren't valid JSON.");
     if (canonical.length > MAX_GATED_ARGUMENTS_CHARS) {
