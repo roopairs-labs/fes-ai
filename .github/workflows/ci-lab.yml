@@ -1,4 +1,4 @@
-name: CI
+name: CI lab (temporary, never merged)
 
 # The org only allows actions from this repo and SHA-pinned ones from an
 # allow-list (actions/checkout, actions/cache, astral-sh/setup-uv). Bun and
@@ -6,14 +6,13 @@ name: CI
 # through marketplace actions.
 
 on:
-  pull_request:
   push:
     branches:
-      - main
+      - fes/cloud/ci-lab
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
