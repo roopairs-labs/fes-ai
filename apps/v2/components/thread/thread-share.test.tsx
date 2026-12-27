@@ -4,11 +4,13 @@ import { getFunctionName } from "convex/server";
 import { renderToStaticMarkup } from "react-dom/server";
 
 /* Stop sharing may only say the link is off once the server has turned it
-   off. The control runs for real. The Convex hooks, the confirm dialog and the
-   toasts are stood in for, and only while this file's tests run. */
+   off. The control runs for real. The Convex hooks, the menu's popup, the
+   confirm dialog and the toasts are stood in for, and only while this file's
+   tests run. */
 
 const threadId = "j57sharedchat000000000000000000a";
 let active = true;
+let menu = "";
 let toasts: string[] = [];
 let aheadOfTheServer: string[] = [];
 let confirmStop: () => unknown;
@@ -39,6 +41,13 @@ mock.module("convex/react", () => ({
   },
 }));
 
+const popover = { ...(await import("@/components/ui/popover")) };
+mock.module("@/components/ui/popover", () => ({
+  ...popover,
+  PopoverContent: (props: Parameters<typeof popover.PopoverContent>[0]) =>
+    active ? <div>{props.children}</div> : popover.PopoverContent(props),
+}));
+
 const { ConfirmDialog } = await import("@/components/confirm-dialog");
 mock.module("@/components/confirm-dialog", () => ({
   ConfirmDialog: (props: Parameters<typeof ConfirmDialog>[0]) => {
@@ -62,7 +71,7 @@ const { ThreadShare } = await import("./thread-share");
 beforeEach(() => {
   toasts = [];
   aheadOfTheServer = [];
-  renderToStaticMarkup(<ThreadShare threadId={threadId} />);
+  menu = renderToStaticMarkup(<ThreadShare threadId={threadId} />);
 });
 afterAll(() => {
   active = false;
@@ -84,4 +93,10 @@ test("a failure says only that the link still works", async () => {
   answer.refused();
   await stopping;
   expect(toasts).toEqual(["Couldn't stop sharing. The link still works."]);
+});
+
+test("Transcript opens the chat as plain text, in a new tab", () => {
+  const link = menu.match(/<a [^>]*>(?=Transcript)/)?.[0];
+  expect(link).toContain('href="/share/share1/raw"');
+  expect(link).toContain('target="_blank"');
 });

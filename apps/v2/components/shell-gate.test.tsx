@@ -21,6 +21,7 @@ const realClerk = await import("@clerk/nextjs");
 mock.module("convex/react", () => ({
   ...realConvexReact,
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+  useConvexConnectionState: () => ({ isWebSocketConnected: true, hasEverConnected: true, connectionCount: 1 }),
   useConvex: () => ({}),
   useMutation: () => async () => undefined,
   useQuery: (query: unknown, args: unknown = {}) => {

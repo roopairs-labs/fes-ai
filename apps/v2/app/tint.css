@@ -1,5 +1,5 @@
 /* Canvas tint: the user's own background color, picked in Settings →
-   Personalization. The chosen color washes the sidebar rail and gently
+   Preferences. The chosen color washes the sidebar rail and gently
    tints the surface family, riding <html data-tinted> plus inline
    --tint-* custom properties (set pre-paint by the root layout script,
    switched by lib/tint.ts).

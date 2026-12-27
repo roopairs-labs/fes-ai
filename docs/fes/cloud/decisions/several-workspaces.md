@@ -1,14 +1,14 @@
 # Can one person be in several workspaces?
 
-**For David to decide: one question, with a pick.** Nothing here is built. Until you answer, each person stays in one workspace at a time.
+**For David to decide: one question, with a pick.** Only the first step is built: someone who is alone in their workspace can leave it. Until you answer, each person stays in one workspace at a time.
 
-**Pick: yes, the way Slack, Linear and Notion do it.** People sign in once and switch between their workspaces from a menu. This has to wait until each chat belongs to a workspace. One small part can go first: letting someone who is alone in their workspace leave it.
+**Pick: yes, the way Slack, Linear and Notion do it.** People sign in once and switch between their workspaces from a menu. This has to wait until each chat belongs to a workspace.
 
 | Option | For | Against |
 |---|---|---|
 | **Several, once chats belong to a workspace** (pick) | It works the way people know. Someone who works with two companies signs in once | The most work, and it waits for question 1 in [leaving-and-deletion.md](leaving-and-deletion.md) |
 | Several, before that | Sooner | The same chats show in every workspace, and a service request made from a chat goes to whichever company is open |
-| One at a time, for good | Only the small part to build | Working with two companies takes two email addresses and two accounts |
+| One at a time, for good | Nothing more to build | Working with two companies takes two email addresses and two accounts |
 
 ## What people expect
 
@@ -19,13 +19,13 @@
 
 ## What one at a time gets in the way of
 
-- **Someone alone in their workspace can't join another team.** The invite tells them to leave their own workspace first. The Team page doesn't let them, because there is nobody to hand it to.
+- **Someone alone in their workspace has to give it up to join a team.** They can leave it, but then nobody can open it until our staff let them back in.
 - **Everyone else has to leave one team to join another.** They lose its orders and requests, and need a new invite to come back.
 - **Our staff can't get around it.** Approving someone into a second workspace is refused too.
 
 ## What it takes
 
-1. **Let someone who is alone leave, after a warning.** This erases nothing, so it doesn't wait for your answer. It is next to be built.
+1. **Let someone who is alone leave, after a warning.** Done. It erases nothing, so it didn't wait for your answer.
 2. **Give each chat a workspace.** Orders and service requests already have one. Chats wait for question 1, and for the notice that admins can read workspace chats (`docs/fes/workspaces-sharing-onboarding.md`, section 6).
 3. **Put the open workspace in the page address,** as Slack and Linear do, and name it in every call to the server. The server checks the person's seat in that workspace each time, so two tabs can show two companies. 34 server functions work on "your workspace", and 16 of them already take its id. The server doesn't store a current workspace.
 4. **Add the menu, and let people accept a second invite.**

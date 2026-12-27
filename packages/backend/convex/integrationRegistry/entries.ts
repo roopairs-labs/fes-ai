@@ -224,6 +224,27 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     status: "coming-soon",
   },
   {
+    id: "corrigo",
+    name: "Corrigo",
+    description: "Work orders, assets and locations.",
+    category: "CMMS and facility",
+    logo: { file: "corrigo.png" },
+    source: { from: "ours", why: "Corrigo has no MCP server and isn't in Composio." },
+    status: "coming-soon",
+  },
+  {
+    id: "roopairs",
+    name: "Roopairs",
+    description: "Look up jobs, clients, estimates and invoices.",
+    category: "Field service",
+    logo: { file: "roopairs.svg" },
+    source: {
+      from: "vendor",
+      why: "Roopairs runs its own MCP server, but nobody has signed in to it from FES AI yet.",
+    },
+    status: "coming-soon",
+  },
+  {
     id: "square",
     name: "Square",
     description: "Look up locations, orders, payments and items.",

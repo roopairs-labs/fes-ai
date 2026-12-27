@@ -27,6 +27,15 @@ mock.module("@/lib/custom-skills", () => ({
   useCustomSkills: () => (active ? { skills: [] } : custom.useCustomSkills()),
 }));
 
+const features = { ...(await import("@/lib/deployment-features")) };
+mock.module("@/lib/deployment-features", () => ({
+  ...features,
+  useDeploymentFeatures: () =>
+    active
+      ? { billing: false, search: false, memory: false, inviteEmail: false }
+      : features.useDeploymentFeatures(),
+}));
+
 const { AgentForm, EMPTY_AGENT } = await import("./agent-form");
 
 beforeAll(() => {
