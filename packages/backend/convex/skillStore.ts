@@ -11,7 +11,7 @@ import {
 } from "./_generated/server";
 import { findRuntimeCustomSkill } from "./customSkills";
 import { isPaidCustomer } from "./inference/billing";
-import { action, mutation, query } from "./membership/guard";
+import { action, assertStillAllowed, mutation, query } from "./membership/guard";
 
 // The user-facing side of the store's Skills tab: browsing approved skills,
 // installing one, and managing the installs. Registration and review live in
@@ -167,6 +167,8 @@ export const installInternal = internalMutation({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
     const userId = identity.subject;
+    // The action's gate ran before the plan check; the seat may be gone now.
+    await assertStillAllowed(ctx, userId);
 
     const row = await ctx.db.get(args.id);
     if (!row || !isListable(row)) {
