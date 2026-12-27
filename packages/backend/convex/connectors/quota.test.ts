@@ -163,10 +163,12 @@ test("finishing a sign-in has its own 12 a minute", async () => {
   await expect(finish(t, BEN)).rejects.toThrow("The sign-in didn't finish.");
 });
 
-test("opening that page with nothing to finish uses none of them", async () => {
+test("opening that page with nothing to finish uses none of them, and has 12 of its own", async () => {
   const t = setup();
-  const over = () => expectNoneLeft(() => finish(t), "This sign-in already finished or was cancelled.");
-  await times(20, over);
+  const over = () => expect(finish(t)).rejects.toThrow("This sign-in already finished or was cancelled.");
+  await times(12, over);
+  expect(requests).toBe(12);
+  await expectNoneLeft(() => finish(t), NO_TRIES_LEFT);
 
   const { serverId } = await connect(t);
   await times(12, () => expect(finish(t)).rejects.toThrow("The sign-in didn't finish."));
@@ -177,6 +179,7 @@ test("opening that page with nothing to finish uses none of them", async () => {
     const install = currentInstall(await ctx.db.get(serverId))!;
     await ctx.db.patch(serverId, { composio: { ...install, attempt: { ...install.attempt!, usedAt: 1 } } });
   });
+  vi.advanceTimersByTime(60_000);
   await over();
 });
 
