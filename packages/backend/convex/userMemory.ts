@@ -237,9 +237,9 @@ export const listSources = action({
 export const deleteSource = action({
   args: { id: v.string() },
   handler: async (ctx, { id }): Promise<null> => {
-    await requireMemoryAccess(ctx);
+    const { containerTag } = await requireMemoryAccess(ctx);
     try {
-      await deleteSupermemoryDocument(id);
+      await deleteSupermemoryDocument({ containerTag, id });
     } catch (error) {
       rethrowFriendly(error, "Couldn't remove that chat. Try again.");
     }
