@@ -5,7 +5,6 @@ import { components, internal } from "./_generated/api";
 import { internalQuery, type ActionCtx } from "./_generated/server";
 import { PAID_PRODUCT_IDS, PLATINUM_PRODUCT_IDS } from "./inference/billing";
 import {
-  accessMode,
   action,
   appError,
   enforceAccess,
@@ -39,18 +38,16 @@ export const customerProfile = internalQuery({
 /**
  * Who Autumn bills. The client billing actions below come from the Autumn
  * library, so they can't use the guarded builders; the membership gate runs
- * here instead. In invite_only mode a non-member is anonymous to Autumn,
- * which refuses every billing call.
+ * here instead. Someone it turns away is anonymous to Autumn, which refuses
+ * every billing call.
  */
 export async function identifyCustomer(ctx: Pick<ActionCtx, "auth" | "runQuery">) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
-  if (accessMode() !== "public") {
-    try {
-      await enforceAccess(ctx as ActionCtx);
-    } catch {
-      return null;
-    }
+  try {
+    await enforceAccess(ctx as ActionCtx);
+  } catch {
+    return null;
   }
 
   const profile = await ctx.runQuery(internal.autumn.customerProfile, {

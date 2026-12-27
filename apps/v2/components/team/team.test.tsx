@@ -14,25 +14,33 @@ const text = (markup: string) =>
   markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const noop = () => {};
 
-const preview: InvitePreview = { workspaceName: "Acme Kitchens", email: "jordan@acme.com", role: "admin", status: "valid" };
+const preview: InvitePreview = {
+  workspaceName: "Acme Kitchens",
+  inviterName: "Olive Owner",
+  email: "jordan@acme.com",
+  role: "admin",
+  status: "valid",
+  viewer: "invited",
+};
 const card = (state: InviteState, p: InvitePreview | null = preview) =>
   renderToStaticMarkup(
-    <InviteCard state={state} preview={p} onAccept={noop} onSignIn={noop} onSignOut={noop} onContinue={noop} />,
+    <InviteCard state={state} preview={p} onAccept={noop} onSignIn={noop} onSignOut={noop} onContinue={noop}>
+      The sign-up form
+    </InviteCard>,
   );
 
 describe("invite page states", () => {
-  test("ready shows workspace, masked email, role and an Accept button", () => {
+  test("ready shows workspace, who invited them, role and an Accept button", () => {
     const out = text(card("ready"));
     expect(out).toContain("Join Acme Kitchens");
-    expect(out).toContain("jo***@acme.com");
-    expect(out).not.toContain("jordan@acme.com");
-    expect(out).toContain("Admin");
+    expect(out).toContain("Olive Owner invited you to join as an admin.");
     expect(out).toContain("Accept invite");
+    expect(out).not.toContain("The sign-up form");
   });
 
-  test("signed out asks to sign in before accepting", () => {
+  test("signed out shows the form before accepting", () => {
     const out = text(card("sign_in"));
-    expect(out).toContain("Sign in to accept");
+    expect(out).toContain("The sign-up form");
     expect(out).not.toContain("Accept invite");
   });
 
@@ -40,6 +48,8 @@ describe("invite page states", () => {
     ["expired", "This invite expired"],
     ["used", "This invite was already used"],
     ["revoked", "This invite was cancelled"],
+    ["replaced", "There's a newer invite"],
+    ["unconfirmed", "Still confirming your email"],
     ["wrong_email", "Wrong account"],
     ["unavailable", "Couldn't load this invite"],
   ] as const) {

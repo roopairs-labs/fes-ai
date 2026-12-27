@@ -40,6 +40,7 @@ export function IconField({
   describedBy,
   autoComplete,
   required,
+  readOnly,
   autoFocus,
 }: {
   icon: TablerIcon;
@@ -51,13 +52,15 @@ export function IconField({
   describedBy?: string;
   autoComplete?: string;
   required?: boolean;
+  /** Filled in for them, and not theirs to change. */
+  readOnly?: boolean;
   autoFocus?: boolean;
 }) {
   const id = useId();
   const Glyph = icon;
   return (
     <Labelled id={id} label={label}>
-      <div className={SHELL}>
+      <div className={`${SHELL} ${readOnly ? "bg-muted" : ""}`}>
         <span
           aria-hidden
           className="flex h-full w-9 shrink-0 items-center justify-center text-muted-foreground"
@@ -72,6 +75,7 @@ export function IconField({
           aria-describedby={describedBy}
           autoComplete={autoComplete}
           required={required}
+          readOnly={readOnly}
           autoFocus={autoFocus}
           className={`${INPUT} pr-3`}
         />

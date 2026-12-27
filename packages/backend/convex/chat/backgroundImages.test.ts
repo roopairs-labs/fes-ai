@@ -6,6 +6,23 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import schema from "../schema";
 
+/** How many more saves of a finished picture fail the way Convex fails one that
+ *  kept colliding with other changes to the same message. */
+const collisions = vi.hoisted(() => ({ left: 0 }));
+vi.mock("/convex/uploads/ownership.ts", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../uploads/ownership")>();
+  const markAttached: typeof original.markAttached = async (...args) => {
+    if (collisions.left > 0) {
+      collisions.left -= 1;
+      throw new Error(
+        'Documents read from or written to the "messages" table changed while this mutation was being run and on every subsequent retry.',
+      );
+    }
+    await original.markAttached(...args);
+  };
+  return { ...original, markAttached };
+});
+
 /* An image is painted by a background action, which Convex runs at most once
    and never retries. Its card loads until the action reports back, so an
    action that dies must not leave the card loading for good. */
@@ -226,25 +243,38 @@ describe("a picture finds its own card", () => {
     for (const card of settled) expect(card).not.toHaveProperty("callIdx");
   });
 
-  test("when another request in the same step was refused", async () => {
+  test("in the order the reply asked", async () => {
     const t = setup();
     const chat = await reply(t);
     stubImages(async () => picture());
     // Both cards are open before either request is read.
     const open = { kind: "image" as const, contentOffset: 0, pending: true };
     await t.run((ctx) => ctx.db.patch(chat.assistantId, { phases: [open, open] }));
-    await paint(t, chat);
-    await t.mutation(internal.inference.finalizeLastPendingImage, {
-      assistantId: chat.assistantId,
-      ok: false,
-      error: "prompt must be a string",
-    });
+    await paint(t, chat, "a cooler", 0);
+    await paint(t, chat, "a freezer", 1);
 
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(await cards(t, chat)).toEqual([
-      { kind: "image", contentOffset: 0, ok: false, error: "prompt must be a string" },
-      expect.objectContaining({ prompt: "a cooler", ok: true }),
-    ]);
+    expect(await cards(t, chat)).toMatchObject([{ prompt: "a cooler", ok: true }, { prompt: "a freezer", ok: true }]);
+  });
+
+  test.each(["before", "after"])("when the request right %s it was refused", async (place) => {
+    const t = setup();
+    const chat = await reply(t);
+    stubImages(async () => picture());
+    // Both cards are open before either request is read.
+    const open = { kind: "image" as const, contentOffset: 0, pending: true };
+    await t.run((ctx) => ctx.db.patch(chat.assistantId, { phases: [open, open] }));
+    const refusal = { ok: false, error: "prompt must be a string" };
+    const refuse = () =>
+      t.mutation(internal.inference.finalizeLastPendingImage, { assistantId: chat.assistantId, ...refusal });
+    if (place === "before") await refuse();
+    await paint(t, chat);
+    if (place === "after") await refuse();
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const made = expect.objectContaining({ prompt: "a cooler", ok: true });
+    const refused = { kind: "image", contentOffset: 0, ...refusal };
+    expect(await cards(t, chat)).toEqual(place === "before" ? [refused, made] : [made, refused]);
   });
 
   /* A job that is waiting when a version ships runs on the new code with its
@@ -307,6 +337,19 @@ describe("a picture finds its own card", () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(await cards(t, chat)).toEqual([]);
   });
+});
+
+test("a picture whose save keeps colliding is saved a few tries later", async () => {
+  const t = setup();
+  const chat = await reply(t);
+  const fetch = stubImages(async () => picture());
+  collisions.left = 4;
+  await paint(t, chat);
+
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(collisions.left).toBe(0);
+  expect(await cards(t, chat)).toMatchObject([{ ok: true, images: [expect.any(String)] }]);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 describe("a locked chat keeps nothing readable", () => {

@@ -97,3 +97,28 @@ test("an owner is asked before a teammate becomes one too", async ({ page, reque
   await dialog.getByRole("button", { name: "Make owner" }).click();
   await expect(role).toHaveAccessibleName(/: Owner$/);
 });
+
+test("someone alone in their workspace can leave it, and join the team that invited them", async ({ context, page, signIn }) => {
+  const sam = await signIn();
+  const asSam = await context.cookies();
+  await signIn({ lastName: "Ortiz" });
+  await page.goto("/team");
+  const form = page.getByRole("form", { name: "Invite someone" });
+  await form.getByLabel("Email").fill(sam.email);
+  await form.getByRole("button", { name: "Create invite link" }).click();
+  await expect(page.getByLabel("Invite link")).toBeVisible();
+
+  await context.addCookies(asSam);
+  await page.goto("/team");
+  const leave = page.getByRole("button", { name: "Leave", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Leave Rivera Restaurants?" });
+  await leave.click();
+  await expect(dialog).toContainText("nobody will be able to open this workspace");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await leave.click();
+  await dialog.getByRole("button", { name: "Leave", exact: true }).click();
+
+  await page.getByRole("button", { name: "Join Ortiz Restaurants" }).click();
+  await expect(page.getByRole("heading", { name: "Ortiz Restaurants" })).toBeVisible();
+});

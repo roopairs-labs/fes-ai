@@ -195,6 +195,13 @@ describe("an app through Composio", () => {
     expect(connection?.status).toBe("paused");
   });
 
+  test("its card says which account signed in, once Composio has", () => {
+    const connections = [composio("gmail", { account: "sam@example.com" }), composio("airtable")];
+    const patch = { overview: overview({ connections }) };
+    expect(card("Gmail", patch).connection?.account).toBe("sam@example.com");
+    expect(card("Airtable", patch).connection?.account).toBeNull();
+  });
+
   test("a disconnect still being followed up stays on the card", () => {
     const gmail = card("Gmail", { overview: overview({ revocations: [reminder("gmail", "Gmail")] }) });
     expect(gmail.connection).toBeNull();

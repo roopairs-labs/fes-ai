@@ -275,16 +275,12 @@ export default defineSchema({
     .index("by_thread_created_at", ["threadId", "createdAt"])
     .index("by_thread_role", ["threadId", "role"])
     .index("by_stream_id", ["streamId"])
-    // Powers the stuck-turn watchdog: only the (tiny) in-flight statuses are
-    // ever queried through this.
+    // Nothing reads this since the watchdog moved to the index below. It stays
+    // for a release, in case that one has to be rolled back.
     .index("by_status", ["status"])
-    // Will let the watchdog read only the replies that have gone quiet. Staged:
-    // messages is large, so the index backfills without blocking the push and
-    // is enabled in a later deploy. Nothing queries it yet.
-    .index("by_status_and_heartbeatAt", {
-      fields: ["status", "heartbeatAt"],
-      staged: true,
-    })
+    // Powers the stuck-turn watchdog: only the unfinished replies that have
+    // gone quiet are ever read through this.
+    .index("by_status_and_heartbeatAt", ["status", "heartbeatAt"])
     .index("by_user_created_at", ["userId", "createdAt"])
     .index("by_user_role_created_at", ["userId", "role", "createdAt"])
     // Powers the searchChatHistory tool: BM25 over message bodies, scoped to
@@ -572,11 +568,8 @@ export default defineSchema({
     sourceMessageId: v.optional(v.id("messages")),
   }).index("by_user", ["userId"]),
 
-  // The two home-screen starters, the batch they were drawn from, and what
-  // the user has already turned down. This lives in the database rather than
-  // the browser because it decides when a user pays for a generation: a
-  // cleared localStorage must never be able to bill someone for a batch they
-  // already have. The client's cache is only there to paint the first frame.
+  // Each person's starters on the old home screen. Nothing reads or writes
+  // these rows any more.
   homeSuggestions: defineTable({
     userId: v.string(),
     // What the two cards show, in order.
