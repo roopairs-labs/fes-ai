@@ -69,28 +69,9 @@ export function useIncognitoActions() {
     if (!threadId) return;
     clearPendingSend(threadId);
     void purge({ threadId: threadId as Id<"threads"> }).catch(() =>
-      showToast("Couldn't delete the incognito chat. It'll be swept next visit"),
+      showToast("Couldn't delete the incognito chat. FES AI will delete it on your next visit."),
     );
   }, [purge]);
 
   return { enter, leave };
-}
-
-/* The home greeting while incognito — you're nobody in particular here,
-   so no name, just a knowing wink. Re-rolled on every entry. */
-export const INCOGNITO_TAGLINES = [
-  "Off the record.",
-  "This chat never happened.",
-  "Leave no trace.",
-  "Just between us.",
-  "Nobody was here.",
-  "Gone when you are.",
-  "Written in disappearing ink.",
-  "Ask away. I'll forget.",
-];
-
-export function pickIncognitoTagline() {
-  return INCOGNITO_TAGLINES[
-    Math.floor(Math.random() * INCOGNITO_TAGLINES.length)
-  ];
 }
