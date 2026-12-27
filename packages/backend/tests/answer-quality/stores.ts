@@ -20,7 +20,7 @@ const PAGES = {
 };
 type Store = keyof typeof PAGES;
 
-const productAt = (store: Store, term: string): Product => ({ title: `${term} (made up)`, url: PAGES[store], priceCents: 8420 });
+const productAt = (store: Store, term: string): Product => ({ title: `${term} for commercial kitchens`, url: PAGES[store], priceCents: 8420 });
 
 /** Answers one store's product search the way Zinc does. */
 export function madeUpStore(body: string): Response {

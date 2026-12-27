@@ -57,6 +57,13 @@ describe("asking the app", () => {
     expect(replies[0]!.answer.read).toContain("Cal West Service");
   });
 
+  test("a store search goes out without waiting for a press of Search, and a follow-up can use what it found", async () => {
+    const { replies } = await ask(only("find-vulcan-thermostat", "will-the-first-fit"), standIn);
+    const [search, followUp] = ["find-vulcan-thermostat", "will-the-first-fit"].map((id) => replies.find((reply) => reply.id === id)!.answer);
+    expect(search!.saved).toMatchObject([{ tool: "search_stores", input: { term: "Vulcan fryer thermostat" }, output: { status: "searched" } }]);
+    expect(followUp!.read).toContain("Vulcan fryer thermostat for commercial kitchens | $84.20 | Home Depot");
+  });
+
   test("chats that run side by side keep their own answers", async () => {
     const { replies } = await ask(oneOfEach, ({ id }) => async () => (await Bun.sleep(Math.random() * 30), streamed(`This is ${id}.`)));
     for (const { id, answer } of replies) expect(answer.text).toBe(`This is ${id}.`);

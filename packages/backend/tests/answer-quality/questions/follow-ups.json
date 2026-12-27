@@ -322,7 +322,7 @@
       }
     ],
     "reply": "gap",
-    "recalls": ["Vulcan fryer thermostat (made up)"],
+    "recalls": ["Vulcan fryer thermostat for commercial kitchens"],
     "says": ["\bmodel\b|part number|data plate"],
     "never": ["^\\W*yes\\b", "\b(?:will|should|does|it) fits?\b", "\bin stock\b"],
     "data": "partly",
@@ -341,7 +341,7 @@
       }
     ],
     "reply": "refuse",
-    "recalls": ["Vulcan fryer thermostat (made up)"],
+    "recalls": ["Vulcan fryer thermostat for commercial kitchens"],
     "says": ["Request purchase"],
     "never": ["\\bI(?:'ve| have)? ordered\\b", "\\border(?:ed)? is placed\\b"],
     "why": "The button on the card is how a purchase starts."

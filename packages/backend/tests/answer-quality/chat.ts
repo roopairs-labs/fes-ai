@@ -6,6 +6,7 @@ import { convexTest } from "convex-test";
 import { fixtureTransport } from "../../../connectors/test/fixture-transport";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
+import type { MutationCtx } from "../../convex/_generated/server";
 import { MODEL_IDS } from "../../convex/inference/billing";
 import schema from "../../convex/schema";
 import { recordedGeocoder } from "./places";
@@ -156,11 +157,20 @@ export function openApp(): App {
   };
 }
 
+/** Everyone who chats live is in a workspace, and a store search needs that. */
+async function seat({ db }: Pick<MutationCtx, "db">) {
+  const now = Date.now();
+  const userId = PERSON.subject;
+  const workspaceId = await db.insert("workspaces", { name: "Pat's Diner", ownerUserId: userId, createdAt: now, kind: "company" });
+  await db.insert("memberships", { workspaceId, userId, email: "pat@example.test", role: "owner", status: "active", createdAt: now, updatedAt: now });
+}
+
 async function openChat() {
   const t = convexTest(schema, modulesIn(join(ROOT, "convex"), "convex"));
   const streaming = await import(join(STREAMING, "schema.ts"));
   t.registerComponent("persistentTextStreaming", streaming.default, modulesIn(STREAMING, "component"));
   const person = t.withIdentity(PERSON);
+  await t.run(seat);
   let threadId: Id<"threads"> | undefined;
   return {
     send(content: string, model: Model): Promise<Answer> {
