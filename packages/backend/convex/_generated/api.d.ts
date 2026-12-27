@@ -72,6 +72,7 @@ import type * as fes_schemas from "../fes/schemas.js";
 import type * as fes_summary from "../fes/summary.js";
 import type * as fes_tools from "../fes/tools.js";
 import type * as folders from "../folders.js";
+import type * as freeTier_jobs from "../freeTier/jobs.js";
 import type * as freeTier_policy from "../freeTier/policy.js";
 import type * as freeTier_tables from "../freeTier/tables.js";
 import type * as freeTier_usage from "../freeTier/usage.js";
@@ -321,6 +322,7 @@ declare const fullApi: ApiFromModules<{
   "fes/summary": typeof fes_summary;
   "fes/tools": typeof fes_tools;
   folders: typeof folders;
+  "freeTier/jobs": typeof freeTier_jobs;
   "freeTier/policy": typeof freeTier_policy;
   "freeTier/tables": typeof freeTier_tables;
   "freeTier/usage": typeof freeTier_usage;

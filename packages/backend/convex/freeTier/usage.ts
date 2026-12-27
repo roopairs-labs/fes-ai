@@ -41,7 +41,7 @@ function returnedCounter(userId: string): string {
   return `returned:${userId}`;
 }
 
-function readCounter(db: DatabaseReader, day: string, counter: string) {
+export function readCounter(db: DatabaseReader, day: string, counter: string) {
   return db
     .query("freeUsageDaily")
     .withIndex("by_day_and_counter", (q) =>
@@ -50,7 +50,7 @@ function readCounter(db: DatabaseReader, day: string, counter: string) {
     .unique();
 }
 
-async function addToCounter(
+export async function addToCounter(
   ctx: MutationCtx,
   day: string,
   counter: string,

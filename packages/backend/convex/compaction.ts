@@ -26,6 +26,7 @@ import {
   isPaidCustomer,
 } from "./inference/billing";
 import { APP_NAME, siteUrl } from "./site";
+import { freeJobsUsedUp, mayRunFreeJob } from "./freeTier/jobs";
 import { resolveOpenRouterKey } from "./modelKeys/resolve";
 import { chargeUsage } from "./usageLedger";
 import {
@@ -34,7 +35,7 @@ import {
   tracedGenerateText,
 } from "./braintrust";
 import { accessGateFor, gatedFetch } from "./membership/accessGate";
-import { action, isStillAllowed } from "./membership/guard";
+import { action, appError, isStillAllowed } from "./membership/guard";
 import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import { LIVE_ASSISTANT_STATUSES } from "./turns";
 
@@ -450,6 +451,19 @@ export const runCompaction = internalAction({
     }
 
     try {
+      const allowed = await mayRunFreeJob(ctx, {
+        userId: customerId,
+        job: "summary",
+        keySource: openRouterKey.source,
+      });
+      if (!allowed) {
+        await ctx.runMutation(internal.compaction.clearCompactionStatus, {
+          threadId,
+          startedAt,
+        });
+        return;
+      }
+
       const openRouter = createOpenRouter({
         apiKey: openRouterApiKey,
         appName: APP_NAME,
@@ -595,6 +609,8 @@ export const compactThread = action({
       if (!allowed) {
         throw new Error("Not enough usage to compact this thread.");
       }
+    } else if (await freeJobsUsedUp(ctx, { userId, job: "summary" })) {
+      throw appError("COMPACT_LIMIT", "You can compact more chats tomorrow.");
     }
 
     return await ctx.runMutation(internal.compaction.markCompacting, {
