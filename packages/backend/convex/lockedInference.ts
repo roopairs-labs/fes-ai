@@ -24,9 +24,11 @@ import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
 import { createTurnUsageMeter } from "./inference/turnUsage";
 import { buildLockedSystemPrompt } from "./prompts";
 import { chargeUsage } from "./usageLedger";
+import { rejectedKeyProblem } from "./modelKeys/rejection";
 import {
-  modelKeyProblemMessage,
+  modelKeySentinel,
   resolveOpenRouterKey,
+  savedKeyProblem,
 } from "./modelKeys/resolve";
 import { ACCESS_ENDED_NOTICE, httpAction } from "./membership/guard";
 import {
@@ -378,7 +380,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
 
   const openRouterKey = await resolveOpenRouterKey(ctx, identity.subject);
   if (!openRouterKey.ok) {
-    return fail(modelKeyProblemMessage(openRouterKey.problem), 412);
+    return fail(modelKeySentinel(openRouterKey.problem), 412);
   }
   const openRouterApiKey = openRouterKey.apiKey;
 
@@ -410,8 +412,12 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       isPaid,
     })
   ) {
+    // Someone whose own key stopped working has one to fix, not one to add.
+    const savedKey = await savedKeyProblem(ctx, identity.subject);
     return fail(
-      "Locked chats run on your own OpenRouter key. Add one in Settings > Models to use them.",
+      savedKey
+        ? modelKeySentinel(savedKey)
+        : "Locked chats run on your own OpenRouter key. Add one in Settings > Models to use them.",
       402,
     );
   }
@@ -647,16 +653,23 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         durationMs: Date.now() - startedAt,
         error: error instanceof Error ? error.message : String(error),
       });
+      const keyProblem = await rejectedKeyProblem(ctx, {
+        error,
+        userId: identity.subject,
+        key: openRouterKey,
+      });
       // Text that already streamed is text the tab has already painted, so
       // this is a note rather than a wipe: the tab keeps what it has and
       // seals it as a reply that was cut short.
       await emit({
         t: "error",
-        message: abort.signal.aborted
-          ? "This reply took too much time. FES AI stopped it."
-          : error instanceof Error
-            ? error.message
-            : "The model stopped.",
+        message: keyProblem
+          ? modelKeySentinel(keyProblem)
+          : abort.signal.aborted
+            ? "This reply took too much time. FES AI stopped it."
+            : error instanceof Error
+              ? error.message
+              : "The model stopped.",
       });
     } finally {
       clearTimeout(deadline);
