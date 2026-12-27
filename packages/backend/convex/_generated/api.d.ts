@@ -9,6 +9,7 @@
  */
 
 import type * as admin from "../admin.js";
+import type * as adminRead_tables from "../adminRead/tables.js";
 import type * as agentApprovals from "../agentApprovals.js";
 import type * as agentKit_binding from "../agentKit/binding.js";
 import type * as agentKit_policy from "../agentKit/policy.js";
@@ -72,6 +73,8 @@ import type * as freeTier_policy from "../freeTier/policy.js";
 import type * as freeTier_tables from "../freeTier/tables.js";
 import type * as freeTier_usage from "../freeTier/usage.js";
 import type * as funnel from "../funnel.js";
+import type * as guests_tables from "../guests/tables.js";
+import type * as guests_validators from "../guests/validators.js";
 import type * as historySearch from "../historySearch.js";
 import type * as homeSuggestions from "../homeSuggestions.js";
 import type * as html from "../html.js";
@@ -233,6 +236,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  "adminRead/tables": typeof adminRead_tables;
   agentApprovals: typeof agentApprovals;
   "agentKit/binding": typeof agentKit_binding;
   "agentKit/policy": typeof agentKit_policy;
@@ -296,6 +300,8 @@ declare const fullApi: ApiFromModules<{
   "freeTier/tables": typeof freeTier_tables;
   "freeTier/usage": typeof freeTier_usage;
   funnel: typeof funnel;
+  "guests/tables": typeof guests_tables;
+  "guests/validators": typeof guests_validators;
   historySearch: typeof historySearch;
   homeSuggestions: typeof homeSuggestions;
   html: typeof html;
