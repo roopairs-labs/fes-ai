@@ -81,6 +81,16 @@ function AgentsPage() {
   const [discarding, setDiscarding] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
 
+  /* What each dialog last showed, so it keeps its shape while it fades out.
+     Counting the openings gives every form a fresh start. */
+  const [shown, setShown] = useState<{ form: Editing; opening: number } | null>(null);
+  if (editing && editing !== shown?.form) {
+    setShown({ form: editing, opening: (shown?.opening ?? 0) + 1 });
+  }
+  const form = shown?.form;
+  const [asked, setAsked] = useState(deleting);
+  if (deleting && deleting !== asked) setAsked(deleting);
+
   const start = (agent: Agent) => {
     setNextChatAgent(agent.key);
     openHome();
@@ -200,21 +210,19 @@ function AgentsPage() {
         <DialogContent className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
-              {editing?.kind === "edit" ? `Edit ${editing.agent.name}` : editing?.title}
+              {form?.kind === "edit" ? `Edit ${form.agent.name}` : form?.title}
             </DialogTitle>
             <DialogDescription>
               Agents follow their instructions, use only what you pick here,
               and ask before taking any action when allowed to act.
             </DialogDescription>
           </DialogHeader>
-          {editing && (
+          {form && (
             <div className="mt-3">
               <AgentForm
-                key={editing.kind === "edit" ? editing.agent.key : editing.title}
-                initial={
-                  editing.kind === "edit" ? toAgentInput(editing.agent) : editing.initial
-                }
-                submitLabel={editing.kind === "edit" ? "Save" : "Create agent"}
+                key={shown?.opening}
+                initial={form.kind === "edit" ? toAgentInput(form.agent) : form.initial}
+                submitLabel={form.kind === "edit" ? "Save" : "Create agent"}
                 onChanged={() => setChanged(editing)}
                 onSave={save}
                 onCancel={() => setEditing(null)}
@@ -241,7 +249,7 @@ function AgentsPage() {
         onOpenChange={(open) => {
           if (!open) setDeleting(null);
         }}
-        title={`Delete ${deleting?.name ?? "this agent"}?`}
+        title={`Delete ${asked?.name ?? "this agent"}?`}
         message="Chats that ran as it keep their messages and go back to the regular assistant."
         confirmLabel="Delete"
         destructive
