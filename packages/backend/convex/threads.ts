@@ -881,12 +881,12 @@ function forkArtifactPhases(phases: any[] | undefined, copies: Map<string, any>)
 
 /**
  * Copy a public shared thread into a fresh thread the current user owns, so a
- * visitor can keep the conversation going ("fork this chat"). Mirrors exactly
- * what the share page shows: message text + the documents and visualizations a
- * message has a card for — deep-copied into new owned rows, with phase
- * references remapped and fresh public tokens minted. Reasoning, search sources,
- * tool calls, attachments and stream state are all dropped. Returns the new
- * thread id; the caller seeds it with the visitor's first message.
+ * visitor can keep the conversation going ("fork this chat"). Mirrors what the
+ * share page shows: message text + the documents and visualizations a message
+ * has a card for — deep-copied into new owned rows, with phase references
+ * remapped and fresh public tokens minted. Generated pictures, reasoning, search
+ * sources, tool calls, attachments, the model and stream state are all dropped.
+ * Returns the new thread id.
  */
 export const forkSharedThread = mutationGeneric({
   args: {
@@ -940,7 +940,7 @@ export const forkSharedThread = mutationGeneric({
       titleStatus: "ready",
       createdAt: now,
       updatedAt: now,
-      model: source.model ?? "Auto",
+      model: "Auto",
     });
 
     // Deep-copy the artifacts into new owned rows so the forked thread's cards
