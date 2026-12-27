@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { NO_PAID_PLANS } from "@/lib/free-tier";
 import { pinRasterPath, rise } from "@/lib/motion";
 import type { PublicOffer } from "@/lib/public-offer";
+import { cn } from "@/lib/utils";
 import { FreeOffer } from "./free-offer";
 import { PlanPicker } from "./plan-picker";
 
@@ -58,7 +59,9 @@ export function PricingPage({ offer }: { offer: PublicOffer }) {
       transformTemplate={pinRasterPath}
       className="min-h-dvh bg-background px-5 py-6 text-foreground sm:px-8 sm:py-8"
     >
-      <div className="mx-auto max-w-6xl">
+      <div
+        className={cn("mx-auto", offer.paidPlans ? "max-w-6xl" : "max-w-2xl")}
+      >
         <motion.div {...rise(0)}>
           <Link
             href="/"
@@ -93,7 +96,7 @@ export function PricingPage({ offer }: { offer: PublicOffer }) {
         ) : (
           <>
             <PageHeader title="Pricing" lede={NO_PAID_PLANS} />
-            <motion.div {...rise(0.1)} className="mt-8 max-w-2xl">
+            <motion.div {...rise(0.1)} className="mt-8">
               <FreeOffer
                 offer={offer}
                 action={
