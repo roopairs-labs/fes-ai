@@ -58,8 +58,13 @@ test("closing the form keeps what was typed, until Cancel", async ({ page, reque
   await page.mouse.click(5, 5);
   await expect(form).toBeHidden();
 
-  await page.goto("/orders#url=https%3A%2F%2Fwww.lowes.com%2Fpd%2Fgasket%2F1000123456&title=Gasket");
-  await expect(field("What is it?")).toHaveValue("Gasket");
+  const gasket = "/orders#url=https%3A%2F%2Fwww.lowes.com%2Fpd%2Fgasket%2F1000123456&title=Gasket";
+  await page.goto(gasket);
+  await shows({ "What is it?": "Gasket", "Ship to": "" });
+  await field("Ship to").fill("Oak Street");
+  await page.keyboard.press("Escape");
+  await page.goto(gasket);
+  await shows({ "What is it?": "Gasket", "Ship to": "Oak Street" });
   await button("Cancel").click();
 
   await openNew();

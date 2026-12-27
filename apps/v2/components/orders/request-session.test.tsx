@@ -181,6 +181,38 @@ describe("a request that isn't filed yet", () => {
     forgetSends(ANN);
   });
 
+  test("a link to a product someone already started on goes on with that request", async () => {
+    const form = openRequest(ANN, HANDOFF);
+    keepTyped(ANN, form, { ...form.draft, maxPrice: "40", shipTo: "Store 12" });
+    const relinked = { ...HANDOFF, url: "https://www.lowes.com/pd/1000123456" };
+    const again = openRequest(ANN, relinked);
+    expect(again).toMatchObject({ requestKey: form.requestKey, draft: { maxPrice: "40", shipTo: "Store 12" } });
+
+    const send = deferred();
+    trackSend(ANN, again.requestKey, again.draft, send.promise);
+    const reason = new Error("Server Error");
+    send.reject(reason);
+    await settle();
+    expect(openRequest(ANN, relinked)).toMatchObject({ requestKey: form.requestKey, refused: reason });
+    forgetSends(ANN);
+  });
+
+  test("with another product on its way, the one already started on waits behind it", async () => {
+    const form = openRequest(ANN, HANDOFF);
+    keepTyped(ANN, form, { ...form.draft, maxPrice: "40" });
+    const send = deferred();
+    trackSend(ANN, "po_otherfirst1", DRILL, send.promise);
+    const waiting = openRequest(ANN, HANDOFF);
+    expect(waiting.requestKey).toBe("po_otherfirst1");
+    send.resolve("order_1");
+    await settle();
+    expect(afterConfirmation(waiting, "po_otherfirst1")).toMatchObject({
+      requestKey: form.requestKey,
+      draft: { maxPrice: "40" },
+    });
+    forgetSends(ANN);
+  });
+
   test("a refusal that arrives after signing out is neither remembered nor told", async () => {
     const send = deferred();
     const told: string[] = [];
@@ -258,6 +290,17 @@ describe("a chat handoff while a send is waiting", () => {
     expect(form.another?.draft.title).toBe("Gasket");
     expect(form.another?.requestKey).not.toBe("po_handoff0001");
     expect(form.another?.pending).toBeUndefined();
+    forgetSends(ANN);
+  });
+
+  test("a link to the product that's on its way doesn't ask for it again once it lands", () => {
+    trackSend(ANN, "po_sameitem001", { ...DRILL, url: HANDOFF.url }, deferred().promise);
+    const form = openRequest(ANN, HANDOFF);
+    expect(form.requestKey).toBe("po_sameitem001");
+    expect(afterConfirmation(form, "po_sameitem001")).toBeNull();
+    // Another one on purpose still starts with the product filled in.
+    expect(form.another?.draft.url).toBe(HANDOFF.url);
+    expect(form.another?.requestKey).not.toBe("po_sameitem001");
     forgetSends(ANN);
   });
 
@@ -396,6 +439,21 @@ describe("a send that takes a while", () => {
     expect(shown).not.toContain("You can close this");
     expect(shown).toContain("Cancel");
   });
+});
+
+test("a form tells once that it was sent, also when a link hands it its own send", async () => {
+  const send = deferred();
+  const sent = send.promise.then(() => undefined);
+  let told = 0;
+  const form = (pending?: Promise<void>) => (
+    <RequestForm initial={DRILL} pending={pending} onSubmit={() => sent} onCancel={() => {}} onSent={() => (told += 1)} />
+  );
+  const page = await mountInTest(form());
+  await page.submit("Send for approval");
+  await page.render(form(sent));
+  await act(async () => send.resolve("order_1"));
+  await page.unmount();
+  expect(told).toBe(1);
 });
 
 test("waiting sends and drafts live in memory only, never in browser storage", () => {

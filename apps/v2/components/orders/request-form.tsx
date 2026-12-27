@@ -96,21 +96,26 @@ export function RequestForm({
     if (waiting || failure) footer.current?.scrollIntoView({ block: "nearest" });
   }, [waiting, failure]);
 
-  /* A send can outlast its form, which then has nothing left to close. */
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
   /* A reopened send stays locked until it settles. Success closes the form;
      a failure filed nothing, so the fields open up again. */
   const callbacks = useRef({ onSent, onPendingFailed, onSlow });
   useEffect(() => {
     callbacks.current = { onSent, onPendingFailed, onSlow };
   });
+  /* Told once, and never after the form is gone: a send can outlast it, and a
+     link that arrives meanwhile hands the form its own send as pending. */
+  const over = useRef(false);
+  useEffect(() => {
+    over.current = false;
+    return () => {
+      over.current = true;
+    };
+  }, []);
+  const finish = useCallback(() => {
+    if (over.current) return;
+    over.current = true;
+    callbacks.current.onSent?.();
+  }, []);
   const closable = onSlow !== undefined;
   useEffect(() => {
     if (!saving || !closable) return;
@@ -125,7 +130,7 @@ export function RequestForm({
     let live = true;
     pending.then(
       () => {
-        if (live) callbacks.current.onSent?.();
+        if (live) finish();
       },
       (error: unknown) => {
         if (!live) return;
@@ -136,7 +141,7 @@ export function RequestForm({
     return () => {
       live = false;
     };
-  }, [pending, unlock]);
+  }, [pending, unlock, finish]);
 
   /* Once sent, the fields hold still until the answer comes back, so what's
      on screen is exactly what was filed, even after a quick Enter. */
@@ -162,7 +167,7 @@ export function RequestForm({
       unlock(error);
       return;
     }
-    if (mounted.current) callbacks.current.onSent?.();
+    finish();
   };
 
   return (

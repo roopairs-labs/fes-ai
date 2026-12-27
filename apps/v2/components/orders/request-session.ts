@@ -1,3 +1,5 @@
+import { parseProductItem } from "@whirl/backend/convex/procurement/productUrl";
+
 import { unconfirmed } from "./receipt-journal";
 import { EMPTY_DRAFT, newRequestKey, type RequestDraft, type RequestPrefill } from "./order-model";
 
@@ -65,11 +67,15 @@ export function newSession(prefill?: RequestPrefill & { rejectedUrl: boolean }):
   };
 }
 
-/** What New purchase request or a chat handoff opens. A send still waiting
+/** The product a request is for, however its link is written. */
+const productOf = ({ draft }: RequestSession) => parseProductItem(draft.url)?.itemKey;
+
+/** What New purchase request or a product link opens. A send still waiting
  *  comes back first, same key and same details, so a resend gets the request
  *  the server already has instead of a second one. The fresh form waits behind
- *  Start another. Without a handoff, so does the last request that was typed
- *  or refused. */
+ *  Start another. Then what was typed or refused comes back: the last one, or
+ *  for a link the one for its own product. A fresh form there would leave two
+ *  copies to send. */
 export function openRequest(owner: string | null, prefill?: RequestPrefill & { rejectedUrl: boolean }): RequestSession {
   return pickUp(newSession(prefill), owner);
 }
@@ -78,8 +84,16 @@ export function openRequest(owner: string | null, prefill?: RequestPrefill & { r
  *  lands while Orders loads), once its owner shows up. */
 export function pickUp(session: RequestSession, owner: string | null): RequestSession {
   if (session.pending || owner === null) return session;
-  const last = unfiledBy(owner).findLast((item) => item.pending || !session.handoff);
-  if (last) return { ...last, another: session };
+  const requests = unfiledBy(owner);
+  const linked = session.handoff ? productOf(session) : undefined;
+  const started = linked && requests.findLast((item) => !item.pending && productOf(item) === linked);
+  const last = requests.findLast((item) => item.pending || !session.handoff);
+  if (last) {
+    if (started) return { ...last, another: { ...started, handoff: true } };
+    // Once this product's own send lands, the link has nothing left to ask for.
+    return { ...last, another: linked && productOf(last) === linked ? { ...session, handoff: false } : session };
+  }
+  if (started) return started;
   const interruptedKey = unconfirmed(owner).at(-1);
   return interruptedKey ? { ...session, interruptedKey } : session;
 }
