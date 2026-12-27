@@ -23,7 +23,9 @@ export function KeptConnections() {
   const { disconnect, dismiss } = useCardActions({ blocked: null, openDialog: setDialog }).actions;
   const actions: CardActions = { disconnect, dismiss };
 
-  const { apps } = listIntegrations({ overview, store: null, installed, servers });
+  // The store itself isn't shown. Null would mean it's still loading, and
+  // apps from it wait for that.
+  const { apps } = listIntegrations({ overview, store: [], installed, servers });
   const all = [...apps, ...ownServers(servers, apps).map(ownServerItem)];
   const connected = all.filter((item) => item.connection);
   const leaving = all.filter((item) => !item.connection && item.reminders.length > 0);
