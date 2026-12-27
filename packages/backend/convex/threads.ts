@@ -26,7 +26,7 @@ import { modelKeyValidator } from "./validators";
 import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
-import { hiddenFiles } from "./sharing/hiddenFiles";
+import { hiddenFiles, sharedWords } from "./sharing/hiddenFiles";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
 import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
 
@@ -920,7 +920,7 @@ export const forkSharedThread = mutationGeneric({
         threadId: newThreadId,
         userId,
         role: message.role,
-        content: message.content,
+        content: sharedWords(message),
         createdAt: message.createdAt,
         updatedAt: now,
         ...mark(message),
@@ -1125,7 +1125,7 @@ export const branchThread = mutationGeneric({
         ...(message.integrations ? { integrations: message.integrations } : {}),
         ...(message.skills ? { skills: message.skills } : {}),
         ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
-        ...(message.typed ? { typed: true } : {}),
+        ...(message.typed === undefined ? {} : { typed: message.typed }),
         ...(message.role === "assistant"
           ? {
               // A stopped reply stays visibly cut short; everything else copied
@@ -1584,7 +1584,7 @@ export const getSharedThread = queryGeneric({
       messages.push({
         id: m._id as string,
         role: m.role as "user" | "assistant",
-        content: m.content as string,
+        content: sharedWords(m),
         createdAt: m.createdAt as number,
         artifacts,
         images,

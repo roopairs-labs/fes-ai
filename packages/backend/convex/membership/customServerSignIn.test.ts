@@ -85,7 +85,7 @@ const openSignIn = (t: T, serverId: Id<"mcpServers">, state = STATE, returnsIssu
     redirectUri: CALLBACK,
     issuer: AUTH,
     returnsIssuer,
-    clientId: "client-1",
+    clientId: state.replace("state", "client"),
     authorizationEndpoint: `${AUTH}/authorize`,
     tokenEndpoint: TOKEN_URL,
     resource: MCP_URL,
@@ -125,7 +125,11 @@ const dataOf = (error: unknown) => (error instanceof ConvexError ? error.data : 
 
 /** The app's page finishes the sign-in with these values, as whoever is signed
  *  in there. */
-const finish = (t: T, as: ReturnType<typeof person> | null, values: { code?: string; iss?: string[] }) =>
+const finish = (
+  t: T,
+  as: ReturnType<typeof person> | null,
+  values: { state?: string; code?: string; iss?: string[] },
+) =>
   (as ? t.withIdentity(as) : t)
     .action(api.mcpOAuthFlow.finishOAuth, { state: STATE, code: "code-1", iss: [], ...values })
     .catch(dataOf);
@@ -136,7 +140,11 @@ async function comeBack(t: T, as: ReturnType<typeof person> | null, answer: Reco
   const sentOn = await fromProvider(t, { state: STATE, code: "code-1", ...answer });
   const page = new URL(sentOn.headers.get("Location") ?? "about:blank");
   const values = new URLSearchParams(page.hash.slice(1));
-  return await finish(t, as, { code: values.get("code") ?? "", iss: values.getAll("iss") });
+  return await finish(t, as, {
+    state: values.get("state") ?? "",
+    code: values.get("code") ?? "",
+    iss: values.getAll("iss"),
+  });
 }
 
 const readServer = async (t: T, id: Id<"mcpServers">) => (await t.run((ctx) => ctx.db.get(id)))!;
@@ -292,7 +300,7 @@ describe("finishing a sign-in", () => {
     });
 
     expect(await comeBack(t, BOB)).toBe(EXPIRED);
-    expect((await readServer(t, serverId)).oauth?.connected).toBe(false);
+    expect((await readServer(t, serverId)).oauth).toBeUndefined();
     expect(await openSignIns(t)).toMatchObject([{ state: "state-2" }]);
   });
 
@@ -313,8 +321,100 @@ describe("finishing a sign-in", () => {
     fakeProvider(answer);
 
     expect(await comeBack(t, BOB)).toBe(message);
-    expect((await readServer(t, serverId)).oauth?.connected).toBe(false);
+    expect((await readServer(t, serverId)).oauth).toBeUndefined();
   });
+});
+
+describe("signing in again on a server that works", () => {
+  /** Bob is connected and has started a second sign-in. */
+  async function bobAgain(t: T) {
+    const { serverId } = await bobAtProvider(t);
+    fakeProvider();
+    await comeBack(t, BOB);
+    await t.run((ctx) => ctx.db.patch(serverId, { lastError: "The server had a problem." }));
+    const working = await readServer(t, serverId);
+    await openSignIn(t, serverId, "state-2");
+    return { serverId, working };
+  }
+
+  test("changes nothing while the new sign-in is open", async () => {
+    const t = setup();
+    const { serverId, working } = await bobAgain(t);
+    expect(await readServer(t, serverId)).toEqual(working);
+  });
+
+  test("keeps the old sign-in when the new one is declined", async () => {
+    const t = setup();
+    const { serverId, working } = await bobAgain(t);
+    await fromProvider(t, { state: "state-2", error: "access_denied" });
+    expect(await readServer(t, serverId)).toEqual(working);
+  });
+
+  test("keeps the old sign-in when the server turns the new one down", async () => {
+    const t = setup();
+    const { serverId, working } = await bobAgain(t);
+    fakeProvider(() => Response.json({ error: "invalid_grant" }, { status: 400 }));
+    await comeBack(t, BOB, { state: "state-2" });
+    expect(await readServer(t, serverId)).toEqual(working);
+  });
+
+  test("uses the new sign-in once it is finished", async () => {
+    const t = setup();
+    const { serverId } = await bobAgain(t);
+    const asked = fakeProvider(() => Response.json({ access_token: "access-2" }));
+
+    expect(await comeBack(t, BOB, { state: "state-2" })).toEqual({ name: "Tracker" });
+    expect(asked.map((request) => request.body.client_id)).toEqual(["client-2"]);
+    const { oauth } = await readServer(t, serverId);
+    expect(oauth).toMatchObject({ clientId: "client-2", connected: true });
+    expect(oauth?.refreshTokenCipher).toBeUndefined();
+    expect(await decryptSecret(oauth!.accessTokenCipher!)).toBe("access-2");
+  });
+});
+
+test("a sign-in opened by the version before can still be finished", async () => {
+  const t = setup();
+  const { serverId } = await bobAtProvider(t);
+  await t.run(async (ctx) => {
+    const [{ _id, client }] = await ctx.db.query("mcpOAuthFlows").collect();
+    await ctx.db.patch(_id, { client: undefined });
+    await ctx.db.patch(serverId, { oauth: { ...client!, connected: false } });
+  });
+  fakeProvider();
+
+  expect(await comeBack(t, BOB)).toEqual({ name: "Tracker" });
+  expect((await readServer(t, serverId)).oauth).toMatchObject({ clientId: "client-1", connected: true });
+});
+
+test("a server that uses a key keeps it until a sign-in is finished", async () => {
+  const t = setup();
+  await seatBoth(t);
+  const serverId = await addServer(t);
+  const key = { authMode: "headers" as const, headers: [{ key: "X-Key", valueCipher: "saved" }] };
+  await t.run((ctx) => ctx.db.patch(serverId, key));
+  fakeProvider();
+
+  await openSignIn(t, serverId);
+  expect(await readServer(t, serverId)).toMatchObject(key);
+  await comeBack(t, BOB);
+  expect(await readServer(t, serverId)).toMatchObject({ authMode: "oauth", oauth: { connected: true } });
+});
+
+test("starting a sign-in clears why the last one couldn't start", async () => {
+  const t = setup();
+  await seatBoth(t);
+  const serverId = await addServer(t);
+  await t.run((ctx) => ctx.db.patch(serverId, { lastError: "Couldn't reach mcp.example.com." }));
+
+  await openSignIn(t, serverId);
+  expect((await readServer(t, serverId)).lastError).toBeUndefined();
+});
+
+test("removing a server closes its open sign-in", async () => {
+  const t = setup();
+  const { serverId } = await bobAtProvider(t);
+  await t.withIdentity(BOB).mutation(api.mcpServers.removeServer, { id: serverId });
+  expect(await openSignIns(t)).toEqual([]);
 });
 
 describe("which service a sign-in came from", () => {

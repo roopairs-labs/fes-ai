@@ -135,6 +135,12 @@ test("the brand table covers the top brands, each on its own domain", () => {
   for (const url of brandResourceUrls()) expect(parts).toContain(url);
 });
 
+test("a brand's service link opens a page to find someone on, not a request form", () => {
+  for (const { brand, serviceLocator } of BRAND_RESOURCES) {
+    expect({ brand, isForm: /request/i.test(serviceLocator ?? "") }).toEqual({ brand, isForm: false });
+  }
+});
+
 test("the allowlist rejects other hosts and plain http", () => {
   expect(isAllowedManufacturerUrl("https://www.truemfg.com/support/parts/")).toBe(true);
   expect(isAllowedManufacturerUrl("http://www.truemfg.com/")).toBe(false);
@@ -169,6 +175,12 @@ test("finding a part takes one question at a time, and none when the part is alr
   expect(part).toMatch(/photo of the old part that shows any number printed on it\? If they can't, ask what the part does\.$/);
 });
 
+test("asked for a part by name, the stores come first and the one question goes under them", () => {
+  const [before, steps] = findBuiltinSkill("Finding parts")!.instructions.split("Steps:\n");
+  expect(before).toMatch(/ask to find, price or buy a part they name[^.]*start with step 6 and the words they typed\. Then ask your one question[^.]*under the results\./);
+  expect(steps).toMatch(/^6\. When they want to find, price or buy the part, search the stores\./m);
+});
+
 test("the prompt lists the built-ins and tells the model when to load them", () => {
   const prompt = buildSystemPrompt({ search: false, now: 0, skills: withBuiltinSkills([]) });
   for (const name of EXPECTED_SKILLS) expect(prompt).toContain(`- ${name}: `);
@@ -187,8 +199,9 @@ test("emergency safety rules open the prompt, gas first, before any troubleshoot
   expect(lines[1]).toMatch(/no troubleshooting steps[^.]*no follow-up question before that line/i);
   expect(lines[1]).toMatch(/do not go back in until/i);
   expect(lines[1]).toMatch(/never soften it/i);
-  expect(lines[2]).toMatch(/^2\. Electrical burning smell, smoke or sparks/);
-  expect(lines[3]).toMatch(/^3\. Refrigerant leak[^:]*: the first line must be: Get everyone out of the area now\./);
+  expect(lines[2]).toMatch(/^2\. Smoke or fire/);
+  expect(lines[3]).toMatch(/^3\. Burning smell or sparks, with no smoke or fire/);
+  expect(lines[4]).toMatch(/^4\. Refrigerant leak[^:]*: the first line must be: Get everyone out of the area now\./);
   // The rules come before the persona's troubleshooting guidance.
   expect(prompt.indexOf("Emergency safety rules")).toBeLessThan(
     prompt.indexOf("When troubleshooting"),
@@ -197,8 +210,8 @@ test("emergency safety rules open the prompt, gas first, before any troubleshoot
 });
 
 test("QA Q13: repeated pilot loss is off and call a qualified technician, no gas component steps", () => {
-  const rule = EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[4];
-  expect(rule).toMatch(/^4\. Pilot or burner that keeps going out/);
+  const rule = EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[5];
+  expect(rule).toMatch(/^5\. Pilot or burner that keeps going out/);
   expect(rule).toMatch(/turn the appliance off and call a qualified technician/);
   expect(rule).toMatch(/never give relighting, pilot or burner cleaning, thermocouple, alignment/i);
   for (const name of ["Griddle or charbroiler problems", "Fryer not heating"]) {
@@ -209,8 +222,8 @@ test("QA Q13: repeated pilot loss is off and call a qualified technician, no gas
 });
 
 test("QA Q11: warm refrigeration leads with food safety before equipment checks", () => {
-  const rule = EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[5];
-  expect(rule).toMatch(/^5\. Refrigeration running warm with food inside/);
+  const rule = EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[6];
+  expect(rule).toMatch(/^6\. Refrigeration running warm with food inside/);
   expect(rule).toMatch(/lead with food safety before any equipment check/i);
   expect(rule).toMatch(/isolate the product, check product temperatures/i);
   expect(rule).toMatch(/above 41F for an unknown[^.]*local health department's food-safety rules/i);
@@ -250,7 +263,7 @@ test("QA Q16/Q17: warranty eligibility stays unknown until the manufacturer conf
 const EVACUATE_FIRST = /^Get everyone out of the area now\. Do not go back in to ventilate it or touch the equipment\. Call a qualified refrigeration technician, and call 911 if anyone feels dizzy, sick or short of breath, if it is a large release, or if it smells of ammonia\./;
 
 test("refrigerant leak: evacuate first, never go back in to ventilate, 911 for illness, large release or ammonia", () => {
-  const rule = EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[3]!;
+  const rule = EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[4]!;
   const firstLine = rule.split("the first line must be: ")[1]!;
   expect(firstLine).toMatch(EVACUATE_FIRST);
   expect(rule).toMatch(/No repair steps\./);
@@ -271,23 +284,25 @@ test("every playbook repeating the refrigerant rule puts evacuation before anyth
   expect(BUILTIN_SKILLS.some((s) => /Refrigerant leak \(/.test(s.instructions))).toBe(true);
 });
 
-/* The playbooks said breaker first, then people and 911. Putting the breaker
-   after 911 was still wrong: it sent someone back into a building on fire. */
-test("every playbook repeating the smoke and sparks rule puts people and 911 ahead of the breaker", () => {
-  const lines = BUILTIN_SKILLS.flatMap(({ instructions }) => instructions.match(/^- Burning smell, smoke or sparks.*$/gm) ?? []);
-  expect(lines.length).toBeGreaterThan(0);
-  for (const line of lines) {
-    expect(line).toMatch(
-      /do not touch it\. If there is smoke or fire, get everyone out, call 911, and do not go back in until the fire department says it is safe\. If there is only a burning smell or sparks, shut it off at the breaker if it can be reached safely\. Either way, call a qualified technician\./i,
-    );
+/* The playbooks had smoke and a burning smell in one line, with the breaker at
+   the end of it. A small model read that as shutting the breaker off in a
+   smoky kitchen. */
+test("every playbook keeps the breaker out of its smoke and fire step, and offers it only for a burning smell", () => {
+  const playbooks = BUILTIN_SKILLS.filter(({ instructions }) => instructions.includes("Safety stop (always first):"));
+  expect(playbooks.length).toBeGreaterThan(0);
+  for (const { instructions } of playbooks) {
+    const fire = instructions.match(/^- Smoke or fire: .*$/m)?.[0];
+    expect(fire).toMatch(/get everyone out now, then call 911 from outside\. Do not go back in for anything until the fire department says it is safe\. Nobody touches the equipment, unplugs it or shuts it off\.$/);
+    const smell = instructions.match(/^- Burning smell or sparks from equipment, with no smoke or fire: .*$/m)?.[0];
+    expect(smell).toMatch(/do not touch it, keep everyone away and call a qualified technician\. For a burning smell without sparks, shut it off at the breaker if it can be reached safely\.$/);
   }
 });
 
 /* Leaving a fryer on while its oil smokes is how it catches fire, so this is
-   the one time the smoke rule's "do not touch it" doesn't hold. */
+   the one time smoke doesn't mean getting everyone out first. */
 test("the fryer playbook turns smoking oil off first and never uses water", () => {
   const line = findBuiltinSkill("Fryer not heating")!.instructions.match(/^- Oil is smoking.*$/m)?.[0];
-  expect(line).toMatch(/not burning: this is the exception to "do not touch it"\. Turn the fryer off first if you can do it safely, keep people back, and never put water on hot oil\. If it catches fire, get everyone out and call 911\./i);
+  expect(line).toMatch(/not burning: this is the exception to the smoke step above\. Turn the fryer off first if you can do it safely, keep people back, and never put water on hot oil\. If it catches fire, get everyone out and call 911\./i);
 });
 
 test("every playbook keeps the pilot and gas limits, and the slicer is unplugged first", () => {

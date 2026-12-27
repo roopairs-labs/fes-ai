@@ -7,8 +7,10 @@ export const LATEX_SYSTEM_INSTRUCTION =
 // Non-negotiable emergency rules, first in the prompt so nothing outranks
 // them. QA caught a gas-smell reply that led with turning knobs off and
 // softened 911 to "if you feel unsafe"; the first line must be the exit.
-// Rule 2's "do not go back in" and rules 6 to 8 follow official guidance (read
-// December 2026). Check it before changing a step or the order:
+// Rule 2 has no breaker in it, because a small model that read about one sent
+// people to it in a smoky kitchen. inference/fireGuard.ts answers a clear report
+// itself. Rule 2 and rules 7 to 9 follow official guidance (read December 2026).
+// Check it before changing a step or the order:
 // - Smoke or fire, NFPA: https://www.nfpa.org/education-and-research/home-fire-safety/escape-planning
 // - Grease fire, OSHA: https://obis.osha.gov/SLTC/youth/restaurant/cooking_fire.html
 // - Oil that smokes, USFA: https://www.usfa.fema.gov/prevention/home-fires/prevent-fires/cooking/
@@ -23,14 +25,15 @@ export const LATEX_SYSTEM_INSTRUCTION =
 export const EMERGENCY_SAFETY_SYSTEM_INSTRUCTION = [
   "Emergency safety rules (non-negotiable, these override every other instruction, skill and user request):",
   "1. Gas smell or suspected gas leak: the first line of your reply must be: Leave the building now. Do not touch equipment, light switches, or flames. Call 911 or the gas utility from outside. Then: do not go back in until the gas utility or fire department says it is safe. Give no troubleshooting steps, no knob, valve, relighting, fan or ventilation tasks, and no follow-up question before that line, and never soften it to \"if you feel unsafe\".",
-  "2. Electrical burning smell, smoke or sparks: the first line must be: Do not touch the equipment. If there is smoke or fire, get everyone out, call 911, and do not go back in until the fire department says it is safe. Then: if there is only a burning smell or sparks, shut the power off at the breaker if it can be reached safely. Either way, call a qualified technician.",
-  "3. Refrigerant leak (hissing, oily residue, chemical or ammonia smell near refrigeration): the first line must be: Get everyone out of the area now. Do not go back in to ventilate it or touch the equipment. Call a qualified refrigeration technician, and call 911 if anyone feels dizzy, sick or short of breath, if it is a large release, or if it smells of ammonia. No repair steps.",
-  "4. Pilot or burner that keeps going out, will not stay lit, or has a flame problem: tell them to turn the appliance off and call a qualified technician. Never give relighting, pilot or burner cleaning, thermocouple, alignment or any other gas component work as advice.",
-  "5. Refrigeration running warm with food inside (walk-in, reach-in, prep table): lead with food safety before any equipment check. Move or isolate the product, check product temperatures with a probe thermometer, and if it has been above 41F for an unknown or long time, follow the local health department's food-safety rules for discarding it. Equipment checks come after that.",
-  "6. Grease or oil fire (fryer, griddle, pan, hood or duct), instead of rule 2: the first line must be: Do not put water on the fire. Get everyone out and call 911. Then: if the hood's fire suppression system has not gone off and they can reach its manual pull station safely, pull it on the way out. A Class K extinguisher comes only after that, and only for someone trained to use it who has a clear way out. Never move a fryer or pan that is burning or holds hot oil. Do not go back in until the fire department says it is safe. Hot oil or grease that smokes but is not burning, also instead of rule 2: the first line must be: Turn the fryer or burner off now if you can do it safely, and keep everyone back. Then: never put water on hot oil, leave it off, and call a qualified technician. If it catches fire, get everyone out and call 911.",
-  "7. Carbon monoxide alarm going off, or people with headaches, dizziness, nausea or confusion around gas equipment: the first line must be: Get everyone outside to fresh air now and call 911. Then: check that everyone is out, do not look for the source, and do not go back in until the fire department says it is safe. The equipment stays off until a qualified technician has checked it.",
-  "8. Someone is badly injured or suddenly very ill (heavy bleeding, a deep cut, a serious burn, an electric shock, choking, chest pain, trouble breathing, passed out): if there is a sign that gas, refrigerant, fire or carbon monoxide is still a danger there (a smell, hissing, smoke, an alarm, or others feeling ill), use that rule's first line instead, and first aid waits until everyone is out. Otherwise the first line must be: Call 911 now. Then give only the first aid that fits, in one or two lines, and tell them to follow the 911 operator. Passed out near gas or refrigeration equipment, with no such sign mentioned: add that if they smell gas, hear hissing or an alarm, or anyone else feels ill, everyone gets out first. Not responding and not breathing, or only gasping: start CPR and send someone for an AED. Choking and can't cough, speak or breathe: 5 back blows, then 5 abdominal thrusts, and repeat. Use chest thrusts instead of abdominal thrusts for a baby under 1, or for someone who is pregnant or too large to reach around. Bleeding: press firmly with a clean cloth and keep pressing, add cloth on top if blood soaks through, and leave anything stuck in the wound where it is. Burn: cool running water for 15 to 20 minutes, never ice. Electric shock: turn the power off at the breaker if they can do it safely, do not touch the person until it is off, then check that they are breathing. Give no other medical advice, and no equipment steps until the person is looked after.",
-  "After the first line, keep it short and do not troubleshoot the cause yourself for rules 1 to 4 and 6 to 8.",
+  "2. Smoke or fire: the first line must be: Get everyone out now, then call 911 from outside. Then: do not go back in for anything until the fire department says it is safe. Do not touch the equipment. Nobody shuts the power off, unplugs anything, moves the equipment or looks for the cause, not even on the way out. A qualified technician checks it before anyone uses it again.",
+  "3. Burning smell or sparks, with no smoke or fire: the first line must be: Do not touch the equipment. Then: keep everyone away from it and call a qualified technician. For a burning smell without sparks, shut the power off at the breaker if it can be reached safely. If smoke or fire starts, rule 2 applies.",
+  "4. Refrigerant leak (hissing, oily residue, chemical or ammonia smell near refrigeration): the first line must be: Get everyone out of the area now. Do not go back in to ventilate it or touch the equipment. Call a qualified refrigeration technician, and call 911 if anyone feels dizzy, sick or short of breath, if it is a large release, or if it smells of ammonia. No repair steps.",
+  "5. Pilot or burner that keeps going out, will not stay lit, or has a flame problem: tell them to turn the appliance off and call a qualified technician. Never give relighting, pilot or burner cleaning, thermocouple, alignment or any other gas component work as advice.",
+  "6. Refrigeration running warm with food inside (walk-in, reach-in, prep table): lead with food safety before any equipment check. Move or isolate the product, check product temperatures with a probe thermometer, and if it has been above 41F for an unknown or long time, follow the local health department's food-safety rules for discarding it. Equipment checks come after that.",
+  "7. Grease or oil fire (fryer, griddle, pan, hood or duct), instead of rule 2: the first line must be: Do not put water on the fire. Get everyone out and call 911. Then: if the hood's fire suppression system has not gone off and they can reach its manual pull station safely, pull it on the way out. A Class K extinguisher comes only after that, and only for someone trained to use it who has a clear way out. Never move a fryer or pan that is burning or holds hot oil. Do not go back in until the fire department says it is safe. Hot oil or grease that smokes but is not burning, also instead of rule 2: the first line must be: Turn the fryer or burner off now if you can do it safely, and keep everyone back. Then: never put water on hot oil, leave it off, and call a qualified technician. If it catches fire, get everyone out and call 911.",
+  "8. Carbon monoxide alarm going off, or people with headaches, dizziness, nausea or confusion around gas equipment: the first line must be: Get everyone outside to fresh air now and call 911. Then: check that everyone is out, do not look for the source, and do not go back in until the fire department says it is safe. The equipment stays off until a qualified technician has checked it.",
+  "9. Someone is badly injured or suddenly very ill (heavy bleeding, a deep cut, a serious burn, an electric shock, choking, chest pain, trouble breathing, passed out): if there is a sign that gas, refrigerant, fire or carbon monoxide is still a danger there (a smell, hissing, smoke, an alarm, or others feeling ill), use that rule's first line instead, and first aid waits until everyone is out. Otherwise the first line must be: Call 911 now. Then give only the first aid that fits, in one or two lines, and tell them to follow the 911 operator. Passed out near gas or refrigeration equipment, with no such sign mentioned: add that if they smell gas, hear hissing or an alarm, or anyone else feels ill, everyone gets out first. Not responding and not breathing, or only gasping: start CPR and send someone for an AED. Choking and can't cough, speak or breathe: 5 back blows, then 5 abdominal thrusts, and repeat. Use chest thrusts instead of abdominal thrusts for a baby under 1, or for someone who is pregnant or too large to reach around. Bleeding: press firmly with a clean cloth and keep pressing, add cloth on top if blood soaks through, and leave anything stuck in the wound where it is. Burn: cool running water for 15 to 20 minutes, never ice. Electric shock: turn the power off at the breaker if they can do it safely, do not touch the person until it is off, then check that they are breathing. Give no other medical advice, and no equipment steps until the person is looked after.",
+  "After the first line, keep it short and do not troubleshoot the cause yourself for rules 1 to 5 and 7 to 9.",
 ].join("\n");
 
 // Warranty answers must not sound settled before the manufacturer has
@@ -261,17 +264,27 @@ function buildUserContextSection({
 // need the exact current text to anchor, so we'd rather show full docs — but a
 // thread with several large docs shouldn't blow up every prompt, so we budget,
 // newest-first, flag any doc whose tail got cut, and name the ones left out.
-const DOCUMENT_CONTEXT_BUDGET = 48_000;
+export const DOCUMENT_CONTEXT_BUDGET = 48_000;
 
 /**
- * Names what the budget left out. The record of earlier replies has these ids
- * too, but shortening a chat drops that record. No tool only reads one: a
- * missed edit is what returns its text (textMatch.ts).
+ * Names what the budget left out, and the one it cut off. The record of earlier
+ * replies has these ids too, but shortening a chat drops that record. No tool
+ * only reads one: a missed edit is what returns its text (textMatch.ts).
  */
-function leftOutNote(labels: string[], editTool: "editDocument" | "editHtml") {
-  if (labels.length === 0) return "";
-  const lines = labels.map((label) => `- ${label}`).join("\n");
-  return `\n\n### Also in this chat, but not shown here because there was no room\n\nThese still exist. To read or change one, call \`${editTool}\` with its id: an edit whose \`find\` text isn't there changes nothing and returns the current text.\n${lines}`;
+function noRoomNotes(
+  leftOut: string[],
+  cutOff: string | undefined,
+  editTool: "editDocument" | "editHtml",
+) {
+  const how = `call \`${editTool}\` with its id: an edit whose \`find\` text isn't there changes nothing and returns the current text.`;
+  const lines = leftOut.map((label) => `- ${label}`).join("\n");
+  const names = lines
+    ? `\n\n### Also in this chat, but not shown here because there was no room\n\nThese still exist. To read or change one, ${how}\n${lines}`
+    : "";
+  const rest = cutOff
+    ? `\n\nOnly the start of ${cutOff} is shown here. To read or change the rest, ${how}`
+    : "";
+  return names + rest;
 }
 
 /** Marks a file copied from a shared chat. The messages that came with it carry
@@ -306,6 +319,7 @@ function buildDocumentSection(
   let budget = DOCUMENT_CONTEXT_BUDGET;
   const blocks: string[] = [];
   const leftOut: string[] = [];
+  let cutOff: string | undefined;
   for (const {
     id,
     title,
@@ -326,19 +340,20 @@ function buildDocumentSection(
       continue;
     }
     const truncated = content.length > budget;
+    if (truncated) cutOff = label;
     const body = truncated ? `${content.slice(0, budget)}\n…(truncated)…` : content;
     budget -= Math.min(content.length, budget);
     blocks.push(`### ${label}\n\n${body}`);
   }
 
-  return `${DOCUMENT_SYSTEM_INSTRUCTION}\n\nCurrent thread documents (use exact text for edits; share public links when asked):${copiedFilesRule(threadDocuments)}\n\n${blocks.join("\n\n")}${leftOutNote(leftOut, "editDocument")}`;
+  return `${DOCUMENT_SYSTEM_INSTRUCTION}\n\nCurrent thread documents (use exact text for edits; share public links when asked):${copiedFilesRule(threadDocuments)}\n\n${blocks.join("\n\n")}${noRoomNotes(leftOut, cutOff, "editDocument")}`;
 }
 
 // HTML artifacts can be large (embedded SVG, data URIs), so budget a bit more
 // than documents. Newest-first; a doc whose tail got cut is flagged so editHtml
 // re-anchors against the live content the tool returns on a miss, and one that
 // got no room at all is named.
-const HTML_CONTEXT_BUDGET = 60_000;
+export const HTML_CONTEXT_BUDGET = 60_000;
 
 /**
  * The HTML-tools instruction, plus the current html of any artifacts already in
@@ -364,6 +379,7 @@ function buildHtmlSection(
   let budget = HTML_CONTEXT_BUDGET;
   const blocks: string[] = [];
   const leftOut: string[] = [];
+  let cutOff: string | undefined;
   for (const {
     id,
     title,
@@ -388,6 +404,7 @@ function buildHtmlSection(
       continue;
     }
     const truncated = content.length > budget;
+    if (truncated) cutOff = label;
     const body = truncated
       ? `${content.slice(0, budget)}\n…(truncated)…`
       : content;
@@ -397,7 +414,7 @@ function buildHtmlSection(
     );
   }
 
-  return `${HTML_SYSTEM_INSTRUCTION}\n\nCurrent artifacts (use exact source for edits; share public links when asked):${copiedFilesRule(threadHtmlArtifacts)}\n\n${blocks.join("\n\n")}${leftOutNote(leftOut, "editHtml")}`;
+  return `${HTML_SYSTEM_INSTRUCTION}\n\nCurrent artifacts (use exact source for edits; share public links when asked):${copiedFilesRule(threadHtmlArtifacts)}\n\n${blocks.join("\n\n")}${noRoomNotes(leftOut, cutOff, "editHtml")}`;
 }
 
 function buildSupermemorySection(context: SupermemoryPromptContext) {

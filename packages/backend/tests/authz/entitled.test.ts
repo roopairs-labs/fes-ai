@@ -63,7 +63,7 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
   "reached in convex/membership/pagination.test.ts": ["threads:runningThreadIds"],
   "reached in convex/membership/scanSignIn.test.ts": ["integrationScan:finishScanSignIn"],
   "reached in convex/membership/skillInstall.test.ts": ["skillStore:install"],
-  "reached in convex/procurement/orders.test.ts": ["procurement:manualReceipt"],
+  "reached in convex/procurement/orders.test.ts": ["procurement:chatReceipt", "procurement:manualReceipt"],
   "reached in convex/serviceRequests/requests.test.ts": [
     "serviceRequests/requests:create",
     "serviceRequests/requests:createBound",

@@ -14,6 +14,7 @@ import {
   normalizeAgentSpec,
   type ResolvedAgent,
 } from "../convex/agentKit/spec";
+import { findBuiltinSkill } from "../convex/builtinSkills";
 import { STARTER_AGENTS, findStarterAgent } from "../convex/agentKit/starters";
 
 /* The Agents runtime rules: which tools a chat running as an agent gets,
@@ -112,6 +113,14 @@ describe("tool restriction", () => {
     expect(names).not.toContain("search_companies");
     expect(names).not.toContain("mcp_call_tool");
     expect(names).not.toContain("generateImage");
+  });
+
+  test("Parts Finder asks for the old part the way the playbook does, one question at a time", () => {
+    const { instructions } = findStarterAgent("starter:parts-finder")!;
+    const question = "can they send a photo of the old part that shows any number printed on it? If they can't, ask what the part does.";
+    expect(instructions).toContain(question);
+    expect(findBuiltinSkill("Finding parts")!.instructions).toContain(question);
+    expect(instructions).not.toMatch(/ask for the part number, or/);
   });
 
   test("the integration gateway only appears when granted; load_skill always does", () => {

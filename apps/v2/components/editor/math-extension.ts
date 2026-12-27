@@ -35,6 +35,12 @@ const latexAttribute = {
   },
 };
 
+/** A line break is a space in LaTeX, except after a `%` comment. In a document
+ *  it's more than that: a line that starts with "+" or "-" would open as a list. */
+function onOneLine(latex: string): string {
+  return /(^|[^\\])(\\\\)*%/.test(latex) ? latex : latex.replace(/\s*\n\s*/g, " ");
+}
+
 /** Inline `$$…$$` math: an atomic, selectable inline node carrying raw LaTeX. */
 export const InlineMath = Node.create({
   name: "inlineMath",
@@ -63,7 +69,8 @@ export const InlineMath = Node.create({
     return {
       markdown: {
         serialize(state: any, node: any) {
-          state.write(`$$${node.attrs.latex}$$`);
+          // Unlike `write`, this indents every line to fit the list it's in.
+          state.text(`$$${onOneLine(node.attrs.latex)}$$`, false);
         },
         parse: {
           setup(markdownit: any) {

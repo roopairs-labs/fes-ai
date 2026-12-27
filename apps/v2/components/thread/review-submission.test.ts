@@ -33,6 +33,21 @@ test("a review reopened while sending gets the original receipt, never a second 
   expect(submissionFor(scope)).toBeUndefined();
 });
 
+test("another form for the same product gets its own answer, never the first one's receipt", async () => {
+  const scope = "two cards";
+  const refuse = async () => { throw new Error("different details"); };
+  let finish!: (id: string) => void;
+  const first = sendOnce(scope, () => new Promise((resolve) => { finish = resolve; }), { form: "a" });
+  expect(sendOnce(scope, refuse, { form: "a" })).toBe(first);
+  await expect(sendOnce(scope, refuse, { form: "b" })).rejects.toThrow("different details");
+  expect(submissionFor(scope)?.id).toBeUndefined();
+  finish("order-1");
+  expect(await first).toBe("order-1");
+  await expect(sendOnce(scope, refuse, { form: "b" })).rejects.toThrow("different details");
+  expect(submissionFor(scope)?.id).toBe("order-1");
+  dismissReceipt(scope);
+});
+
 test("a rejected send releases the retry", async () => {
   await expect(sendOnce("failed", async () => { throw new Error("refused"); })).rejects.toThrow("refused");
   expect(submissionFor("failed")).toBeUndefined();

@@ -39,6 +39,7 @@ import {
   useIncognitoActions,
   useIncognitoState,
 } from "@/lib/incognito";
+import { errorText } from "@/lib/integrations-data";
 import {
   forgetKey,
   keySessionOf,
@@ -218,11 +219,13 @@ export function ChatView({
   const knownLocked = useKnownLocked(threadId);
   const isLocked = activeThread ? activeThread.locked === true : knownLocked;
   const lockIsOpen = useIsThreadOpen(isLocked ? threadId : null);
-  /* Where the composer is right now, for a locked send that fails after
-     the user moved on (lockedDraftAfterFailedSend). */
+  /* Where the composer is right now: the only chat it listens to
+     (handleMessages), and for a locked send that fails after the user moved
+     on (lockedDraftAfterFailedSend). A layout effect, so it's set before the
+     chat on screen first reports. */
   const { userId: signedInUserId } = useAuth();
   const composerPlaceRef = useRef<ComposerPlace>({ threadId: null, userId: null });
-  useEffect(() => {
+  useLayoutEffect(() => {
     composerPlaceRef.current = { threadId, userId: signedInUserId };
   }, [threadId, signedInUserId]);
   /* A locked chat's draft lives in its own slot, scoped to this user, this
@@ -344,8 +347,13 @@ export function ChatView({
     threadId: string;
     model?: string;
   }>({ threadId: "" });
+  /* Only the open chat is listened to. One you leave stays mounted while it
+     fades out, and its reply can still start or end in that time. Each chat
+     gets a handler of its own, so one you come back to before it's gone
+     reports again. */
   const handleMessages = useCallback(
     (forThreadId: string, messages: ChatMessage[] | undefined) => {
+      if (composerPlaceRef.current.threadId !== threadId) return;
       messagesRef.current = { threadId: forThreadId, messages };
       const generating = computeIsGenerating(messages);
       setIsGenerating((current) =>
@@ -379,7 +387,7 @@ export function ChatView({
          for this visit, then reads back as Auto (lib/model-pref.ts). */
       if (model) setModelRef.current(model, { explicit: false });
     },
-    [],
+    [threadId],
   );
 
   /* Type anywhere, land in the composer: focusing during keydown makes
@@ -552,11 +560,7 @@ export function ChatView({
         });
       } catch (error) {
         /* Nothing was cleared, so the text is still in the box. */
-        showToast(
-          error instanceof Error
-            ? error.message
-            : "That message didn't send. Try again?",
-        );
+        showToast(errorText(error, "That message didn't send. Try again?"));
         throw error;
       }
       /* Cleared only if it is still this unlock and nothing was typed since

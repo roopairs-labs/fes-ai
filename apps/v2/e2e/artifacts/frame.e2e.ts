@@ -47,6 +47,11 @@ test("a link out of the artifact leaves it in place", async ({ page }) => {
   await expect(artifact.getByRole("link", { name: "Manual" })).toBeVisible();
 });
 
+test("an artifact makes no peer connections", async ({ page }) => {
+  const artifact = await open(page, `createElement("p", null, "Peers: ", typeof RTCPeerConnection)`);
+  await expect(artifact.getByText("Peers: undefined")).toBeVisible();
+});
+
 test("a frame goes only where the page lets it", async ({ page }) => {
   const opened = new Promise<string>((resolve) =>
     page.route(`${ELSEWHERE}**`, (route) => {

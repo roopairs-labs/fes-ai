@@ -14,7 +14,7 @@ import { gradeResults, unrecorded } from "./results";
    the way, and that the answer comes back in a form the model can read. If it
    fails here, no model can get the question right. */
 
-const SYSTEM_PROMPT = buildSystemPrompt({ search: false, now: 0, skills: withBuiltinSkills([]) });
+export const SYSTEM_PROMPT = buildSystemPrompt({ search: false, now: 0, skills: withBuiltinSkills([]) });
 
 export async function gradeApp(question: Question): Promise<Finding[]> {
   const played = await playCalls(question.calls);

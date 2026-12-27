@@ -3,8 +3,13 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { isClosed, validateDraft } from "@/components/orders/order-model";
 import { RequestForm } from "@/components/orders/request-form";
+import { STATUS_META } from "@/components/orders/status-pill";
 import {
+  type Asked,
+  AskedBefore,
+  draftFrom,
   orderHref,
   PurchaseReview,
   reviewDraft,
@@ -108,5 +113,35 @@ describe("after sending", () => {
     expect(shown).toContain("View in Orders");
     expect(shown.toLowerCase()).not.toMatch(/\b(?:purchased|ordered|bought|placed)\b/);
     expect(html).not.toContain("\u2014");
+  });
+});
+
+describe("opening a card that was already sent", () => {
+  for (const status of Object.keys(STATUS_META) as (keyof typeof STATUS_META)[]) {
+    test(`says what became of it when it's ${status}, and asks again only once it's closed`, () => {
+      const html = renderToStaticMarkup(
+        <AskedBefore
+          asked={{ id: "k57abc" as Asked["id"], status, quantity: 2, title: "Hammer drill" }}
+          onAgain={() => {}}
+          onDone={() => {}}
+        />,
+      );
+      const shown = text(html);
+      expect(shown).toStartWith("You already asked for this");
+      expect(shown).toContain("2 × Hammer drill");
+      expect(shown).not.toContain("Sent for approval");
+      expect(html).toContain('href="/orders#order=k57abc"');
+      expect(shown.includes("Ask again")).toBe(isClosed(status));
+    });
+  }
+
+  test("Ask again fills the form in like last time, ready to send", () => {
+    const asked = {
+      id: "k57abc", status: "declined", askAgainKey: "chat_02",
+      url: HD_CANON, title: "Hammer drill", quantity: 2, maxCents: 45_005, shipTo: "Store 12, 100 Main St",
+    } as Asked;
+    const { url, title, quantity, maxCents, shipTo } = asked;
+    expect(validateDraft(draftFrom(asked))).toEqual({ ok: true, input: { url, title, quantity, maxCents, shipTo } });
+    expect(validateDraft(draftFrom({ ...asked, po: "PO-7" }))).toMatchObject({ ok: true, input: { po: "PO-7" } });
   });
 });

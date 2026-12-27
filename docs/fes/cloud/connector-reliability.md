@@ -35,7 +35,7 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 |---|---|---|---|---|
 | FES Directory lookups in chat and the company panel (`fes/client.ts`) | 10 s for the whole lookup, with another 30 s limit around it in chat. Stop ends it sooner | Once, after a dropped or cut-off answer, a 408 or a 5xx | A 429 is not repeated. A repeat within one reply reuses the first answer | A plain sentence: couldn't reach it, took too long, had a problem, or busy |
 | City against ZIP check (`fes/placeCheck.ts`) | 3 s | No | None | The check is skipped and the lookup goes ahead |
-| Manufacturer locators (`fes/locator.ts`, `packages/connectors`) | 15 s a request, 45 s a lookup | No | One request per host every 2 s, each site's robots.txt (kept for 24 h) and `Retry-After`, all three across every chat. 24 h cache | That source reads "could not be reached". The others still show |
+| Manufacturer locators (`fes/locator.ts`, `packages/connectors`) | 15 s a request, 40 s a lookup | No | One request per host every 2 s, each site's robots.txt (kept for 24 h) and `Retry-After`, all three across every chat. 24 h cache | That source reads "could not be reached". The others still show |
 | Weather (`inference/openMeteo.ts`) | 8 s to find the place, then 8 s for the forecast | Once, after a dropped or cut-off answer, a 408 or a 5xx | A 429 is not repeated. No cache | The model is told the weather service isn't working, and not to guess. No card shows |
 | Chat replies (`inference/stream.ts`) | Ends after 120 s of silence from the model. A tool that hangs is not covered | Model retries | Follows the provider's retry headers | "The model stopped responding, so I ended this reply instead of leaving you waiting." |
 | Repair of an empty reply (`inference/replyRepair.ts`) | 60 s for each repair, retries included | Model retries | None | The reply ends with the provider's error |
@@ -47,7 +47,7 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 | Store categories (`storeCategorize.ts`) | None | Model retries | None | The next run, six hours later |
 | Shortening a long chat (`compaction.ts`) | 4 min, retries included | Model retries | None | The chat keeps its full history. The person can't send while it runs. If the job dies, the chat opens again after 5 minutes |
 | Dictation (`transcription.ts`) | 90 s | No | None | A sentence by status code, or "Voice input took too long to answer. Try again?" The clip is deleted either way, so it has to be spoken again |
-| Check of a person's own model key (`modelKeys/openrouter.ts`) | 8 s | No | None | "Couldn't reach OpenRouter. Try again in a moment." |
+| Check of a person's own model key (`modelKeys/openrouter.ts`) | 8 s | No | 12 a minute per person for saving a key and "Check again" | "Couldn't reach OpenRouter to check your key. Try again in a moment." A new key is saved unchecked, unless it would replace a working one |
 | Model lookup in the admin console (`models.ts`) | None | No | None | An error in the console |
 | List of models that keep no data (`zeroRetention.ts`) | None | On the next run, six hours later | Keeps the last good list | Nothing changes for the person |
 | Store search (`procurement/catalog.ts`) | 15 s | No | 12 searches a minute per person | "Store search is unavailable. Try again or paste a product link in Orders." |

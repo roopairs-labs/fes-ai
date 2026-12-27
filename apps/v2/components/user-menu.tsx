@@ -9,6 +9,7 @@ import {
   IconMoonFilled,
   IconSettingsFilled,
   IconSunFilled,
+  IconUserPlus,
 } from "@tabler/icons-react";
 
 import {
@@ -28,7 +29,8 @@ import {
   type UsageSummary,
 } from "@/lib/plan";
 import { useCachedUsage } from "@/lib/usage-cache";
-import { useSignOut } from "@/lib/team-context";
+import { isTeamAdmin } from "@/lib/team-access";
+import { useSignOut, useTeamMember } from "@/lib/team-context";
 import { useTheme, type Theme } from "@/lib/theme";
 import { useFreeTierStatus } from "@/lib/use-free-tier";
 import { useView } from "@/lib/view";
@@ -134,6 +136,7 @@ export function UserMenuContent({
   const signOut = useSignOut();
   const { theme, setTheme } = useTheme();
   const { openSettings } = useView();
+  const canInvite = isTeamAdmin(useTeamMember()?.role);
   /* Read with the menu closed, so the count is there when it opens. */
   const { data: freeTier } = useFreeTierStatus();
 
@@ -194,6 +197,15 @@ export function UserMenuContent({
         <IconSettingsFilled size={15} className={ICON} />
         Settings
       </DropdownMenuItem>
+      {canInvite && (
+        <DropdownMenuItem
+          className={ITEM}
+          onClick={() => openSettings("members")}
+        >
+          <IconUserPlus size={15} className={ICON} />
+          Invite people
+        </DropdownMenuItem>
+      )}
 
       <DropdownMenuSeparator />
 

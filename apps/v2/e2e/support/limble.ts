@@ -1,5 +1,4 @@
-/* Limble's MCP endpoint, with one tool. It takes any keys: a stand-in doesn't
-   see the headers of a request. */
+/* Limble's MCP endpoint, with two tools. It takes any keys. */
 
 type Message = { id?: number; method: string };
 
@@ -10,7 +9,10 @@ const RESULTS: Record<string, unknown> = {
     serverInfo: { name: "Limble", version: "1" },
   },
   "tools/list": {
-    tools: [{ name: "list_tasks", description: "List tasks", inputSchema: { type: "object" } }],
+    tools: [
+      { name: "list_tasks", description: "List tasks", inputSchema: { type: "object" } },
+      { name: "create_task", description: "Create a task", inputSchema: { type: "object" } },
+    ],
   },
 };
 
