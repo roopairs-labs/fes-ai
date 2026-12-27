@@ -88,6 +88,8 @@ async function answerPageOrTest(request: Request): Promise<Response> {
     case "DELETE /people":
       await deleteAccount(url.searchParams.get("id") ?? "");
       return new Response(null, { status: 204 });
+    case "POST /names":
+      return new Response(null, { status: 204 });
     case "PUT /replies":
       setReply(await request.json());
       return new Response(null, { status: 204 });
