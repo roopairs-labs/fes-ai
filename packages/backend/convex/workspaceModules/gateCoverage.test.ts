@@ -22,7 +22,7 @@ const TABLE: Record<ModuleKey, string> = { orders: "purchaseOrders", requests: "
 
 /** Owners and admins always have every module, so a function only they may
  *  call refuses a member by role instead. */
-const REFUSED_BY_ROLE = new Set(["procurement:reconcile"]);
+const REFUSED_BY_ROLE = new Set(["procurement:reconcile", "procurement:correct"]);
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const sources = import.meta.glob<string>(["/convex/**/*.ts", "!/convex/**/*.test.ts", "!/convex/_generated/**"], {
