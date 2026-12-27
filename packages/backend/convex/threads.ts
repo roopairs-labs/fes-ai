@@ -1159,6 +1159,8 @@ export const branchThread = mutationGeneric({
         threadId: newThreadId,
         userId,
         kind: viz.kind,
+        ...(viz.runtime ? { runtime: viz.runtime } : {}),
+        ...(viz.bindings ? { bindings: viz.bindings } : {}),
         title: viz.title,
         contentId: await createHtmlBody(ctx, body),
         hasContent: true,
