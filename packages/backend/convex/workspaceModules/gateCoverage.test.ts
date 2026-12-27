@@ -29,7 +29,7 @@ const REFUSAL: Record<ModuleKey, string> = {
 
 /** Owners and admins always have every module, so a function only they may
  *  call refuses a member by role instead. */
-const REFUSED_BY_ROLE = new Set(["procurement:reconcile", "procurement:correct"]);
+const REFUSED_BY_ROLE = new Set(["procurement:reconcile", "procurement:correct", "procurement:setOutcome"]);
 
 /** With Agents off these answer as if there were no agents, because a chat
  *  carries on without one. agents.test.ts checks what each of them says. */
