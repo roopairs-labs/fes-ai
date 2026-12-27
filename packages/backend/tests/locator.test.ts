@@ -281,9 +281,9 @@ describe("cache", () => {
     const first = harness({ store });
     const a = await runLocator(TRUE_94122, first.deps);
     expect(a.cached).toBe(false);
-    expect(store.sets.some((k) => k.startsWith("locator:v2:true:94122:"))).toBe(true);
+    expect(store.sets.some((k) => k.startsWith("locator:v3:true:94122:"))).toBe(true);
     expect(store.sets).toContain("geo:zip:94122");
-    expect(store.sets).toContain("conn:v1:cfesa:all");
+    expect(store.sets).toContain("conn:v2:cfesa:all");
 
     const second = harness({ store });
     const b = await runLocator(TRUE_94122, second.deps);
