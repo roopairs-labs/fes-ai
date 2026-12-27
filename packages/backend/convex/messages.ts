@@ -877,6 +877,7 @@ export const updateUserMessage = mutationGeneric({
 
     await ctx.db.patch(messageId, {
       content,
+      fromSharedChat: undefined,
       updatedAt: now,
     });
     // Editing an approval's continuation message voids that approval if it
@@ -982,6 +983,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         search: existingAssistant.search ?? false,
         usageCost: 0,
         addedMemoryIds: [],
+        fromSharedChat: undefined,
         heartbeatAt: now,
         updatedAt: now,
       });
@@ -1062,6 +1064,7 @@ export const resetAssistantMessage = mutationGeneric({
       search: message.search ?? false,
       usageCost: 0,
       addedMemoryIds: [],
+      fromSharedChat: undefined,
       heartbeatAt: now,
       updatedAt: now,
     });

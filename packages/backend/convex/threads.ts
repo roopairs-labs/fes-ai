@@ -1010,6 +1010,10 @@ export const forkSharedThread = mutationGeneric({
         content: message.content,
         createdAt: message.createdAt,
         updatedAt: now,
+        // Marked unless the visitor is continuing a chat of their own.
+        ...(source.userId !== userId || message.fromSharedChat
+          ? { fromSharedChat: true }
+          : {}),
         ...(message.role === "assistant"
           ? { status: "complete" as const, phases }
           : {}),
@@ -1204,6 +1208,7 @@ export const branchThread = mutationGeneric({
         ...(hasAttachments ? { attachments: message.attachments } : {}),
         ...(message.integrations ? { integrations: message.integrations } : {}),
         ...(message.skills ? { skills: message.skills } : {}),
+        ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
         ...(message.role === "assistant"
           ? {
               // A stopped reply stays visibly cut short; everything else copied
