@@ -11,7 +11,7 @@ import {
   requireComposioClient,
   type ComposioClient,
 } from "./composioApi";
-import { isTransient, SIGN_IN_NOT_FINISHED, userFacing } from "./errors";
+import { isTransient, SIGN_IN_NOT_FINISHED, SIGN_IN_OVER, userFacing } from "./errors";
 import { takeOrRefuse } from "./quota";
 import { type CleanupItem, type ConnectConfig, type PinConfig } from "./rows";
 import { accessGateFor } from "../membership/accessGate";
@@ -487,6 +487,11 @@ export const completeVerifiedAuth = action({
     const userId = await requireUserId(ctx);
     if (!callbackVerifierEnabled()) {
       throw new ConvexError("Sign-in verification isn't turned on for connectors.");
+    }
+    // The page was opened again, or the app was disconnected meanwhile. With
+    // nothing left to finish, Composio isn't asked and no try is used.
+    if (!(await ctx.runQuery(internal.connectors.rows.signInUnderWay, { userId }))) {
+      throw new ConvexError(SIGN_IN_OVER);
     }
     await takeOrRefuse(ctx, userId, "finish");
     try {

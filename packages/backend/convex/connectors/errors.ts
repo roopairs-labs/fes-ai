@@ -11,6 +11,9 @@ const UNREACHABLE = "Couldn't reach Composio. Try again in a moment.";
 /** Both places a sign-in comes back to (http.ts and flow.completeVerifiedAuth). */
 export const SIGN_IN_NOT_FINISHED = "The sign-in didn't finish. Try connecting again.";
 
+/** The page a sign-in comes back to, opened when none is waiting to be finished. */
+export const SIGN_IN_OVER = "This sign-in already finished or was cancelled. Check the connection in Settings.";
+
 /** No answer, a conflict, a rate limit or an outage is worth another try.
  *  Any other answer is a refusal, and the same request gets it again. */
 export function isTransient(error: unknown): boolean {
