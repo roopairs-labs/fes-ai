@@ -21,7 +21,7 @@ import {
 import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
-import { errorForLog } from "./inference/turnErrors";
+import { errorForLog, providerStreamError } from "./inference/turnErrors";
 import { createTurnUsageMeter } from "./inference/turnUsage";
 import { buildLockedSystemPrompt } from "./prompts";
 import { chargeUsage } from "./usageLedger";
@@ -601,9 +601,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
             await emit({ t: "delta", v: part.text });
             break;
           case "error":
-            throw part.error instanceof Error
-              ? part.error
-              : new Error(String(part.error));
+            throw providerStreamError(part.error);
           default:
             break;
         }

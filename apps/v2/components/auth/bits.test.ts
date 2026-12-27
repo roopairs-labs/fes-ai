@@ -38,3 +38,11 @@ test("a taken address and a sign-in from another tab count only when Clerk says 
   expect(isEmailTaken(new ClerkRefusal("form_identifier_exists"))).toBe(true);
   expect(isSignedInAlready(new ClerkRefusal("session_exists"))).toBe(true);
 });
+
+test("a request that never got through is said plainly, not in Clerk's words", () => {
+  setOnline(true);
+  const error = new Error(
+    'ClerkJS: Network error at "https://clerk.example.com/v1/client/sign_ins" - TypeError: Failed to fetch. Please try again.',
+  );
+  expect(failureOf(error)).toBe("Couldn't connect. Check your connection and try again.");
+});
