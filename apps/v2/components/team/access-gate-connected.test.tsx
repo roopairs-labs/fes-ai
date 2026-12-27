@@ -418,6 +418,69 @@ describe("someone with an open invite", () => {
   });
 });
 
+describe("someone whose access ended", () => {
+  const endedSeat = { workspaceName: "Acme Kitchens", endedAt: 5 };
+  const ENDED = "You're no longer in Acme Kitchens Ask someone there for a new invite, or request access below.";
+
+  test("is told so where they are, and can ask for access or come back", async () => {
+    const page = await visit({ email: EMAIL, endedSeat }, "/thread/t1#latest");
+    expect(page.text()).toBe(`${ENDED} Request access instead Signed in as ${EMAIL} Account Sign out`);
+    expect(page.address()).toBe("/thread/t1#latest");
+
+    await page.press("Request access instead");
+    expect(page.text()).toStartWith("Request access");
+    expect(page.address()).toBe("/request-access");
+    await page.press("Back");
+    expect(page.text()).toStartWith(ENDED);
+    expect(page.address()).toBe("/thread/t1#latest");
+
+    await page.press("Request access instead");
+    await page.submit("Request access");
+    expect(asked).toEqual([["membership/access:requestAccess", { name: "Dana Ortiz" }]]);
+    await page.hear({ email: EMAIL, endedSeat: null, pendingRequest: { status: "pending", createdAt: 6 } });
+    expect(page.text()).toStartWith("Request received");
+    expect(page.text()).not.toContain("Back");
+    await page.unmount();
+  });
+
+  test("sees a new invite at once, even with the request form open, and keeps their address", async () => {
+    const page = await visit({ email: EMAIL, endedSeat }, "/team");
+    await page.press("Request access instead");
+    await page.hear({ email: EMAIL, endedSeat, invites: [acme] });
+    expect(page.text()).toStartWith("Join Acme Kitchens");
+
+    await page.press("Request access instead");
+    expect(page.text()).toStartWith("Request access");
+    expect(page.address()).toBe("/request-access");
+    await page.press("Back to your invite");
+    expect(page.text()).toStartWith("Join Acme Kitchens");
+    expect(page.address()).toBe("/team");
+
+    await page.hear({ email: EMAIL, endedSeat });
+    expect(page.text()).toStartWith(ENDED);
+    await page.unmount();
+  });
+
+  for (const status of ["denied", "approved"]) {
+    test(`isn't told again about a request that was ${status} before they had the seat`, async () => {
+      const page = await visit({ email: EMAIL, endedSeat, pendingRequest: { status, createdAt: 1 } });
+      await page.press("Request access instead");
+      expect(page.text()).toStartWith("Request access FES AI is in private beta.");
+      await page.unmount();
+    });
+  }
+
+  test("on a shared link stays at its address", async () => {
+    const page = await visit({ email: EMAIL, endedSeat }, "/share/s1");
+    expect(page.text()).toStartWith(ENDED);
+    await page.press("Request access instead");
+    expect(page.address()).toBe("/share/s1");
+    await page.press("Back");
+    expect(page.text()).toStartWith(ENDED);
+    await page.unmount();
+  });
+});
+
 describe("waiting", () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
