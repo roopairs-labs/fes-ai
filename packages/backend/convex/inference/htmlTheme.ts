@@ -20,5 +20,6 @@ export const HTML_THEME_REFERENCE = `Sandbox rules:
 - Return a body fragment with inline style/script only; no doctype, html, head, or body.
 - No network access: no fetch/XHR, external scripts, stylesheets, fonts, CDNs, or nested iframes. Use HTML/CSS/SVG/canvas, vanilla JS, and data URIs.
 - Exception: <img> and CSS background-image MAY use an https image URL that appears in this conversation (a user attachment or a whirl-generated image). Never invent or hotlink any other external URL.
+- Links work inside the artifact (#id). A link to another site, an email address or a phone number does nothing, so write it out as text.
 - Do not set a fixed body height or assume a viewport.
 - JavaScript may only control local interactivity or animation.`;
