@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, components, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { LOCKED_THREAD_TITLE } from "../lockedThreads";
+import { LOCKED_REPLY_FAILED, LOCKED_THREAD_TITLE } from "../lockedThreads";
 import schema from "../schema";
 import { writeCompactionSummary } from "../threadCompaction";
 
@@ -271,5 +271,87 @@ describe("resetting locked chats", () => {
     await reset(t, target);
 
     expect(await stored(t, target)).toEqual(once);
+  });
+});
+
+describe("resetting failed replies in locked chats", () => {
+  const REASON = "The model could not read the message.";
+  type Reply = { locked?: boolean; status?: "error" | "complete"; content?: string; sealed?: true };
+
+  const failed = (t: T, { locked = true, status = "error", content = REASON, sealed }: Reply = {}) =>
+    t.run(async (ctx) => {
+      const threadId = await ctx.db.insert("threads", {
+        userId: "ann",
+        title: LOCKED_THREAD_TITLE,
+        createdAt: 1,
+        updatedAt: 1,
+        ...(locked ? { lock: LOCK, lockedTitle: SEALED, transcriptRevision: 4 } : {}),
+      });
+      return await ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content,
+        sealed,
+        status,
+        durationMs: 900,
+        createdAt: 2,
+        updatedAt: 2,
+      });
+    });
+
+  const stored = (t: T, messageId: Id<"messages">) =>
+    t.run(async (ctx) => {
+      const row = (await ctx.db.get(messageId))!;
+      return { row, chat: await ctx.db.get(row.threadId) };
+    });
+
+  const reset = (t: T, messageIds: Id<"messages">[]) =>
+    t.mutation(internal.unusedData.resetFailedReplies, { messageIds });
+
+  test("it says what a failed reply says today, and the rest stays as it was", async () => {
+    const t = setup();
+    const messageId = await failed(t);
+    const before = await stored(t, messageId);
+
+    expect(await reset(t, [messageId])).toEqual({ done: 1, reset: 1 });
+
+    const after = await stored(t, messageId);
+    expect(after.row).toEqual({ ...before.row, content: LOCKED_REPLY_FAILED, updatedAt: expect.any(Number) });
+    // How an open tab sees that its copy is old. The chat keeps its place in the list.
+    expect(after.row.updatedAt).not.toBe(2);
+    expect(after.chat).toEqual({ ...before.chat, transcriptRevision: 5 });
+  });
+
+  test.each<[string, Reply]>([
+    ["a sealed one", { content: SEALED, sealed: true }],
+    ["one in a chat that isn't locked", { locked: false }],
+    ["a finished reply", { status: "complete", content: REPLY }],
+    ["one with no text", { content: "" }],
+    ["one that says it already", { content: LOCKED_REPLY_FAILED }],
+  ])("%s stays as it is, even when it is asked for", async (_name, reply) => {
+    const t = setup();
+    const messageId = await failed(t, reply);
+    const before = await stored(t, messageId);
+
+    expect(await reset(t, [messageId])).toEqual({ done: 1, reset: 0 });
+
+    expect(await stored(t, messageId)).toEqual(before);
+  });
+
+  test("long ones take more than one call, and none is left", async () => {
+    const t = setup();
+    const messageIds: Id<"messages">[] = [];
+    for (let i = 0; i < 20; i += 1) messageIds.push(await failed(t, { content: "e".repeat(900_000) }));
+
+    let calls = 0;
+    for (let left = messageIds; left.length > 0; calls += 1) {
+      const { done } = await reset(t, left);
+      left = left.slice(done);
+    }
+
+    expect(calls).toBeGreaterThan(1);
+    const texts = await t.run(async (ctx) => (await ctx.db.query("messages").collect()).map((row) => row.content));
+    expect(new Set(texts)).toEqual(new Set([LOCKED_REPLY_FAILED]));
   });
 });

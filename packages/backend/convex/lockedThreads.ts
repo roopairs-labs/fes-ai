@@ -145,7 +145,7 @@ export const LOCKED_CHAT_CHANGED =
   "This chat changed in another tab. Reload to continue.";
 
 /** What a failed reply says when its tab sent no reason. */
-const LOCKED_REPLY_FAILED = "This reply did not complete.";
+export const LOCKED_REPLY_FAILED = "This reply did not complete.";
 
 function newAttemptId(): string {
   return crypto.randomUUID();

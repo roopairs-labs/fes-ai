@@ -3,10 +3,11 @@ import { v } from "convex/values";
 
 import { components } from "./_generated/api";
 import { internalMutation, type MutationCtx } from "./_generated/server";
-import { LOCKED_THREAD_TITLE } from "./lockedThreads";
+import { bumpTranscriptRevision, LOCKED_REPLY_FAILED, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { clearCompactionSummary } from "./threadCompaction";
 
-// One-off clean-up of stored data nothing reads any more. Started by hand from
+// One-off clean-up of old stored data: what nothing reads any more, and what
+// failed replies in locked chats say. Started by hand from
 // scripts/unused-data.ts, which finds the ids (an app function can't list a
 // component's rows) and also counts them without changing anything.
 
@@ -78,6 +79,31 @@ export const resetLockedChats = internalMutation({
         compactionSummary: undefined,
       });
       await clearCompactionSummary(ctx, threadId);
+      reset += 1;
+    }
+    return { done, reset };
+  },
+});
+
+/** Gives failed replies in locked chats the sentence `finishLockedTurn` gives
+ *  one today when nothing sealed comes with it. A sealed reply keeps its own.
+ *  Safe to repeat. `done` is how many ids it got to. */
+export const resetFailedReplies = internalMutation({
+  args: { messageIds: v.array(v.id("messages")) },
+  returns: v.object({ done: v.number(), reset: v.number() }),
+  handler: async (ctx, { messageIds }) => {
+    let done = 0;
+    let reset = 0;
+    for (const messageId of messageIds) {
+      if (!(await hasRoom(ctx))) break;
+      done += 1;
+      const reply = await ctx.db.get(messageId);
+      if (reply?.status !== "error" || reply.sealed) continue;
+      if (reply.content === "" || reply.content === LOCKED_REPLY_FAILED) continue;
+      const thread = await ctx.db.get(reply.threadId);
+      if (!thread?.lock) continue;
+      await ctx.db.patch(messageId, { content: LOCKED_REPLY_FAILED, updatedAt: Date.now() });
+      await bumpTranscriptRevision(ctx, reply.threadId, thread);
       reset += 1;
     }
     return { done, reset };

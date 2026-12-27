@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-/* Counts stored data nothing reads any more, and clears it when asked.
-   convex/unusedData.ts says what that is.
+/* Counts old stored data, and clears it when asked. convex/unusedData.ts says
+   what that is.
 
      bun scripts/unused-data.ts --deployment <name>
 
@@ -15,7 +15,7 @@
 
 import { join } from "node:path";
 
-import { LOCKED_THREAD_TITLE } from "../convex/lockedThreads";
+import { LOCKED_REPLY_FAILED, LOCKED_THREAD_TITLE } from "../convex/lockedThreads";
 
 const flags = process.argv.slice(2);
 const at = flags.indexOf("--clear");
@@ -82,6 +82,11 @@ const lockedChats = await readAll<{ id: string; name: boolean; summary: boolean 
       (await ctx.db.query("threadCompaction").withIndex("by_thread", (q) => q.eq("threadId", row._id)).first()) !== null,
   }`,
 );
+const failedReplies = await readAll<string>(
+  'query("messages").withIndex("by_status", (q) => q.eq("status", "error"))',
+  `row.sealed || ["", ${JSON.stringify(LOCKED_REPLY_FAILED)}].includes(row.content) ||
+    !(await ctx.db.get(row.threadId))?.lock ? null : row._id`,
+);
 
 const chatOf = new Map(named.map(({ streamId, lockedChat }) => [streamId, lockedChat]));
 const inLockedChats = all.filter((id) => chatOf.get(id));
@@ -95,6 +100,7 @@ console.log(`  ${unnamed.length} aren't named by any reply.`);
 console.log(`${lockedChats.length} locked chats:`);
 console.log(`  ${lockedChats.filter((chat) => chat.name).length} with a stored name to reset.`);
 console.log(`  ${lockedChats.filter((chat) => chat.summary).length} with a stored summary to clear.`);
+console.log(`${failedReplies.length} failed replies in locked chats to reset to "${LOCKED_REPLY_FAILED}"`);
 
 if (clear) {
   if (prompt(`This can't be undone. Type yes to clear it from ${deployment}:`) !== "yes") {
@@ -127,4 +133,16 @@ if (clear) {
     reset += result.reset;
   }
   console.log(`Reset the name and summary of ${reset} locked chats.`);
+
+  let resetReplies = 0;
+  let replies = failedReplies;
+  while (replies.length > 0) {
+    const result = await convexRun<{ done: number; reset: number }>(
+      "unusedData:resetFailedReplies",
+      JSON.stringify({ messageIds: replies.slice(0, BATCH) }),
+    );
+    replies = replies.slice(result.done);
+    resetReplies += result.reset;
+  }
+  console.log(`Reset ${resetReplies} failed replies.`);
 }
