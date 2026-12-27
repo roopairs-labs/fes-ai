@@ -4,11 +4,10 @@ import { describe, expect, test } from "bun:test";
 
 import { artifactFrameCsp } from "./artifact-frame-csp";
 import { frameOrigin } from "./frame-origin";
-import { mermaidFrameCsp } from "./mermaid-frame";
 
 /* WebKit resolves CSP 'self' against a sandboxed frame's opaque origin, so
-   the frames' own runtime script is refused on Safari and iOS unless the real
-   origin is named next to 'self' (WebKit bug 316847). */
+   the artifact frame's own runtime script is refused on Safari and iOS unless
+   the real origin is named next to 'self' (WebKit bug 316847). */
 
 const SITE = "https://ai.fes.directory";
 const env = {
@@ -49,13 +48,6 @@ describe("frame CSPs name the origin next to 'self'", () => {
       .split(";")
       .map((part) => part.trim())
       .find((part) => part.split(/\s+/)[0] === name);
-
-  test("mermaid frame", () => {
-    const csp = mermaidFrameCsp(SITE);
-    expect(directive(csp, "script-src")).toBe(`script-src 'self' ${SITE}`);
-    expect(directive(csp, "img-src")).toBe("img-src data:");
-    expect(directive(csp, "connect-src")).toBe("connect-src 'none'");
-  });
 
   test("artifact frame: script-src and img-src, nothing else changed", () => {
     const csp = artifactFrameCsp(SITE, "https://happy-otter-123.convex.cloud");

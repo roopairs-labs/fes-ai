@@ -113,6 +113,43 @@
   box-shadow: 0 0 0 1px var(--border), 0 8px 24px rgb(0 0 0 / 0.14);
 }
 
+/* MapLibre's arrow is always white; match it to the list in both themes. */
+.fes-map-stack-popup[class*="anchor-top"] .maplibregl-popup-tip {
+  border-bottom-color: var(--surface);
+}
+
+.fes-map-stack-popup[class*="anchor-bottom"] .maplibregl-popup-tip {
+  border-top-color: var(--surface);
+}
+
+.fes-map-stack-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--surface);
+}
+
+.fes-map-stack-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--surface);
+}
+
+/* MapLibre's close button is 7px wide, too small to tap. */
+.fes-map-stack-popup .maplibregl-popup-close-button {
+  top: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.fes-map-stack-popup .maplibregl-popup-close-button:hover {
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.fes-map-stack-popup .maplibregl-popup-close-button:focus-visible {
+  outline: 2px solid var(--ring);
+}
+
 .fes-map-stack {
   display: flex;
   flex-direction: column;
