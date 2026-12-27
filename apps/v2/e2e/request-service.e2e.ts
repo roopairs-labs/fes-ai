@@ -181,6 +181,19 @@ test.describe("on a phone", () => {
     await page.keyboard.type("Warm since this morning");
     await expect(problem).toHaveValue("Warm since this morning");
   });
+
+  test("View team requests leaves the profile behind, in an incognito chat too", async ({ page, cardIn }) => {
+    const card = await cardIn("incognito", ONE_COMPANY);
+    const { dialog } = card;
+    await page.getByRole("button", { name: ONE_COMPANY.company, exact: true }).click();
+    await page.getByRole("tabpanel").getByRole("button", { name: `Request service from ${ONE_COMPANY.company}` }).click();
+    await fillIn(card, "Warm since this morning");
+    await dialog.getByRole("button", { name: "Submit request" }).click();
+    await dialog.getByRole("link", { name: "View team requests" }).click();
+    // This click fails while the profile covers the request.
+    await page.getByRole("button", { name: /^Walk-in cooler.*United Service Technologies, Inc/ }).click();
+    await expect(page.getByRole("dialog").getByText("Warm since this morning")).toBeVisible();
+  });
 });
 
 test.describe("when the connection drops", () => {

@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatPhone, telHref } from "@/components/thread/fes/fes-format";
+import { closeArtifactPanel } from "@/lib/artifact-panel";
 import { teamErrorText } from "@/lib/team-access";
 import { NOT_SAVED_LINE, NOT_SENT_LINE, RECORDED_LINE, STILL_SAVING_LINE } from "./request-copy";
 
@@ -60,9 +61,11 @@ export function initialFields(prefill: RequestPrefill = {}, contactName = ""): R
 
 /** Opens the Requests page the way the menu does (lib/view.tsx). When Next opens
  *  it, a new release makes that a full page load, and an incognito chat is gone
- *  after one. */
+ *  after one. That chat stays open behind the page, and so would its side panel,
+ *  which covers a phone's whole screen. */
 const openRequests = (event: { preventDefault: () => void }) => {
   event.preventDefault();
+  closeArtifactPanel();
   window.history.pushState(null, "", "/requests");
 };
 
