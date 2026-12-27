@@ -234,7 +234,7 @@ describe("an address a teammate has stopped using", () => {
     const t = setup();
     await seedAcme(t);
     await useAddress(t, "bob", "bob@acme.test", false);
-    expect(await code(joinAsOffice(t, "cy"))).toBe("EMAIL_SEAT_TAKEN");
+    expect(await code(joinAsOffice(t, "cy"))).toBe("ALREADY_A_MEMBER");
   });
 
   test("stays taken while anyone who joined with it may still use it", async () => {
@@ -242,7 +242,7 @@ describe("an address a teammate has stopped using", () => {
     await seedAcme(t);
     await useAddress(t, "bob", "bob@acme.test");
     await joinAsOffice(t, "cy");
-    expect(await code(joinAsOffice(t, "dee"))).toBe("EMAIL_SEAT_TAKEN");
+    expect(await code(joinAsOffice(t, "dee"))).toBe("ALREADY_A_MEMBER");
   });
 });
 
