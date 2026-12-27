@@ -5,8 +5,8 @@ On December 26, 2026, David pushed 23 branches named `mac-backup/*` from his Mac
 ## Result
 
 - **22 branches have nothing to port.** Eight are in `main` as they were. Fourteen are in `main` in a reworked form.
-- **One branch had finished work that `main` lacked.** `skill-install-recheck` makes store installs re-check the member's workspace seat before saving. The skill store part is [fes-ai#2](https://github.com/roopairs-labs/fes-ai/pull/2). The integration store part is with the integrations thread.
-- **None of the 23 is rollback work.** The upload rollback build is on another branch and [needs a decision](#rollback-work).
+- **One branch had finished work that `main` lacked.** `skill-install-recheck` makes store installs re-check the member's workspace seat before saving. The skill store part was ported in [fes-ai#2](https://github.com/roopairs-labs/fes-ai/pull/2) and the integration store part in [fes-ai#7](https://github.com/roopairs-labs/fes-ai/pull/7).
+- **None of the 23 is rollback work.** The upload rollback build is on another branch and [must not be deployed](#rollback-work).
 - **Don't merge any of these branches directly.** All 23 are behind `main`, and 17 of them share no history with it. In 11 of those 17, the Orders and Requests backend has none of the per-member access checks that `main` makes today. Taking their copies of those files would remove the checks.
 
 No branch was changed or deleted.
@@ -41,7 +41,7 @@ All last commits are from December 24, 2026, Pacific time.
 | `service-guard` | 578433c, 04:02 | A status change applies only to the version it was made on | As is | 323e6e7, same patch. | 46 pass |
 | `service-log-pages` | bd76e19, 02:24 | The full service log, page by page and by status | Reworked | 32a0f25, same patch. Later changed by 323e6e7. | 31 pass, 2 fail |
 | `service-request-retry` | 3caa607, 02:08 | Saved service cards can be retried without a duplicate job | Reworked | af7f3cf, the same change plus module access checks. Later changed by 7be489b and 4906be0, then on `main` by 424a73a. | 30 pass, 4 fail |
-| `skill-install-recheck` | 82b274e, 01:54 | Store installs re-check the member's seat before saving | **Missing** | Not in `main`. Being shipped now. | 4 pass, 2 fail |
+| `skill-install-recheck` | 82b274e, 01:54 | Store installs re-check the member's seat before saving | **Missing** | Since ported in [fes-ai#2](https://github.com/roopairs-labs/fes-ai/pull/2) and [fes-ai#7](https://github.com/roopairs-labs/fes-ai/pull/7). | 4 pass, 2 fail |
 | `slow-reply-check` | acfca42, 01:03 | A test that losing access stops a slow reply | As is | 733cca9 and a095359, same patches. | 4 pass |
 | `turn-denial-wins` | 0460318, 00:24 | A late approval can't restart a turn that an access check ended | As is | 878feee, same patch. | 6 pass |
 | `workspace-module-access` | e11d986, 02:04 | Admins turn Orders and Requests on or off per member | Reworked | 4085afa, same patch. Later changed by d90e9c2. | 13 pass |
@@ -62,7 +62,7 @@ In total, 795 tests passed, 48 failed and two files couldn't load. Two of the fa
 
 The branches added 213 tests, and 204 are in `main` under the same title. The other nine:
 
-- **Three in `skill-install-recheck`** ship with the seat check.
+- **Three in `skill-install-recheck`** cover the seat check, and were ported with it.
 - **Three in `composio-pinning-backup`** cover the draft's way of revoking access. `connectors/connectors.test.ts` tests the same cases against `main`'s version.
 - **Two in `form-account-scope`** cover the helper that forgot an opened request when the person or workspace changed. `main` now resets the whole Requests panel instead, and has no direct test for that.
 - **One in `module-access-editor`** expects a late failure notice to name the member. `main` dropped the name on purpose in 79e0594.
@@ -71,16 +71,13 @@ The branches added 213 tests, and 204 are in `main` under the same title. The ot
 
 There is no `mac-backup/upload-*` branch. Two other branches hold related upload work, and neither was merged.
 
-### `fes/upload-lifecycle-rollback` needs a decision
+### `fes/upload-lifecycle-rollback` must not be deployed
 
-`docs/fes/convex-standard.md` calls this branch the only approved fallback if the upload work has to be backed out. It is one commit, 4a359d9, which stops the app from deleting uploaded files when a chat is locked or purged, or when a queued turn lets go of a file. Its own message says never to merge it into `main`.
+This branch was the approved fallback if the upload work had to be backed out. It is one commit, 4a359d9, which stops the app from deleting uploaded files when a chat is locked or purged, or when a queued turn lets go of a file. Its own message says never to merge it into `main`.
 
-It is probably no longer usable:
+It no longer works. `main` stores four fields the branch doesn't know, and Convex refuses the build while any row has one of them. That was tested on December 27 on a local Convex backend.
 
-- It predates the restart of `main`, so it lacks about 8,500 lines added since then across 114 files in the backend and web app.
-- `main` now stores fields the branch doesn't know, such as `clientSendId` on messages. Convex checks stored data against the schema on deploy, so it would probably refuse this build.
-
-**Recommendation:** stop treating the branch as the fallback and use the switch `main` already has. Setting the Convex variable `FES_UPLOAD_REFERENCE_DELETES` to `off` stops the same deletions without a deploy. If a build with deletions off in code is still wanted, make the one-line change on top of current `main`. Either way, `docs/fes/convex-standard.md` needs updating.
+The fallback is now the switch `main` already has. Setting the Convex variable `FES_UPLOAD_REFERENCE_DELETES` to `off` stops the same deletions without a deploy. The steps are in [Upload fallback](../convex-standard.md#upload-fallback-turn-file-deletes-off).
 
 ### `wip/upload-limits-wip-backup` is out of date
 
@@ -88,8 +85,8 @@ Its one unique commit, 4fba16d, is unfinished work that keeps a replaced logo's 
 
 ## Follow-ups
 
-1. **Seat check on integration installs:** `packages/backend/convex/integrationStore.ts`, with the integrations thread.
-2. **Upload fallback:** decide as above, then update `docs/fes/convex-standard.md`.
+1. **Seat check on integration installs:** done in [fes-ai#7](https://github.com/roopairs-labs/fes-ai/pull/7).
+2. **Upload fallback:** done, as above.
 3. **Install error wording:** `errorText` in `apps/v2/lib/integrations-data.ts` doesn't read the message from errors that carry a code. A refused install shows "Couldn't install that. Try again." instead of the reason.
 4. **Twilio connector:** `packages/backend/convex/connectors/catalog.ts` still offers Twilio. A December 24 note in `composio-pinning-backup` says it can't connect until Composio has a custom sign-in setup for it. Check whether that is still true, then add the setup or remove Twilio.
 5. **Requests panel reset:** add a test that an opened request closes when the signed-in person or workspace changes, for `apps/v2/components/requests/requests-view.tsx`.
@@ -102,4 +99,4 @@ Its one unique commit, 4fba16d, is unfinished work that keeps a replaced logo's 
 - **Second look:** four read-only subagents judged the branches by behavior without being told these verdicts. A usage limit stopped them before their final reports. Their notes up to that point agree on which branches are in `main` and which one was missing, and one of them reproduced the missing seat check separately. The modules and onboarding threads also checked four of the branches and found nothing to port.
 - **Secrets:** gitleaks found nothing in the commits unique to these branches.
 
-**Not checked:** nothing was tried in the running app, no production data was read, and the rollback build was not deployed anywhere.
+**Not checked:** nothing was tried in the running app, and no production data was read. The rollback build was only tried on a local Convex backend.
