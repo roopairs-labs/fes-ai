@@ -117,6 +117,42 @@ export const pinSession = internalAction({
 });
 
 /**
+ * Ask Composio who signed in, so Settings can say which account a connection
+ * uses (queued by rows.markConnected and rows.queueUnpinnedForUser, never
+ * called from a public route). It asks about all of them at once, so a slow
+ * Composio holds one background job for one request's time limit. The
+ * connections work the same without a name: a failed ask is only logged, and
+ * the next Settings visit asks again.
+ */
+export const nameAccounts = internalAction({
+  args: {
+    userId: v.string(),
+    accounts: v.array(v.object({ serverId: v.id("mcpServers"), connectedAccountId: v.string() })),
+  },
+  handler: async (ctx, { userId, accounts }): Promise<null> => {
+    if (!(await accessGateFor(ctx, userId).allowed())) return null;
+    await Promise.all(
+      accounts.map(async ({ serverId, connectedAccountId }) => {
+        try {
+          const account = await requireComposioClient().getConnectedAccount(connectedAccountId);
+          await ctx.runMutation(internal.connectors.rows.setAccountName, {
+            serverId,
+            connectedAccountId,
+            accountName: account.displayName ?? null,
+          });
+        } catch (error) {
+          console.warn(
+            `[connectors] couldn't read the account name for ${serverId}:`,
+            error instanceof Error ? error.message : error,
+          );
+        }
+      }),
+    );
+    return null;
+  },
+});
+
+/**
  * Kept only for runs the previous code scheduled before this deploy
  * (refused sign-ins and their retries): each one now just puts its account
  * on the durable cleanup queue (`composioCleanup`), which re-checks that
