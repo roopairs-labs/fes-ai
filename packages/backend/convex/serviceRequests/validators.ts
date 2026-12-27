@@ -90,9 +90,10 @@ export function nextServiceJobKey(receiptKey: string): string | null {
 
 export const LIMITS = {
   companyName: 120,
-  companyPhone: 40,
-  companySlug: 120,
-  sourceLabel: 120,
+  companyPhone: 120,
+  // As long as FES Directory lets one be (fes/tools.ts).
+  companySlug: 200,
+  sourceLabel: 500,
   equipment: 120,
   brand: 80,
   model: 80,
@@ -127,20 +128,38 @@ function trimOptional(value: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
+/** Text cut to fit, ending after a whole word or listed name. */
+function cutToFit(text: string, max: number, between: string): string {
+  if (text.length <= max) return text;
+  const room = text.slice(0, max - 1);
+  const end = room.lastIndexOf(between);
+  // With nowhere to cut, never keep half an emoji: it isn't valid text to store.
+  const kept = end > 0 ? room.slice(0, end).replace(/[\s,]+$/, "") : room.replace(/[\uD800-\uDBFF]$/, "");
+  return `${kept}…`;
+}
+
+/** The company comes from the card, and the form has no field to shorten it in,
+ *  so long details are made to fit instead of refused. Part of an id or a phone
+ *  number would lead somewhere else, so one that is too long is left out. */
+function fitCompany(company: ServiceRequestCompany): ServiceRequestCompany {
+  const slug = trimOptional(company.slug);
+  const phone = trimOptional(company.phone);
+  const sourceLabel = trimOptional(company.sourceLabel);
+  return {
+    name: cutToFit(company.name.trim(), LIMITS.companyName, " "),
+    source: company.source,
+    ...(slug && slug.length <= LIMITS.companySlug ? { slug } : {}),
+    ...(phone && phone.length <= LIMITS.companyPhone ? { phone } : {}),
+    ...(sourceLabel ? { sourceLabel: cutToFit(sourceLabel, LIMITS.sourceLabel, ", ") } : {}),
+  };
+}
+
 /** Trims every field and returns the first problem, field by field. */
 export function normalizeServiceRequest(input: ServiceRequestInput):
   | { ok: true; value: ServiceRequestInput }
   | { ok: false; field: string; message: string } {
   const value: ServiceRequestInput = {
-    company: {
-      name: input.company.name.trim(),
-      source: input.company.source,
-      ...(trimOptional(input.company.slug) ? { slug: trimOptional(input.company.slug) } : {}),
-      ...(trimOptional(input.company.phone) ? { phone: trimOptional(input.company.phone) } : {}),
-      ...(trimOptional(input.company.sourceLabel)
-        ? { sourceLabel: trimOptional(input.company.sourceLabel) }
-        : {}),
-    },
+    company: fitCompany(input.company),
     equipment: input.equipment.trim(),
     problem: input.problem.trim(),
     urgency: input.urgency,
@@ -154,9 +173,6 @@ export function normalizeServiceRequest(input: ServiceRequestInput):
 
   const checks: [string, string | undefined, number, number, string][] = [
     ["company.name", value.company.name, 1, LIMITS.companyName, "Service Company name"],
-    ["company.phone", value.company.phone, 0, LIMITS.companyPhone, "Service Company phone"],
-    ["company.slug", value.company.slug, 0, LIMITS.companySlug, "Service Company id"],
-    ["company.sourceLabel", value.company.sourceLabel, 0, LIMITS.sourceLabel, "Source label"],
     ["equipment", value.equipment, 1, LIMITS.equipment, "Equipment"],
     ["brand", value.brand, 0, LIMITS.brand, "Brand"],
     ["model", value.model, 0, LIMITS.model, "Model"],
