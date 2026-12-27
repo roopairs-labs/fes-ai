@@ -4,7 +4,7 @@
 
 | Question | Pick | Other options |
 |---|---|---|
-| **1. Who keeps the chats someone made in a workspace?** | The workspace. The person loses access to them. Chats made before people are told about this stay personal | They follow the person, or the admin chooses each time |
+| **1. Who keeps the chats someone made in a workspace?** | The workspace. The person loses access to them. Chats made before people are told about this stay personal | They follow the person, as they do today, or the admin chooses each time |
 | **2. What does Delete account do?** | The seat ends and connected apps are disconnected at once. Chats and files are erased after 30 days, and the person can change their mind until then | Erase everything at once, or keep everything |
 | **3. What if they are the only owner?** | They hand over first. If nobody else is in the workspace, it closes with the account, after a clear warning | Close the workspace for everyone, or let them go and have our staff appoint an owner |
 
@@ -16,10 +16,11 @@
 
 ## What happens today
 
-- Every chat belongs to the person who made it. Someone who loses their seat can't open their chats. Nobody else can either, except through a share link made earlier.
+- Every chat belongs to the person who made it. Someone who loses their seat can't open their chats until they join another workspace. Then all of them open again, including the ones from the old workspace. Nobody else can open them, except through a share link made earlier.
 - Clerk's account window has a Delete account button. It deletes the sign-in at once and can't check whether the person is the only owner.
-- The person then keeps their seat in our list. If they were the only owner, admins can't replace them and our staff can't appoint anyone.
-- Someone without a workspace can't open their account settings, so they can't delete their account at all.
+- The person then keeps their seat in our list. Nothing they made is erased: chats, files and connected apps stay stored, and share links keep working.
+- If they were the only owner, admins can't replace them and our staff can't appoint anyone.
+- Someone without a workspace can't open their account settings in FES AI, so nothing in our app lets them delete their account. Clerk's own account page, accounts.ai.fes.directory/user, should let them, but we don't link to it.
 
 ## What it takes
 

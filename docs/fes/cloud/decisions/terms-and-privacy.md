@@ -12,6 +12,7 @@ FES AI has no terms or privacy page, and sign-up mentions neither. FES Directory
 
 ## What it takes
 
+- **Google sign-in waits for these links,** because Google requires them from every public app: [Google sign-in](google-sign-in.md).
 - **From you:** approval of the FES AI section. The crew can draft it from the code: what is stored, and which services receive it.
 - **In FES AI:** two links in `apps/v2/lib/site.ts` and one line under the sign-up button. Clerk can record that each person accepted, but it then refuses sign-ups that don't. So the form has to send the acceptance before that setting goes on, for people who sign up with Google too.
 - **On Clerk's own sign-up page:** it is live at accounts.ai.fes.directory, and a line on our form doesn't show there. The same setting adds the checkbox to it.

@@ -19,6 +19,6 @@
 
 ## Check first
 
-Which plan production is on. The Clerk dashboard shows it. The "Secured by Clerk" badge on our sign-in points to the free plan but doesn't prove it. If we already pay for Pro, only the settings are left to change.
+Which plan production is on. The Clerk dashboard shows it. Clerk's own sign-in page, accounts.ai.fes.directory, has a "Secured by Clerk" badge, which points to the free plan but doesn't prove it. If we already pay for Pro, only the settings are left to change.
 
 Prices and limits: [Clerk pricing](https://clerk.com/pricing) and [session options](https://clerk.com/docs/guides/secure/session-options), read Dec 27, 2026. Linear's 30 days: [Linear security and access](https://linear.app/docs/security-and-access).

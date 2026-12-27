@@ -2,7 +2,7 @@
 
 **For David to decide. My pick is option 1: four emails, and a settings page to turn two of them off.**
 
-FES AI itself emails nobody today, and people who ask for access are told to check back. Clerk sends the sign-in codes and, by its docs, a notice when someone signs in from a new device.
+While billing is off, FES AI itself emails nobody, and people who ask for access are told to check back. Clerk sends the sign-in codes and, by its docs, a notice when someone signs in from a new device.
 
 | Email | Who gets it | Can they turn it off? |
 |---|---|---|
@@ -23,3 +23,5 @@ FES AI itself emails nobody today, and people who ask for access are told to che
 - **The service request email** could be built now, because owners and admins can already change a member's request.
 - **The shared chat email** waits until a chat can be shared with a named person.
 - The last two also need a place to store the switches, and the settings page.
+
+Source, read Dec 27, 2026: [Clerk: notices about a new device](https://clerk.com/docs/guides/secure/best-practices/unauthorized-sign-in).
