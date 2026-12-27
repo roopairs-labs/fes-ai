@@ -16,6 +16,10 @@ const CHAT_COMPLETIONS = "https://openrouter.ai/api/v1/chat/completions";
 const BOB = { subject: "bob", tokenIdentifier: "test|bob" };
 const MINUTE = 60_000;
 
+// Waits use real time, and a busy CI machine can take seconds to load the backend.
+vi.setConfig({ testTimeout: 30_000 });
+const eventually = (check: () => unknown) => vi.waitFor(check, { timeout: 10_000 });
+
 function setup() {
   const t = convexTest(schema, modules);
   streaming.register(t);
@@ -132,11 +136,11 @@ describe("a compaction always ends", () => {
     const threadId = await longChat(t);
     const fetch = stubModel(neverSettles);
     expect(await start(t, threadId)).toEqual({ scheduled: true });
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await eventually(() => expect(fetch).toHaveBeenCalled());
     expect((await threadRow(t, threadId))?.compactionStatus).toBe("compacting");
 
     await vi.advanceTimersByTimeAsync(6 * MINUTE);
-    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("idle"));
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("idle"));
   });
 
   test("the summary request has a time limit", async () => {
@@ -149,8 +153,8 @@ describe("a compaction always ends", () => {
       return summaryReply();
     });
     await start(t, threadId);
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
-    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready"));
+    await eventually(() => expect(fetch).toHaveBeenCalled());
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready"));
 
     expect(signal).toBeInstanceOf(AbortSignal);
     expect(limits.mock.calls.flat().some((ms) => ms > 0 && ms < 5 * MINUTE)).toBe(true);
@@ -165,7 +169,18 @@ describe("a compaction always ends", () => {
     expect(await shownStatus(t, threadId)).toBe("idle");
     stubModel(async () => summaryReply());
     expect(await t.withIdentity(BOB).action(api.compaction.compactThread, { threadId })).toEqual({ started: true });
-    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready"));
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready"));
+  });
+
+  test("a chat left stuck by an earlier release is summarized again on its own", async () => {
+    const t = setup();
+    const threadId = await longChat(t);
+    await t.run((ctx) =>
+      ctx.db.patch(threadId, { compactionStatus: "compacting", compactionUpdatedAt: Date.now() - 24 * 60 * MINUTE }),
+    );
+    stubModel(async () => summaryReply());
+    expect(await start(t, threadId)).toEqual({ scheduled: true });
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready"));
   });
 
   test("the follow-up check for one run doesn't end the next one", async () => {
@@ -173,18 +188,18 @@ describe("a compaction always ends", () => {
     const threadId = await longChat(t);
     const refused = stubModel(async () => new Response("no", { status: 400 }));
     await start(t, threadId);
-    await vi.waitFor(() => expect(refused).toHaveBeenCalled());
-    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("idle"));
+    await eventually(() => expect(refused).toHaveBeenCalled());
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("idle"));
 
     await vi.advanceTimersByTimeAsync(3 * MINUTE);
     const second = stubModel(neverSettles);
     expect(await start(t, threadId)).toEqual({ scheduled: true });
-    await vi.waitFor(() => expect(second).toHaveBeenCalled());
+    await eventually(() => expect(second).toHaveBeenCalled());
     // Past the first run's check, before the second run's.
     await vi.advanceTimersByTimeAsync(3 * MINUTE);
     expect((await threadRow(t, threadId))?.compactionStatus).toBe("compacting");
     await vi.advanceTimersByTimeAsync(3 * MINUTE);
-    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("idle"));
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("idle"));
   });
 
   test("a run that finishes after its chat was given back leaves the next run alone", async () => {
@@ -193,15 +208,15 @@ describe("a compaction always ends", () => {
     const late = heldSummary();
     const first = stubModel(late.answer);
     await start(t, threadId);
-    await vi.waitFor(() => expect(first).toHaveBeenCalled());
+    await eventually(() => expect(first).toHaveBeenCalled());
     await vi.advanceTimersByTimeAsync(6 * MINUTE);
-    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("idle"));
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("idle"));
 
     const second = stubModel(neverSettles);
     expect(await start(t, threadId)).toEqual({ scheduled: true });
-    await vi.waitFor(() => expect(second).toHaveBeenCalled());
+    await eventually(() => expect(second).toHaveBeenCalled());
     late.release();
-    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionCost).toBeGreaterThan(0));
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionCost).toBeGreaterThan(0));
     expect((await threadRow(t, threadId))?.compactionStatus).toBe("compacting");
     expect(await summaries(t)).toEqual([]);
   });
@@ -232,7 +247,7 @@ describe("a compaction always ends", () => {
     const threadId = await longChat(t);
     const fetch = stubModel(neverSettles);
     await start(t, threadId);
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await eventually(() => expect(fetch).toHaveBeenCalled());
     expect(await shownStatus(t, threadId)).toBe("compacting");
     expect(await start(t, threadId)).toEqual({ scheduled: false });
     expect(await t.withIdentity(BOB).action(api.compaction.compactThread, { threadId })).toEqual({ started: false });
@@ -243,7 +258,7 @@ describe("a compaction always ends", () => {
     const threadId = await longChat(t);
     stubModel(async () => summaryReply());
     await start(t, threadId);
-    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready"));
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready"));
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready");
     expect((await summaries(t)).map((row) => row.summary)).toEqual(["The walk-in is at 50F."]);
@@ -259,7 +274,7 @@ describe("a summary only lands on the chat it was written from", () => {
       return summaryReply();
     });
     await start(t, threadId);
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await eventually(() => expect(fetch).toHaveBeenCalled());
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     const thread = await threadRow(t, threadId);
@@ -284,8 +299,8 @@ describe("a summary only lands on the chat it was written from", () => {
       return summaryReply();
     });
     await start(t, threadId);
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
-    await vi.waitFor(async () => expect((await threadRow(t, threadId))?.compactionCost).toBeGreaterThan(0));
+    await eventually(() => expect(fetch).toHaveBeenCalled());
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionCost).toBeGreaterThan(0));
     expect((await threadRow(t, threadId))?.lock).toBeUndefined();
     expect(await summaries(t)).toEqual([]);
   });
@@ -299,8 +314,9 @@ describe("a summary only lands on the chat it was written from", () => {
       return summaryReply();
     });
     await start(t, threadId);
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await eventually(() => expect(fetch).toHaveBeenCalled());
+    // Given back as soon as the summary is refused, not at the 5 minute check.
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionCost).toBeGreaterThan(0));
 
     expect(await summaries(t)).toEqual([]);
     const thread = await threadRow(t, threadId);
