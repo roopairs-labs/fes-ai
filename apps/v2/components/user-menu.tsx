@@ -10,7 +10,6 @@ import {
   IconSettingsFilled,
   IconSunFilled,
 } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import {
   DropdownMenuContent,
@@ -22,6 +21,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useCustomer } from "@/lib/billing";
 import {
   formatFreeMessagesLeft,
   formatResetsIn,
