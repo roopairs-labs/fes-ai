@@ -24,9 +24,12 @@ type Shared = {
   by: readonly ActorName[] | "anyone";
   /** The table whose rows the answer may carry. */
   sees?: string;
-  /** What the call may do to a seeded row. */
-  changes?: string;
+  /** What the call may do to a seeded row, or say about its owner. */
+  changes?: readonly string[];
 };
+
+/** The workspace's audit log names whoever a change was about. */
+const LOGGED = "workspaceEvents: added (names the victim)";
 
 const SHARED: Readonly<Record<string, Shared>> = {
   // The workspace log of orders and service requests.
@@ -34,13 +37,13 @@ const SHARED: Readonly<Record<string, Shared>> = {
   "serviceRequests/requests:get": { by: COWORKERS, sees: "serviceRequests" },
   "serviceRequests/requests:list": { by: COWORKERS, sees: "serviceRequests" },
   // What owners and admins do to other people's rows (roles.test.ts).
-  "membership/invites:revoke": { by: ADMINS, changes: "invites: changed" },
-  "membership/members:remove": { by: ADMINS, changes: "memberships: changed" },
-  "membership/members:setRole": { by: ["owner"], changes: "memberships: changed" },
-  "procurement:transition": { by: ADMINS, changes: "purchaseOrders: changed" },
-  "serviceRequests/requests:cancel": { by: ADMINS, changes: "serviceRequests: changed" },
+  "membership/invites:revoke": { by: ADMINS, changes: ["invites: changed"] },
+  "membership/members:remove": { by: ADMINS, changes: ["memberships: changed", LOGGED] },
+  "membership/members:setRole": { by: ["owner"], changes: ["memberships: changed", LOGGED] },
+  "procurement:transition": { by: ADMINS, changes: ["purchaseOrders: changed"] },
+  "serviceRequests/requests:cancel": { by: ADMINS, changes: ["serviceRequests: changed"] },
   // The caller's own access request.
-  "membership/access:requestAccess": { by: ["pending"], changes: "accessRequests: changed" },
+  "membership/access:requestAccess": { by: ["pending"], changes: ["accessRequests: changed"] },
   // Product-wide settings.
   "deployment:current": { by: "anyone", sees: "deployment" },
   "freeTier/usage:status": { by: "anyone", sees: "models" },
@@ -65,7 +68,7 @@ for (const mode of ["invite_only", "public"] as const) {
             const mayTouch = listed && (listed.by === "anyone" || listed.by.includes(caller));
             const shared: Partial<Shared> = mayTouch ? listed : {};
             const seen = result.markers.filter((marker) => marker.split(".")[0] !== shared.sees);
-            const touched = result.changed.filter((line) => touchesSeeded(line) && line !== shared.changes);
+            const touched = result.changed.filter((line) => touchesSeeded(line) && !shared.changes?.includes(line));
             if (seen.length) wrong.push(`${entry.key} shows ${seen.join(", ")}`);
             if (touched.length) wrong.push(`${entry.key} did ${touched.join("; ")}`);
           }
