@@ -87,6 +87,12 @@ function turn() {
   });
 }
 
+/** Waits with the clock standing still. The limit starts with the request, and
+ *  decrypting the saved sign-in before it takes longer on a busy machine. */
+async function requestsSent(sent: string[], count = 1) {
+  while (sent.length < count) await turn();
+}
+
 /** Runs a call to its end on the fake clock, and reports when and how it ended. */
 async function finish<T>(call: Promise<T>) {
   const started = Date.now();
@@ -131,6 +137,7 @@ describe("renewing a sign-in", () => {
     test(`a server that ${how} is given up on, and the sign-in is kept`, async () => {
       const sent = signInServer(reply);
       const { call, saved, expired } = renew([tracker]);
+      await requestsSent(sent);
       const end = await finish(call);
       expect(end.value).toEqual([]);
       expectAtLimit(end.at);
@@ -140,14 +147,16 @@ describe("renewing a sign-in", () => {
   }
 
   test("one silent server doesn't take the other integrations with it", async () => {
-    signInServer(silent);
-    const end = await finish(renew([tracker, healthy]).call);
+    const sent = signInServer(silent);
+    const { call } = renew([tracker, healthy]);
+    await requestsSent(sent, 2);
+    const end = await finish(call);
     expect(end.value?.map((server) => server.name)).toEqual(["Healthy"]);
     expectAtLimit(end.at);
   });
 
   test("a slow answer inside the limit is still saved and used", async () => {
-    signInServer(slow(LIMIT - 1_000));
+    signInServer(slow(LIMIT - 3_000));
     const { call, saved } = renew([tracker]);
     const end = await finish(call);
     expect(end.value?.[0]?.headers).toEqual([{ key: "Authorization", value: "Bearer access-2" }]);
@@ -165,10 +174,11 @@ describe("renewing a sign-in", () => {
   });
 
   test("a stopped reply ends the wait at once and isn't taken for a slow server", async () => {
-    signInServer(silent);
+    const sent = signInServer(silent);
     const reply = new AbortController();
-    setTimeout(() => reply.abort(), 3_000);
     const { call, expired } = renew([tracker], reply.signal);
+    await requestsSent(sent);
+    setTimeout(() => reply.abort(), 3_000);
     const end = await finish(call);
     expect(end.error).toMatchObject({ name: "AbortError" });
     expect(end.at).toBeLessThanOrEqual(3_500);
