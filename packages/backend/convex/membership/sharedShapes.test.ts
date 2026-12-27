@@ -71,8 +71,9 @@ describe("rows from before these shapes", () => {
       ] as const);
       const member = t.withIdentity(as("alice"));
       expect(await member.query(api.workspaceModules.mine, {}))
-        .toEqual({ workspaceId: acme, userId: "alice", role: "member", orders: true, requests: false });
-      expect(await member.query(api.modulePreferences.get, {})).toEqual({ orders: false, requests: true });
+        .toEqual({ workspaceId: acme, userId: "alice", role: "member", agents: newer.agents ?? true, orders: true, requests: false });
+      expect(await member.query(api.modulePreferences.get, {}))
+        .toEqual({ agents: newer.agents ?? true, orders: false, requests: true });
 
       await t.withIdentity(as("owner")).mutation(api.workspaceModules.setMember, {
         expectedWorkspaceId: acme, expectedActorUserId: "owner", targetMembershipId: alice, targetUserId: "alice",

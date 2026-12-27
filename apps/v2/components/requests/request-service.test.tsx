@@ -52,7 +52,7 @@ describe("request service button", () => {
   test("membership alone does not grant access to Requests", () => {
     const html = renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", orders: true, requests: false }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: true, requests: false }}>
           <RequestServiceButton company={company} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
@@ -63,7 +63,7 @@ describe("request service button", () => {
   test("visible with a Requests grant, and opening it is a click, not a render", () => {
     const markup = renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", orders: false, requests: true }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: false, requests: true }}>
           <RequestServiceButton company={company} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
@@ -132,7 +132,7 @@ describe("the card for one company", () => {
   const card = (types: string[]) =>
     renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", orders: false, requests: true }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: false, requests: true }}>
           <CompanySummaryCard result={{ ...result, output: listedAs(types) }} animate={false} savedPhase="saved" />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,

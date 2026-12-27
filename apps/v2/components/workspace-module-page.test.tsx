@@ -11,7 +11,7 @@ import { ReviewPurchase } from "./thread/purchase-request-review";
 import { StoreComparison } from "./thread/store-search-results";
 import { WorkspaceModulePage } from "./workspace-module-page";
 
-const grant = { userId: "user-a", workspaceId: "team-a", role: "member" as const, orders: false, requests: true };
+const grant = { userId: "user-a", workspaceId: "team-a", role: "member" as const, agents: true, orders: false, requests: true };
 
 describe("the current member's grant", () => {
   test("only an authenticated member with a workspace starts the grant query", () => {
@@ -42,6 +42,11 @@ describe("the current member's grant", () => {
     expect(read(new Error("missing backend function"))).toBe("unavailable");
     expect(read({ ...grant, orders: "true" })).toBe("unavailable");
     expect(read({ ...grant, role: null })).toBe("unavailable");
+    expect(read({ ...grant, orders: undefined })).toBe("unavailable");
+  });
+
+  test("a server from before Agents had a switch takes nothing away", () => {
+    expect(workspaceModuleState("user-a", "team-a", { ...grant, agents: undefined })).toEqual({ ...grant, kind: "ready" });
   });
 });
 
