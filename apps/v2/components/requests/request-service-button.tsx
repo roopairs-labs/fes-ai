@@ -11,6 +11,7 @@ import { useMutation } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { ICON_ACTION } from "@/components/thread/fes/listing-row";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { threadIdFromPath } from "@/lib/team-access";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
@@ -32,15 +33,17 @@ export function newRequestKey(): string {
 }
 
 type Card = { company: ServiceRequestCompany; prefill?: RequestPrefill; savedPhase?: string; companyId?: string };
+/** `labelled` writes the name out. Without it the button is an icon, as in a results row. */
+type ButtonProps = Card & { labelled?: boolean };
 type Opened = { workspaceId: string; path: string; card: string };
 
-export function RequestServiceButton(props: Card) {
+export function RequestServiceButton(props: ButtonProps) {
   const access = useWorkspaceModules();
   if (access.kind !== "ready" || !access.requests) return null;
   return <GrantedRequestServiceButton {...props} />;
 }
 
-function GrantedRequestServiceButton({ company, prefill, savedPhase, companyId }: Card) {
+function GrantedRequestServiceButton({ company, prefill, savedPhase, companyId, labelled }: ButtonProps) {
   const member = useTeamMember();
   const [opened, setOpened] = useState<Opened | null>(null);
   const card = JSON.stringify([savedPhase, company.source, companyId]);
@@ -51,18 +54,23 @@ function GrantedRequestServiceButton({ company, prefill, savedPhase, companyId }
   // No workspace yet means nothing to bind a request to.
   const current = member?.workspaceId ?? null;
   if (current === null) return null;
+  const trigger = {
+    onClick: () => setOpened({ workspaceId: current, path: window.location.pathname, card }),
+    "aria-label": `Request service from ${company.name}`,
+  };
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpened({ workspaceId: current, path: window.location.pathname, card })}
-        aria-label={`Request service from ${company.name}`}
-        title="Request service"
-        className={ICON_ACTION}
-      >
-        <IconTool size={16} />
-        <span className="sr-only">Request service</span>
-      </button>
+      {labelled ? (
+        <Button {...trigger} variant="outline" className="self-start px-3">
+          <IconTool />
+          Request service
+        </Button>
+      ) : (
+        <button {...trigger} type="button" title="Request service" className={ICON_ACTION}>
+          <IconTool size={16} />
+          <span className="sr-only">Request service</span>
+        </button>
+      )}
       {opened && workspaceId !== null && opened.card === card && (
         <RequestServiceDialog
           key={workspaceId}
