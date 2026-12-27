@@ -15,7 +15,8 @@ import { STORE_SEARCH_TOOL_NAME, STORES, type StoreSearchOutput, type StoreSearc
    it is neither locked nor incognito, that the reply is still running, the
    words the person typed, and their searches left this minute. It puts the
    words on the reply's card before anything is sent, so a reply that ends
-   early still shows them. `answered` then adds what the stores said. */
+   early still shows them. `answered` then adds what the stores said. `offer`
+   is for a reply that ends without a search somebody asked for. */
 
 const decision = v.union(
   v.object({ kind: v.literal("send"), term: v.string() }),
@@ -72,6 +73,14 @@ function hasCardFor(reply: Doc<"messages">, term: string): boolean {
   );
 }
 
+/** The stores answered on this reply, or the words are waiting for Search. */
+function hasStores(reply: Doc<"messages">): boolean {
+  return (reply.phases ?? []).some((phase) => {
+    const output = phase.kind === "fes_products" ? (phase.fes as StoreSearchResult | undefined)?.output : undefined;
+    return output?.status === "waiting" || Boolean(output?.stores.length);
+  });
+}
+
 export const forReply = internalMutation({
   args: { ...attempt, contentOffset: v.number(), product: v.string(), quantity: v.number() },
   returns: decision,
@@ -125,6 +134,33 @@ export const answered = internalMutation({
       const output: StoreSearchOutput = { status: "searched", stores, searchedAt: new Date().toISOString() };
       return { ...card, fes: { ...(card.fes as StoreSearchResult), output } };
     });
+    await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
+    return null;
+  },
+});
+
+/** Leaves the product someone asked for in the search box at the end of the
+ *  reply. Nothing is sent until they press Search. */
+export const offer = internalMutation({
+  args: {
+    assistantId: v.id("messages"),
+    streamId: attemptStreamId,
+    userId: v.string(),
+    contentOffset: v.number(),
+    product: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { assistantId, streamId, userId, contentOffset, product }) => {
+    const found = await searchableReply(ctx, assistantId, userId);
+    if (!found || !isOpenAttempt(found.reply, streamId) || hasStores(found.reply)) return null;
+    const words = chatTerm(product, await typedInChat(ctx, found));
+    if (words.kind !== "send") return null;
+    const fes: StoreSearchResult = {
+      tool: STORE_SEARCH_TOOL_NAME,
+      input: { term: words.term, quantity: 1 },
+      output: { status: "waiting", notTyped: [] },
+    };
+    const phases = [...(found.reply.phases ?? []), { kind: "fes_products" as const, contentOffset, fes }];
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
     return null;
   },

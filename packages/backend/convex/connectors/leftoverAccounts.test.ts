@@ -144,6 +144,25 @@ test("with the callback verifier on, an older window finished late leaves no acc
   expect([...held.keys()]).toEqual([newer.account]);
 });
 
+test("nor does one finished after the newer one, or after the app was disconnected", async () => {
+  vi.stubEnv("COMPOSIO_CALLBACK_VERIFIER", "true");
+  const t = setup();
+  const redeem = (account: string) =>
+    t.withIdentity(alice).action(api.connectors.flow.completeVerifiedAuth, { sessionUri: account });
+  const older = await pressConnect(t);
+  const newer = await pressConnect(t);
+  await redeem(newer.account);
+  await expect(redeem(older.account)).rejects.toThrow("already finished or was cancelled");
+  await settle(t);
+  expect([...held.keys()]).toEqual([newer.account]);
+
+  const again = await pressConnect(t);
+  await t.withIdentity(alice).action(api.connectors.flow.disconnect, { serverId: again.serverId });
+  await expect(redeem(again.account)).rejects.toThrow("already finished or was cancelled");
+  await settle(t);
+  expect([...held.keys()]).toEqual([]);
+});
+
 test("a sign-in Composio reports as failed leaves no account behind", async () => {
   const t = setup();
   const signIn = await pressConnect(t);

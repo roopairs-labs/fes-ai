@@ -25,13 +25,15 @@ export function htmlFrameCsp(): string {
   ].join("; ");
 }
 
-/* Notes each other site the artifact was kept from, once.
+/* Takes peer connections away before the artifact's own code runs, and notes
+   each other site it was kept from, once.
 
    In a frame it also keeps links from replacing the artifact. The base makes
    "#part" scroll, where a srcdoc would load the page around it, and a link to
    anywhere else does nothing, whichever button opens it. It listens before the
    artifact's own handlers run, because one of those may stop the event. */
 const guard = (tell: string) => `(function(){
+  ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection'].forEach(function(name){ Reflect.deleteProperty(window, name); });
   var sites = [];
   function blocked(address){
     var site = '';

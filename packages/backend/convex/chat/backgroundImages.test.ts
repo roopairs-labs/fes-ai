@@ -4,6 +4,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
+import { createGenerateImageTool } from "../inference/generateImage";
 import schema from "../schema";
 
 /** How many more saves of a finished picture fail the way Convex fails one that
@@ -337,6 +338,15 @@ describe("a picture finds its own card", () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(await cards(t, chat)).toEqual([]);
   });
+});
+
+test.each(["", "  \n "])("a picture with nothing to paint is refused before it starts: %j", async (prompt) => {
+  const start = vi.fn();
+  const { execute } = createGenerateImageTool({ start });
+  await expect((async () => execute!({ prompt }, { toolCallId: "call_1", messages: [], context: {} }))()).rejects.toThrow(
+    "input.prompt must describe the picture",
+  );
+  expect(start).not.toHaveBeenCalled();
 });
 
 test("a picture whose save keeps colliding is saved a few tries later", async () => {
