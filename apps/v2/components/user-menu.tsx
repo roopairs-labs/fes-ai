@@ -150,7 +150,7 @@ export function UserMenuContent({
       {billing ? (
         <PlanUsage />
       ) : (
-        freeTier?.active && (
+        freeTier?.active && freeTier.dailyLimit > 0 && (
           <MenuTop>
             <FreeMessagesMeter freeTier={freeTier} />
           </MenuTop>

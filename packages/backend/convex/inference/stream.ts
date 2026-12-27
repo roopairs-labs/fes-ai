@@ -158,6 +158,7 @@ import {
   decideToolStep,
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
+import { createPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
   fetchSupermemoryPromptContext,
@@ -827,6 +828,7 @@ export async function runAssistantTurn(
         terminalStatusWritten = true;
       };
 
+      let plainDashes = createPlainDashes();
       const appendVisibleText = async (delta: string) => {
         if (!delta) return;
         if (!firstTextDeltaSeen) {
@@ -840,8 +842,9 @@ export async function runAssistantTurn(
             status: "streaming",
           });
         }
-        text += delta;
-        await append(delta);
+        const visible = plainDashes(delta);
+        text += visible;
+        await append(visible);
       };
 
       // Reasoning is streamed as its own block (before/between text). We open a
@@ -3003,6 +3006,7 @@ export async function runAssistantTurn(
           switch (part.type) {
             case "start-step":
               stepOutput.start();
+              plainDashes = createPlainDashes();
               break;
             case "finish-step": {
               // Each step is its own priced request to OpenRouter — this is

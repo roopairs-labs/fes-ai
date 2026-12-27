@@ -689,6 +689,10 @@ export const sendUserMessage = mutationGeneric({
      *  `sending` flag stops that one. Optional: older tabs send none and
      *  behave as before. */
     clientSendId: v.optional(v.string()),
+    /** The person wrote this in the message box (messages.typed). Nothing
+     *  sends or saves it yet. It is accepted a release early, so that going
+     *  back to this one doesn't stop a newer tab from sending. */
+    typed: v.optional(v.boolean()),
   },
   handler: async (
     ctx,

@@ -35,7 +35,7 @@ test("billing off: the free offer with the server's number, and nothing to buy",
   backendSays({ billing: false, search: true, memory: false, freeMessagesPerDay: 30 });
   const page = words(await AboutPricing());
   expect(page).toContain("FES AI is free right now. There are no paid plans.");
-  expect(page).toContain("30 free messages a day");
+  expect(page).toContain("30 free messages a day for each person, shared by your team");
   expect(page).not.toMatch(/Mini|Turbo|Mega|Platinum|\$5|15 free|forever/);
 });
 

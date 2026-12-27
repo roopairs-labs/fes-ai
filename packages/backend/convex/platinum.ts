@@ -78,6 +78,13 @@ export const availability = query({
   },
 });
 
+/** Whether checkout may sell Platinum right now. */
+export const isOpen = internalQuery({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => await readOpen(ctx),
+});
+
 /** Admin: flip Platinum open or closed for everyone. */
 export const setAvailability = mutation({
   args: { open: v.boolean() },

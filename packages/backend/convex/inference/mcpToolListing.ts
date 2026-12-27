@@ -145,13 +145,15 @@ const searchWords = (text: string) =>
     .map((word) => word.replace(/ies$/, "y").replace(/s$/, ""));
 
 /** A longer word also matches by how it starts, as "work" does "workorder".
- *  Without their last "s", "batches" is "batche" and "statuses" is "statuse". */
+ *  Without their last "s", "batches" is "batche" and "statuses" is "statuse".
+ *  Only some endings take that "e", or "note" would find every "not". */
 const hasWord = (words: string[], wanted: string) =>
   words.some(
     (word) =>
       word === wanted ||
       (wanted.length > 2 && word.startsWith(wanted)) ||
-      [`${word}e`, `${word}se`].includes(wanted),
+      (/(ch|sh|x|z)$/.test(word) && wanted === `${word}e`) ||
+      wanted === `${word}se`,
   );
 
 /**
