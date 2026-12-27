@@ -30,7 +30,7 @@ async function sharedChat(t: T) {
   const { threadId, storageId } = await t.run(async (ctx) => {
     const threadId = await ctx.db.insert("threads", { userId: "gus", title: "Nameplate", createdAt: 1, updatedAt: 1 });
     const storageId = await ctx.storage.store(new Blob(["nameplate"]));
-    const say = (at: number, message: Pick<Doc<"messages">, "role" | "content" | "attachments" | "status">) =>
+    const say = (at: number, message: Pick<Doc<"messages">, "role" | "content" | "attachments" | "status" | "typed">) =>
       ctx.db.insert("messages", { threadId, userId: "gus", ...message, createdAt: at, updatedAt: at });
     await say(1, {
       role: "user",
@@ -47,6 +47,7 @@ async function sharedChat(t: T) {
     await say(5, {
       role: "user",
       content: "Where is it: On the roof (north side)\nRating plate: (attached: plate (2).png, receipt-88.csv)",
+      typed: false,
       attachments: [
         { id: "att_3", name: "plate (2).png", size: 5120, type: "image/png", storageId },
         { id: "att_4", name: "receipt-88.csv", size: 640, type: "text/csv", text: "Gasket, 45.00" },
@@ -172,9 +173,32 @@ test.each([
   ["a name in an older copy", "Rating plate: (attached: plate.jpg)", "Rating plate: (attached)"],
   ["a name that looks like the start of a list", "Plate: (attached: scan (attached: old).png)", "Plate: (attached)"],
   ["other words in brackets", "Where: On the roof (north side)", "Where: On the roof (north side)"],
-  ["a line that goes on after the bracket", "Notes: the sheet (attached: see door) is old", "Notes: the sheet (attached: see door) is old"],
+  ["a line that goes on after the bracket", "Notes: the sheet (attached: see door) is old", "Notes: the sheet (attached) is old"],
+  ["a form with one question", "(attached: plate.jpg)", "(attached)"],
+  ["a question after the photo", "Plate: (attached: plate.jpg)\nWhere: On the roof", "Plate: (attached)\nWhere: On the roof"],
 ])("a form's answer: %s", (_what, content, shown) => {
   expect(sharedWords({ role: "user", content })).toBe(shown);
+});
+
+test("an answer someone added to leaves the names out", async () => {
+  const t = setup();
+  const { threadId, shareId } = await sharedChat(t);
+  const { _id: messageId, content } = (await rows(t, threadId))[4]!;
+  await t.withIdentity(as("gus")).mutation(api.messages.updateUserMessage, {
+    threadId,
+    messageId,
+    content: `${content} It's hard to read.`,
+  });
+
+  const page = await t.query(api.threads.getSharedThread, { shareId });
+  expect(page!.messages[4]!.content).toBe("Where is it: On the roof (north side)\nRating plate: (attached) It's hard to read.");
+});
+
+test("an answer quoted in a typed message leaves the names out", () => {
+  const content = "> Where: On the roof\n> Plate: (attached: plate.jpg)\n\nIs that enough (attached: front side)?";
+  expect(sharedWords({ role: "user", content, typed: true })).toBe(
+    "> Where: On the roof\n> Plate: (attached)\n\nIs that enough (attached: front side)?",
+  );
 });
 
 test("words a person typed, and FES AI's own, stay as they are", () => {
