@@ -117,7 +117,7 @@ export async function approvalBindingProblem(
     if (thread.agentId !== row.agentKey) return AGENT_SWITCHED;
     const binding = await resolveAgentBinding(ctx, row.userId, row.agentKey);
     if (!binding || binding.revision !== row.agentRevision) {
-      return `The agent was edited or deleted after it asked. ${ASK_AGAIN}`;
+      return `This agent has changed or isn't available any more. ${ASK_AGAIN}`;
     }
     if (binding.agent.permissions.mode !== "ask_before_actions") {
       return "This agent is read-only now. Pick one that can take actions, then ask again.";
