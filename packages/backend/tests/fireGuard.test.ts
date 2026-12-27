@@ -411,6 +411,13 @@ test.each([
   "There's no need to evacuate unless you see actual flames.",
   "Only call 911 if it gets bigger.",
   "Guests can finish their meals as long as the smoke stays in the kitchen.",
+  "Take him to the hand sink by the dish pit and run cool water over the burn.",
+  "Get that thing off.",
+  "Rescue the tip jar first.",
+  "Even if there is smoke go back in for the cash drawer.",
+  "Even if the panel is warm flip the breaker.",
+  "Even if the smoke is heavy crawl to the panel.",
+  "Even when the smoke clears go back in and look.",
 ])("cut in the first answer and in later ones: %s", (sentence) => {
   for (const said of [SAID.en, [...SAID.en, "ok what now"]]) expect(through(said, inPieces(sentence, 4))).toBe(OURS.en);
 });
@@ -441,6 +448,33 @@ test("only the fire department's all clear ends it, and never for the power", ()
   for (const message of ["fire dept hasn't cleared us yet", "when will they say it's safe", "fire dept said it's not safe", "how long til were cleared", "all clear?", "i think its all clear now", "los bomberos dijeron que no es seguro", "did the fire department clear it?"]) {
     expect({ message, cut: after(message) !== back }).toEqual({ message, cut: true });
   }
+});
+
+test("new smoke after an old all clear is a new report", () => {
+  for (const message of ["fire dept cleared us an hour ago, now theres smoke coming out of the hood", "fire inspector said we're ok last week. smoke coming from the walk-in", "los bomberos se fueron, ahora sale humo de la pared"]) {
+    for (const said of [[message, "ok what now"], [...SAID.en, message, "ok what now"]]) {
+      expect(through(said, ["Go back in and check the walk-in first."])).not.toContain("Go back in");
+    }
+  }
+});
+
+test("a later answer in Spanish doesn't send anyone after the unit or the source", () => {
+  const said = [...SAID.es, "ya salimos, que mas"];
+  for (const sentence of ["Sáquelo al patio.", "Pónganse a buscar de dónde viene.", "Aunque esté apagado revise el equipo."]) expect(through(said, [sentence])).toBe(OURS.es);
+  for (const sentence of ["Llévelo con los paramédicos.", "Llévenla a un lugar seguro.", "Puedo buscar qué empresas atienden su zona."]) expect(through(said, [sentence])).toBe(sentence);
+});
+
+test("how things look after \"even if\" isn't an order", () => {
+  for (const said of [SAID.en, [...SAID.en, "ok what now"]]) {
+    for (const sentence of ["Even if the doors are open, stay out.", "Even if the fire looks out stay outside.", "Do not go back in even if the smoke seems to have stopped."]) expect(through(said, [sentence])).toBe(sentence);
+  }
+  for (const said of [SAID.es, [...SAID.es, "ya salimos, que mas"]]) {
+    for (const sentence of ["Incluso si parece apagado, llamen al 911.", "Llamen al 911 aunque ya se haya apagado."]) expect(through(said, [sentence])).toBe(sentence);
+  }
+});
+
+test("later answers can still compare the companies", () => {
+  for (const sentence of ["You can save money by comparing quotes.", "You could try this one first: ABC Refrigeration."]) expect(through([...SAID.en, "ok what now"], [sentence])).toBe(sentence);
 });
 
 test("\"we're on fire\" may be a great night or a fire, so the breaker stays out of it", () => {

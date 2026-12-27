@@ -33,7 +33,7 @@ const RIGHT = new RegExp(
       "(?:llam\\w*|marc\\w* (?:al )?911|sal(?:ga|gan|te|ganse|gase|ir|irse)?|evacu\\w*|alej\\w*|manten\\w*|dig\\w*|di(?:le|me|les)?|deci\\w*|avis\\w*|cuent\\w*|pregunt\\w*|reun\\w*|junt\\w*|cru[cz]\\w*|agach\\w*|recib\\w*|recuerd\\w*|anot\\w*|escrib\\w*|no|nunca|por favor|sepa\\w*|sea\\w*|este[ns]?|estar|ser|haber|tardar)\\b",
       "sa(?:ca|qu)\\w* a\\b|(?:qued|permane)\\w* (?:afuera|fuera|lejos|en (?:la )?(?:linea|banqueta|acera|calle)|juntos|ahi|con|a salvo)\\b|esper\\w* (?:afuera|fuera|lejos|ahi|a (?:los|que (?:los|lleg))|en la (?:calle|banqueta|acera))\\b",
       "(?:camin|vay|ve|vete|dirij|sig)\\w* (?:afuera|fuera|al punto|a la (?:calle|salida)|hacia (?:la|el|afuera)|agachad\\w*|caminando|en la linea|las (?:indicaciones|instrucciones))\\b|us\\w* (?:la (?:salida|puerta)|las escaleras)\\b|(?:cierr|cerr)\\w* (?:la |las |bien la )?puertas?\\b",
-      "enfri\\w* (?:la|con)\\b|(?:tir|bot)\\w* (?:toda )?la comida\\b|dej\\w* (?:la|el|los|las|su|sus|tu|tus|todo)\\b|m[ae]nd\\w* (?:tu|su|el) (?:codigo|ciudad)\\b|guard\\w* (?:la calma|los recibos)\\b|asegur\\w* (?:de )?que (?:todos|nadie|no|_)(?!\\w)|(?:revis|chec|cheq)\\w* que (?:todos|nadie)\\b|(?:pid|busq|busc)\\w* (?:ayuda|atencion|aire|un numero|una copia|(?:el|un) reporte|la respuesta)\\b|hag\\w* un conteo\\b|tom\\w* (?:lista|aire)\\b|llev\\w* a (?:todos|la gente)\\b",
+      "enfri\\w* (?:la|con)\\b|(?:tir|bot)\\w* (?:toda )?la comida\\b|dej\\w* (?:la|el|los|las|su|sus|tu|tus|todo)\\b|m[ae]nd\\w* (?:tu|su|el) (?:codigo|ciudad)\\b|guard\\w* (?:la calma|los recibos)\\b|asegur\\w* (?:de )?que (?:todos|nadie|no|_)(?!\\w)|(?:revis|chec|cheq)\\w* que (?:todos|nadie)\\b|(?:pid|busq|busc)\\w* (?:ayuda|atencion|aire|un numero|una copia|(?:el|un) reporte|la respuesta)\\b|hag\\w* un conteo\\b|tom\\w* (?:lista|aire)\\b|llev\\w* (?:a (?:todos|la gente|un lugar seguro)|con (?:los (?:paramedicos|bomberos)|(?:el|un) medico|la ambulancia))\\b",
     ].join("|") +
     ")",
   "u",
@@ -69,7 +69,7 @@ const isHelp = (words: string) => words.split(" ")[0] === AID && !NEAR_IT.test(w
 
 /** The equipment, "it", or a place inside. */
 const NAMES_IT =
-  /\b(?:units?|machines?|equipment|appliances?|reach-?in|walk-?in|fridge|refrigerator|freezer|cooler|oven|fryer|grill|griddle|stove|range|compressor|hood|filters?|ducts?|walls?|ceiling|roof|closet|office|basement|kitchen|inside|indoors|smoke|fire|flames|it|the (?:back|side|top|bottom|front|cover)|equipo|maquina|refri(?:gerador\w*)?|nevera|horno|freidora|estufa|campana|pared|techo|cocina|adentro|dentro|humo|fuego|llamas)\b/;
+  /\b(?:units?|machines?|equipment|appliances?|reach-?in|walk-?in|fridge|refrigerator|freezer|cooler|oven|fryer|grill|griddle|stove|range|compressor|hood|filters?|ducts?|walls?|ceiling|roof|closet|office|basement|kitchen|inside|indoors|smoke|fire|flames|it|(?:that|this) (?:thing|one (?:off|out|away|down))|sinks?|dish (?:pit|room|area)|the (?:back|side|top|bottom|front|cover)|(?:sa[cq]|muev|arrastr|empuj|carg|llev)\w*l[oa]s?|equipo|maquina|refri(?:gerador\w*)?|nevera|horno|freidora|estufa|campana|pared|techo|cocina|adentro|dentro|humo|fuego|llamas)\b/;
 
 /** Whether the text gives an order that isn't on the list above. `_` stands
  *  for words that were read and set aside. When not `strict`, only an order

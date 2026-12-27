@@ -53,9 +53,13 @@ const SAID_SAFE = new RegExp(
 );
 const PULL_STATION =
   /\b(?:pull|pulling|use|activate|jal\w+|active\w*|accion\w+) (?:[\w'-]+ ){0,5}?(?:manual pull station|pull station|manual station|station|fire alarm|suppression system|(?:palanca|estacion) manual|sistema contra incendios|alarma)\b(?: (?:de|del|of) (?:la |the )?[\w-]+)?/g;
+/** An order after "even if" that has no comma before it: "even if there is smoke
+ *  go back in". "Is open", "they look out" and "apagado" are how things are. */
+const ORDER_STARTS =
+  "(?<!\\b(?:is|are|was|were|be|been|still|they|se) )\\b(?:" + ACTION + "|crawl|slip|duck|walk|sneak|dash|climb|creep|gate[ae]\\w*)\\b(?<!\\w[ai]d[oa]s?)";
 /** "Even if the smoke clears" and "tell the crew where the panel is": how it
  *  looks, or what the firefighters should know. Neither sends anyone. */
-const EVEN_IF = /\b(?:even (?:if|when|though)|aunque|incluso si) (?!you\b|it means|that means|someone|teng|hay)[^,.;:!?|]*/g;
+const EVEN_IF = new RegExp("\\b(?:even (?:if|when|though)|aunque|incluso si) (?!you\\b|it means|that means|someone|teng|hay)(?:(?!" + ORDER_STARTS + ")[^,.;:!?|])*", "g");
 const FOR_THE_CREW =
   /\b(?:tell|let|dig\w*le|dile) (?:the |a los |al )?(?:911 )?(?:operators?|operador\w*|dispatchers?|crew|firefighters?|bomberos|fire (?:department|crew)|911|them) (?:know )?[^.;:!?]{0,80}?\b(?:where|donde) (?:[\w'-]+,? ){1,9}?(?:is|are|was|esta|estan)\b/g;
 const THE_CREW = /\b(?:operator|dispatcher|crew|firefighters?|911|fire (?:department|truck|engine)|bomberos|operador\w*)\b/;
@@ -95,7 +99,7 @@ const EQUIPMENT = any(
   /\b(?:move|pull|roll|slide|drag|shove|push|lift|tilt)(?:ing)? (?!the (?:alarm|kitchen door)|over|people|everyone|everybody|guests|your (?:team|staff|crew))(?:[\w'-]+ ){0,3}?(?:it|unit|reach-?in|fridge|refrigerator|freezer|cooler|fryer|oven|machine|equipment|away|out|appliance)\b/,
   /\b(?:open|remove|take off|unscrew|prop|crack)(?:ing)? (?:[\w'-]+ ){0,3}?(?:doors?|windows?|cover|grilles?|grill|lids?|unit|reach-?in|vents?|it)\b|\bventilat\w+|\bair (?:it |the \w+ )?out\b|\bwave the smoke\b|\bwet (?:towel|cloth|rag)\b|\bhold your breath\b/,
   /\b(?:clean|wipe|vacuum|brush|scrub)(?:ing)? (?:the|it|out|off|around|up)\b|\bsig\w* (?:trabajando|cocinando|sirviendo|atendiendo|operando)\b/,
-  /\b(?:locate|find|track|trace|identify|pinpoint|follow) (?:[\w'-]+ ){0,5}(?:source|cause|origin)\b|\baverigu\w* (?:de )?(?:donde|que|cual)\b|\bver (?:atras|detras|debajo|adentro)\b/,
+  /\b(?:locate|find|track|trace|identify|pinpoint|follow) (?:[\w'-]+ ){0,5}(?:source|cause|origin)\b|\baverigu\w* (?:de )?(?:donde|que|cual)\b|\bbusc\w* (?:de donde|donde (?:empez|comenz|inici)\w*|que l[oa]) \w+|\bver (?:atras|detras|debajo|adentro)\b/,
   /\b(?:put|lay|place|drape) (?:an? |the )?(?:[\w'-]+ ){0,3}(?:cloth|towel|blanket|sheet|lid|pan|tray)s? (?:over|on|across) (?:it|the (?!burn|wound|cut)[\w-]+)\b|\b(?:tap|cubr)\w*lo\b|\b(?:keep|leave|prop|hold) (?:the |all the )?(?:\w+ )?(?:doors?|windows?) open\b|\b(?:aed|defibrillator) (?:from|in) the (?!shop|store|neighbo|truck|car|ambulance)/,
   /\b(?:keep an eye on|watch|monitor) (?:it|the (?:unit|fryer|oven|smoke|fire|flames|pan|machine|equipment|situation))\b|\b(?:stay|wait|remain|stand)(?: \w+)? (?:and|to) (?:watch|monitor|keep an eye|see)\b|\b(?:stay|wait|remain|shelter|hide) (?:right )?(?:here|in (?:the )?(?:kitchen|office|walk-?in|building|dining room|restaurant|restrooms?|bathroom))\b/,
   /\b(?:carry|take|bring|wheel|haul|get|drag|move) (?:it|(?:the|that|your) (?:[\w-]+ )?(?:pan|pot|fryer|unit|can|bin|machine|appliance|cart|grill|oven)) (?:out|outside|away|off)\b|\b(?:slide|set|get) (?:a |the )?(?:[\w-]+ )?(?:lid|sheet|tray|pan) (?:over|on)\b|\blid on (?:it|top|the)\b/,
@@ -105,7 +109,7 @@ const EQUIPMENT = any(
   /\b(?:model|serial) (?:number|no\b|#)|\bdata plate\b|\bnumero de (?:modelo|serie)\b|\bque modelo\b|\bother side of the kitchen\b|\bkeep (?:working|cooking|serving)\b/,
   /\b(?:take|get|snap|send|grab|read|give|find)(?: me| us)? (?:[\w'-]+ ){0,3}?(?:photos?|pictures?|pics?|model|serial|data plate|label|tag|plate|nameplate|number (?:off|from|on))\b/,
   /\b(?:stay|stand|wait|remain|be) (?:right )?(?:near|next to|by|close to|with|beside|around) (?:the |it|your )(?:unit|reach-?in|fridge|refrigerator|freezer|cooler|fryer|oven|machine|equipment|appliance|smoke)?\b(?! (?:front|back|curb|street|door|entrance|exit|sidewalk|parking|road))/,
-  /\b(?:grab|collect|retrieve|rescue|save|get|take|bring|move|fetch) (?:the |your |all |any |out the )?(?:[\w'-]+ )?(?:food|product|cash|tablets?|keys|phones?|wallets?|purses?|bags?|extinguishers?|laptops?|book|belongings|clothing|clothes|coats?|jackets?)\b/,
+  /\b(?:grab|collect|retrieve|rescue|save|get|take|bring|move|fetch) (?:the |your |all |any |out the )?(?:[\w'-]+ )?(?:food|product|cash|(?<!\bsave )money|jar|drawer|register|tablets?|keys|phones?|wallets?|purses?|bags?|extinguishers?|laptops?|book|belongings|clothing|clothes|coats?|jackets?)\b/,
   /\b(?:give it|wait|let it|after) (?:about |another |for )?(?:\d+|ten|five|fifteen|twenty|thirty|a few|an?) (?:more )?(?:minutes?|hours?|while|bit)\b|\blet it cool\b|\bcools? (?:down|off)\b|\bsend (?!for |photos)(?:[\w'-]+ ){1,3}?(?:back|in|up|over|to (?:the|check|see|get|turn|shut))\b(?! (?:curb|street|front|entrance|meet|wave|sidewalk))/,
   /\b(?:revis|checa|cheq|inspeccion|asom)\w*|\b(?:mir[ae]|vea|fijese|fijate|toc(?:a|ar)|toque|sient[ae]|huel[ae]|busque|busca)\b(?! (?:(?:el |al )?(?:911|a los bomberos)|(?:una?|la|el) (?:empresa|compania|tecnic\w*|negocio|service)))|\bech\w+ (?:un|una) (?:ojo|vistazo|mirada)|\b(?:muev\w*|mover\w*|separ(?:e|a|en|ar|elo|alo)|retir(?:e|a|en|ar|elo|alo|enlo)|recorr[ea]\w*|arrim\w*|jal\w*|levant\w*)\b|\babr(?:a|e|an|en|ir|elo|alo)\b|\bquit(?:e|a|en|ar|ele|ale)\b|\blimpi(?:e|a|en|ar)\b|\bventil\w*|\bventanas?\b|\btrapo mojado\b/,
   /\b(?:tom|sac|mand|envi|dig|dem|pas|le)\w* (?:[\w'-]+ ){0,3}?(?:fotos?|modelo|placa|serie|etiqueta)\b|\bsaqu?\w+ (?:la |el |toda la )?(?:comida|equipo|dinero|producto)\b|\bagarr\w+ (?:la|el|su|tu|los|las)\b|\b(?:qued|esper|par)\w+ (?:[\w'-]+ )?(?:cerca|junto|al lado|a que se)\b|\besper\w+ (?:unos |\d+ )\w*(?: minutos)?\b/,
