@@ -12,6 +12,7 @@ class PageNode {
   childNodes: PageNode[] = [];
   parentNode: PageNode | null = null;
   style = {};
+  private listeners = new Map<string, (event: object) => void>();
   constructor(
     readonly nodeType: number,
     readonly nodeName: string,
@@ -40,10 +41,29 @@ class PageNode {
   removeChild(node: PageNode) {
     this.childNodes = this.childNodes.filter((child) => child !== node);
   }
+  submit(target: PageNode = this) {
+    this.listeners.get("submit")?.({ type: "submit", target, preventDefault() {} });
+    this.parentNode?.submit(target);
+  }
   setAttribute() {}
   removeAttribute() {}
-  addEventListener() {}
+  addEventListener(type: string, listener: (event: object) => void, capture?: unknown) {
+    if (capture === false) this.listeners.set(type, listener);
+  }
+  /** Everything around it hears about it too, as in a browser. */
+  focus(target: PageNode = this) {
+    focused = target;
+    this.listeners.get("focusin")?.({ type: "focusin", target });
+    this.parentNode?.focus(target);
+  }
+  /** The innermost element with this text in it. */
+  find(text: string): PageNode | undefined {
+    if (this.nodeType !== ELEMENT || !this.textContent.includes(text)) return undefined;
+    return this.childNodes.map((node) => node.find(text)).find(Boolean) ?? this;
+  }
 }
+
+let focused: PageNode | null = null;
 
 const page = {
   nodeType: DOCUMENT,
@@ -70,6 +90,7 @@ export async function mountInTest(element: ReactNode, address = "/") {
   };
   const globals = { ...GLOBALS, location, history };
   Object.assign(globalThis, globals);
+  focused = null;
   const { createRoot } = await import("react-dom/client");
   const container = page.createElement("div");
   const root = createRoot(container as unknown as Element);
@@ -77,7 +98,12 @@ export async function mountInTest(element: ReactNode, address = "/") {
   return {
     text: () => container.textContent.replace(/\s+/g, " ").trim(),
     address: () => location.pathname + location.search + location.hash,
+    focus: (text: string) => act(async () => container.find(text)?.focus()),
+    /** The text of whatever has the focus. */
+    focused: () => focused?.textContent.trim() ?? null,
     render: (next: ReactNode) => act(async () => root.render(next)),
+    /** Sends the form this text is in, as its button would. */
+    submit: (text: string) => act(async () => container.find(text)?.submit()),
     async unmount() {
       await act(async () => root.unmount());
       for (const name of Object.keys(globals)) Reflect.deleteProperty(globalThis, name);

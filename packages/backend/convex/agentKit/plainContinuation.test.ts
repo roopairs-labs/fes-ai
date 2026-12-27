@@ -697,9 +697,45 @@ describe("plain-chat continuation, production wiring", () => {
     expect(sent).toEqual([]);
   });
 
+  type Redo = (t: T, chat: RunningChat) => Promise<Redone>;
+
+  /** Ways the card goes away while the reply its approval started is running.
+   *  Each returns the reply that takes over. */
+  const cardGone: [string, Redo][] = [
+    [
+      "running while the reply with the card is retried",
+      async (t, { threadId, asking }) =>
+        await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
+          threadId,
+          messageId: asking._id,
+        }),
+    ],
+    [
+      "running while the message behind the card is edited",
+      async (t, { threadId }) => {
+        const asked = await t.run((ctx) =>
+          ctx.db
+            .query("messages")
+            .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId))
+            .first(),
+        );
+        const asAlice = t.withIdentity(alice);
+        await asAlice.mutation(api.messages.updateUserMessage, {
+          threadId,
+          messageId: asked!._id,
+          content: "Email ops that the walk-in is at 50F.",
+        });
+        return await asAlice.mutation(api.messages.prepareAssistantRetryFromUser, {
+          threadId,
+          userMessageId: asked!._id,
+        });
+      },
+    ],
+  ];
+
   /** Ways an approval is cancelled while the reply it started is running.
    *  Each returns the reply that takes over. */
-  const redoing: [string, (t: T, chat: RunningChat) => Promise<Redone>][] = [
+  const redoing: [string, Redo][] = [
     [
       "stopped and retried",
       async (t, { threadId, reply }) => {
@@ -731,14 +767,7 @@ describe("plain-chat continuation, production wiring", () => {
         });
       },
     ],
-    [
-      "running while the reply with the card is retried",
-      async (t, { threadId, asking }) =>
-        await t.withIdentity(alice).mutation(api.messages.resetAssistantMessage, {
-          threadId,
-          messageId: asking._id,
-        }),
-    ],
+    ...cardGone,
   ];
 
   test.each(redoing)("an approved reply that is %s puts up no second card", async (_how, redo) => {
@@ -765,6 +794,35 @@ describe("plain-chat continuation, production wiring", () => {
     expect(waiting.map((row) => row.assistantId)).toEqual([redone!.assistantId]);
     for (const id of new Set([reply._id, redone!.assistantId])) await settle(t, id);
     await decide(t, waiting[0]._id, "approved");
+    const next = await newestAssistant(t, threadId);
+    expect((await callInTurn(t, next.streamId!)).result).toContain("email sent");
+    expect(sent).toHaveLength(1);
+  });
+
+  test.each(cardGone)("an approved reply that is %s just before its call leaves sends nothing", async (_how, redo) => {
+    const { t, threadId } = await setup();
+    const approvalId = await cardRaised(t, threadId);
+    const asking = await newestAssistant(t, threadId);
+    await decide(t, approvalId, "approved");
+    const reply = await newestAssistant(t, threadId);
+    let redone: Redone | undefined;
+    onCallHandshake(async () => {
+      if (redone) return;
+      expect((await t.run((ctx) => ctx.db.get(approvalId)))?.status).toBe("used");
+      redone = await redo(t, { threadId, asking, reply });
+      expect((await callInTurn(t, redone.streamId)).result).toMatch(/Not run yet/);
+    });
+    const { result } = await callInTurn(t, reply.streamId!);
+    expect(sent).toEqual([]);
+    expect(result).toMatch(/chat changed before it was sent/);
+
+    // Only the new card is left to approve, and it sends once.
+    const rows = await approvalsIn(t, threadId);
+    expect(rows.map((row) => row.status).sort()).toEqual(["pending", "revoked"]);
+    const fresh = rows.find((row) => row.status === "pending")!;
+    expect(fresh.assistantId).toBe(redone!.assistantId);
+    for (const id of [reply._id, redone!.assistantId]) await settle(t, id);
+    await decide(t, fresh._id, "approved");
     const next = await newestAssistant(t, threadId);
     expect((await callInTurn(t, next.streamId!)).result).toContain("email sent");
     expect(sent).toHaveLength(1);
