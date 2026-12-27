@@ -139,6 +139,30 @@ describe("reviewing skills (invite_only)", () => {
     expect((await skillRow(t, id))?.status).toBe("pending");
   });
 
+  test("a decision that can't be made says why", async () => {
+    const t = await setup();
+    const id = await addSkill(t, "member", "pending");
+    const decide = (decision: "approve" | "deny", note?: string) =>
+      as(t, "staff").mutation(api.skills.reviewRequest, { id, decision, note, updatedAt: 1 });
+
+    for (const note of [undefined, "  "]) {
+      await expect(decide("deny", note)).rejects.toMatchObject({
+        data: { code: "REASON_MISSING", message: "Give a reason for the denial." },
+      });
+    }
+    await decide("deny", "Too vague");
+    await expect(decide("approve")).rejects.toMatchObject({
+      data: { code: "ALREADY_REVIEWED", message: "This request has already been reviewed." },
+    });
+    await as(t, "member").mutation(api.skills.remove, { id });
+    await expect(decide("approve")).rejects.toMatchObject({
+      data: {
+        code: "REQUEST_GONE",
+        message: "This skill was deleted, so there is nothing to review.",
+      },
+    });
+  });
+
   test("one person can have ten skills waiting, new and edited together", async () => {
     const t = await setup();
     const logoId = await uploadLogo(t, "member");

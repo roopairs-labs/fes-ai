@@ -395,9 +395,9 @@ export const reviewRequest = mutation({
     await requireAdmin(ctx);
     const identity = await ctx.auth.getUserIdentity();
     const row = await ctx.db.get(args.id);
-    if (!row) throw new Error("Skill not found");
+    if (!row) throw appError("REQUEST_GONE", "This skill was deleted, so there is nothing to review.");
     if (statusOf(row) !== "pending") {
-      throw new Error("This request has already been reviewed.");
+      throw appError("ALREADY_REVIEWED", "This request has already been reviewed.");
     }
     if (args.decision === "approve" && args.updatedAt === undefined) {
       throw appError(
@@ -413,7 +413,7 @@ export const reviewRequest = mutation({
     }
     const note = args.note?.trim().slice(0, MAX_REVIEW_NOTE_LENGTH);
     if (args.decision === "deny" && !note) {
-      throw new Error("Give a reason for the denial.");
+      throw appError("REASON_MISSING", "Give a reason for the denial.");
     }
     await ctx.db.patch(args.id, {
       status: args.decision === "approve" ? "approved" : "denied",
