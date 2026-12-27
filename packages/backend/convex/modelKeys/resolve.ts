@@ -61,9 +61,13 @@ export function modelKeySentinel(problem: ModelKeyProblem): string {
   return `${MODEL_KEY_SENTINEL_PREFIX}${problem}`;
 }
 
+const RECHECK_INVALID_AFTER_MS = 60_000;
+
 /** Load, decrypt and pick. `userId` null means no user is behind the call,
  *  so only the deployment key can serve it. An unverified key gets checked
- *  here once, so a key saved while OpenRouter was down heals on first use. */
+ *  here once, so a key saved while OpenRouter was down heals on first use.
+ *  An invalid one is asked about again at most once a minute, so a good key
+ *  turned down during an OpenRouter outage comes back on its own. */
 export async function resolveOpenRouterKey(
   ctx: ActionCtx,
   userId: string | null,
@@ -76,7 +80,8 @@ export async function resolveOpenRouterKey(
     provider: "openrouter",
   });
   if (!row) return pickOpenRouterKey({ userKey: null, deploymentKey });
-  if (row.status === "invalid") {
+  const checkedAgo = Date.now() - (row.verifiedAt ?? 0);
+  if (row.status === "invalid" && checkedAgo < RECHECK_INVALID_AFTER_MS) {
     return pickOpenRouterKey({ userKey: { status: "invalid" }, deploymentKey });
   }
 
@@ -91,7 +96,7 @@ export async function resolveOpenRouterKey(
   }
 
   let status: ModelKeyStatus = row.status;
-  if (status === "unverified") {
+  if (status !== "valid") {
     const check = await checkOpenRouterKey(apiKey);
     if (check !== "unreachable") {
       status = check;
