@@ -10,11 +10,12 @@ import { teamErrorText, type AccessMe, type GateState } from "@/lib/team-access"
 
 /* The private beta's front door. Signed-out visitors get a landing page
    (never the chat): what FES AI is, "Private beta", and two ways in. A
-   signed-in person who isn't on a team gets the request form, then a
-   pending note. All presentational: the shell (access-gate-connected.tsx)
-   owns the Convex calls and the Clerk modal. */
+   signed-in person who isn't on a team gets the invites waiting for them
+   (invite-offer.tsx), or the request form, then a pending note. All
+   presentational: the shell (access-gate-connected.tsx) owns the Convex
+   calls and the Clerk modal. */
 
-function GateFrame({ children }: { children: ReactNode }) {
+export function GateFrame({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh w-full items-center justify-center bg-background px-5 py-10">
       <div className="w-full max-w-sm">{children}</div>
@@ -205,29 +206,21 @@ export function RequestAccessScreen({
   me,
   onSubmit,
   defaultName,
-  accountLine,
 }: {
   me: AccessMe;
   onSubmit: (args: ReturnType<typeof accessRequestArgs>) => Promise<void>;
   defaultName?: string;
-  /** Who is signed in, under whichever of the three shows. */
-  accountLine?: ReactNode;
 }) {
-  return (
-    <GateFrame>
-      {me.pendingRequest?.status === "denied" ? (
-        <div className="text-center">
-          <h1 className="text-xl font-semibold">Request not approved</h1>
-          <p className="mt-2 text-sm text-muted-foreground">If your company already has access, ask its admin for an invite.</p>
-        </div>
-      ) : me.pendingRequest?.status === "pending" ? (
-        <RequestAccessPending />
-      ) : (
-        <RequestAccessForm onSubmit={onSubmit} {...(defaultName ? { defaultName } : {})} />
-      )}
-      {accountLine}
-    </GateFrame>
-  );
+  if (me.pendingRequest?.status === "denied") {
+    return (
+      <div className="text-center">
+        <h1 className="text-xl font-semibold">Request not approved</h1>
+        <p className="mt-2 text-sm text-muted-foreground">If your company already has access, ask its admin for an invite.</p>
+      </div>
+    );
+  }
+  if (me.pendingRequest?.status === "pending") return <RequestAccessPending />;
+  return <RequestAccessForm onSubmit={onSubmit} {...(defaultName ? { defaultName } : {})} />;
 }
 
 /** Picks the face for a gate state. `open` renders the app as it is. */
@@ -241,12 +234,13 @@ export function AccessGateView({
   state: GateState;
   children: ReactNode;
   landing: ReactNode;
+  /** For someone signed in without a seat, invited or not. */
   requestAccess: ReactNode;
   onRetry?: () => void;
 }) {
   if (state === "loading") return <GateLoading />;
   if (state === "error") return <GateError {...(onRetry ? { onRetry } : {})} />;
   if (state === "sign_in") return <>{landing}</>;
-  if (state === "request_access") return <>{requestAccess}</>;
+  if (state === "invited" || state === "request_access") return <>{requestAccess}</>;
   return <>{children}</>;
 }
