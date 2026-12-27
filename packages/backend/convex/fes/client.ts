@@ -46,9 +46,11 @@ export type FesClientConfig = {
 };
 
 export type FesClient = {
+  /** `stop` ends the lookup early: the signal of the reply waiting for it. */
   call<T extends FesToolName>(
     tool: T,
     args: Record<string, unknown>,
+    stop?: AbortSignal,
   ): Promise<FesToolOutput<T>>;
 };
 
@@ -156,7 +158,7 @@ export function createFesClient(config: FesClientConfig): FesClient {
   };
 
   return {
-    async call(tool, args) {
+    async call(tool, args, stop) {
       try {
         return await callOutbound(
           "FES Directory",
@@ -164,6 +166,7 @@ export function createFesClient(config: FesClientConfig): FesClient {
           {
             timeoutMs,
             retryIf: (error) => error instanceof FesDirectoryError && error.transient,
+            signal: stop,
           },
         );
       } catch (error) {

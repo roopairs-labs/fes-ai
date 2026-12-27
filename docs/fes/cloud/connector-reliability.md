@@ -34,7 +34,7 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 
 | Call | Time limit | Tried again | Rate limit and cache | When it fails |
 |---|---|---|---|---|
-| FES Directory lookups in chat and the company panel (`fes/client.ts`) | 10 s for the whole lookup, with another 30 s limit around it in chat | Once, after a dropped or cut-off answer, a 408 or a 5xx | A 429 is not repeated. A repeat within one reply reuses the first answer | A plain sentence: couldn't reach it, took too long, had a problem, or busy |
+| FES Directory lookups in chat and the company panel (`fes/client.ts`) | 10 s for the whole lookup, with another 30 s limit around it in chat. Stop ends it sooner | Once, after a dropped or cut-off answer, a 408 or a 5xx | A 429 is not repeated. A repeat within one reply reuses the first answer | A plain sentence: couldn't reach it, took too long, had a problem, or busy |
 | City against ZIP check (`fes/placeCheck.ts`) | 3 s | No | None | The check is skipped and the lookup goes ahead |
 | Manufacturer locators (`fes/locator.ts`, `packages/connectors`) | 15 s a request, 45 s a lookup | No | One request per host every 2 s across all chats, robots.txt, `Retry-After` within one lookup, 24 h cache | That source reads "could not be reached". The others still show |
 | Weather (`inference/openMeteo.ts`) | **None** | No | None | The model gets a bare status code. A silent server leaves the reply hanging |
