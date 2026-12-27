@@ -1,9 +1,6 @@
 import type { Locator } from "@playwright/test";
 
-import { PERSON_COOKIE, personCookie } from "./support/clerk-browser";
 import { expect, test } from "./support/fixtures";
-import { PLATFORM_ADMIN_ID } from "./support/people";
-import { baseURL } from "./support/server";
 
 /** An element's letters from left to right, line by line, the way the eye
  *  reads them. */
@@ -27,7 +24,7 @@ const asDrawn = (element: Locator) =>
       .join("");
   });
 
-test("an address reads as it's written, next to a name in any alphabet", async ({ context, page, signIn }) => {
+test("an address reads as it's written, next to a name in any alphabet", async ({ page, signIn, signInAsStaff }) => {
   const { email } = await signIn({ seat: "none", firstName: "24dana", lastName: "Ortiz" });
   await page.goto("/");
   const form = page.getByRole("form", { name: "Request access" });
@@ -35,9 +32,8 @@ test("an address reads as it's written, next to a name in any alphabet", async (
   await form.getByRole("button", { name: "Request access" }).click();
   await expect(page.getByRole("heading", { name: "Request received" })).toBeVisible();
 
-  const staff = { id: PLATFORM_ADMIN_ID, firstName: "Pat", lastName: "Lee", email: "pat@example.com", workspaceId: null };
-  await context.addCookies([{ name: PERSON_COOKIE, value: personCookie(staff), url: baseURL }]);
-  await page.goto("/team");
+  await signInAsStaff();
+  await page.goto("/settings/access-requests");
   const card = page.locator(`[data-request="${email}"]`);
   await expect(card).toBeVisible();
   expect(await asDrawn(card)).toContain(email);

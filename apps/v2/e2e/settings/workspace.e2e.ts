@@ -21,7 +21,8 @@ test("an owner renames the workspace, and a teammate sees the new name", async (
 
   await name.fill("");
   await name.press("Enter");
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("Add your workspace name.");
+  /* All of it: "Try again" would only send the same empty name. */
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("Add your workspace name.");
   await name.fill("Rivera Kitchens");
   await name.press("Enter");
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
