@@ -271,6 +271,50 @@ describe("saving and resolving a user key", () => {
     });
   });
 
+  describe("how often one person can have a key checked", () => {
+    const NONE_LEFT = "Too many tries. Please wait a minute.";
+    const ben = { ...alice, subject: "ben", tokenIdentifier: "https://test.fes.ai|ben" };
+
+    function person(t: ReturnType<typeof convexTest>, who: typeof alice) {
+      const as = t.withIdentity(who);
+      return {
+        save: (apiKey = ALICE_KEY) => as.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey }),
+        checkAgain: () => as.action(api.modelKeys.manage.recheck, { provider: "openrouter" }),
+      };
+    }
+
+    async function times(count: number, call: () => Promise<unknown>) {
+      for (let i = 0; i < count; i += 1) await call();
+    }
+
+    test("saving and Check again share 12 a minute", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const asked = openRouterSays("valid");
+      const t = convexTest(schema, modules);
+      const { save, checkAgain } = person(t, alice);
+      await times(6, save);
+      await times(6, checkAgain);
+      expect(asked).toHaveBeenCalledTimes(12);
+
+      await expect(save()).rejects.toThrow(NONE_LEFT);
+      await expect(checkAgain()).rejects.toThrow(NONE_LEFT);
+      expect(asked).toHaveBeenCalledTimes(12);
+      expect(await person(t, ben).save()).toMatchObject({ status: "valid" });
+
+      vi.advanceTimersByTime(60_000);
+      expect(await save()).toMatchObject({ status: "valid" });
+    });
+
+    test("only a try that asks OpenRouter counts", async () => {
+      const asked = openRouterSays("valid");
+      const { save, checkAgain } = person(convexTest(schema, modules), alice);
+      await times(12, () => expect(save("two words")).rejects.toThrow("has spaces in it"));
+      await times(12, () => expect(checkAgain()).rejects.toThrow("no saved key"));
+      expect(asked).not.toHaveBeenCalled();
+      expect(await save()).toMatchObject({ status: "valid" });
+    });
+  });
+
   test("a revoked key falls back to the deployment key when there is one", async () => {
     openRouterSays("valid");
     const t = convexTest(schema, modules);

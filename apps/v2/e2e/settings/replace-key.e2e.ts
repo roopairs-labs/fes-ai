@@ -30,6 +30,7 @@ test("the old key stays until OpenRouter accepts the new one", async ({ page }) 
     await field(page).fill(key);
     await field(page).press("Enter");
     await expect(page.getByRole("alert").filter({ hasText: answer })).toBeVisible();
+    await expect(page.getByText(answer)).toHaveCount(1);
     await expect(page.getByText("Ends in 0001 · Working")).toBeVisible();
     await expect(field(page)).toBeFocused();
   }

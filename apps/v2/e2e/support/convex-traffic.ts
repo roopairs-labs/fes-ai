@@ -3,12 +3,13 @@ import { getFunctionName, type FunctionArgs, type FunctionReference } from "conv
 
 type Query = FunctionReference<"query">;
 type Mutation = FunctionReference<"mutation">;
+type Action = FunctionReference<"action">;
 
 /* The messages this looks at, out of Convex's sync protocol
    (convex/src/browser/sync/protocol.ts). */
 type FromPage =
   | { type: "ModifyQuerySet"; modifications: { type: "Add" | "Remove"; queryId: number; udfPath: string }[] }
-  | { type: "Mutation"; requestId: number; udfPath: string; args: unknown[] }
+  | { type: "Mutation" | "Action"; requestId: number; udfPath: string; args: unknown[] }
   | { type: "Connect" };
 type FromConvex =
   | { type: "Transition"; modifications: { type: string; queryId: number }[] }
@@ -36,7 +37,7 @@ export async function interceptConvex(page: Page) {
           if (type === "Add") queries.set(queryId, udfPath);
         }
       }
-      if (message.type !== "Mutation") return convex.send(raw);
+      if (message.type !== "Mutation" && message.type !== "Action") return convex.send(raw);
 
       const { requestId, udfPath: name, args } = message;
       mutations.push({ name, args: args[0] });
@@ -61,10 +62,10 @@ export async function interceptConvex(page: Page) {
   return {
     fail: (request: Query | Mutation) => void failing.add(getFunctionName(request)),
     heal: (request: Query | Mutation) => void failing.delete(getFunctionName(request)),
-    /** Keeps a mutation from reaching the backend until `release`. */
-    hold: (mutation: Mutation) => void holding.add(getFunctionName(mutation)),
-    release(mutation: Mutation) {
-      const name = getFunctionName(mutation);
+    /** Keeps a mutation or an action from reaching the backend until `release`. */
+    hold: (request: Mutation | Action) => void holding.add(getFunctionName(request)),
+    release(request: Mutation | Action) {
+      const name = getFunctionName(request);
       holding.delete(name);
       const ready = held.filter((request) => request.name === name);
       held = held.filter((request) => request.name !== name);

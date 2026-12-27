@@ -13,6 +13,7 @@ import {
   isKeyringConfigured,
 } from "../inference/crypto";
 import { checkOpenRouterKey } from "./openrouter";
+import { takeOrRefuse } from "./quota";
 import {
   modelKeyProvider,
   modelKeyStatus,
@@ -122,6 +123,7 @@ export const save = action({
     requireKeyring();
     const key = parsePastedKey(apiKey);
 
+    await takeOrRefuse(ctx, userId);
     const check = await checkOpenRouterKey(key);
     if (check === "invalid") {
       throw new ConvexError(
@@ -163,6 +165,7 @@ export const recheck = action({
         "Your saved key can't be read anymore. Remove it and paste it again.",
       );
     }
+    await takeOrRefuse(ctx, userId);
     const check = await checkOpenRouterKey(key);
     if (check === "unreachable") {
       throw new ConvexError("Couldn't reach OpenRouter. Try again in a moment.");

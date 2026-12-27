@@ -1,6 +1,12 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { flushSync } from "react-dom";
 import {
   IconAlertTriangle,
@@ -83,16 +89,20 @@ function KeyForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (pending) return;
+    const form = event.currentTarget;
     setPending(true);
     setError(null);
     try {
       await onSave(value);
       setValue("");
     } catch (cause) {
-      setError(errorText(cause, "Couldn't save that key. Try again?"));
+      const message = errorText(cause, "Couldn't save that key. Try again?");
+      /* The form goes away with Settings, and the check can outlast it. */
+      if (form.isConnected) setError(message);
+      else showToast(message);
     } finally {
       setPending(false);
     }
@@ -189,10 +199,16 @@ function KeyCard({ inputRef }: ModelKeyCardProps) {
     stopReplacing();
   };
 
-  const recheck = async () => {
+  const recheck = async (event: MouseEvent<HTMLButtonElement>) => {
+    const button = event.currentTarget;
     setChecking(true);
     try {
-      await recheckKey();
+      const { status } = await recheckKey();
+      /* The card says so itself while it's there. */
+      if (status === "invalid" && !button.isConnected)
+        showToast(
+          "OpenRouter turned your key down. Copy a fresh one from openrouter.ai/keys.",
+        );
     } catch (cause) {
       showToast(errorText(cause, "Couldn't check that key. Try again?"));
     } finally {
