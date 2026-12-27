@@ -372,7 +372,7 @@ export function noCardMessage(
   const call = `"${action.tool}" on ${action.integration}`;
   switch (why) {
     case "cancelled":
-      return `Not run: the approval this reply was started for has been cancelled, so ${call} was not sent, nothing was changed and no new approval card is up. Do not call it again in this reply. Tell the user in one short sentence that it was cancelled.`;
+      return `Not run: the approval this reply was started for has been cancelled, so ${call} was not sent, nothing was changed and this reply put no new card up. Do not call it again in this reply. Tell the user in one short sentence that it was cancelled, and that an approval card still open in this chat is the way to run it.`;
     case "waiting":
       return `Not run yet: exactly this call, ${call}, is already waiting for the user on an approval card further up in this chat, so no second card went up. Do not call it again. It runs once they press Approve on that card: tell them so in one short sentence, and do not claim the action happened.`;
     case "approved":
