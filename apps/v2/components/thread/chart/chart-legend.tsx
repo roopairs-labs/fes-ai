@@ -43,7 +43,7 @@ export function ChartLegend({
             className="size-2 shrink-0 rounded-full"
             style={{ backgroundColor: item.color }}
           />
-          <span className="truncate text-muted-foreground">{item.label}</span>
+          <span className="wrap-anywhere text-muted-foreground">{item.label}</span>
           {item.value && (
             <span className="shrink-0 tabular-nums text-foreground">
               {item.value}

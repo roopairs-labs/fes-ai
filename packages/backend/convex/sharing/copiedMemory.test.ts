@@ -4,7 +4,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 
 /* "Read past chats" in Settings saves a person's chats to their memory. In a
@@ -24,7 +24,12 @@ function setup() {
 }
 type T = ReturnType<typeof setup>;
 
-type Turn = { role: "user" | "assistant"; content: string };
+type Turn = Pick<Doc<"messages">, "role" | "content" | "attachments">;
+const PHOTO: Turn = {
+  role: "user",
+  content: "",
+  attachments: [{ id: "a", name: "nameplate.png", size: 1, type: "image/png" }],
+};
 const SHARED: Turn[] = [
   { role: "user", content: "Why is our walk-in cooler warm?" },
   { role: "assistant", content: "A dirty condenser coil is the usual cause." },
@@ -51,15 +56,30 @@ async function write(t: T, threadId: Id<"threads">, userId: string, turns: Turn[
 }
 
 /** Gus shares a chat, and ann continues it. */
-async function continuedChat(t: T) {
+async function continuedChat(t: T, shared = SHARED) {
   const threadId = await t.run((ctx) =>
     ctx.db.insert("threads", { userId: "gus", title: "Warm cooler", createdAt: 1, updatedAt: 1 }),
   );
-  await write(t, threadId, "gus", SHARED);
+  await write(t, threadId, "gus", shared);
   const { shareId } = await t.withIdentity(as("gus")).mutation(api.threads.shareThread, { threadId });
   const copy = await t.withIdentity(as("ann")).mutation(api.threads.forkSharedThread, { shareId });
   vi.advanceTimersByTime(1_000);
   return copy.threadId as Id<"threads">;
+}
+
+/** Ann asks for the last reply again and gets a new one. */
+async function askAgain(t: T, threadId: Id<"threads">, content: string) {
+  const reply = await t.run((ctx) =>
+    ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId))
+      .order("desc")
+      .first(),
+  );
+  await t
+    .withIdentity(as("ann"))
+    .mutation(api.messages.resetAssistantMessage, { threadId, messageId: reply!._id });
+  await t.run((ctx) => ctx.db.patch(reply!._id, { content, status: "complete" }));
 }
 
 /** Runs ann's sync. Returns what it saved. */
@@ -100,6 +120,21 @@ test("one the person hasn't written in isn't saved", async () => {
   await continuedChat(t);
 
   expect(await sync(t)).toEqual([]);
+});
+
+test("nor is a new answer to the other person's question", async () => {
+  const t = setup();
+  await askAgain(t, await continuedChat(t), "Check the door gasket.");
+  await askAgain(t, await continuedChat(t, [PHOTO, SHARED[1]!]), "That is a Model 5.");
+
+  expect(await sync(t)).toEqual([]);
+});
+
+test("an answer to the person's own photo is saved", async () => {
+  const t = setup();
+  await write(t, await continuedChat(t), "ann", [PHOTO, { role: "assistant", content: "That is a Model 5." }]);
+
+  expect(await sync(t)).toEqual(["FES AI chat transcript\n\nAssistant: That is a Model 5."]);
 });
 
 test("a new title is still made from the whole chat", async () => {
