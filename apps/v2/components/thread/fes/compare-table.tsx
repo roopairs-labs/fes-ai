@@ -7,14 +7,17 @@ import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 import { openCompanyPanel } from "@/lib/artifact-panel";
 import { rise } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { NOT_ON_FILE, plural, sentenceCase, titleFromSlug } from "./fes-format";
-import { WELL } from "./fes-ui";
+import { compareCell } from "./compare-cells";
+import { plural, sentenceCase, titleFromSlug } from "./fes-format";
+import { PhoneLink, WELL } from "./fes-ui";
 import { MapToggle, useMapOpen } from "./map/map-toggle";
 import { mapViewFromCompare } from "./map/map-view";
 
 /* compare_companies as a table: one row per field, one column per company.
-   "Not on file" stays muted so real differences stand out. Scrolls sideways
-   inside its card on a phone rather than squeezing four columns. */
+   What the directory doesn't know stays muted so real differences stand out.
+   Scrolls sideways inside its card on a phone rather than squeezing four
+   columns. The width grows with the columns, so a phone shows the edge of
+   the next one. */
 export function CompareTable({
   result,
   animate,
@@ -47,7 +50,10 @@ export function CompareTable({
         </div>
       )}
       <div className={cn(WELL, "w-full overflow-x-auto px-1 py-1")}>
-        <table className="w-full min-w-[32rem] border-collapse text-left text-[13px]/5">
+        <table
+          className="w-full border-collapse text-left text-[13px]/5"
+          style={{ minWidth: `${(width + 1) * 8}rem` }}
+        >
           <thead>
             <tr>
               <th className="w-32 px-3 py-2.5 font-normal text-muted-foreground" scope="col">
@@ -80,16 +86,18 @@ export function CompareTable({
                   {sentenceCase(row.field)}
                 </th>
                 {Array.from({ length: width }, (_, i) => {
-                  const value = row.values[i] ?? NOT_ON_FILE;
+                  const { text, known } = compareCell(row.field, row.values[i]);
+                  const phone = row.field === "phone" && known;
                   return (
                     <td
                       key={i}
                       className={cn(
                         "px-3 py-2.5 align-top",
-                        value === NOT_ON_FILE && "text-muted-foreground",
+                        phone && "whitespace-nowrap",
+                        !known && "text-muted-foreground",
                       )}
                     >
-                      {value}
+                      {phone ? <PhoneLink phone={text} /> : text}
                     </td>
                   );
                 })}

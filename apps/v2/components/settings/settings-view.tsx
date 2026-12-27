@@ -3,7 +3,9 @@
 import { useEffect } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
+import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { paneFlip } from "@/lib/motion";
+import { settingsPath } from "@/lib/settings-sections";
 import { useView } from "@/lib/view";
 import { AccountSection } from "./account-section";
 import { BillingSection } from "./billing-section";
@@ -37,6 +39,15 @@ const SECTION_VIEWS = {
 export function SettingsView() {
   const { settingsOpen, section, closeSettings } = useView();
 
+  /* Memory still has an address where this deployment has it switched off.
+     Opening it lands on General, where the menu starts. */
+  const memoryOff = !useDeploymentFeatures().memory && section === "memory";
+  const shown = memoryOff ? "general" : section;
+  useEffect(() => {
+    if (settingsOpen && memoryOff)
+      window.history.replaceState(null, "", settingsPath("general"));
+  }, [settingsOpen, memoryOff]);
+
   /* Escape backs out to chats — unless a dialog or menu is up, which owns
      the key. */
   useEffect(() => {
@@ -53,7 +64,7 @@ export function SettingsView() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [settingsOpen, closeSettings]);
 
-  const Section = SECTION_VIEWS[section];
+  const Section = SECTION_VIEWS[shown];
 
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6">
@@ -64,8 +75,8 @@ export function SettingsView() {
             switching, so it must not flip along with what it switches. */}
         <SectionStrip />
         <AnimatePresence mode="popLayout" initial={false}>
-          <motion.div key={section} {...paneFlip}>
-            <SectionErrorBoundary label="This section" resetKey={section}>
+          <motion.div key={shown} {...paneFlip}>
+            <SectionErrorBoundary label="This section" resetKey={shown}>
               <Section />
             </SectionErrorBoundary>
           </motion.div>

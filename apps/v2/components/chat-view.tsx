@@ -882,7 +882,7 @@ export function ChatView({
                         ? "Ask anything (locked chat)"
                         : "Unlock this chat to keep going"
                       : incognito.enabled
-                        ? "Ask anything (off the record)"
+                        ? "Ask incognito"
                         : undefined
                   }
                   question={composerQuestion}

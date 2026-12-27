@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { IconAlertTriangle } from "@tabler/icons-react";
 
 import { cn } from "@/lib/utils";
+import { formatPhone, telHref } from "./fes-format";
 
 /* Small building blocks every FES card shares, on Whirl's well surface and
    the --fes-* token contract (docs/fes/ARCHITECTURE.md). Fallbacks keep the
@@ -25,7 +26,7 @@ export function FesPill({
     <span
       title={title}
       className={cn(
-        "inline-flex max-w-full items-center gap-1 truncate rounded-full px-2 py-0.5 text-[11.5px]/4",
+        "inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-[11.5px]/4",
         tone === "green" &&
           "bg-[var(--fes-green-tint,#E5EEE7)] text-[var(--fes-green-text,#177A4F)] dark:bg-emerald-400/10 dark:text-emerald-300",
         tone === "warm" &&
@@ -33,8 +34,21 @@ export function FesPill({
         tone === "muted" && "bg-foreground/[0.05] text-muted-foreground",
       )}
     >
-      {children}
+      <span className="truncate">{children}</span>
     </span>
+  );
+}
+
+/** A phone as a call link, or as plain text when it can't be dialled. */
+export function PhoneLink({ phone }: { phone: string }) {
+  const tel = telHref(phone);
+  const text = formatPhone(phone);
+  return tel ? (
+    <a href={tel} className="underline-offset-2 hover:underline">
+      {text}
+    </a>
+  ) : (
+    <span>{text}</span>
   );
 }
 
