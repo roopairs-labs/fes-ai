@@ -109,6 +109,10 @@ function messageTextForSupermemory(message: {
   return parts.join("\n\n");
 }
 
+/** The prompt shows documents and pages until its budget runs out. */
+const changedLastFirst = (a: { updatedAt: number }, b: { updatedAt: number }) =>
+  b.updatedAt - a.updatedAt;
+
 export const getRequestForStream = internalQuery({
   args: {
     streamId: StreamIdValidator,
@@ -187,10 +191,12 @@ export const getRequestForStream = internalQuery({
       ctx.db
         .query("documents")
         .withIndex("by_thread", (q) => q.eq("threadId", assistant.threadId))
+        .order("desc")
         .take(50),
       ctx.db
         .query("htmlArtifacts")
         .withIndex("by_thread", (q) => q.eq("threadId", assistant.threadId))
+        .order("desc")
         .take(50),
     ]);
 
@@ -350,6 +356,7 @@ export const getRequestForStream = internalQuery({
     const threadDocuments = await Promise.all(
       threadDocumentRows
         .filter((doc) => doc.status !== "streaming")
+        .sort(changedLastFirst)
         .map(async (doc) => ({
           id: doc._id,
           title: doc.title,
@@ -368,6 +375,7 @@ export const getRequestForStream = internalQuery({
     const threadHtmlArtifacts = await Promise.all(
       threadHtmlArtifactRows
         .filter((row) => row.status === "complete")
+        .sort(changedLastFirst)
         .map(async (row) => ({
           id: row._id,
           title: row.title,

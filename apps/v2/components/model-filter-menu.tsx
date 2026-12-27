@@ -38,11 +38,11 @@ export function providerOf(model: ComposerModel): string | undefined {
 /** The capability filters — each active one keeps only models that clear
  *  its test; several stack (AND). */
 export const CAPABILITY_FILTERS = [
-  { key: "vision", label: "Vision", test: (m: ComposerModel) => m.vision },
-  { key: "files", label: "Files", test: (m: ComposerModel) => m.files },
+  { key: "vision", label: "Sees images", test: (m: ComposerModel) => m.vision },
+  { key: "files", label: "Reads files", test: (m: ComposerModel) => m.files },
   {
     key: "thinking",
-    label: "Thinking",
+    label: "Can think longer",
     test: (m: ComposerModel) =>
       m.thinkingLevels.some((level) => level !== "none"),
   },

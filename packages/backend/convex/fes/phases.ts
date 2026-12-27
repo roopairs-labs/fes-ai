@@ -58,20 +58,25 @@ export const finalize = internalMutation({
   },
 });
 
-/* A repeated lookup reuses the first call's cards; take away the pending
-   card its own tool-input-start opened so only one result group shows. */
+/* A repeated lookup reuses the first call's cards, and an unusable one has
+   none; take away the pending card its own tool-input-start opened. When the
+   whole call arrives at once that card can still be on its way, so keep its
+   key: addAssistantPhase skips a key it has seen. */
 export const drop = internalMutation({
   args: { assistantId: v.id("messages"), streamId: attemptStreamId, toolCallId: v.string() },
   handler: async (ctx, { assistantId, streamId, toolCallId }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) throw new Error("Assistant message not found");
     if (!isCurrentAttempt(assistant, streamId)) return;
-    const phases = assistant.phases ?? [];
-    const kept = phases.filter(
-      (phase) =>
-        !(phase.pending && "toolCallId" in phase && phase.toolCallId === toolCallId),
-    );
-    if (kept.length === phases.length) return;
-    await ctx.db.patch(assistantId, { phases: kept, updatedAt: Date.now() });
+    const key = `tool:${toolCallId}`;
+    const keys = assistant.phaseKeys ?? [];
+    await ctx.db.patch(assistantId, {
+      phases: (assistant.phases ?? []).filter(
+        (phase) =>
+          !(phase.pending && "toolCallId" in phase && phase.toolCallId === toolCallId),
+      ),
+      phaseKeys: keys.includes(key) ? keys : [...keys, key],
+      updatedAt: Date.now(),
+    });
   },
 });

@@ -25,9 +25,10 @@ export function errorForModel(tool: string, message: string): string {
   );
 }
 
-/** A note in place of a result: nothing was looked up. */
+/** A note in place of a result: nothing was looked up, so there are no cards
+ *  and no directory text. The words are ours, for the model to act on. */
 export function noticeForModel(tool: string, body: string): string {
-  return wrap(tool, body);
+  return [`<fes_directory_notice tool="${tool}">`, clean(body), "</fes_directory_notice>"].join("\n");
 }
 
 /** A repeat of a lookup already answered this turn. */

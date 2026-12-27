@@ -33,7 +33,7 @@ const PROTOCOL_VERSION = "2025-06-18";
 const REQUEST_TIMEOUT_MS = 8_000;
 /** Most tools/list pages read for one listing (MCP pagination). */
 const MAX_LIST_PAGES = 5;
-/** Hard cap on tools returned by one `mcp_list_tools` call. */
+/** Most tools one listing shows with their inputs. The rest go by name. */
 export const MAX_MCP_TOOLS = 40;
 /** Per-call cap on how much tool output we hand back to the model. */
 const MAX_TOOL_RESULT_CHARS = 16_000;
@@ -42,6 +42,10 @@ const MAX_TOOL_RESULT_CHARS = 16_000;
 export const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
 /** Tool descriptions are prompt context; keep them useful, not sprawling. */
 const MAX_TOOL_DESCRIPTION_CHARS = 480;
+/** The same, for a tool a long listing only names. */
+const MAX_NAMED_TOOL_DESCRIPTION_CHARS = 80;
+/** Past this, tools that are only named lose their descriptions too. */
+const MAX_NAMED_TOOLS_CHARS = MAX_TOOL_RESULT_CHARS / 2;
 const MAX_SCHEMA_DESCRIPTION_CHARS = 240;
 
 export type McpHeader = { key: string; value: string };
@@ -693,6 +697,50 @@ function formatToolLine(def: McpToolDef): string {
   });
 }
 
+const textLength = (lines: string[]) =>
+  lines.reduce((total, line) => total + line.length + 1, 0);
+
+/** Tools without their inputs, for the part of a listing that has no room. */
+function nameToolLines(defs: McpToolDef[]): string[] {
+  const described = defs.map(({ name, description }) =>
+    JSON.stringify({
+      name,
+      ...(description
+        ? { description: compactDescription(description, MAX_NAMED_TOOL_DESCRIPTION_CHARS) }
+        : {}),
+    }),
+  );
+  return textLength(described) <= MAX_NAMED_TOOLS_CHARS
+    ? described
+    : defs.map(({ name }) => JSON.stringify({ name }));
+}
+
+/**
+ * A server's tools within `maxChars`. In the server's own order, the first
+ * ones come with their inputs, for as long as they fit. Every other tool is
+ * still named, and the model can ask for its inputs with `tools`. Tools it
+ * asked for show at least one in full, so a huge one can't send it in circles.
+ */
+function listingLines(
+  defs: McpToolDef[],
+  maxChars: number,
+  fewestInFull = 0,
+): string[] {
+  const full = defs.slice(0, MAX_MCP_TOOLS).map(formatToolLine);
+  const named = nameToolLines(defs);
+  const withRestByName = (shown: number) =>
+    shown === defs.length
+      ? full
+      : [
+          ...full.slice(0, shown),
+          `${defs.length - shown} ${shown > 0 ? "more " : ""}by name only. Before running one, call ${MCP_LIST_TOOLS_NAME} with its name in \`tools\` to see its inputs:`,
+          ...named.slice(shown),
+        ];
+  let shown = full.length;
+  while (shown > fewestInFull && textLength(withRestByName(shown)) > maxChars) shown -= 1;
+  return withRestByName(shown);
+}
+
 /** What the model reads when its integration request was cancelled. */
 export const MCP_CANCELLED_TOOL_RESULT =
   "Cancelled: this reply was stopped while the integration request was in flight. If the request had already been sent, the integration may have acted on it; check before trying again.";
@@ -808,17 +856,23 @@ export function createMcpGatewayTools({
   const listTool = tool({
     description:
       "List a connected integration's tools and input schemas before calling one.",
-    inputSchema: jsonSchema<{ integration: string }>({
+    inputSchema: jsonSchema<{ integration: string; tools?: string[] }>({
       type: "object",
       properties: {
         integration: {
           type: "string",
           description: "Exact listed integration name.",
         },
+        tools: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Only these tools, by exact name. Omit to list everything.",
+        },
       },
       required: ["integration"],
     }),
-    execute: async ({ integration }) => {
+    execute: async ({ integration, tools }) => {
       let servers: McpServerConfig[];
       try {
         servers = await resolveServers();
@@ -882,12 +936,25 @@ export function createMcpGatewayTools({
         if (defs.length === 0) {
           return `${server.name} advertises no tools right now.`;
         }
-        const shown = defs.slice(0, MAX_MCP_TOOLS);
-        const lines = shown.map(formatToolLine);
-        const header = `${server.name} has ${defs.length} tool${defs.length === 1 ? "" : "s"}${
-          shown.length < defs.length ? ` (showing ${shown.length})` : ""
-        }. Run one with ${MCP_CALL_TOOL_NAME}.`;
-        const body = [header, ...lines].join("\n");
+        const wanted = [tools]
+          .flat()
+          .filter((name): name is string => typeof name === "string" && name !== "");
+        const unknown = wanted.filter((name) => !defs.some((def) => def.name === name));
+        const header = [
+          `${server.name} has ${defs.length} tool${defs.length === 1 ? "" : "s"}. Run one with ${MCP_CALL_TOOL_NAME}.`,
+          ...unknown.map((name) => `${server.name} doesn't offer "${name}".`),
+        ].join("\n");
+        const listed = wanted.length
+          ? defs.filter((def) => wanted.includes(def.name))
+          : defs;
+        const body = [
+          header,
+          ...listingLines(
+            listed,
+            MAX_TOOL_RESULT_CHARS - header.length - 1,
+            wanted.length ? 1 : 0,
+          ),
+        ].join("\n");
         return body.length > MAX_TOOL_RESULT_CHARS
           ? `${body.slice(0, MAX_TOOL_RESULT_CHARS)}\n[listing truncated]`
           : body;
@@ -1199,7 +1266,7 @@ export function createMcpGatewayTools({
       if (defs.length === 0) return null;
       return {
         server: server.name,
-        toolLines: defs.slice(0, MAX_MCP_TOOLS).map(formatToolLine),
+        toolLines: listingLines(defs, Infinity),
       };
     } catch (error) {
       if (isAccessDenial(error) || error instanceof McpAbortedError) return null;
