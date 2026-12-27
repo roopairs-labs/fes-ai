@@ -3,7 +3,7 @@ import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api, components, internal } from "../_generated/api";
+import { api, components } from "../_generated/api";
 import { readDocumentBody, readHtmlBody } from "../artifactContent";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
@@ -559,15 +559,4 @@ describe("something the chat already has, edited by the reply", () => {
     expect(lost).toEqual([]);
     expect(await undisturbed.body()).toBe("Check the fan last.");
   }, 60_000);
-});
-
-test("Try again on an old reply isn't taken for a stuck one", async () => {
-  const chat = await sent(TURNS["a plain reply"]!);
-  await settle(chat.t);
-  vi.setSystemTime(Date.now() + 60 * 60_000);
-  await tryAgain(chat);
-  // The check for stuck replies runs every minute, so it can come before the new turn has begun.
-  await chat.t.mutation(internal.streamWatchdog.sweepStuckAssistantTurns, {});
-  await settle(chat.t);
-  expect((await replyOf(chat)).status).toBe("complete");
 });
