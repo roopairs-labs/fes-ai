@@ -17,6 +17,7 @@ export const REFUSED = {
   tooMany: "Too many requests. Please try again in a bit.",
   unverified: "Verify your email address first.",
   unknown: "Couldn't find your account.",
+  signedIn: "You're already signed in.",
 };
 
 /** What the app says when there's no connection. */
@@ -53,24 +54,22 @@ export function askedOfClerk(page: Page) {
   return page.evaluate(() => (window as unknown as { Clerk: { asked: Asked } }).Clerk.asked);
 }
 
-/** The next reset code gets lost and nobody says so. Clerk keeps a lost request
- *  to itself in browsers it takes for bots, like the one inside Instagram, and
+type Trouble = { loseNext?: boolean; signedInElsewhere?: boolean };
+
+/** The next request gets lost and nobody says so. Clerk keeps a lost request to
+ *  itself in browsers it takes for bots, like the one inside Instagram, and
  *  those still count as online. */
-export function loseNextCodeCheck(page: Page) {
+export function loseNextRequest(page: Page) {
   return page.evaluate(() => {
-    const { Clerk } = window as unknown as {
-      Clerk: {
-        __internal_state: {
-          signInSignal: () => { signIn: { resetPasswordEmailCode: { verifyCode: unknown } } };
-        };
-      };
-    };
-    const reset = Clerk.__internal_state.signInSignal().signIn.resetPasswordEmailCode;
-    const { verifyCode } = reset;
-    reset.verifyCode = async () => {
-      reset.verifyCode = verifyCode;
-      return { error: null };
-    };
+    (window as unknown as { Clerk: Trouble }).Clerk.loseNext = true;
+  });
+}
+
+/** Someone signs in from another tab. Clerk doesn't tell this one, it only
+ *  refuses to start another sign-in. */
+export function signInElsewhere(page: Page) {
+  return page.evaluate(() => {
+    (window as unknown as { Clerk: Trouble }).Clerk.signedInElsewhere = true;
   });
 }
 
@@ -107,7 +106,7 @@ function standInForClerk({
   emailCode: boolean;
 }) {
   const { Clerk } = window as unknown as {
-    Clerk: {
+    Clerk: Trouble & {
       asked: Asked;
       __internal_environment?: unknown;
       __internal_state: {
@@ -144,8 +143,15 @@ function standInForClerk({
   /* With no connection Clerk does nothing, and reports no error either. */
   const online =
     <Args extends unknown[]>(call: (...args: Args) => unknown) =>
-    (...args: Args) =>
-      navigator.onLine ? call(...args) : answer();
+    (...args: Args) => {
+      const lost = !navigator.onLine || Clerk.loseNext;
+      Clerk.loseNext = false;
+      return lost ? answer() : call(...args);
+    };
+  const starting = <Args extends unknown[]>(call: (...args: Args) => unknown) =>
+    online((...args: Args) =>
+      Clerk.signedInElsewhere ? answer(new Refusal(refused.signedIn, "session_exists")) : call(...args),
+    );
   const leaked = () => answer(new Refusal(refused.leaked, "form_password_pwned"));
   const sendCode = online(() => {
     asked.codes += 1;
@@ -156,14 +162,14 @@ function standInForClerk({
   Object.assign(signIn, {
     status: "needs_identifier",
     supportedSecondFactors: [{ strategy: "email_code" }],
-    password: online(({ password }: { password: string }) => {
+    password: starting(({ password }: { password: string }) => {
       if (password === leakedPassword) return leaked();
       if (password !== "right") return answer(new Refusal(refused.password));
       signIn.status = "needs_second_factor";
       return answer();
     }),
     emailCode: {
-      sendCode: online(({ emailAddress = "" }: { emailAddress?: string } = {}) => {
+      sendCode: starting(({ emailAddress = "" }: { emailAddress?: string } = {}) => {
         if (emailAddress.startsWith("nobody")) return answer(new Refusal(refused.unknown));
         signIn.identifier ||= emailAddress;
         return sendCode();
@@ -179,11 +185,11 @@ function standInForClerk({
       sendEmailCode: sendCode,
       verifyEmailCode: () => answer(new Refusal(refused.code)),
     },
-    create: online(() => {
+    create: starting(() => {
       signIn.status = "needs_first_factor";
       return answer();
     }),
-    sso: () => answer(),
+    sso: starting(() => answer()),
     resetPasswordEmailCode: {
       async sendCode() {
         if (signIn.status === "needs_identifier") throw new Error("Cannot reset password without a sign in.");

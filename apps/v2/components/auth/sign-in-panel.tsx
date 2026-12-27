@@ -14,6 +14,7 @@ import {
   ErrorNote,
   failureOf,
   GoogleButton,
+  isSignedInAlready,
   ResendCode,
   StepTitle,
   stepMotion,
@@ -85,6 +86,7 @@ export function SignInPanel({
     setBusy(true);
 
     const { error } = await signIn.password({ identifier: email, password });
+    if (isSignedInAlready(error)) return window.location.reload();
     const failure = failureOf(error);
     if (failure) {
       if (error && isClerkAPIResponseError(error) && error.errors[0]?.code === "form_password_pwned") {
@@ -102,19 +104,10 @@ export function SignInPanel({
   };
 
   const handleEmailCode = async () => {
-    if (!signIn || busy || !emailField.current?.reportValidity()) return;
-    setError(null);
-    setBusy(true);
-
-    const { error } = await signIn.emailCode.sendCode({ emailAddress: email });
-    const failure = failureOf(error);
-    if (failure) {
-      setError(failure);
-    } else {
-      setCode("");
-      setStep("email-code");
-    }
-    setBusy(false);
+    if (!emailField.current?.reportValidity()) return;
+    if (!(await sendCode(() => signIn.emailCode.sendCode({ emailAddress: email })))) return;
+    setCode("");
+    setStep("email-code");
   };
 
   const handleVerifyEmailCode = async (e: React.FormEvent) => {
@@ -147,12 +140,21 @@ export function SignInPanel({
     }
   };
 
-  const handleResend = async (send: () => Promise<{ error: unknown }>) => {
+  /* Whether the code went out. With no sign-in to send one for, Clerk throws
+     instead of handing back an error. */
+  const sendCode = async (send: () => Promise<{ error: unknown }>) => {
     if (!signIn || busy) return false;
     setError(null);
     setBusy(true);
-    const { error } = await send();
-    const failure = failureOf(error as Parameters<typeof describeError>[0]);
+    const { error } = await send().catch((error: unknown) => ({ error }));
+    if (isSignedInAlready(error)) {
+      window.location.reload();
+      return false;
+    }
+    const failure = failureOf(
+      error as Parameters<typeof describeError>[0],
+      "Couldn't send a code. Try again.",
+    );
     setError(failure);
     setBusy(false);
     return !failure;
@@ -178,23 +180,14 @@ export function SignInPanel({
 
   const handleForgotEmail = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!signIn || busy) return;
-    setError(null);
-    setBusy(true);
-
-    /* One at a time: sendCode throws when no sign-in was started. */
-    const created = await signIn.create({ identifier: email });
-    const failure =
-      failureOf(created.error) ??
-      failureOf((await signIn.resetPasswordEmailCode.sendCode()).error);
-    if (failure) {
-      setError(failure);
-    } else {
-      setResetCode("");
-      setCodeAccepted(false);
-      setStep("forgot-reset");
-    }
-    setBusy(false);
+    const sent = await sendCode(async () => {
+      const created = await signIn.create({ identifier: email });
+      return created.error ? created : await signIn.resetPasswordEmailCode.sendCode();
+    });
+    if (!sent) return;
+    setResetCode("");
+    setCodeAccepted(false);
+    setStep("forgot-reset");
   };
 
   const handleForgotReset = async (e: React.FormEvent) => {
@@ -242,6 +235,7 @@ export function SignInPanel({
       redirectUrl: "/sso-callback",
       redirectCallbackUrl: "/sso-callback",
     });
+    if (isSignedInAlready(error)) return window.location.reload();
     const failure = failureOf(error);
     if (failure) {
       setError(failure);
@@ -332,7 +326,7 @@ export function SignInPanel({
               autoFocus
               required
             />
-            <ResendCode onSend={() => handleResend(() => signIn.emailCode.sendCode())} />
+            <ResendCode onSend={() => sendCode(() => signIn.emailCode.sendCode())} />
             <ErrorNote message={error} />
             <SubmitButton busy={busy}>Continue</SubmitButton>
           </form>
@@ -361,7 +355,7 @@ export function SignInPanel({
               required
             />
             {(factor === "email_code" || factor === "phone_code") && (
-              <ResendCode onSend={() => handleResend(() => resendCode(signIn, factor))} />
+              <ResendCode onSend={() => sendCode(() => resendCode(signIn, factor))} />
             )}
             {!trust && factor !== "backup_code" && (
               <SubtleAction
@@ -434,7 +428,7 @@ export function SignInPanel({
                   required
                 />
                 <ResendCode
-                  onSend={() => handleResend(() => signIn.resetPasswordEmailCode.sendCode())}
+                  onSend={() => sendCode(() => signIn.resetPasswordEmailCode.sendCode())}
                 />
               </>
             )}

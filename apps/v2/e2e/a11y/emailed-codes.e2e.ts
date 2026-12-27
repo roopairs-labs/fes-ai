@@ -5,10 +5,11 @@ import {
   CODE,
   LEAKED_PASSWORD,
   listenTo,
-  loseNextCodeCheck,
+  loseNextRequest,
   OFFLINE,
   openDialog,
   REFUSED,
+  signInElsewhere,
 } from "./auth-dialog";
 
 /** From the open sign-in dialog to the screen that asks for a new password. */
@@ -68,6 +69,20 @@ test("asking for a reset code with no connection says so, and can be tried again
   expect(await askedOfClerk(page)).toEqual({ codes: 1 });
 });
 
+test("a reset code that can't be sent says so, and can be tried again", async ({ page }) => {
+  const { dialog } = await openDialog(page, "Sign in");
+  await dialog.getByRole("button", { name: "Forgot password?" }).click();
+  await expect(dialog.getByRole("heading")).toHaveText("Reset your password");
+  await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+  await loseNextRequest(page);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText("Couldn't send a code. Try again.");
+
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("heading")).toHaveText("Set a new password");
+  expect(await askedOfClerk(page)).toEqual({ codes: 1 });
+});
+
 test("a reset with no connection says so, and carries on where it was", async ({ page, context }) => {
   const { dialog } = await openDialog(page, "Sign in");
   await askForReset(page, dialog);
@@ -112,7 +127,7 @@ test("a code that got lost on the way doesn't count as accepted", async ({ page 
   const password = dialog.getByLabel("New password", { exact: true });
   await code.fill(CODE);
   await password.fill("a password nobody leaked");
-  await loseNextCodeCheck(page);
+  await loseNextRequest(page);
   await password.press("Enter");
   await expect(dialog.getByRole("alert").last()).toHaveText(REFUSED.unverified);
   await expect(code).toHaveValue(CODE);
@@ -197,6 +212,28 @@ test("signing in with a code is offered only when Clerk has it on", async ({ pag
   await expect(dialog.getByRole("button", { name: "Forgot password?" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Email me a code" })).toBeHidden();
 });
+
+for (const { way, start } of [
+  { way: "a password", start: (dialog: Locator) => dialog.getByLabel("Password", { exact: true }).press("Enter") },
+  { way: "an emailed code", start: (dialog: Locator) => dialog.getByRole("button", { name: "Email me a code" }).click() },
+  { way: "Google", start: (dialog: Locator) => dialog.getByRole("button", { name: "Continue with Google" }).click() },
+  {
+    way: "a password reset",
+    async start(dialog: Locator) {
+      await dialog.getByRole("button", { name: "Forgot password?" }).click();
+      await expect(dialog.getByRole("heading")).toHaveText("Reset your password");
+      await dialog.getByLabel("Email", { exact: true }).press("Enter");
+    },
+  },
+]) {
+  test(`when another tab has signed in, trying ${way} here loads the page again`, async ({ page }) => {
+    const { dialog } = await openDialog(page, "Sign in", { google: true });
+    await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+    await dialog.getByLabel("Password", { exact: true }).fill("right");
+    await signInElsewhere(page);
+    await Promise.all([page.waitForEvent("load", { timeout: 10_000 }), start(dialog)]);
+  });
+}
 
 for (const { screen, opener, open } of [
   {

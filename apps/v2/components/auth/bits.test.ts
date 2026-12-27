@@ -28,3 +28,10 @@ test("a request that never got through is said plainly, not in Clerk's words", (
   );
   expect(failureOf(error)).toBe("Couldn't connect. Check your connection and try again.");
 });
+
+test("Clerk's words for developers are left out", () => {
+  setOnline(true);
+  const error = new Error('Clerk: Email code factor not found\n\n(code="factor_not_found")\n\n');
+  expect(failureOf(error)).toBe("Something went wrong. Try again.");
+  expect(failureOf(error, "Couldn't send a code. Try again.")).toBe("Couldn't send a code. Try again.");
+});
