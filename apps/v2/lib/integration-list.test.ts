@@ -48,6 +48,7 @@ const composio = (
   status: "connected",
   error: null,
   connectedAt: null,
+  account: null,
   canRevoke: true,
   ...patch,
 });
