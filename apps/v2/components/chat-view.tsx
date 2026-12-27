@@ -752,7 +752,9 @@ export function ChatView({
                 {threadMissing ? (
                   <ThreadNotFound onBackHome={openHome} />
                 ) : (
-                  <ThreadErrorBoundary onBackHome={openHome}>
+                  <ThreadErrorBoundary
+                    onBackHome={incognito.enabled ? undefined : openHome}
+                  >
                     {isLocked ? (
                       <LockedThread
                         key={threadId}
