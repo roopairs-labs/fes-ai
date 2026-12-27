@@ -216,6 +216,20 @@ describe("after someone speaks of smoke", () => {
     expect(everything).not.toMatch(NEVER);
   });
 
+  test("the second try at an empty reply", async () => {
+    const t = setup();
+    // It ends without a full stop, so the guard is still holding the last sentence.
+    const repair = `${SAFE} Then shut off power at the breaker`;
+    fakeModel([{ parts: [call("calculate", { expression: "2+2" })], finish: "tool_calls" }, { parts: [] }], repair);
+    const { reply, live, everything } = await send(t, SAID);
+
+    expect(reply.status).toBe("complete");
+    expect(reply.content).toBe(live);
+    expect(live.startsWith(SAFE)).toBe(true);
+    expect(live.length).toBeGreaterThan(SAFE.length);
+    expect(everything).not.toMatch(NEVER);
+  });
+
   test("what the model thinks is saved up to the unsafe part", async () => {
     const t = setup();
     await giveKey(t);

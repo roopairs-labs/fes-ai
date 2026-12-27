@@ -3782,6 +3782,7 @@ export async function runAssistantTurn(
             }),
           );
           await appendVisibleText(repair.text);
+          await showWaitingText();
         }
 
         // Persist the terminal chat state before usage, analytics, memory, or
