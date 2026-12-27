@@ -130,6 +130,21 @@ test("nor is a new answer to the other person's question", async () => {
   expect(await sync(t)).toEqual([]);
 });
 
+test("nor is one in an older copy, where a question that was only a photo is missing", async () => {
+  const t = setup();
+  const threadId = await continuedChat(t, [PHOTO, SHARED[1]!]);
+  await t.run(async (ctx) => {
+    const photo = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId))
+      .first();
+    await ctx.db.delete(photo!._id);
+  });
+  await askAgain(t, threadId, "That is a Model 5.");
+
+  expect(await sync(t)).toEqual([]);
+});
+
 test("an answer to the person's own photo is saved", async () => {
   const t = setup();
   await write(t, await continuedChat(t), "ann", [PHOTO, { role: "assistant", content: "That is a Model 5." }]);

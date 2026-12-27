@@ -142,7 +142,7 @@ Fix: same `assertStillAllowed` at entry; skip silently (no throw) for title and 
 
 **P2-3. No Aggregate for counters (R2).** `folders.ts:72` max order via `reduce` over the folder's threads; `admin.ts:417` and `:546` totals from arrays; `freeTier/usage.ts` hand-rolled counters. Fix: Aggregate or a single counter doc per key (sharded counter if hot).
 
-**P2-4. Hand-rolled rate limits (R8).** `procurement/tables.ts:39` `storeSearchQuota`, `slotCodes.ts:81`, `schema.ts:352` cache doubling as a limiter. Fix: `@convex-dev/rate-limiter` for chat send, store search, invites, order requests and slot codes.
+**P2-4. Hand-rolled rate limits (R8).** `procurement/tables.ts` `storeSearchQuota`, `connectors/tables.ts` `connectorQuota`, `slotCodes.ts:81`, `schema.ts:352` cache doubling as a limiter. Fix: `@convex-dev/rate-limiter` for chat send, store search, connecting apps, invites, order requests and slot codes, all in one change, because every test that reaches one of them has to register the component.
 
 **P2-5. Types (R10).** 43 `(q: any)` in threads.ts, messages.ts, lockedThreads.ts (they also bypass index-field typing); `returns:` on 7 of ~405 functions; `queryGeneric/mutationGeneric` used where typed builders exist. Fix: switch to typed `query/mutation` from guard.ts, remove `any`, add `returns` starting with procurement and serviceRequests.
 

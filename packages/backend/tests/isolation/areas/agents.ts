@@ -2,6 +2,7 @@ import { api, internal } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { mcpServerRevision, sha256Hex } from "../../../convex/agentKit/binding";
 import { PLAIN_CHAT_APPROVAL_KEY } from "../../../convex/agentKit/policy";
+import { STARTER_AGENTS } from "../../../convex/agentKit/starters";
 import { resolveAgentBinding } from "../../../convex/agents";
 import { defineArea } from "../lib/cases";
 import { addRunningReply } from "../lib/chat";
@@ -30,7 +31,7 @@ export const agents = defineArea({
     const addAgent = (name: string) => ctx.db.insert("agents", { ...own, ...recipe, version: 1, name: `${tag} ${name}` });
     const agent = await addAgent("parts buyer");
     const otherAgent = await addAgent("scheduler");
-    const addChat = (title: string, agentId?: Id<"agents">) =>
+    const addChat = (title: string, agentId?: string) =>
       ctx.db.insert("threads", { ...own, title: `${title}, ${me.name}`, workspaceId, audience, agentId });
 
     const server = await ctx.db.insert("mcpServers", { ...own, name: "Parts desk", url: "https://parts.test", enabled: true });
@@ -59,13 +60,16 @@ export const agents = defineArea({
     const approved = await ask(chat, running, { status: "approved", decidedAt: NOW });
     const sending = await ask(chat, running, { status: "used", decidedAt: NOW, usedAt: NOW, continuationStreamId: streamId });
 
+    // Everyone has the starters, so only the chat itself can close this one.
+    const starterChat = await addChat("Thermostat", STARTER_AGENTS[0]!.key);
+
     const plainChat = await addChat("Gasket");
     const plain = await addRunningReply(ctx, side, plainChat);
     const askedAs = `${tag}-call`;
     await ask(plainChat, plain.running, { agentKey: PLAIN_CHAT_APPROVAL_KEY, agentRevision: undefined, idempotencyKey: askedAs });
 
     return {
-      agent, otherAgent, server, serverRevision, waiting, chat, running, approved, sending,
+      agent, otherAgent, server, serverRevision, waiting, chat, starterChat, running, approved, sending,
       plainChat, plainReply: plain.running, plainStream: plain.streamId, askedAs,
     };
   },
@@ -81,6 +85,9 @@ export const agents = defineArea({
     on.mutation(api.agents.updateAgent, (side) => ({ ...RECIPE, id: side.agent }), { when: "without a description" }),
     on.mutation(api.agents.removeAgent, (side) => ({ id: side.agent })),
     on.query(api.agents.threadAgent, (side) => ({ threadId: side.chat })),
+    on.query(api.agents.threadAgent, (side) => ({ threadId: side.starterChat }), {
+      when: "running as a starter", acmeGets: (answer) => (answer as { key: string }).key === STARTER_AGENTS[0]!.key,
+    }),
     on.mutation(api.agents.setThreadAgent, (side) => ({ threadId: side.chat, agentKey: side.otherAgent })),
 
     on.mutation(api.agentApprovals.decideApproval, (side) => ({ approvalId: side.waiting, decision: "approved" }), { when: "a yes" }),
