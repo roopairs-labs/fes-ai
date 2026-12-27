@@ -3,11 +3,8 @@ import { ConvexError, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { CURATED_TOOLKITS } from "./catalog";
-import {
-  ComposioApiError,
-  composioApiKey,
-  createComposioClient,
-} from "./composioApi";
+import { composioApiKey, createComposioClient } from "./composioApi";
+import { userFacing } from "./errors";
 import { currentInstall } from "./rows";
 import { needsPin } from "./state";
 import { action, mutation, query } from "../membership/guard";
@@ -247,10 +244,7 @@ export const searchCatalog = action({
         categories: t.categories,
       }));
     } catch (error) {
-      if (error instanceof ComposioApiError) {
-        throw new ConvexError(error.message);
-      }
-      throw new ConvexError("Couldn't reach Composio. Try again in a moment.");
+      throw userFacing(error, "Couldn't search connectors. Try again.");
     }
   },
 });

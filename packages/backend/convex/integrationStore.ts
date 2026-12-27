@@ -9,8 +9,7 @@ import {
   internalQuery,
   type QueryCtx,
 } from "./_generated/server";
-import { beginConnect } from "./connectors/flow";
-import { requireComposioClient } from "./connectors/composioApi";
+import { startConnect } from "./connectors/flow";
 import { composioStatus } from "./connectors/state";
 import { isPaidCustomer } from "./inference/billing";
 import { encryptSecret } from "./inference/crypto";
@@ -326,7 +325,7 @@ export const install = action({
         autumn,
         customerId: identity.subject,
       });
-      if (!paid) throw new Error("Integrations are a paid feature.");
+      if (!paid) throw new ConvexError("Integrations are a paid feature.");
     }
 
     const result: { serverId: Id<"mcpServers"> } = await ctx.runMutation(
@@ -340,12 +339,7 @@ export const install = action({
       { id: args.id },
     );
     if (listing?.composio?.noAuth) {
-      await beginConnect(
-        ctx,
-        requireComposioClient(),
-        identity.subject,
-        result.serverId,
-      );
+      await startConnect(ctx, identity.subject, result.serverId);
     }
     return result;
   },
@@ -366,7 +360,7 @@ export const installInternal = internalMutation({
 
     const row = await ctx.db.get(args.id);
     if (!row || !isListable(row)) {
-      throw new Error("That integration isn't available right now.");
+      throw new ConvexError("That integration isn't available right now.");
     }
 
     // Bounded like addServer: below the cap this reads every row, so the
@@ -376,7 +370,7 @@ export const installInternal = internalMutation({
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .take(MAX_MCP_SERVERS_PER_USER);
     if (servers.some((s) => s.integrationId === args.id)) {
-      throw new Error("You already have this integration installed.");
+      throw new ConvexError("You already have this integration installed.");
     }
     if (servers.length >= MAX_MCP_SERVERS_PER_USER) {
       throw new ConvexError(SERVER_LIMIT_MESSAGE);
@@ -390,9 +384,9 @@ export const installInternal = internalMutation({
       );
       for (const field of row.authFields ?? []) {
         const value = provided.get(field.key)?.trim();
-        if (!value) throw new Error(`Fill in "${field.label}" first.`);
+        if (!value) throw new ConvexError(`Fill in "${field.label}" first.`);
         if (value.length > MAX_SECRET_VALUE_LENGTH) {
-          throw new Error(`"${field.label}" is too long.`);
+          throw new ConvexError(`"${field.label}" is too long.`);
         }
         headers.push({
           key: field.key,
@@ -437,13 +431,8 @@ export const startComposioConnect = action({
   handler: async (ctx, args): Promise<{ redirectUrl: string }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
-    const { redirectUrl } = await beginConnect(
-      ctx,
-      requireComposioClient(),
-      identity.subject,
-      args.id,
-    );
-    if (!redirectUrl) throw new Error("This integration is already connected.");
+    const { redirectUrl } = await startConnect(ctx, identity.subject, args.id);
+    if (!redirectUrl) throw new ConvexError("This integration is already connected.");
     return { redirectUrl };
   },
 });

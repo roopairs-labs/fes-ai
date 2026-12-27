@@ -11,6 +11,7 @@ import {
   requireComposioClient,
   type ComposioClient,
 } from "./composioApi";
+import { isTransient, SIGN_IN_NOT_FINISHED, userFacing } from "./errors";
 import { type CleanupItem, type ConnectConfig, type PinConfig } from "./rows";
 import { accessGateFor } from "../membership/accessGate";
 import { SERVER_LIMIT_MESSAGE } from "../mcpServers";
@@ -27,11 +28,7 @@ export const CALLBACK_PATH = "/composio/oauth/callback";
 /** Waits before each retry of a transient pinning failure. */
 export const PIN_RETRY_DELAYS_MS = [10_000, 60_000, 5 * 60_000];
 
-function isTransient(error: unknown): boolean {
-  if (error instanceof ComposioNotConfiguredError) return false;
-  const status = error instanceof ComposioApiError ? error.status : undefined;
-  return status === undefined || status === 408 || status === 409 || status === 429 || status >= 500;
-}
+const CONNECT_REFUSED = "This connection can't be set up right now. Ask your workspace admin for help.";
 
 /**
  * Give a connected row an execution session pinned to its committed account
@@ -233,16 +230,6 @@ async function requireUserId(ctx: ActionCtx): Promise<string> {
   return identity.subject;
 }
 
-/** Composio errors reach the user as plain words, never as a stack. */
-function userFacing(error: unknown): ConvexError<string> {
-  if (error instanceof ComposioNotConfiguredError) {
-    return new ConvexError(error.message);
-  }
-  if (error instanceof ComposioApiError) return new ConvexError(error.message);
-  if (error instanceof ConvexError) return error;
-  return new ConvexError("Couldn't reach Composio. Try again in a moment.");
-}
-
 function newAttemptId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -262,7 +249,7 @@ function newAttemptId(): string {
  * account commits and flow.pinSession replaces it. No-auth toolkits need no
  * link and go live right away on a stored session (no account to pin).
  */
-export async function beginConnect(
+async function beginConnect(
   ctx: ActionCtx,
   client: ComposioClient,
   userId: string,
@@ -389,6 +376,19 @@ export async function beginConnect(
   return { redirectUrl: link.redirectUrl };
 }
 
+/** beginConnect for a row the user already has, from Settings or the store. */
+export async function startConnect(
+  ctx: ActionCtx,
+  userId: string,
+  serverId: Id<"mcpServers">,
+): Promise<{ redirectUrl: string | null }> {
+  try {
+    return await beginConnect(ctx, requireComposioClient(), userId, serverId);
+  } catch (error) {
+    throw userFacing(error, CONNECT_REFUSED);
+  }
+}
+
 /** Settings > Connectors: connect a toolkit by slug. */
 export const connect = action({
   args: { toolkit: v.string() },
@@ -424,7 +424,7 @@ export const connect = action({
       const { redirectUrl } = await beginConnect(ctx, client, userId, serverId);
       return { serverId, redirectUrl };
     } catch (error) {
-      throw userFacing(error);
+      throw userFacing(error, CONNECT_REFUSED);
     }
   },
 });
@@ -432,19 +432,8 @@ export const connect = action({
 /** Reconnect or resume a row the user already has (Settings or store). */
 export const reconnect = action({
   args: { serverId: v.id("mcpServers") },
-  handler: async (ctx, args): Promise<{ redirectUrl: string | null }> => {
-    const userId = await requireUserId(ctx);
-    try {
-      return await beginConnect(
-        ctx,
-        requireComposioClient(),
-        userId,
-        args.serverId,
-      );
-    } catch (error) {
-      throw userFacing(error);
-    }
-  },
+  handler: async (ctx, args): Promise<{ redirectUrl: string | null }> =>
+    startConnect(ctx, await requireUserId(ctx), args.serverId),
 });
 
 /**
@@ -511,7 +500,7 @@ export const completeVerifiedAuth = action({
       // markConnected itself.
       return { name: match.name };
     } catch (error) {
-      throw userFacing(error);
+      throw userFacing(error, SIGN_IN_NOT_FINISHED);
     }
   },
 });
