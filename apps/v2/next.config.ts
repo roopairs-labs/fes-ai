@@ -20,6 +20,10 @@ const nextConfig: NextConfig = {
      back. Run `bun run clean` if .next ever needs resetting anyway. */
   experimental: {
     turbopackFileSystemCacheForDev: false,
+    /* Vercel puts the last build's cache back before every build, and
+       Turbopack can then ship that build's globals.css with this build's
+       pages, without an error (vercel/next.js#100292). */
+    turbopackFileSystemCacheForBuild: false,
   },
   env: {
     NEXT_PUBLIC_APP_VERSION:
@@ -44,13 +48,17 @@ const nextConfig: NextConfig = {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
-  /* Settings used to have a Connectors and an Integrations section. Both are
-     the Integrations page now, and Skills moved from there into Settings.
-     ?section=mcp-servers is where a vendor's sign-in comes back to when it
-     ran in the same tab. Temporary on purpose: browsers keep a permanent
-     redirect for good, which would strand people if a release is rolled
-     back. */
   redirects: async () => [
+    /* Pages that came with the template and are gone. Bookmarks, search results
+       and old emails still point at them. */
+    { source: "/about/slots", destination: "/about", permanent: true },
+    { source: "/platinum", destination: "/pricing", permanent: true },
+    /* Settings used to have a Connectors and an Integrations section. Both are
+       the Integrations page now, and Skills moved from there into Settings.
+       ?section=mcp-servers is where a vendor's sign-in comes back to when it
+       ran in the same tab. Temporary on purpose: browsers keep a permanent
+       redirect for good, which would strand people if a release is rolled
+       back. */
     {
       source: "/settings",
       has: [{ type: "query", key: "section", value: "mcp-servers" }],
