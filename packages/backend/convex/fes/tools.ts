@@ -237,6 +237,15 @@ export function createFesTools({
 }): Record<FesToolName, Tool> {
   /** Lookup key -> the answer it has or is waiting for. Failures don't stay. */
   const answers = new Map<string, Promise<Answer>>();
+  /** ZIP and city -> the question they raise, if any. Asking costs two
+   *  geocoder requests, and a turn's lookups tend to share both. */
+  const conflicts = new Map<string, Promise<string | null>>();
+  const conflictOf = ({ zip, place }: FesInput) => {
+    const key = `${zip} ${place}`.toLowerCase();
+    const conflict = conflicts.get(key) ?? placeConflictNotice({ zip, place }, geo);
+    conflicts.set(key, conflict);
+    return conflict;
+  };
 
   const entries = FES_TOOL_NAMES.map((name) => {
     const spec = SPECS[name];
@@ -279,7 +288,7 @@ export function createFesTools({
           );
         }
         const { input } = read;
-        const conflict = await placeConflictNotice(input, geo);
+        const conflict = await conflictOf(input);
         if (conflict) return skip(toolCallId, conflict);
 
         const key = lookupKey(name, input);
