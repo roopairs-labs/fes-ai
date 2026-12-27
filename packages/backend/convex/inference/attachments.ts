@@ -250,13 +250,20 @@ export type HistoryEventOptions = {
   lookups?: Set<AssistantHistoryPhase>;
 };
 
-/** Company lists run to about 500 tokens each and are sent again on every
- *  turn, so only the newest ones in a chat stay listed. */
-const LOOKUPS_KEPT = 3;
+/** Results are sent again on every turn, so only the newest ones in a chat
+ *  stay listed: a company list runs to 500 to 1,100 tokens, a check on one
+ *  company to about 150. They are counted apart, so checking companies never
+ *  pushes out the list they were picked from. */
+const LISTS_KEPT = 3;
+const CHECKS_KEPT = 6;
 
 export function recentLookups(messages: { phases?: AssistantHistoryPhase[] }[]): Set<AssistantHistoryPhase> {
   const lookups = messages.flatMap(({ phases }) => phases?.filter((phase) => phase.fes) ?? []);
-  return new Set(lookups.slice(-LOOKUPS_KEPT));
+  const isList = ({ kind }: AssistantHistoryPhase) => kind === "fes_listings" || kind === "fes_locator";
+  return new Set([
+    ...lookups.filter(isList).slice(-LISTS_KEPT),
+    ...lookups.filter((lookup) => !isList(lookup)).slice(-CHECKS_KEPT),
+  ]);
 }
 
 /** What a lookup found, as the model read it the first time: in card order,
@@ -384,7 +391,7 @@ export function assistantHistoryEvents(
     const asked = `${phase.fes.tool} ${JSON.stringify(phase.fes.input)}`.replace(/[<>]/g, "");
     events.push(
       results
-        ? `whirl looked this up for the reply above. The user sees the results as cards, in this order:\n${results}`
+        ? `whirl ran ${asked} for the reply above. The user sees the results as cards, in this order:\n${results}`
         : `whirl ran ${asked} for the reply above. The results are no longer listed here; run it again if the user refers to them.`,
     );
   }
@@ -429,7 +436,7 @@ export function assistantHistoryEvents(
 // storage URL is the failure that actually reached users — that a link only
 // exists if it is written out here.
 const HISTORY_EVENTS_PREAMBLE =
-  "System-generated record of what whirl's tools did in the conversation above. It is not a message, not part of any reply, and not something to respond to. Read it as context only: never quote, restate, reformat, or imitate these lines, and never write a link, id, or file URL that does not appear verbatim inside one of them.";
+  "System-generated record of what whirl's tools did in the conversation above. It is not a message, not part of any reply, and not something to respond to. Read it as context only: never quote, restate, reformat, or imitate these lines, and never write a link, id, or file URL that does not appear verbatim inside one of them. Company results are the exception: they are there to answer from when the user asks about the cards.";
 
 export function historyEventsBlock(events: string[]) {
   return [

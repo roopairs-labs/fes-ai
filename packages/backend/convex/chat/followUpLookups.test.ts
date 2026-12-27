@@ -7,7 +7,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { LocatorOutput } from "../fes/locatorTypes";
 import type { FesPhaseKind } from "../fes/kinds";
-import { nearbyOutput } from "../fes/schemas";
+import { checkCoverageOutput, compareCompaniesOutput, nearbyOutput } from "../fes/schemas";
 import schema from "../schema";
 import { appendUserTurn } from "../turns";
 
@@ -33,6 +33,13 @@ const nearby = (zip: string, ...results: ReturnType<typeof company>[]) => ({
   tool: "nearby",
   input: { zip },
   output: nearbyOutput.parse({ origin: { label: `ZIP ${zip}`, lat: 37.5, lng: -121.9 }, results }),
+});
+
+/** A saved check on whether one company covers a ZIP. */
+const coverage = (slug: string, state: "covered" | "unknown") => ({
+  tool: "check_coverage",
+  input: { slug, zip: "94539" },
+  output: checkCoverageOutput.parse({ coverage: { state, reason: "Coverage not confirmed" } }),
 });
 
 const locator: LocatorOutput = {
@@ -112,6 +119,43 @@ describe("a follow-up about the cards", () => {
     await answer(assistantId, "Call Harbor Kitchen Service.", [{ kind: "fes_locator", fes }]);
 
     expect((await ask("Where is it?")).sees).toContain("12 Pier Rd, Oakland, CA");
+  });
+
+  test("knows which company each coverage check and comparison was about", async () => {
+    const { ask, answer } = await openChat();
+    const { assistantId } = await ask("Do Bay One and Cal Two come out here?");
+    const output = compareCompaniesOutput.parse({
+      companies: [{ slug: "east-three", name: "East Three" }, { slug: "west-four", name: "West Four" }],
+      rows: [{ field: "distance", values: ["3.4 mi", "14.5 mi"] }],
+    });
+    await answer(assistantId, "One of them does.", [
+      { kind: "fes_coverage", fes: coverage("bay-one", "covered") },
+      { kind: "fes_coverage", fes: coverage("cal-two", "unknown") },
+      { kind: "fes_compare", fes: { tool: "compare_companies", input: { slugs: ["east-three", "west-four"] }, output } },
+    ]);
+
+    const { sees } = await ask("Which one was it?");
+
+    const facts = ["bay-one", "Coverage: covered", "cal-two", "Coverage: unknown", "east-three", "west-four", "14.5 mi"];
+    const places = facts.map((fact) => sees.indexOf(fact));
+    expect(places.every((at) => at >= 0)).toBe(true);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+  });
+
+  test("keeps a list when the same reply went on to check its companies", async () => {
+    const { ask, answer } = await openChat();
+    const { assistantId } = await ask("Who near 94539 comes out here?");
+    const slugs = ["one", "two", "three", "four", "five", "six", "seven"];
+    await answer(assistantId, "Call the first one.", [
+      { kind: "fes_listings", fes: nearby("94539", ...slugs.map((slug) => company(slug, slug, 1)), company("bay-eight", "Bay Eight", 9)) },
+      ...slugs.map((slug) => ({ kind: "fes_coverage" as const, fes: coverage(slug, "unknown") })),
+    ]);
+
+    const { sees } = await ask("What about the eighth one?");
+
+    expect(sees).toContain("Bay Eight");
+    expect(sees.match(/Coverage: unknown/g)).toHaveLength(6);
+    expect(sees).toMatch(/check_coverage[^.]*one[^.]*for the reply above\. The results are no longer listed here/);
   });
 
   test("keeps the last three lists, and says what the older ones looked up", async () => {
