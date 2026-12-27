@@ -150,9 +150,9 @@ export function AccessRequestsPanel({
       <SettingsCard>
         <div {...place} className="divide-y divide-border">
           {!requests?.length ? (
-            <p tabIndex={-1} className="p-4 text-[13px] text-muted-foreground outline-none">
-              {requests ? "No requests waiting." : "Loading requests"}
-            </p>
+            <div tabIndex={-1} className="p-4 text-[13px] text-muted-foreground outline-none">
+              <p>{requests ? "No requests waiting." : "Loading requests"}</p>
+            </div>
           ) : (
             requests.map((request) => (
               <AccessRequestCard

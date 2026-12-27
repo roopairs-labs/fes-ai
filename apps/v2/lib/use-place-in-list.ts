@@ -1,6 +1,10 @@
 "use client";
 
-import { useLayoutEffect, useRef, type SyntheticEvent } from "react";
+import { useEffect, useRef, type SyntheticEvent } from "react";
+
+/** How long after a row has gone the focus moves. The Orca screen reader says
+ *  nothing about a focus that moved while it was still taking in the change. */
+export const MOVE_AFTER_MS = 150;
 
 const rowsIn = (list: HTMLElement | null) => Array.from((list?.children ?? []) as Iterable<HTMLElement>);
 
@@ -18,17 +22,21 @@ export function usePlaceInList<List extends HTMLElement>() {
     last.current = index < 0 ? null : { row: rows[index], index };
   };
 
-  useLayoutEffect(() => {
-    if (!last.current) return;
-    const rows = rowsIn(list.current);
-    const index = rows.indexOf(last.current.row);
+  useEffect(() => {
+    const place = last.current;
+    if (!place) return;
+    const index = rowsIn(list.current).indexOf(place.row);
     if (index >= 0) {
-      last.current.index = index;
+      place.index = index;
       return;
     }
-    const next = rows[Math.min(last.current.index, rows.length - 1)];
-    last.current = null;
-    if (document.activeElement === document.body) next?.focus();
+    const id = setTimeout(() => {
+      if (last.current === place) last.current = null;
+      if (document.activeElement !== document.body) return;
+      const rows = rowsIn(list.current);
+      rows[Math.min(place.index, rows.length - 1)]?.focus();
+    }, MOVE_AFTER_MS);
+    return () => clearTimeout(id);
   });
 
   /* Presses count too, because Safari doesn't focus a button you click. */
