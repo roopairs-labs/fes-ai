@@ -30,6 +30,7 @@ const SAVED: McpServer = {
   headers: [{ key: "X-Key", hasValue: true }],
   oauthConnected: false,
   needsReauth: false,
+  needsPermission: false,
   updatedAt: 0,
 };
 

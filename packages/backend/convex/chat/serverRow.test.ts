@@ -4,6 +4,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
+import { encryptSecret } from "../inference/crypto";
 import schema from "../schema";
 
 /* What a reply leaves on the row of a custom MCP server it used. Someone can
@@ -121,6 +122,28 @@ test.each([
     return listTools(request);
   });
   expect(await shown(t)).toEqual(UNTESTED);
+});
+
+test("a permission the sign-in lacks is kept for the next one", async () => {
+  const t = setup();
+  const id = await addTracker(t);
+  const accessTokenCipher = await encryptSecret("access-1");
+  await t.run((ctx) =>
+    ctx.db.patch(id, {
+      authMode: "oauth",
+      headers: [],
+      oauth: {
+        clientId: "client-1",
+        authorizationEndpoint: "https://auth.example.com/authorize",
+        tokenEndpoint: "https://auth.example.com/token",
+        accessTokenCipher,
+        connected: true,
+      },
+    }),
+  );
+  const header = 'Bearer error="insufficient_scope", scope="write"';
+  await ask(t, () => new Response("Forbidden", { status: 403, headers: { "WWW-Authenticate": header } }));
+  expect((await t.run((ctx) => ctx.db.get(id)))?.oauth?.missingScope).toBe("write");
 });
 
 test("a new name doesn't matter: it is still the same connection", async () => {

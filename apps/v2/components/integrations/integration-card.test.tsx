@@ -30,6 +30,7 @@ const gmail = (account: string | null): IntegrationItem => ({
     error: null,
     connectedAt: null,
     account,
+    needsPermission: false,
     signIn: "composio",
     canRevoke: true,
   },

@@ -33,6 +33,8 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 - The row keeps how the last test, chat or Connect went. A test of something that isn't saved yet doesn't change it. The saved key typed again counts as saved.
 - A chat that started before an edit doesn't change it either. It used the old address or key.
 - A tool that refuses one call leaves the row alone, because the connection works. The chat shows that one.
+- A tool can need a permission the sign-in doesn't have, and the server then names it (`insufficient_scope`). The row says that one tool needs another permission, and the other tools go on working. Signing in again asks for it, together with everything that was allowed before. If the service turns that list down, FES AI goes back to what the server says it needs. Disconnecting or saving another address also starts from there.
+- A key that lacks a permission for one tool leaves the row alone too. The chat says what is missing.
 - Saving another address or key clears the old result, and the row says "Not tested yet".
 - The sentences are in `describeMcpFailure` (`inference/mcpDiagnostics.ts`). The ones for Connect are in `inference/mcpOAuth.ts`.
 
@@ -53,4 +55,4 @@ A URL that stays the same is not checked again, so a stricter check never blocks
 | Which addresses may be called | `packages/backend/convex/inference/urlSafety.ts` |
 | The list and the form | `servers-card.tsx` and `mcp-server-form.tsx` in `apps/v2/components/settings/integrations/` |
 
-Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess`, `connectionReasons` and `mcpServerCap` in `packages/backend/convex/membership/`, and `mcp-server-form.test.tsx` and `connection-result.test.tsx` next to the form.
+Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess`, `connectionReasons`, `missingPermission` and `mcpServerCap` in `packages/backend/convex/membership/`, and `mcp-server-form.test.tsx` and `connection-result.test.tsx` next to the form.

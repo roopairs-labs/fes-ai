@@ -53,7 +53,7 @@ export function statusLine(server: McpServer): React.ReactNode {
         <span className="text-destructive">
           <IconAlertTriangleFilled size={11} className="mr-0.5 -mt-px inline" />
           {server.authMode === "oauth"
-            ? "Sign-in expired. Reconnect"
+            ? `${server.needsPermission ? "Needs another permission" : "Sign-in expired"}. Reconnect`
             : (server.lastError ?? "The server refused your key. Enter a new one.")}
         </span>
       </>
@@ -66,13 +66,17 @@ export function statusLine(server: McpServer): React.ReactNode {
       </>
     );
   }
-  if (server.authMode === "oauth" && !server.oauthConnected) {
+  const waiting =
+    server.authMode === "oauth" && !server.oauthConnected
+      ? "Not connected yet"
+      : server.needsPermission && "Connected, but one tool needs another permission";
+  if (waiting) {
     return (
       <>
         {host} ·{" "}
         <span className="text-amber-600 dark:text-amber-400">
           <IconAlertTriangle size={11} className="mr-0.5 -mt-px inline" />
-          Not connected yet
+          {waiting}
         </span>
       </>
     );
@@ -164,7 +168,7 @@ export function ServersCard({
           ownServers.map((server) => {
             const isOAuth = server.authMode === "oauth";
             const needsConnect = isOAuth && !server.oauthConnected;
-            const needsReconnect = isOAuth && server.needsReauth;
+            const needsReconnect = isOAuth && (server.needsReauth || server.needsPermission);
             const open = editing === server.id;
             return (
               <SettingsRow
@@ -178,6 +182,7 @@ export function ServersCard({
                     <div className="flex items-center gap-1">
                       {needsReconnect ? (
                         <Button
+                          variant={server.needsReauth ? "default" : "secondary"}
                           size="sm"
                           className="mr-1"
                           onClick={() => connect(server)}

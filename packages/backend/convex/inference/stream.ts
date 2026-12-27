@@ -2282,7 +2282,7 @@ export async function runAssistantTurn(
               ...(error ? { error } : {}),
             }),
           onToolResult: persistMcp,
-          onServerResult: async ({ id, revision, ok, error, authExpired }) => {
+          onServerResult: async ({ id, revision, ok, error, authExpired, missingScope }) => {
             if (!id) return;
             await runMutation(
               internal.mcpServers.recordConnectionResult,
@@ -2291,6 +2291,7 @@ export async function runAssistantTurn(
                 ok,
                 ...(error ? { error } : {}),
                 ...(authExpired ? { authExpired } : {}),
+                ...(missingScope !== undefined ? { missingScope } : {}),
                 at: Date.now(),
                 expectedServerRevision: revision,
               },

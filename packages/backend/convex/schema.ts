@@ -690,6 +690,9 @@ export default defineSchema({
     oauth: v.optional(
       v.object({
         ...oauthClientFields,
+        // Permissions a server refused a call for, which this sign-in doesn't
+        // allow. The next sign-in asks for them, and finishing one clears this.
+        missingScope: v.optional(v.string()),
         accessTokenCipher: v.optional(v.string()),
         refreshTokenCipher: v.optional(v.string()),
         expiresAt: v.optional(v.number()),

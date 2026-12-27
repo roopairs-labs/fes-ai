@@ -21,9 +21,10 @@ import {
   TokenRequestRejectedError,
   TokenRequestUnknownError,
 } from "./inference/mcpOAuth";
+import { joinScopes, MISSING_PERMISSION } from "./inference/missingPermission";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
 import { isTransientStatus } from "./outbound/call";
-import { closeOAuthFlows } from "./mcpOAuthFlow";
+import { closeOAuthFlows, signedOut } from "./mcpOAuthFlow";
 import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, isStillAllowed, mutation, query } from "./membership/guard";
 import { removeRowWithProviderCleanup } from "./connectors/rows";
@@ -85,6 +86,8 @@ type ServerView = {
   oauthConnected: boolean;
   // The credential used to work and stopped — this row owes a reconnect.
   needsReauth: boolean;
+  // A tool needs a permission that this sign-in doesn't have.
+  needsPermission: boolean;
   lastConnectedAt?: number;
   lastError?: string;
   updatedAt: number;
@@ -113,7 +116,7 @@ const refusedOneCall = (failure: McpFailureDiagnostic) =>
   failure.code !== "TIMEOUT" &&
   failure.code !== "CONNECTION_ERROR" &&
   !isTransientStatus(failure.status ?? 0) &&
-  !isAuthFailure(failure);
+  (failure.code === MISSING_PERMISSION || !isAuthFailure(failure));
 
 /** A failure as a sentence for the person whose row it is. */
 function describeForRow(row: Doc<"mcpServers">, failure: McpFailureDiagnostic): string {
@@ -141,6 +144,7 @@ function toView(row: Doc<"mcpServers">): ServerView {
     })),
     oauthConnected: row.oauth?.connected === true,
     needsReauth: row.authExpiredAt !== undefined,
+    needsPermission: row.oauth?.missingScope !== undefined,
     lastConnectedAt: row.lastConnectedAt,
     lastError: row.lastError,
     updatedAt: row.updatedAt,
@@ -372,17 +376,7 @@ export const updateServer = mutation({
       ...(headerInput !== undefined
         ? { headers: await buildHeaderRows(headerInput, row.headers, urlChanged) }
         : {}),
-      ...(clearGrant
-        ? {
-            oauth: {
-              ...row.oauth!,
-              accessTokenCipher: undefined,
-              refreshTokenCipher: undefined,
-              expiresAt: undefined,
-              connected: false,
-            },
-          }
-        : {}),
+      ...(clearGrant ? { oauth: signedOut(row.oauth!) } : {}),
       // How the old address or key did says nothing about the new one.
       ...(connectionChanged
         ? { lastConnectedAt: undefined, lastError: undefined, authExpiredAt: undefined }
@@ -479,14 +473,23 @@ export const recordConnectionResult = internalMutation({
     at: v.number(),
     /** The failure was a rejected credential, not a passing glitch. */
     authExpired: v.optional(v.boolean()),
+    /** The permissions the server says the sign-in lacks. */
+    missingScope: v.optional(v.string()),
     /** What was tried. The outcome is dropped if the server was edited since. */
     expectedServerRevision: v.optional(v.string()),
   },
-  handler: async (ctx, { id, ok, error, at, authExpired, expectedServerRevision }) => {
+  handler: async (
+    ctx,
+    { id, ok, error, at, authExpired, missingScope, expectedServerRevision },
+  ) => {
     const row = await ctx.db.get(id);
     if (!row || !(await isStillAllowed(ctx, row.userId))) return null;
     if (expectedServerRevision && (await mcpServerRevision(row)) !== expectedServerRevision) {
       return null;
+    }
+    if (missingScope !== undefined && row.oauth) {
+      const wanted = joinScopes(missingScope, row.oauth.missingScope);
+      await ctx.db.patch(id, { oauth: { ...row.oauth, missingScope: wanted } });
     }
     const failure = ok ? undefined : chatFailure(error ?? "");
     // The chat itself shows a call that didn't work.
@@ -734,7 +737,12 @@ export const testConnection = action({
 
     const at = Date.now();
     /** Keeps the outcome on the row, if this tested what is saved there. */
-    const keep = async (outcome: { ok: boolean; error?: string; authExpired?: boolean }) => {
+    const keep = async (outcome: {
+      ok: boolean;
+      error?: string;
+      authExpired?: boolean;
+      missingScope?: string;
+    }) => {
       if (!row || addressChanged) return;
       if (row.authMode !== "oauth" && !sameHeaders(row, await leaveOutSavedValues(row, typed))) {
         return;
@@ -767,7 +775,12 @@ export const testConnection = action({
           row?.authMode === "oauth" ? "sign-in" : resolved.length > 0 ? "key" : "none",
         ownUrl: row === null || !isFromStore(row),
       });
-      await keep({ ok: false, error: message, authExpired: isAuthFailure(failure) });
+      await keep({
+        ok: false,
+        error: message,
+        authExpired: isAuthFailure(failure),
+        missingScope: failure.missingScope,
+      });
       return { ok: false, toolCount: 0, tools: [], error: message };
     }
   },

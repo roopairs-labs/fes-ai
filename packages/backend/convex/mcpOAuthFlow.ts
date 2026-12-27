@@ -22,6 +22,7 @@ import {
   TokenRequestUnknownError,
   UNCONFIRMED_ANSWER,
 } from "./inference/mcpOAuth";
+import { joinScopes } from "./inference/missingPermission";
 import { mcpServerRevision } from "./agentKit/binding";
 import { siteUrl } from "./site";
 import {
@@ -51,6 +52,32 @@ export async function closeOAuthFlows(ctx: MutationCtx, serverId: Id<"mcpServers
     .collect();
   await Promise.all(open.map((row) => ctx.db.delete(row._id)));
 }
+
+/** A sign-in that's over. The next one asks only for what the server lists. */
+export const signedOut = (oauth: NonNullable<Doc<"mcpServers">["oauth"]>) => ({
+  ...oauth,
+  accessTokenCipher: undefined,
+  refreshTokenCipher: undefined,
+  expiresAt: undefined,
+  scope: undefined,
+  missingScope: undefined,
+  connected: false,
+});
+
+/** For a service that turned down what a sign-in asked for. The next one asks
+ *  only for what the server lists. */
+export const forgetScopes = internalMutation({
+  args: { serverId: v.id("mcpServers") },
+  handler: async (ctx, { serverId }) => {
+    const server = await ctx.db.get(serverId);
+    if (server?.oauth) {
+      await ctx.db.patch(serverId, {
+        oauth: { ...server.oauth, scope: undefined, missingScope: undefined },
+      });
+    }
+    return null;
+  },
+});
 
 /** Close one open sign-in. */
 export const closeOAuthFlow = internalMutation({
@@ -161,11 +188,12 @@ export const completeOAuth = internalMutation({
     accessTokenCipher: v.string(),
     refreshTokenCipher: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
+    scope: v.optional(v.string()),
   },
   returns: v.union(v.literal("stored"), v.literal("stale"), v.literal("access")),
   handler: async (
     ctx,
-    { flowId, serverId, accessTokenCipher, refreshTokenCipher, expiresAt },
+    { flowId, serverId, accessTokenCipher, refreshTokenCipher, expiresAt, scope },
   ) => {
     const server = await ctx.db.get(serverId);
     const flow = await ctx.db.get(flowId);
@@ -185,6 +213,9 @@ export const completeOAuth = internalMutation({
         accessTokenCipher,
         refreshTokenCipher,
         expiresAt,
+        // The person may have allowed more than was asked.
+        scope: joinScopes(client.scope, scope) || undefined,
+        missingScope: undefined,
         connected: true,
       },
       lastConnectedAt: Date.now(),
@@ -315,6 +346,7 @@ export const startOAuth = action({
     const { meta, client } = await discoverAndRegister({
       mcpUrl: server.url,
       redirectUri,
+      alsoAsk: joinScopes(server.oauth?.missingScope, server.oauth?.scope),
       ownUrl: server.integrationId === undefined,
     }).catch(async (error: unknown) => {
       // The pop-up with the reason is gone in seconds. The row keeps it.
@@ -441,6 +473,7 @@ export const finishOAuth = action({
         ? await encryptSecret(tokens.refreshToken)
         : undefined,
       expiresAt: tokens.expiresAt,
+      scope: tokens.scope,
     });
     if (stored === "access") throw new ConvexError("Your FES AI access has ended.");
     if (stored === "stale") throw new ConvexError(LINK_EXPIRED);
@@ -460,13 +493,7 @@ export const disconnectOAuth = mutation({
     }
     if (server.oauth) {
       await ctx.db.patch(id, {
-        oauth: {
-          ...server.oauth,
-          accessTokenCipher: undefined,
-          refreshTokenCipher: undefined,
-          expiresAt: undefined,
-          connected: false,
-        },
+        oauth: signedOut(server.oauth),
         authRevision: Date.now(),
         updatedAt: Date.now(),
       });
@@ -572,6 +599,9 @@ export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
   if (!answerIsFrom(flow, answer)) {
     await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
     return fail(UNCONFIRMED_ANSWER);
+  }
+  if (refused === "invalid_scope") {
+    await ctx.runMutation(internal.mcpOAuthFlow.forgetScopes, { serverId: flow.serverId });
   }
   if (refused || !code) return fail(noCodeReason(answer));
   return finishInApp({ flow: "server", state: flow.state, code, iss: answer.getAll("iss") });

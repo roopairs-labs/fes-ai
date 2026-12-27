@@ -61,6 +61,7 @@ describe("a server's status line", () => {
             headers: [{ key: "X-Key", hasValue: true }],
             oauthConnected: false,
             needsReauth: false,
+            needsPermission: false,
             updatedAt: 0,
             ...server,
           })}
@@ -79,6 +80,16 @@ describe("a server's status line", () => {
   test("asks to reconnect after an expired sign-in, whatever came back with it", () => {
     expect(status({ authMode: "oauth", needsReauth: true, lastError: "invalid_grant" })).toBe(
       "mcp.example.com · Sign-in expired. Reconnect",
+    );
+  });
+
+  test("says when a tool needs another permission, and that the rest works", () => {
+    const signedIn = { authMode: "oauth", oauthConnected: true, needsPermission: true } as const;
+    expect(status({ ...signedIn, lastConnectedAt: 1 })).toBe(
+      "mcp.example.com · Connected, but one tool needs another permission",
+    );
+    expect(status({ ...signedIn, needsReauth: true })).toBe(
+      "mcp.example.com · Needs another permission. Reconnect",
     );
   });
 });

@@ -18,6 +18,7 @@ import {
   withMcpOperation,
 } from "./mcpDiagnostics";
 import type { SkippedMcpServer } from "./mcpResolve";
+import { MISSING_PERMISSION } from "./missingPermission";
 import {
   listingLines,
   MAX_MCP_TOOLS,
@@ -709,7 +710,10 @@ function failureForModel(
   integration: string,
   { retry: { guidance, ...retry }, ...error }: McpFailureDiagnostic,
 ): string {
-  const details = JSON.stringify({ ok: false, error: { ...error, retry } });
+  const details = JSON.stringify({
+    ok: false,
+    error: { ...error, missingScope: undefined, retry },
+  });
   return `${frameIntegrationData(integration, details)}\n${guidance}`;
 }
 
@@ -717,6 +721,8 @@ function failureForModel(
  *  Our advice for a failed request says it may have done something, and this
  *  call was never sent. */
 function callNotSent(failure: McpFailureDiagnostic): McpFailureDiagnostic {
+  // Its advice already says that nothing was done.
+  if (failure.code === MISSING_PERMISSION) return failure;
   return createMcpFailureDiagnostic({
     ...failure,
     retrySafe: !isAuthFailure(failure),
@@ -788,6 +794,8 @@ export function createMcpGatewayTools({
     error?: string;
     /** The server rejected our credential — the row needs a reconnect. */
     authExpired?: boolean;
+    /** The permissions the server says the sign-in lacks. */
+    missingScope?: string;
   }) => Promise<void>;
   /** The agent approval gate (agentKit/policy.ts). Runs after the tool is
    *  confirmed in the server's own listing and before anything is sent. */
@@ -828,6 +836,7 @@ export function createMcpGatewayTools({
         ? {
             error: formatMcpFailureDiagnostic(failure),
             authExpired: isAuthFailure(failure),
+            missingScope: failure.missingScope,
           }
         : {}),
     });

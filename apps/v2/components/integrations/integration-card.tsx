@@ -52,6 +52,7 @@ const STATUS_LOOK: Record<
   { icon: Icon; className: string; spin?: boolean }
 > = {
   connected: { icon: IconCheck, className: "text-emerald-600 dark:text-emerald-400" },
+  needs_permission: { icon: IconAlertTriangle, className: "text-amber-700 dark:text-amber-400" },
   last_failed: { icon: IconAlertTriangle, className: "text-amber-600 dark:text-amber-400" },
   unchecked: { icon: IconKey, className: "text-muted-foreground" },
   paused: { icon: IconPlayerPause, className: "text-muted-foreground" },
@@ -138,8 +139,9 @@ export function IntegrationCard({
     connection: connection ?? undefined,
   });
   // A status that needs the person to do something brings its own button.
+  const works = line.kind === "needs_permission";
   const owed =
-    line.kind === "pending" || line.kind === "needs_reconnect" || line.kind === "error";
+    works || line.kind === "pending" || line.kind === "needs_reconnect" || line.kind === "error";
   const idle = line.kind === "idle";
   const wide = isWideStatus(line.kind);
 
@@ -174,7 +176,12 @@ export function IntegrationCard({
           </Button>
         )}
         {connection && owed && connection.signIn && (
-          <Button size="sm" disabled={busy} onClick={() => actions.reconnect(item)}>
+          <Button
+            variant={works ? "secondary" : "default"}
+            size="sm"
+            disabled={busy}
+            onClick={() => actions.reconnect(item)}
+          >
             {connection.signIn === "keys" ? (
               <IconKey size={13} stroke={2} />
             ) : (

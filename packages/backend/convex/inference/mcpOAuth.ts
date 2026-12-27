@@ -13,6 +13,7 @@ import { ConvexError } from "convex/values";
 import { isAccessDenial } from "../membership/accessGate";
 import { callOutbound, OutboundTimeoutError } from "../outbound/call";
 import { decryptSecret } from "./crypto";
+import { joinScopes } from "./missingPermission";
 import { assertSafeFetchUrl, readTextCapped, ResponseTooLargeError } from "./urlSafety";
 
 const DISCOVERY_TIMEOUT_MS = 8_000;
@@ -43,6 +44,8 @@ export type OAuthTokens = {
   refreshToken?: string;
   /** Absolute expiry in ms epoch, when the server reported `expires_in`. */
   expiresAt?: number;
+  /** What the person allowed, when that isn't exactly what was asked for. */
+  scope?: string;
 };
 
 // --- base64url + PKCE helpers ----------------------------------------------
@@ -305,7 +308,8 @@ export async function discoverAuthServer(
 export type RegisteredClient = {
   clientId: string;
   clientSecret?: string;
-  /** The scope the server actually granted — may differ from what we asked for. */
+  /** What the sign-in asks permission for. Registration can narrow what the
+   *  server lists, but not what `alsoAsk` adds. */
   scope?: string;
 };
 
@@ -338,10 +342,13 @@ export async function registerClient({
   registrationEndpoint,
   redirectUri,
   scope,
+  alsoAsk,
 }: {
   registrationEndpoint: string;
   redirectUri: string;
   scope?: string;
+  /** More permissions to ask for: see discoverAndRegister. */
+  alsoAsk?: string;
 }): Promise<RegisteredClient> {
   // Every hop below stays on this host.
   const { host } = assertSafeFetchUrl(registrationEndpoint);
@@ -393,8 +400,15 @@ export async function registerClient({
     const readBody = (res: Response) =>
       readTextCapped(res, MAX_OAUTH_BODY_BYTES).catch(() => "");
 
-    let requestedScope = scope;
-    let res = await register(scope);
+    let more = alsoAsk;
+    let requestedScope = joinScopes(scope, more) || undefined;
+    let res = await register(requestedScope);
+    if (res.status === 400 && requestedScope !== scope) {
+      // The sign-in server may have dropped one of the others since.
+      more = undefined;
+      requestedScope = scope;
+      res = await register(scope);
+    }
     if (!res.ok && scope && res.status === 400) {
       // Some servers advertise scopes_supported that DCR clients aren't allowed
       // to request (invalid_scope). Retry scopeless and let the server assign
@@ -422,7 +436,7 @@ export async function registerClient({
     return {
       clientId,
       clientSecret: asString(data?.client_secret),
-      scope: asString(data?.scope) ?? requestedScope,
+      scope: joinScopes(asString(data?.scope) ?? requestedScope, more) || undefined,
     };
   } finally {
     clearTimeout(timer);
@@ -441,10 +455,14 @@ export async function registerClient({
 export async function discoverAndRegister({
   mcpUrl,
   redirectUri,
+  alsoAsk,
   ownUrl = true,
 }: {
   mcpUrl: string;
   redirectUri: string;
+  /** Permissions to ask for besides the ones the server lists: what the last
+   *  sign-in had, and what the server said was missing. */
+  alsoAsk?: string;
   /** Whether the person typed the URL. For a store app, somebody else did. */
   ownUrl?: boolean;
 }): Promise<{ meta: AuthServerMetadata; client: RegisteredClient }> {
@@ -454,10 +472,8 @@ export async function discoverAndRegister({
     const client = await registerClient({
       registrationEndpoint: meta.registrationEndpoint,
       redirectUri,
-      // Registration may narrow it.
-      scope: meta.scopesSupported?.length
-        ? meta.scopesSupported.join(" ")
-        : undefined,
+      scope: meta.scopesSupported?.join(" "),
+      alsoAsk,
     });
     return { meta, client };
   } catch (error) {
@@ -733,6 +749,7 @@ async function requestToken(
     accessToken,
     refreshToken: asString(record.refresh_token),
     expiresAt: expiresIn ? Date.now() + expiresIn * 1000 : undefined,
+    scope: asString(record.scope),
   };
 }
 

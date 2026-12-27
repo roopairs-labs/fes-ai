@@ -34,6 +34,7 @@ const server = (patch: Partial<McpServer> = {}): McpServer => ({
   headers: [],
   oauthConnected: true,
   needsReauth: false,
+  needsPermission: false,
   updatedAt: 0,
   ...patch,
 });
@@ -166,6 +167,12 @@ describe("an app with its own MCP server", () => {
     expect(needsAttention(failed)).toBe(false);
     const refused = card("MaintainX", { servers: [server({ lastError: "HTTP 401", needsReauth: true })] });
     expect(needsAttention(refused)).toBe(true);
+  });
+
+  test("a tool that needs another permission doesn't break it either", () => {
+    const { connection } = card("MaintainX", { servers: [server({ needsPermission: true })] });
+    expect(connection).toMatchObject({ status: "connected", needsPermission: true });
+    expect(needsAttention({ connection })).toBe(false);
   });
 
   test("with keys, it is connected once every key it asks for is saved", () => {

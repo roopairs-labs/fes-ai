@@ -32,6 +32,8 @@ export type Connection = {
   connectedAt: number | null;
   /** Who signed in, for an app that says. Often an email address. */
   account: string | null;
+  /** A tool needs a permission that this sign-in doesn't have. */
+  needsPermission: boolean;
   /** How to sign in again. Null when the app has no sign-in. */
   signIn: "composio" | "oauth" | "keys" | null;
   /** FES AI can also take back its access at the app itself. */
@@ -149,6 +151,7 @@ function vendorConnection(server: McpServer, connect: LiveIntegration["connect"]
     error: server.lastError ?? null,
     connectedAt: server.lastConnectedAt ?? null,
     account: null,
+    needsPermission: server.needsPermission,
     signIn: server.authMode === "oauth" ? "oauth" : "keys",
     canRevoke: false,
   };
@@ -164,6 +167,7 @@ function installConnection(item: InstalledIntegration, server: McpServer | undef
     error: item.lastError ?? null,
     connectedAt: server?.lastConnectedAt ?? null,
     account: null,
+    needsPermission: server?.needsPermission === true,
     signIn: item.composioConnect
       ? "composio"
       : item.authMode === "oauth"
@@ -207,6 +211,7 @@ export function listIntegrations({
         error: connection.error,
         connectedAt: connection.connectedAt,
         account: connection.account,
+        needsPermission: false,
         signIn: "composio",
         canRevoke: connection.canRevoke,
       },

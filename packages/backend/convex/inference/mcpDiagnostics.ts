@@ -1,4 +1,5 @@
 import type { SkippedMcpServer } from "./mcpResolve";
+import { MISSING_PERMISSION, missingPermission } from "./missingPermission";
 import { readTextCapped } from "./urlSafety";
 
 const MAX_REASON_LENGTH = 800;
@@ -23,6 +24,9 @@ export type McpFailureDiagnostic = {
   reason: string;
   requestId?: string;
   validationDetails?: McpValidationDetail[];
+  /** The permissions a server says it needs, for the next sign-in to ask for.
+   *  There can be hundreds, so the model doesn't read them. */
+  missingScope?: string;
   retry: {
     safe: boolean;
     guidance: string;
@@ -39,6 +43,7 @@ type FailureOptions = {
   reason?: string;
   requestId?: string;
   validationDetails?: McpValidationDetail[];
+  missingScope?: string;
   retrySafe?: boolean;
   retryGuidance?: string;
   retryAfterSeconds?: number;
@@ -197,6 +202,7 @@ export function createMcpFailureDiagnostic(
         }
       : {}),
     ...(validationDetails.length > 0 ? { validationDetails } : {}),
+    ...(options.missingScope !== undefined ? { missingScope: options.missingScope } : {}),
     retry: {
       safe: options.retrySafe ?? retry.safe,
       guidance: retry.guidance,
@@ -503,6 +509,10 @@ function headerRequestId(headers: Headers): string | undefined {
   return undefined;
 }
 
+/** What the model does about a permission that's missing. */
+const ALLOW_IT =
+  "The request was refused, so nothing was done. Tell the user which permission is missing, and that they can sign in again on the Integrations page to allow it, or use a key that has it. Don't run this again until they have.";
+
 export async function diagnosticFromHttpResponse(
   operation: string,
   response: Response,
@@ -515,10 +525,11 @@ export async function diagnosticFromHttpResponse(
   } catch {
     payload = undefined;
   }
+  const missing = missingPermission(response.headers);
   const fromPayload = diagnosticFromMcpPayload(
     operation,
     payload,
-    `${operation} was rejected with HTTP ${response.status}.`,
+    missing?.reason ?? `${operation} was rejected with HTTP ${response.status}.`,
   );
   const candidates = payloadCandidates(payload);
   const retryable = candidates
@@ -528,6 +539,9 @@ export async function diagnosticFromHttpResponse(
   return createMcpFailureDiagnostic({
     ...fromPayload,
     status: response.status,
+    ...(missing
+      ? { code: MISSING_PERMISSION, missingScope: missing.scope, retryGuidance: ALLOW_IT }
+      : {}),
     requestId: headerRequestId(response.headers) ?? fromPayload.requestId,
     // Recompute guidance from the final HTTP status. Only an explicit
     // provider retryability flag may override the status-based policy.
@@ -590,7 +604,7 @@ export function withMcpOperation(
 export function formatMcpFailureDiagnostic(
   diagnostic: McpFailureDiagnostic,
 ): string {
-  return JSON.stringify({ ok: false, error: diagnostic });
+  return JSON.stringify({ ok: false, error: { ...diagnostic, missingScope: undefined } });
 }
 
 /**
@@ -636,10 +650,15 @@ export function describeMcpFailure(
   const { code = "", status = 0, reason } = failure;
   if (PLAIN_REASONS.has(code)) return reason;
   if (isAuthFailure(failure)) {
+    const lacking = code === MISSING_PERMISSION;
     return {
       none: "This server needs a key or a sign-in. Add your key as a header, or add the server with OAuth.",
-      key: "The server refused your key. Enter it again, or use a new one.",
-      "sign-in": "The server refused this sign-in. Connect it again.",
+      key: lacking
+        ? "Your key doesn't have a permission this server needs. Use one that has it."
+        : "The server refused your key. Enter it again, or use a new one.",
+      "sign-in": lacking
+        ? "This server needs another permission. Reconnect to allow it."
+        : "The server refused this sign-in. Connect it again.",
     }[credential];
   }
   if (code === "TIMEOUT" || status === 408) {

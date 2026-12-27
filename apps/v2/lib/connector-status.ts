@@ -11,6 +11,7 @@ import { formatRelative } from "./relative-time";
 
 export type ConnectorStatusKind =
   | "connected"
+  | "needs_permission"
   | "last_failed"
   | "unchecked"
   | "paused"
@@ -31,6 +32,7 @@ export type StatusLineInput = {
     status: string;
     error: string | null;
     connectedAt?: number | null;
+    needsPermission?: boolean;
     /** "keys" when the person pasted keys instead of signing in. */
     signIn?: string | null;
   };
@@ -45,6 +47,12 @@ export function connectorStatusLine({
   const keys = connection?.signIn === "keys";
   switch (connection?.status) {
     case "connected": {
+      if (connection.needsPermission) {
+        return {
+          kind: "needs_permission",
+          text: "Connected, but one tool needs another permission",
+        };
+      }
       // Saved keys prove nothing until the app has accepted them once.
       const unproven = keys && !connection.connectedAt;
       // The sign-in is fine, so there is nothing to fix: the next chat may work.
@@ -71,7 +79,11 @@ export function connectorStatusLine({
     case "needs_reconnect":
       return {
         kind: "needs_reconnect",
-        text: keys ? "Its keys stopped working" : "Sign-in expired",
+        text: keys
+          ? "Its keys stopped working"
+          : connection.needsPermission
+            ? "Needs another permission"
+            : "Sign-in expired",
       };
     case "error":
       return { kind: "error", text: connection.error ?? "Couldn't connect" };
@@ -168,6 +180,7 @@ export function isWideStatus(kind: ConnectorStatusKind): boolean {
     kind === "removed" ||
     kind === "revoke_partial" ||
     kind === "revoke_failed" ||
+    kind === "needs_permission" ||
     kind === "last_failed" ||
     kind === "error"
   );

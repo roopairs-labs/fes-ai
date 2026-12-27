@@ -35,6 +35,20 @@ describe("connector status line", () => {
     expect(keys("needs_reconnect")).toBe("Its keys stopped working");
   });
 
+  test("a tool that needs another permission is said, whatever went wrong last", () => {
+    const line = (status: string) =>
+      connectorStatusLine({
+        ...base,
+        connection: { status, error: "HTTP 502", connectedAt: 1, needsPermission: true },
+      });
+    expect(line("connected")).toEqual({
+      kind: "needs_permission",
+      text: "Connected, but one tool needs another permission",
+    });
+    expect(line("needs_reconnect").text).toBe("Needs another permission");
+    expect(line("paused").text).toBe("Paused");
+  });
+
   test("saved keys aren't called connected until the app accepted them once", () => {
     const line = (connectedAt: number | null) =>
       connectorStatusLine({

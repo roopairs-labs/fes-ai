@@ -24,6 +24,8 @@ export type McpServer = {
   oauthConnected: boolean;
   /** The credential worked once and stopped — this owes a reconnect. */
   needsReauth: boolean;
+  /** A tool needs a permission that this sign-in doesn't have. */
+  needsPermission: boolean;
   lastConnectedAt?: number;
   lastError?: string;
   updatedAt: number;
