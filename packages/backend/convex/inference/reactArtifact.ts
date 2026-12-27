@@ -1,7 +1,8 @@
-import { jsonSchema, tool } from "ai";
+import { tool } from "ai";
 
 import type { Id } from "../_generated/dataModel";
 import type { ArtifactBinding } from "../validators";
+import { checkedSchema } from "./checkedSchema";
 import { FULL_PAGE_DESIGN_NOTES } from "./designTasteSkill";
 
 /**
@@ -253,7 +254,7 @@ export function createReactArtifactTool({
   return tool({
     description:
       "Build an interactive React + Tailwind artifact: a dashboard, tool, calculator, or data view. Prefer this over HTML whenever the thing has state, and it is the only way to show live data from a connected integration.",
-    inputSchema: jsonSchema<{
+    inputSchema: checkedSchema<{
       title: string;
       mode?: "inline" | "full";
       bindings?: unknown;
