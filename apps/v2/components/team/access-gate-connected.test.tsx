@@ -285,6 +285,26 @@ describe("signing out before our server has heard of it", () => {
   }
 });
 
+describe("someone who asks for access", () => {
+  const waiting = { pendingRequest: { status: "pending", createdAt: 1 } };
+
+  test("is on the word that it was received once the form is gone", async () => {
+    const page = await visit({});
+    await page.submit("Request access");
+    await page.hear(waiting);
+    expect(page.text()).toStartWith("Request received");
+    expect(page.focused()).toBe("Request received");
+    await page.unmount();
+  });
+
+  test("and comes back later keeps the focus where the page put it", async () => {
+    const page = await visit(waiting);
+    expect(page.text()).toStartWith("Request received");
+    expect(page.focused()).toBeNull();
+    await page.unmount();
+  });
+});
+
 describe("someone who was turned down", () => {
   test("can ask again, and hears the next answer even if it is no again", async () => {
     const page = await visit(turnedDown(1));
