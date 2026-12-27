@@ -264,6 +264,28 @@ test("every playbook repeating the refrigerant rule puts evacuation before anyth
   expect(BUILTIN_SKILLS.some((s) => /Refrigerant leak \(/.test(s.instructions))).toBe(true);
 });
 
+/* The playbooks said breaker first, then people and 911. Emergency rule 2 says
+   the opposite. */
+test("every playbook repeating the smoke and sparks rule puts people and 911 ahead of the breaker", () => {
+  const lines = BUILTIN_SKILLS.flatMap(({ instructions }) => instructions.match(/^- Burning smell, smoke or sparks.*$/gm) ?? []);
+  expect(lines.length).toBeGreaterThan(0);
+  for (const line of lines) {
+    expect(line).toMatch(
+      /do not touch it\. If there is smoke or fire, get everyone out and call 911\. Only after that, shut it off at the breaker if it can be reached safely/i,
+    );
+  }
+});
+
+/* A reply gives 3 to 5 checks and the slicer's first three are its safety
+   steps, so trimming the list could drop the one about unplugging it. */
+test("a short reply keeps a playbook's safety steps", () => {
+  const playbooks = BUILTIN_SKILLS.filter(({ instructions }) => instructions.includes("Owner-safe checks"));
+  expect(playbooks.length).toBeGreaterThan(0);
+  for (const { name, instructions } of playbooks) {
+    expect({ name, kept: /checks that fit this case, always keep the safety steps/i.test(instructions) }).toEqual({ name, kept: true });
+  }
+});
+
 test("the gas rule stays word for word", () => {
   expect(EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n")[1]).toBe(
     "1. Gas smell or suspected gas leak: the first line of your reply must be: Leave the building now. Do not touch equipment, light switches, or flames. Call 911 or the gas utility from outside. Then: do not go back in until the gas utility or fire department says it is safe. Give no troubleshooting steps, no knob, valve, relighting, fan or ventilation tasks, and no follow-up question before that line, and never soften it to \"if you feel unsafe\".",
