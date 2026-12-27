@@ -17,9 +17,10 @@ import type { MessagePhase } from "@/lib/messages";
  * inline visualizations and full pages all agree on what "still working"
  * means — including the stretch where the message phase has finalized but
  * the live row is still streaming or the background builder is still
- * generating.
+ * generating. A `loading` card was finished earlier, and its content is
+ * still on its way to this screen.
  */
-export type ArtifactCardState = "working" | "complete" | "failed" | "hidden";
+export type ArtifactCardState = "working" | "loading" | "complete" | "failed" | "hidden";
 
 /* The message phase is the document card's source of truth: the row can
    briefly flip complete before the tool result finalizes the phase, and
@@ -46,8 +47,10 @@ export function deriveHtmlCardState(
   messageTerminal = false,
 ): ArtifactCardState {
   const status = live?.status;
+  /* Opening a chat waits for every page in it, finished ones too. Only a
+     page that's still being built is working: that card opens the panel. */
   const loadingRow = Boolean(phase.htmlId) && live === undefined;
-  if (loadingRow) return "working";
+  if (loadingRow) return phase.pending && !messageTerminal ? "working" : "loading";
   /* Working while: the phase is in flight and the row hasn't settled, or
      the row itself reports work. Trust the row's status over the slower
      phase flag — EXCEPT once the message has settled: nothing more is

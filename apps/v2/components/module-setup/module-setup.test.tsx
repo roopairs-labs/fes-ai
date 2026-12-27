@@ -11,6 +11,7 @@ import {
   modulePrefsState,
   NO_MODULES,
   saveLabel,
+  SEATLESS_MODULES,
   shouldOfferSetup,
   visibleModules,
   type ModulePrefs,
@@ -23,8 +24,8 @@ import { SidebarModulesCardView } from "../settings/sidebar-modules-card";
 import { ModuleSetupOfferView } from "./module-setup-offer";
 
 /* What chat-first setup promises a person: their navigation stays as it was
-   until they choose, a choice of both, one or neither shows exactly that on
-   desktop and phone, Team never moves, and the home chat offers the choice
+   until they choose, a choice of all, one or none shows exactly that on
+   desktop and phone, Members never moves, and the home chat offers the choice
    quietly without ever standing in the composer's way. */
 
 const text = (markup: string) =>
@@ -40,7 +41,8 @@ const member: AccessMe = {
 const configured = (prefs: ModulePrefs): ModulePrefsState => ({ kind: "configured", workspaceId: "ws_1", prefs });
 const unconfigured: ModulePrefsState = { kind: "unconfigured", workspaceId: "ws_1" };
 const loading: ModulePrefsState = { kind: "loading", workspaceId: "ws_1" };
-const ONLY_REQUESTS: ModulePrefs = { orders: false, requests: true };
+const ONLY_REQUESTS: ModulePrefs = { ...NO_MODULES, requests: true };
+const ONLY_ORDERS: ModulePrefs = { ...NO_MODULES, orders: true };
 
 describe("who has module preferences", () => {
   test("only a signed-in member with a workspace", () => {
@@ -68,10 +70,14 @@ describe("who has module preferences", () => {
     expect(modulePrefsState(member, { orders: "yes", requests: true }).kind).toBe("loading");
     expect(modulePrefsState(member, ONLY_REQUESTS)).toEqual(configured(ONLY_REQUESTS));
   });
+
+  test("a choice from a server without the Agents switch still counts", () => {
+    expect(modulePrefsState(member, { orders: false, requests: true })).toEqual(configured({ ...ALL_MODULES, orders: false }));
+  });
 });
 
 describe("navigation before and after a choice", () => {
-  test("a member who never chose keeps Orders and Service requests while loading and after", () => {
+  test("a member who never chose keeps every module while loading and after", () => {
     expect(visibleModules(true, loading)).toEqual(ALL_MODULES);
     expect(visibleModules(true, unconfigured)).toEqual(ALL_MODULES);
     /* The platform admin visiting without a seat keeps today's rows too. */
@@ -84,14 +90,17 @@ describe("navigation before and after a choice", () => {
       expect(visibleModules(true, state, NO_MODULES)).toEqual(NO_MODULES);
     }
     expect(visibleModules(true, configured(NO_MODULES), ALL_MODULES)).toEqual(NO_MODULES);
-    expect(visibleModules(true, configured(ONLY_REQUESTS), { orders: true, requests: false })).toEqual(NO_MODULES);
+    expect(visibleModules(true, configured(ONLY_REQUESTS), ONLY_ORDERS)).toEqual(NO_MODULES);
   });
 
-  test("off the team nothing appears, whatever was saved", () => {
-    expect(visibleModules(false, configured(ALL_MODULES))).toEqual(NO_MODULES);
+  test("off the team only Agents appears, whatever was saved", () => {
+    expect(SEATLESS_MODULES).toEqual({ ...NO_MODULES, agents: true });
+    for (const saved of [ALL_MODULES, NO_MODULES]) {
+      expect(visibleModules(false, configured(saved))).toEqual(SEATLESS_MODULES);
+    }
   });
 
-  test("both, one or neither shows exactly that", () => {
+  test("all, one or none shows exactly that", () => {
     expect(visibleModules(true, configured(ALL_MODULES))).toEqual(ALL_MODULES);
     expect(visibleModules(true, configured(ONLY_REQUESTS))).toEqual(ONLY_REQUESTS);
     expect(visibleModules(true, configured(NO_MODULES))).toEqual(NO_MODULES);
@@ -99,18 +108,18 @@ describe("navigation before and after a choice", () => {
 });
 
 describe("phone tab bar", () => {
-  const nav = (prefs: ModulePrefs, team = true) => ({ ...prefs, team });
+  const nav = (prefs: ModulePrefs, members = true) => ({ ...prefs, members });
 
   test("a member who never chose gets every section a computer shows", () => {
     const { tabs, more } = mobileSections(nav(visibleModules(true, unconfigured)), false);
     expect(tabs).toEqual(["chat", "history", "orders", "integrations", "more"]);
-    expect(more).toEqual(["agents", "requests", "team", "settings"]);
+    expect(more).toEqual(["agents", "requests", "members", "settings"]);
   });
 
-  test("chat only drops Orders and Service requests and keeps the rest", () => {
+  test("chat only drops every module and keeps the rest", () => {
     const { tabs, more } = mobileSections(nav(NO_MODULES), false);
     expect(tabs).toEqual(["chat", "history", "integrations", "more"]);
-    expect(more).toEqual(["agents", "team", "settings"]);
+    expect(more).toEqual(["members", "settings"]);
   });
 
   test("every module has a place, as a tab or under More", () => {
@@ -121,11 +130,11 @@ describe("phone tab bar", () => {
   test("one module shows only that one", () => {
     const { tabs, more } = mobileSections(nav(ONLY_REQUESTS), false);
     expect(tabs).not.toContain("orders");
-    expect(more).toEqual(["agents", "requests", "team", "settings"]);
+    expect(more).toEqual(["requests", "members", "settings"]);
   });
 
   test("off the team: Agents and Settings under More; incognito still hides history", () => {
-    const { tabs, more } = mobileSections(nav(NO_MODULES, false), true);
+    const { tabs, more } = mobileSections(nav(visibleModules(false, { kind: "ineligible" }), false), true);
     expect(tabs).toEqual(["chat", "integrations", "more"]);
     expect(more).toEqual(["agents", "settings"]);
   });
@@ -208,12 +217,13 @@ describe("home chat setup", () => {
     expect(text(out)).not.toContain("Orders");
   });
 
-  test("opened, it starts chat only and offers both modules as toggles", () => {
+  test("opened, it starts chat only and offers every module as a toggle", () => {
     const out = offer();
     expect(text(out)).toContain("What do you want in your menu?");
+    expect(text(out)).toContain("Agents");
     expect(text(out)).toContain("Orders");
     expect(text(out)).toContain("Service requests");
-    expect(out.match(/aria-pressed="false"/g)?.length).toBe(2);
+    expect(out.match(/aria-pressed="false"/g)?.length).toBe(MODULE_KEYS.length);
     expect(text(out)).toContain("Keep it chat only");
     expect(text(out)).toContain("Not now");
     expect(text(out)).toContain("Change it anytime in Settings.");
@@ -226,10 +236,11 @@ describe("home chat setup", () => {
     expect(out.match(/aria-pressed=/g)?.length).toBe(1);
   });
 
-  test("the save button names what it will do for both, one or neither", () => {
-    expect(text(offer({ choice: ALL_MODULES }))).toContain("Show Orders and Service requests");
-    expect(offer({ choice: ALL_MODULES }).match(/aria-pressed="true"/g)?.length).toBe(2);
-    expect(saveLabel({ orders: true, requests: false })).toBe("Show Orders");
+  test("the save button names up to two modules, counts more, and says when it's chat only", () => {
+    expect(text(offer({ choice: ALL_MODULES }))).toContain("Show these 3");
+    expect(offer({ choice: ALL_MODULES }).match(/aria-pressed="true"/g)?.length).toBe(MODULE_KEYS.length);
+    expect(saveLabel({ ...ONLY_ORDERS, requests: true })).toBe("Show Orders and Service requests");
+    expect(saveLabel(ONLY_ORDERS)).toBe("Show Orders");
     expect(saveLabel(ONLY_REQUESTS)).toBe("Show Service requests");
     expect(saveLabel(NO_MODULES)).toBe("Keep it chat only");
   });
@@ -254,10 +265,10 @@ describe("Settings menu card", () => {
       <SidebarModulesCardView value={value} configured={isConfigured} busy={busy} error={null} onChange={noop} />,
     );
 
-  test("before a choice, both switches are on and it says why", () => {
+  test("before a choice, every switch is on and it says why", () => {
     const out = card(ALL_MODULES, false);
-    expect(out.match(/aria-checked="true"/g)?.length).toBe(2);
-    expect(text(out)).toContain("You haven't picked yet, so both show.");
+    expect(out.match(/aria-checked="true"/g)?.length).toBe(MODULE_KEYS.length);
+    expect(text(out)).toContain("You haven't picked yet, so everything shows.");
   });
 
   test("restricted tools explain the limit and never show an editable switch", () => {
@@ -272,18 +283,18 @@ describe("Settings menu card", () => {
     expect(text(restricted(NO_MODULES))).not.toContain("Hidden tools still open");
   });
 
-  test("both switches are disabled only while a save is pending", () => {
+  test("the switches are disabled only while a save is pending", () => {
     const switches = (busy: boolean) => card(ONLY_REQUESTS, true, busy).match(/<button\b[^>]+>/g) ?? [];
     for (const busy of [false, true]) {
       const buttons = switches(busy);
-      expect(buttons).toHaveLength(2);
+      expect(buttons).toHaveLength(MODULE_KEYS.length);
       for (const button of buttons) expect(/\sdisabled(?:=|\s|>)/.test(button)).toBe(busy);
     }
   });
 
-  test("chat only shows both off and keeps links working", () => {
+  test("chat only shows every switch off and keeps links working", () => {
     const out = card(NO_MODULES, true);
-    expect(out.match(/aria-checked="false"/g)?.length).toBe(2);
+    expect(out.match(/aria-checked="false"/g)?.length).toBe(MODULE_KEYS.length);
     expect(out).toContain('aria-label="Show Orders in the menu"');
     expect(text(out)).toContain("Hidden tools still open from links.");
   });

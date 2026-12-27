@@ -1,11 +1,12 @@
 "use client";
 
 import { useId, useState } from "react";
-import { useSignUp } from "@clerk/nextjs";
+import { useSignIn, useSignUp } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
 import { IconMailFilled, IconUserFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
+import type { AccountForm, InvitedAccount } from "@/lib/invited-account";
 import { ANALYTICS_EVENTS, captureEvent } from "@/lib/posthog";
 import { teamApi } from "@/lib/team-api";
 import { signUpSubtitle } from "@/lib/team-access";
@@ -29,6 +30,7 @@ import { useGoogleEnabled, useNamesEnabled, usePasswordMinLength } from "./auth-
 import { CodeField, IconField, PasswordField } from "./fields";
 import { nameParts } from "./full-name";
 import { rememberReturnTo } from "./return-to";
+import { EMAIL_TAKEN, signUpInvited } from "./sign-up-invited";
 
 type Step = "start" | "verify-email";
 
@@ -42,6 +44,7 @@ type Step = "start" | "verify-email";
 
 export function SignUpPanel({
   invitedEmail,
+  makeAccount,
   onSwitch,
   onCreated,
   onDone,
@@ -49,12 +52,16 @@ export function SignUpPanel({
   /** From a team invite: the one address it works for, so it's filled in and
    *  locked. The page around the form says what it is for. */
   invitedEmail?: string;
+  /** From an invite we emailed: our server makes the account, which saves them
+   *  the 6-digit code. */
+  makeAccount?: (form: AccountForm) => Promise<InvitedAccount>;
   onSwitch: () => void;
   /** The new account's id, right before it is signed in. */
   onCreated?: (userId: string) => void;
   onDone: () => void;
 }) {
   const { signUp } = useSignUp();
+  const { signIn } = useSignIn();
   /* Google only when the Clerk instance has it on (production has it off). */
   const google = useGoogleEnabled();
   const asksName = useNamesEnabled();
@@ -81,6 +88,10 @@ export function SignUpPanel({
       setError(describeError(error));
       return;
     }
+    complete();
+  };
+
+  const complete = () => {
     captureEvent(ANALYTICS_EVENTS.signupCompleted, { method: "email" });
     onDone();
   };
@@ -92,18 +103,31 @@ export function SignUpPanel({
     setBusy(true);
     captureEvent(ANALYTICS_EVENTS.signupStarted, { method: "email" });
 
+    const form = { password, ...nameParts(name) };
+    const result = makeAccount
+      ? await signUpInvited(signIn, { email, form, makeAccount, onCreated })
+      : "needs_code";
+    if (result === "signed_in_elsewhere") {
+      window.location.reload();
+      return;
+    }
+    if (result !== "needs_code") {
+      if (result === "signed_in") complete();
+      else setError(result.problem);
+      setBusy(false);
+      return;
+    }
+
     /* Not signUp.password: that updates an attempt left at the code step, and
        keeps whatever this one doesn't mention, like the last name. */
-    const created = await signUp.create({ emailAddress: email, password, ...nameParts(name) });
+    const created = await signUp.create({ emailAddress: email, ...form });
     if (isSignedInAlready(created.error)) {
       window.location.reload();
       return;
     }
     /* "Try another email" is no help when the email is locked. */
     const refused =
-      invitedEmail && isEmailTaken(created.error)
-        ? "You already have an account with this email. Sign in below to join."
-        : failureOf(created.error);
+      invitedEmail && isEmailTaken(created.error) ? EMAIL_TAKEN : failureOf(created.error);
     if (refused) {
       setError(refused);
       setBusy(false);

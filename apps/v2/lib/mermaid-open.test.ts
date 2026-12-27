@@ -31,6 +31,20 @@ describe("svgForNewTab", () => {
     expect(dark.replace(`background:${DARK_DIAGRAM_BACKGROUND};`, "")).toBe(clean);
   });
 
+  test("a diagram in its own tab has no links", () => {
+    const clean = sanitizeMermaidSvg(
+      '<svg id="d"><a xlink:href="https://shop.example.com/?a=1&amp;b=2" class="box"><text>Shop</text></a><a href="https://shop.example.com/b"><animate attributeName="x" to="1"/></a><use href="#arrow"/></svg>',
+      ["https://ai.fes.directory"],
+    );
+    expect(clean).toContain("shop.example.com");
+    for (const dark of [false, true]) {
+      const svg = svgForNewTab(clean, dark);
+      expect(svg).not.toContain("shop.example.com");
+      expect(svg).toContain('<a class="box"><text>Shop</text></a>');
+      expect(svg).toContain('<use href="#arrow"/>');
+    }
+  });
+
   test("the background is a plain color", () => {
     expect(DARK_DIAGRAM_BACKGROUND).toMatch(/^#[0-9a-f]{6}$/i);
   });

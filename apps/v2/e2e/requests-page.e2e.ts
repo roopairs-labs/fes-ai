@@ -91,3 +91,17 @@ test("a request a teammate changed while the question was open isn't cancelled",
   await expect(detail.getByRole("alert")).toContainText("This request changed to Scheduled while you were editing. Nothing was saved.");
   await expect(history).toHaveText([/^Submitted/, /^Scheduled/]);
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test.describe(`in ${colorScheme} mode`, () => {
+    test.use({ colorScheme });
+
+    // The browser draws the open list itself. It isn't in the page or in a picture of it.
+    test(`the list of statuses is ${colorScheme} too`, async ({ openRequest }) => {
+      const status = (await openRequest()).detail.getByLabel("New status");
+      await expect(status).toBeVisible();
+      const drawn = await status.evaluate((list) => getComputedStyle(list).colorScheme);
+      expect(drawn.includes("dark")).toBe(colorScheme === "dark");
+    });
+  });
+}

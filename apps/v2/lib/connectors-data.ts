@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 
@@ -75,30 +75,38 @@ export function useConnectorActions() {
 }
 
 /** "More apps": debounced search over Composio's whole catalog. Stale
- *  answers are dropped so a slow early query can't overwrite a newer one. */
+ *  answers are dropped so a slow early query can't overwrite a newer one.
+ *  While `searching`, the results are the last query's. */
 export function useCatalogSearch(query: string, enabled: boolean) {
   const search = useAction(api.connectors.overview.searchCatalog);
-  const [results, setResults] = useState<ConnectorCard[] | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const latest = useRef(0);
+  const [answer, setAnswer] = useState<{
+    query: string;
+    results: ConnectorCard[] | null;
+    error: unknown;
+  } | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
-    const request = ++latest.current;
+    let latest = true;
+    const settle = (results: ConnectorCard[] | null, error: unknown) => {
+      if (latest) setAnswer({ query, results, error });
+    };
     const timer = setTimeout(() => {
-      search({ search: query })
-        .then((found) => {
-          if (request !== latest.current) return;
-          setResults(found);
-          setError(null);
-        })
-        .catch((reason: unknown) => {
-          if (request !== latest.current) return;
-          setError(reason);
-        });
+      search({ search: query }).then(
+        (found) => settle(found, null),
+        (reason: unknown) => settle(null, reason),
+      );
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      latest = false;
+      clearTimeout(timer);
+    };
   }, [query, enabled, search]);
 
-  return { results, error };
+  const searching = answer?.query !== query;
+  return {
+    results: answer?.results ?? null,
+    error: searching ? null : answer.error,
+    searching,
+  };
 }
