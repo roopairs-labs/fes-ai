@@ -8,7 +8,7 @@ Paths are under `packages/backend/convex/`.
 
 | Module | Lines no test runs | Branches no test takes |
 |---|---|---|
-| `membership/` | 9 of 523 (was 25) | 26 of 420 (was 70) |
+| `membership/` | 9 of 523 (was 25) | 28 of 420 (was 70) |
 | `procurement.ts`, `procurement/` | 22 of 348 | 67 of 364 |
 | `serviceRequests/` | 1 of 153 | 5 of 158 |
 | `sharing/`, `shareLinks.ts` | 2 of 150 | 14 of 138 |
