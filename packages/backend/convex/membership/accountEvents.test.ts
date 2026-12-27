@@ -219,8 +219,28 @@ describe("when someone deletes their account", () => {
     // Their first change is what gives them a seat.
     expect(await codeOf(invite(t, "ops", "new@fes.test"))).toBe("ok");
     await deleteAccount(t, "ops");
-    expect(await codeOf(invite(t, "ops", "newer@fes.test"))).toBe("FORBIDDEN");
+    expect(await codeOf(invite(t, "ops", "newer@fes.test"))).toBe("NOT_A_MEMBER");
     expect(await t.run(async (ctx) => (await ctx.db.query("memberships").collect()).map((seat) => seat.status))).toEqual(["removed"]);
+  });
+
+  test("one of our own admins is one only while their account exists", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner" });
+    await mirror(t, "pat", { email: "pat@shop.test" });
+    const { requestId } = await as(t, "pat").mutation(api.membership.access.requestAccess, { name: "Pat" });
+    const ops = as(t, "ops");
+    const tried = async () => ({
+      shown: (await ops.query(api.membership.access.me, {})).platformAdmin,
+      requests: await codeOf(ops.query(api.membership.access.listRequests, {})),
+      workspaces: await codeOf(ops.query(api.membership.admin.listWorkspacesPage, { paginationOpts: { numItems: 10, cursor: null } })),
+      queuedWork: await t.query(internal.membership.turnAccess.stillAllowed, { userId: "ops" }),
+    });
+    // Before Clerk has told us anything about them, too.
+    expect(await tried()).toEqual({ shown: true, requests: "ok", workspaces: "ok", queuedWork: true });
+    await deleteAccount(t, "ops");
+    expect(await tried()).toEqual({ shown: false, requests: "FORBIDDEN", workspaces: "FORBIDDEN", queuedWork: false });
+    const placement = { kind: "existing_workspace" as const, workspaceId, role: "admin" as const };
+    expect(await codeOf(ops.mutation(api.membership.access.decideRequest, { requestId, decision: "approve", placement }))).toBe("FORBIDDEN");
   });
 
   test("someone without a seat, or a second message about the same person, changes nothing", async () => {
