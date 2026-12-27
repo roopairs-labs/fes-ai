@@ -73,18 +73,21 @@ function convexAs(userId: string): ConvexHttpClient {
 
 /** Clerk's "user.created" webhook, signed the way Svix signs it. */
 async function announce(person: { id: string; firstName: string; lastName: string; email: string }) {
+  const now = Date.now();
   const body = JSON.stringify({
     type: "user.created",
+    timestamp: now,
     data: {
       id: person.id,
       first_name: person.firstName,
       last_name: person.lastName,
       primary_email_address_id: "email",
       email_addresses: [{ id: "email", email_address: person.email, verification: { status: "verified" } }],
+      updated_at: now,
     },
   });
   const id = `msg_${randomUUID()}`;
-  const timestamp = Math.floor(Date.now() / 1000);
+  const timestamp = Math.floor(now / 1000);
   const secret = Buffer.from(WEBHOOK_SECRET.replace("whsec_", ""), "base64");
   const signature = createHmac("sha256", secret).update(`${id}.${timestamp}.${body}`).digest("base64");
   const response = await fetch(`${CONVEX_SITE_URL}/api/clerk-webhook`, {
