@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { zippopotamGeocoder, zippopotamPlaceGeocoder } from "../src/core/geocode";
+import { parseZippopotamPlace, zippopotamGeocoder, zippopotamPlaceGeocoder } from "../src/core/geocode";
 import { PoliteHttp } from "../src/core/http";
 import { createConnectorClient, InvalidQueryError } from "../src/search";
 
@@ -66,4 +66,17 @@ describe("a city written short", () => {
     expect(await zippopotamPlaceGeocoder(http)("Nowhere", "MO")).toBeNull();
     expect(asked).toHaveLength(3);
   });
+});
+
+test("a city is placed at the ZIP nearest its middle, not at the first one listed", () => {
+  /* The first entry is the live one for New York on 2026-12-27, 17 miles east of Times Square.
+     The others are made up, around Manhattan. */
+  const places = [
+    { "post code": "10000", latitude: "40.7069", longitude: "-73.6731" },
+    { "post code": "10001", latitude: "40.7500", longitude: "-73.9970" },
+    { "post code": "10003", latitude: "40.7320", longitude: "-73.9890" },
+    { "post code": "10016", latitude: "40.7450", longitude: "-73.9780" },
+    { "post code": "10024", latitude: "40.7980", longitude: "-73.9740" },
+  ];
+  expect(parseZippopotamPlace({ places })).toEqual({ zip: "10016", point: { lat: 40.745, lng: -73.978 } });
 });

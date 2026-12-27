@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { GeoPoint } from "../types";
 import type { PoliteHttp } from "./http";
 import { SourceHttpError } from "./errors";
+import { distanceMiles } from "./geo";
 import { parseWith } from "./parse";
 
 export type ZipGeocoder = (zip: string) => Promise<GeoPoint | null>;
@@ -50,13 +51,23 @@ const ZippopotamPlace = z.object({
     .min(1),
 });
 
-/** A city lookup returns every ZIP in the city. The first one stands in for the city. */
+/** A city lookup returns every ZIP in the city. The one nearest their middle stands in for the city. */
 export function parseZippopotamPlace(data: unknown): PlaceZip {
-  const place = parseWith("zippopotam", ZippopotamPlace, data).places[0]!;
-  return {
+  const places = parseWith("zippopotam", ZippopotamPlace, data).places.map((place) => ({
     zip: place["post code"],
     point: { lat: Number(place.latitude), lng: Number(place.longitude) },
+  }));
+  const middle = {
+    lat: median(places.map(({ point }) => point.lat)),
+    lng: median(places.map(({ point }) => point.lng)),
   };
+  return places.reduce((best, place) =>
+    distanceMiles(place.point, middle) < distanceMiles(best.point, middle) ? place : best,
+  );
+}
+
+function median(values: number[]): number {
+  return values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]!;
 }
 
 /** "Fresno, CA" style lookup through the polite client: the city as typed, then spelled out. */
