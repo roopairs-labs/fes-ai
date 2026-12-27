@@ -281,9 +281,9 @@ describe("cache", () => {
     const first = harness({ store });
     const a = await runLocator(TRUE_94122, first.deps);
     expect(a.cached).toBe(false);
-    expect(store.sets.some((k) => k.startsWith("locator:v2:true:94122:"))).toBe(true);
+    expect(store.sets.some((k) => k.startsWith("locator:v3:true:94122:"))).toBe(true);
     expect(store.sets).toContain("geo:zip:94122");
-    expect(store.sets).toContain("conn:v1:cfesa:all");
+    expect(store.sets).toContain("conn:v2:cfesa:all");
 
     const second = harness({ store });
     const b = await runLocator(TRUE_94122, second.deps);
@@ -387,6 +387,28 @@ describe("the tool", () => {
     const text = await call(tool, { ...TRUE_94122 }, "call-2");
     expect(writes[1]).toEqual({ kind: "fes_locator", toolCallId: "call-2", duplicateOf: "call-1" });
     expect(text).toContain("Same lookup as call call-1");
+  });
+
+  test("a card that can't be saved fails its own call only, and the next ask looks again", async () => {
+    const unhandled: unknown[] = [];
+    const note = (error: unknown) => void unhandled.push(error);
+    process.on("unhandledRejection", note);
+    try {
+      let saves = 0;
+      const tool = createLocatorTool({
+        deps: harness().deps,
+        onPhase: async () => {
+          saves += 1;
+          if (saves <= 2) throw new Error("The card wasn't saved."); // The result, then the error in its place.
+        },
+      });
+      await expect(call(tool, TRUE_94122, "call-1")).rejects.toThrow("The card wasn't saved.");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(unhandled).toEqual([]);
+      expect(await call(tool, TRUE_94122, "call-2")).toContain("Listed by True");
+    } finally {
+      process.off("unhandledRejection", note);
+    }
   });
 
   test("a bad input becomes a readable error phase", async () => {
@@ -522,6 +544,21 @@ describe("review findings", () => {
     const times = sentAt.filter((s) => s.host === "www.truemfg.com").map((s) => s.at);
     expect(times.length).toBe(2);
     expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(10_000);
+  });
+
+  test("the next lookup reads no robots.txt again, and keeps to the first one's Crawl-delay", async () => {
+    const store = memoryStore();
+    const routes = [trueRobots("User-agent: *\nCrawl-delay: 10")];
+    await runLocator(TRUE_94122, harness({ store, routes }).deps);
+    const { deps, seen, sentAt } = harness({ store, routes });
+    /* True was asked a moment ago, by the first lookup. */
+    await deps.claimHostSend("www.truemfg.com", 0);
+    const started = deps.now!();
+    const out = await runLocator({ ...TRUE_94122, radiusMiles: 40 }, deps);
+    expect(out.cached).toBe(false);
+    expect(seen.map((r) => r.url.pathname)).not.toContain("/robots.txt");
+    const asked = sentAt.filter((s) => s.host === "www.truemfg.com").map((s) => s.at - started);
+    expect(asked).toEqual([10_000]);
   });
 
   test("a redirect off the source's origin is never followed", async () => {

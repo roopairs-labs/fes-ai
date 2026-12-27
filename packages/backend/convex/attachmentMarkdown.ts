@@ -9,6 +9,7 @@ import {
   type Format,
 } from "@firecrawl/anydoc";
 import { internal } from "./_generated/api";
+import { wholeText } from "./inference/wholeText";
 import { action } from "./membership/guard";
 
 
@@ -93,7 +94,7 @@ function errorCodeOf(error: unknown): ConvertErrorCode | undefined {
 
 function clamp(markdown: string): string {
   if (markdown.length <= MAX_MARKDOWN_CHARS) return markdown;
-  return `${markdown.slice(0, MAX_MARKDOWN_CHARS)}\n\n...[truncated - document was too long to include in full]`;
+  return `${wholeText(markdown.slice(0, MAX_MARKDOWN_CHARS))}\n\n...[truncated - document was too long to include in full]`;
 }
 
 /**

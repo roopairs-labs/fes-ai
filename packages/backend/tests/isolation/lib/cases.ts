@@ -3,10 +3,12 @@ import { ConvexError } from "convex/values";
 
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MutationCtx } from "../../../convex/_generated/server";
+import { isTable, runDueJobs } from "./backend";
 import {
   allRows,
+  erase,
   identityOf,
-  openWorld,
+  namedAtAcme,
   openWorlds,
   platformAdmin,
   type Person,
@@ -39,6 +41,8 @@ type CaseOptions = {
   acmeGets?: (answer: unknown) => boolean;
   /** For calls Acme is refused too: words in the refusal that only Acme's row can explain. */
   acmeIsRefused?: string;
+  /** For internal functions: what the code fills in about its own caller, so nobody can point it at Acme. */
+  ownOnly?: readonly string[];
 };
 
 export type Case<S = any> = CaseOptions & {
@@ -48,8 +52,11 @@ export type Case<S = any> = CaseOptions & {
   args: (side: S) => Args;
 };
 
+/** A function's arguments as a case writes them: a list in a literal is read-only. */
+type Written<T> = T extends string ? T : T extends (infer Item)[] ? readonly Written<Item>[] : { [Key in keyof T]: Written<T[Key]> };
+
 type On<S> = {
-  [K in Kind]: <A extends Args, const Sent extends A>(
+  [K in Kind]: <A extends Args, const Sent extends Written<A>>(
     fn: FunctionReference<K, Visibility, A, any>,
     args: (side: S) => Sent,
     options?: CaseOptions,
@@ -87,13 +94,24 @@ export function defineArea<Seeded extends object>(spec: {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+type Crossing = { args: Args; crossed: string[] };
+
 /** Every mix of the two argument objects: all of mine, their order in my workspace, my order in theirs, and so on. */
-function crossings(own: Args, theirs: Args): { args: Args; crossed: string[] }[] {
+function crossings(own: Args, theirs: Args): Crossing[] {
   const differing = Object.keys(own).filter((key) => !same(own[key], theirs[key]));
-  return Array.from({ length: 2 ** differing.length }, (_, mix) => {
-    const crossed = differing.filter((_, bit) => (mix >> bit) & 1);
-    return { args: { ...own, ...Object.fromEntries(crossed.map((key) => [key, theirs[key]])) }, crossed };
-  });
+  return differing.reduce<Crossing[]>(
+    (mixes, key) => {
+      const [mine, other] = [own[key], theirs[key]];
+      const swaps = [{ value: other, crossed: key }];
+      // A check of the first in a list says nothing about the rest.
+      if (Array.isArray(mine) && Array.isArray(other)) swaps.push({ value: [...mine, ...other], crossed: `${key} after their own` });
+      return mixes.flatMap((mix) => [
+        mix,
+        ...swaps.map(({ value, crossed }) => ({ args: { ...mix.args, [key]: value }, crossed: [...mix.crossed, crossed] })),
+      ]);
+    },
+    [{ args: own, crossed: [] }],
+  );
 }
 
 // --- Making a call and seeing what it did ------------------------------------
@@ -119,32 +137,47 @@ async function call({ t, baseline }: World, caller: Person, { fn, kind }: Case, 
   }
   if (kind === "query") return { reply: { answer }, changes: [] };
   // Jobs the call started are part of what it did.
-  await t.finishAllScheduledFunctions(() => {});
+  await runDueJobs(t);
   return { reply: { answer }, changes: changesBetween(baseline, await allRows(t)) };
 }
 
-/** Puts the rows back as they were. False when only a new world can, because a job was saved or a row is gone. */
-async function undo({ t }: World, changes: Change[]): Promise<boolean> {
-  if (changes.length === 0) return true;
-  if (changes.some(({ after }) => !after || after.table === "_scheduled_functions")) return false;
+const isJob = ({ table }: Row) => table === "_scheduled_functions";
+
+/** Puts the rows back as they were. Jobs stay, called off if they were for later. False when a row is gone, which only a new world can undo. */
+async function undo({ t, baseline }: World, changes: Change[]): Promise<boolean> {
+  if (changes.some(({ before, after }) => !after || (before && !isTable(before.table)))) return false;
+  const added = changes.flatMap(({ before, after }) => (before ? [] : [after!]));
+  await erase(t, added.filter((row) => !isJob(row)));
   await t.run(async (ctx) => {
-    for (const { id, before } of changes) {
-      const row = id as Id<"workspaces">;
-      if (!before) await ctx.db.delete(row);
-      else {
-        const { table: _, ...fields } = before;
-        await ctx.db.replace(row, fields as never);
-      }
+    for (const job of added.filter(isJob)) {
+      const waiting = (job.state as { kind: string }).kind === "pending";
+      if (waiting) await ctx.scheduler.cancel(job._id as Id<"_scheduled_functions">);
+      baseline.set(job._id, waiting ? { ...job, state: { kind: "canceled" } } : job);
+    }
+    for (const { before } of changes) {
+      if (!before) continue;
+      const { table: _, ...fields } = before;
+      await ctx.db.replace(before._id as Id<"workspaces">, fields as never);
     }
   });
   return true;
 }
 
-/** True when a value holds the id of an Acme row or person, other than ids the caller sent. */
-function namesAcme({ acme, acmeIds }: World, value: unknown, sent: Args = {}): boolean {
-  const { owner, admin, member } = acme.side;
-  const [text, given] = [JSON.stringify(value ?? null), JSON.stringify(sent)];
-  return [...acmeIds, owner.userId, admin.userId, member.userId].some((id) => text.includes(id) && !given.includes(id));
+/** convex-test's ids: a number, then the table, 32 characters in all. */
+const ID = /\b(?=\w{32}\b)\d+([a-z_]\w*)\b/gi;
+
+/** What a call did, as text. New rows go by their table, since a number says only how many calls came before. */
+function describe({ baseline, acmeIds }: World, { reply, changes }: Effect): string {
+  const text = (value: unknown) =>
+    JSON.stringify(value).replace(ID, (id, table) => (baseline.has(id) || acmeIds.has(id) ? id : `new ${table}`));
+  const rows = changes.map(({ before, after }) => text({ before, after: before ? after : { ...after, _creationTime: "now" } }));
+  return `${text(reply)}, changes: [${rows.sort().join(", ")}]`;
+}
+
+/** True when a value names a row or person at Acme that was not `known` before. */
+function namesAcme(world: World, value: unknown, known?: unknown): boolean {
+  const before = namedAtAcme(world, known);
+  return namedAtAcme(world, value).some((id) => !before.includes(id));
 }
 
 /** A person holds one seat. A second one could pull somebody out of Acme. */
@@ -176,15 +209,33 @@ async function secondPage(world: World, test: Case, args: Args): Promise<Args> {
   return { paginationOpts: { numItems: 10, cursor: first.continueCursor } };
 }
 
+type Worlds = Awaited<ReturnType<typeof openWorlds>>;
+
+/** Opening a world takes longer than using it, so each pair serves call after call for as long as undo() can put it back. */
+const opened = new WeakMap<Setup, Map<Person | undefined, Worlds>>();
+
+async function worldsFor(setup: Setup, leaver?: Person): Promise<Worlds> {
+  const kept = opened.get(setup) ?? new Map<Person | undefined, Worlds>();
+  const worlds = kept.get(leaver) ?? (await openWorlds(setup, leaver));
+  opened.set(setup, kept.set(leaver, worlds));
+  return worlds;
+}
+
+const discard = (setup: Setup, leaver?: Person) => opened.get(setup)!.delete(leaver);
+
 /** Makes the call from outside Acme in every way and returns what went wrong. */
 export async function intrusions(setup: Setup, area: Area, test: Case): Promise<string[]> {
   const problems: string[] = [];
-  let { world, withoutAcme } = await openWorlds(setup);
-  const laterPage = await secondPage(world, test, insiderArgs(setup, area, test, world));
-  for (const { who, caller, own, target } of world.intruders) {
+  const { world: first } = await worldsFor(setup);
+  const laterPage = await secondPage(first, test, insiderArgs(setup, area, test, first));
+  for (const { who, caller, leftAcme, own, target } of first.intruders) {
     if (test.platformAdminMay && caller === platformAdmin) continue;
-    const mixes = crossings(argsFrom(setup, area, test, own), { ...argsFrom(setup, area, test, target), ...laterPage });
-    for (const { args, crossed } of mixes) {
+    const leaver = leftAcme ? caller : undefined;
+    const mine = argsFrom(setup, area, test, own);
+    const theirs = { ...argsFrom(setup, area, test, target), ...laterPage };
+    for (const name of test.ownOnly ?? []) theirs[name] = mine[name];
+    for (const { args, crossed } of crossings(mine, theirs)) {
+      const { world, withoutAcme } = await worldsFor(setup, leaver);
       const seen = await call(world, caller, test, args);
       const alone = await call(withoutAcme, caller, test, args);
       const attempt = crossed.length > 0 ? `${who}, with Acme's ${crossed.join(" and ")}` : who;
@@ -193,16 +244,16 @@ export async function intrusions(setup: Setup, area: Area, test: Case): Promise<
       if (acmeRows.length > 0) problems.push(`${attempt}: changed Acme's rows ${JSON.stringify(acmeRows)}`);
 
       const otherRows = seen.changes.filter(({ id }) => !world.acmeIds.has(id));
-      if (otherRows.some(({ after }) => namesAcme(world, after))) {
+      if (otherRows.some(({ before, after }) => namesAcme(world, after, before))) {
         problems.push(`${attempt}: saved a row that points at Acme ${JSON.stringify(otherRows)}`);
       }
       if (seatedTwice(world, seen.changes)) problems.push(`${attempt}: gave someone a second seat`);
-      const [withAcme, without] = [{ ...seen, changes: otherRows }, alone].map((effect) => JSON.stringify(effect));
+      const [withAcme, without] = [describe(world, { ...seen, changes: otherRows }), describe(withoutAcme, alone)];
       if (withAcme !== without) {
         problems.push(`${attempt}: can tell Acme exists. With Acme: ${withAcme} Without: ${without}`);
       }
-      const undone = withAcme === without && (await undo(world, seen.changes)) && (await undo(withoutAcme, alone.changes));
-      if (!undone) ({ world, withoutAcme } = await openWorlds(setup));
+      const undone = (await undo(world, seen.changes)) && (await undo(withoutAcme, alone.changes));
+      if (!undone) discard(setup, leaver);
     }
   }
   return problems;
@@ -214,9 +265,10 @@ export async function intrusions(setup: Setup, area: Area, test: Case): Promise<
  * some other reason and proves nothing. Returns what is missing, or null.
  */
 export async function controlProblem(setup: Setup, area: Area, test: Case): Promise<string | null> {
-  const world = await openWorld(setup);
+  const { world } = await worldsFor(setup);
   const args = insiderArgs(setup, area, test, world);
   const { reply, changes } = await call(world, insider(world, test), test, args);
+  if (!(await undo(world, changes))) discard(setup);
   if ("refused" in reply) {
     const refusal = JSON.stringify(reply.refused);
     return test.acmeIsRefused && refusal.includes(test.acmeIsRefused) ? null : `refused at Acme: ${refusal}`;
