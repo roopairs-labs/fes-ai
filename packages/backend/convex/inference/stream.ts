@@ -888,15 +888,6 @@ export async function runAssistantTurn(
       // call and end after it (inference/fireGuard.ts).
       const replyGuard = createFireGuard(requestInfo.said);
       const thoughtGuard = createFireGuard(requestInfo.said, { silent: true });
-      const appendVisibleText = async (delta: string) => {
-        if (!delta) return;
-        if (!firstTextDeltaSeen) {
-          firstTextDeltaSeen = true;
-          timings.mark("firstTextDelta");
-        }
-        await endReasoning();
-        await showText(replyGuard.push(plainDashes(delta)));
-      };
       const showText = async (visible: string) => {
         if (!visible) return;
         if (text.length === 0) {
@@ -910,6 +901,15 @@ export async function runAssistantTurn(
       };
       /** Shows what the guard still holds, when no more text comes for now. */
       const showWaitingText = () => showText(replyGuard.end());
+      const appendVisibleText = async (delta: string) => {
+        if (!delta) return;
+        if (!firstTextDeltaSeen) {
+          firstTextDeltaSeen = true;
+          timings.mark("firstTextDelta");
+        }
+        await endReasoning();
+        await showText(replyGuard.push(plainDashes(delta)));
+      };
 
       // Reasoning is streamed as its own block (before/between text). We open a
       // pending "thought" phase when reasoning starts, accumulate the raw text,
@@ -3013,6 +3013,8 @@ export async function runAssistantTurn(
               maxSteps: TOOL_MAX_STEPS,
             });
             toolCallCount = decision.totalToolCalls;
+            // Once a question form is up, the turn must end so the user can
+            // answer it — cut tools and have the model sign off in a line.
             // Same for an approval card: the user has to answer it first.
             if (approvalRequested) {
               return {
@@ -3022,9 +3024,8 @@ export async function runAssistantTurn(
                 system: `${systemPrompt}\n\n${APPROVAL_WRAPUP_INSTRUCTION}`,
               };
             }
-            // Once a question form is up, the turn must end so the user can
-            // answer it — cut tools and have the model sign off in a line. A
-            // form that wasn't shown leaves the turn going, to ask in text.
+            // Only a form that is really up: after one that couldn't be shown
+            // the model asks in text.
             if (askedUserQuestion) {
               return {
                 ...replay,

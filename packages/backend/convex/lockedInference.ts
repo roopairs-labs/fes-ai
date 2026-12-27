@@ -611,7 +611,8 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       const said = messages.flatMap(({ role, content }) => (role === "user" ? [content] : []));
       const replyGuard = createFireGuard(said);
       const thoughtGuard = createFireGuard(said, { silent: true });
-      const emitText = async (t: "delta" | "reasoning", v: string) => {
+      /** Sends what a guard still holds, when no more of that text comes for now. */
+      const emitWaiting = async (t: "delta" | "reasoning", v: string) => {
         if (v) await emit({ t, v });
       };
       for await (const part of result.fullStream) {
@@ -629,14 +630,16 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
             if (!(await access.allowed())) throw new AccessEndedError();
             break;
           case "reasoning-delta":
-            if (thinking) await emitText("reasoning", thoughtGuard.push(part.text));
+            // Goes out even when the guard holds it all back: the tab gives up
+            // on a turn it hasn't heard from in a while.
+            if (thinking) await emit({ t: "reasoning", v: thoughtGuard.push(part.text) });
             break;
           case "reasoning-end":
-            await emitText("reasoning", thoughtGuard.end());
+            await emitWaiting("reasoning", thoughtGuard.end());
             break;
           case "text-delta":
             produced = true;
-            await emitText("delta", replyGuard.push(plainDashes(part.text)));
+            await emit({ t: "delta", v: replyGuard.push(plainDashes(part.text)) });
             break;
           case "error":
             throw providerStreamError(part.error);
@@ -646,9 +649,8 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       }
 
       if (accessEnded || access.denied) throw new AccessEndedError();
-      // Whatever the guards still hold, now that no more text comes.
-      await emitText("reasoning", thoughtGuard.end());
-      await emitText("delta", replyGuard.end());
+      await emitWaiting("reasoning", thoughtGuard.end());
+      await emitWaiting("delta", replyGuard.end());
       log("stream_finished", {
         produced,
         durationMs: Date.now() - startedAt,
