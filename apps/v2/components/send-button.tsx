@@ -83,6 +83,10 @@ export function SendButton({
   const pressVoice = () => {
     if (voiceGuard.allowsVoice()) onVoice?.();
   };
+  /* An icon that comes back is a new one. Motion 12 can bring the old one
+     back invisible when it returns before it has left the page. */
+  const [face, setFace] = useState({ state, turn: 0 });
+  if (face.state !== state) setFace({ state, turn: face.turn + 1 });
   return (
     <SquishButton
       aria-label={LABELS[state]}
@@ -109,7 +113,7 @@ export function SendButton({
     >
       <AnimatePresence initial={false}>
         <motion.span
-          key={state}
+          key={face.turn}
           {...ICON_POP}
           transformTemplate={pinRasterPath}
           className="absolute inset-0 flex items-center justify-center"
