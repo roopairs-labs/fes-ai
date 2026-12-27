@@ -43,14 +43,19 @@ export function Spinner({ size = 16 }: { size?: number }) {
 export function StepTitle({
   title,
   subtitle,
+  subtitleId,
 }: {
   title: string;
   subtitle: string;
+  /** For the field this line explains to point at. */
+  subtitleId?: string;
 }) {
   return (
     <div className="mb-4 flex flex-col items-center gap-1 text-center">
       <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-      <p className="text-sm text-balance text-muted-foreground">{subtitle}</p>
+      <p id={subtitleId} className="text-sm text-balance text-muted-foreground">
+        {subtitle}
+      </p>
     </div>
   );
 }
@@ -89,6 +94,9 @@ export function SubtleAction({
   );
 }
 
+/* Shut with aria-disabled, not disabled: a disabled button drops the focus of
+   whoever just pressed it, and they land back at the top of the page when the
+   attempt fails. Every form here ignores a second submit while it's busy. */
 export function SubmitButton({
   busy,
   held,
@@ -104,11 +112,14 @@ export function SubmitButton({
   return (
     <SquishButton
       type="submit"
-      disabled={busy || held}
-      className="mt-1 h-10 w-full justify-center disabled:cursor-not-allowed disabled:opacity-70"
+      aria-disabled={busy || held}
+      className="mt-1 h-10 w-full justify-center aria-disabled:cursor-not-allowed aria-disabled:opacity-70"
     >
       {busy ? (
-        <Spinner />
+        <>
+          <Spinner />
+          <span className="sr-only">{children}</span>
+        </>
       ) : (
         <>
           <span>{children}</span>
@@ -192,24 +203,32 @@ export function Divider() {
   );
 }
 
+/* The alert region is always there and only its contents come and go: a screen
+   reader announces a change to a region it already knows. Out of the flow
+   while empty, so it doesn't add a gap to the form. */
 export function ErrorNote({ message }: { message: string | null }) {
   return (
-    <AnimatePresence initial={false}>
-      {message && (
-        <motion.div
-          initial={{ opacity: 0, y: -4, height: 0 }}
-          animate={{ opacity: 1, y: 0, height: "auto" }}
-          exit={{ opacity: 0, y: -4, height: 0 }}
-          transition={{ duration: 0.16 }}
-          className="overflow-hidden"
-        >
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 px-2.5 py-2 text-xs text-destructive ring-1 ring-destructive/20 dark:bg-destructive/15">
-            <IconAlertCircleFilled size={13} className="mt-px shrink-0" />
-            <span className="leading-snug">{message}</span>
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <div role="alert" className="empty:absolute">
+      <AnimatePresence initial={false}>
+        {message && (
+          <motion.div
+            initial={{ opacity: 0, y: -4, height: 0 }}
+            animate={{ opacity: 1, y: 0, height: "auto" }}
+            exit={{ opacity: 0, y: -4, height: 0 }}
+            transition={{ duration: 0.16 }}
+            className="overflow-hidden"
+          >
+            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 px-2.5 py-2 text-xs ring-1 ring-destructive/20 dark:bg-destructive/15">
+              <IconAlertCircleFilled
+                size={13}
+                className="mt-px shrink-0 text-destructive"
+              />
+              <span className="leading-snug">{message}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 
