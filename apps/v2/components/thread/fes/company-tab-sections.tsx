@@ -18,13 +18,13 @@ import {
   telHref,
   uniqueSources,
 } from "./fes-format";
-import { GREEN_TEXT, SectionHead, WELL } from "./fes-ui";
+import { GREEN_TEXT, SectionHead, TAP_AREA, WELL } from "./fes-ui";
 
 const PREVIEW = 4;
 
 function MoreLink({ to, label, onNavigate }: { to: CompanyTabId; label: string; onNavigate: CompanyTabProps["onNavigate"] }) {
   return (
-    <button type="button" onClick={() => onNavigate(to)} className={cn("mt-2 text-[12.5px]/4", GREEN_TEXT)}>
+    <button type="button" onClick={() => onNavigate(to)} className={cn(TAP_AREA, "mt-2 text-[12.5px]/4 coarse:before:-top-2", GREEN_TEXT)}>
       {label} →
     </button>
   );
