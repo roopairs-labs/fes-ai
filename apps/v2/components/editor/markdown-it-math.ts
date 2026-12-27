@@ -49,7 +49,16 @@ function mathInline(state: any, silent: boolean): boolean {
   return true;
 }
 
-/** A `$$…$$` block that owns its line(s) → a `block-math` placeholder div. */
+/** Whether a line has a `$$` besides one that ends it. */
+function hasEarlierDollars(line: string): boolean {
+  return line.trim().replace(/\$\$$/, "").includes("$$");
+}
+
+/**
+ * A `$$…$$` block that owns its line(s) → a `block-math` placeholder div. It
+ * opens a line, and the next `$$` closes it at the end of that line or a later
+ * one. Any other `$$` is left in the text for {@link mathInline}.
+ */
 function mathBlock(
   state: any,
   startLine: number,
@@ -60,9 +69,13 @@ function mathBlock(
   let max = state.eMarks[startLine];
   if (pos + 2 > max) return false;
   if (state.src.slice(pos, pos + 2) !== "$$") return false;
+  const startsListItem = Boolean(state.src.slice(state.bMarks[startLine], pos).trim());
   pos += 2;
 
   let firstLine = state.src.slice(pos, max);
+  if (hasEarlierDollars(firstLine)) return false;
+  // Shift+Enter saves as a `\` at the end of the line, and the paragraph goes on.
+  if (startLine > 0 && firstLine.trim() && state.src[state.eMarks[startLine - 1] - 1] === "\\") return false;
   if (silent) return true;
 
   let found = false;
@@ -73,6 +86,7 @@ function mathBlock(
 
   let nextLine = startLine;
   let lastLine = "";
+  let hasEmptyLine = false;
   while (!found) {
     nextLine += 1;
     if (nextLine >= endLine) break;
@@ -80,6 +94,8 @@ function mathBlock(
     max = state.eMarks[nextLine];
     if (pos < max && state.tShift[nextLine] < state.blkIndent) break;
     const lineText = state.src.slice(pos, max).trim();
+    if (hasEarlierDollars(lineText)) break;
+    if (!lineText) hasEmptyLine = true;
     if (lineText.endsWith("$$")) {
       const lastPos = state.src.slice(0, max).lastIndexOf("$$");
       lastLine = state.src.slice(pos, lastPos);
@@ -92,13 +108,24 @@ function mathBlock(
   // in, snapping to a rendered formula only once the closing `$$` lands.
   if (!found) return false;
 
-  state.line = nextLine + 1;
-  const token = state.push("math_block", "math", 0);
-  token.block = true;
-  token.content =
+  const content =
     (firstLine.trim() ? `${firstLine}\n` : "") +
     state.getLines(startLine + 1, nextLine, state.tShift[startLine], true) +
     (lastLine.trim() ? lastLine : "");
+  if (!content.trim()) return false; // empty `$$$$`
+
+  // A list item has to begin with a paragraph: a block would drop out of the
+  // list. An indent below zero makes these lines carry the paragraph on,
+  // whatever they start with. Only an empty line would still end it.
+  if (startsListItem && !hasEmptyLine) {
+    state.sCount.fill(-1, startLine + 1, nextLine + 1);
+    return false;
+  }
+
+  state.line = nextLine + 1;
+  const token = state.push("math_block", "math", 0);
+  token.block = true;
+  token.content = content;
   token.map = [startLine, state.line];
   token.markup = "$$";
   return true;

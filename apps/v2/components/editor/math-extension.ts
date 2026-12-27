@@ -63,7 +63,8 @@ export const InlineMath = Node.create({
     return {
       markdown: {
         serialize(state: any, node: any) {
-          state.write(`$$${node.attrs.latex}$$`);
+          // Unlike `write`, this indents every line to fit the list it's in.
+          state.text(`$$${node.attrs.latex}$$`, false);
         },
         parse: {
           setup(markdownit: any) {
