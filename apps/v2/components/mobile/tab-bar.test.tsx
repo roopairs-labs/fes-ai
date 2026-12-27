@@ -28,7 +28,7 @@ async function standIn(path: string, stubs: Record<string, (...args: never[]) =>
 const words = (node: ReactNode) => renderToStaticMarkup(<>{node}</>).replace(/<[^>]+>/g, "").trim();
 const inline = ({ children }: { children?: ReactNode }) => <>{children}</>;
 await standIn("@/lib/view", { useView: () => view });
-await standIn("@/lib/module-preferences-data", { useNavModules: () => ({ orders: true, requests: true, team: true }) });
+await standIn("@/lib/module-preferences-data", { useNavModules: () => ({ agents: true, orders: true, requests: true, team: true }) });
 await standIn("@/lib/integrations-data", { useExpiredIntegrations: () => [] });
 await standIn("@/lib/incognito", { useIncognitoState: () => ({ enabled: false }) });
 await standIn("@/components/ui/dropdown-menu", {
