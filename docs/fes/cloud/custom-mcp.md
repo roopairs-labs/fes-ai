@@ -16,7 +16,9 @@ Add, Edit and Test share these checks. The form shows the reason, and nothing is
 | `Host` and `Content-Length` | The request sets both itself |
 | The same header twice, a value without a name, or a new header without a value | It isn't clear what to send |
 
-A URL that stays the same is not checked again, so a stricter check never blocks a rename.
+Add and Edit also refuse a name that another of the person's servers or apps has, in any capitals. A chat asks for a server by name, and of two with one name it uses the older, unless that one is paused or can't be used.
+
+A URL or a name that stays the same is not checked again, so a stricter check never blocks another edit. Two servers that already share a name can still be edited, paused and resumed.
 
 ## Saved header values and sign-ins
 

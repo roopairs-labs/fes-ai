@@ -2,6 +2,7 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, isValidElement, type ComponentProps, type ReactNode } from "react";
+import { ConvexError } from "convex/values";
 
 import { mountInTest } from "@/components/team/mount-in-test";
 import type { McpServer } from "@/lib/mcp-servers";
@@ -12,8 +13,9 @@ import type { McpServer } from "@/lib/mcp-servers";
 
 let active = false;
 let servers: McpServer[] = [];
-/** What the card asked our server to do. */
+/** What the card asked our server to do, and why it refused, if it did. */
 let asked: [string, unknown][] = [];
+let refusal: string | null = null;
 /** The inputs on the page by placeholder, and its buttons by name. */
 let inputs = new Map<string, ComponentProps<"input">>();
 let buttons = new Map<string, () => void>();
@@ -21,6 +23,7 @@ let buttons = new Map<string, () => void>();
 const bindings = { ...(await import("@/lib/mcp-servers")) };
 const ask = (name: string) => async (args: unknown) => {
   asked.push([name, args]);
+  if (refusal) throw new ConvexError(refusal);
   return { ok: true, toolCount: 1, tools: [{ name: "find_assets" }] };
 };
 mock.module("@/lib/mcp-servers", () => ({
@@ -117,6 +120,7 @@ afterAll(() => {
 });
 beforeEach(() => {
   asked = [];
+  refusal = null;
   inputs = new Map();
   buttons = new Map();
 });
@@ -188,5 +192,22 @@ test("another server that's removed doesn't change an open form", async () => {
   expect(asked).toEqual([
     ["updateServer", { id: "Tracker", name: "Tracker", url: NEW_URL, headers: [{ key: "X-Key", value: undefined }] }],
   ]);
+  await page.unmount();
+});
+
+test("why a save was refused stays until something is changed, the name included", async () => {
+  const page = await open(["Boiler", "Tracker"]);
+  await page.press("Edit Boiler");
+  await page.type("Linear", "Tracker");
+  refusal = "You already have a server called Tracker.";
+  await page.press("Save");
+  expect(page.text()).toContain(refusal);
+  await page.type("Linear", "Tracker 2");
+  expect(page.text()).not.toContain(refusal);
+
+  refusal = null;
+  await page.press("Test connection");
+  await page.type("Linear", "Tracker 3");
+  expect(page.text()).toContain("Connected · 1 tool");
   await page.unmount();
 });

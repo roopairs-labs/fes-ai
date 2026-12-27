@@ -182,7 +182,11 @@ export function McpServerForm({
         <FieldLabel>Name</FieldLabel>
         <Input
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+            // A name can be why a save was refused. It never changes a test.
+            if (result?.ok === false) clearResult();
+          }}
           placeholder="Linear"
           maxLength={60}
         />
