@@ -45,6 +45,11 @@ import {
   runAssistantTurn as runAssistantTurnHandler,
   streamAssistantOptionsResponse,
 } from "./inference/stream";
+import {
+  attemptStreamId,
+  isCurrentAttempt,
+  isOpenAttempt,
+} from "./inference/replyAttempt";
 import { settleFailedTurn } from "./inference/settleFailedTurn";
 import { accessGateFor, createAccessGate } from "./membership/accessGate";
 import { regenerateThreadTitleFromThread } from "./inference/titleRegen";
@@ -567,6 +572,7 @@ export const getRequestForStream = internalQuery({
     return {
       assistantId: assistant._id,
       streamId,
+      status: assistant.status,
       threadId: assistant.threadId,
       model: assistant.model ?? "Auto",
       thinking: assistant.thinking ?? false,
@@ -607,20 +613,29 @@ export const getRequestForStream = internalQuery({
 export const getAssistantStatus = internalQuery({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
   },
-  handler: async (ctx, { assistantId }) => {
+  handler: async (ctx, { assistantId, streamId }) => {
     const message = await ctx.db.get(assistantId);
+    // Whatever ended the reply, to its turn that reads as stopped.
+    if (message && !isOpenAttempt(message, streamId)) return "stopped";
     return message?.status ?? null;
   },
 });
 
+/** Moves a running reply to its next status. False, with nothing written, when
+ *  Stop or Try again got there first. */
 export const setAssistantStatus = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     status: messageStatusValidator,
     content: v.optional(v.string()),
   },
-  handler: async (ctx, { assistantId, status, content }) => {
+  returns: v.boolean(),
+  handler: async (ctx, { assistantId, streamId, status, content }) => {
+    const reply = await ctx.db.get(assistantId);
+    if (reply && !isOpenAttempt(reply, streamId)) return false;
     const patch: Record<string, unknown> = {
       status,
       updatedAt: Date.now(),
@@ -643,6 +658,7 @@ export const setAssistantStatus = internalMutation({
       const assistant = await ctx.db.get(assistantId);
       if (assistant) await drainQueuedMessages(ctx, assistant.threadId);
     }
+    return true;
   },
 });
 
@@ -652,16 +668,18 @@ const MAX_PHASE_KEYS = 200;
 export const addAssistantPhase = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     phase: phaseValidator,
     /** The caller's retry key (e.g. the tool call id). A second call with
      *  the same key is a no-op, so a retried call can't duplicate a phase. */
     idempotencyKey: v.optional(v.string()),
   },
-  handler: async (ctx, { assistantId, phase, idempotencyKey }) => {
+  handler: async (ctx, { assistantId, streamId, phase, idempotencyKey }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isOpenAttempt(assistant, streamId)) return;
     const keys = assistant.phaseKeys ?? [];
     if (idempotencyKey && keys.includes(idempotencyKey)) return;
 
@@ -682,14 +700,15 @@ export const addAssistantPhase = internalMutation({
 export const attachGeneratedImage = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     attachment: attachmentValidator,
   },
-  handler: async (ctx, { assistantId, attachment }) => {
+  handler: async (ctx, { assistantId, streamId, attachment }) => {
     const assistant = await ctx.db.get(assistantId);
-    // The reply was deleted or retried while the picture was painting. Its
-    // file was stored with a pending row (storeGeneratedImage), so leaving it
-    // unattached lets the orphan sweep delete it.
-    if (!assistant) return;
+    // The reply was deleted, stopped or retried while the picture was painting.
+    // Its file was stored with a pending row (storeGeneratedImage), so leaving
+    // it unattached lets the orphan sweep delete it.
+    if (!assistant || !isOpenAttempt(assistant, streamId)) return;
 
     // The picture belongs to the chat's owner from the moment it is
     // published, so no one else can ever claim its storage id. Kept from
@@ -721,13 +740,14 @@ async function generatedImageOwner(ctx: MutationCtx, assistant: Doc<"messages">)
 export const storeGeneratedImage = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     bytes: v.bytes(),
     contentType: v.string(),
   },
   returns: v.union(v.id("_storage"), v.null()),
-  handler: async (ctx, { assistantId, bytes, contentType }) => {
+  handler: async (ctx, { assistantId, streamId, bytes, contentType }) => {
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant) return null;
+    if (!assistant || !isOpenAttempt(assistant, streamId)) return null;
     const file = new Blob([bytes], contentType ? { type: contentType } : {});
     return await storeServerFile(ctx, await generatedImageOwner(ctx, assistant), file);
   },
@@ -737,11 +757,11 @@ export const storeGeneratedImage = internalMutation({
 // writes its pending row right after. When the reply is already gone the
 // file is deleted at once (its id was never published) and null comes back.
 export const adoptGeneratedImage = internalMutation({
-  args: { assistantId: v.id("messages"), storageId: v.id("_storage") },
+  args: { assistantId: v.id("messages"), streamId: attemptStreamId, storageId: v.id("_storage") },
   returns: v.union(v.id("_storage"), v.null()),
-  handler: async (ctx, { assistantId, storageId }) => {
+  handler: async (ctx, { assistantId, streamId, storageId }) => {
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant) {
+    if (!assistant || !isOpenAttempt(assistant, streamId)) {
       if (await ctx.db.system.get(storageId)) await ctx.storage.delete(storageId);
       return null;
     }
@@ -761,6 +781,7 @@ export const adoptGeneratedImage = internalMutation({
 export const setAssistantStats = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     outputTokens: v.optional(v.number()),
     durationMs: v.optional(v.number()),
     // Full token accounting for the usage tab; same best-effort contract.
@@ -774,6 +795,7 @@ export const setAssistantStats = internalMutation({
     ctx,
     {
       assistantId,
+      streamId,
       outputTokens,
       durationMs,
       inputTokens,
@@ -783,6 +805,8 @@ export const setAssistantStats = internalMutation({
       promptContentTokens,
     },
   ) => {
+    const reply = await ctx.db.get(assistantId);
+    if (reply && !isCurrentAttempt(reply, streamId)) return;
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
     if (typeof outputTokens === "number") patch.outputTokens = outputTokens;
     if (typeof durationMs === "number") patch.durationMs = durationMs;
@@ -801,14 +825,16 @@ export const setAssistantStats = internalMutation({
 export const finalizeLastPendingSearch = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     sources: v.number(),
     items: v.optional(v.array(searchSourceValidator)),
   },
-  handler: async (ctx, { assistantId, sources, items }) => {
+  handler: async (ctx, { assistantId, streamId, sources, items }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     for (let i = phases.length - 1; i >= 0; i -= 1) {
@@ -836,14 +862,16 @@ export const finalizeLastPendingSearch = internalMutation({
 export const finalizeLastPendingFetch = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     sources: v.number(),
     items: v.optional(v.array(searchSourceValidator)),
   },
-  handler: async (ctx, { assistantId, sources, items }) => {
+  handler: async (ctx, { assistantId, streamId, sources, items }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     for (let i = phases.length - 1; i >= 0; i -= 1) {
@@ -870,6 +898,7 @@ export const finalizeLastPendingFetch = internalMutation({
 export const finalizeLastPendingWeather = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     place: v.optional(v.string()),
     approximate: v.optional(v.boolean()),
     latitude: v.optional(v.number()),
@@ -890,11 +919,12 @@ export const finalizeLastPendingWeather = internalMutation({
     // Used only when no pending phase exists to inherit a position from.
     contentOffset: v.optional(v.number()),
   },
-  handler: async (ctx, { assistantId, contentOffset, ...weather }) => {
+  handler: async (ctx, { assistantId, streamId, contentOffset, ...weather }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     const buildPhase = (offset: number | undefined) => {
@@ -929,10 +959,11 @@ export const finalizeLastPendingWeather = internalMutation({
 export const dropLastPendingWeather = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
   },
-  handler: async (ctx, { assistantId }) => {
+  handler: async (ctx, { assistantId, streamId }) => {
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant?.phases) return;
+    if (!assistant?.phases || !isCurrentAttempt(assistant, streamId)) return;
 
     const phases = [...assistant.phases];
     for (let i = phases.length - 1; i >= 0; i -= 1) {
@@ -953,15 +984,17 @@ export const dropLastPendingWeather = internalMutation({
 export const finalizeLastPendingChart = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     chart: chartSpecValidator,
     // Used only when no pending phase exists to inherit a position from.
     contentOffset: v.optional(v.number()),
   },
-  handler: async (ctx, { assistantId, chart, contentOffset }) => {
+  handler: async (ctx, { assistantId, streamId, chart, contentOffset }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     for (let i = phases.length - 1; i >= 0; i -= 1) {
@@ -993,10 +1026,10 @@ export const finalizeLastPendingChart = internalMutation({
 // spinning for the rest of the turn (the turn-end sweep would get it, but
 // that can be many seconds of a chart that never arrives).
 export const dropLastPendingChart = internalMutation({
-  args: { assistantId: v.id("messages") },
-  handler: async (ctx, { assistantId }) => {
+  args: { assistantId: v.id("messages"), streamId: attemptStreamId },
+  handler: async (ctx, { assistantId, streamId }) => {
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant?.phases) return;
+    if (!assistant?.phases || !isCurrentAttempt(assistant, streamId)) return;
 
     const phases = [...assistant.phases];
     for (let i = phases.length - 1; i >= 0; i -= 1) {
@@ -1013,6 +1046,7 @@ export const dropLastPendingChart = internalMutation({
 export const finalizeLastPendingCalc = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     // Single calculations carry expression/result; batch calls carry `items`.
     expression: v.optional(v.string()),
     result: v.optional(v.string()),
@@ -1026,11 +1060,12 @@ export const finalizeLastPendingCalc = internalMutation({
     // exists to inherit a position from.
     contentOffset: v.optional(v.number()),
   },
-  handler: async (ctx, { assistantId, contentOffset, ...calc }) => {
+  handler: async (ctx, { assistantId, streamId, contentOffset, ...calc }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     const buildPhase = (offset: number | undefined) => ({
@@ -1073,14 +1108,16 @@ export const finalizeLastPendingCalc = internalMutation({
 export const finalizeLastPendingThought = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     durationMs: v.number(),
     text: v.optional(v.string()),
   },
-  handler: async (ctx, { assistantId, durationMs, text }) => {
+  handler: async (ctx, { assistantId, streamId, durationMs, text }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isCurrentAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     const trimmed = text?.trim();
@@ -1108,6 +1145,7 @@ export const finalizeLastPendingThought = internalMutation({
 export const finalizeLastPendingMcp = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     server: v.optional(v.string()),
     tool: v.optional(v.string()),
     action: v.optional(v.string()),
@@ -1120,6 +1158,7 @@ export const finalizeLastPendingMcp = internalMutation({
     ctx,
     {
       assistantId,
+      streamId,
       server,
       tool,
       action,
@@ -1133,6 +1172,7 @@ export const finalizeLastPendingMcp = internalMutation({
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     const buildPhase = (offset: number | undefined) => ({
@@ -1165,16 +1205,18 @@ export const finalizeLastPendingMcp = internalMutation({
 export const finalizeLastPendingSkill = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     name: v.optional(v.string()),
     ok: v.optional(v.boolean()),
     error: v.optional(v.string()),
     contentOffset: v.optional(v.number()),
   },
-  handler: async (ctx, { assistantId, name, ok, error, contentOffset }) => {
+  handler: async (ctx, { assistantId, streamId, name, ok, error, contentOffset }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     const buildPhase = (offset: number | undefined) => ({
@@ -1207,15 +1249,17 @@ export const finalizeLastPendingSkill = internalMutation({
 export const finalizeLastPendingHistory = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     query: v.optional(v.string()),
     matches: v.optional(v.number()),
     contentOffset: v.optional(v.number()),
   },
-  handler: async (ctx, { assistantId, query, matches, contentOffset }) => {
+  handler: async (ctx, { assistantId, streamId, query, matches, contentOffset }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     const buildPhase = (offset: number | undefined) => ({
@@ -1247,6 +1291,7 @@ export const finalizeLastPendingHistory = internalMutation({
 export const finalizeLastPendingIntegrationSuggestion = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     query: v.optional(v.string()),
     items: v.array(
       v.object({
@@ -1257,11 +1302,12 @@ export const finalizeLastPendingIntegrationSuggestion = internalMutation({
     // Used only when no pending phase exists to inherit a position from.
     contentOffset: v.optional(v.number()),
   },
-  handler: async (ctx, { assistantId, query, items, contentOffset }) => {
+  handler: async (ctx, { assistantId, streamId, query, items, contentOffset }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     const buildPhase = (offset: number | undefined) => ({
@@ -1293,15 +1339,17 @@ export const finalizeLastPendingIntegrationSuggestion = internalMutation({
 export const finalizeLastPendingQuestion = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     questions: v.array(questionSpecValidator),
     // Used only when no pending phase exists to inherit a position from.
     contentOffset: v.optional(v.number()),
   },
-  handler: async (ctx, { assistantId, questions, contentOffset }) => {
+  handler: async (ctx, { assistantId, streamId, questions, contentOffset }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     const buildPhase = (offset: number | undefined) => ({
@@ -1336,10 +1384,11 @@ export const finalizeLastPendingQuestion = internalMutation({
 export const dropLastPendingIntegrationSuggestion = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
   },
-  handler: async (ctx, { assistantId }) => {
+  handler: async (ctx, { assistantId, streamId }) => {
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant?.phases) return;
+    if (!assistant?.phases || !isCurrentAttempt(assistant, streamId)) return;
 
     const phases = [...assistant.phases];
     for (let i = phases.length - 1; i >= 0; i -= 1) {
@@ -1393,9 +1442,7 @@ export const beginImageGeneration = internalMutation({
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
-    // A stopped reply can still ask for an image after its chat was locked.
-    const thread = await ctx.db.get(threadId);
-    if (thread?.lock) return;
+    if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     let stamped = false;
@@ -1515,6 +1562,8 @@ export const finalizeLastPendingImage = internalMutation({
       }
     }
 
+    // Its card is gone: Stop took it off, or the reply ended without one.
+    if (!isOpenAttempt(assistant, expectedStreamId)) return;
     phases.push(buildPhase(contentOffset));
     await keepFiles();
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
@@ -1528,14 +1577,15 @@ export const finalizeLastPendingImage = internalMutation({
 export const describeLastPendingMcp = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     server: v.string(),
     tool: v.optional(v.string()),
     action: v.optional(v.string()),
     completed: v.optional(v.string()),
   },
-  handler: async (ctx, { assistantId, server, tool, action, completed }) => {
+  handler: async (ctx, { assistantId, streamId, server, tool, action, completed }) => {
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant) {
+    if (!assistant || !isOpenAttempt(assistant, streamId)) {
       return;
     }
 
@@ -1560,6 +1610,7 @@ export const describeLastPendingMcp = internalMutation({
 export const finalizeLastPendingDocument = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     op: v.union(v.literal("create"), v.literal("edit")),
     documentId: v.id("documents"),
     title: v.optional(v.string()),
@@ -1568,11 +1619,12 @@ export const finalizeLastPendingDocument = internalMutation({
     error: v.optional(v.string()),
     contentOffset: v.optional(v.number()),
   },
-  handler: async (ctx, { assistantId, contentOffset, ...doc }) => {
+  handler: async (ctx, { assistantId, streamId, contentOffset, ...doc }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isCurrentAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     const buildPhase = (offset: number | undefined) => ({
@@ -1630,6 +1682,8 @@ export const finalizeLastPendingDocument = internalMutation({
       }
     }
 
+    // The reply ended before this card was ever on it: leave it off.
+    if (!isOpenAttempt(assistant, streamId)) return;
     phases.push(buildPhase(contentOffset));
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
   },
@@ -1642,11 +1696,12 @@ export const finalizeLastPendingDocument = internalMutation({
 export const dropPendingDocumentPhase = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     op: v.union(v.literal("create"), v.literal("edit")),
   },
-  handler: async (ctx, { assistantId, op }) => {
+  handler: async (ctx, { assistantId, streamId, op }) => {
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant?.phases) return;
+    if (!assistant?.phases || !isCurrentAttempt(assistant, streamId)) return;
 
     const phases = [...assistant.phases];
     for (let i = phases.length - 1; i >= 0; i -= 1) {
@@ -1667,6 +1722,7 @@ export const dropPendingDocumentPhase = internalMutation({
 export const finalizeLastPendingHtml = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     op: v.union(v.literal("create"), v.literal("edit")),
     mode: v.union(v.literal("inline"), v.literal("full")),
     htmlId: v.id("htmlArtifacts"),
@@ -1676,11 +1732,12 @@ export const finalizeLastPendingHtml = internalMutation({
     error: v.optional(v.string()),
     contentOffset: v.optional(v.number()),
   },
-  handler: async (ctx, { assistantId, contentOffset, ...art }) => {
+  handler: async (ctx, { assistantId, streamId, contentOffset, ...art }) => {
     const assistant = await ctx.db.get(assistantId);
     if (!assistant) {
       throw new Error("Assistant message not found");
     }
+    if (!isCurrentAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
     const buildPhase = (offset: number | undefined) => ({
@@ -1725,6 +1782,8 @@ export const finalizeLastPendingHtml = internalMutation({
       }
     }
 
+    // The reply ended before this card was ever on it: leave it off.
+    if (!isOpenAttempt(assistant, streamId)) return;
     phases.push(buildPhase(contentOffset));
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
   },
@@ -1738,12 +1797,13 @@ export const finalizeLastPendingHtml = internalMutation({
 export const attachStreamingHtmlId = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     htmlId: v.id("htmlArtifacts"),
     mode: v.union(v.literal("inline"), v.literal("full")),
   },
-  handler: async (ctx, { assistantId, htmlId, mode }) => {
+  handler: async (ctx, { assistantId, streamId, htmlId, mode }) => {
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant?.phases) return;
+    if (!assistant?.phases || !isCurrentAttempt(assistant, streamId)) return;
 
     const phases = [...assistant.phases];
     for (let i = phases.length - 1; i >= 0; i -= 1) {
@@ -1774,9 +1834,10 @@ export const attachStreamingHtmlId = internalMutation({
 export const promoteStreamingArtifactToFull = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     htmlId: v.id("htmlArtifacts"),
   },
-  handler: async (ctx, { assistantId, htmlId }) => {
+  handler: async (ctx, { assistantId, streamId, htmlId }) => {
     const row = await ctx.db.get(htmlId);
     // Called off the model stream, outside any tool call: re-read the owner's
     // seat in this transaction, before either write.
@@ -1786,7 +1847,7 @@ export const promoteStreamingArtifactToFull = internalMutation({
     }
 
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant?.phases) return;
+    if (!assistant?.phases || !isCurrentAttempt(assistant, streamId)) return;
     const phases = [...assistant.phases];
     for (let i = phases.length - 1; i >= 0; i -= 1) {
       const phase = phases[i];
@@ -1806,11 +1867,12 @@ export const promoteStreamingArtifactToFull = internalMutation({
 export const dropPendingHtmlPhase = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     op: v.union(v.literal("create"), v.literal("edit")),
   },
-  handler: async (ctx, { assistantId, op }) => {
+  handler: async (ctx, { assistantId, streamId, op }) => {
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant?.phases) return;
+    if (!assistant?.phases || !isCurrentAttempt(assistant, streamId)) return;
 
     const phases = [...assistant.phases];
     for (let i = phases.length - 1; i >= 0; i -= 1) {
@@ -1834,10 +1896,11 @@ export const dropPendingHtmlPhase = internalMutation({
 export const clearPendingPhases = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
   },
-  handler: async (ctx, { assistantId }) => {
+  handler: async (ctx, { assistantId, streamId }) => {
     const assistant = await ctx.db.get(assistantId);
-    if (!assistant?.phases) return;
+    if (!assistant?.phases || !isCurrentAttempt(assistant, streamId)) return;
 
     const phases = settledPhases(assistant.phases);
     if (!phases || phases === assistant.phases) return;
@@ -1855,17 +1918,11 @@ export const clearPendingPhases = internalMutation({
 export const recordAssistantHeartbeat = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
   },
-  handler: async (ctx, { assistantId }) => {
+  handler: async (ctx, { assistantId, streamId }) => {
     const message = await ctx.db.get(assistantId);
-    if (!message) return;
-    if (
-      message.status !== "thinking" &&
-      message.status !== "searching" &&
-      message.status !== "streaming"
-    ) {
-      return;
-    }
+    if (!message || !isOpenAttempt(message, streamId)) return;
     await ctx.db.patch(assistantId, { heartbeatAt: Date.now() });
   },
 });
@@ -1910,7 +1967,8 @@ export const setThreadTitle = internalMutation({
   },
   handler: async (ctx, { threadId, title }) => {
     const thread = await ctx.db.get(threadId);
-    if (!thread) return;
+    // A locked chat's name is sealed. Its row keeps the placeholder.
+    if (!thread || thread.lock) return;
     await ctx.db.patch(threadId, {
       title,
       titleStatus: "ready",
@@ -1929,7 +1987,8 @@ export const finishTitleRegeneration = internalMutation({
   },
   handler: async (ctx, { threadId, title }) => {
     const thread = await ctx.db.get(threadId);
-    if (!thread) return;
+    // A locked chat's name is sealed. Its row keeps the placeholder.
+    if (!thread || thread.lock) return;
     await ctx.db.patch(threadId, {
       ...(title ? { title } : {}),
       titleStatus: "ready",
