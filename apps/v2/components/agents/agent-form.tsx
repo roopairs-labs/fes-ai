@@ -37,6 +37,13 @@ export const EMPTY_AGENT: AgentInput = {
   trigger: { kind: "chat" },
 };
 
+/* Every integration call needs an approval today, and a read-only agent never
+   asks for one (convex/agentKit/policy.ts). */
+const INTEGRATION_HINTS: Record<AgentPermissionMode, string> = {
+  read_only: `Read-only agents can't use integrations. Choose "Asks before actions" below.`,
+  ask_before_actions: "The agent asks you in the chat each time before it uses one of these.",
+};
+
 function FieldLabel({
   children,
   hint,
@@ -208,7 +215,15 @@ export function AgentForm({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <FieldLabel>Connected integrations</FieldLabel>
+        <FieldLabel
+          hint={
+            integrationOptions.length > 0
+              ? INTEGRATION_HINTS[draft.permissions.mode]
+              : undefined
+          }
+        >
+          Connected integrations
+        </FieldLabel>
         {integrationOptions.length > 0 ? (
           <ToggleChips
             aria-label="Integrations"
