@@ -97,8 +97,11 @@ test("the settings strip on a phone jumps to the chosen tab", async ({ page, sig
   await signIn();
   await page.goto("/settings/general");
   const tab = page.getByRole("tab", { name: "Usage" });
-  const strip = await framesSliding(page, "[role=tab]", () => tab.click());
-  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(tab).not.toBeInViewport();
+  /* Not click(), which would scroll the strip before the app does. */
+  const strip = await framesSliding(page, "[role=tab]", () => tab.dispatchEvent("click"));
+  await expect(tab).toBeInViewport({ ratio: 0.99 });
+  expect(strip).toBeGreaterThan(0);
   expect(strip).toBeLessThan(3);
 });
 
