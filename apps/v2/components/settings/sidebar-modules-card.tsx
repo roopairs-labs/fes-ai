@@ -44,7 +44,7 @@ export function SidebarModulesCardView({
             ? "Your workspace admin controls access. You can hide tools you have access to."
             : configured
               ? "Chat is always here and Team stays put. Hidden tools still open from links."
-              : "You haven't picked yet, so both show. Chat is always here and Team stays put."
+              : "You haven't picked yet, so everything shows. Chat is always here and Team stays put."
         }
       />
       <SettingsCard>

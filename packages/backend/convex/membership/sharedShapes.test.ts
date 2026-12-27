@@ -71,8 +71,9 @@ describe("rows from before these shapes", () => {
       ] as const);
       const member = t.withIdentity(as("alice"));
       expect(await member.query(api.workspaceModules.mine, {}))
-        .toEqual({ workspaceId: acme, userId: "alice", role: "member", orders: true, requests: false });
-      expect(await member.query(api.modulePreferences.get, {})).toEqual({ orders: false, requests: true });
+        .toEqual({ workspaceId: acme, userId: "alice", role: "member", agents: newer.agents ?? true, orders: true, requests: false });
+      expect(await member.query(api.modulePreferences.get, {}))
+        .toEqual({ agents: newer.agents ?? true, orders: false, requests: true });
 
       await t.withIdentity(as("owner")).mutation(api.workspaceModules.setMember, {
         expectedWorkspaceId: acme, expectedActorUserId: "owner", targetMembershipId: alice, targetUserId: "alice",
@@ -107,6 +108,25 @@ describe("workspace kinds", () => {
       }));
     for (const kind of ["company", "brand", "personal"]) await ask(kind);
     await expect(ask("platform")).rejects.toThrow();
+  });
+});
+
+test("an invite can say which access request it answers, and is found by it", async () => {
+  const t = setup();
+  const { acme } = await seedAcme(t);
+  await t.run(async (ctx) => {
+    const request = await ctx.db.insert("accessRequests", {
+      email: "pat@new.test", name: "Pat", userId: "pat", status: "invited", createdAt: 1,
+    });
+    const invite = {
+      workspaceId: acme, email: "pat@new.test", role: "member" as const, tokenHash: "hash", invitedBy: "owner",
+      expiresAt: 2, createdAt: 1,
+    };
+    await ctx.db.insert("invites", invite);
+    const answer = await ctx.db.insert("invites", { ...invite, accessRequestId: request });
+    const found = await ctx.db.query("invites")
+      .withIndex("by_accessRequestId", (q) => q.eq("accessRequestId", request)).collect();
+    expect(found.map((row) => row._id)).toEqual([answer]);
   });
 });
 
