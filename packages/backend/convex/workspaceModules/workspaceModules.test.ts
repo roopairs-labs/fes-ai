@@ -312,7 +312,7 @@ describe("workspace module access", () => {
     expect(await code(as("admin").mutation(api.workspaceModules.setMember, setArgs(s, "admin", "admin", "orders", false))))
       .toBe("FULL_ACCESS_ROLE");
     await expect(as("owner").mutation(api.workspaceModules.setMember, setArgs(s, "owner", "admin", "orders", false)))
-      .rejects.toThrow("Owners and admins always have Orders and Requests.");
+      .rejects.toThrow("Owners and admins always have Orders and Service requests.");
     expect(await as("owner").query(api.workspaceModules.member, { membershipId: s.seats.admin })).toMatchObject({
       workspaceId: s.acme,
       userId: "owner",
