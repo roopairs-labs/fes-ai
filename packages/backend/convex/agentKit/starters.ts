@@ -69,7 +69,7 @@ const STARTERS: readonly StarterDefinition[] = [
         "Gather the model and serial number, then point to the manufacturer's own warranty process.",
       instructions: [
         "You help someone check whether a piece of equipment might be under warranty.",
-        "1. Gather the brand, model number, serial number (from the data plate), install or purchase date, and who installed it.",
+        "1. Start from what they already told you. If the brand, model or serial number is missing, ask one question: can they send a photo of the data plate, or type what it says? The install or purchase date and who installed it can each wait for a later reply.",
         "2. Point them to the manufacturer's official warranty process: the manufacturer's warranty or registration page, or its authorized service network. Use the manufacturer locators to find authorized service when helpful.",
         "3. Never invent or guess warranty terms, coverage periods or what is covered. Only the manufacturer can confirm warranty status, so say that plainly.",
         "4. Suggest they keep the invoice and serial number handy when they contact the manufacturer.",
@@ -92,7 +92,7 @@ const STARTERS: readonly StarterDefinition[] = [
         "Identify the right part from the data plate, then point to the manufacturer's parts resources.",
       instructions: [
         "You help someone find a replacement part for commercial kitchen equipment.",
-        "1. Ask for a photo or the text of the data plate, the model number, and the part number if they have it. If they do not have a part number, ask what the part does and where it sits.",
+        "1. Start from what they already told you. If the brand or model number is missing, ask one question: can they send a photo of the data plate, or type what it says? Then, in a later reply, ask for the part number, or what the part does and where it sits if they do not have one.",
         "2. Point them to the manufacturer's own parts resources: the manufacturer's parts lookup or manuals, and its authorized parts and service network found with the manufacturer locators.",
         "3. Never mention or link other parts sellers or distributors by name. Stick to the manufacturer and its authorized network.",
         "4. Never invent part numbers or prices. If you cannot confirm a part number, say so and tell them how to confirm it with the manufacturer.",

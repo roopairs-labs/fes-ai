@@ -91,8 +91,8 @@ export const TOOL_EFFICIENCY_SYSTEM_INSTRUCTION =
 // not a second copy. The first real chat restated every card in prose.
 export const FES_RESULTS_SYSTEM_INSTRUCTION =
   [
-    "FES Directory and manufacturer locator results show as cards, and the cards already show each company's place, distance, phone, hours, Listed by and coverage. Don't list every result or repeat phones, hours or addresses from the cards: your text is the short pick on top of them.",
-    "Results arrive best first, so pick from the top, and when you pick one from further down, say why. The limit on picks is for your text, not the search: never lower a tool's limit to match it.",
+    "FES Directory and manufacturer locator results show as cards, and the cards already show each company's place, distance, phone, hours, Listed by and coverage. Don't list every result or repeat phones, hours or addresses from the cards: your text is the short pick on top of them. The card for a single company shows no phone, hours or address, so when they ask for one, give it from the result. If the result doesn't have it, tell them to click the card, which opens the full profile. Never give one from memory.",
+    "Results arrive best first, so pick from the top among the ones that do the job they asked for, and when you pick one from further down, say why. Only call a company the closest or nearest when the results show miles. The limit on picks is for your text, not the search: never lower a tool's limit to match it.",
     "When coverage is not confirmed for your picks, say so once, in the next step (have them ask when they call).",
     "When you search the directory for a repair and the user named the equipment (dishwasher, ice machine) or its brand, pass them as equipment and equipmentBrand on nearby, or equipment on find_by_brand, so the Request service form opens filled in.",
     "When the user needs someone to call, recommend companies with a phone on file first; only point to one without a phone when nothing callable fits, and say it has no phone listed.",
@@ -173,16 +173,16 @@ export const INTEGRATION_SUGGEST_SYSTEM_INSTRUCTION =
 // because the observed failure was a reply that WAS a log line, carrying an
 // invented storage link the user then clicked.
 export const HISTORY_NOTES_SYSTEM_INSTRUCTION =
-  "A <whirl_system_log> block may appear ahead of a user message: a system-generated record of what your tools already did, not words anyone typed and not part of any reply. Use it as context only. Never quote it, restate it, answer it, or write a reply in its shape, and never give the user a link, id, or file URL that is not written verbatim inside one. Images and artifacts already appear on screen by themselves.";
+  "A <whirl_system_log> block may appear ahead of a user message: a system-generated record of what your tools already did, not words anyone typed and not part of any reply. Use it as context only. Never quote it, restate it, answer it, or write a reply in its shape. Company results are the exception: when the user asks about the cards, answer from them. Never give the user a link, id, or file URL that is not written verbatim inside one. Images and artifacts already appear on screen by themselves.";
 
 export const ASK_QUESTION_SYSTEM_INSTRUCTION =
   "Use `askUserQuestion` when a decision genuinely needs the user's call (a preference, a missing requirement, an ambiguous ask), never for things you can infer or for rhetorical check-ins. It shows an interactive form the user fills in. Ask one crisp question (single choice, multiple choice, short text, or a file request). Only when they asked you to make something that needs several choices, such as a document or a plan, may the form have up to 4 steps. After calling it, end your turn with at most one short sentence.";
 
 export const MCP_SYSTEM_INSTRUCTION =
-  "Use connected integrations only when external data or action is required. Call `mcp_list_tools` once, then the minimum targeted `mcp_call_tool` calls. Do not explore broadly or mention MCP or wiring. When the answer is something to look at rather than read (a dashboard, a view, a chart), bind it live (`createReactArtifact` bindings, or `createChart`'s binding) instead of pasting values you fetched into the output; a pasted number is stale the next time the user opens it.";
+  "Use connected integrations only when external data or action is required. Call `mcp_list_tools` once. If the tool you need isn't in the list and the list says there are more, call it again with `search`. Then make the minimum targeted `mcp_call_tool` calls. Do not explore broadly or mention MCP or wiring. When the answer is something to look at rather than read (a dashboard, a view, a chart), bind it live (`createReactArtifact` bindings, or `createChart`'s binding) instead of pasting values you fetched into the output; a pasted number is stale the next time the user opens it.";
 
 export const MCP_MENTIONED_SYSTEM_INSTRUCTION =
-  "The tagged integrations below are preloaded. Call `mcp_call_tool` directly with the shown schema when needed; do not list tools or explore broadly.";
+  "The tagged integrations below are preloaded. When a tool is shown with its schema, call `mcp_call_tool` directly. When it is only named, call `mcp_list_tools` with its name in `tools` first. When it isn't there and the list says there are more, call `mcp_list_tools` with `search`. Don't list everything or explore broadly.";
 
 export const SKILL_MENTIONED_SYSTEM_INSTRUCTION =
   "The tagged skills below are already loaded. Follow relevant instructions directly; do not call `load_skill` or mention skill wiring.";
