@@ -79,21 +79,20 @@ export const addResendContact = internalAction({
       () => null,
     );
     const success = status !== null && status >= 200 && status < 300;
+    const mayWorkLater = status === null || status === 408 || status === 429 || status >= 500;
+    const delay = RESEND_RETRY_DELAYS_MS[retry];
+    // Queued before the analytics call, which could hang and lose the retry.
+    if (mayWorkLater && delay !== undefined) {
+      const next = { subject, firstName, lastName, retry: retry + 1 };
+      await ctx.scheduler.runAfter(delay, internal.clerk.addResendContact, next);
+    } else if (!success) {
+      console.warn(`[clerk] couldn't add ${subject} to the Resend audience (${status ?? "no answer"})`);
+    }
     await captureServerEvent({
       event: "resend_contact_synced",
       distinctId: subject,
       properties: { source: "clerk_webhook", resend_status: status, success },
     });
-    if (success) return null;
-
-    const mayWorkLater = status === null || status === 408 || status === 429 || status >= 500;
-    const delay = RESEND_RETRY_DELAYS_MS[retry];
-    if (mayWorkLater && delay !== undefined) {
-      const next = { subject, firstName, lastName, retry: retry + 1 };
-      await ctx.scheduler.runAfter(delay, internal.clerk.addResendContact, next);
-    } else {
-      console.warn(`[clerk] couldn't add ${subject} to the Resend audience (${status ?? "no answer"})`);
-    }
     return null;
   },
 });

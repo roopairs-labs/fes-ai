@@ -21,26 +21,35 @@ export async function svixSignature(
   return toBase64(new Uint8Array(await crypto.subtle.sign("HMAC", key, signed)));
 }
 
-type Backend = { fetch(path: string, init?: RequestInit): Promise<Response> };
+type Message = {
+  id: string;
+  /** How far from now the message says it was sent. */
+  offsetMs?: number;
+  signatures?: (valid: string) => string;
+};
 
-/** Sends one delivery to the webhook route. A string body goes as is. */
-export async function deliver(
-  backend: Backend,
-  event: unknown,
-  opts: { id: string; signatures?: (valid: string) => string },
-): Promise<Response> {
+/** The request Svix would send for this event. A string body goes as is. */
+export async function signedRequest(event: unknown, { id, offsetMs = 0, signatures }: Message): Promise<RequestInit> {
   const body = typeof event === "string" ? event : JSON.stringify(event);
-  const timestamp = Math.floor(Date.now() / 1000);
-  const valid = await svixSignature({ id: opts.id, timestamp, body });
-  return await backend.fetch("/api/clerk-webhook", {
+  const timestamp = Math.floor((Date.now() + offsetMs) / 1000);
+  const valid = await svixSignature({ id, timestamp, body });
+  return {
     method: "POST",
     headers: {
-      "svix-id": opts.id,
+      "svix-id": id,
       "svix-timestamp": String(timestamp),
-      "svix-signature": opts.signatures?.(valid) ?? `v1,${valid}`,
+      "svix-signature": signatures?.(valid) ?? `v1,${valid}`,
     },
     body,
-  });
+  };
+}
+
+export const WEBHOOK_PATH = "/api/clerk-webhook";
+type Backend = { fetch(path: string, init?: RequestInit): Promise<Response> };
+
+/** Sends one delivery to the webhook route. */
+export async function deliver(backend: Backend, event: unknown, message: Message): Promise<Response> {
+  return await backend.fetch(WEBHOOK_PATH, await signedRequest(event, message));
 }
 
 /** A user.created or user.updated payload, trimmed to the fields Clerk always sends. */
@@ -50,6 +59,8 @@ export function userEvent(
     id: string;
     email: string;
     updatedAt: number;
+    /** When Clerk made the event, if not at updatedAt. */
+    sentAt?: number;
     verified?: boolean;
     firstName?: string | null;
     lastName?: string | null;
@@ -58,7 +69,7 @@ export function userEvent(
   return {
     object: "event",
     type,
-    timestamp: user.updatedAt,
+    timestamp: user.sentAt ?? user.updatedAt,
     data: {
       object: "user",
       id: user.id,
