@@ -19,15 +19,15 @@ export type MentionTarget = {
 /**
  * What the user can tag in a chat: every app and server they connected on the
  * Integrations page that works right now. Empty while signed out or still
- * loading.
+ * loading, and in a locked chat, which can't use any of them.
  */
-export function useMentionableIntegrations(): MentionTarget[] {
+export function useMentionableIntegrations(isLocked: boolean): MentionTarget[] {
   const region = "mentionable integrations";
   const servers = useMemberQuery(api.mcpServers.listServers, {}, region);
   const overview = useMemberQuery(api.connectors.overview.overview, {}, region);
   const installed = useMemberQuery(api.integrationStore.listInstalled, {}, region);
   return useMemo(
-    () => mentionTargets({ overview, installed: installed ?? null, servers }),
-    [overview, installed, servers],
+    () => (isLocked ? [] : mentionTargets({ overview, installed: installed ?? null, servers })),
+    [isLocked, overview, installed, servers],
   );
 }

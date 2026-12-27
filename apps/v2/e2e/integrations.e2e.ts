@@ -11,6 +11,18 @@ async function connectLimble(page: Page) {
   await expect(page.getByRole("article").getByText("Connected just now")).toBeVisible();
 }
 
+async function lockChat(page: Page) {
+  await page.getByRole("button", { name: "Set a password" }).click();
+  await page.getByLabel("Password", { exact: true }).fill("walk-in cooler");
+  await page.getByLabel("Confirm password", { exact: true }).fill("walk-in cooler");
+  await page.getByRole("button", { name: "Lock this chat" }).click();
+  const recoveryKey = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download" }).click();
+  await recoveryKey;
+  await page.getByRole("button", { name: "I saved it" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+}
+
 test("someone finds Limble, connects it with keys and disconnects it", async ({ page, signIn }) => {
   await signIn();
   await page.goto("/integrations");
@@ -42,14 +54,17 @@ test("Escape closes what is open, then leaves the page", async ({ page, signIn }
   await expect(page).toHaveURL("/");
 });
 
-test("a connected app can be tagged in a chat", async ({ page, signIn }) => {
+test("a connected app can be tagged in a chat, but not in a locked one", async ({ page, setReply, signIn }) => {
+  await setReply({ to: "Any open tasks?", steps: [{ text: "No open tasks." }] });
   await signIn();
   await page.goto("/integrations");
   await connectLimble(page);
 
   await page.goto("/");
   const message = page.getByPlaceholder("Ask anything");
+  const plus = page.getByRole("button", { name: "Attach files, dictate, or mention an integration" });
   const limble = page.getByRole("menuitem", { name: "Limble" });
+  const integrations = page.getByRole("menuitem", { name: "Integrations" });
   /* Too low for the whole list to fit above the message box. */
   await page.setViewportSize({ width: 1280, height: 560 });
   await message.pressSequentially("@");
@@ -58,10 +73,23 @@ test("a connected app can be tagged in a chat", async ({ page, signIn }) => {
   await limble.click();
   await expect(message).toHaveValue("@Limble ");
 
-  await page
-    .getByRole("button", { name: "Attach files, dictate, or mention an integration" })
-    .click();
-  await page.getByRole("menuitem", { name: "Integrations" }).click();
+  await plus.click();
+  await integrations.click();
   await limble.click();
   await expect(message).toHaveValue("@Limble @Limble ");
+
+  await message.pressSequentially("Any open tasks?");
+  await message.press("Enter");
+  await expect(page.getByText("No open tasks.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop generating" })).toBeHidden();
+  await message.fill("/lock");
+  await page.getByRole("menuitem", { name: "Lock this chat" }).click();
+  await lockChat(page);
+  await message.pressSequentially("@");
+  await expect(page.getByRole("menu", { name: "Composer commands" })).toBeVisible();
+  await expect(limble).toHaveCount(0);
+  await message.fill("");
+  await plus.click();
+  await expect(page.getByRole("menuitem", { name: "Attach files" })).toBeVisible();
+  await expect(integrations).toHaveCount(0);
 });
