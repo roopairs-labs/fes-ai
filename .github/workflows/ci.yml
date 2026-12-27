@@ -85,7 +85,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [chromium, webkit]
+        include:
+          - engine: chromium
+          # The runner image has Chromium's system libraries but not WebKit's.
+          - engine: webkit
+            install-flags: --with-deps
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -105,7 +109,7 @@ jobs:
 
       - name: Install browser
         working-directory: apps/v2
-        run: bunx playwright install --with-deps --only-shell --no-progress ${{ matrix.engine }}
+        run: bunx playwright install --only-shell --no-progress ${{ matrix.install-flags }} ${{ matrix.engine }}
 
       - name: Build and test in the browser
         working-directory: apps/v2
