@@ -8,6 +8,7 @@ import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { AuthModal } from "@/components/auth/auth-modal";
 import { AuthPanels, type AuthMode } from "@/components/auth/auth-panels";
 import { useOfflineHint } from "@/lib/connection-hint";
+import { requestInviteTicket } from "@/lib/invite-ticket";
 import {
   inviteState,
   inviteStateForAcceptError,
@@ -122,6 +123,7 @@ function InviteForAccount({
           onModeChange={setMode}
           onDone={() => {}}
           invitedEmail={preview?.email}
+          getTicket={preview?.emailProven ? () => requestInviteTicket(token) : undefined}
           onCreated={onCreated}
         />
       </InviteCard>

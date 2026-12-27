@@ -25,6 +25,7 @@ import {
   SwitchHint,
 } from "./bits";
 import { useGoogleEnabled, useNamesEnabled, usePasswordMinLength } from "./auth-strategies";
+import { createAccount } from "./create-account";
 import { CodeField, IconField, PasswordField } from "./fields";
 import { nameParts } from "./full-name";
 import { rememberReturnTo } from "./return-to";
@@ -41,6 +42,7 @@ type Step = "start" | "verify-email";
 
 export function SignUpPanel({
   invitedEmail,
+  getTicket,
   onSwitch,
   onCreated,
   onDone,
@@ -48,6 +50,9 @@ export function SignUpPanel({
   /** From a team invite: the one address it works for, so it's filled in and
    *  locked. The page around the form says what it is for. */
   invitedEmail?: string;
+  /** From an invite we emailed: a ticket that saves them the 6-digit code, or
+   *  null when there is none. */
+  getTicket?: () => Promise<string | null>;
   onSwitch: () => void;
   /** The new account's id, right before it is signed in. */
   onCreated?: (userId: string) => void;
@@ -91,14 +96,17 @@ export function SignUpPanel({
     setBusy(true);
     captureEvent(ANALYTICS_EVENTS.signupStarted, { method: "email" });
 
-    /* Not signUp.password: that updates an attempt left at the code step, and
-       keeps whatever this one doesn't mention, like the last name. */
-    const created = await signUp.create({ emailAddress: email, password, ...nameParts(name) });
+    const refusal = await createAccount(signUp, {
+      emailAddress: email,
+      ticket: (await getTicket?.()) ?? null,
+      password,
+      ...nameParts(name),
+    });
     /* "Try another email" is no help when the email is locked. */
     const refused =
-      invitedEmail && isEmailTaken(created.error)
+      invitedEmail && isEmailTaken(refusal)
         ? "You already have an account with this email. Sign in below to join."
-        : failureOf(created.error);
+        : failureOf(refusal);
     if (refused) {
       setError(refused);
       setBusy(false);
