@@ -62,7 +62,7 @@ type KeptRobots = { text: string; until: number };
 const MAX_ANSWER_MIB = 4;
 const MAX_REDIRECTS = 3;
 /** What a robots.txt is made of. A page sent in its place has none of these. */
-const ROBOTS_LINE = /^\s*(user-agent|allow|disallow|crawl-delay|sitemap)\s*:/im;
+const ROBOTS_LINE = /^[ \t]*(user-agent|allow|disallow|crawl-delay|sitemap)[ \t]*:/im;
 const MAX_ROBOTS_REDIRECTS = 5;
 /** How long an answer that turns us away keeps us off the host when it names no Retry-After. */
 const QUIET_MS: Readonly<Record<number, number>> = {

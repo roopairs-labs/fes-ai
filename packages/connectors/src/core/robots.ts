@@ -86,12 +86,18 @@ export function normalizePath(path: string): string {
     });
 }
 
+/** `*` stands for anything. Each part is taken where it first fits, so a rule with many stars is as quick as one with none. */
 function matches(pattern: string, path: string): boolean {
   const anchored = pattern.endsWith("$");
-  const body = anchored ? pattern.slice(0, -1) : pattern;
-  const regex = body
-    .split("*")
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".*");
-  return new RegExp(`^${regex}${anchored ? "$" : ""}`).test(path);
+  const [start = "", ...parts] = (anchored ? pattern.slice(0, -1) : pattern).split("*");
+  if (!path.startsWith(start)) return false;
+  const end = anchored ? parts.pop() : undefined;
+  let at = start.length;
+  for (const part of parts) {
+    const found = path.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  if (!anchored) return true;
+  return end === undefined ? at === path.length : at + end.length <= path.length && path.endsWith(end);
 }
