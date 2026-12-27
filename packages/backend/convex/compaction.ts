@@ -4,8 +4,11 @@ import { Autumn } from "autumn-js";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
+  COMPACTION_STALE_MS,
+  COMPACTION_TIMEOUT_MS,
+  isCompacting,
   readCompactionSummary,
   writeCompactionSummary,
 } from "./threadCompaction";
@@ -13,6 +16,7 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  type MutationCtx,
 } from "./_generated/server";
 import {
   AI_COST_FEATURE_ID,
@@ -134,7 +138,7 @@ export const getThreadForCustomer = internalQuery({
       return null;
     }
     return {
-      compactionStatus: thread.compactionStatus ?? "idle",
+      compacting: isCompacting(thread),
       locked: Boolean(thread.lock),
     };
   },
@@ -178,16 +182,70 @@ export const getThreadCompactionState = internalQuery({
   },
 });
 
+/**
+ * Mark a thread as compacting and schedule the run, in one transaction. Convex
+ * runs an action at most once, so a run that dies would leave the thread marked
+ * for good. A mutation always runs, so recoverCompaction is scheduled with it.
+ */
+async function beginCompaction(
+  ctx: MutationCtx,
+  threadId: Id<"threads">,
+  customerId: string,
+) {
+  const startedAt = Date.now();
+  await ctx.db.patch(threadId, {
+    compactionStatus: "compacting",
+    compactionUpdatedAt: startedAt,
+  });
+  await ctx.scheduler.runAfter(0, internal.compaction.runCompaction, {
+    threadId,
+    customerId,
+  });
+  await ctx.scheduler.runAfter(
+    COMPACTION_STALE_MS,
+    internal.compaction.recoverCompaction,
+    { threadId, startedAt },
+  );
+}
+
+/** End a compaction that produced no summary. */
+async function endCompaction(ctx: MutationCtx, thread: Doc<"threads">) {
+  if (thread.compactionStatus !== "compacting") return;
+  const summary = await readCompactionSummary(ctx, thread);
+  await ctx.db.patch(thread._id, {
+    compactionStatus: summary ? "ready" : "idle",
+    compactionUpdatedAt: Date.now(),
+  });
+}
+
+/** Ends the compaction started at `startedAt` if it never finished. */
+export const recoverCompaction = internalMutation({
+  args: { threadId: v.id("threads"), startedAt: v.number() },
+  handler: async (ctx, { threadId, startedAt }) => {
+    const thread = await ctx.db.get(threadId);
+    if (
+      thread?.compactionStatus !== "compacting" ||
+      thread.compactionUpdatedAt !== startedAt
+    ) {
+      return null;
+    }
+    await endCompaction(ctx, thread);
+    console.warn("compaction_recovered", { threadId });
+    return null;
+  },
+});
+
 export const markCompacting = internalMutation({
   args: {
     threadId: v.id("threads"),
+    customerId: v.string(),
   },
-  handler: async (ctx, { threadId }) => {
+  handler: async (ctx, { threadId, customerId }) => {
     const thread = await ctx.db.get(threadId);
     if (!thread) {
       throw new Error("Thread not found");
     }
-    if (thread.compactionStatus === "compacting") {
+    if (isCompacting(thread)) {
       return { started: false };
     }
     // Backstop for the check in `compactThread` below — nothing may flip a
@@ -195,10 +253,7 @@ export const markCompacting = internalMutation({
     if (thread.lock) {
       throw new ConvexError("You cannot compact a locked chat.");
     }
-    await ctx.db.patch(threadId, {
-      compactionStatus: "compacting",
-      compactionUpdatedAt: Date.now(),
-    });
+    await beginCompaction(ctx, threadId, customerId);
     return { started: true };
   },
 });
@@ -230,6 +285,16 @@ export const applyCompactionResult = internalMutation({
       ...(thread.compactionMarkers ?? []),
       { messageId: boundary, createdAt: now },
     ];
+    // Locked or rolled back while the model was writing: the summary retells
+    // messages this chat no longer shows, so only its cost is kept.
+    if (thread.lock || !(await ctx.db.get(boundary))) {
+      await ctx.db.patch(threadId, {
+        compactionCost: nextCost,
+        compactionUsage: usageLog,
+      });
+      await endCompaction(ctx, thread);
+      return;
+    }
     // The summary goes to its own row so the sidebar never reads it again.
     await writeCompactionSummary(ctx, thread, summary);
     await ctx.db.patch(threadId, {
@@ -249,14 +314,7 @@ export const clearCompactionStatus = internalMutation({
   },
   handler: async (ctx, { threadId }) => {
     const thread = await ctx.db.get(threadId);
-    if (!thread) {
-      return;
-    }
-    const summary = await readCompactionSummary(ctx, thread);
-    await ctx.db.patch(threadId, {
-      compactionStatus: summary ? "ready" : "idle",
-      compactionUpdatedAt: Date.now(),
-    });
+    if (thread) await endCompaction(ctx, thread);
   },
 });
 
@@ -317,7 +375,11 @@ export const runCompaction = internalAction({
       return;
     }
 
-    if (payload.messages.length === 0) {
+    // Not compacting any more: this run started late, or the chat was locked.
+    if (
+      payload.messages.length === 0 ||
+      payload.compactionStatus !== "compacting"
+    ) {
       await ctx.runMutation(internal.compaction.clearCompactionStatus, {
         threadId,
       });
@@ -372,6 +434,7 @@ export const runCompaction = internalAction({
             system: COMPACTION_SYSTEM_PROMPT,
             messages: modelMessages,
             temperature: 0.2,
+            timeout: COMPACTION_TIMEOUT_MS,
             providerOptions: {
               openrouter: {
                 usage: { include: true },
@@ -436,7 +499,11 @@ export const runCompaction = internalAction({
         cost,
         extraCost,
       });
-    } catch {
+    } catch (error) {
+      console.error("compaction_failed", {
+        threadId,
+        error: error instanceof Error ? error.message : String(error),
+      });
       await ctx.runMutation(internal.compaction.clearCompactionStatus, {
         threadId,
       });
@@ -450,7 +517,7 @@ export const compactThread = action({
   args: {
     threadId: v.id("threads"),
   },
-  handler: async (ctx, { threadId }) => {
+  handler: async (ctx, { threadId }): Promise<{ started: boolean }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) {
       throw new ConvexError("Not authenticated");
@@ -464,7 +531,7 @@ export const compactThread = action({
     if (!thread) {
       throw new Error("Thread not found");
     }
-    if (thread.compactionStatus === "compacting") {
+    if (thread.compacting) {
       return { started: false };
     }
     // Compaction is a model reading the whole conversation and writing a prose
@@ -487,19 +554,10 @@ export const compactThread = action({
       }
     }
 
-    const mark = await ctx.runMutation(internal.compaction.markCompacting, {
-      threadId,
-    });
-    if (!mark.started) {
-      return { started: false };
-    }
-
-    await ctx.scheduler.runAfter(0, internal.compaction.runCompaction, {
+    return await ctx.runMutation(internal.compaction.markCompacting, {
       threadId,
       customerId: userId,
     });
-
-    return { started: true };
   },
 });
 
@@ -513,7 +571,7 @@ export const maybeScheduleCompaction = internalMutation({
     if (!thread) {
       return { scheduled: false };
     }
-    if (thread.compactionStatus === "compacting") {
+    if (isCompacting(thread)) {
       return { scheduled: false };
     }
     if (!(await isStillAllowed(ctx, customerId))) {
@@ -544,16 +602,7 @@ export const maybeScheduleCompaction = internalMutation({
       return { scheduled: false };
     }
 
-    await ctx.db.patch(threadId, {
-      compactionStatus: "compacting",
-      compactionUpdatedAt: Date.now(),
-    });
-
-    await ctx.scheduler.runAfter(0, internal.compaction.runCompaction, {
-      threadId,
-      customerId,
-    });
-
+    await beginCompaction(ctx, threadId, customerId);
     return { scheduled: true };
   },
 });
