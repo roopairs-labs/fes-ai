@@ -318,8 +318,9 @@ export function Composer({
     },
   });
   /* Signed out there's nothing to bill a transcription to, and the action
-     would only reject — so the affordance stays hidden rather than broken. */
-  const voiceOffered = isAuthenticated && recorderReady;
+     would only reject — so the affordance stays hidden rather than broken.
+     A locked chat doesn't offer it either. */
+  const voiceOffered = isAuthenticated && recorderReady && !isLocked;
   const voiceActive = voice.status !== "idle";
   const startVoice = voiceOffered ? voice.start : undefined;
 
