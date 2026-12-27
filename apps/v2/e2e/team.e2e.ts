@@ -1,0 +1,53 @@
+import { expect, test } from "./support/fixtures";
+import { OUTSIDE_URL } from "./support/server";
+
+test("an owner invites someone, changes their role, then cancels the invite", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/team");
+  const form = page.getByRole("form", { name: "Invite someone" });
+  const row = page.getByRole("listitem").filter({ hasText: "dee@example.com" });
+  const role = row.getByRole("button", { name: "Role for dee@example.com" });
+  const invite = async (email: string) => {
+    await form.getByLabel("Email").fill(email);
+    await form.getByRole("button", { name: "Create invite link" }).click();
+  };
+
+  await invite("dee@example.com");
+  await expect(page.getByLabel("Invite link")).toHaveValue(/\/invite\/[\w-]+$/);
+  await expect(row).toContainText("Email isn't set up, so send them the link.");
+
+  await role.click();
+  await page.getByRole("menuitemradio", { name: "Admin" }).click();
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(role).toHaveAccessibleName("Role for dee@example.com: Admin");
+
+  await invite("Dee@Example.com");
+  await expect(form.getByRole("alert")).toContainText("dee@example.com already has an open invite.");
+  await form.getByLabel("Email").fill("eve@example.com");
+  await expect(form.getByRole("alert")).toBeHidden();
+
+  await row.getByRole("button", { name: "Cancel the invite for dee@example.com" }).click();
+  await expect(row).toBeHidden();
+});
+
+test("an owner is asked before a teammate becomes one too", async ({ page, request, signIn }) => {
+  const { workspaceId } = await signIn();
+  const teammate = { seat: "member", workspaceId, firstName: "Mel", lastName: "Ortiz" };
+  expect(await request.post(`${OUTSIDE_URL}/people`, { data: teammate })).toBeOK();
+  await page.goto("/team");
+  const role = page.getByRole("listitem").filter({ hasText: "Mel Ortiz" }).getByRole("button", { name: /^Role for/ });
+  const dialog = page.getByRole("dialog", { name: "Make them an owner?" });
+  const pickOwner = async () => {
+    await role.click();
+    await page.getByRole("menuitemradio", { name: "Owner" }).click();
+  };
+
+  await pickOwner();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(role).toHaveAccessibleName(/: Member$/);
+
+  await pickOwner();
+  await dialog.getByRole("button", { name: "Make owner" }).click();
+  await expect(role).toHaveAccessibleName(/: Owner$/);
+});

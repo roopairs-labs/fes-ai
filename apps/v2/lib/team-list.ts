@@ -48,11 +48,10 @@ export function inviteLine(invite: InviteRow, emailOn: boolean, now = Date.now()
   const { delivery } = invite;
   if (delivery.state === "sending") return invited("Sending the email…", "busy");
   if (delivery.state === "sent") return invited(`Sent ${date(delivery.at, now)}`, "plain");
-  if (delivery.state === "not_sent") {
-    return emailOn
-      ? invited("Not emailed yet. Resend it, or copy the link.", "warning")
-      : invited(`Invited ${date(invite.sentAt, now)}. Email isn't set up, so send them the link.`, "plain");
+  if (!emailOn) {
+    return invited(`Invited ${date(invite.sentAt, now)}. Email isn't set up, so send them the link.`, "plain");
   }
+  if (delivery.state === "not_sent") return invited("Not emailed yet. Resend it, or copy the link.", "warning");
   if (delivery.reason === "daily_limit") {
     return invited("Not emailed: today's limit is used up. Copy the link, or resend it tomorrow.", "warning");
   }

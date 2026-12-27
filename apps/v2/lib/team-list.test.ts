@@ -56,12 +56,14 @@ describe("inviteLine", () => {
     }
   });
 
-  test("without email set up, it asks for the link to be passed on", () => {
-    expect(line(invite({ delivery: { state: "not_sent" } }), false)).toEqual({
-      badge: "Invited",
-      text: "Invited Dec 24. Email isn't set up, so send them the link.",
-      tone: "plain",
-    });
+  test("without email set up, it asks for the link to be passed on, also after an email that failed", () => {
+    for (const row of [invite({ delivery: { state: "not_sent" } }), failed("refused"), failed("daily_limit")]) {
+      expect(line(row, false)).toEqual({
+        badge: "Invited",
+        text: "Invited Dec 24. Email isn't set up, so send them the link.",
+        tone: "plain",
+      });
+    }
   });
 
   test("expired, a sender who lost the role, and someone who already joined", () => {
