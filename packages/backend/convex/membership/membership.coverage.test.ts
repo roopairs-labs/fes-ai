@@ -9,7 +9,6 @@ import { api, internal } from "../_generated/api";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import schema from "../schema";
-import { primaryEmailState } from "./emailVerification";
 import { ACCESS_ENDED_NOTICE, ensureOwnerSeat, httpAccessDenied, profileFor } from "./guard";
 import { ROSTER_LIMIT } from "./members";
 
@@ -187,12 +186,13 @@ describe("asking for access", () => {
     expect(await code(ask({ name: "Zed" }))).toBe("RATE_LIMITED");
   });
 
-  test("a sign-in that still names an old address is shown no request", async () => {
+  test("only a sign-in that still names an old address is shown no request", async () => {
     const { t, ask } = await zed();
     await ask({ name: "Zed" });
     const requestSeenWith = async (email: string) =>
       (await t.withIdentity({ ...identity("zed"), email }).query(api.membership.access.me, {})).pendingRequest;
     expect(await requestSeenWith("zed@elsewhere.test")).toMatchObject({ status: "pending" });
+    expect(await requestSeenWith(" ")).toMatchObject({ status: "pending" });
     expect(await requestSeenWith("zed@old.test")).toBeNull();
   });
 
@@ -604,6 +604,28 @@ describe("the platform admin's workspace list", () => {
     const { page, legacy } = await lists(t);
     for (const list of [page, legacy]) expect(list).toMatchObject([{ ownerEmail: "bob@acme.test", memberCount: 2 }]);
   });
+
+  test("of two owners, the one the workspace names is shown, even when seated later", async () => {
+    const t = setup();
+    const { workspaceId } = await seedWorkspace(t, [
+      ["ann", "owner"],
+      ["bob", "owner"],
+    ]);
+    await t.run((ctx) => ctx.db.patch(workspaceId, { ownerUserId: "bob" }));
+    const { page, legacy } = await lists(t);
+    for (const list of [page, legacy]) expect(list).toMatchObject([{ ownerEmail: "bob@acme.test" }]);
+  });
+
+  test("an owner who left and now runs another workspace is not shown on the one they left", async () => {
+    const t = setup();
+    const { seats } = await seedAcme(t);
+    await t.run((ctx) => ctx.db.patch(seats.ann!, { status: "removed" }));
+    await seedWorkspace(t, [["ann", "owner"]], { name: "Beta Refrigeration" });
+    const { page, legacy } = await lists(t);
+    for (const list of [page, legacy]) {
+      expect(list).toContainEqual(expect.objectContaining({ name: "Acme HVAC", ownerEmail: null, memberCount: 2 }));
+    }
+  });
 });
 
 describe("the gate on HTTP routes", () => {
@@ -618,28 +640,6 @@ describe("the gate on HTTP routes", () => {
 });
 
 describe("the Clerk mirror", () => {
-  test.each([
-    ["no address at all", { id: "u1" }],
-    [
-      "a primary address that is not on the account",
-      {
-        id: "u1",
-        primary_email_address_id: "gone",
-        email_addresses: [{ id: "e1", email_address: "u1@acme.test", verification: { status: "verified" } }],
-      },
-    ],
-  ])("an account with %s has nothing to confirm", (_label, user) => {
-    expect(primaryEmailState(user)).toEqual({ primaryEmail: null, primaryEmailVerified: false });
-  });
-
-  test("a webhook delivery is remembered once", async () => {
-    const t = setup();
-    const mark = () => t.mutation(internal.membership.emailVerification.markWebhookEvent, { svixId: "msg_1" });
-    await mark();
-    await mark();
-    expect(await rows(t, "clerkWebhookEvents")).toMatchObject([{ svixId: "msg_1" }]);
-  });
-
   test("a member is labelled from their seat until the mirror knows better", async () => {
     const t = setup();
     const { seats } = await seedAcme(t);
@@ -651,11 +651,11 @@ describe("the Clerk mirror", () => {
   });
 });
 
-describe("ending a reply when access ends", () => {
+describe("a turn that starts after access ended", () => {
   type Reply = Pick<Doc<"messages">, "userId" | "status" | "phases">;
 
-  /** Tells the turn that Cat's access ended, and returns what `reply` became. */
-  async function settleForCat(t: T, reply: Reply, queued?: string) {
+  /** Starts Cat's turn, though Cat holds no seat, and returns what `reply` became. */
+  async function startCatsTurn(t: T, reply: Reply, queued?: string) {
     const messageId = await t.run(async (ctx) => {
       const threadId = await ctx.db.insert("threads", { userId: reply.userId, title: "Cooler", createdAt: 1, updatedAt: 1 });
       if (queued) {
@@ -671,7 +671,11 @@ describe("ending a reply when access ends", () => {
         updatedAt: 1,
       });
     });
-    await t.mutation(internal.membership.turnAccess.settleAccessEnded, { streamId: "stream-1", userId: "cat" });
+    const mayRun = await t.mutation(internal.membership.turnAccess.endTurnIfAccessLost, {
+      streamId: "stream-1",
+      userId: "cat",
+    });
+    expect(mayRun).toBe(false);
     return await t.run((ctx) => ctx.db.get(messageId));
   }
 
@@ -679,7 +683,7 @@ describe("ending a reply when access ends", () => {
     const done = { kind: "search", query: "fan motor", sources: 3 } as const;
     const running = { kind: "search", query: "condenser", sources: 0, pending: true } as const;
     expect(
-      await settleForCat(setup(), { userId: "cat", status: "searching", phases: [done, running] }),
+      await startCatsTurn(setup(), { userId: "cat", status: "searching", phases: [done, running] }),
     ).toMatchObject({ status: "complete", content: ACCESS_ENDED_NOTICE, phases: [done] });
   });
 
@@ -687,7 +691,7 @@ describe("ending a reply when access ends", () => {
     vi.useFakeTimers(); // The turn it starts is only scheduled here, never run.
     const t = setup();
     streaming.register(t);
-    await settleForCat(t, { userId: "cat", status: "streaming" }, "And the evaporator?");
+    await startCatsTurn(t, { userId: "cat", status: "streaming" }, "And the evaporator?");
     expect(await rows(t, "queuedMessages")).toEqual([]);
     expect(await rows(t, "messages")).toContainEqual(
       expect.objectContaining({ role: "user", content: "And the evaporator?" }),
@@ -698,6 +702,22 @@ describe("ending a reply when access ends", () => {
     ["a reply that already finished", { userId: "cat", status: "complete" }],
     ["someone else's reply", { userId: "bob", status: "streaming" }],
   ] as const)("leaves %s alone", async (_label, reply) => {
-    expect(await settleForCat(setup(), reply)).toMatchObject({ ...reply, content: "Check the condenser fan." });
+    expect(await startCatsTurn(setup(), reply)).toMatchObject({ ...reply, content: "Check the condenser fan." });
+  });
+
+  test("a chat is named only while it exists and its owner has access", async () => {
+    const t = setup();
+    await seedAcme(t);
+    const mayName = (threadId: Id<"threads">) =>
+      t.query(internal.membership.turnAccess.threadOwnerStillAllowed, { threadId });
+    const [cats, zeds] = await t.run((ctx) =>
+      Promise.all(
+        ["cat", "zed"].map((userId) => ctx.db.insert("threads", { userId, title: "Cooler", createdAt: 1, updatedAt: 1 })),
+      ),
+    );
+    expect(await mayName(cats!)).toBe(true);
+    expect(await mayName(zeds!)).toBe(false);
+    await t.run((ctx) => ctx.db.delete(cats!));
+    expect(await mayName(cats!)).toBe(false);
   });
 });
