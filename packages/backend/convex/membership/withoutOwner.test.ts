@@ -103,6 +103,21 @@ describe("a workspace that lost its only owner", () => {
     expect(await picker(t)).toMatchObject([{ name: "Pair", hasOwner: false }, { name: "Solo", hasOwner: false, memberCount: 0 }]);
   });
 
+  test("is listed once someone is let back into an empty one", async () => {
+    const t = setup();
+    const { workspaceId } = await seedWorkspace(t, "Solo", [["ann", "owner"]]);
+    await deleteAccount(t, "ann");
+    expect(await listed(t)).toEqual([]);
+    // They come back with a new account, and our staff can't let anyone in as an owner.
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.insert("memberships", {
+        workspaceId, userId: "ann2", email: "ann@acme.test", role: "admin", status: "active", createdAt: now, updatedAt: now,
+      }),
+    );
+    expect(await listed(t)).toMatchObject([{ name: "Solo", people: [{ email: "ann@acme.test", role: "admin" }] }]);
+  });
+
   test("isn't listed when nobody ever joined it", async () => {
     const t = setup();
     await t.run((ctx) =>
