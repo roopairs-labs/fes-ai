@@ -6,7 +6,7 @@ import type { Metadata } from "next";
    rail nobody has room for — so it stays out of search results. */
 
 export const metadata: Metadata = {
-  title: { absolute: "Chats · FES AI" },
+  title: { absolute: "History · FES AI" },
   robots: { index: false, follow: false },
 };
 

@@ -10,11 +10,7 @@ import {
   type Icon,
 } from "@tabler/icons-react";
 
-import {
-  useAskBeforeBigPastePref,
-  useAutoScrollPref,
-  useShowStatsPref,
-} from "@/lib/chat-prefs";
+import { useAskBeforeBigPastePref, useShowStatsPref } from "@/lib/chat-prefs";
 import { useTheme, type Theme } from "@/lib/theme";
 import { useUnitsPref, type UnitsPref } from "@/lib/units";
 import { ToggleSwitch } from "../toggle-switch";
@@ -40,7 +36,6 @@ export function GeneralSection() {
   const { theme, setTheme } = useTheme();
   const { units, setUnits } = useUnitsPref();
   const syncUnits = useMutation(api.userContext.setUnitsSystem);
-  const [autoScroll, setAutoScroll] = useAutoScrollPref();
   const [showStats, setShowStats] = useShowStatsPref();
   const [askBigPaste, setAskBigPaste] = useAskBeforeBigPastePref();
 
@@ -54,12 +49,15 @@ export function GeneralSection() {
 
   return (
     <>
-      <SettingsHeader title="General" description="Make FES AI work the way you do." />
+      <SettingsHeader
+        title="General"
+        description="Theme, units, and how chat works."
+      />
       <div className="flex flex-col gap-4">
         <SettingsCard>
           <SettingsRow
             title="Theme"
-            description="Pick a side, or let your system call it."
+            description="System matches your device's light or dark setting."
           >
             <ChoiceCapsules
               value={theme}
@@ -70,7 +68,7 @@ export function GeneralSection() {
           </SettingsRow>
           <SettingsRow
             title="Units"
-            description="Temperature and wind in weather widgets."
+            description="For temperature and wind in weather answers. Auto goes by your browser's region."
           >
             <ChoiceCapsules
               value={units}
@@ -85,19 +83,8 @@ export function GeneralSection() {
 
         <SettingsCard>
           <SettingsRow
-            title="Auto-scroll"
-            description="Follow new messages as they stream in. When off, the chat stays put and you scroll on your own terms."
-            control={
-              <ToggleSwitch
-                checked={autoScroll}
-                onCheckedChange={setAutoScroll}
-                aria-label="Auto-scroll"
-              />
-            }
-          />
-          <SettingsRow
             title="Show stats"
-            description="Show output tokens and response time under each reply."
+            description="Under each reply, show how long it took and how many tokens the model wrote. A token is about four letters."
             control={
               <ToggleSwitch
                 checked={showStats}
@@ -107,13 +94,13 @@ export function GeneralSection() {
             }
           />
           <SettingsRow
-            title="Ask about big pastes"
-            description="Offer to turn long pastes into a .md attachment. When off, they land in the composer as plain text."
+            title="Ask about long pastes"
+            description="When you paste a long text, ask whether to attach it as a file. When off, it goes in the message box."
             control={
               <ToggleSwitch
                 checked={askBigPaste}
                 onCheckedChange={setAskBigPaste}
-                aria-label="Ask about big pastes"
+                aria-label="Ask about long pastes"
               />
             }
           />

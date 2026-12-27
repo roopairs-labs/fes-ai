@@ -1,4 +1,4 @@
-import { ConvexError, v, type Infer } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -13,24 +13,26 @@ import {
 } from "./membership/guard";
 import { roleValidator } from "./membership/validators";
 import { recordWorkspaceEvent } from "./workspaceEvents/record";
+import {
+  ALL_MODULES,
+  MODULE_KEYS,
+  moduleLabels,
+  MODULES,
+  perModule,
+  type ModuleFlags,
+  type ModuleKey,
+} from "./workspaceModules/registry";
 import { moduleNameValidator } from "./workspaceModules/tables";
 
-/* Which of Orders and Requests each ordinary member may use, decided by the
-   owners and admins of their workspace. This is access, not navigation:
-   every public Orders and Requests function calls requireModule against the
-   caller's live seat, so hiding a tab is never the only barrier.
+/* Which modules (workspaceModules/registry.ts) each ordinary member may use,
+   decided by the owners and admins of their workspace. This is access, not
+   navigation: every public function of a module calls requireModule against
+   the caller's live seat, so hiding a tab is never the only barrier.
 
    Authority always comes from the caller's active seat. The expected
    workspace, actor and target membership ids a client sends are stale-click
    checks only; the target user id picks whose switch changes and must hold
    an active seat in the caller's own workspace. */
-
-export type ModuleName = Infer<typeof moduleNameValidator>;
-export type ModuleRights = { orders: boolean; requests: boolean };
-
-const FULL: ModuleRights = { orders: true, requests: true };
-
-const LABEL: Record<ModuleName, string> = { orders: "Orders", requests: "Requests" };
 
 type Seat = { workspaceId: Id<"workspaces">; userId: string; role: Role };
 
@@ -43,14 +45,14 @@ async function findRow(ctx: QueryCtx, workspaceId: Id<"workspaces">, userId: str
     .unique();
 }
 
-function effective(role: Role, row: Doc<"workspaceModules"> | null): ModuleRights {
-  if (roleAtLeast(role, "admin") || !row) return FULL;
-  return { orders: row.orders, requests: row.requests };
+function effective(role: Role, row: Doc<"workspaceModules"> | null): ModuleFlags {
+  if (roleAtLeast(role, "admin") || !row) return ALL_MODULES;
+  return perModule((module) => row[module]);
 }
 
 /** The modules this seat may use right now. */
-export async function rightsFor(ctx: QueryCtx | MutationCtx, seat: Seat): Promise<ModuleRights> {
-  if (roleAtLeast(seat.role, "admin")) return FULL;
+export async function rightsFor(ctx: QueryCtx | MutationCtx, seat: Seat): Promise<ModuleFlags> {
+  if (roleAtLeast(seat.role, "admin")) return ALL_MODULES;
   return effective(seat.role, await findRow(ctx, seat.workspaceId, seat.userId));
 }
 
@@ -61,7 +63,7 @@ export async function rightsFor(ctx: QueryCtx | MutationCtx, seat: Seat): Promis
 export async function requireModule(
   ctx: QueryCtx | MutationCtx,
   seat: Seat,
-  module: ModuleName,
+  module: ModuleKey,
   expectedActorUserId?: string,
 ): Promise<void> {
   // A queued click must not be attributed to the next person on a shared device.
@@ -72,7 +74,7 @@ export async function requireModule(
   throw new ConvexError({
     code: "MODULE_DISABLED",
     module,
-    message: `${LABEL[module]} is turned off for you in this workspace. Ask a workspace admin to turn it on.`,
+    message: `${MODULES[module].label} is turned off for you in this workspace. Ask a workspace admin to turn it on.`,
   });
 }
 
@@ -82,7 +84,7 @@ async function callerSeat(ctx: QueryCtx) {
   return { userId: identity.subject, seat: await activeMembershipFor(ctx, identity.subject) };
 }
 
-const rightsFields = { orders: v.boolean(), requests: v.boolean() };
+const rightsFields = perModule(() => v.boolean());
 
 /** The caller's own rights in their current workspace, or null with no seat. */
 export const mine = query({
@@ -179,7 +181,7 @@ export const setMember = existingSeatMutation({
       throw appError("MEMBER_CHANGED", "That person's seat changed. Reload and try again.");
     }
     if (target.role !== "member") {
-      throw appError("FULL_ACCESS_ROLE", "Owners and admins always have Orders and Requests.");
+      throw appError("FULL_ACCESS_ROLE", `Owners and admins always have ${moduleLabels(MODULE_KEYS)}.`);
     }
     const row = await findRow(ctx, seat.workspaceId, target.userId);
     const current = effective(target.role, row);

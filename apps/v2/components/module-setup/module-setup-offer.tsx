@@ -10,6 +10,7 @@ import {
   ALL_MODULES,
   MODULE_KEYS,
   NO_MODULES,
+  perModule,
   saveLabel,
   savedMessage,
   shouldOfferSetup,
@@ -64,6 +65,7 @@ export function ModuleSetupOfferView({
   useEffect(() => {
     if (expanded) headingRef.current?.focus();
   }, [expanded]);
+  const offered = MODULE_KEYS.filter((module) => allowed[module]);
 
   return (
     <AnimatePresence mode="popLayout" initial={false}>
@@ -86,8 +88,8 @@ export function ModuleSetupOfferView({
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
             Chat is always here and Team stays put. Add the tools you use, or keep it chat only.
           </p>
-          <div className={allowed.orders && allowed.requests ? "mt-3 grid gap-2 sm:grid-cols-2" : "mt-3 grid gap-2"}>
-            {MODULE_KEYS.filter((module) => allowed[module]).map((module) => (
+          <div className={offered.length > 1 ? "mt-3 grid gap-2 sm:grid-cols-2" : "mt-3 grid gap-2"}>
+            {offered.map((module) => (
               <ModuleOption
                 key={module}
                 module={module}
@@ -147,7 +149,7 @@ export function ModuleSetupOffer() {
   const { userId } = useAuth();
   const allowed = useWorkspaceModules();
   const scope = dismissalKey(userId, state.kind === "ineligible" ? null : state.workspaceId);
-  if (!scope || allowed.kind !== "ready" || (!allowed.orders && !allowed.requests)) return null;
+  if (!scope || allowed.kind !== "ready" || !MODULE_KEYS.some((module) => allowed[module])) return null;
   return <ScopedSetupOffer key={scope} scope={scope} state={state} allowed={allowed} />;
 }
 
@@ -158,7 +160,7 @@ function ScopedSetupOffer({ scope, state, allowed }: { scope: string; state: Mod
   const [expanded, setExpanded] = useState(false);
   /* Starts chat only: the person adds what they use. */
   const [selected, setChoice] = useState<ModulePrefs>(NO_MODULES);
-  const choice = { orders: allowed.orders && selected.orders, requests: allowed.requests && selected.requests };
+  const choice = perModule((module) => allowed[module] && selected[module]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

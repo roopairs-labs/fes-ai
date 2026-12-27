@@ -85,4 +85,22 @@ describe("FES phase drop", () => {
       { kind: "fes_listings", pending: true, contentOffset: 3, toolCallId: "early" },
     ]);
   });
+
+  test("a call dropped before its card was added never shows one", async () => {
+    const t = convexTest(schema, modules);
+    const assistantId = await messageWithPending(t);
+    const open = (toolCallId: string) =>
+      t.mutation(internal.inference.addAssistantPhase, {
+        assistantId,
+        phase: { kind: "fes_listings", pending: true, contentOffset: 40, toolCallId },
+        idempotencyKey: `tool:${toolCallId}`,
+      });
+
+    await t.mutation(internal.fes.phases.drop, { assistantId, toolCallId: "refused" });
+    await open("refused");
+    await open("next");
+
+    const phases = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases;
+    expect(phases?.map((phase) => "toolCallId" in phase && phase.toolCallId)).toEqual(["early", "late", "next"]);
+  });
 });

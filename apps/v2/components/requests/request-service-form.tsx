@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { ConvexError } from "convex/values";
 import { IconCircleCheckFilled, IconPhoneFilled } from "@tabler/icons-react";
 import {
   LIMITS,
@@ -16,7 +15,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { telHref } from "@/components/thread/fes/fes-format";
-import { NOT_SENT_LINE, RECORDED_LINE } from "./request-copy";
+import { teamErrorText } from "@/lib/team-access";
+import { NOT_SAVED_LINE, NOT_SENT_LINE, RECORDED_LINE, STILL_SAVING_LINE } from "./request-copy";
 
 /* The Request service form. Prefilled from the card (company, phone, and
    brand or ZIP when the search itself was given them, plus the signed-in
@@ -107,7 +107,32 @@ export function RequestRecorded({ company, onDone, onAnother }: {
   );
 }
 
+const bringIntoView = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
+
+/** A save that is taking a while. It carries on without the form, so the
+ *  person can leave. */
+export function StillSaving({ onClose }: { onClose: () => void }) {
+  return (
+    <div ref={bringIntoView} className="flex scroll-mb-5 items-center justify-between gap-3">
+      <p role="status" className="text-[12.5px] text-muted-foreground">
+        {STILL_SAVING_LINE}
+      </p>
+      <Button type="button" variant="outline" onClick={onClose}>
+        Close
+      </Button>
+    </div>
+  );
+}
+
 const FIELD = "flex flex-col gap-1 text-[13px]";
+
+function Problem({ children }: { children: string }) {
+  return (
+    <p role="alert" className="text-[13px] text-destructive">
+      {children}
+    </p>
+  );
+}
 
 /** A visible mark for a field the request can't go without. The input's own
  *  `required` tells assistive tech and the browser, so this stays hidden from it. */
@@ -123,20 +148,30 @@ export function RequestServiceForm({
   company,
   prefill,
   defaultContactName = "",
+  refused,
   saving = false,
+  slow = false,
   onSubmit,
   onCancel,
 }: {
   company: ServiceRequestCompany;
   prefill?: RequestPrefill;
   defaultContactName?: string;
+  /** This request was refused after its form had closed: show what was typed, and why. */
+  refused?: { sent: ServiceRequestInput; problem?: string };
   saving?: boolean;
+  /** The save has run long enough to say so and offer a way out. */
+  slow?: boolean;
   onSubmit: (value: ServiceRequestInput) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [fields, setFields] = useState<RequestFields>(() => initialFields(prefill, defaultContactName));
+  const [fields, setFields] = useState<RequestFields>(() =>
+    refused ? { ...initialFields(), ...refused.sent } : initialFields(prefill, defaultContactName),
+  );
   const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  // Shown first, because a reopened dialog starts at the top.
+  const [refusal, setRefusal] = useState(refused?.problem);
   const set = (key: keyof RequestFields) => (event: { target: { value: string } }) =>
     setFields((prev) => ({ ...prev, [key]: event.target.value }));
 
@@ -150,19 +185,20 @@ export function RequestServiceForm({
     }
     inFlight.current = true;
     setError(null);
+    setRefusal(undefined);
     try {
       await onSubmit(built.value);
     } catch (err) {
-      const message = err instanceof ConvexError && typeof err.data === "object" && err.data?.message;
-      setError(typeof message === "string" ? message : err instanceof Error ? err.message : "Couldn't save that. Try again.");
+      setError(teamErrorText(err, NOT_SAVED_LINE));
     } finally {
       inFlight.current = false;
     }
   };
 
   return (
-    <form onSubmit={submit} aria-label={`Request service from ${company.name}`}>
+    <form onSubmit={submit} aria-label={`Request service from ${company.name}`} className="flex flex-col gap-3">
       <fieldset disabled={saving} className="flex min-w-0 flex-col gap-3">
+        {refusal && <Problem>{refusal}</Problem>}
         <div className="rounded-lg bg-foreground/[0.04] px-3 py-2">
           <div className="text-sm font-medium">{company.name}</div>
           {company.sourceLabel && <div className="text-[12px] text-muted-foreground">{company.sourceLabel}</div>}
@@ -240,11 +276,7 @@ export function RequestServiceForm({
         <p className="text-[12.5px] text-muted-foreground">
           * Required. Submitting records this request for your team. {NOT_SENT_LINE}
         </p>
-        {error && (
-          <p role="alert" className="text-[13px] text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <Problem>{error}</Problem>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onCancel}>
             Cancel
@@ -254,6 +286,7 @@ export function RequestServiceForm({
           </Button>
         </div>
       </fieldset>
+      {saving && slow && <StillSaving onClose={onCancel} />}
     </form>
   );
 }
