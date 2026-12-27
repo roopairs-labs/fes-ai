@@ -4,13 +4,21 @@ import { IconLoader2 } from "@tabler/icons-react";
 
 import { FesLogo } from "@/components/fes-logo";
 import { Button } from "@/components/ui/button";
-import { displayInviteEmail, INVITE_COPY, ROLE_LABELS, type InvitePreview, type InviteState } from "@/lib/team-access";
+import {
+  displayInviteEmail,
+  INVITE_COPY,
+  ROLE_LABELS,
+  USED_SIGNED_IN_BODY,
+  type InvitePreview,
+  type InviteState,
+} from "@/lib/team-access";
 
 /* The invite page's face for each state, presentational so tests render
    every one. invite-accept.tsx supplies the state and the handlers. */
 export function InviteCard({
   state,
   preview,
+  signedIn = false,
   busy = false,
   error = null,
   onAccept,
@@ -20,6 +28,7 @@ export function InviteCard({
 }: {
   state: InviteState;
   preview: InvitePreview | null | undefined;
+  signedIn?: boolean;
   busy?: boolean;
   error?: string | null;
   onAccept: () => void;
@@ -27,6 +36,7 @@ export function InviteCard({
   onSignOut: () => void;
   onContinue: () => void;
 }) {
+  const usedSignedIn = state === "used" && signedIn;
   return (
     <div className="flex min-h-dvh w-full items-center justify-center bg-background px-5 py-10">
       <div className="flex w-full max-w-sm flex-col items-center text-center">
@@ -66,15 +76,22 @@ export function InviteCard({
             {state !== "ready" && state !== "sign_in" && (
               <div className="mt-4" role={state === "accepted" ? "status" : "alert"}>
                 <h2 className="text-base font-semibold">{INVITE_COPY[state].title}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{INVITE_COPY[state].body}</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {usedSignedIn ? USED_SIGNED_IN_BODY : INVITE_COPY[state].body}
+                </p>
               </div>
+            )}
+            {state === "used" && !signedIn && (
+              <Button onClick={onSignIn} className="mt-4 h-10 w-full">
+                Sign in
+              </Button>
             )}
             {state === "wrong_email" && (
               <Button variant="outline" onClick={onSignOut} className="mt-4 h-10 w-full">
                 Sign out
               </Button>
             )}
-            {state === "accepted" && (
+            {(state === "accepted" || usedSignedIn) && (
               <Button onClick={onContinue} className="mt-4 h-10 w-full">
                 Open FES AI
               </Button>

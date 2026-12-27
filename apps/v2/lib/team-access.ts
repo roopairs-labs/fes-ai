@@ -190,7 +190,7 @@ export function displayInviteEmail(email: string): string {
 export const INVITE_COPY: Record<Exclude<InviteState, "loading" | "ready" | "sign_in">, { title: string; body: string }> = {
   missing: { title: "Invite not found", body: "This invite link isn't valid. Ask the person who invited you for a new one." },
   expired: { title: "This invite expired", body: "Ask the person who invited you to send a new link." },
-  used: { title: "This invite was already used", body: "If that was you, sign in and you're all set." },
+  used: { title: "This invite was already used", body: "If that was you, sign in to open FES AI." },
   revoked: { title: "This invite was cancelled", body: "Ask the person who invited you for a new link." },
   wrong_email: {
     title: "Wrong account",
@@ -199,6 +199,9 @@ export const INVITE_COPY: Record<Exclude<InviteState, "loading" | "ready" | "sig
   accepted: { title: "You're in", body: "Welcome to the team." },
   unavailable: { title: "Couldn't load this invite", body: "Check your connection and refresh to try again." },
 };
+
+/** The used face for someone already signed in. */
+export const USED_SIGNED_IN_BODY = "If that was you, open FES AI to continue.";
 
 /** The thread a request was made from, read off the current URL. */
 export function threadIdFromPath(pathname: string): string | null {

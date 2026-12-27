@@ -13,3 +13,39 @@ One line each: when, who, what, why.
 - 2026-12-27 Captain: no live calls to paid or metered services, connected or not (search and scrape connectors, model providers, Composio, Zinc, map tiles); tests use doubles and fixtures. Why: hard limit on spend, orders and outbound messages.
 - 2026-12-27 Captain: high-impact security findings in code that is live on main are held privately in the Captain's artifacts, not pushed to the public repo; low and medium issues land as plainly worded fixes. Why: the repo is public and main is production.
 - 2026-12-27 Captain: research and bookkeeping threads run on small or medium machines. Why: machine time draws the plan's included minutes; past them it would bill credits.
+- 2026-12-27 Captain: every crew checkout installs a pre-push hook that refuses pushes to main (board/install-guard.sh); rule added to CREW.md. Why: main deploys to production and its branch protection could not be confirmed from here.
+- 2026-12-27 Captain: charged-spend cap of $1 set on this Captain and its crew. Why: the org's no-credits switch is not enabled, and machine time past the plan's included minutes would bill credits; the cap stops the crew if any credit spend starts.
+- 2026-12-27 Captain: four standing review desks (two per model) review PRs built by the other model and post a verdict tied to the head commit; the Captain merges on green CI plus PASS at that head. Why: AGENTS.md merge rule, without a Captain round trip per review.
+- 2026-12-27 David (via Aside, 06:28 UTC): stop order. Commit, push, draft PRs, start no new threads. Why: Claude refusals and weekly usage falling fast. Replaced at 06:32 UTC.
+- 2026-12-27 David (via Aside, 06:32 UTC): tested work may go to main and production for this repo, in small batches, through one release owner thread; no further sign-off. Changes that delete or rewrite data, weaken access checks or open up sign-in stay in a PR for David. Why: get tested work live tonight.
+- 2026-12-27 David (via Aside, 06:33 UTC): everything runs on Claude Opus 5.6 Max; about 12 threads with at most 2 subagents each; reviews by a different thread. Why: Fable hit its weekly cap and about 50 threads at once drew refusals.
+- 2026-12-27 Captain: FESA-53 is the release owner. It alone merges into fes/cloud-integration, so the branch holds still while a release is in flight, and it takes over ops/**. Why: board pushes during a release would restart its CI.
+- 2026-12-27 Captain: first group is FESA-4, 16, 22, 23, 35, 38, 43, 44, 47 with review desks FESA-51 and FESA-52. Why: code already pushed, or a fix with a confirmed failing case.
+- 2026-12-27 Release owner (FESA-53): release PRs into main use merge commits, never squash. Why: main and fes/cloud-integration then share one history, so the next release PR shows only new work.
+- 2026-12-27 Release owner (FESA-53): the smoke test runs signed out only, so changes behind sign-in are proven by the tests and review in their PR, and each release note says what production did not verify. Why: no test accounts, no messages and no form submissions in production.
+- 2026-12-27 FESA-4 (fes-ai#2): A separate test file for each store, instead of the original shared one: the two changes belong to different threads, so each PR can land on its own.
+- 2026-12-27 FESA-46 (fes-ai#8): An image needs both sides to agree. Storage's own type decides, and a file the message doesn't call an image keeps the cap as it did before.
+- 2026-12-27 FESA-46 (fes-ai#8): Older inline files keep the old check. There is no stored file to measure, and refusing them would break replies in old chats.
+- 2026-12-27 FESA-4 (fes-ai#4): No ports beyond the seat check: nothing else on the branches is missing from `main`.
+- 2026-12-27 FESA-4 (fes-ai#4): Rollback and unfinished upload work is described, not merged: the brief asked for that.
+- 2026-12-27 David (via Aside, 06:55 UTC): the link-only invite from the Dec 23 spec is withdrawn. Workspace invites become standard email invites: pending rows with resend, role change and cancel, account creation with the invited email locked, and an offer for people who sign in without the link. Why: he invited someone and got a link to copy, which no other product does.
+- 2026-12-27 David (via Aside, 06:55 UTC): standing rule: accounts, sign-in, invites, roles, permissions, settings and configuration work the way standard SaaS products do. Why: nothing here should surprise someone who uses Slack, Linear or Notion.
+- 2026-12-27 David (via Aside, 06:55 UTC): one Mac backup branch was deleted from GitHub at his word; he keeps a copy. Why: it held an outdated document.
+- 2026-12-27 Captain: FESA-23 leads the invite work (server, email, Team list), FESA-44 builds the invited person's side. Why: both already own those files.
+- 2026-12-27 Captain: FESA-55 audits accounts against the standing rule before the Clerk capability work, which becomes part of it. Why: the same research, and David wants the audit to lead sections F and G.
+- 2026-12-27 Captain: four review desks from fes-ai#11 on. Why: review was the slowest step after release 1.
+- 2026-12-27 FESA-44 (fes-ai#15): Dropped "you're all set": it was untrue for someone who used the invite and was removed later.
+- 2026-12-27 FESA-44 (fes-ai#15): Open FES AI goes to `/` instead of checking membership on this page, so the access gate stays the only place that decides.
+- 2026-12-27 FESA-43 (fes-ai#7): The install window's wording stays as it is: showing the backend's own reason for a refused install affects every store error, so it gets its own PR.
+- 2026-12-27 FESA-22 (fes-ai#10): Stand-ins instead of a local backend or real Clerk keys: a release gate should not fail because a third party is slow, and the repo is public.
+- 2026-12-27 FESA-22 (fes-ai#10): The `me` stand-in is typed by the real query. Renaming, adding or removing a field there fails the typecheck.
+- 2026-12-27 FESA-22 (fes-ai#10): The server runs on `localhost`, not 127.0.0.1. On 127.0.0.1 Next and Clerk forward each page request back to the server until it times out.
+- 2026-12-27 FESA-22 (fes-ai#10): Only WebKit installs system libraries. The runner already has the ones Chromium needs, and skipping them saves 21 s.
+- 2026-12-27 FESA-47 (fes-ai#12): Nonce rather than a longer host list: a list goes stale with every new domain, and the nonce is stricter.
+- 2026-12-27 FESA-47 (fes-ai#12): Browser specs wait for the Playwright scaffold; the test page for them is on `fes/cloud/mermaid-safari-2`.
+- 2026-12-27 FESA-16 (fes-ai#13): The map reads the theme itself when it opens. The shared `useIsDark` hook starts as light on every mount, but five other components use it, so changing it is left for its own PR.
+- 2026-12-27 FESA-24 (fes-ai#16): The branch gets the agent the chat runs as now, even when it starts from a message sent before that agent was picked. The model is copied the same way, and messages don't record which agent wrote them.
+- 2026-12-27 FESA-24 (fes-ai#16): Forking someone else's shared chat still starts without an agent: a custom agent belongs to the person who made it.
+- 2026-12-27 FESA-60 (fes-ai#17): Validate with `z.fromJSONSchema` from the zod version already installed. Why: no new dependency.
+- 2026-12-27 FESA-60 (fes-ai#17): Build the answer variants from the contract file instead of listing them by hand. Why: a new value in the contract fails here until chat can read it.
+- 2026-12-27 FESA-60 (fes-ai#17): Leave `fesTranscripts.test.ts` as it is. Why: it already covers the recorded answers, so I did not repeat that check.
