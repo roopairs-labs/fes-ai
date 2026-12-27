@@ -619,7 +619,8 @@ export function sanitizeMermaidSvg(svg: string, allowedOrigins: readonly string[
       out += `<${tag.name}${written}>${escapeText(css)}</${tag.name}>`;
       continue;
     }
-    out += `<${tag.name}${written}${tag.selfClosing ? "/" : ""}>`;
+    // Open in new tab parses the SVG as XML, where a <br> has to be closed.
+    out += `<${tag.name}${written}${tag.selfClosing || VOID_ELEMENTS.has(lower) ? "/" : ""}>`;
   }
   // Open in new tab parses the SVG as XML, where an undeclared xlink:
   // prefix is an error.

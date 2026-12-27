@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useClerk, useUser } from "@clerk/nextjs";
+import { useUser } from "@clerk/nextjs";
 import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
@@ -17,6 +17,7 @@ import {
   type InviteState,
 } from "@/lib/team-access";
 import { teamApi } from "@/lib/team-api";
+import { SignOutContext } from "@/lib/team-context";
 import { InviteCard } from "./invite-card";
 
 /** How long an answer may take before the page says it is slow. */
@@ -27,21 +28,10 @@ const SLOW_MS = 8_000;
  *  server checks the token, the expiry and the confirmed email again. */
 export function InviteAccept({ token }: { token: string }) {
   const { user } = useUser();
-  const { signOut } = useClerk();
-  /* Kept out here because everything below starts over with each account, and
-     Clerk drops the account before it knows if signing out worked. */
+  const { leaving, signOut } = useContext(SignOutContext);
+  /* Kept out here because everything below starts over with each account. */
   const [createdUserId, setCreatedUserId] = useState<string | null>(null);
-  const [signOutFailed, setSignOutFailed] = useState(false);
   const [hadFocus, setHadFocus] = useState(false);
-
-  const switchAccount = async () => {
-    setSignOutFailed(false);
-    try {
-      await signOut({ redirectUrl: `/invite/${encodeURIComponent(token)}` });
-    } catch {
-      setSignOutFailed(true);
-    }
-  };
 
   /* A new face takes away the form or button that had the focus. Once
      something here has had it, the next button takes it over. */
@@ -53,8 +43,8 @@ export function InviteAccept({ token }: { token: string }) {
         createdHere={!!user && user.id === createdUserId}
         onCreated={setCreatedUserId}
         autoFocus={hadFocus}
-        signOutFailed={signOutFailed}
-        onSignOut={() => void switchAccount()}
+        signOutFailed={leaving === "refused"}
+        onSignOut={() => signOut(`/invite/${encodeURIComponent(token)}`)}
       />
     </div>
   );

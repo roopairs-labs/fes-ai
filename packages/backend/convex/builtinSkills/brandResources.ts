@@ -99,7 +99,7 @@ export const BRAND_RESOURCES: readonly BrandResource[] = [
     equipment: "combi ovens, cook and hold, hot holding",
     parts: "https://www.alto-shaam.com/en/customer-support/parts",
     manuals: "https://www.alto-shaam.com/en/resources",
-    serviceLocator: "https://www.alto-shaam.com/en/customer-support/request-service",
+    serviceLocator: "https://www.alto-shaam.com/en/how-to-buy",
     warranty:
       "https://www.alto-shaam.com/en/customer-support/warranty-registration",
   },

@@ -1,5 +1,4 @@
-/* Limble's MCP endpoint, with two tools. It takes any keys: a stand-in doesn't
-   see the headers of a request. */
+/* Limble's MCP endpoint, with two tools. It takes any keys. */
 
 type Message = { id?: number; method: string };
 

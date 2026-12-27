@@ -214,4 +214,13 @@ describe("the connection to Convex", () => {
     await become("sam");
     expect(asksBeforeLeaving()).toBe(false);
   });
+
+  test("doesn't ask while Clerk signs them out, because the log-out opens a new page", async () => {
+    await open("dana");
+    await Socket.all[0].signIn();
+    void client.mutation(rename, { name: "Lopez Restaurants" });
+    expect(asksBeforeLeaving()).toBe(true);
+    await become(undefined);
+    expect(asksBeforeLeaving()).toBe(false);
+  });
 });
