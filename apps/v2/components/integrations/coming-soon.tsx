@@ -3,13 +3,14 @@
 import { motion } from "motion/react";
 
 import type { ComingSoonItem } from "@/lib/integration-list";
+import { listLayout } from "@/lib/list-motion";
 import { GroupHeading } from "./card-group";
 import { ItemLogoTile } from "./integration-card";
 
 /** Apps we plan to connect. Names only: there is nothing to press yet. */
 export function ComingSoon({ items }: { items: readonly ComingSoonItem[] }) {
   return (
-    <motion.section layout="position" className="mb-7">
+    <motion.section layout="position" transition={listLayout} className="mb-7">
       <GroupHeading title="Coming soon" />
       <ul className="flex flex-wrap gap-2">
         {items.map((item) => (

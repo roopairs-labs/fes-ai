@@ -56,6 +56,7 @@ const STATUS_LOOK: Record<
   { icon: Icon; className: string; spin?: boolean }
 > = {
   connected: { icon: IconCheck, className: "text-emerald-600 dark:text-emerald-400" },
+  unchecked: { icon: IconKey, className: "text-muted-foreground" },
   paused: { icon: IconPlayerPause, className: "text-muted-foreground" },
   finishing: { icon: IconLoader2, className: "text-muted-foreground", spin: true },
   needs_reconnect: { icon: IconAlertTriangleFilled, className: "text-destructive" },

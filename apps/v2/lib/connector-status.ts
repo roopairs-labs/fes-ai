@@ -11,6 +11,7 @@ import { formatRelative } from "./relative-time";
 
 export type ConnectorStatusKind =
   | "connected"
+  | "unchecked"
   | "paused"
   | "finishing"
   | "needs_reconnect"
@@ -43,12 +44,16 @@ export function connectorStatusLine({
   const keys = connection?.signIn === "keys";
   switch (connection?.status) {
     case "connected":
-      return {
-        kind: "connected",
-        text: connection.connectedAt
-          ? `Connected ${formatRelative(connection.connectedAt)}`
-          : "Connected",
-      };
+      if (connection.connectedAt) {
+        return {
+          kind: "connected",
+          text: `Connected ${formatRelative(connection.connectedAt)}`,
+        };
+      }
+      // Saved keys prove nothing until the app has accepted them once.
+      return keys
+        ? { kind: "unchecked", text: "Keys saved, not checked yet" }
+        : { kind: "connected", text: "Connected" };
     case "paused":
       return { kind: "paused", text: "Paused" };
     case "finishing":

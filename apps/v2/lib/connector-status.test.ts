@@ -28,6 +28,23 @@ describe("connector status line", () => {
     ).toBe("needs_reconnect");
   });
 
+  test("pasted keys are called keys, never a sign-in", () => {
+    const keys = (status: string) =>
+      connectorStatusLine({ ...base, connection: { status, error: null, signIn: "keys" } }).text;
+    expect(keys("pending")).toBe("Keys missing");
+    expect(keys("needs_reconnect")).toBe("Its keys stopped working");
+  });
+
+  test("saved keys aren't called connected until the app accepted them once", () => {
+    const line = (connectedAt: number | null) =>
+      connectorStatusLine({
+        ...base,
+        connection: { status: "connected", error: null, connectedAt, signIn: "keys" },
+      });
+    expect(line(null)).toEqual({ kind: "unchecked", text: "Keys saved, not checked yet" });
+    expect(line(Date.now()).kind).toBe("connected");
+  });
+
   test("a revoke reads as still removing until confirmed, then removed", () => {
     expect(reminderLine("Gmail", "removing", false)).toEqual({
       kind: "removing",

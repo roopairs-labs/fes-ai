@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { normalizeToolkitSlug } from "../convex/connectors/catalog";
 import { INTEGRATIONS } from "../convex/integrationRegistry/entries";
 import type { IntegrationEntry, LiveIntegration } from "../convex/integrationRegistry/types";
 
@@ -40,15 +41,21 @@ function problemsIn(entries: readonly IntegrationEntry[]): string[] {
     }
     if (connect.kind === "composio") {
       if (!connect.toolkit.trim()) say("no Composio toolkit");
+      // Connections are saved under the normalized name, so any other spelling never finds them.
+      else if (normalizeToolkitSlug(connect.toolkit) !== connect.toolkit) say("toolkit must be lowercase");
       if (connect.tools?.length === 0) say("empty tool list");
+      if (connect.tools?.some((tool) => !tool.trim())) say("blank tool name");
       listOnce("toolkit", connect.toolkit);
       continue;
     }
     const address = addressOf(connect.url);
     if (address === null) say("address must be https");
     else listOnce("address", address);
-    if (connect.kind === "headers" && !(connect.fields.length > 0 && connect.fields.every((f) => f.key.trim() && f.label.trim()))) {
-      say("no key names");
+    if (connect.kind === "headers") {
+      const { fields } = connect;
+      const names = new Set(fields.map((field) => field.key.trim().toLowerCase()));
+      if (fields.length === 0 || fields.some((field) => !field.key.trim() || !field.label.trim())) say("no key names");
+      else if (names.size < fields.length) say("same key twice");
     }
   }
   return problems;
@@ -75,6 +82,35 @@ test("every integration is complete and listed once", () => {
   expect(problemsIn(INTEGRATIONS)).toEqual([]);
 });
 
+/* People's connections are saved under these toolkits and addresses. Dropping
+   or misspelling one leaves whoever connected it without its card. */
+test("every app people can already connect is still here", () => {
+  const live = INTEGRATIONS.flatMap((entry) =>
+    entry.status === "live"
+      ? [entry.connect.kind === "composio" ? entry.connect.toolkit : entry.connect.url]
+      : [],
+  );
+  expect(live).toEqual(
+    expect.arrayContaining([
+      "gmail",
+      "googlecalendar",
+      "googlesheets",
+      "googledrive",
+      "outlook",
+      "slack",
+      "quickbooks",
+      "hubspot",
+      "salesforce",
+      "notion",
+      "airtable",
+      "twilio",
+      "https://mcp.maintainx.com/mcp",
+      "https://mcp.iris.gofmx.com/mcp/tools/mcp",
+      "https://mcp.limblecmms.com/mcp",
+    ]),
+  );
+});
+
 describe("an incomplete entry fails the check", () => {
   const cases: [string, Partial<LiveIntegration>, string][] = [
     ["blank name", { name: " " }, "acme: no name"],
@@ -83,7 +119,9 @@ describe("an incomplete entry fails the check", () => {
     ["plain http address", { connect: { kind: "oauth", url: "http://mcp.acme.test/mcp" } }, "acme: address must be https"],
     ["unreadable address", { connect: { kind: "oauth", url: "mcp.acme.test" } }, "acme: address must be https"],
     ["no Composio toolkit", viaComposio(""), "acme: no Composio toolkit"],
+    ["Composio toolkit in capitals", viaComposio("Acme"), "acme: toolkit must be lowercase"],
     ["empty tool list", viaComposio("acme", []), "acme: empty tool list"],
+    ["blank tool name", viaComposio("acme", ["ACME_LIST_JOBS", " "]), "acme: blank tool name"],
     ["no reason for its source", { source: { from: "vendor", why: " " } }, "acme: no reason for its source"],
     [
       "source and connection disagree",
@@ -99,6 +137,34 @@ describe("an incomplete entry fails the check", () => {
       "key with no label",
       { connect: { kind: "headers", url: "https://mcp.acme.test/mcp", fields: [{ key: "Acme-Key", label: " " }] } },
       "acme: no key names",
+    ],
+    [
+      "one of two keys has no name",
+      {
+        connect: {
+          kind: "headers",
+          url: "https://mcp.acme.test/mcp",
+          fields: [
+            { key: "Acme-Key", label: "Key" },
+            { key: " ", label: "Secret" },
+          ],
+        },
+      },
+      "acme: no key names",
+    ],
+    [
+      "same key twice",
+      {
+        connect: {
+          kind: "headers",
+          url: "https://mcp.acme.test/mcp",
+          fields: [
+            { key: "Acme-Key", label: "Key" },
+            { key: "acme-key", label: "Secret" },
+          ],
+        },
+      },
+      "acme: same key twice",
     ],
     [
       "nothing to paste",

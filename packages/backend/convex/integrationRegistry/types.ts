@@ -22,8 +22,9 @@ export type IntegrationLogo =
   | { kind: "icon"; icon: "building" | "clipboard" | "receipt" | "tool" };
 
 /** Where the connection comes from. Each app has one source: the first of these
- *  that works for us, and `why` says how we got there. People never see it.
- *  FES data is built into chat, so it has no entry. */
+ *  that works for us, and `why` says how we got there. No screen shows it, but
+ *  it is in the JavaScript we serve, so nothing private goes in it. FES data is
+ *  built into chat, so it has no entry. */
 export type IntegrationSource = {
   from:
     /** The vendor's own MCP server. */

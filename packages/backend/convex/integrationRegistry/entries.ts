@@ -226,7 +226,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
   {
     id: "square",
     name: "Square",
-    description: "Locations, team, orders and catalog.",
+    description: "Look up locations, orders, payments and items.",
     category: "POS",
     logo: { kind: "icon", icon: "receipt" },
     source: {
