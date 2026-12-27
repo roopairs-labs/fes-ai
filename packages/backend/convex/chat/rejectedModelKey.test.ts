@@ -301,6 +301,27 @@ describe("OpenRouter's own trouble", () => {
     expect(await savedKey(t)).toMatchObject({ status: "invalid" });
   });
 
+  test.each([
+    { name: "a rate limit", code: 429, message: "Rate limit exceeded." },
+    { name: "an outage", code: 503, message: "No provider is available." },
+  ])("$name ($code) is tried again, then shown, and the key is left alone", async ({ code, message }) => {
+    const t = setup();
+    const openRouter = fakeOpenRouter(() => refusal(code, message));
+    await saveKey(t, BOB_KEY);
+    openRouter.clear();
+
+    const { assistantId } = await send(t, "why is the walk-in warm");
+    await settle(t);
+
+    expect(await getReply(t, assistantId)).toMatchObject({
+      status: "error",
+      content: expect.stringContaining(message),
+    });
+    expect(openRouter.keysUsed("/chat/completions").length).toBeGreaterThan(1);
+    expect(openRouter.keysUsed("/key")).toEqual([]);
+    expect(await savedKey(t)).toMatchObject({ status: "valid" });
+  });
+
   test("a good key turned down during an outage comes back on its own", async () => {
     vi.stubEnv("OPENROUTER_API_KEY", SHARED_KEY);
     const t = setup();
