@@ -22,6 +22,8 @@ export type DeploymentFeatures = {
   billing: boolean;
   search: boolean;
   memory: boolean;
+  /** Whether workspace invites go out by email. */
+  inviteEmail: boolean;
   /** Free messages per person per day on the shared model key, or null when
    *  there are none. Undefined until it's known. */
   freeMessagesPerDay?: number | null;
@@ -31,6 +33,8 @@ const ASSUME_ALL_ON: DeploymentFeatures = {
   billing: true,
   search: true,
   memory: true,
+  // The one that waits for its answer: never promise an email nobody gets.
+  inviteEmail: false,
 };
 
 /* useQueries, not useQuery: it hands a failed query back as an Error instead

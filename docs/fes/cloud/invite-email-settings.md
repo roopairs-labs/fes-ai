@@ -4,6 +4,10 @@ Workspace invites can be emailed. Production sends none until every setting belo
 
 This lists names and places only, never values. Turning it on needs access to the Resend account and to Convex production.
 
+## First, check the Team page
+
+Open Team on the live site as an owner or admin. Go on once people who were invited are listed under Members. If they still have an "Open invites" section of their own, wait for the next release: that older page says "No email is sent" even when one is.
+
 ## In Resend
 
 1. **Verify the sending domain**, or a subdomain just for this kind of email.
@@ -27,7 +31,11 @@ The key also lets the Platinum approval email go out (`platinum.ts`). It doesn't
 
 ## Trying it
 
-Use a test workspace and an address you can read. Invite that address and check three things: one email arrives, its button opens the invite, and the invite shows the full address.
+Use a test workspace and one address you can read. Invite it and check three things: one email arrives, its button opens the invite, and the invite shows the full address.
+
+If Team says the email wasn't sent, Resend refused it. The usual cause is a domain that isn't verified yet. Convex's log gives the reason, under "Invite email failed".
+
+Don't keep trying one address. Refused emails count too, and after five in 24 hours that address gets no more from that workspace until a day has passed. Tries are at least a minute apart.
 
 ## Turning it off
 
