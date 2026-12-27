@@ -158,6 +158,7 @@ export function SignUpPanel({
        starts from there. */
     const { error } =
       signUp.status === "complete" ? { error: null } : await signUp.verifications.verifyEmailCode({ code });
+    if (isSignedInAlready(error)) return window.location.reload();
     const unverified = failureOf(error);
     if (unverified) {
       setError(unverified);
@@ -275,7 +276,7 @@ export function SignUpPanel({
           />
           <StepTitle
             title="Verify your email"
-            subtitle={`Enter the 6-digit code we sent to ${email}.`}
+            subtitle={`Enter the 6-digit code we sent to ${signUp.emailAddress ?? email}.`}
             subtitleId={hintId}
           />
           <form onSubmit={handleVerify} className="flex flex-col gap-2.5">
