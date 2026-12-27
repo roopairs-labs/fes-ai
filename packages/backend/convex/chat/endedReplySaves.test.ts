@@ -164,13 +164,16 @@ const TIDY_UP = new Set([
   "inference:setAssistantStats",
 ]);
 
-/** Internal saves that name a message but aren't a turn adding to its reply. */
+/** Internal saves that name a message but aren't a turn adding to its reply.
+ *  One can be listed here before the pull request that adds it has merged. */
 const NOT_A_TURN_SAVE: Record<string, string> = {
   "compaction:applyCompactionResult": "the message only marks where the chat's summary ends",
   "lockedThreads:beat": "locked chats run their own turn (lockedInference.ts)",
   "lockedThreads:failTurn": "locked chats run their own turn (lockedInference.ts)",
   "lockedThreads:recordTurnCost": "locked chats run their own turn (lockedInference.ts)",
   "memory:recordMemories": "nothing calls it",
+  "storeSearch/card:fill": "the person pressed Search on a card, often long after the reply ended",
+  "storeSearch/card:start": "the person pressed Search on a card, often long after the reply ended",
   "usageLedger:openCharge": "a charge for work already done",
 };
 
@@ -250,5 +253,5 @@ test("the list has every internal save that names a message", async () => {
       if (fn.exportArgs().includes('"tableName":"messages"')) found.push(`${path.slice("/convex/".length, -".ts".length)}:${name}`);
     }
   }
-  expect(found.sort()).toEqual([...Object.keys(SAVES), ...Object.keys(NOT_A_TURN_SAVE)].sort());
+  expect(found.filter((name) => !(name in NOT_A_TURN_SAVE)).sort()).toEqual(Object.keys(SAVES).sort());
 }, 30_000);
