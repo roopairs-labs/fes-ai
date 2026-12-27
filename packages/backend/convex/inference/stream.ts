@@ -206,9 +206,9 @@ function addStreamCorsHeaders(response: Response) {
 
 // --- Server-driven stream plumbing -----------------------------------------
 // The component's stream() helper needs a live HTTP Response to pump; these
-// replicate its database half (the status state machine + sentence-batched
-// chunk writes) for the scheduled-action path, where nobody holds a
-// connection open.
+// replicate its database half (the status state machine + batched chunk
+// writes) for the scheduled-action path, where nobody holds a connection
+// open.
 
 // Claim the stream before generating. Flipping pending → streaming up front
 // (rather than on the first token) closes the window where a stale legacy
@@ -235,16 +235,16 @@ function createChunkAppender(ctx: ActionCtx, streamId: string) {
       final,
     });
   return {
-    // Buffer deltas and land them at sentence boundaries — the same cadence
-    // the component's own HTTP wrapper used, so reactive readers see the
-    // rhythm they always have.
+    // Buffer deltas and land them as each sentence or line ends. Lines count
+    // too because a list or a table can have no full stop in it, and readers
+    // see nothing until it lands.
     append: async (text: string) => {
       pending += text;
-      if (text.includes(".") || text.includes("!") || text.includes("?")) {
-        const chunk = pending;
-        pending = "";
-        await write(chunk, false);
-      }
+      const end = /[.!?]/.test(text) ? pending.length : pending.lastIndexOf("\n") + 1;
+      const chunk = pending.slice(0, end);
+      if (!chunk.trim()) return;
+      pending = pending.slice(end);
+      await write(chunk, false);
     },
     // Flush the tail and mark the stream done.
     finish: async () => {
