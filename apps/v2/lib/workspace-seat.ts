@@ -16,6 +16,9 @@ export function mustHandOver(actor: SeatActor, members: TeamMemberRow[]): boolea
 
 export const HAND_OVER_FIRST = "You're the only owner. Make someone else an owner first.";
 
+/** What the row says to someone alone. The confirmation has the whole warning. */
+export const ONLY_ONE_HERE = "You're the only person here, so nobody can open this workspace once you leave.";
+
 /** What leaving costs. While the app is invite only, a person without a seat
  *  can't open any of it, their own chats included. */
 export function leaveWarning(mode: AccessMode, alone: boolean): string {

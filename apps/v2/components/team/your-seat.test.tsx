@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { TeamMemberRow } from "@/lib/team-access";
-import { HAND_OVER_FIRST, leaveWarning, type SeatActor } from "@/lib/workspace-seat";
+import { HAND_OVER_FIRST, ONLY_ONE_HERE, type SeatActor } from "@/lib/workspace-seat";
 import { YourSeat } from "./your-seat";
 
 const OWNER: TeamMemberRow = { membershipId: "m1", userId: "ann", email: "ann@acme.test", name: "Ann", role: "owner" };
@@ -47,7 +47,7 @@ describe("your place in the workspace", () => {
     const out = seat({ userId: "ann", role: "owner" }, [OWNER]);
     expect(out.leaveShown).toBe(true);
     expect(out.leaveDisabled).toBe(false);
-    expect(out.text).toContain(leaveWarning("invite_only", true));
+    expect(out.text).toContain(ONLY_ONE_HERE);
   });
 
   test("admins and members can leave", () => {

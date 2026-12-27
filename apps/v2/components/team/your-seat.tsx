@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SettingsCard, SettingsGroupHeader, SettingsRow } from "@/components/settings/settings-rows";
 import { Button } from "@/components/ui/button";
 import type { AccessMode, TeamMemberRow } from "@/lib/team-access";
-import { HAND_OVER_FIRST, leaveWarning, mustHandOver, type SeatActor } from "@/lib/workspace-seat";
+import { HAND_OVER_FIRST, leaveWarning, mustHandOver, ONLY_ONE_HERE, type SeatActor } from "@/lib/workspace-seat";
 
 /* The caller's own seat, under the Team list: anyone can leave, except the
    only owner of a team. Presentational; team-view.tsx wires it to Convex. */
@@ -25,14 +25,18 @@ export function YourSeat({
   /** Rejects when the server refused, after the caller showed why. */
   onLeave: () => Promise<unknown>;
 }) {
+  const alone = members.length === 1;
+  const warning = leaveWarning(mode, alone);
+  const blocked = mustHandOver(actor, members);
   return (
     <section>
       <SettingsGroupHeader title="Your place in this workspace" />
       <SettingsCard>
         <LeaveRow
           workspaceName={workspaceName}
-          warning={leaveWarning(mode, members.length === 1)}
-          blockedReason={mustHandOver(actor, members) ? HAND_OVER_FIRST : null}
+          note={blocked ? HAND_OVER_FIRST : alone ? ONLY_ONE_HERE : warning}
+          warning={warning}
+          blocked={blocked}
           onLeave={onLeave}
         />
       </SettingsCard>
@@ -42,13 +46,16 @@ export function YourSeat({
 
 function LeaveRow({
   workspaceName,
+  note,
   warning,
-  blockedReason,
+  blocked,
   onLeave,
 }: {
   workspaceName: string;
+  note: string;
+  /** Everything leaving costs, for the confirmation. */
   warning: string;
-  blockedReason: string | null;
+  blocked: boolean;
   onLeave: () => Promise<unknown>;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -65,9 +72,9 @@ function LeaveRow({
     <>
       <SettingsRow
         title="Leave workspace"
-        description={blockedReason ?? warning}
+        description={note}
         control={
-          <Button variant="ghost" disabled={blockedReason !== null || leaving} onClick={() => setConfirming(true)}>
+          <Button variant="ghost" disabled={blocked || leaving} onClick={() => setConfirming(true)}>
             {leaving ? "Leaving…" : "Leave"}
           </Button>
         }
