@@ -2777,6 +2777,11 @@ export async function runAssistantTurn(
               ? {
                   fetchUrl: createWebFetchTool({
                     apiKey: exaApiKey,
+                    links: () =>
+                      ctx.runQuery(internal.inference.webLinks.forReply, {
+                        assistantId: requestInfo.assistantId,
+                        userId: customerId,
+                      }),
                     onFetch: async ({
                       sources,
                       items,
