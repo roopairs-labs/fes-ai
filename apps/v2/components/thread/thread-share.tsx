@@ -63,6 +63,8 @@ export function ThreadShare({ threadId }: { threadId: string }) {
     if (created) copyButton.current?.focus();
   }, [created]);
 
+  // Kept past this point, it would outlive a link stopped in another tab.
+  if (thread?.shareId && localShareId !== null) setLocalShareId(null);
   const shareId = thread?.shareId ?? localShareId;
   const shared = shareId !== null && shareId !== undefined;
 
