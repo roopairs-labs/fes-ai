@@ -93,17 +93,21 @@ function ownTokens({ content, attachments = [], phases = [] }: Doc<"messages">):
   return tokens;
 }
 
+const onlyNamed = (file: AttachmentForPrompt) => ({ ...file, text: undefined, skippedReason: FILE_LEFT_OUT });
+
 /** As much of a message's files as fits in `room` tokens, first file first. One
  *  that doesn't fit is cut to a number of `part` tokens. */
 function fitFiles(files: AttachmentForPrompt[] | undefined, room: number, part: number) {
   let left = room;
   const fitted = files?.map((file) => {
     if (file.skippedReason) return file;
+    // Counting megabytes of text takes a while, and a query has one second.
+    if (left <= 0) return onlyNamed(file);
     const free = left;
     left -= file.text === undefined ? FILE_TOKENS : estimateTokens(file.text);
     if (left >= 0) return file;
     const kept = Math.floor(free / part) * part;
-    if (file.text === undefined || kept <= 0) return { ...file, text: undefined, skippedReason: FILE_LEFT_OUT };
+    if (file.text === undefined || kept <= 0) return onlyNamed(file);
     return { ...file, text: startOf(file.text, kept) + FILE_CUT };
   });
   return { files: fitted, left };
