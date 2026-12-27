@@ -1,0 +1,47 @@
+"use client";
+
+import { useState } from "react";
+
+import { useConnectorsOverview } from "@/lib/connectors-data";
+import { listIntegrations, ownServerItem, ownServers } from "@/lib/integration-list";
+import { useInstalledIntegrations } from "@/lib/integrations-data";
+import { useMcpServers } from "@/lib/mcp-servers";
+import { CardGroup } from "./card-group";
+import type { CardActions } from "./integration-card";
+import { PageDialogs } from "./page-dialogs";
+import { useCardActions, type PageDialog } from "./use-card-actions";
+
+/** What's left of the Integrations page for someone who had it turned off:
+ *  everything they connected, their own MCP servers too, so they can still
+ *  disconnect it. */
+export function KeptConnections() {
+  const overview = useConnectorsOverview();
+  const installed = useInstalledIntegrations();
+  const { servers } = useMcpServers();
+  const [dialog, setDialog] = useState<PageDialog | null>(null);
+  const { disconnect, dismiss } = useCardActions({ blocked: null, openDialog: setDialog }).actions;
+  const actions: CardActions = { disconnect, dismiss };
+
+  const { apps } = listIntegrations({ overview, store: null, installed, servers });
+  const all = [...apps, ...ownServers(servers, apps).map(ownServerItem)];
+  const connected = all.filter((item) => item.connection);
+  const leaving = all.filter((item) => !item.connection && item.reminders.length > 0);
+
+  return (
+    <>
+      {connected.length > 0 && (
+        <CardGroup
+          title="Still connected"
+          description="Chats don't use these while Integrations is off."
+          items={connected}
+          busy={null}
+          actions={actions}
+        />
+      )}
+      {leaving.length > 0 && (
+        <CardGroup title="Recently disconnected" items={leaving} busy={null} actions={actions} />
+      )}
+      <PageDialogs dialog={dialog} listing={null} onClose={() => setDialog(null)} />
+    </>
+  );
+}

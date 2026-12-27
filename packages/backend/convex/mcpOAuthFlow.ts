@@ -31,6 +31,7 @@ import {
   mutation,
   requireUserId,
 } from "./membership/guard";
+import { refuseWhenTurnedOff } from "./workspaceModules";
 
 // The OAuth side of MCP servers: Dynamic Client Registration, the
 // authorization-code + PKCE flow, the redirect callback, and token refresh.
@@ -296,6 +297,7 @@ export const startOAuth = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
     const customerId = identity.subject;
+    await refuseWhenTurnedOff(ctx, customerId, "integrations");
 
     const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
     if (autumnSecretKey) {

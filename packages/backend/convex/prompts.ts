@@ -166,6 +166,9 @@ export const CHAT_HISTORY_SYSTEM_INSTRUCTION =
 export const CHAT_HISTORY_SEMANTIC_SYSTEM_INSTRUCTION =
   "Use `searchChatHistory` when the user refers to an earlier chat or it clearly matters. It searches by meaning, so describe what you're looking for in natural language; retry once with a different description if needed. Cite the chat title/date, and never invent a memory.";
 
+export const INTEGRATIONS_OFF_SYSTEM_INSTRUCTION =
+  "A workspace admin turned Integrations off for this user, so you can't use or connect their apps, including ones used earlier in this chat. If they ask for one, say so and that a workspace admin can turn Integrations back on. Otherwise don't mention it.";
+
 export const INTEGRATION_SUGGEST_SYSTEM_INSTRUCTION =
   "Use `suggestIntegrations` once when the user asks to connect an app or needs an unconnected service. Search by app or capability, add one brief line around the cards, and never invent listings.";
 
@@ -440,6 +443,7 @@ export function buildSystemPrompt({
   locale,
   hasLocation,
   memoryContext,
+  integrationsOff,
   mcpIntegrations,
   mcpMentionedIntegrations,
   skills,
@@ -463,6 +467,9 @@ export function buildSystemPrompt({
   // Supermemory profile facts and semantic matches. Omitted when memory is off
   // or the user is on the free plan.
   memoryContext?: SupermemoryPromptContext;
+  // A workspace admin turned Integrations off for this person, so none are
+  // connected and the suggestIntegrations tool isn't there.
+  integrationsOff?: boolean;
   // Connected integrations (paid-only): name + store description only. The
   // model discovers an integration's actual tools on demand via the
   // mcp_list_tools / mcp_call_tool gateway, keeping schemas out of the prompt.
@@ -562,10 +569,12 @@ export function buildSystemPrompt({
       ? CHAT_HISTORY_SEMANTIC_SYSTEM_INSTRUCTION
       : CHAT_HISTORY_SYSTEM_INSTRUCTION,
   );
-  // The store's shop window rides every chat turn (the tool is always wired),
-  // so the model knows suggestions are a thing whether or not the user has
-  // anything connected yet.
-  sections.push(INTEGRATION_SUGGEST_SYSTEM_INSTRUCTION);
+  // The store's shop window rides every chat turn, so the model knows
+  // suggestions are a thing whether or not the user has anything connected
+  // yet. Its tool is missing only when Integrations is off.
+  sections.push(
+    integrationsOff ? INTEGRATIONS_OFF_SYSTEM_INSTRUCTION : INTEGRATION_SUGGEST_SYSTEM_INSTRUCTION,
+  );
   // The question form rides every turn too — clarifying beats guessing on
   // any plan.
   sections.push(ASK_QUESTION_SYSTEM_INSTRUCTION);

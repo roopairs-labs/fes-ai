@@ -31,10 +31,12 @@ import { useModelAccess } from "@/lib/model-access";
 import { paneFlip } from "@/lib/motion";
 import { showToast } from "@/lib/toasts";
 import { useView } from "@/lib/view";
+import { WorkspaceModulePage } from "../workspace-module-page";
 import { AdvancedServers } from "./advanced-servers";
 import { CardGroup } from "./card-group";
 import { ComingSoon } from "./coming-soon";
 import { EmptyState } from "./empty-state";
+import { KeptConnections } from "./kept-connections";
 import { MoreApps } from "./more-apps";
 import { PageDialogs } from "./page-dialogs";
 import { StoreTabs } from "./store-tabs";
@@ -54,6 +56,14 @@ const SIGNED_OUT: Omit<IntegrationSources, "store"> = {
 };
 
 export function IntegrationsView() {
+  return (
+    <WorkspaceModulePage module="integrations" blockedContent={<KeptConnections />}>
+      <IntegrationsPage />
+    </WorkspaceModulePage>
+  );
+}
+
+function IntegrationsPage() {
   const { user, isLoaded } = useUser();
   const { isPaid } = useModelAccess();
   const { integrationsOpen, openHome, openPricing } = useView();

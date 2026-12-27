@@ -24,6 +24,7 @@ import {
   LIVE_ASSISTANT_STATUSES,
 } from "./turns";
 import { assertStillAllowed, isStillAllowed, mutation } from "./membership/guard";
+import { isTurnedOff, turnedOffText } from "./workspaceModules";
 
 /* The approval gate's ledger (see agentKit/policy.ts). When an agent that
    may take actions reaches for an integration call its server does not mark
@@ -108,6 +109,7 @@ export async function approvalBindingProblem(
       return "This agent is read-only now, so the request was cancelled.";
     }
   }
+  if (await isTurnedOff(ctx, row.userId, "integrations")) return turnedOffText("integrations");
   if (!row.serverId || !row.serverRevision) {
     return "This request can't be matched to an integration.";
   }

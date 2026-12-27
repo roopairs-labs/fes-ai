@@ -16,6 +16,7 @@ import { encryptSecret } from "./inference/crypto";
 import { isApproved, reviewedListing } from "./integrationListing";
 import { MAX_MCP_SERVERS_PER_USER, SERVER_LIMIT_MESSAGE } from "./mcpServers";
 import { action, assertStillAllowed, query, signedInIdentity } from "./membership/guard";
+import { refuseWhenTurnedOff } from "./workspaceModules";
 
 // The user-facing side of the integration store: browsing approved
 // integrations, installing one, and managing the installs. Registration and
@@ -312,6 +313,7 @@ export const install = action({
   handler: async (ctx, args): Promise<{ serverId: Id<"mcpServers"> }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
+    await refuseWhenTurnedOff(ctx, identity.subject, "integrations");
 
     // Same gate as mcpServers.testConnection / mcpOAuthFlow.startOAuth: skip
     // only when Autumn isn't configured (local dev without billing).
