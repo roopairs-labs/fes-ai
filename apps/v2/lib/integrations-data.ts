@@ -159,15 +159,16 @@ export function useExpiredIntegrations(): McpServer[] {
   );
 }
 
-/** How many sign-ins this tab has started. The last one has the window. */
-let openings = 0;
+/** The sign-in this tab started last. */
+let latest: { popup: Window | null } = { popup: null };
 
 /**
  * Open a sign-in popup and point it at whatever URL `getUrl` resolves. The
  * popup opens synchronously (so the browser counts it as user-initiated) and
  * navigates once the URL arrives; a blocked popup falls back to a full-page
  * redirect. False means nothing opened: the person closed it before that, or
- * started another sign-in, which gets the same window.
+ * started another sign-in. Each one closes the popup of the last and opens a
+ * new one, so two apps never share it and it's always in front.
  * Both the MCP OAuth and Composio callbacks post the same `mcp-oauth`
  * message back, and the reactive queries flip rows to "connected" on their
  * own.
@@ -175,17 +176,19 @@ let openings = 0;
 export async function openAuthPopup(getUrl: () => Promise<string>): Promise<boolean> {
   // A popup starts with a copy of this tab's storage.
   takeLeftFrom();
-  const opening = ++openings;
-  const popup = window.open("", "mcp-oauth", "width=520,height=720");
+  latest.popup?.close();
+  const popup = window.open("", "_blank", "width=520,height=720");
+  const opening = { popup };
+  latest = opening;
   if (popup) showOpening(popup);
   try {
     const url = await getUrl();
-    if (popup?.closed || opening !== openings) return false;
+    if (popup?.closed || latest !== opening) return false;
     if (!popup) rememberLeftFrom();
     (popup ?? window).location.href = url;
     return true;
   } catch (error) {
-    if (opening === openings) popup?.close();
+    popup?.close();
     throw error;
   }
 }
@@ -222,7 +225,7 @@ function showOpening(popup: Window) {
     popup.document.body.textContent = text;
     popup.document.body.style.cssText = `margin: 0; height: 100vh; display: grid; place-items: center; font: 14px ${fontFamily}; color: ${color}; background: ${backgroundColor}`;
   } catch {
-    // Still on another site from an earlier try, which its URL replaces.
+    // Signing in works from a blank window too.
   }
 }
 
@@ -242,7 +245,10 @@ export function useOAuthResult(
     const allowed = oauthMessageOrigins(window.location.origin);
     const onMessage = (event: MessageEvent) => {
       const result = readOAuthMessage(event, allowed);
-      if (result) callback.current(result);
+      if (!result) return;
+      // That popup closes itself now. Held on to, its page would stay in memory.
+      latest.popup = null;
+      callback.current(result);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);

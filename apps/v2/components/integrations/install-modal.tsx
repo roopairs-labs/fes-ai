@@ -80,16 +80,13 @@ export function IntegrationInstallModal({
   }, [open, integration?.id]);
 
   // The OAuth popup posts back through its opener; while the waiting step
-  // is up, that message is ours. Until our own sign-in page is in it, it can
-  // still be about the app before this one.
+  // is up, that message is ours. It's only needed for what went wrong: once
+  // the sign-in worked, the listing itself turns connected.
   useOAuthResult(({ ok, error: message }) => {
-    if (step !== "oauth" || busy) return;
-    if (ok) setStep("done");
-    else setError(message ?? "The sign-in didn't finish. Try again.");
+    if (step !== "oauth" || ok) return;
+    setError(message ?? "The sign-in didn't finish. Try again.");
   });
 
-  // Some sign-in pages cut the popup off from its opener, and then no message
-  // comes. The connection still shows up on the listing.
   const connected = integration?.installedConnected === true;
   useEffect(() => {
     if (connected) setStep((current) => (current === "oauth" ? "done" : current));

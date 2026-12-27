@@ -37,7 +37,8 @@ beforeEach(() => {
   popup = newPopup();
   blocked = false;
   tab = new URL(APP);
-  page.window = { open: () => (blocked ? null : popup), location: tab, document: { body: {} } };
+  const open = () => (blocked ? null : (popup = newPopup()));
+  page.window = { open, location: tab, document: { body: {} } };
   page.getComputedStyle = () => ({ color: "black", backgroundColor: "white", fontFamily: "Inter" });
   const kept = new Map<string, string>();
   page.sessionStorage = {
@@ -104,30 +105,30 @@ test("a sign-in that can't start closes it", async () => {
   expect(tab.href).toBe(APP);
 });
 
-/* Every sign-in opens in the same window, so a slow app and the next one can
-   both be waiting for it. */
+/* A slow app can still be getting its address when the next one starts. */
 async function twoSignIns(first: () => string) {
   let answerFirst = () => {};
   const slow = openAuthPopup(async () => {
     await new Promise<void>((resolve) => (answerFirst = resolve));
     return first();
   });
+  const slowPopup = popup;
   await openAuthPopup(async () => VENDOR);
   answerFirst();
-  return slow;
+  return { slow, slowPopup };
 }
 
-test("the app chosen last keeps it, however late the one before answers", async () => {
-  expect(await twoSignIns(() => "https://slow.test/authorize")).toBe(false);
+test("each app gets a window of its own, and the next one closes the last", async () => {
+  const { slow, slowPopup } = await twoSignIns(() => "https://slow.test/authorize");
+  expect(await slow).toBe(false);
+  expect(slowPopup.closed).toBe(true);
+  expect(slowPopup.location.href).toBe("about:blank");
+  expect(popup.closed).toBe(false);
   expect(popup.location.href).toBe(VENDOR);
-
-  blocked = true;
-  expect(await twoSignIns(() => "https://slow.test/authorize")).toBe(false);
-  expect(tab.href).toBe(VENDOR);
 });
 
-test("one that can't start doesn't close it on the next", async () => {
-  const slow = twoSignIns(() => {
+test("a slow app that can't start leaves the next one's window alone", async () => {
+  const { slow } = await twoSignIns(() => {
     throw new Error("Not today");
   });
   await expect(slow).rejects.toThrow("Not today");
@@ -135,12 +136,9 @@ test("one that can't start doesn't close it on the next", async () => {
   expect(popup.location.href).toBe(VENDOR);
 });
 
-test("one still on another site from an earlier try is used again", async () => {
-  Object.defineProperty(popup, "document", {
-    get() {
-      throw new Error("SecurityError");
-    },
-  });
-  await openAuthPopup(async () => VENDOR);
-  expect(popup.location.href).toBe(VENDOR);
+test("when the browser blocks both, the tab goes to the one chosen last", async () => {
+  blocked = true;
+  const { slow } = await twoSignIns(() => "https://slow.test/authorize");
+  expect(await slow).toBe(false);
+  expect(tab.href).toBe(VENDOR);
 });
