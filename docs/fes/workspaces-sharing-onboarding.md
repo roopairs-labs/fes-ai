@@ -141,7 +141,7 @@ Each moves to `decideThreadAccess` (or a viewer-specific variant) with an owner/
 - Live bindings (`artifactData.ts` `artifactBindings`, `chartBinding`): they run the owner's connectors. A reader sees a locked card, as on share links.
 - The message queue: queued rows are the owner's typed-ahead turns.
 - Locked chats (`lockedThreads.ts`): never shared.
-- Usage (`messages.ts` `recentUsage`), memory (`userMemory.ts`, `memoryIndex.ts`), chat search (`historySearch.ts`), suggestions (`suggestions/generate.ts`), folders (`folders.ts`), sidebar listing (`threads.ts` `listForCurrentUser`, `runningThreadIds`), `purgeIncognito`, `artifactBackfill.ts` (system).
+- Usage (`messages.ts` `recentUsage`), memory (`userMemory.ts`, `memoryIndex.ts`), chat search (`historySearch.ts`), folders (`folders.ts`), sidebar listing (`threads.ts` `listForCurrentUser`, `runningThreadIds`), `purgeIncognito`, `artifactBackfill.ts` (system).
 - `serviceRequests/requests.ts` links a request to its creator's own chat; module records keep their own permission.
 
 ### 4.4 Reader payload and attachment downloads
@@ -226,7 +226,7 @@ Before later slices:
 - **Silent exposure through stamping.** Writing `workspaceId` on a chat is what makes it admin readable. Mitigation: no backfill, no stamping until section 6, a test that existing rows never gain the field.
 - **Missed call site.** One hand-written owner check left behind either blocks a participant or, worse, a widened copy leaks. Mitigation: the coverage test (explicit list, fails on anything new), the 4.2 list as a flag-on gate, and the owner/reader/outsider matrix.
 - **Whose tools run.** A participant's message must run the turn with the poster's identity, agent permissions, connectors and quota, never the owner's. Mitigation: slice 4 tests assert the actor on every tool call and approval.
-- **Memory and search leakage.** Owner memory, history search and suggestions read the owner's threads; once others post there, their words could flow into the owner's memory. Mitigation: memory indexes only the owner's own messages in shared chats [proposal].
+- **Memory and search leakage.** Owner memory and history search read the owner's threads; once others post there, their words could flow into the owner's memory. Mitigation: memory indexes only the owner's own messages in shared chats [proposal].
 - **Reactive cost (R1).** Shared lists must be indexed and paginated; participant changes must not invalidate the owner's sidebar query.
 - **Guest token handling.** Raw tokens in logs, referrers or analytics. Mitigation: hash at rest, no logging, `Referrer-Policy: no-referrer` on the accept page, tests from beta-core-sources P0 rows.
 - **Stale identity.** Webhook mirror lag after an email change lets a guest keep access briefly. Mitigation: re-check the mirror on each guest read; documented freshness window.
